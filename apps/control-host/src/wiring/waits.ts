@@ -16,6 +16,7 @@ import {
   createStoppedWaitService,
   createWaitGitHubReader,
   createWaitReadPass,
+  type SessionToolsGate,
   WAITS,
 } from "@werft-ai/platform";
 
@@ -43,9 +44,14 @@ export function wireInbox(db: Database, authorization: AuthorizationPolicy) {
 }
 
 /** Reads GitHub for waits, on the rate-limit budget the outcome reads share. */
-export const waitReaderOf = (db: Database, gate: WaitGate) =>
+export const waitReaderOf = (
+  db: Database,
+  gate: WaitGate,
+  tools: SessionToolsGate,
+) =>
   createWaitGitHubReader({
     gate,
+    tools,
     quota: createPostgresSessionOutcomes(db),
   });
 
@@ -56,6 +62,7 @@ export const waitReaderOf = (db: Database, gate: WaitGate) =>
 export function startDueReads(
   db: Database,
   gate: WaitGate & EndingReadDeps["gate"],
+  tools: SessionToolsGate,
   members: ReadPassDeps["members"],
   logger: ReadPassDeps["logger"] & EndingReadDeps["logger"],
 ) {
@@ -66,7 +73,7 @@ export function startDueReads(
         error: String(error),
       }),
     ),
-    reader: waitReaderOf(db, gate),
+    reader: waitReaderOf(db, gate, tools),
     members,
     logger,
   }).start();

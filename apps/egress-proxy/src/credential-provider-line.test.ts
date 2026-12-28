@@ -182,6 +182,7 @@ function proxy(
     policy,
     port: 0,
     resolve: async (host) => (host === "upstream.test" ? ["127.0.0.1"] : []),
+    undecidedHold: { ms: 0 },
     ...options,
   });
   servers.push(server);
@@ -352,11 +353,11 @@ describe("the time a call stood in its provider's line, in the proxy's log", () 
       "message",
       "session_id",
       "attempt_id",
+      "exchange_id",
       "fields",
     ]);
     expect(Object.keys(fields ?? {}).sort()).toEqual([
       "client",
-      "exchange_id",
       "host",
       "line_grade",
       "line_wait_ms",
@@ -404,7 +405,6 @@ describe("the time a call stood in its provider's line, in the proxy's log", () 
     expect(Object.keys(fields ?? {}).sort()).toEqual([
       "client",
       "ended",
-      "exchange_id",
       "grade",
       "line_grade",
       "line_wait_ms",

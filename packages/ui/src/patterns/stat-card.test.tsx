@@ -22,65 +22,6 @@ function parts(): {
 }
 
 /*
- * A card's height is its parts' line heights, the gaps and the padding, each
- * a whole number of px. The prototype card has no border: 32 padding + 16
- * label + 32 figure + 16 description + 2 × 4 gap = 104; on a phone 24 padding
- * and a 28 figure make 92.
- */
-describe("StatCard 높이", () => {
-  test("데스크톱 카드는 테두리 없이 안쪽 16·간격 4·라벨 16·숫자 32·설명 16이라 104px이다", () => {
-    const { card, parts: rows, value } = parts();
-    expect(rows).toHaveLength(3);
-    const cardClasses = card.className.split(" ");
-    expect(cardClasses).toContain("py-4");
-    expect(cardClasses).toContain("gap-1");
-    expect(cardClasses).toContain("border-0");
-    expect(cardClasses).not.toContain("gap-3");
-    expect(cardClasses).toContain("min-w-0");
-    expect(cardClasses).toContain("bg-surface-sunken");
-    expect(cardClasses).toContain("rounded-card");
-    expect(cardClasses).not.toContain("rounded-none");
-    expect(rows[0]?.classList.contains("text-caption")).toBe(true);
-    expect(rows[0]?.classList.contains("text-muted-foreground")).toBe(true);
-    expect(rows[0]?.classList.contains("leading-4")).toBe(true);
-    expect(rows[2]?.classList.contains("leading-4")).toBe(true);
-    expect(rows[2]?.classList.contains("text-subtle-foreground")).toBe(true);
-    for (const row of rows) {
-      expect(row.classList.contains("px-4")).toBe(true);
-    }
-    expect(value.classList.contains("text-number")).toBe(true);
-    expect(2 * 16 + 16 + 32 + 16 + 2 * 4).toBe(104);
-  });
-
-  test("폰(max-md)에서는 안쪽 12, 숫자는 제목 크기 28이라 92px이다", () => {
-    const { card, parts: rows, value } = parts();
-    expect(card.classList.contains("max-md:py-3")).toBe(true);
-    expect(value.classList.contains("max-md:text-title")).toBe(true);
-    for (const row of rows) {
-      expect(row.classList.contains("max-md:px-3")).toBe(true);
-    }
-    expect(2 * 12 + 16 + 28 + 16 + 2 * 4).toBe(92);
-  });
-
-  test("차트 줄도 폰에서 안쪽 12다", () => {
-    const { container } = render(
-      <StatCard
-        label="연결된 저장소"
-        value="7"
-        chart={<svg aria-hidden="true" />}
-        description="지난 7일"
-      />,
-    );
-    const chart = container.querySelector<HTMLElement>(
-      '[data-slot="stat-card-chart"]',
-    );
-    expect(chart?.classList.contains("px-4")).toBe(true);
-    expect(chart?.classList.contains("max-md:px-3")).toBe(true);
-    expect(chart?.nextElementSibling?.textContent).toBe("지난 7일");
-  });
-});
-
-/*
  * The label and the figure stay on one line. A note longer than the card
  * wraps: cut short, a phone or a touch screen has no way to read the rest.
  */

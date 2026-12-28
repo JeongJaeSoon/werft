@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   FieldError,
+  MoreLink,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -77,7 +79,6 @@ export function SlackSearchSection({
     workspaceOn ? null : t("agentChannelSearch.workspaceOff"),
     on && unapproved ? t("agentChannelSearch.unapproved") : null,
     workspaceOn && !on ? t("agentChannelSearch.approvalAfter") : null,
-    admin ? null : t("agentWebSearch.adminOnly"),
   ].filter((line) => line !== null);
   return (
     <SettingsSection
@@ -85,7 +86,15 @@ export function SlackSearchSection({
       tabIndex={-1}
       className={SECTION_TARGET}
       titleAs="h3"
-      title={t("workspace.channelSearch")}
+      title={t("agentChannelSearch.title")}
+      description={t("workspace.channelSearchDescription")}
+      actions={
+        <MoreLink asChild size="control" arrow>
+          <Link to="/settings/workspace/integrations/slack" hash="slack-search">
+            {t("agentChannelSearch.settings")}
+          </Link>
+        </MoreLink>
+      }
       rows={
         read.data ? (
           <SettingRow
@@ -98,13 +107,15 @@ export function SlackSearchSection({
             }
             meta={
               <>
-                <div id={whyId} className="flex flex-col gap-1">
-                  {why.map((line) => (
-                    <Text key={line} variant="meta">
-                      {line}
-                    </Text>
-                  ))}
-                </div>
+                {why.length > 0 ? (
+                  <div id={whyId} className="flex flex-col gap-1">
+                    {why.map((line) => (
+                      <Text key={line} variant="meta">
+                        {line}
+                      </Text>
+                    ))}
+                  </div>
+                ) : null}
                 {save.error ? (
                   <FieldError>
                     {refusalText(t, save.error, "workspace.manage", role)}
@@ -116,7 +127,7 @@ export function SlackSearchSection({
               <Switch
                 checked={on}
                 aria-label={t("agentChannelSearch.label")}
-                aria-describedby={whyId}
+                aria-describedby={why.length > 0 ? whyId : undefined}
                 aria-disabled={save.isPending || undefined}
                 disabled={!admin || !workspaceOn}
                 onCheckedChange={(next) => save.mutate(!next)}

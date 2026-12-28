@@ -15,6 +15,8 @@ import * as schema from "../schema.ts";
 import {
   COMPONENT_ADDRESS_TIMES,
   forgetComponentAddresses,
+  keepHostAddresses,
+  recentHostAddresses,
   reportComponentAddresses,
   reportedComponentAddresses,
 } from "./component-addresses.ts";
@@ -308,6 +310,32 @@ describe("component address reports", () => {
     );
     expect(left.rows).toEqual([{ instance_id: live }]);
     expect(await read()).toEqual(["172.30.0.21"]);
+  });
+
+  test("what a name answered is kept once, read while it is as new as asked for, and forgotten with the reports", async () => {
+    const kept = async () =>
+      (
+        await client.query(
+          "SELECT host, address FROM installation_host_addresses ORDER BY host, address",
+        )
+      ).rows;
+    const [api, store] = [
+      { host: "api", address: "172.30.0.3" },
+      { host: "store", address: "172.30.0.5" },
+    ];
+    await keepHostAddresses(db, []);
+    await keepHostAddresses(db, [store, api]);
+    await client.exec(
+      "UPDATE installation_host_addresses SET answered_at = clock_timestamp() - interval '61 seconds'",
+    );
+    expect(await recentHostAddresses(db, 60_000)).toEqual([]);
+    expect(await recentHostAddresses(db, 62_000)).toHaveLength(2);
+    // Answered again: as new as now, and still one row.
+    await keepHostAddresses(db, [store]);
+    expect(await recentHostAddresses(db, 60_000)).toEqual([store]);
+    expect(await kept()).toEqual([api, store]);
+    await forgetComponentAddresses(db, 60_000);
+    expect(await kept()).toEqual([store]);
   });
 
   test("what a scheduler read of the containers that report none is a row under a component of its own, read as any other", async () => {

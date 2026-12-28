@@ -16,8 +16,10 @@ import {
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   type CarriedAuthors,
+  type CodeChannelJudge,
   continueThreadWork,
   dataBlock,
+  keptFromCodeChannel,
   RETRYABLE_SESSION_CODES,
   type ReadBefore,
   SESSION_READ_TOO_MUCH,
@@ -64,6 +66,7 @@ import {
   routineRunNext,
 } from "./routine-run-queue.ts";
 import type { RoutineThreadFinder } from "./routine-service.ts";
+import { nextFailStreak } from "./routine-stop.ts";
 import { routineTick } from "./routine-tick.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
@@ -191,7 +194,7 @@ const SKIP_WORDS = {
   writer_unconfirmed:
     "whoever wrote its instructions could not be told to be a member",
   channel_shared:
-    "another organization shared the channel, or was invited to it",
+    "another organization shared the channel, or was invited to it, and runs there are not allowed",
   sharing_unconfirmed:
     "Slack could not say whether another organization shared the channel",
   thread_work_stopped: "the work in the thread was stopped",
@@ -424,6 +427,18 @@ export type RoutinePassDeps = {
     place: RoutineRunPlace,
     ts: string,
   ): Promise<void>;
+  codeChannels: CodeChannelJudge;
+  /**
+   * One line in the run's thread at `ts`, written once: what it was to do did
+   * not go to the thread's work, `sessionId`, for who is in its code channel.
+   * `again`: another run is to come, which asks anew.
+   */
+  codeChannelHeld(
+    open: Pick<OpenRoutineRun, "routine" | "run">,
+    place: RoutineRunPlace,
+    ts: string,
+    work: { sessionId: string; again: boolean },
+  ): Promise<void>;
   /**
    * Takes [Pause] off the line of a run that is over and says how it came
    * out; nothing for a run whose line never went up.
@@ -584,7 +599,7 @@ export async function runRoutinePass(
     } catch (error) {
       deps.logger.warn("Routine run's line not closed", {
         run_id: runId,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     }
   };
@@ -708,7 +723,7 @@ export async function runRoutinePass(
     } catch (error) {
       deps.logger.warn("Routine not taken", {
         routine_id: routine.id,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     }
   }
@@ -842,8 +857,13 @@ export async function runRoutinePass(
       return failOpen(`routine_${routine.state}`);
     }
     const read = await deps.placeOf(routine);
-    // Only a look-around's: it has no line in Slack to close.
-    if (read.block === "sharing_unconfirmed") return skip(run, read.block);
+    // A look-around has no line in Slack to close.
+    if (
+      read.block === "sharing_unconfirmed" &&
+      routine.kind === "look_around"
+    ) {
+      return skip(run, read.block);
+    }
     if (read.block !== null) return failOpen(read.block, read.block);
     const { place } = read;
     if (routine.kind === "look_around") return startLookAround(open, place);
@@ -1010,6 +1030,32 @@ export async function runRoutinePass(
         return fail(run, "session_gone");
       }
       tokensAtStart = before.providerTokens;
+      const held = await deps.threads.route(routine.installationId, surfaceRef);
+      if (
+        held !== "revoked" &&
+        held.link !== null &&
+        held.sessionId === work.sessionId &&
+        (await keptFromCodeChannel(
+          deps.codeChannels,
+          {
+            linkId: held.link.id,
+            channelId: held.link.channelId,
+            threadTs: held.link.threadId,
+          },
+          { channelId: routine.channelId, threadTs: threadId },
+        ))
+      ) {
+        const again =
+          routine.state === "on" &&
+          routine.nextRunAt !== null &&
+          !nextFailStreak(routine.consecutiveMisses, "failed").stop;
+        await deps.codeChannelHeld(open, place, threadId, {
+          sessionId: work.sessionId,
+          again,
+        });
+        await deps.turns.settle(turnId, "refused");
+        return fail(run, "code_channel_audience");
+      }
     } else {
       // As a message in the channel opens one: a private channel's
       // session is its members', under the channel's conversation.
@@ -1085,9 +1131,7 @@ export async function runRoutinePass(
     try {
       await step(options.limit);
     } catch (error) {
-      deps.logger.warn(failure, {
-        error: error instanceof Error ? error.message : "error",
-      });
+      deps.logger.warn(failure, { error });
     }
   }
 
@@ -1145,7 +1189,7 @@ export async function runRoutinePass(
         deps.logger.warn("Routine run not advanced", {
           routine_id: run.routineId,
           run_id: run.id,
-          error: error instanceof Error ? error.message : "error",
+          error,
         });
       }
     }

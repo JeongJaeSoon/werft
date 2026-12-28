@@ -1,13 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LAST_NUMBERED, migrationFolderProblems } from "./migration-folder.ts";
-import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
+import { migrationFolderProblems } from "./migration-folder.ts";
+import {
+  MIGRATIONS_FOLDER,
+  readBaseline,
+  readJournal,
+} from "./migration-journal.ts";
 import { addMigration, migrationsWhere } from "./testing/migrations-through.ts";
 
 const copies: string[] = [];
 const now = new Date("2027-01-02T03:04:05Z");
 const ADD = "make one with `bun run --cwd packages/db db:generate`";
+const baseline = readBaseline(MIGRATIONS_FOLDER).tag;
 
 function copyOfMigrations(): string {
   const folder = migrationsWhere(() => true);
@@ -32,14 +37,16 @@ describe("migration folder", () => {
     expect(migrationFolderProblems(MIGRATIONS_FOLDER)).toEqual([]);
   });
 
-  test("migrations named by their time run after the numbered ones, by time", () => {
+  test("migrations run after the baseline, by the time in their name", () => {
     const folder = copyOfMigrations();
     const later = add(folder, "later", "20270102000000");
     const earlier = add(folder, "earlier", "20270101000000");
 
     expect(migrationFolderProblems(folder, now)).toEqual([]);
+    const entries = readJournal(folder);
+    expect(entries[0]?.tag).toBe(baseline);
     expect(
-      readJournal(folder)
+      entries
         .slice(-2)
         .map(({ tag, when }) => [tag, new Date(when).toISOString()]),
     ).toEqual([
@@ -48,50 +55,36 @@ describe("migration folder", () => {
     ]);
   });
 
-  test("a numbered file and a snapshot from the old way are caught", () => {
+  test("a numbered file and what the old way kept beside it are caught", () => {
     const folder = copyOfMigrations();
-    writeFileSync(join(folder, "9999_orphan.sql"), "SELECT 1;");
-    writeFileSync(join(folder, "meta/9999_snapshot.json"), "{}");
+    writeFileSync(join(folder, "0735_orphan.sql"), "SELECT 1;");
+    mkdirSync(join(folder, "meta"));
 
-    expect(migrationFolderProblems(folder, now)).toEqual([
-      `9999_orphan.sql: its name does not start with a time, and the numbered list is closed; ${ADD}`,
-      `meta/9999_snapshot.json: nothing reads it; ${ADD}`,
+    expect(migrationFolderProblems(folder, now).sort()).toEqual([
+      `0735_orphan.sql: its name does not start with a time; ${ADD}`,
+      `meta: nothing reads it; ${ADD}`,
     ]);
   });
 
-  test("an entry added to the numbered list is caught", () => {
+  test("a folder without its baseline is caught", () => {
     const folder = copyOfMigrations();
-    writeFileSync(join(folder, "0728_added.sql"), "SELECT 1;");
-    const path = join(folder, "meta/_journal.json");
-    const { entries } = JSON.parse(readFileSync(path, "utf8"));
-    const last = entries.at(-1);
-    entries.push({ idx: last.idx + 1, when: last.when + 1, tag: "0728_added" });
-    writeFileSync(path, JSON.stringify({ entries }));
+    rmSync(join(folder, `${baseline}.sql`));
 
     expect(migrationFolderProblems(folder, now)).toEqual([
-      `meta/_journal.json ends at 0728_added, not at ${LAST_NUMBERED}: the numbered list is closed; ${ADD}`,
+      `${baseline}: sql file is missing`,
     ]);
   });
 
-  test("a listed migration without its file is caught", () => {
+  test("a time before the baseline's, a shared one and one to come are caught", () => {
     const folder = copyOfMigrations();
-    rmSync(join(folder, `${LAST_NUMBERED}.sql`));
-
-    expect(migrationFolderProblems(folder, now)).toEqual([
-      `${LAST_NUMBERED}: sql file is missing`,
-    ]);
-  });
-
-  test("a time among the numbered ones, a shared one and one to come are caught", () => {
-    const folder = copyOfMigrations();
-    const old = add(folder, "old", "20260101000000");
+    const old = add(folder, "old", "20261226193414");
     const first = add(folder, "a_twin", "20270101000000");
     const second = add(folder, "b_twin", "20270101000000");
     const ahead = add(folder, "ahead", "20270102030406");
 
     expect(migrationFolderProblems(folder, now)).toEqual([
-      `${old}: its time is not after ${LAST_NUMBERED}'s; ${restamped(old, "old")}`,
-      `${second}: its time is not after ${first}'s; ${restamped(second, "b_twin")}`,
+      `${old}: its time is before ${baseline}'s, which every migration comes after; ${restamped(old, "old")}`,
+      `${second}: its time is ${first}'s too; ${restamped(second, "b_twin")}`,
       `${ahead}: its time has not come yet; ${restamped(ahead, "ahead")}`,
     ]);
   });

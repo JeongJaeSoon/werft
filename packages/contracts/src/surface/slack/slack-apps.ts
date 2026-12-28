@@ -6,12 +6,7 @@ import {
   slackSecretSummarySchema,
 } from "../../access-control/slack-secrets.ts";
 import { workspaceParamsSchema } from "../../access-control/workspaces.ts";
-import {
-  agentIdSchema,
-  formerly,
-  timestampSchema,
-  withFormerNames,
-} from "../../shared/index.ts";
+import { agentIdSchema, timestampSchema } from "../../shared/index.ts";
 
 /**
  * `agent`: one app per agent, created by the platform. `link`: the
@@ -108,18 +103,14 @@ export const slackAgentWarningSchema = z.discriminatedUnion("code", [
     .object({
       code: z.literal("repository_required"),
       settings_id: z.string(),
-      release_id: formerly(z.string(), "settings_id"),
     })
-    .strict()
-    .overwrite(withFormerNames({ settings_id: "release_id" })),
+    .strict(),
   z
     .object({
       code: z.literal("release_unavailable"),
       settings_id: z.string(),
-      release_id: formerly(z.string(), "settings_id"),
     })
-    .strict()
-    .overwrite(withFormerNames({ settings_id: "release_id" })),
+    .strict(),
   z.object({ code: z.literal("no_active_release") }).strict(),
 ]);
 
@@ -196,6 +187,7 @@ export const SLACK_FEATURE_ID_VALUES = [
   "reactions",
   "direct_messages",
   "files",
+  "send_files",
   "quick_asks",
   "code_channels",
   "channel_search",

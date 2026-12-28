@@ -34,6 +34,7 @@ import { agentHandoffs, handoffMessages, sessions, turns } from "../schema.ts";
 import {
   createHandoffCallStore,
   type HandingPlace,
+  readersOf,
   turnStopped,
 } from "./handoff-calls.ts";
 import { createHandoffConfirmationStore } from "./handoff-confirmations.ts";
@@ -41,7 +42,7 @@ import {
   ANSWERED,
   endedWork,
   endUnanswered,
-  type SessionGoesOn,
+  type HandoffEndParts,
   settleHandoff,
   unanswered,
 } from "./handoff-ends.ts";
@@ -71,11 +72,11 @@ import { emptyHandoffWords } from "./handoff-words.ts";
 
 const NOT_OPEN: HandoffWritten = { outcome: "not_open" };
 
-export type HandoffStoreParts = {
-  /** Whether something the session waits for will wake it. */
-  goesOn: SessionGoesOn;
+export type HandoffStoreParts = HandoffEndParts & {
   /** Who reads the places a session answers in. */
   placeOf: HandingPlace;
+  /** Tells a session's thread that what came back was not brought there. */
+  tellUnconfirmed(tx: Database, sessionId: SessionId): Promise<unknown>;
   /**
    * Holds a conversation's turn, so that a stop of it comes before or after:
    * whether it runs still, and no emergency stop holds.
@@ -378,7 +379,16 @@ export function createPostgresHandoffStore(
       }),
 
     async answersToTake({ limit, lateAfterMs }) {
-      const due = await takeUp(db, { which: ANSWERED }, limit);
+      const due = await takeUp(
+        db,
+        {
+          joins: sql`JOIN sessions s ON s.id = u.receiver_session_id`,
+          // One cut off takes it once it goes on, or its work ends there.
+          which: sql`${ANSWERED}
+            AND s.admission_state <> 'recovery_required'`,
+        },
+        limit,
+      );
       if (due.length === 0) return [];
       const rows = await db
         .select({
@@ -420,7 +430,7 @@ export function createPostgresHandoffStore(
 
     settleEnded: async (limit) =>
       eachOf(await endedWork(db, parts.goesOn, limit), (tx, id) =>
-        settleHandoff(tx, parts.goesOn, id),
+        settleHandoff(tx, parts, id),
       ),
 
     endUnanswered: async ({ limit, afterMs }) =>
@@ -439,7 +449,13 @@ export function createPostgresHandoffStore(
 
     returnsToTell: (input) => returnsToTell(db, input),
 
-    async giveUpReturns(back, reason) {
+    readersOf: (sessionId) => readersOf(db, parts.placeOf, sessionId),
+
+    async giveUpReturns(back, reason, unconfirmed) {
+      // Told first: a replica that dies between the two tells it once still.
+      if (unconfirmed !== undefined) {
+        await db.transaction((tx) => parts.tellUnconfirmed(tx, unconfirmed));
+      }
       for (const ref of back) {
         await db.transaction((tx) => giveUpReturn(tx, ref, reason));
       }

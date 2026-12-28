@@ -1,6 +1,5 @@
 import { unanswered } from "@werft-ai/system/upstream-http";
 import type { PackagesOff } from "./authorizer-refusals.ts";
-import type { Authorized } from "./credential.ts";
 import { s3Error } from "./credential-bodies.ts";
 import {
   BUDGET_EXCEEDED,
@@ -12,10 +11,10 @@ import {
   UNDECIDED_RETRY_AFTER_SECONDS,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
+import type { Authorized } from "./credential-grant.ts";
 import type { CredentialRoute } from "./credential-route.ts";
 import type { ProxyLogger } from "./logger.ts";
-import { messageOf } from "./message-of.ts";
-import { packageRefusal } from "./package-age.ts";
+import { packageRefusal } from "./package-security/package-age.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
 import type { EgressPurpose } from "./purposes.ts";
 import { BodyTooLargeError } from "./request-bodies.ts";
@@ -81,7 +80,7 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
   ): Response {
     logger.warn("Credential route upstream failed", {
       ...fields,
-      error: messageOf(error),
+      error,
     });
     const failed = reply(502, "upstream connection failed", purpose);
     return unanswered(error) ? unreached(failed) : failed;

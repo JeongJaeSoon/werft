@@ -88,12 +88,13 @@ describe("탭의 구역 목차", () => {
 
   const SLACK_ALL = [
     "Slack",
-    "Slack 앱 생성",
+    "Slack 앱을 만드는 토큰",
     "Slack 앱에 넣을 주소",
-    "이벤트 입구 주소",
+    "Slack 알림을 받는 주소",
     "자동으로 만든 Slack 앱",
     "Slack 채널 읽기",
-    "Slack 채널 검색",
+    "공개 채널 검색",
+    "다른 조직과 함께 쓰는 채널",
     "위험 구역",
   ];
   const GITHUB_ALL = [
@@ -113,14 +114,19 @@ describe("탭의 구역 목차", () => {
       SLACK,
       admin,
       slack(false),
-      ["Slack", "Slack 앱 생성", "이벤트 입구 주소"],
+      ["Slack", "Slack 앱을 만드는 토큰", "Slack 알림을 받는 주소"],
     ],
     [
       "Slack, 구성원",
       SLACK,
       member,
       {},
-      ["Slack 채널 읽기", "Slack 채널 검색", "Slack"],
+      [
+        "Slack 채널 읽기",
+        "공개 채널 검색",
+        "다른 조직과 함께 쓰는 채널",
+        "Slack",
+      ],
     ],
     ["GitHub, 어드민, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
     [
@@ -135,7 +141,7 @@ describe("탭의 구역 목차", () => {
     async (_, path, who, answers, names) => {
       renderAt(path, { "GET /v1/auth/me": who, ...answers });
       const nav = () =>
-        screen.getByRole("navigation", { name: "이 쪽의 구역" });
+        screen.getByRole("navigation", { name: "이 화면의 구역" });
       await waitFor(() =>
         expect(
           within(nav())
@@ -176,7 +182,7 @@ describe("탭의 구역 목차", () => {
       renderAt(SLACK, { "GET /v1/auth/me": admin, ...slack(true) });
       const user = await setupUser();
       await user.click(
-        await screen.findByRole("button", { name: /^이 쪽의 구역/ }),
+        await screen.findByRole("button", { name: /^이 화면의 구역/ }),
       );
       await user.click(await screen.findByRole("link", { name: "위험 구역" }));
       await waitFor(() =>

@@ -16,7 +16,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/components/agent-preview.tsx": { "raw-length": 2 },
   "apps/web/src/components/auth-page.tsx": { "raw-length": 1 },
   "apps/web/src/components/form-row.tsx": { "raw-length": 1 },
-  "apps/web/src/components/new-agent-flow.tsx": { "raw-length": 2 },
+  "apps/web/src/components/new-agent-flow.tsx": { "raw-length": 1 },
   "apps/web/src/components/toast.tsx": { "raw-length": 1 },
   "apps/web/src/routes/achievement-rules.tsx": { "raw-length": 2 },
   "apps/web/src/routes/achievements.tsx": { "raw-length": 1 },
@@ -28,9 +28,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/agent-detail/new-session.tsx": { "raw-length": 1 },
   "apps/web/src/routes/agent-detail/slack/channels.tsx": { "raw-length": 1 },
   "apps/web/src/routes/decision-model.tsx": { "raw-length": 1 },
-  "apps/web/src/routes/home-timeline.tsx": { "raw-length": 2 },
   "apps/web/src/routes/home.tsx": { "raw-length": 3 },
-  "apps/web/src/routes/linked-accounts.tsx": { "raw-length": 1 },
   "apps/web/src/routes/model-billing.tsx": { "raw-length": 1 },
   "apps/web/src/routes/session-share-change.tsx": { "raw-length": 1 },
   "apps/web/src/routes/settings-entries.tsx": { "raw-length": 1 },
@@ -44,9 +42,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "packages/react/src/components/operations/placeholders.tsx": {
     "raw-length": 1,
   },
-  "packages/react/src/components/operations/queue-history.tsx": {
-    "raw-length": 1,
-  },
   "packages/react/src/components/operations/slot-use.tsx": { "raw-length": 1 },
   "packages/react/src/components/operations/tool-calls.tsx": {
     "raw-length": 2,
@@ -58,9 +53,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
     "raw-length": 4,
   },
   "packages/react/src/components/operations/usage-basis.tsx": {
-    "raw-length": 1,
-  },
-  "packages/react/src/components/operations/usage-daily-cost.tsx": {
     "raw-length": 1,
   },
   "packages/react/src/components/operations/usage-initiator-split.tsx": {

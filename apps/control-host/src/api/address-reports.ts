@@ -5,7 +5,7 @@ import {
   type INSPECTED_COMPONENT,
   type ReportingComponent,
   reportComponentAddresses,
-} from "@werft-ai/db";
+} from "@werft-ai/db/component-addresses";
 import { createEnforcedPool } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";

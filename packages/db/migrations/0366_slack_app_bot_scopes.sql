@@ -1,1 +1,0 @@
-ALTER TABLE "slack_apps" ADD COLUMN "bot_scopes" text[];

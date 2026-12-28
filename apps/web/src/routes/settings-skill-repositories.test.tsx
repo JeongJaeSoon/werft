@@ -21,6 +21,8 @@ import {
   AUTHOR_CONNECTION,
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   RECEIPT_ID,
@@ -483,7 +485,10 @@ describe("스킬 저장소 추가", () => {
         json(200, detail([skill(1, "pdf"), skill(2, "docx")])),
     });
     const { user, dialog } = await open();
-    expect(dialog.textContent).toContain("추가가 곧 승인입니다.");
+    expect(dialog.textContent).toContain(
+      "스킬을 켜면 자동 검사를 통과한 버전이 어드민의 승인을 기다리고",
+    );
+    expect(dialog.textContent).not.toContain("추가가 곧 승인");
     await user.type(
       within(dialog).getByLabelText("GitHub 저장소"),
       "anthropics/skills",
@@ -3418,6 +3423,24 @@ describe("밀리거나 답이 없는 확인", () => {
     });
   });
 
+  test.each([true, false])(
+    "키 서비스를 쓸 수 없어 거절된 확인은 그 까닭을 말하고, 끝났는지 모른다고 하지 않는다 (retryable: %p)",
+    async (retryable) => {
+      await polling(async (settle) => {
+        renderAt(PAGE, {
+          ...asOwner,
+          [`GET ${ONE}`]: () => json(200, listed(0, "listed")),
+          [`POST ${ONE}/check`]: () => keyServiceError(retryable),
+        });
+        await settle(() => checkNow() !== null);
+        fireEvent.click(checkNow() as HTMLElement);
+        await settle(() => said(KEY_SERVICE_SAID));
+        expect(said(KEY_SERVICE_SAID)).toBe(true);
+        expect(said(UNANSWERED)).toBe(false);
+      });
+    },
+  );
+
   test("답이 오지 않은 ref 변경은 대화상자를 닫고 화면에서 말한다", async () => {
     await polling(async (settle) => {
       renderAt(PAGE, {
@@ -4424,12 +4447,14 @@ describe("승인 대기", () => {
       within(list).getByRole("button", { name: "pdf v4 검토하고 승인" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "pdf v4을(를) 승인할까요?",
+      name: "pdf v4 버전을 승인할까요?",
     });
     expect(within(dialog).getByText("큰 변경")).toBeDefined();
     expect(writes(api.calls)).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "승인" }));
-    expect(await screen.findByText("pdf v4을(를) 승인했습니다.")).toBeDefined();
+    expect(
+      await screen.findByText("pdf v4 버전을 승인했습니다."),
+    ).toBeDefined();
     expect(writes(api.calls)).toEqual([
       [
         "POST",
@@ -4509,7 +4534,7 @@ describe("승인 대기", () => {
       within(list).getByRole("button", { name: "pdf v2 검토하고 승인" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "pdf v2을(를) 승인할까요?",
+      name: "pdf v2 버전을 승인할까요?",
     });
     expect(within(dialog).getByText(replaces)).toBeDefined();
   });
@@ -4552,7 +4577,7 @@ describe("승인 대기", () => {
       within(list).getByRole("button", { name: "pdf v4 검토하고 승인" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "pdf v4을(를) 승인할까요?",
+      name: "pdf v4 버전을 승인할까요?",
     });
     expect(within(dialog).getByText("라이선스 변경")).toBeDefined();
   });
@@ -4607,7 +4632,7 @@ describe("승인 대기", () => {
       within(list).getByRole("button", { name: "pdf v4 검토하고 승인" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "pdf v4을(를) 승인할까요?",
+      name: "pdf v4 버전을 승인할까요?",
     });
     expect(
       within(dialog).getByText("실행 환경에 없는 모듈: reportlab, pandas"),

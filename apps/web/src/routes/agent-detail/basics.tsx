@@ -1,16 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, type components, unwrap } from "@werft-ai/client";
 import type {
+  Agent,
+  AgentCharacter,
   AgentDetail,
   ListConnectionOptionsResponse,
   SaveAgentResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
+  Badge,
   Button,
-  Code,
   CopyButton,
   Dialog,
   DialogClose,
@@ -28,6 +31,7 @@ import {
   NativeSelectOption,
   SettingRow,
   SettingsSection,
+  Text,
   Textarea,
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -48,6 +52,8 @@ import {
 } from "../../components/agent-card-form.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import { published } from "../../components/agent-state.tsx";
+import { CharacterPicker } from "../../components/character-picker.tsx";
+import { sameCharacter } from "../../components/character-value.ts";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { errorKey, useI18n } from "../../i18n/i18n.tsx";
 import { DmSetting } from "./dm-setting.tsx";
@@ -55,12 +61,25 @@ import { HeldSettings, savedOutcome } from "./held-settings.tsx";
 import { settingsConnection } from "./settings-history.tsx";
 import { draftVersion, shownVersion } from "./versions.tsx";
 
-type Setting = "name" | "description" | "model" | "judgmentModel" | "language";
+type TextSetting =
+  | "name"
+  | "description"
+  | "model"
+  | "judgmentModel"
+  | "language";
+type Setting = TextSetting | "character";
 
-interface Change {
-  readonly setting: Setting;
-  readonly value: string;
-}
+type Change =
+  | { readonly setting: TextSetting; readonly value: string }
+  | { readonly setting: "character"; readonly value: AgentCharacter };
+
+/** They change the agent's row alone, never what it runs. */
+const isIdentity = (setting: Setting) =>
+  setting === "name" || setting === "description" || setting === "character";
+
+// A long description wraps in its half of the row.
+const VALUE =
+  "max-w-80 text-right wrap-anywhere max-sm:max-w-full max-sm:text-left";
 
 /**
  * The card a save starts from: the one saved last, in use or held, so a save
@@ -89,7 +108,8 @@ function useSaveSetting(agentId: string) {
     (Outcome & { readonly setting: Setting }) | null
   >(null);
   const save = useMutation<SaveAgentResponse, ApiError, Change>({
-    mutationFn: async ({ setting, value }) => {
+    mutationFn: async (change) => {
+      const { setting, value } = change;
       const send = (body: components["schemas"]["UpdateAgentRequest"]) =>
         unwrap(
           client.PATCH("/v1/agents/{id}", {
@@ -97,8 +117,7 @@ function useSaveSetting(agentId: string) {
             body,
           }),
         ) as Promise<SaveAgentResponse>;
-      if (setting === "name" || setting === "description")
-        return send({ [setting]: value });
+      if (isIdentity(setting)) return send({ [setting]: value });
       const latest = await queryClient.fetchQuery({
         ...agentQuery(client, agentId),
         staleTime: 0,
@@ -107,8 +126,8 @@ function useSaveSetting(agentId: string) {
       if (!card) throw new Error("the agent has no card to change");
       let connection = savedConnection(latest);
       let changed = { [setting]: value };
-      if (setting === "model") {
-        const [picked, model] = JSON.parse(value) as [string, string];
+      if (change.setting === "model") {
+        const [picked, model] = JSON.parse(change.value) as [string, string];
         connection = picked;
         changed = { model };
       }
@@ -123,7 +142,7 @@ function useSaveSetting(agentId: string) {
     onSuccess: async ({ settings_save: save, ...updated }, { setting }) => {
       queryClient.setQueryData(queryKeysOf(client).agent(agentId), updated);
       setOutcome(
-        setting === "name" || setting === "description"
+        isIdentity(setting)
           ? { setting, kind: "notice", text: t("agent.identitySaved") }
           : // A refused save is said by the held line above the rows.
             updated.draft?.failure
@@ -167,7 +186,7 @@ export function AgentBasics({
   // The choice being saved shows until the answer; a refusal puts the saved
   // one back.
   const select = (
-    setting: Setting,
+    setting: TextSetting,
     label: string,
     value: string,
     options: readonly { value: string; label: string }[],
@@ -201,23 +220,28 @@ export function AgentBasics({
   ) => (
     <SettingRow
       title={label}
-      description={value || t("agent.panel.none")}
       meta={said(setting)}
+      stackOnPhone
       actions={
-        manages ? (
-          <ChangeText
-            setting={setting}
-            label={label}
-            value={value}
-            save={save}
-            error={
-              outcome?.setting === setting && outcome.kind === "error"
-                ? outcome.text
-                : null
-            }
-            onOpen={clear}
-          />
-        ) : null
+        <>
+          <Text as="span" variant="sub" className={VALUE}>
+            {value || t("agent.panel.none")}
+          </Text>
+          {manages ? (
+            <ChangeText
+              setting={setting}
+              label={label}
+              value={value}
+              save={save}
+              error={
+                outcome?.setting === setting && outcome.kind === "error"
+                  ? outcome.text
+                  : null
+              }
+              onOpen={clear}
+            />
+          ) : null}
+        </>
       }
     />
   );
@@ -242,30 +266,38 @@ export function AgentBasics({
       rows={
         <>
           {text("name", t("agents.name"), agent.name)}
+          {agent.character ? (
+            <CharacterRow
+              agent={{ ...agent, character: agent.character }}
+              save={manages ? save : null}
+              said={said("character")}
+            />
+          ) : null}
           <SettingRow
             title={t("agents.slug")}
-            description={
-              <>
-                <Code size="inherit">{agent.slug}</Code>
-                <br />
-                {t("agent.basic.slugHint")}
-              </>
-            }
+            description={t("agent.basic.slugHint")}
             meta={
               copyFailed ? (
                 <FieldError>{t("agent.card.copyFailed")}</FieldError>
               ) : null
             }
+            stackOnPhone
             actions={
-              <CopyButton
-                value={agent.slug}
-                variant="outline"
-                size="sm"
-                label={t("agent.basic.copySlug")}
-                copiedLabel={t("agent.card.copied")}
-                iconClassName="size-3.5"
-                onResult={(ok) => setCopyFailed(!ok)}
-              />
+              <>
+                <Badge variant="gray" className="min-w-0 font-mono">
+                  {agent.slug}
+                </Badge>
+                <CopyButton
+                  value={agent.slug}
+                  variant="outline"
+                  size="sm"
+                  label={t("agent.basic.copySlug")}
+                  description={t("agents.slug")}
+                  copiedLabel={t("agent.card.copied")}
+                  iconClassName="size-3.5"
+                  onResult={(ok) => setCopyFailed(!ok)}
+                />
+              </>
             }
           />
           {text(
@@ -366,6 +398,51 @@ export function AgentBasics({
     >
       <HeldSettings detail={detail} manages={manages} />
     </SettingsSection>
+  );
+}
+
+/** The picture beside the agent's name, and the board that changes it. */
+function CharacterRow({
+  agent,
+  save,
+  said,
+}: {
+  readonly agent: Agent & { readonly character: AgentCharacter };
+  /** Null for a reader who may not change it. */
+  readonly save: ReturnType<typeof useSaveSetting>["save"] | null;
+  readonly said: ReactNode;
+}) {
+  const { t } = useI18n();
+  const pending =
+    save?.isPending && save.variables.setting === "character"
+      ? save.variables.value
+      : null;
+  return (
+    <SettingRow
+      title={t("agent.basic.character")}
+      description={t("agent.basic.characterHint")}
+      meta={said}
+      stackOnPhone
+      actions={
+        <>
+          <AgentFace
+            agent={{ ...agent, character: pending ?? agent.character }}
+            size="lg"
+          />
+          {save ? (
+            <CharacterPicker
+              label={t("agent.basic.characterNext")}
+              value={agent.character}
+              busy={save.isPending}
+              onPick={(value) => {
+                if (!sameCharacter(value, agent.character))
+                  save.mutate({ setting: "character", value });
+              }}
+            />
+          ) : null}
+        </>
+      }
+    />
   );
 }
 

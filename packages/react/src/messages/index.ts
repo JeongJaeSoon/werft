@@ -1,3 +1,4 @@
+import { callsEn, callsJa, callsKo } from "./calls.ts";
 import { checkpointsEn, checkpointsJa, checkpointsKo } from "./checkpoints.ts";
 import { flowEn, flowJa, flowKo } from "./flow.ts";
 import { formsEn, formsJa, formsKo } from "./forms.ts";
@@ -6,7 +7,9 @@ import {
   githubFailuresJa,
   githubFailuresKo,
 } from "./github-failures.ts";
+import { inputFolderEn, inputFolderJa, inputFolderKo } from "./input-folder.ts";
 import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
+import { requestsEn, requestsJa, requestsKo } from "./requests.ts";
 import {
   sessionFilesEn,
   sessionFilesJa,
@@ -66,7 +69,9 @@ export type Locale = (typeof LOCALES)[number];
 
 export type ModuleMessageKey =
   | keyof typeof sessionsKo
+  | keyof typeof callsKo
   | keyof typeof checkpointsKo
+  | keyof typeof inputFolderKo
   | keyof typeof sessionFilesKo
   | keyof typeof sessionForksKo
   | keyof typeof sessionHandoffsKo
@@ -77,13 +82,16 @@ export type ModuleMessageKey =
   | keyof typeof formsKo
   | keyof typeof githubFailuresKo
   | keyof typeof receiptKo
+  | keyof typeof requestsKo
   | keyof typeof statusKo;
 export type ModuleMessages = Readonly<Record<ModuleMessageKey, string>>;
 
 export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   ko: {
     ...sessionsKo,
+    ...callsKo,
     ...checkpointsKo,
+    ...inputFolderKo,
     ...sessionFilesKo,
     ...sessionForksKo,
     ...sessionHandoffsKo,
@@ -94,11 +102,14 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...formsKo,
     ...githubFailuresKo,
     ...receiptKo,
+    ...requestsKo,
     ...statusKo,
   },
   ja: {
     ...sessionsJa,
+    ...callsJa,
     ...checkpointsJa,
+    ...inputFolderJa,
     ...sessionFilesJa,
     ...sessionForksJa,
     ...sessionHandoffsJa,
@@ -109,11 +120,14 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...formsJa,
     ...githubFailuresJa,
     ...receiptJa,
+    ...requestsJa,
     ...statusJa,
   },
   en: {
     ...sessionsEn,
+    ...callsEn,
     ...checkpointsEn,
+    ...inputFolderEn,
     ...sessionFilesEn,
     ...sessionForksEn,
     ...sessionHandoffsEn,
@@ -124,6 +138,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...formsEn,
     ...githubFailuresEn,
     ...receiptEn,
+    ...requestsEn,
     ...statusEn,
   },
 };

@@ -1,15 +1,17 @@
+import type { SlackSaid } from "@werft-ai/contracts";
 import type { createSlackPressAnswer } from "./slack-emoji-pick.ts";
+import { slackWerftNoticeEphemeral } from "./slack-outbox-render.ts";
 import type { Pressed, PressHost } from "./slack-press-host.ts";
 
 /**
- * What one person alone was shown becomes `text` (mrkdwn), or goes when it is
- * null. Slack changes such a message only at the address its press came with;
- * one it does not change stays, and the text is told beside it.
+ * What one person alone was shown becomes what is `said` (mrkdwn), or goes
+ * when that is null. Slack changes such a message only at the address its
+ * press came with; one it does not change stays, and it is told beside it.
  */
 export type CloseCard = (
   pressed: Pressed,
   responseUrl: string | undefined,
-  text: string | null,
+  said: SlackSaid | null,
 ) => Promise<void>;
 
 export function createCloseCard(
@@ -21,21 +23,28 @@ export function createCloseCard(
     channelLeft(pressed: Pressed): Promise<boolean>;
   },
 ): CloseCard {
-  return async (pressed, responseUrl, text) => {
+  return async (pressed, responseUrl, said) => {
     try {
       if (await deps.channelLeft(pressed)) return;
       if (deps.answerPress !== undefined && responseUrl !== undefined) {
         await deps.answerPress(
           responseUrl,
-          text === null
+          said === null
             ? { delete_original: true }
-            : { replace_original: true, response_type: "ephemeral", text },
+            : {
+                replace_original: true,
+                response_type: "ephemeral",
+                ...slackWerftNoticeEphemeral(
+                  { ...said, locale: pressed.locale },
+                  pressed.channelId,
+                ),
+              },
         );
         return;
       }
     } catch (error) {
       host.failed(pressed, error);
     }
-    if (text !== null) await host.tell(pressed, text);
+    if (said !== null) await host.tell(pressed, said);
   };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -39,8 +40,10 @@ import {
   SHUTDOWN_FAREWELL_MS,
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
+import { BUNDLED_LIST } from "../apps/control-host/src/wiring/package-advisories.ts";
 import { PUSH_SPACE_BYTES } from "../apps/control-host/src/wiring/push-space.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
+import { BUNDLED_ADVISORIES } from "../apps/egress-proxy/src/package-security/advisory-source.ts";
 import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
@@ -57,12 +60,6 @@ import {
   GIT_LFS_GO,
   GIT_LFS_VERSION,
   GIT_LFS_X_NET,
-  GITLEAKS_BROTLI,
-  GITLEAKS_COMPRESS,
-  GITLEAKS_GO,
-  GITLEAKS_VERSION,
-  GITLEAKS_X_TEXT,
-  GITLEAKS_XZ,
   NODE_VERSION,
   REMOVED_AFTER_INSTALL,
   WORKER_GO,
@@ -247,13 +244,16 @@ describe("app Dockerfiles", () => {
     );
   });
 
-  test("the egress proxy image copies its own code and the system files it imports, which needs no install", () => {
-    // The Dockerfile has no `bun install`; a dependency added to the proxy
-    // must add one (and the deps stage the other apps have) with it.
+  test("the egress proxy image copies its own code, the system files it imports and the one package they do", () => {
+    // Only the secret filter is copied out of the install: a dependency added
+    // to either must be copied with it.
     const manifest = JSON.parse(read("apps/egress-proxy/package.json"));
     expect(manifest.dependencies).toEqual({
       "@werft-ai/system": "workspace:*",
     });
+    expect(
+      JSON.parse(read("packages/system/package.json")).dependencies,
+    ).toEqual({ "@94soon/secret-filter": "0.4.0" });
     const proxy = "apps/egress-proxy/src";
     const imported = [...new Bun.Glob("**/*.ts").scanSync(proxy)]
       .filter((file) => !/\.test\.ts$|^testing\//.test(file))
@@ -268,18 +268,24 @@ describe("app Dockerfiles", () => {
       for (const [, from = ""] of read(file).matchAll(/from "([^"]+)"/g)) {
         if (from.startsWith("./"))
           files.add(`packages/system/src/${from.slice(2)}`);
-        else expect(from).toStartWith("node:");
+        else if (from !== "@94soon/secret-filter")
+          expect(from).toStartWith("node:");
       }
     }
     const system = [...files].sort();
-    const source = basePins["egress-proxy"].source;
-    expect(source.match(/^RUN .*$/gm)).toEqual([
+    const { source } = basePins["egress-proxy"];
+    expect(source).toContain(
+      "sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \\\n  && sh /tmp/image-prune.sh --delete /app\n",
+    );
+    const shipped = shippedStage(source);
+    expect(shipped.match(/^RUN .*$/gm)).toEqual([
       "RUN apt-get update --error-on=any \\",
       "RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \\",
     ]);
-    expect(source.match(/^COPY .*$/gm)).toEqual([
+    expect(shipped.match(/^COPY .*$/gm)).toEqual([
       "COPY apps/egress-proxy/package.json ./",
-      "COPY LICENSE LICENSE-FREEE.md THIRD_PARTY_NOTICES.md ./",
+      "COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] THIRD_PARTY_NOTICES.md ./",
+      "COPY --from=deps /app/node_modules/@94soon/secret-filter ./node_modules/@94soon/secret-filter",
       "COPY apps/egress-proxy/src ./src",
       "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
       `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,
@@ -294,6 +300,22 @@ describe("app Dockerfiles", () => {
     );
     expect(basePins[app].source).toMatch(/^WORKDIR \/app$/m);
   });
+
+  // The api runs the repository's tree at /app, the proxy its own folder.
+  test.each([
+    ["control-host", ".", BUNDLED_LIST],
+    ["egress-proxy", "apps/egress-proxy", BUNDLED_ADVISORIES],
+  ] as const)(
+    "%s reads the package advisory list where its image has it",
+    (app, folder, list) => {
+      expect(basePins[app].source).toMatch(
+        /^COPY LICENSE LICENSE-FREEE\.md package-advisories-v1\.g\[z\] (?:[^\n]* )?\.\/$/m,
+      );
+      expect(list).toBe(
+        join(import.meta.dir, "..", folder, "package-advisories-v1.gz"),
+      );
+    },
+  );
 
   test.each(apps)("%s copies Werft's two license files into /app", (app) => {
     expect(basePins[app].source).toMatch(
@@ -565,70 +587,36 @@ describe("app Dockerfiles", () => {
     );
   });
 
-  // The skill gate's secret check (apps/control-host/src/wiring/gitleaks.ts)
-  // runs this executable; the image smoke runs it for real.
-  test("control-host builds gitleaks from the pinned source", () => {
-    const source = basePins["control-host"].source;
-    expect(source).toContain(`ARG GITLEAKS_VERSION=${GITLEAKS_VERSION}\n`);
-    expect(source).toContain(`ARG GITLEAKS_BROTLI=${GITLEAKS_BROTLI}\n`);
-    expect(source).toContain(`ARG GITLEAKS_COMPRESS=${GITLEAKS_COMPRESS}\n`);
-    expect(source).toContain(`ARG GITLEAKS_X_TEXT=${GITLEAKS_X_TEXT}\n`);
-    expect(source).toContain(`ARG GITLEAKS_XZ=${GITLEAKS_XZ}\n`);
-    expect(source).toContain(`ARG GITLEAKS_GO=${GITLEAKS_GO}\n`);
-    expect(source).toMatch(
-      /bun \/tmp\/fetch-pinned\.ts \\\n {2}https:\/\/github\.com\/gitleaks\/gitleaks\/archive\/refs\/tags\/v\$\{GITLEAKS_VERSION\}\.tar\.gz \\\n {2}[0-9a-f]{64} \\\n {2}\/tmp\/gitleaks-src\.tar\.gz \\\n {2}https:\/\/codeload\.github\.com\/gitleaks\/gitleaks\/tar\.gz\/refs\/tags\/v\$\{GITLEAKS_VERSION\}$/m,
-    );
-    // The git-lfs stage's Go, by version and by checksum.
-    expect(GITLEAKS_GO).toBe(GIT_LFS_GO);
-    for (const arch of ["amd64", "arm64"]) {
-      const pin = (dockerfile: string, arg: string) =>
-        dockerfile.match(
-          new RegExp(
-            `^ADD --checksum=sha256:([0-9a-f]{64}) \\\\\\n {2}https://dl\\.google\\.com/go/go\\$\\{${arg}\\}\\.linux-${arch}\\.tar\\.gz \\\\$`,
-            "m",
-          ),
-        )?.[1];
-      expect(pin(source, "GITLEAKS_GO")).toMatch(/^[0-9a-f]{64}$/);
-      expect(pin(source, "GITLEAKS_GO")).toBe(
-        pin(basePins.worker.source, "GIT_LFS_GO"),
+  test("every image is checked for the secret filter, its licenses and no fake secrets", () => {
+    const smoke = read(".github/scripts/image-smoke.sh");
+    expect(smoke).toContain('assert_secret_filter "$image"');
+    expect(smoke).toContain('bun -e "$secret_scan_probe"');
+  });
+
+  test("the prune takes the maker of fake secrets out of node_modules and leaves the filter", () => {
+    const tree = mkdtempSync(join(tmpdir(), "image-prune-"));
+    try {
+      const dist = "node_modules/@94soon/secret-filter/dist";
+      mkdirSync(join(tree, dist), { recursive: true });
+      cpSync(join(root, dist), join(tree, dist), { recursive: true });
+      const prune = (mode: string) =>
+        Bun.spawnSync(["sh", join(root, "scripts/image-prune.sh"), mode, tree])
+          .stdout.toString()
+          .split("\n")
+          .filter((line) => line !== "")
+          .sort();
+      const fakes = ["fake.d.ts", "fake.js", "fake.wasm"];
+      expect(prune("--list")).toEqual(fakes.map((name) => `${dist}/${name}`));
+      prune("--delete");
+      expect(prune("--list")).toEqual([]);
+      expect(readdirSync(join(tree, dist)).sort()).toEqual(
+        readdirSync(join(root, dist))
+          .filter((name) => !fakes.includes(name))
+          .sort(),
       );
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
     }
-    const start = source.indexOf(" AS gitleaks\n");
-    const end = source.indexOf(" AS runtime\n");
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    const stage = source.slice(start, end);
-    expect(stage).not.toContain("apt-get");
-    expect(stage).toContain(
-      'go get "github.com/andybalholm/brotli@v${GITLEAKS_BROTLI}" \\\n    "github.com/klauspost/compress@v${GITLEAKS_COMPRESS}" \\\n    "golang.org/x/text@v${GITLEAKS_X_TEXT}" \\\n    "github.com/ulikunitz/xz@v${GITLEAKS_XZ}" \\\n',
-    );
-    for (const file of ["go.mod", "go.sum"])
-      expect(stage).toMatch(
-        new RegExp(
-          `echo "[0-9a-f]{64} {2}${file.replace(".", "\\.")}" \\| sha256sum -c -`,
-        ),
-      );
-    expect(stage).toContain("version.Version=${GITLEAKS_VERSION}");
-    expect(stage).toMatch(
-      /^RUN --mount=type=bind,source=scripts\/fetch-pinned\.ts,target=\/tmp\/fetch-pinned\.ts \\\n {2}bun \/tmp\/fetch-pinned\.ts \\\n {2}https:\/\/snapshot\.debian\.org\/archive\/debian\/\d{8}T\d{6}Z\/pool\/main\/c\/ca-certificates\/ca-certificates_\S+_all\.deb \\\n {2}[0-9a-f]{64} \\\n {2}\/tmp\/ca-certificates\.deb \\\n {2}&& dpkg-deb -x /m,
-    );
-    expect(stage).toContain(
-      "\nENV SSL_CERT_DIR=/tmp/ca-certificates/usr/share/ca-certificates/mozilla\n",
-    );
-    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(2);
-    expect(source.match(/^COPY --from=gitleaks .*$/gm)).toEqual([
-      "COPY --from=gitleaks --chmod=0755 /tmp/gitleaks/gitleaks /usr/local/bin/gitleaks",
-      "COPY --from=gitleaks /tmp/gitleaks/LICENSE /usr/local/share/doc/gitleaks/LICENSE",
-      "COPY --from=gitleaks /tmp/gitleaks/GO-LICENSE /usr/local/share/doc/gitleaks/GO-LICENSE",
-      "COPY --from=gitleaks /tmp/gitleaks/modules /usr/local/share/doc/gitleaks/modules",
-    ]);
-    // Each linked module's license files, or the build fails.
-    expect(stage).toContain('echo "no license file in $mod" >&2; exit 1;');
-    expect(stage).toContain("-exec cp -t \"$dest\" -- '{}' +");
-    expect(stage).toContain("if grep -q '=>' /tmp/gitleaks-buildinfo;");
-    expect(read(".github/scripts/image-smoke.sh")).toContain(
-      `[ "$gitleaks_version" = ${GITLEAKS_VERSION} ]`,
-    );
   });
 
   // The API pushes approved sessions over https with git, the worker clones
@@ -1150,7 +1138,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be carried in or named as ignored", () => {
+  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be named as ignored", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
     for (const [role, key] of [
       ["slack", "SLACK_ROLE_INPUT_HOLD_SEC"],
@@ -1174,31 +1162,32 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
   });
 
-  test("slack exports to the api's collector under the api's tenant rule, and reads none of the api's own trace settings", () => {
-    const { api, slack } = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const key of [
-      "OTEL_TRACES_EXPORTER",
-      "OTEL_EXPORTER_OTLP_ENDPOINT",
-      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-      "OTEL_EXPORTER_OTLP_PROTOCOL",
-      "OTEL_EXPORTER_OTLP_HEADERS",
-      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
-      "OTEL_TRACES_SAMPLER",
-      "OTEL_TRACES_SAMPLER_ARG",
-      "TRACE_TENANT_HEADER",
-      "TRACE_TENANT_HEADERS_FILE",
-      "TRACE_INSTALL_TENANT",
-    ]) {
+  test("every role that sends telemetry is told the api's ingest, and the api alone where it is sent on to and with which headers", () => {
+    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
+    const { api, slack } = services;
+    for (const role of ["slack", "scheduler", "reconciler", "egress-proxy"]) {
+      expect(services[role]?.environment?.TRACE_INGEST_URL).toBeDefined();
+      expect(services[role]?.environment?.TRACE_INGEST_URL).toBe(
+        api?.environment?.TRACE_INGEST_URL,
+      );
+    }
+    for (const key of ["OTEL_TRACES_SAMPLER", "OTEL_TRACES_SAMPLER_ARG"]) {
       expect(slack?.environment?.[key]).toBeDefined();
       expect(slack?.environment?.[key]).toBe(api?.environment?.[key]);
     }
-    for (const key of [
-      "OTEL_SERVICE_NAME",
-      "TRACE_INGEST_URL",
-      "TRACE_CONTENT_MODE",
-    ]) {
-      expect(slack?.environment).not.toHaveProperty(key);
-    }
+    const elsewhere = Object.entries(services)
+      .filter(([name]) => name !== "api")
+      .flatMap(([name, service]) =>
+        Object.keys(service.environment ?? {})
+          .filter(
+            (key) =>
+              key.startsWith("OTEL_EXPORTER_") ||
+              key.startsWith("TRACE_TENANT_") ||
+              ["OTEL_TRACES_EXPORTER", "TRACE_INSTALL_TENANT"].includes(key),
+          )
+          .map((key) => `${name} ${key}`),
+      );
+    expect(elsewhere).toEqual([]);
   });
 
   // After a host restart only services with a restart policy come back.
@@ -1304,7 +1293,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const { jobs, permissions, on, concurrency } = Bun.YAML.parse(text) as {
       jobs: Record<string, Job>;
       permissions: Record<string, string>;
-      on: { push: { tags: string[] } };
+      on: { push: object };
       concurrency: { group: string; "cancel-in-progress": string };
     };
     const writers = Object.entries(jobs)
@@ -1354,9 +1343,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       name: string,
       run: { event: string; ref: string; release?: boolean; chart?: boolean },
     ): boolean => {
-      if (["plan", "build", "supply-chain", "tag-conformance"].includes(name)) {
-        return true;
-      }
+      if (["plan", "build", "supply-chain"].includes(name)) return true;
       const job = jobs[name];
       if (!passes(job?.if, run)) return false;
       const needs = job?.needs === undefined ? [] : [job.needs].flat();
@@ -1365,18 +1352,15 @@ describe("compose and workflow agree with the Dockerfiles", () => {
 
     test("builds every app without package write", () => {
       expect(text).toContain("app: [control-host, worker, egress-proxy]");
-      expect(on.push.tags).toEqual(["v*"]);
+      // A pushed tag starts nothing: a release is made on main alone.
+      expect(on.push).toEqual({ branches: ["main"] });
       expect(permissions).toEqual({ contents: "read" });
       expect(writers.sort()).toEqual([
-        "chart-publish",
         "chart-publish-main",
         "chart-publish-release",
-        "index",
         "index-main",
-        "promote",
         "promote-main",
         "promote-release",
-        "publish",
         "publish-main",
       ]);
       expect(jobs.build?.steps.map((step) => step.with?.push)).toContain(false);
@@ -1384,39 +1368,33 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     });
 
     test("a published record's releasedAt is its commit's committer time, in the form the chart packager takes", () => {
-      for (const name of ["publish", "publish-main"]) {
-        const record = jobs[name]?.steps.find(
-          (step) => step.name === "Record staged digest",
-        );
-        const line = record?.run
-          ?.split("\n")
-          .find((l) => l.trim().startsWith('released_at="$('));
-        expect(line).toBeDefined();
-        expect(record?.run).toContain("releasedAt: $releasedAt");
-        const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
+      const record = jobs["publish-main"]?.steps.find(
+        (step) => step.name === "Record staged digest",
+      );
+      const line = record?.run
+        ?.split("\n")
+        .find((l) => l.trim().startsWith('released_at="$('));
+      expect(line).toBeDefined();
+      expect(record?.run).toContain("releasedAt: $releasedAt");
+      const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root })
+        .stdout.toString()
+        .trim();
+      const run = Bun.spawnSync(
+        ["bash", "-c", `${line}\nprintf '%s' "$released_at"`],
+        {
           cwd: root,
-        })
-          .stdout.toString()
-          .trim();
-        const run = Bun.spawnSync(
-          ["bash", "-c", `${line}\nprintf '%s' "$released_at"`],
-          {
-            cwd: root,
-            env: { ...process.env, TZ: "Asia/Tokyo", GITHUB_SHA: head },
-          },
-        );
-        const value = run.stdout.toString();
-        expect(value).toMatch(/^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-        const committed = Bun.spawnSync(
-          ["git", "log", "-1", "--format=%ct", head],
-          {
-            cwd: root,
-          },
-        )
-          .stdout.toString()
-          .trim();
-        expect(Date.parse(value) / 1000).toBe(Number(committed));
-      }
+          env: { ...process.env, TZ: "Asia/Tokyo", GITHUB_SHA: head },
+        },
+      );
+      const value = run.stdout.toString();
+      expect(value).toMatch(/^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+      const committed = Bun.spawnSync(
+        ["git", "log", "-1", "--format=%ct", head],
+        { cwd: root },
+      )
+        .stdout.toString()
+        .trim();
+      expect(Date.parse(value) / 1000).toBe(Number(committed));
     });
 
     const commit = "0123456789abcdef0123456789abcdef01234567";
@@ -1527,7 +1505,7 @@ esac
     // The cache pull requests read (e2e, quickstart, k8s-smoke and their own
     // image builds) is written by runs that build on a trusted ref: by
     // publish-main on a main push, which builds nowhere else, and by build on
-    // a tag, scheduled or manual run, each only when the cache-to step says so
+    // a scheduled or manual run, each only when the cache-to step says so
     // (image-cache-to.sh). Never by a pull request.
     test("one job writes the layer cache per run, and never for a pull request", () => {
       const cacheTo = (name: string) =>
@@ -1552,9 +1530,7 @@ esac
       expect(gate("build")?.if).toBe(
         "matrix.app != 'none' && github.event_name != 'pull_request'",
       );
-      expect(gate("publish-main")?.if).toBe(
-        "github.event_name == 'push' && github.ref == 'refs/heads/main'",
-      );
+      expect(gate("publish-main")?.if).toBe("github.event_name == 'push'");
       // The step dates the build inputs, which takes the history, and compares
       // them with origin/main, which an earlier step fetches.
       const publishing = jobs["publish-main"]?.steps ?? [];
@@ -1593,10 +1569,9 @@ esac
       }
       const mainPush =
         "github.event_name == 'push' && github.ref == 'refs/heads/main'";
-      // publish and publish-main share their steps; only a main push writes.
-      expect(jobs.publish?.steps).toEqual(jobs["publish-main"]?.steps ?? []);
+      // Of the main runs that publish, only a push writes.
       expect(cacheTo("publish-main")).toBe(
-        expression(`${mainPush} && ${scope} || ''`),
+        expression(`github.event_name == 'push' && ${scope} || ''`),
       );
       // On a main push the build step of build does not run at all.
       const step = jobs.build?.steps.find((s) =>
@@ -1628,11 +1603,11 @@ esac
         [`vulnerabilities-${perArch}`, `vulnerabilities/${perArch}.*`],
         [`image-digest-${perArch}`, `digests/${perArch}.json`],
       ]);
-      expect(uploads(jobs.publish)).toEqual([
+      expect(uploads(jobs["publish-main"])).toEqual([
         [`arch-digest-${perArch}`, `arch-staged/${perArch}.json`],
         [`debian-sources-${perArch}`, `debian-sources/${perArch}.md`],
       ]);
-      expect(runsOf(jobs.publish)).toContain(
+      expect(runsOf(jobs["publish-main"])).toContain(
         "staging=$" +
           "{name}:staging-$" +
           "{GITHUB_RUN_ID}-$" +
@@ -1647,11 +1622,7 @@ esac
         "refs/heads/main",
         ["chart-publish-main", "index-main", "promote-main", "publish-main"],
       ],
-      [
-        "push",
-        "refs/tags/v1.2.3",
-        ["chart-publish", "index", "promote", "publish"],
-      ],
+      ["push", "refs/tags/v1.2.3", []],
       ["push", "refs/heads/feature", []],
       ["push", "refs/tags/sdk-v0.1.0", []],
       ["pull_request", "refs/pull/1/merge", []],
@@ -1715,14 +1686,32 @@ esac
       expect(plan.outputs.chart).toBe(expression("steps.plan.outputs.k8s"));
     });
 
-    test("only the tag path waits for the release environment, once, at publish", () => {
-      expect(jobs.publish?.environment).toBe("release");
-      for (const name of ["index", "promote", "chart-publish"]) {
-        expect(jobs[name]?.environment).toBeUndefined();
+    // What its settings let through is decided there; what may ask is here.
+    test("one job opens the release environment, for a release on main alone", () => {
+      expect(
+        Object.entries(jobs)
+          .filter(([, job]) => job.environment !== undefined)
+          .map(([name, job]) => [name, job.environment]),
+      ).toEqual([["release-approve", "release"]]);
+      const release = true;
+      for (const [event, ref, opens] of [
+        ["push", "refs/heads/main", true],
+        ["workflow_dispatch", "refs/heads/main", true],
+        ["push", "refs/tags/v1.2.3", false],
+        ["workflow_dispatch", "refs/tags/v1.2.3", false],
+        ["workflow_dispatch", "refs/heads/feature", false],
+        ["pull_request", "refs/pull/1/merge", false],
+        ["schedule", "refs/heads/main", false],
+      ] as const) {
+        expect([
+          event,
+          ref,
+          runs("release-approve", { event, ref, release }),
+        ]).toEqual([event, ref, opens]);
       }
-      for (const name of ["publish", "index", "promote", "chart-publish"]) {
-        expect(jobs[`${name}-main`]?.environment).toBeUndefined();
-      }
+      expect(
+        runs("release-approve", { event: "push", ref: "refs/heads/main" }),
+      ).toBe(false);
     });
 
     test("buildx writes no attestation into an image: each platform stays one manifest the index joins", () => {
@@ -1746,7 +1735,7 @@ esac
       (job?.steps ?? []).findIndex((step) => step.name === name);
 
     test("publish attests the SBOM and provenance of the digest it checked, keyless and off the registry", () => {
-      for (const name of ["publish", "publish-main"]) {
+      for (const name of ["publish-main"]) {
         const job = jobs[name];
         const [sbom, provenance, ...rest] = attests(job);
         expect(rest).toEqual([]);
@@ -1798,7 +1787,7 @@ esac
     });
 
     test("index attests the provenance of the index digests it joined", () => {
-      for (const name of ["index", "index-main"]) {
+      for (const name of ["index-main"]) {
         const job = jobs[name];
         const [provenance, ...rest] = attests(job);
         expect(rest).toEqual([]);
@@ -1823,8 +1812,9 @@ esac
     });
 
     test("the index subjects line gives actions/attest one hex digest and name per image", () => {
-      const subjects =
-        jobs.index?.steps[at(jobs.index, "Index digests to attest")];
+      const subjects = jobs["index-main"]?.steps.find(
+        (step) => step.name === "Index digests to attest",
+      );
       const directory = mkdtempSync(join(tmpdir(), "index-subjects-"));
       try {
         mkdirSync(join(directory, "staged"));
@@ -1864,9 +1854,7 @@ esac
           idToken: job.permissions?.["id-token"],
           attestations: job.permissions?.attestations,
           pullRequest:
-            ["plan", "build", "supply-chain", "tag-conformance"].includes(
-              name,
-            ) ||
+            ["plan", "build", "supply-chain"].includes(name) ||
             runs(name, { event: "pull_request", ref: "refs/pull/1/merge" }),
         }));
 
@@ -1874,7 +1862,7 @@ esac
       expect(
         oidcHolders(jobs).sort((a, b) => a.name.localeCompare(b.name)),
       ).toEqual(
-        ["index", "index-main", "publish", "publish-main"].map((name) => ({
+        ["index-main", "publish-main"].map((name) => ({
           name,
           idToken: "write",
           attestations: "write",
@@ -2061,7 +2049,10 @@ esac
       ).toBe(false);
     });
 
-    test("every later tag-path writer is reachable only through the approved publish", () => {
+    // A run cancelled or failed before the tag leaves nothing named after the
+    // version, and one stopped after it goes on with the same tag: the images,
+    // then the chart, then the Release that points at both.
+    test("a release writes in one order: every check, the tag, the images, the chart, the Release", () => {
       const needsOf = (name: string): string[] => {
         const needs = jobs[name]?.needs;
         return needs === undefined ? [] : [needs].flat();
@@ -2076,26 +2067,92 @@ esac
         seen.add(name);
         return needsOf(name).some((next) => reaches(next, target, seen));
       };
-      for (const name of ["index", "promote", "chart-publish"]) {
-        expect(reaches(name, "publish")).toBe(true);
+      const order = [
+        "release-approve",
+        "release-tag",
+        "promote-release",
+        "chart-publish-release",
+        "release-publish",
+        "latest-release",
+      ];
+      for (const [i, name] of order.entries()) {
+        for (const before of order.slice(0, i)) {
+          expect([name, before, reaches(name, before)]).toEqual([
+            name,
+            before,
+            true,
+          ]);
+        }
+      }
+      for (const check of [
+        "release-gate",
+        "sources-release",
+        "worker-compat-release",
+        "release-asserts",
+        "release-stage",
+        "chart-release",
+      ]) {
+        expect([check, reaches("release-approve", check)]).toEqual([
+          check,
+          true,
+        ]);
+        // Nothing it needs writes, so it may stop at any point.
+        const held = Object.values(jobs[check]?.permissions ?? {});
+        expect([check, held.filter((right) => right !== "read")]).toEqual([
+          check,
+          [],
+        ]);
+      }
+      // A failed job stops the ones after it: none runs whatever happened.
+      for (const name of order.slice(0, -1)) {
+        expect([name, jobs[name]?.if]).toEqual([
+          name,
+          "needs.release-detect.outputs.tag != ''",
+        ]);
       }
     });
 
+    // The version is taken once promote-release starts, so what may stop the
+    // promotion is asked of the same records before.
+    test("the promotion publishes the records the checks before the tag read", () => {
+      const stage = jobs["release-stage"];
+      const promote = jobs["promote-release"];
+      expect(runsOf(stage)).toContain(
+        ".github/scripts/image-promote.sh staged digests check",
+      );
+      const uploads = (stage?.steps ?? [])
+        .filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
+        .map((step) => step.with?.name);
+      expect(uploads).toEqual([
+        "staged-digests-release",
+        "image-digests-published-release",
+      ]);
+      const downloads = (promote?.steps ?? [])
+        .filter((step) => step.uses?.startsWith("actions/download-artifact@"))
+        .map((step) => step.with?.name);
+      expect(downloads).toEqual(uploads);
+      expect((promote?.steps ?? []).flatMap((step) => step.run ?? [])).toEqual([
+        ".github/scripts/image-promote.sh staged digests",
+        "diff -r tested digests",
+      ]);
+    });
+
     test("the sources job holds no write, so it needs no approval", () => {
-      for (const name of ["sources", "sources-main"]) {
+      for (const name of ["sources-release", "sources-main"]) {
         expect(jobs[name]?.permissions).toBeUndefined();
         expect(jobs[name]?.environment).toBeUndefined();
       }
       expect(jobs["sources-main"]?.if).toBe(jobs["index-main"]?.if);
-      expect(jobs.sources?.if).toBe(jobs.publish?.if);
     });
 
     test("the chart follows its own path's promotion, and installs before it is pushed", () => {
-      expect(jobs.chart?.needs).toBe("promote");
       expect(jobs["chart-main"]?.needs).toEqual(["plan", "promote-main"]);
-      expect(jobs["chart-publish"]?.needs).toBe("chart");
       expect(jobs["chart-publish-main"]?.needs).toBe("chart-main");
-      for (const name of ["chart", "chart-main"]) {
+      expect(jobs["chart-release"]?.needs).toEqual([
+        "release-detect",
+        "release-stage",
+      ]);
+      for (const name of ["chart-release", "chart-main"]) {
         expect(jobs[name]?.permissions).toBeUndefined();
       }
       // A retry's main run promotes no main-<12>, so no chart of it either.
@@ -2103,12 +2160,12 @@ esac
       expect(jobs["chart-main"]?.if).toBe(
         `needs.plan.outputs.chart != 'false' && ${jobs["promote-main"]?.if}`,
       );
-      expect(jobs.chart?.if).toBe(jobs.publish?.if);
       expect(jobs["chart-publish-main"]?.if).toBe(jobs["promote-main"]?.if);
-      expect(jobs["chart-publish"]?.if).toBe(jobs.publish?.if);
-      expect(jobs["chart-main"]?.steps).toEqual(jobs.chart?.steps ?? []);
+      expect(jobs["chart-main"]?.steps).toEqual(
+        jobs["chart-release"]?.steps ?? [],
+      );
       expect(jobs["chart-publish-main"]?.steps).toEqual(
-        jobs["chart-publish"]?.steps ?? [],
+        jobs["chart-publish-release"]?.steps ?? [],
       );
       // Only a main chart's push may be tried again (chart-push.sh).
       expect(
@@ -2118,14 +2175,14 @@ esac
       ).toEqual([["chart-publish-main", "3"]]);
       expect(text.match(/CHART_PUSH_TRIES/g)).toHaveLength(1);
 
-      const steps = jobs.chart?.steps ?? [];
+      const steps = jobs["chart-main"]?.steps ?? [];
       const index = (needle: string) =>
         steps.findIndex((step) => (step.run ?? "").includes(needle));
       const packageStep = index("chart-package.ts published chart-out");
       const read = index("docker manifest inspect");
       const install = index("deploy/kind/up.sh");
-      // The suffix is empty on the main and pushed-tag paths, `-release` on
-      // the release by merge, so its artifacts do not meet main's.
+      // The suffix is empty on main's path and `-release` on a release's, so
+      // its artifacts do not meet main's.
       const suffix = expression("env.ARTIFACT_SUFFIX");
       const upload = steps.findIndex(
         (step) => step.with?.name === `chart${suffix}`,
@@ -2138,27 +2195,18 @@ esac
       expect(
         steps.flatMap((step) => step.with?.name ?? []).slice(0, 1),
       ).toEqual([`image-digests-published${suffix}`]);
-      expect(runsOf(jobs.chart)).not.toContain("docker login");
-      expect(runsOf(jobs["chart-publish"])).toContain("chart-push.sh");
+      expect(runsOf(jobs["chart-main"])).not.toContain("docker login");
+      expect(runsOf(jobs["chart-publish-main"])).toContain("chart-push.sh");
     });
 
-    test("both paths run one list of steps and promote after every image", () => {
-      for (const name of ["publish", "sources", "index", "promote"]) {
-        expect(jobs[`${name}-main`]?.steps).toEqual(jobs[name]?.steps ?? []);
-      }
-      // A chain per path: one job needing both would be skipped with the path
-      // that did not run, and always() would pass a failed one.
-      expect(jobs.sources?.needs).toBe("publish");
-      expect(jobs.index?.needs).toBe("sources");
-      // A release also waits for the worker compatibility gate, which runs
-      // on the same path after index (worker-compat.yml).
-      expect(jobs["worker-compat"]?.needs).toBe("index");
-      expect(jobs["worker-compat"]?.if).toBe(jobs.index?.if);
-      expect(jobs.promote?.needs).toEqual(["index", "worker-compat"]);
+    test("main's images are promoted after every image", () => {
+      expect(jobs["sources-main"]?.steps).toEqual(
+        jobs["sources-release"]?.steps ?? [],
+      );
       expect(jobs["sources-main"]?.needs).toBe("publish-main");
       expect(jobs["index-main"]?.needs).toBe("sources-main");
       expect(jobs["promote-main"]?.needs).toBe("index-main");
-      const publish = runsOf(jobs.publish);
+      const publish = runsOf(jobs["publish-main"]);
       expect(publish).toContain("git merge-base --is-ancestor");
       // The pull of the digest just pushed is the retried step; the smoke
       // that follows it is not.
@@ -2180,21 +2228,22 @@ esac
       expect(runsOf(jobs.build)).toContain(
         'image-licenses.sh "$APP" "$' + "{NAME}:sha-$" + '{GITHUB_SHA::12}"',
       );
-      // Shared steps: the tag path stays strict by the ref, not by the job,
-      // and the release by merge (RELEASE_REF set, run ref main) is strict too.
+      // Shared steps: a release sets RELEASE_REF, and is strict.
       expect(
-        jobs.sources?.steps.flatMap((step) => step.env?.SOURCES_MODE ?? []),
-      ).toEqual([
-        expression(
-          "env.RELEASE_REF == '' && github.ref == 'refs/heads/main' && 'main' || 'release'",
+        jobs["sources-main"]?.steps.flatMap(
+          (step) => step.env?.SOURCES_MODE ?? [],
         ),
-      ]);
-      expect(runsOf(jobs.sources)).toContain(
+      ).toEqual([expression("env.RELEASE_REF == '' && 'main' || 'release'")]);
+      expect(jobs["sources-main"]?.env).toBeUndefined();
+      expect(jobs["sources-release"]?.env?.RELEASE_REF).toBe(
+        `refs/tags/${expression("needs.release-detect.outputs.tag")}`,
+      );
+      expect(runsOf(jobs["sources-main"])).toContain(
         'image-sources.sh debian-sources unverified-sources "$SOURCES_MODE" held-sources-prior held-sources',
       );
       // A failed attempt hands its answers on, and the next one takes them
       // only from its own run and its own job.
-      for (const name of ["sources", "sources-main"]) {
+      for (const name of ["sources-main"]) {
         const steps = jobs[name]?.steps ?? [];
         const upload = steps.find((step) =>
           String(step.with?.name).startsWith("held-sources-"),
@@ -2212,21 +2261,23 @@ esac
         );
       }
       expect(
-        jobs.publish?.steps.flatMap((step) => step.with?.push ?? []),
+        jobs["publish-main"]?.steps.flatMap((step) => step.with?.push ?? []),
       ).toEqual([true]);
       expect(
-        jobs.publish?.steps.flatMap((step) => step.with?.tags ?? []),
+        jobs["publish-main"]?.steps.flatMap((step) => step.with?.tags ?? []),
       ).toEqual([expression("steps.meta.outputs.staging")]);
-      expect(runsOf(jobs.index)).toContain(
+      expect(runsOf(jobs["index-main"])).toContain(
         "image-index.sh arch-staged unverified-sources staged",
       );
-      expect(runsOf(jobs.promote)).toContain("image-promote.sh staged digests");
+      expect(runsOf(jobs["promote-main"])).toContain(
+        "image-promote.sh staged digests",
+      );
       // The digests of a run, for whatever reads them next.
       expect(
-        jobs.index?.steps.flatMap((step) => step.with?.name ?? []),
+        jobs["index-main"]?.steps.flatMap((step) => step.with?.name ?? []),
       ).toEqual(["unverified-sources", "staged-digests"]);
       expect(
-        jobs.promote?.steps.flatMap((step) => step.with?.name ?? []),
+        jobs["promote-main"]?.steps.flatMap((step) => step.with?.name ?? []),
       ).toEqual(["staged-digests", "image-digests-published"]);
     });
 
@@ -2237,18 +2288,15 @@ esac
           "github.event.pull_request.number || github.run_id",
         )}`,
       );
-      // Only PR runs are cancellable; tag, publish and deploy runs never are.
+      // Only PR runs are cancellable; publish and release runs never are.
       expect(concurrency["cancel-in-progress"]).toBe(
         expression("github.event_name == 'pull_request'"),
       );
-      // Tag promotions serialize per commit: two v* tags on one commit share
-      // sha-<12>, and the tag check is not atomic. Other commits never wait.
-      expect(jobs.promote?.concurrency).toEqual({
-        group: `images-promote-${expression("github.sha")}`,
-        "cancel-in-progress": false,
-      });
-      // In that group a queued entry would replace another merge's promotion.
-      expect(jobs["promote-main"]?.concurrency).toBeUndefined();
+      // In a shared group a queued entry would replace another's promotion.
+      // Two runs never promote one version: only one of them makes its tag.
+      for (const name of ["promote-main", "promote-release"]) {
+        expect(jobs[name]?.concurrency).toBeUndefined();
+      }
     });
   });
 
@@ -3957,13 +4005,14 @@ esac
         );
       const tagFile = (app: string, tag: string) =>
         join(directory, "tags", `${imageOf(app)}:${tag}`.replace(/[/:]/g, "_"));
-      const promote = (env: Record<string, string> = {}) => {
+      const promote = (env: Record<string, string> = {}, ...mode: string[]) => {
         const run = Bun.spawnSync(
           [
             "bash",
             join(root, ".github/scripts/image-promote.sh"),
             join(directory, "staged"),
             join(directory, "published"),
+            ...mode,
           ],
           {
             env: {
@@ -4040,6 +4089,35 @@ esac
       const refused = other.promote({ RELEASE_REF: "refs/heads/feature" });
       expect(refused.code).toBe(1);
       expect(other.creates()).toBe("");
+    });
+
+    test("a check writes no tag, and records what the promotion then records", () => {
+      const store = registry();
+      const env = { RELEASE_REF: "refs/tags/v1.2.3" };
+      expect(store.promote(env, "check").code).toBe(0);
+      expect(store.creates()).toBe("");
+      const checked = apps3.map(store.record);
+      expect(store.promote(env).code).toBe(0);
+      expect(store.creates()).not.toBe("");
+      expect(apps3.map(store.record)).toEqual(checked);
+    });
+
+    test("a check refuses a version whose image tag names another build", () => {
+      const store = registry();
+      writeFileSync(
+        store.tagFile("worker", "v1.2.3"),
+        digest("worker", "older"),
+      );
+      const run = store.promote({ RELEASE_REF: "refs/tags/v1.2.3" }, "check");
+      expect(run.code).toBe(1);
+      expect(run.out).toContain("refusing to move it");
+      expect(store.published()).toEqual([]);
+    });
+
+    test("a mode it does not know writes nothing", () => {
+      const store = registry();
+      expect(store.promote({}, "chek").code).toBe(2);
+      expect(store.creates()).toBe("");
     });
 
     test("any other ref writes nothing", () => {
@@ -4230,6 +4308,7 @@ describe("the conversation runtime in compose", () => {
         "CONVERSATION_TOPICS_DIR",
         "HTTPS_PROXY",
         "HTTP_PROXY",
+        "LOG_FORMAT",
         "LOG_LEVEL",
         "NODE_USE_ENV_PROXY",
         "NO_PROXY",
@@ -5211,7 +5290,7 @@ describe("compose layers", () => {
 
   // Workers send spans there through the proxy, which opens it without
   // asking: as the installation's own address no workspace row opens it.
-  test("the egress proxy is told the trace ingest the api hands workers, and none when it is unset", () => {
+  test("the egress proxy is told the telemetry ingest the api hands workers, set or not", () => {
     const ingestOf = (environment?: Record<string, string>) => {
       const services = render(LOCAL_LAYERS, environment).model?.services;
       return [
@@ -5219,11 +5298,11 @@ describe("compose layers", () => {
         services?.api?.environment?.TRACE_INGEST_URL,
       ];
     };
-    expect(ingestOf()).toEqual(["", ""]);
-    expect(ingestOf({ TRACE_INGEST_URL: "http://api:4319" })).toEqual([
-      "http://api:4319",
-      "http://api:4319",
-    ]);
+    const same = (url: string) => [url, url];
+    expect(ingestOf()).toEqual(same("http://api:4319"));
+    expect(ingestOf({ TRACE_INGEST_URL: "http://ingest:4319" })).toEqual(
+      same("http://ingest:4319"),
+    );
   });
 
   test.each([
@@ -5749,11 +5828,33 @@ describe("compose layers", () => {
     COMPOSE_RENDER_TIMEOUT_MS,
   );
 
-  // A restored database's unsent messages are deleted again by then.
-  test("the slack role starts after the API is ready, and still renders alone in its profile", () => {
+  test("every service the API waits on before it is ready starts without waiting for a ready API", () => {
+    const services = core as Record<
+      string,
+      {
+        environment?: Record<string, unknown>;
+        depends_on?: Record<string, { condition?: string }>;
+      }
+    >;
+    const names = String(
+      services.api?.environment?.INSTALLATION_COMPONENT_HOSTS,
+    )
+      .split(",")
+      // `?` marks one the API does not wait on.
+      .filter((name) => !name.endsWith("?") && name !== "api");
+    expect(names).toEqual(
+      expect.arrayContaining(["scheduler", "reconciler", "slack"]),
+    );
+    for (const name of names) {
+      const condition = services[name]?.depends_on?.api?.condition;
+      expect([name, condition]).not.toEqual([name, "service_healthy"]);
+    }
+  });
+
+  test("the slack role still renders alone in its profile", () => {
     // Compose refuses a required dependency on a service of another profile.
     expect(core.slack).toMatchObject({
-      depends_on: { api: { condition: "service_healthy", required: false } },
+      depends_on: { api: { condition: "service_started", required: false } },
     });
   });
 });
@@ -5771,20 +5872,14 @@ describe("worker compatibility runs before a release, not on every pull request"
   const compat = parse(".github/workflows/worker-compat.yml");
   const images = parse(".github/workflows/images.yml");
 
-  test("both release paths call it with the release being made", () => {
+  test("a release calls it with the release being made", () => {
     expect(Object.keys(compat.on.workflow_call?.inputs ?? {})).toEqual([
       "release_tag",
     ]);
     const callers = Object.entries(images.jobs).filter(
       ([, job]) => job.uses === "./.github/workflows/worker-compat.yml",
     );
-    expect(callers.map(([name]) => name).sort()).toEqual([
-      "worker-compat",
-      "worker-compat-release",
-    ]);
-    expect(images.jobs["worker-compat"]?.with?.release_tag).toBe(
-      "${{ github.ref_name }}",
-    );
+    expect(callers.map(([name]) => name)).toEqual(["worker-compat-release"]);
     expect(images.jobs["worker-compat-release"]?.with?.release_tag).toBe(
       "${{ needs.release-detect.outputs.tag }}",
     );

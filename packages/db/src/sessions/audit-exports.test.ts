@@ -12,6 +12,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresDecisionLog } from "../access-control/authz-decisions.ts";
+import { recordEgressDenial } from "../index.ts";
 import * as schema from "../schema.ts";
 import { workerCredentials } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
@@ -28,7 +29,6 @@ import {
   startAuditExport,
 } from "./audit-exports.ts";
 import { recordEgressAccess } from "./egress-accesses.ts";
-import { recordEgressDenial } from "./egress-denials.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -1005,6 +1005,17 @@ describe("a bundle", () => {
         "UPDATE audit_export_marks SET marked_at = now() - make_interval(mins => $1::int) WHERE row_id = $2",
         [10 - index, id],
       );
+    }
+    // Rows passed over hold up neither their own workspace nor another's.
+    for (const [except, workspaceId, ids] of [
+      [[a], second, [b]],
+      [[a, b], null, [none]],
+      [[a, b, none], first, [c]],
+    ] as const) {
+      const input = { table: "authz_decisions", ...ALL, except } as const;
+      const bundle = await pickAuditExportBundle(db, input);
+      expect(bundle?.workspaceId).toBe(workspaceId);
+      expect(bundle?.rows.map(({ id }) => id)).toEqual([...ids]);
     }
     const seen: [string | null, string[]][] = [];
     // Four rows: a pass that confirmed nothing would pick them for ever.

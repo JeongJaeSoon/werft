@@ -4,17 +4,17 @@ import { type JSX, type ReactNode, useState } from "react";
 
 import type { Locale } from "../../messages/index.ts";
 import { useWerft } from "../../provider.tsx";
-import { OPERATIONS_MESSAGES } from "./messages.ts";
-import { Box, Value } from "./placeholders.tsx";
-import { UsageCard } from "./usage-card.tsx";
-import { USAGE_COST_TREND_MESSAGES } from "./usage-cost-trend-messages.ts";
 import {
   type ChartOrTable,
   ChartTableSwitch,
   type CostColumn,
   CostTable,
-} from "./usage-daily-cost.tsx";
-import { dollarAxis, monthDay, TrendLine } from "./usage-trend.tsx";
+} from "./cost-table.tsx";
+import { OPERATIONS_MESSAGES } from "./messages.ts";
+import { Box, Value } from "./placeholders.tsx";
+import { UsageCard } from "./usage-card.tsx";
+import { USAGE_COST_TREND_MESSAGES } from "./usage-cost-trend-messages.ts";
+import { dollarAxis, LineKey, monthDay, TrendLine } from "./usage-trend.tsx";
 
 const DAY_MS = 86_400_000;
 const NAMED = 4;
@@ -40,14 +40,14 @@ const MESSAGES: Readonly<
   >
 > = {
   ko: {
-    title: "이번 달 누적",
+    title: "에이전트별 이번 달 누적",
     chart: (first, last) => `에이전트별 이번 달 누적 비용, ${first}–${last}`,
     empty: "이번 달에 쓴 비용이 없습니다.",
     note: (zone) =>
       `날은 예산과 같은 시간대(${zone})로 나눕니다. 나중에 금액이 고쳐지면 그날에 반영되어 줄이 내려갈 수 있습니다.`,
   },
   en: {
-    title: "This month, cumulative",
+    title: "This month by agent, cumulative",
     chart: (first, last) =>
       `Cumulative cost by agent this month, ${first}–${last}`,
     empty: "Nothing was spent this month.",
@@ -55,7 +55,7 @@ const MESSAGES: Readonly<
       `Days follow the budget's time zone (${zone}). An amount corrected later counts on the day of the correction, so a line can go down.`,
   },
   ja: {
-    title: "今月の累計",
+    title: "エージェント別の今月の累計",
     chart: (first, last) => `エージェント別の今月の累計費用、${first}–${last}`,
     empty: "今月使った費用はありません。",
     note: (zone) =>
@@ -219,18 +219,7 @@ export function BudgetTrendCard({
               <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-caption text-muted-foreground">
                 {lines.map((line) => (
                   <li key={line.id} className="flex min-w-0 items-center gap-2">
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 28 2"
-                      className="h-0.5 w-7 flex-none"
-                    >
-                      <path
-                        d="M0 1H28"
-                        className={line.stroke}
-                        strokeWidth={2}
-                        strokeDasharray={line.dash}
-                      />
-                    </svg>
+                    <LineKey stroke={line.stroke} dash={line.dash} />
                     <span className="wrap-anywhere">{line.name}</span>
                   </li>
                 ))}

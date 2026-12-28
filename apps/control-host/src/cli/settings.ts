@@ -1,4 +1,5 @@
 import { createPostgresSettingsDocumentStore } from "@werft-ai/db";
+import { printError } from "@werft-ai/observability";
 import {
   messageOf,
   parseSettingsDocument,
@@ -15,8 +16,8 @@ import { runParsedDatabaseCommand } from "./database-command.ts";
 const USAGE = `Usage: bun run apps/control-host/src/cli/settings.ts seed --document <file|->`;
 
 /**
- * An input file the operator named is missing or malformed: theirs to fix,
- * so the CLI prints the message without a stack.
+ * An input file the operator named is missing, unreadable or malformed: theirs
+ * to fix, so the CLI prints the message without a stack.
  */
 export class SettingsFileError extends Error {
   override name = "SettingsFileError";
@@ -44,16 +45,31 @@ export function parseSettingsCommand(argv: string[]): SettingsCommand {
 /** `-` is stdin: the document reaches a container through `exec -T`. */
 async function readDocument(path: string): Promise<unknown> {
   const file = path === "-" ? Bun.stdin : Bun.file(path);
-  if (path !== "-" && !(await file.exists())) {
-    throw new SettingsFileError(`${path} is missing`);
+  let text: string;
+  try {
+    text = await file.text();
+  } catch (error) {
+    throw unreadable(path, error);
   }
   try {
-    return JSON.parse(await file.text());
+    return JSON.parse(text);
   } catch (error) {
     throw new SettingsFileError(
       `${path} is not valid JSON: ${messageOf(error)}`,
     );
   }
+}
+
+/** A system error is about the file named; any other is returned as it is. */
+function unreadable(path: string, error: unknown): unknown {
+  const code = error instanceof Error && "code" in error ? error.code : "";
+  // Errno names only: Node's `ERR_*` codes are faults of the caller.
+  if (typeof code !== "string" || !/^E[A-Z0-9]+$/.test(code)) return error;
+  if (code === "ENOENT") return new SettingsFileError(`${path} is missing`);
+  if (code === "EISDIR") {
+    return new SettingsFileError(`${path} is a directory, not a file`);
+  }
+  return new SettingsFileError(`${path} cannot be read: ${messageOf(error)}`);
 }
 
 type Output = { out: (line: string) => void; err: (line: string) => void };
@@ -123,7 +139,7 @@ export async function runCommand(): Promise<void> {
         },
         {
           out: (line) => process.stdout.write(`${line}\n`),
-          err: (line) => process.stderr.write(`${line}\n`),
+          err: printError,
         },
       );
       if (!ok) process.exitCode = 1;

@@ -3007,7 +3007,7 @@ describe("an unasked turn its topic's place was refused, tried again", () => {
           endpoint: "https://api.anthropic.com",
           auth: {
             kind: "egress_token",
-            token: ["wec", randomUUID()].join("_"),
+            token: `wec_${randomUUID()}`,
           },
         },
         call: { max_tokens: 256 },

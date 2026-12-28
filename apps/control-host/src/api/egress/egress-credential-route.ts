@@ -4,7 +4,7 @@ import {
 } from "@werft-ai/db";
 import {
   GITHUB_PACKAGES_UPSTREAMS,
-  PUBLIC_PACKAGE_REGISTRIES,
+  PUBLIC_PACKAGE_HOSTS,
 } from "@werft-ai/platform";
 import { hostPortOf } from "../oidc/provider-http.ts";
 
@@ -23,13 +23,14 @@ export type CredentialSources = {
 
 /**
  * The host:ports every workspace's credential routes serve whatever it
- * registers: the public package registries, GitHub Packages and the object
- * store.
+ * registers: the public package registries, over plain HTTP as well, GitHub
+ * Packages and the object store.
  */
 function fixedCredentialKeys(objectStoreUrl: string | null): Set<string> {
-  const fixed = new Set<string>();
+  const fixed = new Set(
+    PUBLIC_PACKAGE_HOSTS.flatMap((host) => [`${host}:443`, `${host}:80`]),
+  );
   for (const url of [
-    ...Object.values(PUBLIC_PACKAGE_REGISTRIES),
     ...Object.values(GITHUB_PACKAGES_UPSTREAMS),
     ...(objectStoreUrl === null ? [] : [objectStoreUrl]),
   ]) {

@@ -20,6 +20,8 @@
 
 모델 호출과 도구는 같은 세션, 같은 시도 안에서 메시지 번호로만 잇습니다([`model-call-tools.ts`](../../packages/db/src/usage/model-call-tools.ts)). 한 시도에 같은 번호의 호출이 둘이면 어느 쪽에도 잇지 않습니다. 이벤트를 보관한 세션은 되돌릴 때까지 이어지지 않습니다.
 
+`model_calls`의 오래된 줄은 파일 저장소로 옮길 수 있고, 어느 날의 줄이 어느 파일에 있는지는 `model_call_archives`가 압니다([`model-call-archives.ts`](../../packages/db/src/limits/model-call-archives.ts)). 읽는 코드는 표와 파일을 함께 읽어야 하므로 `model_calls`를 바로 묻지 않고 [`usage/model-call-parts.ts`](../../packages/db/src/usage/model-call-parts.ts)를 거칩니다.
+
 턴 번호는 표마다 뜻이 다릅니다. 이름이 같은 `turn_id`여도 정의의 `turn`을 먼저 봅니다.
 
 | `turn` | 뜻 |
@@ -44,6 +46,8 @@
 | `conversation_calls` | 비용 | 대화의 호출이 얼마였나 | 해당 없음 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
 | `achievement_judgment_usage` | 비용 | 성과를 판정하는 호출이 얼마였나 | 해당 없음 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
 | `tool_calls` | 도구 | 어느 도구를 불렀고 되었나 | 남김 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
+| `package_versions` | 도구 | 공개 패키지의 어느 버전이 언제 처음, 마지막으로 설치되었나 | 해당 없음 | 설치한 공개 패키지의 버전 |
+| `session_package_versions` | 도구 | 세션이 공개 패키지의 어느 버전을 설치했나 | 지움 | 설치한 공개 패키지의 버전 |
 | `authz_decisions` | 감사 | 누가 무엇을 하려 했고 허락되었나 | 남김 | 권한 판정·도구 감사·바깥 접속 기록 |
 | `authz_decision_repeats` | 감사 | 같은 읽기 허용이 한 시간에 몇 번 더 있었나 | 해당 없음 | 권한 판정·도구 감사·바깥 접속 기록 |
 | `receipts` | 감사 | 명령이 어떻게 되었나 | 해당 없음 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
@@ -54,6 +58,15 @@
 | `launch_plans` | 감사 | 세션의 worker를 어떻게 돌리기로 정했나 | 남김 | worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 |
 | `inbound_events` | 감사 | 바깥의 무엇이 에이전트를 움직였나 | 남김 | worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 |
 | `slack_uninstall_purges` | 감사 | Slack 앱을 지울 때 무엇이 지워졌나 | 해당 없음 | worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 |
+
+## 모델 호출이 아주 많아지면
+
+대기열(Kafka 등)과 분석용 DB(ClickHouse 등)를 검토합니다. 다음 가운데 하나가 이어질 때입니다.
+
+- 호출을 적는 일이 다른 저장을 늦춘다.
+- 인덱스를 맞춘 뒤에도 30일 목록이나 합계가 몇 초씩 걸린다.
+- 하루 100만 건을 넘는다. 180일이면 약 180GB다(한 줄 약 1KB로 어림).
+- 옮긴 하루의 요약이나 연결 상태가 10초를 넘는다. 하루 100만 건에서 요약 약 10초, 연결 상태 18~20초였다(PGlite, 한 프로세스에서 하나씩 잰 값).
 
 ## 채널 대화의 기록을 지울 때
 

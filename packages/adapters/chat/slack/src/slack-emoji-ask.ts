@@ -18,11 +18,12 @@ import {
   type UserLocale,
   userLocaleSchema,
 } from "@werft-ai/contracts";
-import type {
-  AgentIdentityStore,
-  SurfaceBindingLookup,
-  SurfaceInboundClaim,
-  SurfaceOutboxWriter,
+import {
+  type AgentIdentityStore,
+  type SurfaceBindingLookup,
+  type SurfaceInboundClaim,
+  type SurfaceOutboxWriter,
+  surfaceDmRow,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackAudience } from "./slack-audience.ts";
@@ -32,6 +33,7 @@ import type {
   SlackThreadApi,
 } from "./slack-config-api.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
+import { slackEmojiPickKey } from "./slack-emoji-pick.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import {
   SlackInboundDeferred,
@@ -41,7 +43,13 @@ import {
 } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import type { SlackPostFile } from "./slack-post-files.ts";
-import { button, plain } from "./slack-prompts.ts";
+import { button } from "./slack-prompts.ts";
+import {
+  EPHEMERAL_UNREACHABLE,
+  slackNamedPost,
+  slackPostSender,
+} from "./slack-sender-name.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** An agent an emoji in a channel could be for. */
 export type SlackEmojiCandidate = {
@@ -164,21 +172,27 @@ export function slackReactedMessage(
 
 const BUTTONS_A_BLOCK = 25;
 
-/** The question to whoever put the emoji on, a button per agent. */
+/**
+ * The question to whoever put the emoji on, a button per agent. `from`: the
+ * channel and thread of the message, for a question asked elsewhere.
+ */
 export function slackEmojiPickMessage(input: {
   locale: UserLocale;
   ask: SlackEmojiAsk;
   postTs: string;
   ts: string;
   agents: readonly Pick<SlackEmojiCandidate, "agentId" | "name">[];
+  from?: { channelId: string; threadTs?: string };
 }): { text: string; blocks: unknown[] } {
-  const text = `${SLACK_EMOJI_ASK_SIGNS[input.ask]} ${SLACK_EMOJI_PICK_QUESTION[input.locale]}`;
+  const text = SLACK_EMOJI_PICK_QUESTION[input.locale];
   const buttons = input.agents.map((agent, index) => {
     const value: SlackEmojiPickValue = {
       a: agent.agentId,
       p: input.postTs,
       e: input.ask,
       t: input.ts,
+      ...(input.from === undefined ? {} : { c: input.from.channelId }),
+      ...(input.from?.threadTs === undefined ? {} : { h: input.from.threadTs }),
     };
     return button(
       agent.name,
@@ -194,7 +208,10 @@ export function slackEmojiPickMessage(input: {
       elements: buttons.slice(at, at + BUTTONS_A_BLOCK),
     });
   }
-  return { text, blocks: [{ type: "section", text: plain(text) }, ...rows] };
+  return {
+    text,
+    blocks: [...(slackWerftSaid("emoji.pick", text) ?? []), ...rows],
+  };
 }
 
 /**
@@ -210,6 +227,7 @@ export function createSlackReactionHandler(deps: {
   audience: Pick<SlackAudience, "authorUnheardReason">;
   readers: Pick<SurfaceOutboxWriter, "readerLocale">;
   notices: Pick<SlackNoticeSink, "record">;
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   slack: Pick<SlackBotApi, "userInfo"> &
     Pick<SlackBotSender, "postEphemeral"> &
     SlackThreadApi;
@@ -349,24 +367,64 @@ export function createSlackReactionHandler(deps: {
         const user = await deps.slack.userInfo(botToken, event.user);
         // Anyone else is no one's to ask: a mention of theirs says why.
         if (slackUserKindOf(user, claim.teamId) === "member") {
-          const sent = await deps.slack.postEphemeral(botToken, {
+          const locale = await localeOf();
+          // Asked for them all, so under none of their names.
+          const post = slackNamedPost(
+            (input: Parameters<typeof deps.slack.postEphemeral>[1]) =>
+              deps.slack.postEphemeral(botToken, input),
+            slackPostSender("werft", null, locale),
+          );
+          const question = {
+            locale,
+            ask,
+            postTs,
+            ts: event.event_ts,
+            agents: could,
+          };
+          const sent = await post({
             channelId,
             userId: event.user,
             threadTs: at.threadTs ?? "",
-            ...slackEmojiPickMessage({
-              locale: await localeOf(),
-              ask,
-              postTs,
-              ts: event.event_ts,
-              agents: could,
-            }),
+            ...slackEmojiPickMessage(question),
           });
           const body = sent.body as { ok?: unknown; error?: unknown } | null;
-          if (sent.httpStatus !== 200 || body?.ok !== true) {
+          const shown = sent.httpStatus === 200 && body?.ok === true;
+          if (!shown && !EPHEMERAL_UNREACHABLE.has(String(body?.error))) {
             throw new Error(
               `Slack did not show the question: ${String(body?.error ?? sent.httpStatus)}`,
             );
           }
+          await deps.outbox.enqueue(
+            surfaceDmRow(
+              {
+                workspaceId,
+                agentId,
+                appId: claim.slackAppId,
+                installationId: agent.installationId,
+                kind: "notice",
+                channelId,
+                threadTs: at.threadTs ?? postTs,
+                surfaceUserId: event.user,
+                sessionId: null,
+                sessionLinkId: null,
+                body: {
+                  tells: "emoji.pick",
+                  locale,
+                  ...slackEmojiPickMessage({
+                    ...question,
+                    from: { channelId, ...at },
+                  }),
+                },
+                dedupeKey: slackEmojiPickKey({
+                  slackAppId: claim.slackAppId,
+                  channelId,
+                  userId: event.user,
+                  value: { p: postTs, e: ask, t: event.event_ts },
+                }),
+              },
+              shown,
+            ),
+          );
           return;
         }
       } else if (first?.agentId !== agentId) return;

@@ -98,6 +98,7 @@ Werft는 API key로 부르는 삭제 API를 제공하지 않는다. 세션과 �
 | 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 세션 규칙 "이만큼 쉰 세션의 기록을 옮김"·"안 쓰는 세션 삭제" |
 | 권한 판정·도구 감사·바깥 접속 기록(닿은 주소, 막힌 주소, 등록한 연결로 나간 요청) | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
 | worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 | PostgreSQL | 무기한 | 없음 | 없음 |
+| 설치한 공개 패키지의 버전(`package_versions`·`session_package_versions`) | PostgreSQL | 무기한. 어느 버전이 처음과 마지막으로 언제 설치되었는지와, 세션마다 설치한 버전. 새 버전을 기다리지 않고 받았으면 그 까닭도 적는다 | 세션마다의 줄은 안 쓰는 세션 정리와 대화 삭제 때. 버전의 줄은 남는다(세션을 적지 않는다) | 없음 |
 | [감사 기록의 사본](#감사-기록의-사본) | checkpoint bucket `audit-log/` | 켠 설치에만 있고, 무기한 | 없음. 지우려면 운영자가 bucket에서 지운다 | 세션 규칙 "감사 기록의 사본을 파일 저장소에 두기" |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
 | Slack 비공개 채널 멤버 캐시 | PostgreSQL | `5`분 | reconciler·멤버 변동·앱 해제 시 즉시 | 없음 |
@@ -129,7 +130,7 @@ Werft는 API key로 부르는 삭제 API를 제공하지 않는다. 세션과 �
 
 ## 안 쓰는 세션 정리
 
-설치 설정 `session_cleanup_after_days`(기본 `0` 꺼짐, `30`–`3650`일)를 켜면 reconciler가 미사용 만료 `7`일 전 스레드·콘솔에 알린 뒤 만료 시 숨김 표시하고, `7`일 복구 유예 후 열린 세션을 닫아 purge job이 완전 삭제한다. 알림 후 스레드 활동이 있거나 대기·실행 중인 세션은 제외된다. 에이전트가 건 기다리기가 끝나지 않은 세션은 그 기다리기가 끝나거나 기한이 될 때까지 알리지도 숨기지도 않는다.
+설치 설정 `session_cleanup_after_days`(기본 `0` 꺼짐, `30`–`3650`일)를 켜면 reconciler가 미사용 만료 `7`일 전 스레드·콘솔에 알린 뒤 만료 시 숨김 표시하고, `7`일 복구 유예 후 열린 세션을 닫아 purge job이 완전 삭제한다. 알림 후 스레드 활동이 있거나 대기·실행 중인 세션은 제외된다. 에이전트가 건 기다리기가 끝나지 않은 세션은 그 기다리기가 끝나거나 기한이 될 때까지 알리지도 숨기지도 않는다. 때가 남은 [리마인드](/sessions/lifecycle#follow-ups)가 있는 스레드의 세션도 같다.
 
 - **삭제 범위**: 세션 이벤트, checkpoint 행·객체(`sessions/<id>/`), 보관 이벤트(`session-archive/`), push 기록, `slack_outbox`. 세션·turn 행은 뼈대만 남기고, receipt·도구 호출·사용량·PR·대화 기록·메모리는 유지한다(`purge_inactive_session` receipt 기록).
 - **일정과 수동 실행**: Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 하루 `1`회(UTC 자정) 실행한다. 백업과 겹치지 않게 실행한다([백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
@@ -228,7 +229,7 @@ lease(`5`분) 안에 사용량 보고가 없는 호출은 얼마를 썼는지 �
 
 세션 규칙 "감사 기록의 사본을 파일 저장소에 두기"(기본 꺼짐)를 켜면 reconciler가 이 설치의 모든 워크스페이스의 감사 행을 checkpoint bucket의 `audit-log/` 아래에 복사한다. 회사의 SIEM은 이 객체를 읽는다. Werft가 SIEM으로 직접 보내지는 않는다. object store를 끈 설치는 켤 수 없다.
 
-- **무엇이 가나.** `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`, `launch_plans`의 행이 간다. 켜기 전의 행도 간다. 끈 동안의 행은 다시 켜면 간다. 비밀 값은 가린다. 대화 내용은 이 표들에 없다.
+- **무엇이 가나.** `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`, `launch_plans`의 행이 간다. 켜기 전의 행도 간다. 끈 동안의 행은 다시 켜면 간다. 비밀 값은 가린다. 대화 내용은 이 표들에 없다. `receipts`의 행은 저장된 그대로 나가고, 주소에서는 로그인 정보와 쿼리를 뺀다.
 - **DB의 행은 그대로다.** 사본을 만들어도 DB에서 지우지 않으므로 DB와 백업의 크기는 줄지 않는다.
 - **확인한 것만 끝난 것으로 센다.** 객체를 올리고 다시 읽어 맞을 때만 끝난 것으로 적는다. 실패하면 다음 회차에 다시 올린다. 그래서 같은 행이 두 번 있을 수는 있어도 빠지지는 않는다.
 - **잠근다.** 보호 모드가 `locked`면 객체 version에 legal hold를 건다. 지워야 하면 운영자가 그 version의 legal hold를 풀고 지운다. checkpoint 정리와 세션 완전 삭제는 `audit-log/`를 건드리지 않는다. bucket의 만료 lifecycle도 두지 않는다.

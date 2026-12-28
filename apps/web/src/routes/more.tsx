@@ -12,7 +12,7 @@ import {
 } from "@werft-ai/ui";
 import { LogOut, Search, Users } from "lucide-react";
 import type { ReactNode } from "react";
-import { useMe, useOwnRoleLabel, useRole } from "../auth/guard.tsx";
+import { useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { MyAvatar } from "../components/agent-avatar.tsx";
 import { type NavItem, useNavGroups } from "../components/app-sidebar.tsx";
 import { openMenuSearch } from "../components/menu-search.tsx";
@@ -107,7 +107,7 @@ export function MoreScreen() {
 
 /** The overview's to-do count, the same rows it lists. */
 function TodoCount() {
-  const list = useHomeTodos(useMinute(true), false);
+  const list = useHomeTodos(useMinute(true));
   return (
     <ItemCount
       count={todoCount(list)}
@@ -146,8 +146,8 @@ export function MenuLink({
 
 /** Who is signed in: name, address and role, leading to their account. */
 function Person() {
+  const { t } = useI18n();
   const me = useMe();
-  const role = useRole();
   const label = useOwnRoleLabel();
   const name = me?.user?.display_name ?? me?.workspace?.name ?? "";
   return (
@@ -156,12 +156,13 @@ function Person() {
       chevron={true}
       lead={<MyAvatar />}
       title={name}
-      description={me?.user?.email}
-      end={
-        label ? (
-          <Badge variant={role === "admin" ? "violet" : "gray"}>{label}</Badge>
-        ) : undefined
+      description={
+        <>
+          {me?.user?.email}
+          <span className="block">{t("shell.more.note.account")}</span>
+        </>
       }
+      end={label ? <Badge variant="gray">{label}</Badge> : undefined}
     >
       <Link to="/account">{name}</Link>
     </PhoneMenuRow>

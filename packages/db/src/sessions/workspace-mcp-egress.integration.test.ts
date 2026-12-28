@@ -19,6 +19,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   createPostgresSessionPlaceChannels,
+  createPostgresSessionToolsStore,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
@@ -1033,8 +1034,8 @@ integration("workspace MCP servers in the claim and the egress", () => {
         return { installationId, binding, link };
       }
       const told = { shared: false, at: new Date() };
-      const placeOf = async (sessionId: string) =>
-        (await stateOf(sessionId, "tracker"))?.place;
+      const placeOf = (of: { sessionId: string }) =>
+        createPostgresSessionToolsStore(db).placeOf(of);
 
       test("a routine's turn in a person's thread is recorded as the routine's installation, naming its run", async () => {
         const { sessionId, workspaceId, agentId, releaseId, tracker } =
@@ -1134,30 +1135,30 @@ integration("workspace MCP servers in the claim and the egress", () => {
         });
       }, 60_000);
 
-      test("a web or API session is internal; a linked thread takes its channel's last word from Slack", async () => {
+      test("a web or API session may use connected tools; a linked thread takes its channel's last word from Slack", async () => {
         const { sessionId, workspaceId, agentId, releaseId } = await setup();
-        expect(await placeOf(sessionId)).toBe("internal");
+        expect(await placeOf({ sessionId })).toBe("open");
         const slack = await slackOf(workspaceId, agentId);
         const internal = await slack.binding("public_channel", "C1", told);
         await slack.link(sessionId, releaseId, internal, "C1");
-        expect(await placeOf(sessionId)).toBe("internal");
+        expect(await placeOf({ sessionId })).toBe("open");
         // A DM is internal though Slack is never asked of it.
         const dm = await slack.binding("dm", null, { shared: false, at: null });
         await slack.link(sessionId, releaseId, dm, "D1");
-        expect(await placeOf(sessionId)).toBe("internal");
+        expect(await placeOf({ sessionId })).toBe("open");
         // A channel never told is unconfirmed; one shared outward wins.
         const untold = await slack.binding("private_channel", "G1", {
           shared: false,
           at: null,
         });
         await slack.link(sessionId, releaseId, untold, "G1");
-        expect(await placeOf(sessionId)).toBe("unconfirmed");
+        expect(await placeOf({ sessionId })).toBe("unconfirmed");
         const shared = await slack.binding("public_channel", "C2", {
           shared: true,
           at: new Date(),
         });
         await slack.link(sessionId, releaseId, shared, "C2");
-        expect(await placeOf(sessionId)).toBe("external");
+        expect(await placeOf({ sessionId })).toBe("workspace_off");
       });
 
       test("a detached thread's channel still counts, and a shared channel told unshared later is internal again", async () => {
@@ -1168,12 +1169,12 @@ integration("workspace MCP servers in the claim and the egress", () => {
           at: new Date(),
         });
         await slack.link(sessionId, releaseId, shared, "C3", true);
-        expect(await placeOf(sessionId)).toBe("external");
+        expect(await placeOf({ sessionId })).toBe("workspace_off");
         await pool.query(
           "UPDATE surface_bindings SET external_shared = false, external_shared_at = now() WHERE id = $1",
           [shared],
         );
-        expect(await placeOf(sessionId)).toBe("internal");
+        expect(await placeOf({ sessionId })).toBe("open");
       });
 
       test("a channel told not shared is asked again: shared since with no event, or Slack not answering, it is no longer internal", async () => {
@@ -1187,25 +1188,25 @@ integration("workspace MCP servers in the claim and the egress", () => {
           at: at(60),
         });
         await slack.link(sessionId, releaseId, channel, "C5");
-        expect(await placeOf(sessionId)).toBe("internal");
+        expect(await placeOf({ sessionId })).toBe("open");
         // An ask Slack did not answer: what was told before it is not known now.
         await bindings.unconfirmExternalShared(agentId, "C5", at(50));
-        expect(await placeOf(sessionId)).toBe("unconfirmed");
+        expect(await placeOf({ sessionId })).toBe("unconfirmed");
         expect(
           await bindings.recordExternalShared(agentId, "C5", false, at(40)),
         ).toBe("internal");
-        expect(await placeOf(sessionId)).toBe("internal");
+        expect(await placeOf({ sessionId })).toBe("open");
         // An answer newer than the ask that failed stays.
         await bindings.unconfirmExternalShared(agentId, "C5", at(45));
-        expect(await placeOf(sessionId)).toBe("internal");
+        expect(await placeOf({ sessionId })).toBe("open");
         // The next input's ask finds it shared, no channel_shared having come.
         expect(
           await bindings.recordExternalShared(agentId, "C5", true, at(30)),
         ).toBe("external");
-        expect(await placeOf(sessionId)).toBe("external");
+        expect(await placeOf({ sessionId })).toBe("workspace_off");
         // A failed ask never undoes a share.
         await bindings.unconfirmExternalShared(agentId, "C5", at(0));
-        expect(await placeOf(sessionId)).toBe("external");
+        expect(await placeOf({ sessionId })).toBe("workspace_off");
       });
 
       test("a channel told not shared longer ago than that word holds is stale until asked again; a share stays a share; the channels to ask are the session's own", async () => {
@@ -1220,7 +1221,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
           at: old,
         });
         await slack.link(sessionId, releaseId, channel, "C6");
-        expect(await placeOf(sessionId)).toBe("stale");
+        expect(await placeOf({ sessionId })).toBe("stale");
         expect(
           (await createPostgresSessionPlaceChannels(db)({ sessionId })).map(
             (row) => [row.workspaceId, row.agentId, row.channelId],
@@ -1230,7 +1231,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         expect(
           await bindings.recordExternalShared(agentId, "C6", false, new Date()),
         ).toBe("internal");
-        expect(await placeOf(sessionId)).toBe("internal");
+        expect(await placeOf({ sessionId })).toBe("open");
         // A share told long ago is still a share.
         const other = await setup();
         const otherSlack = await slackOf(other.workspaceId, other.agentId);
@@ -1239,7 +1240,9 @@ integration("workspace MCP servers in the claim and the egress", () => {
           at: old,
         });
         await otherSlack.link(other.sessionId, other.releaseId, shared, "C7");
-        expect(await placeOf(other.sessionId)).toBe("external");
+        expect(await placeOf({ sessionId: other.sessionId })).toBe(
+          "workspace_off",
+        );
       });
 
       test("a parent conversation's channel counts through the agent's binding of it, and is unconfirmed without one", async () => {
@@ -1262,7 +1265,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
           .update(sessions)
           .set({ parentConversationId: conversationId })
           .where(eq(sessions.id, sessionId));
-        expect(await placeOf(sessionId)).toBe("unconfirmed");
+        expect(await placeOf({ sessionId })).toBe("unconfirmed");
         // A session about to be made under it asks about the same channel.
         const unmade = () =>
           createPostgresSessionPlaceChannels(db)({
@@ -1274,7 +1277,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
           shared: true,
           at: new Date(),
         });
-        expect(await placeOf(sessionId)).toBe("external");
+        expect(await placeOf({ sessionId })).toBe("workspace_off");
         expect(await unmade()).toEqual(["C9"]);
       });
 

@@ -109,7 +109,7 @@ export const authKo = {
   "invite.back": "이전",
   "invite.invalid.title": "초대 링크가 올바르지 않습니다",
   "invite.invalid.body":
-    "링크가 잘렸거나 바뀐 것 같습니다. 받은 링크 전체를 그대로 다시 여세요.",
+    "링크가 잘렸거나 바뀌었거나, 더 쓰지 않는 옛 링크일 수 있습니다. 받은 링크 전체를 그대로 다시 여세요. 그래도 열리지 않으면 초대한 사람에게 새 초대를 요청하세요.",
 };
 
 export const authEn: Record<keyof typeof authKo, string> = {
@@ -225,7 +225,7 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "invite.back": "Back",
   "invite.invalid.title": "This invite link is not valid",
   "invite.invalid.body":
-    "It looks cut short or changed. Open the full link you received again.",
+    "It may be cut short, changed, or an old link that is no longer used. Open the full link you received again. If it still does not open, ask whoever invited you for a new invite.",
 };
 
 export const authJa: Record<keyof typeof authKo, string> = {
@@ -344,5 +344,5 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "invite.back": "戻る",
   "invite.invalid.title": "招待リンクが正しくありません",
   "invite.invalid.body":
-    "リンクが途中で切れているか、変更されているようです。受け取ったリンク全体をもう一度開いてください。",
+    "リンクが途中で切れているか、変更されているか、もう使われていない古いリンクの可能性があります。受け取ったリンク全体をもう一度開いてください。それでも開けない場合は、招待した人に新しい招待を依頼してください。",
 };

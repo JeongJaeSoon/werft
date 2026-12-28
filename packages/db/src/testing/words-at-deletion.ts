@@ -66,6 +66,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   judgment_buffer_overflows: "slack_team_id slack_channel_id",
   judgment_channel_tallies: "slack_team_id slack_channel_id",
   mention_thread_statuses: "team_id channel_id thread_ts",
+  slack_held_files: "team_id channel_id ts file_id -name",
   slack_inbound_events:
     "team_id app_id event_id event_type event_subtype drop_reason -payload author_user_id conversation_key drop_fields trace_context",
   slack_emoji_asks: "team_id channel_id post_ts ts",
@@ -85,7 +86,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   sessions:
     "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
   turns:
-    "-message status -result_json attempt_id -terminal_reason slack_message trace_context usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
+    "-message status -result_json attempt_id -terminal_reason error_code slack_message trace_context usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
   pending_requests:
     "request_id attempt_id kind -payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
@@ -141,6 +142,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_candidate_releases: "released_body_sha256",
   memory_documents: "session_owner_id +path",
   memory_dropped_paths: "-path handed_attempt_id",
+  memory_folders: "key slack_team_id channel_id",
   memory_harvest_answers: "request_sha256 -answer",
   memory_harvest_refusals: "-path body_sha256 cause",
   memory_index_lines: "line_sha256 sources",
@@ -178,6 +180,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Usage and cost.
   budget_adjustments: "call_id",
   budget_reservations: "call_id resolution",
+  model_call_archives: "object_key version_id sha256",
   model_call_day_hours: "connection_id model ended_as",
   model_call_day_sums: "connection_id model kind ended_as",
   model_calls:
@@ -191,6 +194,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "exchange_id attempt_id model speed inference_geo request_model price_version",
   provider_usage_totals: "model priced_by",
   tool_call_days: "scope_key agent_key name",
+  turn_failed_totals: "error_code",
   turn_settled_totals: "status",
 
   // The platform's own work.
@@ -202,12 +206,20 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   idempotency_keys: "principal operation resource key payload_hash",
   installation_component_addresses: "addresses",
   installation_config: "key value",
+  installation_host_addresses: "host address",
   isolation_checks: "fingerprint reason_codes details node pod_uid",
+  monitoring_connections: "source target signals environment_url",
+  monitoring_metric_turns: "source told",
+  monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
+  package_advisory_list: "content sha256",
+  // Only what a public registry gave under that name: no private package's.
+  package_versions: "registry name version",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",
   storage_usage: "scope",
+  telemetry_sender_tokens: "token_hash",
   worker_image_packages: "digest packages",
 
   // Agents and what they may do.
@@ -228,7 +240,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:
-    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason",
+    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason character_kind character_color",
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",
@@ -242,7 +254,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   skill_repository_skills:
     "path name description license tree_sha passed_tree_sha listing_issues last_gate notice",
   surface_bindings:
-    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via",
+    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via shared_organizations",
 
   // The workspace, its people and its connections.
   api_connection_fields: "env_name placement param_name fake_prefix",
@@ -258,7 +270,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   egress_allow_requests: "host state scope reason",
   egress_bundle_entries: "kind host methods path_patterns network source",
   egress_bundles: "name note",
-  egress_cas: "state certificate fingerprint key_nonce key_ciphertext",
+  egress_cas:
+    "state certificate fingerprint key_nonce key_ciphertext wrapped_key key_ref",
   github_app_manifest_states: "state_hash owner_login",
   github_apps: "slug name html_url api_base permissions client_id",
   github_installation_snapshots: "installations",
@@ -269,6 +282,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   github_webhook_settings: "public_url",
   github_workspace_settings: "ceiling repository_ceiling pull_request",
   invites: "email token_hash",
+  key_custody: "key_ref work_key next_key_ref next_work_key",
   linked_accounts:
     "external_tenant external_user_id revoked_reason verified_via external_tenant_name external_user_name",
   login_methods: "issuer subject email_at_link",
@@ -281,7 +295,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   repository_configs:
     "repository_id branch reason head_commit good_commit good_config",
   retired_catalog_mcp: "name url credential_ref",
-  secret_values: "owner_ref purpose nonce ciphertext last4",
+  secret_values: "owner_ref purpose nonce ciphertext wrapped_key key_ref last4",
   setup_links: "token_hash email",
   // Asked of the agent's introduction alone, which a person typed.
   slack_app_questions: "tried_of made_of questions sent",

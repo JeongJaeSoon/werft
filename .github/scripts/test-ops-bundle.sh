@@ -2,7 +2,7 @@
 # The single-server release bundle: `test-ops-bundle.sh <tag> <release-manifest.json> <out dir>`
 # writes werft-test-ops-<tag>.tar.gz and its .sha256 into <out dir>.
 #
-# The bundle carries the compose files, the scripts, the postgres init SQL the
+# The bundle carries the compose files, the scripts, the packages/db files the
 # compose files mount and the release's own manifest, in the checkout's
 # layout, so scripts/test-ops.sh runs from it unchanged. It holds no image:
 # those are the digests the manifest names. Run from the repository root at
@@ -33,16 +33,16 @@ FILES=(
   infra/test-ops.release.example.json
 )
 
-# The files core mounts (the postgres init migrations and migrate's role
-# step), read from core so the two cannot drift.
+# The files core mounts (migrate's role step), read from core so the two
+# cannot drift.
 # A command substitution, not a process one: a failed sed stops the script.
 mounts=$(sed -n 's|^ *- \.\./\(packages/db/[^:]*\):.*|\1|p' infra/compose.core.yml)
-migrations=()
-while IFS= read -r path; do [ -z "$path" ] || migrations+=("$path"); done <<<"$mounts"
-test "${#migrations[@]}" -gt 0 || { echo "::error::compose.core.yml mounts no migration" >&2; exit 1; }
+mounted=()
+while IFS= read -r path; do [ -z "$path" ] || mounted+=("$path"); done <<<"$mounts"
+test "${#mounted[@]}" -gt 0 || { echo "::error::compose.core.yml mounts no file of packages/db" >&2; exit 1; }
 
 if [ "${1:-}" = --inputs ]; then
-  printf '%s\n' .github/scripts/test-ops-bundle.sh "${FILES[@]}" "${migrations[@]}"
+  printf '%s\n' .github/scripts/test-ops-bundle.sh "${FILES[@]}" "${mounted[@]}"
   exit 0
 fi
 
@@ -59,7 +59,7 @@ test "$(jq -r .tag "$manifest")" = "$tag" || { echo "::error::$manifest is the m
 work="$(mktemp -d)"
 trap 'rm -rf "${work:?}"' EXIT
 stage="${work}/${name}"
-for path in "${FILES[@]}" "${migrations[@]}"; do
+for path in "${FILES[@]}" "${mounted[@]}"; do
   test -f "$path" || { echo "::error::$path is missing" >&2; exit 1; }
   mkdir -p "${stage}/$(dirname "$path")"
   cp "$path" "${stage}/${path}"

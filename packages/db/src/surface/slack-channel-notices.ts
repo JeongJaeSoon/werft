@@ -12,8 +12,10 @@ import {
   type ChannelScopePlan,
   type ChannelSessionPlace,
   type SurfaceChannelNoticeTarget,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -71,13 +73,19 @@ export async function tellChannelNowPublic(
     .values({
       id: randomUUID(),
       ...to,
-      kind: "channel_scope_notice",
+      ...surfaceOutboxSaid({
+        kind: "channel_scope_notice",
+        body: {
+          tells: "channelNowPublic",
+          text: slackChannelNowPublicText(widened),
+          locale: "ko",
+        },
+      }),
       channelId: place.channelId,
       threadTs: "",
       slackUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: { text: slackChannelNowPublicText(widened), locale: "ko" },
       dedupeKey: `channel-public:${to.agentId}:${place.teamId}:${place.channelId}:${ref}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
@@ -106,13 +114,14 @@ const LISTENING_FROM = sql`surface_bindings b
   JOIN slack_apps sa ON sa.app_id = i.app_id`;
 
 // `stillListened`'s reading of every message, with the bot in the channel,
-// the channel neither archived nor deleted, the app and install live, and the
-// agent's first day begun.
+// the channel neither archived nor deleted, the app and install live, no
+// emergency stop, and the agent's first day begun.
 const LISTENS_TO_EVERY_MESSAGE = sql`b.surface = 'slack' AND b.status = 'ready'
   AND b.mode = 'on' AND ${heardListen("b")} = 'free' AND NOT b.external_shared
   AND b.revoked_at IS NULL AND b.membership = 'joined'
   AND b.external_surface_id IS NOT NULL AND b.surface_kind <> 'dm'
   AND a.status = 'active' AND a.deleted_at IS NULL
+  AND NOT ${workspaceStoppedOf(sql`b.workspace_id`)}
   AND a.conversation_rollout IN ('shadow', 'on')
   AND NOT a.conversation_shadow_awaits_invite
   AND i.status <> 'revoked' AND sa.state <> 'deleted'

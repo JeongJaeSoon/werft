@@ -202,7 +202,7 @@ export async function judgeClosedBatch(
     await deps.store.fail(batch.id, at());
     deps.logger.warn("Judgment batch failed", {
       batch_id: batch.id,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return;
   }

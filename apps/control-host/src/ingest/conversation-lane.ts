@@ -59,10 +59,28 @@ export function conversationTurnIdentity(
         : {}),
     },
     resource: {
+      "service.name": "werft-conversation-runtime",
+      "service.instance.id": lease.runtimeId.toLowerCase(),
       "werft.conversation_runtime_id": lease.runtimeId.toLowerCase(),
     },
   };
 }
+
+/** What the runtime's log lines are taken under: its bearer, with no turn. */
+export const runtimeLinesGrant = ({ id }: { id: string }): IngestGrant => ({
+  rateKey: `runtime:${id}`,
+  traceIds: async () => new Set(),
+  identity: {
+    span: {},
+    resource: {
+      "service.name": "werft-conversation-runtime",
+      "service.instance.id": id,
+    },
+  },
+  engine: null,
+  fenced: false,
+  ownProcess: false,
+});
 
 /**
  * The turn's row as it stands now. Refused in this order: no row (404), not
@@ -103,8 +121,20 @@ export function conversationTurnLane(deps: {
       rateKey: `turn:${hold.turnId}`,
       traceIds: async () => traceIds,
       identity: conversationTurnIdentity(lease, hold),
+      // No id of the turn: one engine serves the turns of its topic, and what
+      // it sends at once may be of two. Its place is the topic's either way.
+      engine: {
+        ids: {
+          "werft.workspace_id": hold.workspaceId,
+          "werft.agent_id": hold.agentId,
+          "werft.conversation_id": hold.conversationId,
+          "session.id": hold.conversationId,
+          "gen_ai.conversation.id": hold.conversationId,
+        },
+        place: { kind: "turn", id: hold.turnId },
+      },
       fenced: false,
-      metadataOnly: true,
+      ownProcess: false,
     };
   };
 }

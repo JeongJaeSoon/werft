@@ -107,6 +107,7 @@ function fakeApi(): GitHubApi {
     throw new Error("not used");
   };
   return {
+    history: {} as GitHubApi["history"],
     maxBodyLength: 65_536,
     getRepository: async () => ({
       id: 1,
@@ -125,6 +126,7 @@ function fakeApi(): GitHubApi {
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: unused,
+    pullRequestsOpenedFrom: unused,
     hasActiveWorkflow: unused,
     isAncestor: unused,
     createPullRequest: unused,
@@ -1453,6 +1455,29 @@ describe("credentials and receipts", () => {
       },
     ]);
     expect(await gate.configRead({ ...read, repositoryId: "gone" })).toBeNull();
+  });
+
+  test("[보안] a lockfile read gets a token that only reads contents and pull requests, with a receipt", async () => {
+    const { gate, receipts, author } = harness();
+    const read = { workspaceId: "owner-a", repositoryId: "app" };
+    expect(await gate.lockfileRead(read)).not.toBeNull();
+    const permissions = { contents: "read", pull_requests: "read" } as const;
+    expect(
+      author?.issued.map((token) => [token.use, token.permissions]),
+    ).toEqual([["lockfile_read", permissions]]);
+    expect(
+      receipts.map(({ operation, result }) => [operation, result]),
+    ).toEqual([
+      [
+        "mint_github_token",
+        expect.objectContaining({ purpose: "lockfile_read", permissions }),
+      ],
+    ]);
+    expect(
+      await gate.lockfileRead({ ...read, repositoryId: "gone" }),
+    ).toBeNull();
+    const without = harness({ author: null });
+    expect(await without.gate.lockfileRead(read)).toBeNull();
   });
 
   test("the switch turned off refuses the next grant though the connection still caches a credential", async () => {

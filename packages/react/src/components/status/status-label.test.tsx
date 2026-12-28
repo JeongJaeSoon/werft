@@ -332,6 +332,9 @@ describe("상태 어휘", () => {
 
   test.each([
     [{ status: "stopped", admission_state: "recovery_required" }, false],
+    // At its last save, a person's next message away from going on.
+    [{ status: "idle", admission_state: "recovery_required" }, true],
+    [{ status: "failed", admission_state: "recovery_required" }, false],
     [{ status: "stopped", admission_state: "paused" }, false],
     [{ status: "idle", admission_state: "stopped" }, true],
     [{ status: "failed", admission_state: "stopped" }, false],

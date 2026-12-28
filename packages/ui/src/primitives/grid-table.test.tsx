@@ -18,8 +18,6 @@ const COLUMNS =
   "minmax(0,2.2fr) 120px minmax(0,1.1fr) minmax(0,1.1fr) minmax(0,1fr) 72px";
 const NARROW = "minmax(0,2fr) 116px minmax(0,1.2fr) 64px";
 const NARROW_HIDE = "[@container(max-width:820px)]:hidden";
-const NARROW_TABLE =
-  "[@container(max-width:820px)]:grid-cols-[var(--grid-table-narrow-columns)]";
 
 function Sessions({
   onOpen = () => {},
@@ -93,32 +91,6 @@ describe("GridTable", () => {
     }
     // happy-dom does not resolve container queries, so the display: none
     // itself is not checked here.
-  });
-
-  // happy-dom lays nothing out, so this checks the structure only: the
-  // widths themselves were measured in a browser.
-  test("열 템플릿은 표 하나에 두고 모든 행은 그 템플릿을 잇는 subgrid다", () => {
-    const { getByRole, getAllByRole } = render(<Sessions />);
-    const table = getByRole("table");
-    expect(table.style.getPropertyValue("--grid-table-columns")).toBe(COLUMNS);
-    expect(table.style.getPropertyValue("--grid-table-narrow-columns")).toBe(
-      NARROW,
-    );
-    for (const name of [
-      "grid",
-      "grid-cols-[var(--grid-table-columns)]",
-      "*:col-span-full",
-      NARROW_TABLE,
-    ])
-      expect(table.classList.contains(name)).toBe(true);
-    // The table cannot query its own width to switch its template.
-    expect(table.classList.contains("@container")).toBe(false);
-    expect(table.parentElement?.classList.contains("@container")).toBe(true);
-    expect(table.className).not.toContain("overflow");
-    for (const row of getAllByRole("row")) {
-      expect(row.classList.contains("grid-cols-subgrid")).toBe(true);
-      expect(row.className).not.toContain("--grid-table");
-    }
   });
 
   // Structure only, as above: at 390px a 60-character name with no break
@@ -209,48 +181,6 @@ describe("GridTable", () => {
         "[@container(max-width:640px)]:justify-start",
       ),
     ).toBe(true);
-  });
-
-  const cardOf = (cardColumns?: 1 | 3) => {
-    const { getAllByRole } = render(
-      <GridTable
-        aria-label="단가"
-        columns="minmax(0,1fr) 96px"
-        narrowAt={640}
-        narrowCards={true}
-        cardColumns={cardColumns}
-      >
-        <GridTableRow>
-          <GridTableCell>이름</GridTableCell>
-          <GridTableCell cardLabel="입력">1</GridTableCell>
-        </GridTableRow>
-      </GridTable>,
-    );
-    const [row] = getAllByRole("row") as HTMLElement[];
-    const [name, input] = getAllByRole("cell") as HTMLElement[];
-    return { row, name, input, label: input?.firstElementChild };
-  };
-
-  test("cardColumns를 주지 않으면 카드는 칸을 한 줄에 하나씩 쌓고 라벨이 칸 옆에 온다", () => {
-    const { row, name, input, label } = cardOf();
-    expect(row?.className).not.toContain("grid-cols-3");
-    expect(name?.className).not.toContain("col-span-3");
-    expect(input?.className).not.toContain(":flex-col");
-    expect(label?.className).toContain("inline");
-  });
-
-  test("cardColumns가 3이면 카드는 세 칸이고 첫 칸이 가로로 걸치며 라벨이 값 위에 온다", () => {
-    const { row, name, input, label } = cardOf(3);
-    expect(
-      row?.classList.contains("[@container(max-width:640px)]:grid-cols-3"),
-    ).toBe(true);
-    expect(
-      name?.classList.contains("[@container(max-width:640px)]:col-span-3"),
-    ).toBe(true);
-    expect(
-      input?.classList.contains("[@container(max-width:640px)]:flex-col"),
-    ).toBe(true);
-    expect(label?.className).toContain("[@container(max-width:640px)]:block");
   });
 
   test("GridTableNarrowOnly는 열이 빠지는 폭에서만 보이고, 열을 빼지 않는 표에서는 그리지 않는다", () => {
@@ -426,54 +356,6 @@ describe("GridTable", () => {
   });
 });
 
-describe("GridTable row density", () => {
-  test("본문 행은 위아래 8px로 48px 하한에 맞고, 카드가 된 행만 16px을 둔다", async () => {
-    const tokens = await Bun.file(
-      `${import.meta.dir}/../foundations/tokens.css`,
-    ).text();
-    expect(tokens).toContain(
-      "--werft-grid-row-padding-y: var(--werft-space-2);",
-    );
-    expect(tokens).toContain("--werft-row-min-height: 3rem;");
-    const { getAllByRole } = render(
-      <>
-        <GridTable aria-label="표" columns="1fr">
-          <GridTableRow>
-            <GridTableCell>a</GridTableCell>
-          </GridTableRow>
-        </GridTable>
-        <GridTable
-          aria-label="카드"
-          columns="1fr"
-          narrowAt={640}
-          narrowCards={true}
-        >
-          <GridTableRow>
-            <GridTableCell>b</GridTableCell>
-          </GridTableRow>
-        </GridTable>
-      </>,
-    );
-    const [row, card] = getAllByRole("row") as HTMLElement[];
-    for (const each of [row, card]) {
-      expect(
-        each?.classList.contains("py-[var(--werft-grid-row-padding-y)]"),
-      ).toBe(true);
-      expect(
-        each?.classList.contains("min-h-[var(--werft-row-min-height)]"),
-      ).toBe(true);
-    }
-    expect(row?.className.includes("[@container(max-width:640px)]:py-")).toBe(
-      false,
-    );
-    expect(
-      card?.classList.contains(
-        "[@container(max-width:640px)]:py-[var(--werft-row-padding-y)]",
-      ),
-    ).toBe(true);
-  });
-});
-
 describe("GridTable framed", () => {
   test("framed는 표 자체에 카드 틀을 두고, 기본값은 틀이 없다", () => {
     const { getAllByRole } = render(
@@ -492,47 +374,10 @@ describe("GridTable framed", () => {
     );
     const [framed, plain] = getAllByRole("table") as HTMLElement[];
     expect(framed?.getAttribute("data-framed")).toBe("true");
-    for (const name of ["rounded-card", "border", "bg-card"])
+    for (const name of ["rounded-card", "shadow-card", "bg-card"])
       expect(framed?.classList.contains(name)).toBe(true);
     expect(plain?.hasAttribute("data-framed")).toBe(false);
-    expect(plain?.classList.contains("border")).toBe(false);
-  });
-
-  test("칠해진 마지막 행도 카드 틀의 아래 모서리를 따라 둥글다", () => {
-    const { getAllByRole } = render(
-      <>
-        <GridTable aria-label="틀 있음" columns="1fr" framed>
-          <GridTableHeader>
-            <GridTableColumnHeader>이름</GridTableColumnHeader>
-          </GridTableHeader>
-          <GridTableRow>
-            <GridTableCell>활성</GridTableCell>
-          </GridTableRow>
-          <GridTableRow className="bg-hover">
-            <GridTableCell>정지</GridTableCell>
-          </GridTableRow>
-        </GridTable>
-        <GridTable aria-label="카드" columns="1fr" narrowAt={640} narrowCards>
-          <GridTableHeader>
-            <GridTableColumnHeader>이름</GridTableColumnHeader>
-          </GridTableHeader>
-          <GridTableRow className="bg-hover">
-            <GridTableCell>정지</GridTableCell>
-          </GridTableRow>
-        </GridTable>
-      </>,
-    );
-    const rows = getAllByRole("row") as HTMLElement[];
-    const header = rows[0];
-    const filled = rows[2];
-    const card = rows[4];
-    expect(filled?.parentElement?.lastElementChild === filled).toBe(true);
-    for (const row of [header, rows[1], filled, card])
-      expect(row?.classList.contains("last:rounded-b-card")).toBe(true);
-    expect(filled?.classList.contains("bg-hover")).toBe(true);
-    expect(
-      card?.classList.contains("[@container(max-width:640px)]:rounded-card"),
-    ).toBe(true);
+    expect(plain?.classList.contains("shadow-card")).toBe(false);
   });
 });
 

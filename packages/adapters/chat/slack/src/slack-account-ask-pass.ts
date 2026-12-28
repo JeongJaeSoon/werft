@@ -1,4 +1,9 @@
-import { DEFAULT_USER_LOCALE, slackOwnAccountText } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  type SlackNoticeName,
+  type SlackSaid,
+  slackOwnAccountText,
+} from "@werft-ai/contracts";
 import type {
   AccountAskDue,
   AccountAskPassStore,
@@ -15,14 +20,18 @@ import {
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
 import { escapeMrkdwn, mention } from "./slack-prompts.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** How long a channel Slack says nothing of is asked about again. */
 const PLACE_UNKNOWN_FOR_MS = 10 * 60_000;
 
+type Said = SlackSaid & { blocks: unknown[] };
+
 /** One of Werft's own lines, with the mentions and links written in it. */
-const lineOf = (text: string) => ({
+const lineOf = (tells: SlackNoticeName, text: string): Said => ({
+  tells,
   text,
-  blocks: [{ type: "context", elements: [{ type: "mrkdwn", text }] }],
+  blocks: slackWerftSaid(tells, text) ?? [],
 });
 
 /**
@@ -50,10 +59,7 @@ export function createSlackAccountAskPass(deps: {
 }) {
   const { store } = deps;
 
-  const alone = (
-    to: AccountAskDue | AttachedTurnUnposted,
-    said: { text: string; blocks: unknown[] },
-  ) => ({
+  const alone = (to: AccountAskDue | AttachedTurnUnposted, said: Said) => ({
     workspaceId: to.workspaceId,
     agentId: to.agentId,
     appId: to.slackAppId,
@@ -69,7 +75,7 @@ export function createSlackAccountAskPass(deps: {
   const toRequester = (
     due: AccountAskDue,
     key: "mcp_ask" | "mcp_ask_still",
-    said: { text: string; blocks: unknown[] },
+    said: Said,
   ): SurfaceOutboxEntry => ({
     ...alone(due, said),
     sessionLinkId: due.sessionLinkId,
@@ -81,22 +87,23 @@ export function createSlackAccountAskPass(deps: {
   async function tellUnposted(turn: AttachedTurnUnposted): Promise<void> {
     const web = sessionUrl(deps.consoleOrigin, turn.sessionId);
     const locale = turn.locale ?? DEFAULT_USER_LOCALE;
-    const said = lineOf(
+    const word =
+      turn.post === undefined
+        ? "silent"
+        : turn.post.end === "unreviewed"
+          ? "changed"
+          : "dropped";
+    const said =
       turn.post?.end === "unconfirmed"
-        ? SLACK_OUTBOX_MESSAGES[locale].uncertain
-        : slackOwnAccountText(
-            locale,
-            ownAccountWordAt(
-              turn.threadTs,
-              turn.post === undefined
-                ? "silent"
-                : turn.post.end === "unreviewed"
-                  ? "changed"
-                  : "dropped",
+        ? lineOf("answer.unconfirmed", SLACK_OUTBOX_MESSAGES[locale].uncertain)
+        : lineOf(
+            `account.${word}`,
+            slackOwnAccountText(
+              locale,
+              ownAccountWordAt(turn.threadTs, word),
+              web === undefined ? {} : { web },
             ),
-            web === undefined ? {} : { web },
-          ),
-    );
+          );
     await deps.outbox.enqueue({
       ...alone(turn, said),
       sessionLinkId: null,
@@ -127,7 +134,7 @@ export function createSlackAccountAskPass(deps: {
         server: escapeMrkdwn(due.serverName),
       });
       await deps.outbox.enqueue(
-        toRequester(due, "mcp_ask_still", lineOf(text)),
+        toRequester(due, "mcp_ask_still", lineOf("account.declined", text)),
       );
       return store.drop(due.id);
     }
@@ -149,7 +156,8 @@ export function createSlackAccountAskPass(deps: {
     });
     // The card first: one queued twice is one, and a question open with no
     // card would never be answered.
-    await deps.outbox.enqueue(toRequester(due, "mcp_ask", card));
+    const tells = kind === "connect" ? "account.connect" : "account.ask";
+    await deps.outbox.enqueue(toRequester(due, "mcp_ask", { tells, ...card }));
     await store.opened(due.id, mcpAskOffered(kind));
   }
 

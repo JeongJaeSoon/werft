@@ -19,6 +19,17 @@ export const INSTALLATION_HOSTS_PENDING_CAUSES = [
 export type InstallationHostsPendingCause =
   (typeof INSTALLATION_HOSTS_PENDING_CAUSES)[number];
 
+/** Why the outside key service did not open or wrap the key of a stored value. */
+export const KEY_SERVICE_REASONS = [
+  "no_answer",
+  "no_credentials",
+  "key_disabled",
+  "key_missing",
+  "no_permission",
+  "refused",
+] as const;
+export type KeyServiceReason = (typeof KEY_SERVICE_REASONS)[number];
+
 /** What the console tells admins about the installation itself. */
 export const installationStatusSchema = z.object({
   /** INSTALLATION_PROFILE: `test` trades production guarantees for a trial. */
@@ -46,6 +57,18 @@ export const installationStatusSchema = z.object({
         since: z.string(),
       }),
     ])
+    .optional(),
+  /**
+   * What keeps stored credentials from being opened or kept now, in an
+   * installation whose key is an outside key service's. Absent while nothing
+   * does, and from an API that does not say.
+   */
+  key_service_trouble: z
+    .object({
+      reason: z.enum(KEY_SERVICE_REASONS),
+      /** When it was first seen, ISO 8601. */
+      since: z.string(),
+    })
     .optional(),
 });
 export type InstallationStatus = z.infer<typeof installationStatusSchema>;

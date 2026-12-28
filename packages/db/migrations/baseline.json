@@ -1,0 +1,3041 @@
+{
+  "tag": "20261226193415_baseline",
+  "release": "v0.6.21",
+  "migrations": [
+    {
+      "tag": "0000_gifted_morg",
+      "when": 1789327320867,
+      "hash": "bc3463f9e5df04e826165c13ff6d83b9abd10f5faab0025f561722d692c2457f"
+    },
+    {
+      "tag": "0001_giant_sphinx",
+      "when": 1789350514043,
+      "hash": "5bddc757824267c9e0fa61a1c14773cdf904aa02bebe183e86f810acab5caffb"
+    },
+    {
+      "tag": "0002_thin_victor_mancha",
+      "when": 1789974075589,
+      "hash": "2119bab668bfbcbf8a9b4724c16f6caed58c1039e4c3d6cc2ad4216d09a36276"
+    },
+    {
+      "tag": "0003_lethal_blue_blade",
+      "when": 1789975685236,
+      "hash": "a46c7ab85b874a72ed4d8e0e44796478ebd67871a7169b4c446e2343a8474d50"
+    },
+    {
+      "tag": "0004_calm_blue_shield",
+      "when": 1790013597168,
+      "hash": "d165ee7994a75f2c21b457b16ea3ccad64ab33160c922821831153fc786df059"
+    },
+    {
+      "tag": "0005_uneven_gargoyle",
+      "when": 1790040846827,
+      "hash": "4ce6a5b5b0b633cea236a998ba0092cb8ca558cff42b0f3c79d9ee3033e4b8e2"
+    },
+    {
+      "tag": "0006_steady_cobalt_man",
+      "when": 1790056862765,
+      "hash": "ede587fec55439c35e679d2e3053c4ce3d7e6ca89a6e00d975558e16570e9e75"
+    },
+    {
+      "tag": "0007_typical_butterfly",
+      "when": 1790065919468,
+      "hash": "371963c53bea2e4736dd936a8bc72a034291533ce46f7b16a8628dce71fd03d0"
+    },
+    {
+      "tag": "0008_even_barracuda",
+      "when": 1790102084484,
+      "hash": "52dcd9e9ca8a118eb69f90e440fa2f62a8a0ce819c354058455a7200c2c8be96"
+    },
+    {
+      "tag": "0100_auth_identity",
+      "when": 1790114154729,
+      "hash": "98ded523d3f6d9de9bde341f0d4385abe0b35100d19b5c1f2d99b2a640e4d547"
+    },
+    {
+      "tag": "0101_aspiring_luckman",
+      "when": 1790115218982,
+      "hash": "52295cbcaa365560ffc187c726a6a86b2fcdbe73ddd957ad0e60da71842b3b30"
+    },
+    {
+      "tag": "0102_charming_exodus",
+      "when": 1790127342028,
+      "hash": "20c5805ecd844e5e3cd60dcbfa9b50969206ac9a19498345346eeb1a9a6281ba"
+    },
+    {
+      "tag": "0103_calm_daimon_hellstrom",
+      "when": 1790134510320,
+      "hash": "1017cb030986f2106fa43c33fc5edd594db1988f224342475cfd5bca696e50d4"
+    },
+    {
+      "tag": "0104_goofy_barracuda",
+      "when": 1790136488001,
+      "hash": "4cb8fb7081aca1f1069358048585c1c62ff63a5d162a2763e5fe47e8b6dcb4e4"
+    },
+    {
+      "tag": "0105_wet_warpath",
+      "when": 1790139012881,
+      "hash": "5a7cf71f0e1a1d21a2e89753d84f7c5ecab2e8a594bd0fb6951269a08275c99d"
+    },
+    {
+      "tag": "0106_material_colossus",
+      "when": 1790153618596,
+      "hash": "72a8ad41649f1bb4a1b2083fa639776f68049c03aea7b559f952f47093190c24"
+    },
+    {
+      "tag": "0107_installation_limits",
+      "when": 1790157839835,
+      "hash": "5b79e8c64e17347fa1f43c620afb62fced77f77b181f8db650b281177ee3d38e"
+    },
+    {
+      "tag": "0108_workers_lease_deadline",
+      "when": 1790160348518,
+      "hash": "e03f107a41b9124858c1d9e4c1ce809ff98137e2c7ccda551e628a35fcc1db06"
+    },
+    {
+      "tag": "0109_dapper_loa",
+      "when": 1790162648499,
+      "hash": "de1ae4683a122d793b8672d88839dd38cb2e34ea76e88ae6695d421ad9c2c1ef"
+    },
+    {
+      "tag": "0110_spicy_aqueduct",
+      "when": 1790164768381,
+      "hash": "bae1e649a8959ccffe63289576b2e56952f61b1bfa67577565c51b3eb65746cb"
+    },
+    {
+      "tag": "0111_next_havok",
+      "when": 1790167511526,
+      "hash": "e4316c7e07f6a92197dadce4f74c14c7797751f04a242f6480bffea5b614af47"
+    },
+    {
+      "tag": "0112_chilly_chamber",
+      "when": 1790182719153,
+      "hash": "7e1da8ac9e7fdea5c3d8dec307659055fc676c5d5fc39b97f0d42564632c2fad"
+    },
+    {
+      "tag": "0113_session_context_reset",
+      "when": 1790187391300,
+      "hash": "3a4c6342b7d8a8713203cb5077154f5f25d24d064322ae0d09e2cd83eafee296"
+    },
+    {
+      "tag": "0114_input_announcement",
+      "when": 1790188474904,
+      "hash": "81fbfe5cb42734f3c442bab75db8d0f4d33371cf72234d422ad7ad2f1b4bca0d"
+    },
+    {
+      "tag": "0115_execution_revocation",
+      "when": 1790197496885,
+      "hash": "2ea9bf2e4b71817af5c19fc13b943807023780b7899d90533855c698264d7e20"
+    },
+    {
+      "tag": "0116_numerous_lord_hawal",
+      "when": 1790200342459,
+      "hash": "b617667a963dea620b70d79ba67b3d876319bba616ca9d0205d374847655d889"
+    },
+    {
+      "tag": "0117_worker_credentials_purpose",
+      "when": 1790200723348,
+      "hash": "bda589662bc1b81bfdb18cbae3692435654cb79b4d04045d35388f6f21247d1b"
+    },
+    {
+      "tag": "0118_restore_failure_backoff",
+      "when": 1790209354663,
+      "hash": "d666d3abee4752309f7eac9d4137e3fc366d8f29c0b0639147ef77d14334d37c"
+    },
+    {
+      "tag": "0119_session_profile_fingerprint",
+      "when": 1790229985734,
+      "hash": "b8d5bea8af4cb12ab605af0896d0c4abe3ffff555d406b456fb2e325a882b92f"
+    },
+    {
+      "tag": "0120_worker_credentials_object_store",
+      "when": 1790232488784,
+      "hash": "414f2d9e945054cd351b0a094345f9dfc3d2c87a11085e001aa563638856afce"
+    },
+    {
+      "tag": "0121_catalog_authority",
+      "when": 1790234663314,
+      "hash": "223816b12b312abf2650999e874e80c0bb9bb790b0613973bbaa376ced1b4c3c"
+    },
+    {
+      "tag": "0122_launch_drain_requested",
+      "when": 1790239243354,
+      "hash": "4a471f209bc4061d0ff469b6359255646a194b4522f4758f2850bd39943b21d7"
+    },
+    {
+      "tag": "0123_session_partition",
+      "when": 1790242322212,
+      "hash": "05af3f5aeb1147637b32b47d6589b82c2dbc5cd4c0e5884204c6506fd32cee8c"
+    },
+    {
+      "tag": "0124_provider_usage",
+      "when": 1790417547213,
+      "hash": "9b895501a28e0c4c7a0cf2ba0b51c2fff094ce735f16577d26cb0dae4916191c"
+    },
+    {
+      "tag": "0125_provider_usage_speed_tools",
+      "when": 1790420561306,
+      "hash": "3d2ebe90b3dd0b5d5a870c8e4d32e4d71dccfe90f500756b01dd68ac3be55205"
+    },
+    {
+      "tag": "0126_provider_usage_inference_geo",
+      "when": 1790422912197,
+      "hash": "6f5798f6a190c7008dad72d56bac599a726797b97ff7462984a65fefc666e541"
+    },
+    {
+      "tag": "0127_session_provider_tokens",
+      "when": 1791421968279,
+      "hash": "eb0ea86905a63b21e8f71887b3414fa83e13fdc4a2f295bf1cdfe0c6b881b7df"
+    },
+    {
+      "tag": "0128_session_unmetered_billing",
+      "when": 1791425691250,
+      "hash": "cab85b777b42fb04f625f47f9c0666e7820a5dbacdb4c572695d308ffea952e9"
+    },
+    {
+      "tag": "0129_session_provider_tokens_cap",
+      "when": 1791428394897,
+      "hash": "b2ab8614a26bc6f8c0df1de43574ab06c70e23adbec75812321edcf1693d51cb"
+    },
+    {
+      "tag": "0130_session_provider_tokens_clamp",
+      "when": 1791479111152,
+      "hash": "3ea8e1b67063fb46a08557bebd5d0464351061e189f8ef6631dd798e3dbd5ef2"
+    },
+    {
+      "tag": "0131_push_requests",
+      "when": 1791836163415,
+      "hash": "c831ac9ac561f781487c0f58fed16f63edbe35eca6a22d483fdd0f0c9195a7ab"
+    },
+    {
+      "tag": "0132_push_request_lease",
+      "when": 1791842717231,
+      "hash": "8db1c0b5b39496bbd3eb6f1856ac06f7eb34478990a895ae240d44639fa8f023"
+    },
+    {
+      "tag": "0133_pull_request_push_request",
+      "when": 1791849374721,
+      "hash": "1824b7d5b30f468792543db1fca541187646825e14c5e18480bf5838dcc52314"
+    },
+    {
+      "tag": "0134_account_recovery",
+      "when": 1791849375721,
+      "hash": "364132dd3d8f2519c4406017b5976b30ffa052ef8f4295581d50e3767ca8247a"
+    },
+    {
+      "tag": "0135_slack_installations",
+      "when": 1791849376721,
+      "hash": "fe698aa679f69e8b286c40199853207d8d3e147e4be571daf7eb70a9ba270a7f"
+    },
+    {
+      "tag": "0136_api_key_kind_actor",
+      "when": 1791849377721,
+      "hash": "5e0946fb8d9d0c9278296dc6a429a6f82d0fe77c5459b11d2c6762f1c08d46ae"
+    },
+    {
+      "tag": "0137_authz_decisions",
+      "when": 1791849378721,
+      "hash": "a84d31a688a7b18e18c937ff671f6b8577051c6aa7fb5e84fad6691529deb47c"
+    },
+    {
+      "tag": "0138_login_methods",
+      "when": 1791849379721,
+      "hash": "db677f374f5a18fd32469e53d984985e623b9543974003aa854a88b43700c4f9"
+    },
+    {
+      "tag": "0139_agents",
+      "when": 1791849380721,
+      "hash": "f0770b3e9231bab1c7709dc026f8d3a26e1a7654b8f783c0f6287ddb19975558"
+    },
+    {
+      "tag": "0140_pending_approval_record",
+      "when": 1791849381721,
+      "hash": "1715024205a10d6cdd7cbd93e7c9a19c7557ca7361088f35735d57762833ec67"
+    },
+    {
+      "tag": "0141_linked_accounts",
+      "when": 1791849382721,
+      "hash": "cd34883a013107fe46d592d57c76a93379f4b4fa8b1222b3589d80c20640fb7f"
+    },
+    {
+      "tag": "0142_agent_admins",
+      "when": 1791849383721,
+      "hash": "bad1250988fb15b5a044a2306a362d33f1161150958c17c54a22a80180d80362"
+    },
+    {
+      "tag": "0143_credential_bindings",
+      "when": 1791849384721,
+      "hash": "cd35732f5f65f51da11a4bff5bfc419c01d395367f052b282b58c16e7dde04c9"
+    },
+    {
+      "tag": "0144_agent_identities",
+      "when": 1791849385721,
+      "hash": "2bb177dbca4602319f8d0b93ac1f68b5ca9352f85be31ed81a42cea2a15e4835"
+    },
+    {
+      "tag": "0145_member_teams",
+      "when": 1791849386721,
+      "hash": "ba5142800c4cc01f3122513a957f0443ee65164f0d2bb07655bfca3eedd279aa"
+    },
+    {
+      "tag": "0146_session_shares",
+      "when": 1791849387721,
+      "hash": "7f9cd916f8586ddaf9ece1702038f0c9c0ae098221db28150860397967d3d82f"
+    },
+    {
+      "tag": "0147_attempt_checkpoint_profile",
+      "when": 1791849388721,
+      "hash": "776ba3aca92c06e0f30ab9370bb82c000f44505003cbf9e7525a89035719bd65"
+    },
+    {
+      "tag": "0148_session_closing",
+      "when": 1792579364205,
+      "hash": "c3dc527cda954899d01c9c9c0b2ad7db36f5c4822d4fd07fd5171da0ca7261ce"
+    },
+    {
+      "tag": "0149_checkpoint_transcript_bytes",
+      "when": 1792618688732,
+      "hash": "eb23f53e87e5033f9bc3d8926e9a9f0e0fd277d281a3011506ad7f8ddafe052a"
+    },
+    {
+      "tag": "0150_session_repository_mode",
+      "when": 1792685519228,
+      "hash": "55e1f7254ab1a23aecf950afa0027b525e78f61c8f98373cc0349a86dc2818d2"
+    },
+    {
+      "tag": "0151_secret_values",
+      "when": 1792753224270,
+      "hash": "781598389154c4fe536a9d7f271909fd8aae8b934d60c2a4143e8803a3a11dee"
+    },
+    {
+      "tag": "0152_surface_bindings",
+      "when": 1792759217555,
+      "hash": "50f60c5f8d656c35c80a41a4e951e2365d6eab20667133b13d1900542a580af7"
+    },
+    {
+      "tag": "0153_worker_credentials_mcp",
+      "when": 1792761098312,
+      "hash": "d48ca102f217cdb069313874ac1658c0f5169406f86cc93073e3a5ce9f021f6b"
+    },
+    {
+      "tag": "0154_slack_apps",
+      "when": 1792764661793,
+      "hash": "5feb1dd41c0da2b61be6ccceafebdd738ee55157ebcb01e356b86406339ad65b"
+    },
+    {
+      "tag": "0155_session_title",
+      "when": 1792771669292,
+      "hash": "7b86140557a927cda10d288939dd95235da9f57efb9e04452eba29ec853d751d"
+    },
+    {
+      "tag": "0156_slack_install_states",
+      "when": 1792778097780,
+      "hash": "36366cda8085e76663b3a18775d2e8c1ee7a81e63fefcb55c920bb10f3a52dfc"
+    },
+    {
+      "tag": "0157_slack_inbound_events",
+      "when": 1792783875370,
+      "hash": "25b4e9e7ee9a39513d06fa72e748d4d8df3c3bd98b74c518c1464bab3c6ccfe2"
+    },
+    {
+      "tag": "0158_session_channel",
+      "when": 1792794385461,
+      "hash": "9cf913f56eaaecdbc4b4ac17b17057d99790e7191852b7d3308662efd0785899"
+    },
+    {
+      "tag": "0159_session_model",
+      "when": 1792804127635,
+      "hash": "cdb6a866b602614bc2c44cd691f9435b79a2c8446725cb8fa42149bb4e5ff48f"
+    },
+    {
+      "tag": "0160_slack_inbound_claims",
+      "when": 1792806566720,
+      "hash": "e20fc29bd2b6eae5d5b0113bda5d7902db73bd68cdd25b887889569b6dd06cd2"
+    },
+    {
+      "tag": "0161_session_links",
+      "when": 1792811435448,
+      "hash": "de240bfd6be5357d04dcb9a6c784193877b59852dbeffdc41c5dd5cb4391c421"
+    },
+    {
+      "tag": "0162_api_key_last_used",
+      "when": 1792841323940,
+      "hash": "378f379488c2c58a627f5df96fafa82e6901aeb25867ca3ade238afb39f5d80a"
+    },
+    {
+      "tag": "0163_api_key_agent_kind",
+      "when": 1792863446190,
+      "hash": "6ffa4cf3f9e741ce1b46789582f442a2cacf936bf877b247717791218f232e84"
+    },
+    {
+      "tag": "0164_slack_outbox",
+      "when": 1792880164091,
+      "hash": "896bed18a618e90298cd80b3f21bf0c9b06090358c1d3c4d0fd12781252b3da0"
+    },
+    {
+      "tag": "0165_slack_app_read_settings",
+      "when": 1792899229884,
+      "hash": "a1e106c749241dcc46bb8958e6109dcd15457af90ff9c0f7605c88aac4b4e9b2"
+    },
+    {
+      "tag": "0166_channel_membership",
+      "when": 1792911299561,
+      "hash": "4145795b11cbd94fd0602e67a38e4a2157c0e88d08e774b2179de9cb4ac6b649"
+    },
+    {
+      "tag": "0167_linked_account_names",
+      "when": 1792919449905,
+      "hash": "234723c90ea10a4b59f5296df59698f1659984bbf8c6d835621ac4c6dacbb539"
+    },
+    {
+      "tag": "0168_sessions_created_at",
+      "when": 1792923315525,
+      "hash": "8e01f33fec38eb480165f6a60d07e760af31d770964466a4f8e82bcdf0f196df"
+    },
+    {
+      "tag": "0169_usage_breakdown_rollup",
+      "when": 1792923419088,
+      "hash": "3c3d7c83bcd39631d93daf6834ae3fd39298dce1867160cfb5a0e398379d70ac"
+    },
+    {
+      "tag": "0170_tool_calls",
+      "when": 1792936457051,
+      "hash": "6b3b02b8beddd009fcd93ddd79292820a6fce3f43fd971ef229985859af914b6"
+    },
+    {
+      "tag": "0171_tool_calls_session_name",
+      "when": 1792942860118,
+      "hash": "db12a903f4a81e22adee3e8d0547867da47e89f90c294a44887d87f87a57a6a0"
+    },
+    {
+      "tag": "0172_await_park",
+      "when": 1793024280973,
+      "hash": "7152052a70a118c585610ac5f4d5ee7267c8ade7083cbe5fd74f0b305b990f2c"
+    },
+    {
+      "tag": "0173_checkpoint_outputs",
+      "when": 1793039780346,
+      "hash": "1407e1bb89f9191378a19d6cf052c78d61dd146059741b2d5e99f3c605cb89a8"
+    },
+    {
+      "tag": "0174_workspace_profiles",
+      "when": 1793056702867,
+      "hash": "dd58ff163d4f0d3c874e7c4083037a9e48713abf4c0151254676bb68a0c8bc4a"
+    },
+    {
+      "tag": "0175_agent_release_note",
+      "when": 1793057972722,
+      "hash": "830924ff902bf792d03a234b747d1fc19140c3b02763954ef9b40371c2f86238"
+    },
+    {
+      "tag": "0176_agent_release_repository",
+      "when": 1793064116269,
+      "hash": "ff4b0891c316fc51cdbe6a17f9404f70a3dcd06439a575a3c3f32c34937909a7"
+    },
+    {
+      "tag": "0177_settlement_reason",
+      "when": 1793066704021,
+      "hash": "5620a9aa35df173975aca8ad641e8e1bc8493da6fab788d4bd34549e8b088bdd"
+    },
+    {
+      "tag": "0178_tool_descriptions",
+      "when": 1793067884185,
+      "hash": "a5324cd1d432b7119503c6d13185107efde82960462fa6c11ea3107bc50d1ac0"
+    },
+    {
+      "tag": "0179_session_title_source",
+      "when": 1793070279065,
+      "hash": "a413a5b25b05b973cd3df9f0eddbdf77c0fb00f2cd61a957820a42e65db1d476"
+    },
+    {
+      "tag": "0180_turn_continuations",
+      "when": 1793075276791,
+      "hash": "26a1c9c6819eb79b5ee9ff5fbd0d60072e4f79b72a455bfca084e0b30910ad2a"
+    },
+    {
+      "tag": "0181_approval_checkpoints",
+      "when": 1793089956427,
+      "hash": "996a4f75ec54700ef0e2c9c7d04d43b0dc05cd62ce72bc016f1ea02145526b31"
+    },
+    {
+      "tag": "0182_neutral_fields",
+      "when": 1793093040138,
+      "hash": "38d64ca341180be5fc237e4e70ce9565c006fe7419540268c1fbfc837c01c231"
+    },
+    {
+      "tag": "0183_slack_default_use_mention",
+      "when": 1793128601385,
+      "hash": "07e2adb45d09ee26967d94fe94bf1c11278fd5f8cc4c432b1965947de669a9f5"
+    },
+    {
+      "tag": "0184_slack_events_url",
+      "when": 1793133186445,
+      "hash": "c0f70d893e0fc60c44496c5a1e4b2555a82ac0d154fa57cc1674637f37dc05ff"
+    },
+    {
+      "tag": "0185_turn_channel",
+      "when": 1793139460733,
+      "hash": "fb2353b5ab08db8747861b1123f3e4b7ec776de589fe27de73ffbd6de902c57a"
+    },
+    {
+      "tag": "0186_slack_outbox_instruction",
+      "when": 1793140842344,
+      "hash": "57bcc67d97e214181f161404b4a50b800d35ff1a15ebb12b3e102973852d6c9c"
+    },
+    {
+      "tag": "0187_installation_profiles",
+      "when": 1793170234679,
+      "hash": "691f9fdc8da9eec87574228b54505b452feb55bad90143498bb0ebca6c7ae0cc"
+    },
+    {
+      "tag": "0188_slack_mention_only",
+      "when": 1793182393669,
+      "hash": "50a2b99c4bd6763c8454543097bc6d53499efd3d487f12b920d77b39c7c23f21"
+    },
+    {
+      "tag": "0189_drop_slack_default_mode",
+      "when": 1793182413000,
+      "hash": "78d03413833eb8238da61b761486d032f68dd3d158ce54a6f2bc05cf5449ffdd"
+    },
+    {
+      "tag": "0190_installation_profile_blocks",
+      "when": 1793187420337,
+      "hash": "10dfd09c8cab262cabe82a25de6a4172bcd829e78ca970c6967c9e42ffa941f5"
+    },
+    {
+      "tag": "0191_user_locale",
+      "when": 1793263655633,
+      "hash": "f3d0e69f988e62b99b8df6f84275040fee149204d1a70ac3e59af0d4226f0ace"
+    },
+    {
+      "tag": "0192_github_apps",
+      "when": 1793297150285,
+      "hash": "9f334c47f110dad0321ae4314fe963ee272444906901769625fec10cbb16a2d6"
+    },
+    {
+      "tag": "0193_turn_slack_message",
+      "when": 1793333244316,
+      "hash": "dc72fbd4be17766b140340198e0773a52ef31501213a7c9efa18833628528d4b"
+    },
+    {
+      "tag": "0194_github_agent_settings",
+      "when": 1793345629870,
+      "hash": "24f516365a26ad7d90ad0373d4ad4806309cde31a0cc2594433e2e1ad100a280"
+    },
+    {
+      "tag": "0195_github_workflow_dispatches",
+      "when": 1793354912725,
+      "hash": "769ed6c2714ed0e284dcb90d8ba01ee3f504f71f8a8964b9645e2f557a9ab3e8"
+    },
+    {
+      "tag": "0196_checkpoint_runtime",
+      "when": 1793379107057,
+      "hash": "fac0b6aa22de05b8a683a4ccec73529fc43f03abd4b95a7261ab0693a9aec421"
+    },
+    {
+      "tag": "0197_github_app_client_id",
+      "when": 1793384602649,
+      "hash": "ab846be4ce7054e23e941f8df85718f899de9ae7a4f062cbf29208e951f58e13"
+    },
+    {
+      "tag": "0198_session_runtime_pin",
+      "when": 1793388036828,
+      "hash": "ab9cf1f6f672401d348a660dfb95e8c048e5a287d8524fcc0a16bf5add83ad75"
+    },
+    {
+      "tag": "0199_worker_image_runtime",
+      "when": 1793390947247,
+      "hash": "aa7a0c4275b29d73ab24f642475624bee076a25a4a4c15168202547ee066f302"
+    },
+    {
+      "tag": "0200_session_outcomes",
+      "when": 1793395920110,
+      "hash": "858a6c07d275f1d007aede246f5f06cae1a76f42049ceba8b368c43595e010ad"
+    },
+    {
+      "tag": "0201_session_data_rollups",
+      "when": 1793507107541,
+      "hash": "14760cc258586ad30c68a8f998d577dde37bb29e6023a897a7663bb1a8d3e19e"
+    },
+    {
+      "tag": "0202_session_event_archives",
+      "when": 1793521192793,
+      "hash": "216a0e02f18e62b2b0e03c3356fbac94259fb0a78b0608bdfe41f30e2a1e308b"
+    },
+    {
+      "tag": "0203_worker_credentials_packages",
+      "when": 1793530539978,
+      "hash": "e93f9a7476ed373342a606c5c547a02aecf5d46d553f106c80e90eec3c3ea619"
+    },
+    {
+      "tag": "0204_push_request_targets",
+      "when": 1793543212403,
+      "hash": "6dc9677927c5e51c61dea7e26b79e9ed0a01c2df249e9a5e636eca37735fb5fa"
+    },
+    {
+      "tag": "0205_github_packages_settings",
+      "when": 1793544870380,
+      "hash": "99223262571be45fe70ef00fd44d1fd33bd856882cab862cdd0a87a065769869"
+    },
+    {
+      "tag": "0206_catalog_repositories",
+      "when": 1793548597369,
+      "hash": "b08a5e9d357a02693d638b5276f9f164a8841bfb2660002308fb7f32bae4d33e"
+    },
+    {
+      "tag": "0207_session_attached_repositories",
+      "when": 1793550485753,
+      "hash": "ed1e3f1ff3fdee2f19a65de591fa01b8310140eef3f6b1add5d43fe7350ede23"
+    },
+    {
+      "tag": "0208_github_app_repository_selection",
+      "when": 1793558755818,
+      "hash": "668da7638b01923bde58db31039a1dc326cb41bc3d88070ad24489b76d56c6d7"
+    },
+    {
+      "tag": "0209_session_outcome_reviews",
+      "when": 1793563247981,
+      "hash": "aba5735211830c24c6f19998e70d156f8acb22003ed0a42da8c3321ab4a63502"
+    },
+    {
+      "tag": "0210_github_app_manifest_states",
+      "when": 1793567291458,
+      "hash": "2694d949f565f333557f1cfed586ac48a01494284b2c3b0d296622b8aaae7f96"
+    },
+    {
+      "tag": "0211_achievement_rules",
+      "when": 1793570695686,
+      "hash": "99f78a3c39688df2748f638f5007fc05b114eb34f4cfe61b9f8ef7d33002b64b"
+    },
+    {
+      "tag": "0212_achievement_judgments",
+      "when": 1793574915675,
+      "hash": "ffe25318ace05d00b9932d76b4ab04c034bb67b0641dd5e8806fe199a01d6e86"
+    },
+    {
+      "tag": "0213_session_attached_without_repository",
+      "when": 1793580377864,
+      "hash": "ca39946fa8e1b5c03a72adea4c98298e2673919b3ecc647a367efaaaab84ded8"
+    },
+    {
+      "tag": "0214_achievement_judgment_costs",
+      "when": 1793585379899,
+      "hash": "b857b08bc943bf9713dc011ff0adb884bf6b16f0d69d633f48aecda81bcdffbf"
+    },
+    {
+      "tag": "0215_drop_queued_judgment_index",
+      "when": 1793585380628,
+      "hash": "d60f9ca24be43f0b07d2a2385bdc80213dc525deafd9c90ebe2e40e132413fcd"
+    },
+    {
+      "tag": "0216_session_repository_attachments",
+      "when": 1793590471329,
+      "hash": "d02af057064104f6d80f2c01d387ae45f312bed696e735e171f9dc6beff6252b"
+    },
+    {
+      "tag": "0217_achievement_judge_errors",
+      "when": 1793594772541,
+      "hash": "fdd753f467378a6b316f7fd6a120d6064f1a95f0354c4a3f28b51a2d3ade3113"
+    },
+    {
+      "tag": "0218_achievement_judgment_threshold",
+      "when": 1793604083452,
+      "hash": "699eeac79f4c1566aeb2f6cffb1e2e9b7f432e3cd977513302d542bbfdb42de5"
+    },
+    {
+      "tag": "0219_github_app_connections",
+      "when": 1793621571906,
+      "hash": "93128375233f4026f37d2a456abf363f6ebc8104bed865552f4e4700aa766a6f"
+    },
+    {
+      "tag": "0220_agent_description",
+      "when": 1793623860001,
+      "hash": "f41c73d0be35fdb05ebf09cf47e6993a17cd68152daadec7cea6c5801ce8c13c"
+    },
+    {
+      "tag": "0221_github_installation_records",
+      "when": 1793627397667,
+      "hash": "fdc541b15f879be09a779299107a22794fd647758c3d88aeda19ced71b11b120"
+    },
+    {
+      "tag": "0222_push_continuations",
+      "when": 1793635168052,
+      "hash": "15604f29481c7f73a879941e3140a6e6e5ef3b4117bc6115e9eade0959c99924"
+    },
+    {
+      "tag": "0223_managing_team",
+      "when": 1793640411271,
+      "hash": "248f039b71addbc0d30ff94887308b9850cd7a542244303fc76ac4b2333295f3"
+    },
+    {
+      "tag": "0224_push_follow_ups",
+      "when": 1793697910187,
+      "hash": "052c4b35004f21b09ea07f5d62d06cb457b40cc26e6a29117a31f54bc6c46f49"
+    },
+    {
+      "tag": "0225_installation_settings",
+      "when": 1793720476185,
+      "hash": "6f532ccf03b795bb1680c794e0b76a7ec6175f52964b0dedec73030fbf8837e2"
+    },
+    {
+      "tag": "0226_slack_thread_status",
+      "when": 1793733401698,
+      "hash": "ff85b2b608df895980988eb346617262aec788fee3ae6b2359250ddb31bac41f"
+    },
+    {
+      "tag": "0227_profile_deny",
+      "when": 1793737715827,
+      "hash": "72276bd5fa64508d6619f9914a594e8ca8771b19d6a86330a8fbf83a621a5b81"
+    },
+    {
+      "tag": "0228_slack_card_settle",
+      "when": 1793741176419,
+      "hash": "57b1ca4a77c13128ad0a86276f7ee6babc7c3f53bf6f9976682928ba97490339"
+    },
+    {
+      "tag": "0229_session_platform_prompt",
+      "when": 1793753726101,
+      "hash": "9632f77f7324a31658699ed276560a814f6bee41dfa87b67bc331258c0dcf261"
+    },
+    {
+      "tag": "0230_pin_by_claim",
+      "when": 1793756043009,
+      "hash": "062dfe1938b04f9df31e5306d659265cd6c29a9a9f489e3a99bbbd94ecf1417d"
+    },
+    {
+      "tag": "0231_agent_github_settings",
+      "when": 1793777433042,
+      "hash": "d5aecd40ba7bb43eac613ce58ec0fb7b79801e9de03b5b9bb7d1db193bab470a"
+    },
+    {
+      "tag": "0232_session_commit_attributions",
+      "when": 1793809849435,
+      "hash": "91b8744d3b7e2d567a3eb2b05d5e89d8506c3423eb56700774edcae4cc7c632c"
+    },
+    {
+      "tag": "0233_profile_one_kind_base",
+      "when": 1793875595434,
+      "hash": "b51d4cf045e85190f993551e0a8996efbe081da843641d373f750d23a31d1588"
+    },
+    {
+      "tag": "0234_session_github_policy_start",
+      "when": 1793881927439,
+      "hash": "5af610da6ca94843bf53132cfbaf2ef893427a7b808c52d79800f4faf500d9d4"
+    },
+    {
+      "tag": "0235_agent_github_push_attached",
+      "when": 1793884485577,
+      "hash": "204d1e6138acb80c9e02c65467ff83172e914625996bb395f3216f3999df62fd"
+    },
+    {
+      "tag": "0236_pull_request_settings",
+      "when": 1793886455188,
+      "hash": "28bbf2823b05dfbdc14ec34d6572e7a8019cff2413d235bd6777f9359349a88e"
+    },
+    {
+      "tag": "0237_push_intents",
+      "when": 1793894608956,
+      "hash": "d57670e325c86e275dc4c72eafd6d52a0dedc729afd95e49befdcb05c19ad083"
+    },
+    {
+      "tag": "0238_pull_request_stage",
+      "when": 1793938468229,
+      "hash": "ac1adda4dfa6f9a7b556dfb4e1dc1959665d60b94937bac7a15f8fb50f662b2a"
+    },
+    {
+      "tag": "0239_connection_replaces_auth",
+      "when": 1793940959839,
+      "hash": "26369c19dbf5e10f27c651085ef55dbde91d726d13b82c99dadafd22f6e99de0"
+    },
+    {
+      "tag": "0240_push_intent_superseded_reason",
+      "when": 1793954358484,
+      "hash": "6a29a6b2fa973b1ef532ff2c52999649a8ca3b7f3b235081f9a7b652196a8943"
+    },
+    {
+      "tag": "0241_profile_fill",
+      "when": 1793996771524,
+      "hash": "5bfa969c6ca837b07bccdb69a7a513fea1fbc3476b235641e0d60583b6f83afa"
+    },
+    {
+      "tag": "0242_agent_mcp_settings",
+      "when": 1794108873340,
+      "hash": "0da6d88ac11bbee1cafe4b29751aadda1430d8c68a40cd864235939bed04ffe3"
+    },
+    {
+      "tag": "0243_agent_managing_team_required",
+      "when": 1794165257317,
+      "hash": "42a648bbaf50f93cc82f50e4bdcc1648e5faeec8c7c0514e49441520e558ddda"
+    },
+    {
+      "tag": "0244_push_intent_source_ref",
+      "when": 1794174792510,
+      "hash": "7cf3b6b861402f317b04d422aa292eac5cd0f09a872c60b5bd35d72af7295f0c"
+    },
+    {
+      "tag": "0245_slack_private_approval",
+      "when": 1794184791415,
+      "hash": "c9574471c848671b725c88a6d89f93dca9808cd058d98c5521b2e2bb1dac6d19"
+    },
+    {
+      "tag": "0246_slack_inbound_drop_reason_validate",
+      "when": 1794184804358,
+      "hash": "1b065e0afef2f9a5c24e74db93eeef243052384cfb174ec964fcdbd2aa2860f6"
+    },
+    {
+      "tag": "0247_extension_bundles",
+      "when": 1794188791363,
+      "hash": "330b88f03f08a03640c238745433e69d4227edbb5417935777485a8fde108a9d"
+    },
+    {
+      "tag": "0248_model_notice_kind",
+      "when": 1794188792363,
+      "hash": "4e1312acc50d57e65ed7ee2f4502b7fffc7a5c53c17dde3637f996600841d966"
+    },
+    {
+      "tag": "0249_env_variables",
+      "when": 1794195238396,
+      "hash": "81dd3af5a2a897960f2414b21d47e7a67912aa9d22cb7d592acc47ed6aa633bf"
+    },
+    {
+      "tag": "0250_slack_channel_lifecycle",
+      "when": 1794199622069,
+      "hash": "641a8ad314802a4c8b33e4150c2c9b41cb66746f88547e31043b3163c366dbdb"
+    },
+    {
+      "tag": "0251_extension_attachments",
+      "when": 1794203378517,
+      "hash": "e912fd759740038e70e2a099734c8df6c4644e30014e8211db94ea2ca948e618"
+    },
+    {
+      "tag": "0252_slack_channel_left",
+      "when": 1794206923056,
+      "hash": "7feed45d59770a498ee4ccc9af4ce43f15b737b6af5d71e376465671b7c1f6e1"
+    },
+    {
+      "tag": "0253_agent_auto_model_migration",
+      "when": 1794216044790,
+      "hash": "3c98bb79453a89f5f9145304030dfb8911312805b707bfaf5af9bb200ea872ee"
+    },
+    {
+      "tag": "0254_profile_removal_read_compat",
+      "when": 1794235950916,
+      "hash": "3c0b57a803027ec0bd7bcb1162a9fcf8737bcb535cedc4fc590d3649b1c2161d"
+    },
+    {
+      "tag": "0255_agent_releases_spec_once",
+      "when": 1794247888466,
+      "hash": "b7f387a4356552238abaffd56fa1ebbda47d6ce2416c324fd84e7dafbc2a2b7b"
+    },
+    {
+      "tag": "0256_checkpoint_restore_gate",
+      "when": 1794252317449,
+      "hash": "83f624b398571e5ed24f1a7cfb489b092007486fa1734a13b97fa861999d36e8"
+    },
+    {
+      "tag": "0257_sessions_spec_pin",
+      "when": 1794255096607,
+      "hash": "d28a2bae631d3dc5fd2d8862c65ed3fec12dcc35de4f8c02c7a36bd599a2d4f3"
+    },
+    {
+      "tag": "0258_session_pin_cutover",
+      "when": 1794263437594,
+      "hash": "f413426ea50fadf700f8be8b66c4cdc2512441ce83ef9daf0ea7d9b4f934e366"
+    },
+    {
+      "tag": "0259_sessions_pin_required",
+      "when": 1794265052794,
+      "hash": "0c7dd6cc570e6a53e763aa1972d3470405cd4bba17a4d66ca2b1cea422fba404"
+    },
+    {
+      "tag": "0260_agent_engine_settings",
+      "when": 1794278748969,
+      "hash": "0187cf1864342cd76da697627991242f5e63186f0cc11a398f0159e7909ca0b1"
+    },
+    {
+      "tag": "0261_engine_settings_workspace_gate",
+      "when": 1794284425828,
+      "hash": "44ac05ae334dd522556589c52f33f48e448b5465be2a1d8e5e0010ec2af6a05f"
+    },
+    {
+      "tag": "0262_session_engine_settings_start",
+      "when": 1794289759694,
+      "hash": "838afb7ba83d80db99f455e663cb0090d0c7bb0beb00dec05f70db9554133d6f"
+    },
+    {
+      "tag": "0263_turn_trace_context",
+      "when": 1794307807856,
+      "hash": "f2782dda1f4aa62fd201647cccf49422d1e3057497b23c48a816e94bbd87a2e9"
+    },
+    {
+      "tag": "0264_runtime_tools_source",
+      "when": 1794317418551,
+      "hash": "0bc9984ef665bd22138322e691fb1f727a055d56b2131ec8131e619636338f14"
+    },
+    {
+      "tag": "0265_agent_usage",
+      "when": 1794337141854,
+      "hash": "22eecab5598ac0b674b2cacf28633a2e1e9a110b3355bed4e48bbf0db90ec9f0"
+    },
+    {
+      "tag": "0266_tool_call_audits",
+      "when": 1794341958186,
+      "hash": "02ed93beaad2e4173a2e3c41da4a011e943df1a6985457c07f00f6d067c094c9"
+    },
+    {
+      "tag": "0267_agent_usage_turn_basis",
+      "when": 1794346538073,
+      "hash": "c5f84579ca9a4180422663d878123d8950db9ca36611fef1aa62efd497a5dc73"
+    },
+    {
+      "tag": "0268_agent_caller_limits",
+      "when": 1794361933422,
+      "hash": "35ea4ad08d4cdf7c8712aa6234c12d625b8925c4b371560a0a7d273918f99de1"
+    },
+    {
+      "tag": "0269_session_caller_limit",
+      "when": 1794366473198,
+      "hash": "da8335254c14c1cb2a1f65f6ef71084042050814d732436ba6d1135b5bb49ee2"
+    },
+    {
+      "tag": "0270_remove_profiles",
+      "when": 1794409333419,
+      "hash": "786b7a18431873d37bf30b1918e061dff9f45a8222008887183be80a93ea620a"
+    },
+    {
+      "tag": "0271_sessions_env_start_values_idx",
+      "when": 1794452844792,
+      "hash": "7858e6e81ba5bbce71e7a9ec7f2ff11f26338c177b695e6b1aa8e602287c8f47"
+    },
+    {
+      "tag": "0272_provider_exchanges",
+      "when": 1794475940958,
+      "hash": "affa93298cd516991f6e4a65c6b38a74014c83fb5375ab376bdbe3233964b290"
+    },
+    {
+      "tag": "0273_paused_at",
+      "when": 1794500606922,
+      "hash": "bdd1c2808512af0fb4f25c97b19fa2cfbb2b2689188b0b1b6fc1958f3d705029"
+    },
+    {
+      "tag": "0274_web_session_login_method",
+      "when": 1794509781176,
+      "hash": "ec5db99906c2f981c5c6f43f37bdd3029afc1e233902c9795fc5980715cb0828"
+    },
+    {
+      "tag": "0275_login_providers",
+      "when": 1794511534874,
+      "hash": "447331c0a638e59f2234a9cbe213f6ac294ba461f693be5216f1509c1b96133c"
+    },
+    {
+      "tag": "0276_web_sessions_login_method_idx",
+      "when": 1794511547433,
+      "hash": "07a6c5270f515fccfdab7392756c26c17823069d9fb6ee60a223480c7d914fa1"
+    },
+    {
+      "tag": "0277_login_settings",
+      "when": 1794531096160,
+      "hash": "6a0523cc225b9e4590bb63925c1a81ceb66509344eaf4aaf13d013f1c4d9950f"
+    },
+    {
+      "tag": "0278_slack_settings",
+      "when": 1794660517275,
+      "hash": "84e349410306fc7d06b34826113c40f8f4bc358c60a3f2bb0055adc5a5ba76a4"
+    },
+    {
+      "tag": "0279_session_event_archive_activity_defaults",
+      "when": 1794669586331,
+      "hash": "95708c6d2eb21f48c5e6fa06e302353b19892e97030bca04cffb0c2f03c22c3c"
+    },
+    {
+      "tag": "0280_provider_exchange_release",
+      "when": 1794672413015,
+      "hash": "7542baf4661c52acef6a2046935f40a9bd34249769b65385fad605e4387389df"
+    },
+    {
+      "tag": "0281_installation_config",
+      "when": 1794677567225,
+      "hash": "67c685be90c9acf07a5ae3eb342ef4c3c970b221fab52a238fb14408c6ab8d21"
+    },
+    {
+      "tag": "0282_settings_seed_decided",
+      "when": 1794680417932,
+      "hash": "dcfd2d84c8bea7c8eabcdd07849828e7fe52ffe859a3e8146939e81207a94c10"
+    },
+    {
+      "tag": "0283_session_repository_pins",
+      "when": 1794682597182,
+      "hash": "d42269a8b28abb6f9cff65cac8c53cd7fe528d1b5f1e0a9cd267e2507bffc0a8"
+    },
+    {
+      "tag": "0284_session_repository_pin_restore_failed",
+      "when": 1794684107070,
+      "hash": "2c603ce39ffdf321a5a4fd1af5577fd772aeb1bdbf08da2064c9f94bed783c0c"
+    },
+    {
+      "tag": "0285_credential_carried_auth",
+      "when": 1794692119992,
+      "hash": "a5cb1f38d090d805d6a7a121a151bb9b8de2a37156e3fe96f7ab6c89151f6943"
+    },
+    {
+      "tag": "0286_workspace_mcp_servers",
+      "when": 1794725811535,
+      "hash": "f1383d2f7984e27b6e5eceeb14044a3543440b52d67a5bc4da70f08cee50f659"
+    },
+    {
+      "tag": "0287_agent_workspace_mcp_servers",
+      "when": 1794730377177,
+      "hash": "de57cc19f57d35ce806df64abbb13fe9d8b0e53d792beafc1a3f00b18e56b9f0"
+    },
+    {
+      "tag": "0288_remove_external_credentials",
+      "when": 1794758550479,
+      "hash": "ebb27b4a9eff4982eb67fcdd6c890e6c87adeb7172bc8a6b68b754b4a4df962b"
+    },
+    {
+      "tag": "0289_soft_delete_user_rows",
+      "when": 1794840401522,
+      "hash": "c08056108ed4e6bb2c3def90cae8d5def292e7e41a9c529315e3808f8b85b09f"
+    },
+    {
+      "tag": "0290_agent_archive",
+      "when": 1794852563037,
+      "hash": "26a3de7155768dbad5c0ec1972c525ddd5d2fee71519eca506e32c992666c3c5"
+    },
+    {
+      "tag": "0291_decision_model_judging_since",
+      "when": 1794857903839,
+      "hash": "5060755cd2365d79f2b5e4a773935f6ad4fe8b45c7538992054ac58e3869489b"
+    },
+    {
+      "tag": "0292_authz_decisions_owner_at_idx",
+      "when": 1795131017678,
+      "hash": "da4212dea02279197d6bf83797ec1615ac1d4394afe69c9fd109c9d126a6319d"
+    },
+    {
+      "tag": "0293_agent_ownerless_since",
+      "when": 1795140870026,
+      "hash": "7e2cd9b901cf45f57b7c0104b002f9b1d0b89be9695b7ca84b6b94ef0a9a7b92"
+    },
+    {
+      "tag": "0294_session_preview",
+      "when": 1795148819229,
+      "hash": "be4e5b66f564f27a3cdf19350084d0d6f1b12d6662455ac2bb387f00245c5e9c"
+    },
+    {
+      "tag": "0295_skill_versions",
+      "when": 1795175424752,
+      "hash": "11c8d8f50fcc90d8423f2a94ac303831ece723b88127c2218dda8880bbfa4b5f"
+    },
+    {
+      "tag": "0296_skill_git_sources",
+      "when": 1795200115691,
+      "hash": "064f12438dcf3e0347e7462caa79d95c5a3cd38a0afef9fe6d904c0fd7231de1"
+    },
+    {
+      "tag": "0297_skill_current_version",
+      "when": 1795208679032,
+      "hash": "79fbf9a26ce4ea7016b85bf8bdf496283ecee2057ee302ef10b175f36b8807a2"
+    },
+    {
+      "tag": "0298_access_decision_columns",
+      "when": 1795323578227,
+      "hash": "890bd3d3a0502614144f94f49df1cb3fbcca05fa718072b8f9d11a24c121b169"
+    },
+    {
+      "tag": "0299_memory_layer",
+      "when": 1795325691013,
+      "hash": "eaccb15f5b5a654b1ade1eded1fc6b70755a418ec17e93e230ecf5395b6637e4"
+    },
+    {
+      "tag": "0300_setup_links",
+      "when": 1795345494163,
+      "hash": "793eb1397ceae2b6029e80793f38ca22f8540a8be9eb406ee337af9ae12383c5"
+    },
+    {
+      "tag": "0301_slack_bot_mentions",
+      "when": 1795350548073,
+      "hash": "8a62645252114371216098f8cf10b3c9b946d0e6d8fbb792c09650f756c44df8"
+    },
+    {
+      "tag": "0302_slack_werft_agent_bot",
+      "when": 1795350594476,
+      "hash": "cead305dae6f6b7f033d94aae4b5cb870bb2484b78352c54dd967f7e3247df6f"
+    },
+    {
+      "tag": "0303_slack_bot_drop_reasons",
+      "when": 1795364903636,
+      "hash": "3f0ece2875edf873f4946e60f95280258671708036db83d6ffb28005170b9a76"
+    },
+    {
+      "tag": "0304_retire_catalog_mcp",
+      "when": 1795366332025,
+      "hash": "00c37fba001ffc9889112ae5c853f0d6833b75dbd72d937e437d8b99253136cf"
+    },
+    {
+      "tag": "0305_drop_unused_tables",
+      "when": 1795369392732,
+      "hash": "6b70ca177673231cb24d0b70e63f07590e1c7c6b94c8db9865ec602d3bf702c8"
+    },
+    {
+      "tag": "0306_skill_superseded_versions",
+      "when": 1795373386774,
+      "hash": "526cb3c665dfe8e3ff1f60b2feeb6f07f2c5f14e8057303ec77dbc46c3986118"
+    },
+    {
+      "tag": "0307_slack_drop_fields",
+      "when": 1795376910063,
+      "hash": "cc91fcbe3442e0472b829e325433f68050d94667628f079acd80be9fd31b7ecd"
+    },
+    {
+      "tag": "0308_slack_inbound_payload_check",
+      "when": 1795379190668,
+      "hash": "8cc0165c7b4400b5ed9116ff4f372effdcdfdf75fb62bc1f2b1b3ba5435cb9c1"
+    },
+    {
+      "tag": "0309_slack_outbox_channel",
+      "when": 1795380896942,
+      "hash": "38dfbe0831b70dcda3ffc74a2dade36cab21394308f24c94b9e70eca57e69221"
+    },
+    {
+      "tag": "0310_conversation_scopes",
+      "when": 1795383132651,
+      "hash": "9328290fc2c7634792caf2ef03df8bc78576de861611f361731b1c16e151eac0"
+    },
+    {
+      "tag": "0311_slack_channel_member_cache",
+      "when": 1795384474321,
+      "hash": "7791dc37bfcc6bfb74ddc0999a9d805d113762043c29dcb322c22bc3c7c4345a"
+    },
+    {
+      "tag": "0312_slack_source_marks",
+      "when": 1795388263470,
+      "hash": "549228d5f1cb16b52161aa0012fe20073056fa63011fe6bf9a1bacf72e73f59a"
+    },
+    {
+      "tag": "0313_session_link_history",
+      "when": 1795389730578,
+      "hash": "e037df8f9e02619781ad478b7ee2c4a2ddf7bae8e8775b25218958ecab54236d"
+    },
+    {
+      "tag": "0314_budget_accounts",
+      "when": 1795390956009,
+      "hash": "77521b930530abc907aa8fee3a70ff808486ab06d66623040ed384a4b0f9715b"
+    },
+    {
+      "tag": "0315_turn_requester_auth",
+      "when": 1795391763312,
+      "hash": "4a4e4d88645232ebb7ef296402b760e250cc47caa6eff58b5bf08850d84c2ba8"
+    },
+    {
+      "tag": "0316_conversation_inputs",
+      "when": 1795393406289,
+      "hash": "4ffbcca58a328b78384c6b4a0a2e999c015fff61d7d6ee85acb7befd12614811"
+    },
+    {
+      "tag": "0317_binding_listen",
+      "when": 1795394580396,
+      "hash": "e9bda99cee04a208791bb0d6ea26c0d7961003c8dcb6520f22ba63018f1485a8"
+    },
+    {
+      "tag": "0318_provider_exchange_budget",
+      "when": 1795396324620,
+      "hash": "68edf507c471553913dd06d344dd286b648bf086b87b910e4235daecba06ec17"
+    },
+    {
+      "tag": "0319_web_inputs",
+      "when": 1795399017387,
+      "hash": "529301fc97cf25ca6e0736ccf6f1d9af1603ab7666c3f439e975e2d3285e3898"
+    },
+    {
+      "tag": "0320_session_parent_conversation",
+      "when": 1795399787643,
+      "hash": "b28e58d25a8d7a7d6bb9d183d87e4a0b5d65b5bb6e06d06ece1929be981f3a90"
+    },
+    {
+      "tag": "0321_channel_lifecycle",
+      "when": 1795401628512,
+      "hash": "9fd02ae238dcaa978c60d5cfe7d359c7cd4e2ce9c07c9718b3cec94afe14804b"
+    },
+    {
+      "tag": "0322_budget_root_slack_bot",
+      "when": 1795404261492,
+      "hash": "10d5313d17cf5e77c10de80e7bf3d6f09be67f07dcb7e69c3e3b792b613d6ab0"
+    },
+    {
+      "tag": "0323_conversation_engagements",
+      "when": 1795405236774,
+      "hash": "d41dff43739c0e89f852560563e8827f2c4d71cc25d89032a36864f996e293aa"
+    },
+    {
+      "tag": "0324_source_sets",
+      "when": 1795406439958,
+      "hash": "ec4eb4c4206017cf4c66dc849602bcbfda37eb667acc7c35bcc91e3417a2f01c"
+    },
+    {
+      "tag": "0325_channel_summaries",
+      "when": 1795408522053,
+      "hash": "88c1747fc26cecc65fb80a9c56285e1ffbf0a2dbacea4283e2d123a2837463ac"
+    },
+    {
+      "tag": "0326_link_posting",
+      "when": 1795409940527,
+      "hash": "59ac2bdb2266f46780de78f16eeeb26496f32b34e4c82715c4a0eb7837b29fca"
+    },
+    {
+      "tag": "0327_private_channel_share_scope",
+      "when": 1795411513081,
+      "hash": "d34fc497e027333bb8581d7bd813a4938d6980e949dffa97acada75356bb3739"
+    },
+    {
+      "tag": "0328_conversation_calls",
+      "when": 1795412829019,
+      "hash": "a73899a36c542f9c47c4cff8e196b6893c583f013a029d6b5c6f3c6e215a3101"
+    },
+    {
+      "tag": "0329_slack_outbox_voided_by_delete",
+      "when": 1795414701516,
+      "hash": "4ba4a23327c35d23d52846909898cb2964213a80d0bd85dac6b2360db834bdfa"
+    },
+    {
+      "tag": "0330_judgment_buffer",
+      "when": 1795417934028,
+      "hash": "8b65a44f5928d45763c892e394723dc1681b8ecb4052c5f0d4a3f6e94016386c"
+    },
+    {
+      "tag": "0331_reset_skill_auto_approve",
+      "when": 1795422022558,
+      "hash": "cbd875958db152f5dfa3ef11d22a85f69f4ba1cacd6189d9458cb3c66205c785"
+    },
+    {
+      "tag": "0332_unknown_budget_end",
+      "when": 1795426865484,
+      "hash": "92ecc364bf4729bec851cb34cc2335a7d4607853b7b9f5edb61ff1a04fcc3a04"
+    },
+    {
+      "tag": "0333_source_deleted",
+      "when": 1795428097118,
+      "hash": "42112d0839c906a2c869b895f5766672d8293bf539976bcaa100e65d64759dac"
+    },
+    {
+      "tag": "0334_input_mirror",
+      "when": 1795430550758,
+      "hash": "353f2f2fed5fae684dabe1906895a32e5b7e8193537cb3a5c4253a672990b103"
+    },
+    {
+      "tag": "0335_input_hold",
+      "when": 1795433683482,
+      "hash": "1151f7257e370cfa2ae0c9f35ecced8699243647312ccce5a51539f14ab6468a"
+    },
+    {
+      "tag": "0336_session_link_old_uniques",
+      "when": 1795449089497,
+      "hash": "4ba26a648e9fcc5b2792cdc41f6a751afc479a10a042eca22cb00fd02bd4776a"
+    },
+    {
+      "tag": "0337_conversation_records_deleted",
+      "when": 1795450711225,
+      "hash": "f0cb29b26b2138ceb37b5504dde2a29205bbae3d05f5240067d44414ae575838"
+    },
+    {
+      "tag": "0338_slack_app_events_received",
+      "when": 1795489841667,
+      "hash": "be56978a24082eb4dd9525139d7b6f93ab16d19f2dc8bc194a6de895cd39fed5"
+    },
+    {
+      "tag": "0339_auth_attempt_windows",
+      "when": 1795495463380,
+      "hash": "df33e7dfc72c36884cd35397829832931f160b2334c92c071fa99560b47c3c03"
+    },
+    {
+      "tag": "0340_conversation_call_keys",
+      "when": 1795499631378,
+      "hash": "09b985d6d0fcde25b9e1b717b03ef1b4499411979d5639e45758a0684b5cca71"
+    },
+    {
+      "tag": "0341_judgment_buffer_overflows",
+      "when": 1795503755068,
+      "hash": "49fb76bcb7c907fb36e436c8be74eb0f6825297517c6e6a13a91e2bd14763341"
+    },
+    {
+      "tag": "0342_slack_notice_approvals",
+      "when": 1795506210692,
+      "hash": "b10c94aa4276a2b3088008a98f3bb89b1e85604f47a15a7717fd4bb0cb41ff59"
+    },
+    {
+      "tag": "0343_surface_bindings_external_shared",
+      "when": 1795507042026,
+      "hash": "dd794e347a9bc93b750021099cd12a1a968f107da84ee41b962a9a294418468e"
+    },
+    {
+      "tag": "0344_conversation_call_limits",
+      "when": 1795509950943,
+      "hash": "bc47bf3ad83a74157a6e3962e9d4fe4c650dbc8be6dc7ce914f1513fb946ec2f"
+    },
+    {
+      "tag": "0345_conversation_turns",
+      "when": 1795515340608,
+      "hash": "6614a5b3879cdb5d643726d8ab42a79ea1f1da7df2a054eb5d5a77444babab0a"
+    },
+    {
+      "tag": "0346_judgment_batches",
+      "when": 1795516164459,
+      "hash": "ff10391a771a7716929a68e2e19b357f3482b89775a739c4f9a09d178356ad4c"
+    },
+    {
+      "tag": "0347_conversation_turn_permits",
+      "when": 1795518038757,
+      "hash": "927f0554fe11e1c874545ca001b2b3f6e23b89163dcf8254f4029dd0019dc942"
+    },
+    {
+      "tag": "0348_capacity_waits",
+      "when": 1795524708284,
+      "hash": "68a6eee23be8d156bfe16f589ffe7e302311ece8345c4f3896655542286a13fb"
+    },
+    {
+      "tag": "0349_setup_link_email",
+      "when": 1795531555202,
+      "hash": "844585da4e3231ad3b79a1afaac6567cea1f0c45bc0bc0df4003355e7ff753eb"
+    },
+    {
+      "tag": "0350_unknown_budget_resolution",
+      "when": 1795536432038,
+      "hash": "87d12f9262ec0199442d92149f0957f46ed6e7a9b1dd5111bd178911afa86280"
+    },
+    {
+      "tag": "0351_conversation_turn_limits",
+      "when": 1795540054212,
+      "hash": "bc970912c10067432ff0ed0f53b26ff599d994318bc09443707f6b4f4541b10a"
+    },
+    {
+      "tag": "0352_lost_checkpoint_notices",
+      "when": 1795543042126,
+      "hash": "7dc98c7e2a850c8786ac6cab98d81a49befd590774832f0c94b94febecefdeb2"
+    },
+    {
+      "tag": "0353_conversation_judgments",
+      "when": 1795544624847,
+      "hash": "10453a4c728966ab860d9d88aa55a4a9907a56e14955122a62658575559a3f88"
+    },
+    {
+      "tag": "0354_release_instructions_snapshot",
+      "when": 1795545436486,
+      "hash": "72471c0134b491ebd5acd2a94d352af3cfc4779f66867d28e1e44da05d7e3b04"
+    },
+    {
+      "tag": "0355_conversation_turn_queue",
+      "when": 1795579414131,
+      "hash": "5d3409a25fd56b465369b5dd77850e06a2db216bb56ae1f8d5bf010716ee4d45"
+    },
+    {
+      "tag": "0356_surface_binding_m1_cap",
+      "when": 1795586367713,
+      "hash": "aaa2f9cfc16a197c6a0fbdb4ca947aaeef21a791fb14bad6f1b9fc07abbec6cd"
+    },
+    {
+      "tag": "0357_drop_engine_settings",
+      "when": 1795588231837,
+      "hash": "fa0c6277ca1a2c633541d40206ffc5fd3e5b2e1b71016352971cbb34886ece42"
+    },
+    {
+      "tag": "0358_slack_channel_notice_kind",
+      "when": 1795590259269,
+      "hash": "725b8d54e65275df4c6d83d70d78cb6f72657537bdca9a29dffde445c6e60a6c"
+    },
+    {
+      "tag": "0359_conversation_judgments_voided",
+      "when": 1795592610910,
+      "hash": "695ed601efc2c0528338df12dc4f93cc8d852a84acebb39b8279ee96c4c4edf7"
+    },
+    {
+      "tag": "0360_github_webhook_settings",
+      "when": 1795597141334,
+      "hash": "8de71f6c4b837311309fb6e1287fb7472b876c371fb2739da51031f9ec214b4c"
+    },
+    {
+      "tag": "0361_slack_manifest_sync",
+      "when": 1795599830705,
+      "hash": "5aa29f1842fca31a4644e6e9a734a1b893d13bcb0c774824ec9c9bb8a51c11db"
+    },
+    {
+      "tag": "0362_channel_summary_writes",
+      "when": 1795600788451,
+      "hash": "1d69fd161b208ea15e41391ffe5741c6d95f712567a09d5dd3c5cbb113aec3eb"
+    },
+    {
+      "tag": "0363_session_task_fields",
+      "when": 1795603434837,
+      "hash": "7b2491a9158146a021afa0d8ffc9ea792c5228d3009e276a621ddd881bd5c488"
+    },
+    {
+      "tag": "0364_slack_outbox_progress",
+      "when": 1795607262754,
+      "hash": "8654f7cb9bd66299812c220ace8468325261fee97cbff080bddd2a0348b3cbcb"
+    },
+    {
+      "tag": "0365_pending_session_allow_subject",
+      "when": 1795612995030,
+      "hash": "1f13bfdde2f63957e0c8b0efeae746e238840a9203ef3a0a8cf0543077d088de"
+    },
+    {
+      "tag": "0366_slack_app_bot_scopes",
+      "when": 1795613771446,
+      "hash": "00237264de4111e275ea30ba10701a15477c34d9973f500416ffa0e938f87abb"
+    },
+    {
+      "tag": "0367_channel_summary_folds",
+      "when": 1795614612471,
+      "hash": "1c5bf76119c9b9f1533138a97b62bf7c7abfa1988fdb07616dd06d4024898fda"
+    },
+    {
+      "tag": "0368_conversation_turn_tool_counts",
+      "when": 1795615430274,
+      "hash": "aaf8405860fcd449ca22028c4945c1cd2876f72091011b81e24561d83d3468cb"
+    },
+    {
+      "tag": "0369_slack_outbox_reaction",
+      "when": 1795621663185,
+      "hash": "3a23e54535994b0212dcb63282342882bbf65d14dbcac89b34db333bf2dc231f"
+    },
+    {
+      "tag": "0370_model_migration_failure",
+      "when": 1795624848592,
+      "hash": "7675626888b1c31d12fb5f668ecef189aceb4c47f3e7ba914f22feb2d5341de9"
+    },
+    {
+      "tag": "0371_conversation_turn_slack_status",
+      "when": 1795626047408,
+      "hash": "de69cae46ac4531e11690a00bc4410438ea404fb877b206fbaaacd2e0bdce39b"
+    },
+    {
+      "tag": "0372_slack_outbox_conversation_reply",
+      "when": 1795628999532,
+      "hash": "9669dcd442bdf44af40f9fcb5bbc19d613f2d556916c4cd3d325f1d1087f3d85"
+    },
+    {
+      "tag": "0373_budget_reservation_estimated",
+      "when": 1795634028112,
+      "hash": "3b2238c5e81a0078fe145e5bf4920cc714f43261f2fc1fe9503a59cf6b456512"
+    },
+    {
+      "tag": "0374_mention_thread_statuses",
+      "when": 1795643762385,
+      "hash": "4825023e4c09f4ebddf00cd6e4222e014b2546fdb14da63064323fe78395b364"
+    },
+    {
+      "tag": "0375_checkpoint_bundle_verdicts",
+      "when": 1795644851052,
+      "hash": "3420b0a70adf3018d2684539ebfbcfa6f9cb3ac9a30053da27bc6dea094a0f6c"
+    },
+    {
+      "tag": "0376_cut_off_turn_prepend",
+      "when": 1795650888927,
+      "hash": "e8c876468e22501e3f5ec338bf1b01f4e260a4ce5a1f52ef51f58557c8d2fa9c"
+    },
+    {
+      "tag": "0377_conversation_turn_queue_ended_idx",
+      "when": 1795661120298,
+      "hash": "5e821dc04fc987519867c0e893dd5a36c59b9aadfccfda25633c8dcd23c85042"
+    },
+    {
+      "tag": "0378_session_stops",
+      "when": 1795678667333,
+      "hash": "448df93b90972619a326200ae1cb26386bd2519a4d7a57981732ecc176889190"
+    },
+    {
+      "tag": "0379_storage_charge_at_commit",
+      "when": 1795687854277,
+      "hash": "ec6bf3cd5b63de2b328ad3af8d8b96913bcedb910311a0949af9d9a6c51973e3"
+    },
+    {
+      "tag": "0380_slack_outbox_rate_blocks",
+      "when": 1795689020397,
+      "hash": "43a4cbc474ad6a0b1afa96bf5cc282656421a2079cf9f5c6ee3a4e54e47f3b00"
+    },
+    {
+      "tag": "0381_session_owner_parent_idx",
+      "when": 1795693717641,
+      "hash": "36e8c79bd88557128b7ded27905a0715afa123e535340b2acfd0b5a91cae5e6c"
+    },
+    {
+      "tag": "0382_conversation_calls_period_index",
+      "when": 1795694565240,
+      "hash": "3295b314c96f0b8c877d04d26497213ff1e5f7906f695c8891147ff253fcb924"
+    },
+    {
+      "tag": "0383_conversation_turn_list_indexes",
+      "when": 1795694903565,
+      "hash": "9f30d8de8fe58f1a20c44976a95375596879623d68b1a7d1cca6274fa854e20d"
+    },
+    {
+      "tag": "0384_session_owner_in_flight_idx",
+      "when": 1795697175927,
+      "hash": "565b33eaf011b61297104b274482d6fff7cbb9c142a745bce8b634d41b4b6288"
+    },
+    {
+      "tag": "0385_storage_limit_drop_reason",
+      "when": 1795700411923,
+      "hash": "4a2e0a3f3cd554ba1654c78302784b2255b6f612e459ac027b61a60814518fee"
+    },
+    {
+      "tag": "0386_conversation_task_spawn",
+      "when": 1795705566799,
+      "hash": "eaabe406e4750dea20789ce5f5d7fdf5fd7213df9bb910238f246883dc5ec94c"
+    },
+    {
+      "tag": "0387_emergency_stop",
+      "when": 1795730176809,
+      "hash": "8e60d636d0427b976e2d28e409790d1c7200817eec33d6af8b2d51fb8e196cea"
+    },
+    {
+      "tag": "0388_conversation_task_route",
+      "when": 1795745925105,
+      "hash": "834577b034e78981c2da476bef81b6e05152d03a3f5708cf000ba2e2dce540e0"
+    },
+    {
+      "tag": "0389_events_after_turn_result_idx",
+      "when": 1795768861085,
+      "hash": "9212186e99dfe8b8634045083f2f3013e75a671ab72afe64e060acaa841912f3"
+    },
+    {
+      "tag": "0390_session_link_closed_thread_index",
+      "when": 1795774668362,
+      "hash": "bdc7ccfe4bf4a735c08f64da7a50c597c475ef8575340d688b1089115667a508"
+    },
+    {
+      "tag": "0391_github_workflow_switches",
+      "when": 1795792612570,
+      "hash": "d6467a503648f0ed63f6a4e38a409bead6a03faf28c0082e38e0e7bf4d18cb49"
+    },
+    {
+      "tag": "0392_egress_denials",
+      "when": 1795800981246,
+      "hash": "c589057183c89b55a62ac2609fa6f997966e5b4ac57414feb6e9e02b2b50490d"
+    },
+    {
+      "tag": "0393_skill_git_source_access",
+      "when": 1795805902252,
+      "hash": "372d2fff73352ab11a54560d79a5012ec903642b7c42420fd412dcefb516fab2"
+    },
+    {
+      "tag": "0394_unasked_turns",
+      "when": 1795813881359,
+      "hash": "6bfdfd809cbb682d44b08ecd0e30086f5d5d46a1f8c51039df4528d59ba9c1c9"
+    },
+    {
+      "tag": "0395_binding_report_mode_default",
+      "when": 1795821808867,
+      "hash": "7dba0a6fe61fe6fc16544a55ad852f228473ad45e418bea8972826c71d0b2d9a"
+    },
+    {
+      "tag": "0396_skill_repositories",
+      "when": 1795837090310,
+      "hash": "9129fe3af3b7c9469a0c1821afe580c5f6173c3f8a1ed6d3fd2b32f38df8e8c5"
+    },
+    {
+      "tag": "0397_price_unknown",
+      "when": 1795838895120,
+      "hash": "42c73a00390a798e938da2e4c7c265055672a0f787225c35c2d6fc5e2cebbacf"
+    },
+    {
+      "tag": "0398_connection_network",
+      "when": 1795851446391,
+      "hash": "0210b317cb86fd75396ba99731108f6576bc1ea657dd6b0ec0922cb3bf8372a7"
+    },
+    {
+      "tag": "0399_task_clock_thread_posts",
+      "when": 1795854524262,
+      "hash": "aed14cc5c3ad68d6f88f0c92acf3acccb2d30754898229c59d973c3cf4313e03"
+    },
+    {
+      "tag": "0400_held_work_session",
+      "when": 1795856137820,
+      "hash": "171876d982802b54633ada1139eadf1b901199c5794a46d1e67a5f1edbccd919"
+    },
+    {
+      "tag": "0401_conversation_call_price",
+      "when": 1795857839000,
+      "hash": "c3ea1431f6e92472d46a6cd5037eb482529b6f5428e96c9edb844e3f4611aefb"
+    },
+    {
+      "tag": "0402_workspace_mcp_auth_none",
+      "when": 1795860322859,
+      "hash": "1c21360d4c4da337afb93639426f7840c74fae18ecc4cb9bab69e2128d90a45d"
+    },
+    {
+      "tag": "0403_conversation_turn_refused_by",
+      "when": 1795897333881,
+      "hash": "896b6d0df067faa4eda8846a3bc641d4f5d9c64a1ede03d526954a7bb18f805c"
+    },
+    {
+      "tag": "0404_conversation_call_timed_out",
+      "when": 1795907541991,
+      "hash": "859e1d7fefa2807cfe8f3e8f4965c7af6b276bfe673b853fae4942ea3eba33c8"
+    },
+    {
+      "tag": "0405_skill_repository_sync_off",
+      "when": 1795909121416,
+      "hash": "c57acf8c785b6ec34192987b5fc3e1c72fb5bef17d6c5189e79192bdeae18805"
+    },
+    {
+      "tag": "0406_workspace_mcp_network",
+      "when": 1795917808726,
+      "hash": "248e3d03dbad3f1dcc62413fdc951558da80f96c6cc696451a02f3a626ec6881"
+    },
+    {
+      "tag": "0407_installation_component_addresses",
+      "when": 1795933866138,
+      "hash": "755ab4d959111932eeb9d8f4cf13157a2294c3c99287c8624c8c8e11462d1403"
+    },
+    {
+      "tag": "0408_conversation_turn_unknown_price_too",
+      "when": 1795944844665,
+      "hash": "616b016eb93a2e8a3668b07886190d7a488c1a9cc5d0e14a897c5f8415aff2da"
+    },
+    {
+      "tag": "0409_workspace_retained_until",
+      "when": 1795954551032,
+      "hash": "4cdf58fe9391840f132690cacace55292898ad380fdf70cda20c2f74cfa84a18"
+    },
+    {
+      "tag": "0410_installation_database_network_files",
+      "when": 1795958940264,
+      "hash": "8b2d3442e5f39ada45bb29459059602529d2e9291811bee63aa32b20728109a4"
+    },
+    {
+      "tag": "0411_installation_component_stopped",
+      "when": 1795966310892,
+      "hash": "f920966f6568a1cfd3eec540e55261738783a634d074bc35f3543b70b0f29eb1"
+    },
+    {
+      "tag": "0412_egress_stopped_turn_indexes",
+      "when": 1796054441337,
+      "hash": "954c07c025081efe14f056007d28ef8dc5c4b1b51af6e222d8ba9155fef2156b"
+    },
+    {
+      "tag": "0413_agent_admin_min_one",
+      "when": 1796068522389,
+      "hash": "bcb03d8caa3cd9bfae1fec9872cce60689d102beb526bdfaf0a0ded496da2620"
+    },
+    {
+      "tag": "0414_agent_insert_admin",
+      "when": 1796077648953,
+      "hash": "31a5c7c700fa8f65381b3c1a170b64b32df36885a32a34bedafead11ae599ca6"
+    },
+    {
+      "tag": "0415_codex_purge_deletes",
+      "when": 1796100202040,
+      "hash": "a1f22797c05b2474523eb86a82d50743b07d8dedf8311ef7debcf23ac8b82e56"
+    },
+    {
+      "tag": "0416_extension_bundle_gate",
+      "when": 1796105786302,
+      "hash": "ee7c7bc908ad3523646a182a8e829cb80c5ce08ecd447d5f6b44adade1f9dd1f"
+    },
+    {
+      "tag": "0417_merge_owner_into_admin",
+      "when": 1796140670094,
+      "hash": "03826b04285b22fceba2204d4ccba91b083efd131c8d66e230235aac2cb05a60"
+    },
+    {
+      "tag": "0418_no_approver_notices",
+      "when": 1796157601057,
+      "hash": "ad2ab82fc833f5c061165e3c75b69d2cf94fab3df9c4f2484f033421ca0a785a"
+    },
+    {
+      "tag": "0419_pending_allow_subject",
+      "when": 1796159264745,
+      "hash": "61069437c8c9e8d98fc7ef225a4edf4748c880c11b991eb1c61a0520e69e7313"
+    },
+    {
+      "tag": "0420_pending_request_parked_expiry",
+      "when": 1796173467672,
+      "hash": "d25d44c90b1119467ae09ef8f0f5579d3803f2d3697cebfb2f17b216127dd2a5"
+    },
+    {
+      "tag": "0421_skill_repository_source_names",
+      "when": 1796174504507,
+      "hash": "4d62b2a67ed0247a6ceb1d1a9250ddff3ba6ddc9794f02c462ae071c83e11617"
+    },
+    {
+      "tag": "0422_managing_team_keep_one",
+      "when": 1796179673245,
+      "hash": "6a33ac11303aae53110ca82bcef60c3efddc0b3e7ca687ec143746b026b36b97"
+    },
+    {
+      "tag": "0423_skill_repository_access_installation",
+      "when": 1796192058678,
+      "hash": "fec6b6f9fdd3424bf9743a24291363a68ec2b2a1716a583b54758a10c1a54993"
+    },
+    {
+      "tag": "0424_skill_path_sources_removed",
+      "when": 1796197295172,
+      "hash": "4d51dee9dd03c6a31561bf4942176294aea56d0765f7e624e2d3835bb091ab5f"
+    },
+    {
+      "tag": "0425_approval_dm_outbox",
+      "when": 1796208123666,
+      "hash": "8a02312a6cb684b9f01e76591fc3c39be12be6a5d04f2f0e63dcc9d7b1e6be5d"
+    },
+    {
+      "tag": "0426_conversation_turn_sessions",
+      "when": 1796225763114,
+      "hash": "c1d9421b4e97192abc34754c499415f985673ec2b345130311d336257840446b"
+    },
+    {
+      "tag": "0427_drop_catalog_mcp",
+      "when": 1796238868408,
+      "hash": "bab1ffe6caeefccbb77971ee904d6411293201051e9e53e2d0bff39a28d37f8e"
+    },
+    {
+      "tag": "0428_slack_stop_failed_drop_reason",
+      "when": 1796240737640,
+      "hash": "42ac77121b3ecfef9ee05003f4a55e39281b7f5dced499ae92b96287270caf4d"
+    },
+    {
+      "tag": "0429_skill_optional_mode_removed",
+      "when": 1796252593977,
+      "hash": "96ccc1d2637d4e003aaa04748a39c851d43cc8430a88e7d3124e52fcb87a6c8f"
+    },
+    {
+      "tag": "0432_installation_inspected_addresses",
+      "when": 1796258070130,
+      "hash": "ad44a5b92e08c8fff696f34c2b11fcff3934ace911efe87900baf7138a5b004f"
+    },
+    {
+      "tag": "0433_agent_memory_folder",
+      "when": 1796260743850,
+      "hash": "5f92b2e5998850a2fd102ae4f07543da396eccf325016855295536f3068470c8"
+    },
+    {
+      "tag": "0434_memory_harvest_refusals",
+      "when": 1796275743382,
+      "hash": "aaa762d999dd939660d25bf4f3d24222dbbcf232660a7f91eb5bd7791bc6312d"
+    },
+    {
+      "tag": "0435_audit_retention_functions",
+      "when": 1796283121070,
+      "hash": "d26d34412ac313b80dd02a85cf2a590823a5136e84338c5f05db9246e1c4659a"
+    },
+    {
+      "tag": "0436_agent_packages_enabled",
+      "when": 1796288300654,
+      "hash": "10f3cfbd3b3ac07cf279178083812a5e72bc51afc6a4d52d247cfc4431690805"
+    },
+    {
+      "tag": "0437_workspace_mcp_default_on",
+      "when": 1796299884099,
+      "hash": "1722e82531d42b9e1489cdb8fc9bc3967e9d8213fc7ddc6e9bc4781767fadf5a"
+    },
+    {
+      "tag": "0438_attempt_memory_mounted_at",
+      "when": 1796327234852,
+      "hash": "582f23bfb795bedd52ffad29197e16ad146d8a86f71597982328975a5db36bae"
+    },
+    {
+      "tag": "0439_workspace_mcp_off_apart",
+      "when": 1796329857625,
+      "hash": "0cb3c1bca2208776b8e715c7b740418d5f303138a7bfc16ccd1e88c0f57d18f9"
+    },
+    {
+      "tag": "0440_memory_whole_turn_refusals",
+      "when": 1796332785403,
+      "hash": "27edca74a49c2cd3b1fb7384a5b298f481347a1818cf95cdb97a09237aa84004"
+    },
+    {
+      "tag": "0442_agent_workspace_mcp_receipt_word",
+      "when": 1796334254572,
+      "hash": "0f8b5fe0ec4c1a61d7218d4a5cb15a997b519511d45a67c7e2c13baafe8a8612"
+    },
+    {
+      "tag": "0443_memory_revision_unmerged",
+      "when": 1796337311101,
+      "hash": "86f3492984aec7ace463aedf776768ce98dab5a441494ca012e8cd0ca9c98816"
+    },
+    {
+      "tag": "0444_memory_revisions_author_turn_idx",
+      "when": 1796351719865,
+      "hash": "e39745e91d86d5cea12c82c6c586c433cc5b52dd7f4b1618d9f5b328acd7066b"
+    },
+    {
+      "tag": "0445_memory_harvest_answers",
+      "when": 1796358037601,
+      "hash": "96c5dcb95611f5667c471137541c62ae26425d9e04460d345503d02db9092df7"
+    },
+    {
+      "tag": "0446_memory_revisions_author_turn_idx_drop",
+      "when": 1796358040000,
+      "hash": "dd0fa94af51c12e83311554fce00441593b4b14645ce52f018bec385f8c53ba8"
+    },
+    {
+      "tag": "0447_workspace_mcp_tool_rules",
+      "when": 1796407198325,
+      "hash": "d05a4c8cf729d148738c04eb43891e4e47bfd66c482283694eaba79d0b884a28"
+    },
+    {
+      "tag": "0448_memory_harvest_refusal_cause",
+      "when": 1796413494759,
+      "hash": "2dd718c867d5a6daab13d86bcb32d22408a51c6401060a74f771a7f874a0c2fc"
+    },
+    {
+      "tag": "0449_workspace_mcp_tools_unlistable",
+      "when": 1796422183345,
+      "hash": "98fed8045d33be66f59c3f2bfd01432707ac96cc3e11077fad6b1eded00b00ba"
+    },
+    {
+      "tag": "0450_memory_dropped_paths",
+      "when": 1796426272508,
+      "hash": "7b80ca88c5edad276b2c6c6790727358f09258e27587fa8ae98e2284aa404198"
+    },
+    {
+      "tag": "0451_turn_first_reply_at",
+      "when": 1796473363391,
+      "hash": "cb19a24ba8608b4edbd9d3882cf2fb286739bc189f266631cbabec067f6fec77"
+    },
+    {
+      "tag": "0453_session_outcome_file_changes",
+      "when": 1796484221642,
+      "hash": "945c21a13b4745415fc181e9ec6c6e4c9da7179ac2ec47980e27bd0c50ec9cf7"
+    },
+    {
+      "tag": "0454_turn_queue_priority",
+      "when": 1796487889576,
+      "hash": "42de1c89dfb8b5caab31bf0853853b9116998d10a456fafcbfd24df53b4446fb"
+    },
+    {
+      "tag": "0455_memory_revision_erasure",
+      "when": 1796490584064,
+      "hash": "f23d6cf7c3fbd34cf753ab6566934de21cdf8360f67428b1ec601c70ee3d4969"
+    },
+    {
+      "tag": "0456_turn_queue_keys",
+      "when": 1796503254570,
+      "hash": "dfc0a4d1b873d3601b0a05b07a1213de9f82772be3eaa39cefb485f521007c6e"
+    },
+    {
+      "tag": "0457_turn_queue_keys_idx",
+      "when": 1796503272118,
+      "hash": "93f0b7651e2df62c5908d0a79bd9386193b3834ce8032b09eefdd91d9c410379"
+    },
+    {
+      "tag": "0458_session_dormant_since",
+      "when": 1796506289870,
+      "hash": "e9faa02fb0310eee4bfea3af56bb7a4a04c30b00746d657fa1d9e6995ff01054"
+    },
+    {
+      "tag": "0459_emergency_stop_prior_mode",
+      "when": 1796516507903,
+      "hash": "d479f3e33d81013f1fbeb642bc1bff881365ec27d402b5582559764138d7f17d"
+    },
+    {
+      "tag": "0460_turn_boundary_stop",
+      "when": 1796532010919,
+      "hash": "fa6890aa028a42c591d92075179321d821410777dec62e619a09ccb6936c42e1"
+    },
+    {
+      "tag": "0461_judgment_tallies_stale_count",
+      "when": 1796548337752,
+      "hash": "bceeeac62708042a8061903d1dadfdac56f3ce10768ed4d3f2096d252fa78efa"
+    },
+    {
+      "tag": "0462_judgment_tallies_crowded_count",
+      "when": 1796570696829,
+      "hash": "9d5562779859d294e37969df53490c4432c531ccd9285f6783e60b5ccd886f11"
+    },
+    {
+      "tag": "0463_conversation_calls_requester_open_idx_drop",
+      "when": 1796580463552,
+      "hash": "674ec5d4acf958af5cee3860faa4829c05b86b548c4b9812ca90ba2fd1e375fa"
+    },
+    {
+      "tag": "0464_turn_sent_by_person",
+      "when": 1796582932655,
+      "hash": "58de9df99a04f86e92b8e3be5f1901064ffec6e6d30e792a0172faaf649a5db7"
+    },
+    {
+      "tag": "0465_view_marks",
+      "when": 1796585443645,
+      "hash": "5b00f6fcc6263ae87ae40977690e62d6cff0dcf1c1ef2dd42db2f96f589767da"
+    },
+    {
+      "tag": "0466_home_timeline_indexes",
+      "when": 1796586592118,
+      "hash": "5261d85aa00abbcb2a53c9c5c95f8454a83c474defdf9f21d55394697837cb64"
+    },
+    {
+      "tag": "0467_provider_throttles",
+      "when": 1796591805732,
+      "hash": "9c433dbabb90a0a77962e36cba753c0ccd3dab316db16ff0b5c06a76ddaa515b"
+    },
+    {
+      "tag": "0468_judgment_waiting_until",
+      "when": 1796601356736,
+      "hash": "0b5b204ea8335798f291885620316cc70a5904d44f5e8d07958751f78e5e4446"
+    },
+    {
+      "tag": "0469_default_install",
+      "when": 1796604974623,
+      "hash": "5bed75a770210122a545efdade9f30f7080f750f79d00c1edd3b7dbca5bc332c"
+    },
+    {
+      "tag": "0470_turn_from_person_message",
+      "when": 1796605943724,
+      "hash": "cdb85509624bcb4de27069aeab93cb92a4b2f1ce4923b043171e823d25179782"
+    },
+    {
+      "tag": "0471_provider_call_line",
+      "when": 1796607174289,
+      "hash": "88fa0ec57e68b30eaf0427e60b99bc13cfca1e8513220dd0cd75c547e97b3608"
+    },
+    {
+      "tag": "0472_execution_queue_samples",
+      "when": 1796618645661,
+      "hash": "4b583e97a548897d18df6f61446de9a1ca0cc043969b187cedd5f93d3459bfbf"
+    },
+    {
+      "tag": "0473_provider_wait",
+      "when": 1796626398111,
+      "hash": "d6f4d1fd29227d3b758a8e629c11d69a70eea191bdf527a90f687a4d40b85ccd"
+    },
+    {
+      "tag": "0474_web_turn_status_due",
+      "when": 1796638607367,
+      "hash": "1cb9d4c258bf4b53e19172a26713ebd167ea6f6f454c377c80a4a9946b08e3f7"
+    },
+    {
+      "tag": "0475_agent_dm_enabled",
+      "when": 1796644998424,
+      "hash": "bf808ea49a33c4002bde4765d5e625e58a74f176fe9b8dd9f587464fa5df54dc"
+    },
+    {
+      "tag": "0476_turn_permit_read_tools",
+      "when": 1796659227727,
+      "hash": "9460f663ada5fd381809b351934d8359d080473eda86157b928a0cea871cdef0"
+    },
+    {
+      "tag": "0477_conversation_runtime_reports",
+      "when": 1796671369112,
+      "hash": "28bddb4e90cf653d164b927e4b46bf3003951845bff7cdd5d9ef18d089e495e1"
+    },
+    {
+      "tag": "0478_provider_usage_first_header",
+      "when": 1796675290252,
+      "hash": "51b991c1b545412039ec76fc5a1078668ea01f34955efa6f08d6896de5a7a0fc"
+    },
+    {
+      "tag": "0479_execution_seats",
+      "when": 1796680897488,
+      "hash": "8813517b1a889f63a5a93cbb7e5be5f3a7062a98fc89b87a21aa16ac3dfc964b"
+    },
+    {
+      "tag": "0480_egress_denials_kept",
+      "when": 1796700320912,
+      "hash": "fdf1cc37a6fa4d5ee28e3a6464cada9421bd254d3e3db1efe12c59587af7f88b"
+    },
+    {
+      "tag": "0481_task_reply_kind",
+      "when": 1796713252298,
+      "hash": "77de75cf444be3243d8cee7551a9df35298cb6ea7ba109b17e76950238e6ce54"
+    },
+    {
+      "tag": "0482_slack_member_list_whole",
+      "when": 1796727884708,
+      "hash": "7430329811debac466d1d4e8147d6c77fcfc6bbc5faaf1d5bac297095db2988a"
+    },
+    {
+      "tag": "0483_conversation_turn_end_reason",
+      "when": 1796728818417,
+      "hash": "0254889c32d1ff35316f1421b1a7df2280ef6c2adc6bb8b3a4dee0f9e41776e5"
+    },
+    {
+      "tag": "0484_btw_stop_word",
+      "when": 1796731268748,
+      "hash": "46db3753d336c3f11952285377a705c4e4370e625ac196fbe67b743da91c7dd2"
+    },
+    {
+      "tag": "0485_drop_retired_tables",
+      "when": 1796771606306,
+      "hash": "8fdcad2780165c667bacda976c9f8a139c29c7359a3590d2929515083d916d08"
+    },
+    {
+      "tag": "0486_workspace_mcp_tools_incomplete",
+      "when": 1796788437926,
+      "hash": "57718316e54bcdccb763ad6acad19b516c5462f79db56711484e1bb67a6d5556"
+    },
+    {
+      "tag": "0487_input_not_started_reason",
+      "when": 1796796086332,
+      "hash": "46d840bf44fc68cf6441d7770f1a8f7257c5bb38af00b1a858b79642b860dde4"
+    },
+    {
+      "tag": "0488_unanswered_input_kept",
+      "when": 1796911495051,
+      "hash": "1b3bb633c2f0d36b8ff92264be12c458f7c9e76ed6c71404378c5f6e6e577606"
+    },
+    {
+      "tag": "0489_workspace_egress_destinations",
+      "when": 1796915533272,
+      "hash": "fa6681b839630036e0e871fc3c723c8e4e1cffc6c1ca7796ec535c1b2d0be2a9"
+    },
+    {
+      "tag": "0490_judgment_exchanges",
+      "when": 1796967161778,
+      "hash": "153eafbb4d7f0980151f72a6c73d1770968a56c1c5d97354d12c027737bc0a38"
+    },
+    {
+      "tag": "0491_task_proposals",
+      "when": 1796968958721,
+      "hash": "6e2f14d4b4ef5a85d8b4e28bfa7bc151eea51653ef1bfeae07479e11b045789f"
+    },
+    {
+      "tag": "0492_session_cleanups",
+      "when": 1796969953073,
+      "hash": "c03d165149efdbfb275b6f2a8ee69e4d11e90d8c73d808b3255fc79ac3490642"
+    },
+    {
+      "tag": "0493_propose_task_decision",
+      "when": 1796972538420,
+      "hash": "22851091e5115660d0c93d68d68e0b8c99909517fd0fa2c182afedee349fd794"
+    },
+    {
+      "tag": "0494_task_proposal_card_settle",
+      "when": 1796979043119,
+      "hash": "e47437fc5af6f27fe136a6c79c85821e76529d845fa0f5bef21e4c05b4c6447a"
+    },
+    {
+      "tag": "0495_proposal_start_reply",
+      "when": 1796985308476,
+      "hash": "8e3f77785d27465ccfe738ef8df9ffc1587ed249395fcb7c84486b1e9d8be3ab"
+    },
+    {
+      "tag": "0496_checkpoint_file_changes",
+      "when": 1797030472060,
+      "hash": "4daccb9c85de1a5fdbbf93b65b34f8b10add4ba1a7cba276c9d346b488237f0f"
+    },
+    {
+      "tag": "0497_session_cleanup_deferred",
+      "when": 1797034822194,
+      "hash": "0ef307a6b3576b3b2a4c3e5d355281e092367e98305d2ac792263c777023ba18"
+    },
+    {
+      "tag": "0498_admin_zeroed",
+      "when": 1797053902068,
+      "hash": "510ca03f01b050274d2fd7fdc1af343519524126dd030f7aac19e8f6562f15c6"
+    },
+    {
+      "tag": "0499_task_proposal_replies",
+      "when": 1797055258761,
+      "hash": "f977859449e769e1724060731a19ca794eae09bfd2eff6a3d94e5e2b400f8042"
+    },
+    {
+      "tag": "0500_token_pause",
+      "when": 1797059024858,
+      "hash": "26dfe3ee35806f5a33d759547465b9d24a77acc5fbd04aa2f64b86e7c1f1a5e9"
+    },
+    {
+      "tag": "0501_slack_trace_context",
+      "when": 1797068210639,
+      "hash": "a1791e69c4849df45867f41e486996e31beef4f873baaa8a8f4e1f29e2a1d6d4"
+    },
+    {
+      "tag": "0502_attempt_release",
+      "when": 1797073827229,
+      "hash": "9628c11247a5581556313081cc9b1094ffdd94e81fde6ddb0662be0287bfd6e2"
+    },
+    {
+      "tag": "0503_connection_model_billing",
+      "when": 1797075080799,
+      "hash": "5c46091ea6b407492faec65fa12e5bc72ef51eb17bdefe0e1857978f79879327"
+    },
+    {
+      "tag": "0504_worker_image_packages",
+      "when": 1797079195080,
+      "hash": "75fa85ddf82f4ad3909c2c829d45cb5af938118e8f062aefd289814972fd98fb"
+    },
+    {
+      "tag": "0505_egress_destination_source",
+      "when": 1797087871789,
+      "hash": "b1eda1b0989eaf62edee952b521628b3dd51ab31df3f8381e846b2e9347bdf1c"
+    },
+    {
+      "tag": "0506_egress_allow_requests",
+      "when": 1797095694298,
+      "hash": "a6959e9422a8e2b8cb27ba523c6892271774aaf31224e6a9e5b59f8cf7eb4461"
+    },
+    {
+      "tag": "0507_judgment_tallies_unlistened_count",
+      "when": 1797155094179,
+      "hash": "fdc94150d75fe578aa0fef5ceb7c00d24b4ada56e5dbadf70d8e87ba0e3cf192"
+    },
+    {
+      "tag": "0508_conversation_lease_beat",
+      "when": 1797167381733,
+      "hash": "4b9711409c5c6501c71536437c36ca48ed77e098aca4cab32ac957d171021f26"
+    },
+    {
+      "tag": "0509_session_release_unapplied",
+      "when": 1797179345880,
+      "hash": "7316d2e07f1536e910802b7da493a8adc824294a7ccba319a67bb1022aabf772"
+    },
+    {
+      "tag": "0510_release_instructions_length",
+      "when": 1797214366996,
+      "hash": "61472fd7fb7ac45f84462dcf403bc1213cdbe667367eeb9c5ba9c9df764cefc3"
+    },
+    {
+      "tag": "0511_session_forks",
+      "when": 1797215893140,
+      "hash": "41b6299572d9337496c6b3377a1e85421af588186311401b58a7985940440d4e"
+    },
+    {
+      "tag": "0512_routines",
+      "when": 1797240804960,
+      "hash": "9e8b19f5a6cc31d36d69a9157b66563f123ec9e25cfa953adb7911b135b641e6"
+    },
+    {
+      "tag": "0513_egress_cas",
+      "when": 1797242752561,
+      "hash": "5d8edbfdfa7dcc8c636a3e974ce79eb5a7fc4cd150361488ef342a5e01e1e5b3"
+    },
+    {
+      "tag": "0514_egress_bundles",
+      "when": 1797243857922,
+      "hash": "549b54fe317308dc43e9ffc8dd8c75b334208fb8ef6c5c6a4d04cba55b3e0dd8"
+    },
+    {
+      "tag": "0515_routine_notice_kind",
+      "when": 1797248875398,
+      "hash": "55f485320cd4fe43908ff23943029daf95711654441916018a116cdeba6d82fe"
+    },
+    {
+      "tag": "0516_turn_permit_reserve_cost",
+      "when": 1797255017696,
+      "hash": "7f865737949d2e6720b2e14ac4f8c20f104d12ee37f72f3759f05f573075d63d"
+    },
+    {
+      "tag": "0517_catalog_repositories_network",
+      "when": 1797257334358,
+      "hash": "49a5aab76b530668178d2ae31a531f00ae409777c3443746eec224143e98ff38"
+    },
+    {
+      "tag": "0518_routine_run_end_tokens",
+      "when": 1797260858104,
+      "hash": "071fa88b7d123824321bdbeb26fe4accae1423f4e1ae272fd2cd0aaa3dea8fd3"
+    },
+    {
+      "tag": "0519_session_context_restart",
+      "when": 1797265714161,
+      "hash": "7a4d418d98a5143d06addeecd945e018503b0849054218104c7e0478ef29b954"
+    },
+    {
+      "tag": "0520_routine_skip_reasons",
+      "when": 1797282823084,
+      "hash": "7838f5c99b2c4a73ee8b6d8c5e0a34ce06aa4be6b2eaf8def8a763fcb4d89840"
+    },
+    {
+      "tag": "0521_routine_queue_values",
+      "when": 1797297890706,
+      "hash": "d95b45c492ca96c67e1d3329244590f9fc8d3f559719746822546ff62df42c38"
+    },
+    {
+      "tag": "0522_conversation_turn_repository_reads",
+      "when": 1797322279947,
+      "hash": "881514dec4dfd07ecc0dc634af3ef164ff130942db9bf7fa89b9544f40b7b98c"
+    },
+    {
+      "tag": "0523_conversation_follow_ups",
+      "when": 1797337978951,
+      "hash": "e86bfe371d6a2b7be7cab1eb56fb6f916a7a1d2df961901f2d357f82dd40f153"
+    },
+    {
+      "tag": "0524_operator_rate_priced_by",
+      "when": 1797340485167,
+      "hash": "1d93acb90d849f1f0b12c1f6410973af3c6ba5c41061a1c61b54841031778454"
+    },
+    {
+      "tag": "0525_turn_forward_allowed",
+      "when": 1797348336969,
+      "hash": "b3322cdfa52dce9c669b30645a24053e9c0ba17add39c59e63ce96fa2bd61c4f"
+    },
+    {
+      "tag": "0526_attempt_forward_allowed",
+      "when": 1797351566399,
+      "hash": "5ebca4b3b0253aef854f11962659ae58ea985ba0478d13f37be14b0a0356ae59"
+    },
+    {
+      "tag": "0527_routine_failed_run_reasons",
+      "when": 1797361723183,
+      "hash": "95339b9390f49b969d20a636f3f7d3da00f8b1774e7de6311ba15a6e9696693c"
+    },
+    {
+      "tag": "0528_conversation_runtime_tokens",
+      "when": 1797368244973,
+      "hash": "50e213d4188fd5a0c2b10ebec623bd250605f7bb218e939509fd21f30d642173"
+    },
+    {
+      "tag": "0529_conversation_turn_queue_runtime_token",
+      "when": 1797368300000,
+      "hash": "498dba7da46b6787a00e6dfb13d191d87e425186ec3b3e60e4e4b56623addcf4"
+    },
+    {
+      "tag": "0530_scheduler_pass_totals",
+      "when": 1797376042534,
+      "hash": "b119b8213c9bbd56edcc9008de89f4b06805e5f1e410edad5e7929fadc94e81a"
+    },
+    {
+      "tag": "0531_cut_turn_retry",
+      "when": 1797377068648,
+      "hash": "deecf17a035dedbca31501102a762d6a83eb0fd806545b7c48a68ad782376bfa"
+    },
+    {
+      "tag": "0532_session_owner_awaiting_input_idx",
+      "when": 1797378765798,
+      "hash": "f699428ed4522cc49857d1dc6b33f6dbf9eff0e106a736cd5eafbbfda73f0db5"
+    },
+    {
+      "tag": "0533_session_count_samples",
+      "when": 1797380747360,
+      "hash": "44ecd6bf12b4aacb8d8de27876a6d91d3148c3ef0ee9a7e55fcdb05a0fb1ad37"
+    },
+    {
+      "tag": "0534_provider_line_owner",
+      "when": 1797385282990,
+      "hash": "5f16515b4376408f46ab76bc152150f40cad0d436b0b514e1ed538d283400b97"
+    },
+    {
+      "tag": "0535_worker_credentials_egress_address_index",
+      "when": 1797390485741,
+      "hash": "2edeeb260b9cef34b28d0b2cb8d8fef2151abce779534c1862bd32840e2bd259"
+    },
+    {
+      "tag": "0536_agent_emergency_stop",
+      "when": 1797395066886,
+      "hash": "efaa384b83b0778baad5a28c305bcde043c8d7fd87637d3d6f9c63bc0bfcd6ac"
+    },
+    {
+      "tag": "0537_credential_lifetimes",
+      "when": 1797408995804,
+      "hash": "b96ba1462efd9589addf617882c8f5223c9e701ca2e273f39e1636fee94bf28c"
+    },
+    {
+      "tag": "0538_execution_revoked_by",
+      "when": 1797411185464,
+      "hash": "65b3f8bb77b3227847294326cc6bc2adb52f6de413f4fed342b8dc630c886090"
+    },
+    {
+      "tag": "0539_session_admin_stop",
+      "when": 1797420743813,
+      "hash": "eba84940b4a95f52b2028934e89505b8874c1f4e60cf05c525e53fb7467fe435"
+    },
+    {
+      "tag": "0540_conversation_repository_read_tallies",
+      "when": 1797444057148,
+      "hash": "fc8aa14519295b78676cc454053735f34832ce1ac75d8683d4805d8cd1c875f0"
+    },
+    {
+      "tag": "0541_new_session_share_scope",
+      "when": 1797449737061,
+      "hash": "55d98fc8bf9d771713ee824e1fb8ba4d22384af6b852ac5afc2b6eb2c77083c7"
+    },
+    {
+      "tag": "0542_budget_agent_account",
+      "when": 1797467162554,
+      "hash": "f498f7668f6dc455067932d1fe1b800b98d9aa38df72879332aa1676484cdf1a"
+    },
+    {
+      "tag": "0543_launch_seat_handover",
+      "when": 1797498338806,
+      "hash": "d224969bd29b5f596343c00f8cb7ea053ae73dade75b37f671b0cf9a9dd34214"
+    },
+    {
+      "tag": "0545_checkpoint_context_retired",
+      "when": 1797503464740,
+      "hash": "b6567d73de3fa9149bfc337b9996b454efcee17201298a275ed64b56e3648a8e"
+    },
+    {
+      "tag": "0546_attempt_egress_ca_fingerprints",
+      "when": 1797505950408,
+      "hash": "96041cf86de0556fba4228275bd6dbab99c6f7e8d3a91795cabcc9b408bbe577"
+    },
+    {
+      "tag": "0547_egress_denial_reasons",
+      "when": 1797507398364,
+      "hash": "5049ec23dd395924ff313bee0a0b84b3c8fd2e6728aa970c1b81b7b7cdb5d166"
+    },
+    {
+      "tag": "0548_egress_allow_request_denied_methods",
+      "when": 1797510614532,
+      "hash": "4621b080fcf2287e1e49a5974b30436fce58f2f70fdba98e1f9d646ef0d3b992"
+    },
+    {
+      "tag": "0549_egress_accesses",
+      "when": 1797516143123,
+      "hash": "a5b8db12d9b9338c26366cf2e6d187f6667ed124c0fe7ec699743e7a367589bc"
+    },
+    {
+      "tag": "0551_session_forked_from_idx",
+      "when": 1797516143124,
+      "hash": "df7128431f7042599ae26f9a84c1c7781136eb925360b90f6b3856e71e94d4eb"
+    },
+    {
+      "tag": "0562_thread_personal_sessions",
+      "when": 1797519631425,
+      "hash": "c626fa9800d95ba4a62a55e9e305e53b88292ad2b8b22813ea0c7b8086ee752c"
+    },
+    {
+      "tag": "0563_slack_people_kinds",
+      "when": 1797538007202,
+      "hash": "a758676de474a776dd6b7818c4665a1dbc3f2ac04c2ceb95e3d3fd235b998a9d"
+    },
+    {
+      "tag": "0564_mcp_connection_subjects",
+      "when": 1797543624000,
+      "hash": "a301dc20a737cf092aa7a4923b2720adf296520a406379eff7c086fffa394c1e"
+    },
+    {
+      "tag": "0572_audit_export_marks",
+      "when": 1797545950000,
+      "hash": "f7c48a3586e2211de34b01847f616fc964fbe7216b1e6fc58eedab3ec65b0a21"
+    },
+    {
+      "tag": "0573_channel_introductions",
+      "when": 1797556145955,
+      "hash": "c3520b69d442460d77818a1457d33828d697e5cbc1ee0cf53e4cd5975774c17e"
+    },
+    {
+      "tag": "0574_audit_export_start_clock_margin",
+      "when": 1797558185326,
+      "hash": "42452c1e7b492ef7ec143555c934ceccdd82ac3730f99424170d8b8e7b5d2ffb"
+    },
+    {
+      "tag": "0575_api_key_lifetime_applied",
+      "when": 1797564206624,
+      "hash": "f6ca487a88d15c1e79a91775e17f1b8cc067383e2ad8f5625a5bdfaea6c3421e"
+    },
+    {
+      "tag": "0581_scheduler_pass_failed",
+      "when": 1797572264718,
+      "hash": "53e90b7226e5789466d01b224abf7cf1c06773904e23c627332519c245ccf461"
+    },
+    {
+      "tag": "0582_audit_rows_kept",
+      "when": 1797579634699,
+      "hash": "8a7e03ff0cf5394bd512459871b01316431858c4120387f3fc3b3a22848ae8b4"
+    },
+    {
+      "tag": "0586_mcp_connection_auth_kinds",
+      "when": 1797582446758,
+      "hash": "686f5ee8bc1e482d8d1c412d8954f9f7ad72391c4e8b4673d7ac098cbc670fc5"
+    },
+    {
+      "tag": "0595_events_wakeup_idx",
+      "when": 1797582446759,
+      "hash": "1f201d212759a05721a22c9b4e30a14e164872741cf01a1b7d9b80e797427983"
+    },
+    {
+      "tag": "0596_mcp_account_asks",
+      "when": 1797585062599,
+      "hash": "f28e6d138980da0719eb308b2f772fac4b937f9caf3939a3834bda8c02d136ac"
+    },
+    {
+      "tag": "0597_team_managing_slack_channel",
+      "when": 1797588298185,
+      "hash": "0ba4762e7e207c37882d170f31258bb5fa757ede5474a92e96cd212c09917136"
+    },
+    {
+      "tag": "0599_worker_startup_totals",
+      "when": 1797589968937,
+      "hash": "77c0d46b22e63dec230ee76b17af4ea6be43f18ff1f409141c2874509e663c91"
+    },
+    {
+      "tag": "0602_audit_nothing_dropped",
+      "when": 1797590000000,
+      "hash": "7e76ccb7c727032b9484e0b37ffe3de2202bbeb3dc0764b517b3551e54df7cb6"
+    },
+    {
+      "tag": "0607_channel_introduction_turns",
+      "when": 1797590448937,
+      "hash": "da30ce98ab0ec3b15aa8fcf28339f10c3d54b191a96f1fc22433cb09c2dbe433"
+    },
+    {
+      "tag": "0612_routine_look_around",
+      "when": 1797596069289,
+      "hash": "8dfb5faa3a281637c3198e9853429af6a7e213a4afa4cb7afbdaea89b95bb956"
+    },
+    {
+      "tag": "0615_turn_settled_totals",
+      "when": 1797599939280,
+      "hash": "b01019421916e4146c4b0ffc672264d962773bfe1d801f03380c1848d983c794"
+    },
+    {
+      "tag": "0616_api_connections",
+      "when": 1797600284899,
+      "hash": "91e5ff74410f0995a24e213c575b0ab75a900091bce8ba0121300e49915baec7"
+    },
+    {
+      "tag": "0619_routine_run_github_write_blocked",
+      "when": 1797660444795,
+      "hash": "605f91a2478655c5a6a140a34ecf5ddb9382868ab2aa4f4e6debd130a6aa624f"
+    },
+    {
+      "tag": "0620_conversation_shadow_day",
+      "when": 1797662038940,
+      "hash": "5c7836074a41db6e85a08c590f86c0f1bf824837603b5c72e0e2545ec8eb7ccc"
+    },
+    {
+      "tag": "0621_publish_notice",
+      "when": 1797664572235,
+      "hash": "6709dd32bf48e9580f3462814a7a5f6934c49a92d9468d44979f96dd375d2944"
+    },
+    {
+      "tag": "0622_worker_launch_runtime",
+      "when": 1797712583020,
+      "hash": "015cb19f7cf20ecfe03425e6b93d497a681e9a15cb19b534dffb01849ced207f"
+    },
+    {
+      "tag": "0623_agent_security_level",
+      "when": 1797728515941,
+      "hash": "bec17251bb9ff569f3ecb95df39972d0a5e4d78c64789d813f848ef065a05be3"
+    },
+    {
+      "tag": "0624_launch_plans",
+      "when": 1797751136809,
+      "hash": "525c00df46b15151bec8623253eee52e2dd66f696c70606e7132dfb26b216892"
+    },
+    {
+      "tag": "0637_mcp_personal_key_check",
+      "when": 1797790371456,
+      "hash": "78aa77e9434a94c46120abd5096fb2b8b0f8aa6f765901aeb0f045d680785da8"
+    },
+    {
+      "tag": "0650_api_connection_two_levels",
+      "when": 1797803542560,
+      "hash": "7126bcf1e023596ad4c50ee2051a47e8f586abe920c77a928388c978c63301c0"
+    },
+    {
+      "tag": "0654_routine_run_awaiting_input",
+      "when": 1797807858902,
+      "hash": "dfade82ce12e7800c8d1d01baf6e706a4a6b61ad92e2fe34b60bd364bd794d95"
+    },
+    {
+      "tag": "0656_mcp_connection_layers",
+      "when": 1797808834872,
+      "hash": "e9be570022bfad6ab1698c97f7b0dd2bcc3f11378bbe519257b50a27a48999ed"
+    },
+    {
+      "tag": "0658_clear_user_variable_values",
+      "when": 1797808834873,
+      "hash": "55b1d139298d7ce70a05543c196f75e4f5874af15d7cd39b15af863d99c10fe7"
+    },
+    {
+      "tag": "0660_routine_maker_checked",
+      "when": 1797808900000,
+      "hash": "30df18a09de975d0b3530d319a92ad0a542a7ead57dcd77c584001043320777e"
+    },
+    {
+      "tag": "0661_agent_docker_policy",
+      "when": 1797820985245,
+      "hash": "05ad43428cc019ca93bf8fecaa02f99d5bd79388f3fba03b3b5d5b34151778ff"
+    },
+    {
+      "tag": "0662_slack_channel_kind_checks",
+      "when": 1797822174669,
+      "hash": "46057ef3b8e76313dca0fd0b4d7bb9645418915cec9c202dfcfbee84f2f2713c"
+    },
+    {
+      "tag": "0663_channel_scope_notice",
+      "when": 1797823524485,
+      "hash": "a61142e4c95f627800d742c958e788d883628c46b04995958d4afd2f19274fec"
+    },
+    {
+      "tag": "0664_agent_admin_dm",
+      "when": 1797825649584,
+      "hash": "8b3fe94ef4debe421fdffc58f9719d845bf8d4ae5749e6ca2541326c4164efa4"
+    },
+    {
+      "tag": "0665_task_proposal_skips",
+      "when": 1797857862053,
+      "hash": "1996b9c52f8d2db946513ec6c1be4cc2f0c425475786594d61c37ce3dc7ea6e4"
+    },
+    {
+      "tag": "0666_routine_ended",
+      "when": 1797874762505,
+      "hash": "3fec761c4e9dbabbbaba55a64de621622609435342ad13ec51ebeed0ed184f6a"
+    },
+    {
+      "tag": "0667_agent_waits",
+      "when": 1797877231768,
+      "hash": "9a3cc8a9ba946fa4763135a87ad3dfeaef02d5bd89e6243b175a46391c164371"
+    },
+    {
+      "tag": "0668_audit_read_reason",
+      "when": 1797880431180,
+      "hash": "5aff4fe89a5113ee6275a3478b510656de73b2036696849ab2b0cda6076de8c7"
+    },
+    {
+      "tag": "0669_turn_agents_md_digest",
+      "when": 1797885749962,
+      "hash": "8f84b00b04f94e2a4d28a476cab7437f261b2ef10f1e39c5b64b6e76a788b053"
+    },
+    {
+      "tag": "0670_launch_records",
+      "when": 1797887915932,
+      "hash": "801bf730aea3feaedad699f7f3bec34c345365e8a5382b36ee497dff34831e84"
+    },
+    {
+      "tag": "0671_workspace_primary_owner",
+      "when": 1797896480897,
+      "hash": "e29c96a2ec869a15b950ac2eaf54ab845971769a9c27267f1b8032508e498cdc"
+    },
+    {
+      "tag": "0672_launch_plans_installed_lowest",
+      "when": 1797899508965,
+      "hash": "89a32032100bc49761179004febacd73e22b1d20857838349df0452e04dcdbb8"
+    },
+    {
+      "tag": "0673_routine_run_marks",
+      "when": 1797910631047,
+      "hash": "221d62bc316b2157eae5e53179b606b0b30914c60ab527fdbb3df2c49dd3c8d3"
+    },
+    {
+      "tag": "0674_egress_wildcard_hosts",
+      "when": 1797913600646,
+      "hash": "c12b339d0444dbab51dd3c51ff000a099e8531d872970f916c00665ff5d87c79"
+    },
+    {
+      "tag": "0675_slack_uninstall_purges",
+      "when": 1797915397654,
+      "hash": "2d1636e290d4f8f7d3f3c9dd6aa0417ef9bfd8882b16bb8d0a517e8ad5c6cfe3"
+    },
+    {
+      "tag": "0676_workspace_permissions",
+      "when": 1797919887961,
+      "hash": "a02319b56cf40f9b2779cb1a50c2cdcd53fa3e1b2689c94e9206bb5837d9a3a9"
+    },
+    {
+      "tag": "0677_conversation_runtime_tokens_live_seat",
+      "when": 1797943172879,
+      "hash": "b8a789671c9f22ca479443fa582e12bef010e4ad72919425ae045bd81b9a2866"
+    },
+    {
+      "tag": "0678_task_proposal_look_around",
+      "when": 1797946969637,
+      "hash": "6145b202b072ceef57d291293649b262065ce4a76c533e25fb4a8224b36260cb"
+    },
+    {
+      "tag": "0679_web_search",
+      "when": 1797948250649,
+      "hash": "59c699de79dd745acc567c51ed191b023793ebdd88f777f65da36d5621916bf0"
+    },
+    {
+      "tag": "0680_repository_configs",
+      "when": 1797948261725,
+      "hash": "3c1d05837915b984ff2270850e752213713e1c30d76765178c03efb44d64f2f1"
+    },
+    {
+      "tag": "0681_launch_repository_inputs",
+      "when": 1797948268269,
+      "hash": "203ccc001eb17a74bbea7e096d88e41b0bcde5aef5a14864e4e12f59da0a12f0"
+    },
+    {
+      "tag": "0682_session_repository_commands",
+      "when": 1797948276094,
+      "hash": "1668e7518fa69e4310ee4058afde0689be8ad27528e27f0d3f348f3150eedf90"
+    },
+    {
+      "tag": "0683_repository_docker_notices",
+      "when": 1797948281517,
+      "hash": "32cca07f662fbdf001245c57343b58d29043db213fc5e7643a6e173218cb1729"
+    },
+    {
+      "tag": "0684_session_model_usage_cache_1h",
+      "when": 1797954034164,
+      "hash": "3a3324447722fd90ce6f884826a1863f057b1e7edb5b8353f727800d937b675d"
+    },
+    {
+      "tag": "0685_requester_drain_deadline",
+      "when": 1797958321140,
+      "hash": "e01a3c9a4a5c13def0a5d80f332fe2effa003df8905ec3295f51fdb4b4a13bdb"
+    },
+    {
+      "tag": "0686_revoke_operator_keys",
+      "when": 1797961364138,
+      "hash": "98074814513afd7a3c2265e2122eaa37385c673ba2af3f6f987f5458941ca544"
+    },
+    {
+      "tag": "0687_suggest_routine_mute",
+      "when": 1797964363551,
+      "hash": "abfd9c8687666f02a1fa7da0ff31e1413ae92b867ca327e09a84b5fb2cf95807"
+    },
+    {
+      "tag": "0688_look_around_posts_and_stops",
+      "when": 1797968791269,
+      "hash": "c423930514ed223b9f3d9cf17f723d467a9ec31dc4ffbaf73d4424a86f0dde6d"
+    },
+    {
+      "tag": "0689_public_web_read",
+      "when": 1797976481630,
+      "hash": "a12504bc5ec328f47abcaec4c4c0339bdd630557dbbddae9f80e82ee021defda"
+    },
+    {
+      "tag": "0690_approval_spends",
+      "when": 1797980643907,
+      "hash": "2f64dd1f5239b1802d8de5ff8efe100f47731932d4e5021136fa0139a2f3ec2f"
+    },
+    {
+      "tag": "0691_checkpoint_remote_base",
+      "when": 1797983307312,
+      "hash": "51a01c4b87186ecfcc23eb3bacb77c76b8fe61200514efa5bacf200e9f9d0621"
+    },
+    {
+      "tag": "0692_routine_sharing_unconfirmed",
+      "when": 1797988677926,
+      "hash": "7e98cd347eba204d0d9a26673d23c9b85ec31f18278aeab6f989fb5a596427f6"
+    },
+    {
+      "tag": "0693_session_task_closed_at",
+      "when": 1797998988164,
+      "hash": "ced66b8bc918a0830200b01176350ef98f197b0840d09ba79ad16b4b87b4349e"
+    },
+    {
+      "tag": "0694_conversation_task_failures",
+      "when": 1798004056804,
+      "hash": "c418d7aa2c7d6b983b588a44acd4c4625bf349a206486b0483b0468385754908"
+    },
+    {
+      "tag": "0695_provider_refusals",
+      "when": 1798008492382,
+      "hash": "a691ca05b9ff9c8c3feb8783b865b8bf516ccfa24621be727b1349f57d242c40"
+    },
+    {
+      "tag": "0696_agent_budget_rest",
+      "when": 1798017913253,
+      "hash": "615d3a681b8c48a131dfd22740a7b9966cd44cfa3929dd29499c9d0e21411d23"
+    },
+    {
+      "tag": "0697_memory_deletion_records",
+      "when": 1798028424379,
+      "hash": "8751a6f55ba4a9522ea7e0773c31e603fb64d92f8f10322cb23f92e2ef615ecc"
+    },
+    {
+      "tag": "0698_session_repository_commands_reason",
+      "when": 1798030959662,
+      "hash": "f6f9722c35d9d8a0534fbb8a818e59a0a21f565b900d6b04e370030b670cd4f2"
+    },
+    {
+      "tag": "0699_sharing_and_unposted_reasons",
+      "when": 1798032289916,
+      "hash": "1e3ed2dd4428e1bcb2b92a2591fa2b75c5b56264b160d0cc1d6683715964e757"
+    },
+    {
+      "tag": "0700_restored_deletions",
+      "when": 1798035905892,
+      "hash": "bef649449d2dbc2d683aefa100962eb7ece651bb5959d0ff71ff14de67ec6e85"
+    },
+    {
+      "tag": "0701_user_photos",
+      "when": 1798050683450,
+      "hash": "b01559906d8697aa2b8da65471ceacdb5987af5457f6c4d441c38e4732d1497d"
+    },
+    {
+      "tag": "0702_api_connection_requests",
+      "when": 1798055606821,
+      "hash": "05d76ecef25a8451cec580ecc8725b9e5356e41cd4131d0414a79b9b0b85c27e"
+    },
+    {
+      "tag": "0703_workspace_stamp",
+      "when": 1798064659043,
+      "hash": "bc642319c25aaf6b5bcd4b7ee9e75e320300132981aeeb575b72b7f079b2cc4e"
+    },
+    {
+      "tag": "0704_attempt_stop_asked_turn",
+      "when": 1798082244949,
+      "hash": "515cb7f2c917dc1a2d8594a51f56bb80190a039b68556105fd58ac8921391653"
+    },
+    {
+      "tag": "0705_routine_instructions_writer",
+      "when": 1798084666292,
+      "hash": "145af0de26cbe03e332ab4dc6167418283d464038fc637430fff80f600b8aa19"
+    },
+    {
+      "tag": "0706_edited_source_skip",
+      "when": 1798084666293,
+      "hash": "df2c03040aea5d9e0394ba049b63d6c8f1835d19a9b4d3052b662beff460f518"
+    },
+    {
+      "tag": "0707_pending_answerer_kind",
+      "when": 1798084666294,
+      "hash": "975d11a0794c3fe36e7a74228973d7543411e59ceb1d4865fb3c82d5fe0b13a3"
+    },
+    {
+      "tag": "0708_model_calls",
+      "when": 1798096580629,
+      "hash": "c8c77dfd0b5b1fe448918179b10ebf27efeda171502ccbec989546c56d744eed"
+    },
+    {
+      "tag": "0709_inbound_events",
+      "when": 1798107292296,
+      "hash": "e1420d15e3a4237038254744f842f5a2ddc1af78c47ad0643e715f90e5e52efe"
+    },
+    {
+      "tag": "0710_session_closed_unfinished",
+      "when": 1798111422842,
+      "hash": "55aae180d51dd02ab54ea9944490dfd847cc7210a6cf0d2a98870569eae2308a"
+    },
+    {
+      "tag": "0711_slack_post_authors",
+      "when": 1798115439882,
+      "hash": "a65295d4c4ba6fce27cb77923d49704ad230110cf9f5e41d6fdbc92815d1b3c5"
+    },
+    {
+      "tag": "0712_agent_channel_reading",
+      "when": 1798116544796,
+      "hash": "20bdc16126999facefdbc8610b53a1690dcf4298b58574710a51f71af2121185"
+    },
+    {
+      "tag": "0713_mcp_agent_account",
+      "when": 1798119660657,
+      "hash": "ce95bba2cb08df409edfa27f778ed4ef9e6a4196b098da9a179000a96c626802"
+    },
+    {
+      "tag": "0714_clear_env_start_values",
+      "when": 1798123211266,
+      "hash": "088079967525febe32259248ab70f8edaa1b9c8cf2a1a32a740d7a38ed3ecab3"
+    },
+    {
+      "tag": "0715_stop_own_input",
+      "when": 1798126756974,
+      "hash": "17d1b2bb2f7903e7611534c0750ec495702fb1b1bff89b608fa1283e5cf085e5"
+    },
+    {
+      "tag": "0716_session_told_channels",
+      "when": 1798137440088,
+      "hash": "743602d266aef43b5eda331210c73debfcfbdcf10fd7902b2c136fb83bd47dca"
+    },
+    {
+      "tag": "0717_github_webhook_deliveries",
+      "when": 1798139603060,
+      "hash": "4e0857b172759a79ac2c4c0c631d388b876e2e390026d2cc55c84d791567bed0"
+    },
+    {
+      "tag": "0718_api_connection_refusals",
+      "when": 1798145868774,
+      "hash": "2c57455c4c2ee59737a4b68ef19b499e1c3a7de343c6d115f4932e59645a5ea7"
+    },
+    {
+      "tag": "0719_model_call_days",
+      "when": 1798148242227,
+      "hash": "0da5020a680af958483b9b27eac27ede1886fb6bf4d6ea9d854c9e30e4277d0b"
+    },
+    {
+      "tag": "0720_egress_request_identity",
+      "when": 1798151654276,
+      "hash": "2d185bff03f31280183b2ba1ef40ede0563b03554dbb23f0704f3c199908501c"
+    },
+    {
+      "tag": "0721_push_request_pr_ended_at",
+      "when": 1798151654277,
+      "hash": "33ac925f5edd6925338c71dc7cdedebe1a385d60995414b393259aa727594a84"
+    },
+    {
+      "tag": "0722_agent_pushed_branches",
+      "when": 1798151654278,
+      "hash": "137ea4e40ec988033f0f626faa7a625abea9df52b1d7a9f96c2e2f7eb82e39e0"
+    },
+    {
+      "tag": "0723_slack_app_approvals",
+      "when": 1798167123339,
+      "hash": "739a276b945cc34cf91b4c18bb9a6584fdd46249ffb6515e0ba42f0b0f5c0242"
+    },
+    {
+      "tag": "0724_deletion_replay",
+      "when": 1798169850878,
+      "hash": "a2743b18711a619a3ca147baf46efd334e3f93d6d30e6cd959a735558f282c23"
+    },
+    {
+      "tag": "0725_judgment_unread_replies",
+      "when": 1798174187730,
+      "hash": "c204cf45ee5471d03d50c1b2d959675186ffae847b35a2be2248fc6cd1bf88b2"
+    },
+    {
+      "tag": "0726_workspace_mcp_unchecked",
+      "when": 1798181588340,
+      "hash": "2085815ed68b9efa1cc581a9b875039ecacd0fe87ee259597cee717a8944d639"
+    },
+    {
+      "tag": "0727_slack_outbox_row_errors",
+      "when": 1798186748000,
+      "hash": "91eeaeb0e8d19d83cf85260170fd2bbc195df2f59a7cbc350557a8a852b6e9ee"
+    },
+    {
+      "tag": "0728_slack_system_app",
+      "when": 1798191538235,
+      "hash": "c4fb92d571104480a550105c46949242eb59e141cf4fcbcbdfc941bf222fdce1"
+    },
+    {
+      "tag": "0729_slack_member_notices",
+      "when": 1798191538236,
+      "hash": "ca7ba15ee6a81746bb434b1b58789c1b649989f31b42d6c92c8c8db8c5abc430"
+    },
+    {
+      "tag": "0730_slack_system_app_install",
+      "when": 1798191538237,
+      "hash": "be6b500759fc0556c15c05118fd140cddf3bfd680c9860790ddbef1cf4afe70c"
+    },
+    {
+      "tag": "0731_session_endings",
+      "when": 1798191538239,
+      "hash": "1f0d663407c62c6260cab6177ea53383609bab872a9b819b692ec8cf4a72c985"
+    },
+    {
+      "tag": "0732_mcp_connection_tools",
+      "when": 1798191538240,
+      "hash": "bc331b320e777edb0a076a5b046ebe97a876d77c98ec79bf18d2919ebff11d73"
+    },
+    {
+      "tag": "0733_turn_sign_in_again",
+      "when": 1798191538241,
+      "hash": "5e4b672475e4a9c6e8a64c0eccd34dde3973705d71c2bf03ed4333cc9e24f1bb"
+    },
+    {
+      "tag": "0734_session_found_by_search",
+      "when": 1798191538242,
+      "hash": "e146ec393080abb6193a98c328437bc53755bab5939b6b6929d4709ba157f58d"
+    },
+    {
+      "tag": "20261225140257_isolation_checks",
+      "when": 1798207377000,
+      "hash": "2f02020922243e640f5539c6026fe3a5725c05980470b17e87fd553e2a973bc1"
+    },
+    {
+      "tag": "20261225141140_audit_export_proofs",
+      "when": 1798207900000,
+      "hash": "7c26d8f9c859782a46d9389e7372dff5294cae748d0565b04bc52636eb461fb8"
+    },
+    {
+      "tag": "20261225141141_login_methods_confirmed",
+      "when": 1798207901000,
+      "hash": "723ed4c6c6bbe617b18d8058a8fce64c031a7baa4592509cbcfe0569d60b5016"
+    },
+    {
+      "tag": "20261225141142_login_method_notices",
+      "when": 1798207902000,
+      "hash": "26c9bf605d6c5fb42a911bd202523e60329e2c0df715d6961f554443a30f1c56"
+    },
+    {
+      "tag": "20261225150248_agent_team_periods",
+      "when": 1798210968000,
+      "hash": "8871e72a81bb70cff3c5cb6a66ff4a97425ec4132fcf2364690892389474f5c1"
+    },
+    {
+      "tag": "20261225150249_inbound_events_audit_export",
+      "when": 1798210969000,
+      "hash": "04f42d58d402d1321a4cdf09e980a46ed1e17171b82d9b6fb00275db08039988"
+    },
+    {
+      "tag": "20261225150250_waits_held_session_limit",
+      "when": 1798210970000,
+      "hash": "46a425656a84278eb6f4cbcbae838152eab12b6843350b576ce43a29a89cd18c"
+    },
+    {
+      "tag": "20261225150251_wait_line_redraw",
+      "when": 1798210971000,
+      "hash": "a0c87b7d683ee3c78a6606b8492085680e1ae50ac3091e4e53519a7e755d4322"
+    },
+    {
+      "tag": "20261225150252_restart_ends_waits",
+      "when": 1798210972000,
+      "hash": "d44276e4d7702f834592b2692e604c0eaed16f66052e59880cce01a6593ebb1e"
+    },
+    {
+      "tag": "20261225150253_conversation_waits",
+      "when": 1798210973000,
+      "hash": "f808f43b1bd0424cd815febf51ada622b6f7b4f0655f7b9e93568d69b13b8557"
+    },
+    {
+      "tag": "20261225150254_inbox_author",
+      "when": 1798210974000,
+      "hash": "f70ee6f38fa65de0943367aaf1346e4262ff3d5dfc4ab862f4443ce53ccc2066"
+    },
+    {
+      "tag": "20261225150255_answer_resumes",
+      "when": 1798210975000,
+      "hash": "093393015deabb6302b79b1070d17c20cf0fbc4886a80218f78011ec24e95f72"
+    },
+    {
+      "tag": "20261225150256_wait_authors",
+      "when": 1798210976000,
+      "hash": "4e2d7275c0b403705567bdae612d8bcfc4a976b0391de2e6caa7568fa436bd94"
+    },
+    {
+      "tag": "20261225150257_turn_given_up",
+      "when": 1798210977000,
+      "hash": "80a230cdbe28a6e16ba93da4c1e959f235384bcd1e4c977f601bca5a7c0ea1f5"
+    },
+    {
+      "tag": "20261225150258_exotic_whistler",
+      "when": 1798210978000,
+      "hash": "88211b812383763673877c91503daf7025fe4390eafb0331a9df1c74b7650e83"
+    },
+    {
+      "tag": "20261225150259_judgment_other_agent",
+      "when": 1798210979000,
+      "hash": "d93f09ae82fda7feca99940ac4f2d65c51b0bce58bdeaf734b0c9204b6f8b55c"
+    },
+    {
+      "tag": "20261225153442_after_turn_since",
+      "when": 1798212882000,
+      "hash": "3968a4e305f3947c9b2f267150acd8966e5673ea25a6ee5fbb5ca7bd017949d7"
+    },
+    {
+      "tag": "20261225160117_hidden_conversations",
+      "when": 1798214477000,
+      "hash": "0ad498dc3962431f8eb2e0f57ba4f876a23451d988241557835ae8327a7e3731"
+    },
+    {
+      "tag": "20261225160118_booked_deletions_wait_for_new_owner",
+      "when": 1798214478000,
+      "hash": "a9f05ec6cfea9546e919d45999bf25175f498797a3de558519f8ee3077095d5f"
+    },
+    {
+      "tag": "20261225160119_attached_environment",
+      "when": 1798214479000,
+      "hash": "9b6ff8e134cafb0e781c691b874e5c43f9dfa18b5515fa3033c51519e6cdd263"
+    },
+    {
+      "tag": "20261225160120_look_around_marks",
+      "when": 1798214480000,
+      "hash": "860d173791bc7d2e8516c30880cfcac5122e83e32cc4dcbd0819acd3c7d4fe51"
+    },
+    {
+      "tag": "20261225160121_warm_launches",
+      "when": 1798214481000,
+      "hash": "4e307727a80d0908b644702b219bc1c2ae5a19966e74461da0d029e1989ebfac"
+    },
+    {
+      "tag": "20261225160122_flaky_unicorn",
+      "when": 1798214482000,
+      "hash": "46b72c3e18e39a2fa0a6f1807050f49b5f2528eb30e06ea3e5ce371deb129858"
+    },
+    {
+      "tag": "20261225160123_unsaved_leave",
+      "when": 1798214483000,
+      "hash": "83b3eb7e2c401c4c3606284cd6ea7ee716264f9aa8b585098d91f4dbcc1567da"
+    },
+    {
+      "tag": "20261225160124_budget_limits_agent_cost",
+      "when": 1798214484000,
+      "hash": "6598703df8b86920e91da23709f566aec6ac33ef8ac1c7b86ee7425fc876f2c7"
+    },
+    {
+      "tag": "20261225160125_drop_user_variable_structure",
+      "when": 1798214485000,
+      "hash": "533c036b35ead42cf5ec11ba6c9841d23de7a4875fbfccc6667ebfb8b8a4d3c3"
+    },
+    {
+      "tag": "20261225231808_session_pushes",
+      "when": 1798240688000,
+      "hash": "276d49f337f8485e2c131d0b9724a7a844dbd84700cd96d5428c901490e0e3b4"
+    },
+    {
+      "tag": "20261226050124_provider_usage_corrected",
+      "when": 1798261284000,
+      "hash": "ee9227d90be3f204c5b5f460bdc6e848e645e0e0b8a7c484098768deb23fb50f"
+    },
+    {
+      "tag": "20261226050125_slack_app_cleanups",
+      "when": 1798261285000,
+      "hash": "ca2587a3600aa0c639c01f8660d1ce7bc9f932d4f81c6a92cd1f06a1c23407cb"
+    },
+    {
+      "tag": "20261226050126_conversation_first_day_apart",
+      "when": 1798261286000,
+      "hash": "2306dae25db5abd06c649fa1be61fba77fa8ccc3e69f3fe89cb86f3a7ce59562"
+    },
+    {
+      "tag": "20261226050127_routine_edits_and_manual_runs",
+      "when": 1798261287000,
+      "hash": "17bc8391a62443559454ef477f093c036695581bf536cb88eecd7ec30c579eb1"
+    },
+    {
+      "tag": "20261226090833_agent_handoffs",
+      "when": 1798276113000,
+      "hash": "1272c29e5058eb9adcf513921e2d2ad4bb54dec465ac8e7723a74031a0181e58"
+    },
+    {
+      "tag": "20261226104658_brave_hellfire_club",
+      "when": 1798282018000,
+      "hash": "43e82d681f3c6302e064a5c58319cff5852f2f0fe38e32f2327a1de11d8db11c"
+    },
+    {
+      "tag": "20261226111402_session_endings_saved_point",
+      "when": 1798283642000,
+      "hash": "6d00094dc90c186b3c7d730ed3f17a742b87a726430ef0698c087be83714b93b"
+    },
+    {
+      "tag": "20261226113523_secret_requests",
+      "when": 1798284923000,
+      "hash": "63b7d15246f7d120341de43e068aa46f318ba4ae5984b5a012164bb9965f83a2"
+    },
+    {
+      "tag": "20261226120853_look_around_place_reads",
+      "when": 1798286933000,
+      "hash": "339b366292cadf4847c85e87855c3ee86e1e1216a7df32d825f767376e600593"
+    },
+    {
+      "tag": "20261226120854_routine_runs_ended_index",
+      "when": 1798286934000,
+      "hash": "b29f9763142699f8848098cd5c5bf495da6d64acbc7e8f2601eb78229b62b04b"
+    },
+    {
+      "tag": "20261226122200_magenta_black_widow",
+      "when": 1798287720000,
+      "hash": "b6a048171fed98835287e310769d6e586e6f5730cbd4af2c6a98efe0699ea6e2"
+    },
+    {
+      "tag": "20261226125000_slack_code_channels",
+      "when": 1798289400000,
+      "hash": "0842314d6aba08479f2a682a905e54c6df288e9af7f45a44f65b0ac534e163d1"
+    },
+    {
+      "tag": "20261226131900_turn_asked_sequence",
+      "when": 1798291140000,
+      "hash": "69349e8f029f3ef7279fb7709c51cd0eb40132ae128a601cdbefb0c0393fd115"
+    },
+    {
+      "tag": "20261226132601_turn_permit_budget_held",
+      "when": 1798291561000,
+      "hash": "d16d6c1f6b1e1e5ea2c1ac54ea8e2dad7666e9d85a8a982ae02722db5ba3a0d0"
+    },
+    {
+      "tag": "20261226132602_agent_budget_alert_short",
+      "when": 1798291562000,
+      "hash": "7f0a1d4a0de8a697e846121782ca633fae8c948bb3755b5359e6c518a94a8f90"
+    },
+    {
+      "tag": "20261226132603_turn_permit_budget_waiting",
+      "when": 1798291563000,
+      "hash": "49722f716ea9649e19069a52a33eb04e9a93147c095e871d26a9fed3038cfbe2"
+    },
+    {
+      "tag": "20261226155801_credential_bindings_identities_only",
+      "when": 1798300681000,
+      "hash": "55cbe87544b3b3d0ae22a8060c20e17ac6222f94955e6e97ab66f868050530dc"
+    },
+    {
+      "tag": "20261226155802_drop_workspace_egress_destinations",
+      "when": 1798300682000,
+      "hash": "b92e4d8f2a5aa3bcc864849bfd0590dba9a7dac7334ba93cb991013e0cd37414"
+    },
+    {
+      "tag": "20261226155803_restore_release_triggers",
+      "when": 1798300683000,
+      "hash": "8dc40f6d3606665b805adea689ad9df978480e0cd278872c7ae52ade1524ba55"
+    },
+    {
+      "tag": "20261226193414_slack_files",
+      "when": 1798313654000,
+      "hash": "6bbea0ca4adc5ec3dcbf29bf67e6771bc43f313c9325babfc9f93fd653b502a7"
+    }
+  ]
+}

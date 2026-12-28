@@ -220,7 +220,7 @@ function appWith(
             webBase: "https://github.com",
             now: () => new Date(clock),
             refused: (check) =>
-              logger.warn("GitHub App manifest state refused", { check }),
+              logger.info("GitHub App manifest state refused", { check }),
             followHook: async (target) => {
               options.hooks?.push({ appId: target.appId, name: target.name });
               return options.hookAnswer ?? null;

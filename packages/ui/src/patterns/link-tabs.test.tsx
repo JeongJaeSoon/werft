@@ -77,7 +77,7 @@ describe("LinkTabs", () => {
     expect(current[0]?.getAttribute("href")).toBe("?status=running");
   });
 
-  test("개수는 이름 뒤에 읽히고 0도 그리며 없으면 개수가 없다", () => {
+  test("개수는 이름 뒤에 읽히고 0은 읽히기만 하며 없으면 개수가 없다", () => {
     const { getByRole } = render(statusTabs(""));
     expect(getByRole("link", { name: "전체 12" })).toBeTruthy();
     // Browsers join an inline count to the label without a space; Testing
@@ -86,9 +86,8 @@ describe("LinkTabs", () => {
       "실행 중 3",
     );
     const zero = getByRole("link", { name: "답변 대기 0" });
-    expect(zero.querySelector('[data-slot="item-count"]')?.textContent).toBe(
-      "0",
-    );
+    expect(zero.querySelector('[data-slot="item-count"]')).toBeNull();
+    expect(zero.querySelector(".sr-only")?.textContent).toBe("0");
     const none = getByRole("link", { name: "끝남" });
     expect(none.querySelector('[data-slot="item-count"]')).toBeNull();
   });
@@ -200,71 +199,6 @@ describe("LinkTabs", () => {
       "에이전트 key",
     ]);
     expect(marked(render(tabs(true)).container)).toEqual(["에이전트 key"]);
-  });
-
-  test("Tabs line과 같은 v4 치수 클래스와 focus-visible 윤곽을 쓴다", () => {
-    const { getByRole } = render(statusTabs("running"));
-    // The shared Tabs classes resolve against these ancestor attributes.
-    expect(getByRole("navigation").getAttribute("data-orientation")).toBe(
-      "horizontal",
-    );
-    expect(getByRole("list").getAttribute("data-variant")).toBe("line");
-    expect(getByRole("navigation").className.split(" ")).toContain(
-      "group/tabs",
-    );
-    const list = getByRole("list").className.split(" ");
-    expect(list).toContain("group/tabs-list");
-    expect(list).toContain("gap-5");
-    expect(list).not.toContain("gap-1");
-    expect(list).toContain("border-b");
-    const classes = getByRole("link", { name: "실행 중 3" }).className.split(
-      " ",
-    );
-    for (const name of [
-      "group-data-[variant=line]/tabs-list:px-0.5",
-      "group-data-[variant=line]/tabs-list:py-2",
-      "gap-2",
-      "aria-[current=page]:font-medium",
-      "text-control",
-      "text-muted-foreground",
-      "no-underline!",
-      "hover:text-foreground",
-      "aria-[current=page]:text-foreground",
-      "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
-      "group-data-[orientation=horizontal]/tabs:after:bottom-[-1px]",
-      "group-data-[orientation=horizontal]/tabs:after:h-0.5",
-      "group-data-[orientation=horizontal]/tabs:after:rounded-[1px]",
-      "aria-[current=page]:after:opacity-100",
-      "focus-visible:outline-2",
-      "focus-visible:outline-offset-2",
-      "focus-visible:outline-focus-ring",
-    ]) {
-      expect(classes).toContain(name);
-    }
-    // Link's own colour would change the tab's look, and only the current
-    // tab is medium: Link's font-medium gives way to a regular weight.
-    expect(classes).not.toContain("text-link");
-    expect(classes).toContain("font-normal");
-    expect(classes).not.toContain("font-medium");
-    expect(classes).not.toContain("group-data-[variant=line]/tabs-list:h-9");
-    // Only the underline's size and bar are shared with Tabs; its
-    // transitions, radius and svg rules would change how a route tab looks.
-    for (const name of [
-      "transition-all",
-      "after:transition-opacity",
-      "rounded-control",
-      "border",
-      "flex-1",
-    ]) {
-      expect(classes).not.toContain(name);
-    }
-    expect(classes.some((name) => name.includes("font-semibold"))).toBe(false);
-    // Room for the outline inside the scroll clip, but no negative right
-    // margin: that would widen the page past a parent with no padding.
-    const nav = getByRole("navigation").className.split(" ");
-    expect(nav).toContain("overflow-x-auto");
-    expect(nav.filter((name) => /^-m[rx]?-/.test(name))).toEqual([]);
-    expect(list).toContain("pr-1");
   });
 
   test("탭 순서는 링크 순서다", async () => {

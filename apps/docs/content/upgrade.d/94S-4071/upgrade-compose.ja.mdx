@@ -1,0 +1,3 @@
+#### コンテナを一度にすべて入れ替えない [#컨테이너를-한-번에-모두-바꾸지-않기]
+
+`docker compose up -d` ですべてのコンテナを一度に入れ替えると、実行中のターンが失敗することがある。worker は `egress-proxy` を通して api に動いていることを知らせており、両方が止まっている間に知らせられないとターンの lease を失うためだ。実行中のターンがないときに上げるか、[control-host → egress proxy → worker の順序](/run-server/self-hosting/upgrade-compose#2-control-host--egress-proxy--worker-순서)で 1 つずつ入れ替える。前のものが新しいバージョンで準備できたことを確認してから次を入れ替える。`scripts/test-ops.sh upgrade` に 1 つずつ変えた release ファイルを渡すと、この順序になる。失敗したターンはセッションから続けられる。

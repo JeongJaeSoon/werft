@@ -349,9 +349,19 @@ export function fitContext(input: {
 }
 
 /**
+ * The fragments without what no one was shown: an answer that was not posted,
+ * and what a proposal's draft says. The card's own words are its turn's answer.
+ */
+const postedOnly = (fragments: readonly ContextFragment[]): ContextFragment[] =>
+  fragments
+    .filter((f) => f.kind !== "conversation_turn" || f.posted)
+    .map((f) => (f.kind === "open_proposal" ? { ...f, draft: null } : f));
+
+/**
  * What one call reads: the conversation's fragments past G1 (assembleContext),
  * laid out and cut to the cap (fitContext), and how many the source could not
- * read again.
+ * read again. A judgment writes the channel's summary, which every member
+ * may be told: it is given nothing that was not posted.
  */
 export async function assembleCallContext(
   source: ContextFragmentSource,
@@ -367,7 +377,7 @@ export async function assembleCallContext(
 ): Promise<FittedContext & { unreadable: number; summaryVersion: number }> {
   const read = await readContext(source, conversation, input.topicId);
   return {
-    ...fitContext({ ...input, fragments: read.fragments }),
+    ...fitContext({ ...input, fragments: postedOnly(read.fragments) }),
     unreadable: read.unreadable,
     // A summary not made yet is at version 0, which its first write names.
     summaryVersion: read.summaryVersion ?? 0,
@@ -499,6 +509,7 @@ function topicTurnText(
   room: number,
   current: CurrentPost,
   fragments: readonly ContextFragment[],
+  clock?: string,
 ):
   | {
       outcome: "assembled";
@@ -523,6 +534,7 @@ function topicTurnText(
     const text = [
       ...(instructions === "" ? [] : [conversationInstructions(instructions)]),
       ...(earlier === "" ? [] : [earlier]),
+      ...(clock === undefined ? [] : [clock]),
       // Whole: a post's cut is for what others wrote.
       `[now] ${current.body}`,
     ].join("\n\n");
@@ -566,7 +578,9 @@ export function topicTurnContexts(
     // A DM is its one person's.
     if (conversation.kind === "dm") return "internal";
     const heard = await source.channelHeard(conversation);
-    return heard === null ? null : sharingNow({ ...heard, ...conversation });
+    return heard === null
+      ? null
+      : sharingNow({ ...heard, ...conversation }, "recall");
   }
 
   return {
@@ -584,8 +598,9 @@ export function topicTurnContexts(
     /**
      * The channel's summary, the posts kept there, a proposal's instructions
      * and an earlier answer the thread does not show are in it only while the
-     * channel is internal. With `threadOnly`, no such answer nor any word of a
-     * task taken part in is in it, as someone the turn answers may see none.
+     * channel is internal. With `threadOnly`, neither such an answer, nor a
+     * proposal's instructions, nor any word of a task taken part in is in it,
+     * as someone the turn answers may see none.
      */
     async assemble(
       topic: TopicRef,
@@ -594,6 +609,8 @@ export function topicTurnContexts(
         threadOnly?: boolean;
         /** What the instructions add to what a turn carries; absent, nothing. */
         room?: number;
+        /** What the turn is told of the time now (`clockNote`). */
+        clock?: string;
         current: CurrentPost;
       },
     ): Promise<TopicTurnContext> {
@@ -602,26 +619,25 @@ export function topicTurnContexts(
       const internal = (await sharingOf(conversation)) === "internal";
       const read = await readContext(source, conversation, topic.topicId);
       const said = input.threadOnly
-        ? read.fragments.filter(
-            (f) =>
-              (f.kind !== "conversation_turn" || f.posted) &&
-              (f.kind !== "engagement" || f.target.kind !== "session"),
+        ? postedOnly(read.fragments).filter(
+            (f) => f.kind !== "engagement" || f.target.kind !== "session",
           )
         : read.fragments;
       const fragments = internal
         ? said
-        : said
-            .filter(
-              (f) =>
-                f.kind !== "channel_summary_line" &&
-                f.kind !== "buffered_message" &&
-                (f.kind !== "conversation_turn" || f.posted),
-            )
-            .map((f) =>
-              f.kind === "open_proposal" ? { ...f, draft: null } : f,
-            );
+        : postedOnly(said).filter(
+            (f) =>
+              f.kind !== "channel_summary_line" &&
+              f.kind !== "buffered_message",
+          );
       const textWith = (instructions: string, room = 0) =>
-        topicTurnText(instructions, room, input.current, fragments);
+        topicTurnText(
+          instructions,
+          room,
+          input.current,
+          fragments,
+          input.clock,
+        );
       const whole = textWith(input.instructions, input.room);
       if (whole.outcome === "assembled") {
         return { ...whole, instructionsLeftOut: false, internal };

@@ -25,6 +25,7 @@ import type {
   ConversationRepositoryRead,
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
+import { breathe } from "@werft-ai/system";
 import { repositoryIdOf } from "../catalog/index.ts";
 import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
@@ -46,7 +47,7 @@ import type { ChannelReads } from "./channel-reads.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
 import type {
   ConversationRepositoryReads,
-  turnChannelSharingNow,
+  TurnChannelSharingNow,
 } from "./conversation-repository-reads.ts";
 import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 import type {
@@ -244,12 +245,19 @@ export type TurnProgress = {
   threadOnly: boolean;
   /** The read tools it is given without. */
   leftOut: readonly ConversationTaskReadTool[];
+  /**
+   * The tasks around it that someone it answers may not see, as
+   * `ConversationReadToolStore.unseenTasks` has them; `all`, no task is known
+   * to be seen by each of them.
+   */
+  unseen: "all" | readonly { sessionId: string; createdAt: Date }[];
 };
 
 /** For a turn that answers someone who may see no task, or not known to. */
 export const THREAD_ALONE: TurnProgress = {
   threadOnly: true,
   leftOut: CONVERSATION_TASK_READ_TOOL_VALUES,
+  unseen: "all",
 };
 
 /** A read whose turn ended before its sources were kept. */
@@ -292,7 +300,7 @@ export function createConversationReadTools(deps: {
    */
   timeZoneOf?: (turn: ConversationToolTurn) => Promise<string | null>;
   /** Whether another organization shares the turn's channel, as of now. */
-  sharingOf: ReturnType<typeof turnChannelSharingNow>;
+  sharingOf: TurnChannelSharingNow;
   /** The reads of the chat's other channels; absent, a turn has none. */
   channels?: Pick<ChannelReadGate, "recheck"> &
     Pick<ChannelReads, "call" | "searchCopied">;
@@ -460,7 +468,8 @@ export function createConversationReadTools(deps: {
   ): Promise<ConversationReadToolOutcome> {
     // Told what the thread shows alone, as a channel others share is.
     const internal =
-      (await isInternal(turn)) && !(await progressOf(turn, member)).threadOnly;
+      (await isInternal(turn)) &&
+      !(await progressOf(turn, await taskReach(turn, member))).threadOnly;
     const records = await deps.store.endedTurns({
       turn,
       topicOnly: !internal,
@@ -547,9 +556,8 @@ export function createConversationReadTools(deps: {
   // than its thread shows, when someone it answers may not see the task there.
   async function progressOf(
     turn: ConversationToolTurn,
-    member: "member" | null,
-  ): Promise<TurnProgress> {
-    const reach = await taskReach(turn, member);
+    reach: TaskReach | null,
+  ): Promise<Omit<TurnProgress, "unseen">> {
     if (reach === null) return THREAD_ALONE;
     const forSomeone = reach.viewer !== null || reach.askers.length > 0;
     return forSomeone &&
@@ -682,17 +690,21 @@ export function createConversationReadTools(deps: {
             sessionId,
             turnIds: turnIds.filter((id) => !deleted.includes(id)),
           });
-    const steps = items.flatMap((item) => {
+    const steps: Record<string, unknown>[] = [];
+    for (const item of items) {
+      await breathe();
       // Said on to a channel, whose readers may not all see the budget.
       const step = stepOf(withoutBudgetAmounts(item));
-      if (step === null) return [];
+      if (step === null) continue;
       const words = step.text ?? step.message;
       const told =
         typeof words !== "string" ||
         (!deleted.includes(item.data.turn_id ?? "") &&
           (posted === null || posted.some((reply) => reply.includes(words))));
-      return [told ? step : { at: step.at, kind: step.kind, withheld: true }];
-    });
+      steps.push(
+        told ? step : { at: step.at, kind: step.kind, withheld: true },
+      );
+    }
     const text = fittedReadResult(
       {
         read: "task_progress",
@@ -767,13 +779,41 @@ export function createConversationReadTools(deps: {
   return {
     /**
      * What of its tasks the turn is told, as it is handed out. Each call of
-     * its tools judges it again.
+     * its tools judges it again. `since` is when the first turn began whose
+     * reads the turn's engine session may hold.
      */
-    async progress(turnId: ConversationTurnId): Promise<TurnProgress> {
+    async progress(
+      turnId: ConversationTurnId,
+      since: Date,
+    ): Promise<TurnProgress> {
       const turn = await deps.store.toolTurn(turnId);
       if (turn === null) return THREAD_ALONE;
       const member = await door(turn);
-      return member === "shut" ? THREAD_ALONE : progressOf(turn, member);
+      if (member === "shut") return THREAD_ALONE;
+      const reach = await taskReach(turn, member);
+      if (reach === null) return THREAD_ALONE;
+      const { viewer, askers } = reach;
+      // A DM answers its person, whatever woke the turn.
+      const alone: SessionViewer[] =
+        turn.place.kind === "dm"
+          ? [
+              {
+                userId: turn.place.personUserId,
+                apiKeyId: null,
+                agentIds: [turn.agentId],
+                privateChannels: [],
+              },
+            ]
+          : [];
+      const people = viewer === null ? askers : [viewer, ...askers];
+      return {
+        ...(await progressOf(turn, reach)),
+        unseen: await deps.store.unseenTasks({
+          turn,
+          people: people.length === 0 ? alone : people,
+          since,
+        }),
+      };
     },
 
     /**
@@ -902,7 +942,7 @@ export function createConversationReadTools(deps: {
           return { outcome: "refused", reason: "bad_schedule" };
         }
         if (decision.sources !== undefined) {
-          const sharing = await deps.sharingOf(turn);
+          const sharing = await deps.sharingOf(turn, "listen");
           if (sharing !== "internal") {
             return {
               outcome: "refused",

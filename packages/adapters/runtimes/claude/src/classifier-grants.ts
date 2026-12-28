@@ -5,6 +5,9 @@ import { approvalInputHash, type CarriedAnswers } from "@werft-ai/runtime-core";
 export type GrantApproval = { localId: string; inputHash: string };
 
 type Grant = {
+  key: string;
+  /** Where the allowed call was made, for a call that depends on it. */
+  folder?: string | null | undefined;
   /** Absent on one carried from a parked turn: the host holds its allow. */
   approval?: GrantApproval;
   /** The call PreToolUse handed this grant to; it is spent there or nowhere. */
@@ -39,19 +42,28 @@ const ANSWERED = {
     "A person was asked about this same call before, and denied it or did not answer in time.",
 };
 
+/** The engine's refusal speaks of its own settings, which a user cannot see. */
+export const TELL_PLAINLY =
+  "If you tell the user about it, say in everyday words what you could not do and why, in the language you answer in. If it is clear what they can do next, say that too; if it is not, do not make something up. Do not suggest that asking a person would get it allowed. Do not mention auto mode, a classifier, permission rules or settings, and do not use a tool's internal name.";
+
 /** A refusal by people as the model reads it, after what they said. */
 export function refusedByPeople(said: string): string {
-  return `${said} ${UNTIL_NEW_MESSAGE}`;
+  return `${said} ${UNTIL_NEW_MESSAGE} ${TELL_PLAINLY}`;
 }
 
 /** A carried grant's call: the host answers it, with the allow it holds. */
 export const CARRIED = "carried";
+
+/** A call people allowed before, in another folder: a person is asked anew. */
+export const ELSEWHERE = "elsewhere";
 
 /**
  * Calls a person let through after auto mode refused them. Each allow is
  * good for one later call of the same tool with the same arguments from the
  * same agent, in the same turn; the call it went to is fixed in PreToolUse
  * and checked again in canUseTool. What a turn did not spend ends with it.
+ * Where the call depends on its folder the allow is for that folder: the same
+ * call made in another is a person's to allow again.
  *
  * A call a person denied, or left unanswered, is refused by its tool and
  * arguments, without asking the engine's check again until an input says
@@ -60,7 +72,9 @@ export const CARRIED = "carried";
  * to its agent for the rest of the turn.
  */
 export class ClassifierGrants {
-  private readonly grants = new Map<string, Grant>();
+  private grants: Grant[] = [];
+  /** Calls made in a folder none of their allows is for. */
+  private readonly elsewhere = new Set<string>();
   private readonly refused = new Map<string, Refusal>();
 
   /** Null for arguments that are not JSON: nothing is granted for them. */
@@ -72,9 +86,22 @@ export class ClassifierGrants {
     }
   }
 
-  allow(key: string, approval: GrantApproval): void {
+  /** `folder`: only of a call that depends on it. */
+  allow(
+    key: string,
+    approval: GrantApproval,
+    folder?: string | null | undefined,
+  ): void {
     this.refused.delete(key);
-    this.grants.set(key, { approval });
+    this.hold({ key, folder, approval });
+  }
+
+  /** One allow at a time for a call made in a folder. */
+  private hold(grant: Grant): void {
+    this.grants = this.grants.filter(
+      (held) => held.key !== grant.key || held.folder !== grant.folder,
+    );
+    this.grants.push(grant);
   }
 
   /**
@@ -94,10 +121,12 @@ export class ClassifierGrants {
         else this.refused.delete(key);
       }
     }
-    for (const inputHash of refusedCallAllows) {
+    for (const { inputHash, folder } of refusedCallAllows) {
       const key = keyOfHash(inputHash, undefined);
-      dropSame(this.refused, key);
-      this.grants.set(key, {});
+      for (const refused of this.refused.keys()) {
+        if (sameCall(refused, key)) this.refused.delete(refused);
+      }
+      this.hold({ key, folder });
     }
     for (const { inputHash, outcome } of refusedCalls) {
       this.refuseByPeople(
@@ -108,7 +137,7 @@ export class ClassifierGrants {
   }
 
   refuse(key: string): void {
-    this.grants.delete(key);
+    this.grants = this.grants.filter((grant) => grant.key !== key);
     this.refused.set(key, { until: "turn", message: NOT_ALLOWED });
   }
 
@@ -117,7 +146,7 @@ export class ClassifierGrants {
    * of the same call and was not spent.
    */
   refuseByPeople(key: string, said: string): void {
-    dropSame(this.grants, key);
+    this.grants = this.grants.filter((grant) => !sameCall(grant.key, key));
     this.refused.set(key, { until: "input", message: refusedByPeople(said) });
   }
 
@@ -128,8 +157,7 @@ export class ClassifierGrants {
   refusalOf(key: string): string | undefined {
     const own = this.refused.get(key);
     if (own !== undefined) return own.message;
-    const grant = this.grants.get(key);
-    if (grant !== undefined && grant.reservedFor === undefined) return;
+    if (this.unreserved(key).length > 0) return;
     for (const [other, refusal] of this.refused) {
       if (refusal.until !== "turn" && sameCall(other, key)) {
         return refusal.message;
@@ -138,14 +166,31 @@ export class ClassifierGrants {
     return undefined;
   }
 
+  private unreserved(key: string): Grant[] {
+    return this.grants.filter(
+      (grant) => grant.key === key && grant.reservedFor === undefined,
+    );
+  }
+
   /**
    * Hands the grant for `key` to one call; false when there is none to hand.
    * A carried one may no longer count: from here the call stays refused
    * until the host says it does (`confirmed`), whatever ends the ask.
+   * `covers`: whether an allow given in that folder is for this call. Where
+   * none is, `take` says ELSEWHERE, and the allows stay for their own folder.
    */
-  reserve(key: string, toolUseId: string): boolean {
-    const grant = this.grants.get(key);
-    if (grant === undefined || grant.reservedFor !== undefined) return false;
+  reserve(
+    key: string,
+    toolUseId: string,
+    covers: (folder: string | null | undefined) => boolean,
+  ): boolean {
+    const held = this.unreserved(key);
+    if (held.length === 0) return false;
+    const grant = held.find(({ folder }) => covers(folder));
+    if (grant === undefined) {
+      this.elsewhere.add(toolUseId);
+      return true;
+    }
     grant.reservedFor = toolUseId;
     if (grant.approval === undefined) {
       this.refused.set(key, { until: "carried", message: NOT_ALLOWED });
@@ -165,23 +210,20 @@ export class ClassifierGrants {
   take(
     toolUseId: string,
     key: string | null,
-  ): GrantApproval | typeof CARRIED | undefined {
-    for (const [held, grant] of this.grants) {
-      if (grant.reservedFor !== toolUseId) continue;
-      this.grants.delete(held);
-      return held === key ? (grant.approval ?? CARRIED) : undefined;
-    }
-    return undefined;
+  ): GrantApproval | typeof CARRIED | typeof ELSEWHERE | undefined {
+    if (this.elsewhere.delete(toolUseId)) return ELSEWHERE;
+    const grant = this.grants.find((held) => held.reservedFor === toolUseId);
+    this.dropReserved(toolUseId);
+    return grant?.key === key ? (grant?.approval ?? CARRIED) : undefined;
   }
 
   /** The call a grant went to was refused anyway: the grant is spent. */
   dropReserved(toolUseId: string): boolean {
-    for (const [held, grant] of this.grants) {
-      if (grant.reservedFor !== toolUseId) continue;
-      this.grants.delete(held);
-      return true;
-    }
-    return false;
+    const held = this.grants.length;
+    this.grants = this.grants.filter(
+      (grant) => grant.reservedFor !== toolUseId,
+    );
+    return this.grants.length < held;
   }
 
   /**
@@ -190,9 +232,10 @@ export class ClassifierGrants {
    * carried stays for it.
    */
   turnEnded({ unprompted }: { unprompted: boolean }): void {
-    for (const [key, grant] of this.grants) {
-      if (!unprompted || grant.approval !== undefined) this.grants.delete(key);
-    }
+    this.grants = this.grants.filter(
+      (grant) => unprompted && grant.approval === undefined,
+    );
+    this.elsewhere.clear();
     for (const [key, refusal] of this.refused) {
       if (refusal.until === "turn" || refusal.endsWithAnswer) {
         this.refused.delete(key);
@@ -211,15 +254,18 @@ function sameCall(a: string, b: string): boolean {
   return a.slice(0, a.indexOf(" ")) === b.slice(0, b.indexOf(" "));
 }
 
-function dropSame(held: Map<string, unknown>, key: string): void {
-  for (const other of held.keys()) {
-    if (sameCall(other, key)) held.delete(other);
-  }
-}
+/** What the card says of a call people allowed before, in another folder. */
+export const ALLOWED_ELSEWHERE: PermissionClassifier = {
+  verdict: "blocked",
+  reason:
+    "Auto mode refused this call before. The allow a person gave it then was not for this folder.",
+};
 
-// The engine's reason when its check gave no verdict, and the prefix the
-// documentation gives for one it could not evaluate.
-const NO_VERDICT = /^(Classifier unavailable|Auto mode could not evaluate)/;
+// The engine's reasons when its check gave no verdict, the second for a
+// conversation too long for it, and the prefix the documentation gives for
+// one it could not evaluate.
+const NO_VERDICT =
+  /^(Classifier unavailable|Auto mode classifier transcript exceeded|Auto mode could not evaluate)/;
 
 const REASON_MAX = 1000;
 
@@ -230,7 +276,17 @@ export function allowedNote(
   const named = calls
     .map((call) => `${call.tool_name} (${call.tool_use_id})`)
     .join(", ");
-  return `A person was asked about ${named} after auto mode refused it, and allowed it. Make the same call again now, with the same input: this allow lets it run once.`;
+  return `A person was asked about ${named} after auto mode refused it, and allowed it. Make the same call again now, with the same input and in the same folder: this allow lets it run once.`;
+}
+
+/** What the model is told of the calls auto mode refused with nobody's answer. */
+export function blockedNote(
+  calls: readonly { tool_name: string; tool_use_id: string }[],
+): string {
+  const named = calls
+    .map((call) => `${call.tool_name} (${call.tool_use_id})`)
+    .join(", ");
+  return `Auto mode refused ${named}. None of that ran. Look for another safe way to do what the user asked, and do not work around the refusal. ${TELL_PLAINLY}`;
 }
 
 /** What the model is told of a call people refused, beside auto mode's words. */

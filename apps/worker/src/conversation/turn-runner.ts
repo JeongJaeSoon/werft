@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import {
   CHANNEL_READ_TOOL_VALUES,
   type ChannelReadTool,
@@ -15,17 +14,18 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnLimit,
   type ConversationTurnResult,
-  FOLLOW_UP_WAKING,
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
+import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
   AgentInputAttachment,
   RuntimeModule,
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
-import { MemoryFolder, memoryFolderPath } from "../memory-folder.ts";
+import { MemoryFolder } from "../memory-folder.ts";
 import type { ConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import type { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
 import { NO_TURN_SPANS, type TurnSpans } from "../telemetry/turn-spans.ts";
 import {
   type ConversationTools,
@@ -92,10 +92,13 @@ export function turnChannelReadTools(
   return CHANNEL_READ_TOOL_VALUES.filter((tool) => named.has(tool));
 }
 
-/** The tools a person's turn acts with before it decides, as far as named. */
+/** The tools a turn acts with before it decides, as far as named. */
 export const turnActingTools = (
   turn: ConversationRuntimeTurn,
 ): ConversationActingTool[] => [
+  ...(turn.follow_up_tools?.includes(FOLLOW_UP_TOOL)
+    ? ([FOLLOW_UP_TOOL] as const)
+    : []),
   ...(turn.wait_tools?.includes(CONVERSATION_WAIT_TOOL)
     ? ([CONVERSATION_WAIT_TOOL] as const)
     : []),
@@ -140,6 +143,20 @@ export const FILES_IN_TASKS_INSTRUCTIONS = `${EVERY_TURN_INSTRUCTIONS} They cann
 export const UNCALLED_TURN_INSTRUCTIONS =
   "Nobody called you in this turn, so it cannot set up anything that runs at a set time or again and again, and neither can a task you propose. When that is what someone here wants of you, propose no task for it and do not say you will do it or that you cannot: reply in one or two sentences, asking them to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of the message you answer.";
 
+/**
+ * Added for a turn that opens tasks and reads the agent's memory. It only
+ * reads it: what someone wants remembered is written by a task it opens.
+ */
+export const REMEMBER_BY_TASK_INSTRUCTIONS =
+  "This turn can read your memory and not change it. When someone asks you to remember something, or to change or forget what you remember, do not ask them to confirm it: call spawn_task with exactly what to save, change or remove, and have the task write it to your memory, answer once in plain words which memory it is in, and say so if it could not be saved. Until that task has answered, say that you are saving it, never that it is saved. Name no memory file, and no memory you were shown before that is not in your memory now.";
+
+/** Added for a turn that opens tasks and has no memory to read. */
+export const NO_MEMORY_INSTRUCTIONS =
+  "Your memory is off in this conversation. When someone asks you to remember something for later, say that it is off here and that nothing was saved, and open no task for it.";
+
+/** For a turn nobody called that may set one more look at its thread. */
+export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. The one thing it can set for later is one more look at this thread, with ${FOLLOW_UP_TOOL}. It cannot set up anything that runs again and again, and neither can a task you propose: when someone here wants that, propose no task for it and ask them in one or two sentences to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of this thread.`;
+
 /** Sent once, in the same turn, when the engine ended it with no decision. */
 export const DECISION_ASKED_AGAIN =
   "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.";
@@ -171,23 +188,26 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turn.tasks_read_files === true,
     turnHandoffTools(turn),
     turnReadTools(turn),
+    // Its folders are laid out as it starts, and its engine keeps their index.
+    turn.memory_folders?.key,
   ]);
 
 /**
- * What a turn that can answer is told of a later time while nothing wakes it
- * at one: to promise no such thing, and what to do instead, naming only the
- * tools in `tools`. Null once follow-ups are woken, for a turn that only
+ * What a turn that can answer is told of a later time when it was not given
+ * the follow-up tool: to promise no such thing, and what to do instead, naming
+ * only the tools in `tools`. Null for a turn with that tool, for one that only
  * works or stays quiet, and for one nobody called, which is told its own
  * (`UNCALLED_TURN_INSTRUCTIONS`).
  */
-export function laterInstructions(
-  tools: readonly string[],
-  waking: typeof FOLLOW_UP_WAKING = FOLLOW_UP_WAKING,
-): string | null {
+export function laterInstructions(tools: readonly string[]): string | null {
   const has = (tool: string) =>
     tools.includes(`mcp__${CONVERSATION_TOOL_SERVER}__${tool}`);
   const drafts = has("propose_routine");
-  if (waking === "on" || !has("reply") || (has("propose_task") && !drafts)) {
+  if (
+    has(FOLLOW_UP_TOOL) ||
+    !has("reply") ||
+    (has("propose_task") && !drafts)
+  ) {
     return null;
   }
   return [
@@ -219,7 +239,23 @@ export function turnInstructions(turn: ConversationRuntimeTurn) {
     ...(later === null ? [] : [{ text: later }]),
     ...(decisions.includes("propose_task") &&
     !decisions.includes("propose_routine")
-      ? [{ text: UNCALLED_TURN_INSTRUCTIONS }]
+      ? [
+          {
+            text: turnActingTools(turn).includes(FOLLOW_UP_TOOL)
+              ? UNCALLED_FOLLOW_UP_INSTRUCTIONS
+              : UNCALLED_TURN_INSTRUCTIONS,
+          },
+        ]
+      : []),
+    ...(decisions.includes("spawn_task")
+      ? [
+          {
+            text:
+              turn.memory_folders === undefined
+                ? NO_MEMORY_INSTRUCTIONS
+                : REMEMBER_BY_TASK_INSTRUCTIONS,
+          },
+        ]
       : []),
     ...(turnRepositoryReadTools(turn).length === 0
       ? []
@@ -252,29 +288,27 @@ function goesOn(
     session.startedFor === startedFor(turn) &&
     // No check, or one that could not be made, drops it.
     turn.topic_session === "keep" &&
-    // One started with the memory folder is not for a turn that has none.
-    (turn.memory !== undefined ||
-      !existsSync(memoryFolderPath(session.directory.home))) &&
     session.bytes + bytesOf(continuedText(turn)) + TURN_OVERHEAD_BYTES <=
       maxBytes
   );
 }
 
 /**
- * The agent's memory folder for a new session of the topic: laid out closed,
- * as the turn carries it, and never opened, since a conversation turn only
- * reads it. A folder that cannot be laid out is left out, and the session
- * runs without it. A session the topic keeps goes on with the folder as it
- * was first laid out: laying it out again for each turn belongs with a
- * conversation turn that can write it.
+ * The folders of the agent's memory for a new session of the topic: laid out
+ * closed, as the turn carries them, and never opened, since a conversation
+ * turn only reads them. What cannot be laid out is left out, and the session
+ * runs without it. A session the topic keeps goes on with them as they were
+ * first laid out: laying them out again for each turn belongs with a
+ * conversation turn that can write them.
  */
 function memoryOf(
   directory: TopicSession["directory"],
   turn: ConversationRuntimeTurn,
 ): { memoryDirectory?: string } {
-  if (turn.memory === undefined) return {};
+  if (turn.memory_folders === undefined) return {};
+  const { files, folders, index } = turn.memory_folders;
   try {
-    const folder = new MemoryFolder(directory.home, turn.memory.files);
+    const folder = new MemoryFolder(directory.home, files, { folders, index });
     folder.layOut();
     return { memoryDirectory: folder.path };
   } catch {
@@ -340,7 +374,12 @@ export function createConversationTurnRunner(deps: {
     "hold" | "release" | "server" | "decision" | "readNow" | "askedOfChannel"
   >;
   /** Left out, no turn has spans. */
-  telemetry?: Pick<ConversationTelemetry, "beginTurn">;
+  telemetry?: Pick<ConversationTelemetry, "beginTurn" | "engineSender">;
+  /** What an engine's own data goes through; left out, none is sent. */
+  engineTelemetry?: Pick<
+    EngineTelemetryRelay,
+    "open" | "hold" | "release" | "close"
+  >;
   limitMs?: number;
   maxBytes?: number;
   modelCallLimit?: number;
@@ -371,6 +410,10 @@ export function createConversationTurnRunner(deps: {
       const live = await sessions.get(topicId);
       const maxBytes = baseBytes + (turn.instructions_bytes ?? 0);
       const continued = goesOn(live, turn, maxBytes);
+      const exported =
+        continued || turn.engine_telemetry === undefined
+          ? undefined
+          : deps.engineTelemetry?.open(turn.engine_telemetry);
       const start = (
         directory: TopicSession["directory"],
         permitKey: string,
@@ -417,6 +460,7 @@ export function createConversationTurnRunner(deps: {
               maxOutputTokens: turn.call.max_tokens,
               // A session that grows past its size starts anew instead.
               compactionOff: true,
+              ...(exported === undefined ? {} : { telemetry: exported }),
             },
             bindings: {
               principal: { ownerScope: turn.scope.workspace_id },
@@ -453,8 +497,9 @@ export function createConversationTurnRunner(deps: {
       try {
         session = continued
           ? live
-          : await sessions.open(topicId, start, startedFor(turn));
+          : await sessions.open(topicId, start, startedFor(turn), exported);
       } catch {
+        if (exported) deps.engineTelemetry?.close(exported);
         return { outcome: "failed", reason: "runtime_failed" };
       }
       const { run } = session;
@@ -465,6 +510,11 @@ export function createConversationTurnRunner(deps: {
       session.said.push(sent.text, turn.input.text);
       deps.tools.hold(session.permitKey, turn, session.said);
       deps.relay.hold(session.permitKey, turn.provider.auth.token);
+      if (session.telemetry && deps.telemetry)
+        deps.engineTelemetry?.hold(
+          session.telemetry,
+          deps.telemetry.engineSender(turn),
+        );
       // The first cut is the turn's reason; the abort that follows it ends
       // the engine's events with a turn.ended of its own.
       let cut: ConversationTurnLimit | "interrupted" | null = null;
@@ -618,6 +668,7 @@ export function createConversationTurnRunner(deps: {
         stop.removeEventListener("abort", onStop);
         decisionOnly.delete(session.permitKey);
         deps.relay.release(session.permitKey);
+        if (session.telemetry) deps.engineTelemetry?.release(session.telemetry);
         readChannel = deps.tools.askedOfChannel(session.permitKey);
         deps.tools.release(session.permitKey);
       }

@@ -1,4 +1,11 @@
+import {
+  agentMemoryUnplacedEn,
+  agentMemoryUnplacedJa,
+  agentMemoryUnplacedKo,
+} from "./agent-memory-unplaced.ts";
+
 export const agentMemoryKo = {
+  ...agentMemoryUnplacedKo,
   "agent.tabs.memory": "기억",
   "agent.memory.forbidden":
     "기억은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
@@ -27,7 +34,8 @@ export const agentMemoryKo = {
   "agent.memory.reason.secret": "비밀값이 들어 있음",
   "agent.memory.reason.variable_value": "변수 값이 들어 있음",
   "agent.memory.reason.sources_overflow": "턴이 읽은 출처가 너무 많음",
-  "agent.memory.reason.source_deleted": "턴이 읽은 메시지가 삭제됨",
+  "agent.memory.reason.source_deleted":
+    "턴이 읽은 메시지나 기억 파일이 삭제됐거나 폴더에서 빠짐",
   "agent.memory.reason.check_failed": "저장할 때 검사에 실패함",
   "agent.memory.reason.no_turn": "해당 턴이 없음",
   "agent.memory.reason.other_agent": "다른 에이전트의 세션",
@@ -68,6 +76,7 @@ export const agentMemoryKo = {
 } as const;
 
 export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
+  ...agentMemoryUnplacedEn,
   "agent.tabs.memory": "Memory",
   "agent.memory.forbidden":
     "Only workspace admins and this agent's admins see its memory.",
@@ -98,7 +107,8 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.reason.secret": "Contains a secret",
   "agent.memory.reason.variable_value": "Contains a variable value",
   "agent.memory.reason.sources_overflow": "The turn read too many sources",
-  "agent.memory.reason.source_deleted": "A message the turn read was deleted",
+  "agent.memory.reason.source_deleted":
+    "A message or memory file the turn read was deleted, or the file left the folder",
   "agent.memory.reason.check_failed": "A check failed while saving",
   "agent.memory.reason.no_turn": "No such turn",
   "agent.memory.reason.other_agent": "Another agent's session",
@@ -141,6 +151,7 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
 };
 
 export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
+  ...agentMemoryUnplacedJa,
   "agent.tabs.memory": "メモリ",
   "agent.memory.forbidden":
     "メモリは、ワークスペースの管理者とこのエージェントの管理者だけが閲覧できます。",
@@ -169,7 +180,8 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.reason.secret": "秘密の値を含む",
   "agent.memory.reason.variable_value": "変数の値を含む",
   "agent.memory.reason.sources_overflow": "ターンが読んだ出典が多すぎる",
-  "agent.memory.reason.source_deleted": "ターンが読んだメッセージが削除された",
+  "agent.memory.reason.source_deleted":
+    "ターンが読んだメッセージかメモリファイルが削除された、またはフォルダから外れた",
   "agent.memory.reason.check_failed": "保存時の検査に失敗",
   "agent.memory.reason.no_turn": "該当するターンがない",
   "agent.memory.reason.other_agent": "別のエージェントのセッション",

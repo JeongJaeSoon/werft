@@ -52,8 +52,8 @@ function harness(
     botToken: async () => (opts.token === undefined ? "token" : opts.token),
     localeOf: async () => "en",
     channelLeftFor: async () => opts.left ?? false,
-    tell: async (_p, text) => {
-      calls.told.push(text);
+    tell: async (_p, said) => {
+      calls.told.push(said.text);
     },
     edit: async (_t, message) => {
       calls.edits.push(message);

@@ -1,56 +1,131 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as contracts from "@werft-ai/contracts";
 import { z } from "zod";
-import { ACCEPTED } from "../scripts/lib/worker-protocol-accepted.ts";
+import { newestRelease } from "../scripts/lib/newest-release.ts";
+import { UNION_REFUSES } from "../scripts/lib/schema-subset.ts";
+import {
+  ACCEPTED_BY_FILE,
+  openProblems,
+} from "../scripts/lib/worker-protocol-accepted.ts";
 import {
   compatibilityProblems,
   describeProtocol,
   opaqueParts,
   type Protocol,
 } from "../scripts/lib/worker-protocol-compat.ts";
-import { BASELINE_FILE } from "../scripts/worker-protocol-baseline.ts";
+import { releasedProtocol } from "../scripts/lib/worker-protocol-release.ts";
 
 const root = join(import.meta.dir, "..");
-const baseline = JSON.parse(readFileSync(BASELINE_FILE, "utf8")) as Protocol;
+const baseline = await releasedProtocol(root, newestRelease(root));
 // As the control-host sends it: responses after its own parse.
-const current = describeProtocol(
-  contracts,
-  z,
-  { release: null, commit: "" },
-  "output",
-);
+const current = describeProtocol(contracts, z, "output");
 const problems = compatibilityProblems(baseline, current);
-const accepted = new Set(ACCEPTED.map((entry) => entry.problem));
 // The tests below change `current` on purpose; what is already accepted
 // between it and the baseline is not theirs to find.
-const unaccepted = (found: string[]) =>
-  found.filter((problem) => !accepted.has(problem));
+const unaccepted = (found: string[]) => openProblems(found);
 
 describe("worker protocol against the baseline release", () => {
   test("a worker of the baseline release can still talk to this control-host", () => {
     const open = unaccepted(problems);
     // On failure: follow the expand → contract order, or, when the
-    // difference cannot reach a worker of that release, list it in
-    // scripts/lib/worker-protocol-accepted.ts with its proof. Never
-    // regenerate the baseline to make this pass.
+    // difference cannot reach a worker of that release, list it in a file of
+    // your own in scripts/lib/worker-protocol-accepted/ with its proof
+    // (docs/ci/release-fragments.md).
     expect(open).toEqual([]);
   });
 
-  test("every accepted difference is still live and has its proof", () => {
-    for (const entry of ACCEPTED) {
-      expect(problems).toContain(entry.problem);
-      expect(entry.why.length).toBeGreaterThan(0);
-      expect(existsSync(join(root, entry.proof))).toBe(true);
+  // One that is no longer a difference is no failure: a release makes every
+  // one of them so at once, on main and in each open pull request. The next
+  // release pull request deletes their files.
+  test("every accepted difference has its proof", () => {
+    for (const [file, entries] of ACCEPTED_BY_FILE) {
+      expect(file).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*\.ts$/);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const entry of entries) {
+        expect(entry.why.length).toBeGreaterThan(0);
+        expect(existsSync(join(root, entry.proof))).toBe(true);
+      }
     }
   });
 
-  test("the baseline names a released version, or none before the first one", () => {
-    expect(baseline.commit).toMatch(/^[0-9a-f]{40}$/);
-    if (baseline.release !== null) {
-      const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
-      expect(changelog.split("\n")).toContain(`## ${baseline.release}`);
+  test("a union's line is accepted with the lines under it, and only then", () => {
+    const union = `/a response $: ${UNION_REFUSES}`;
+    const inner = `  /a response $.b: ${UNION_REFUSES}`;
+    const accept = (problem: string) => ({ problem, why: "x", proof: "x" });
+    const found = [union, "  one", inner, "    two", "three"];
+    expect(openProblems(found, ["  one", "    two"].map(accept))).toEqual([
+      "three",
+    ]);
+    expect(openProblems(found, ["  one", "three"].map(accept))).toEqual([
+      union,
+      inner,
+      "    two",
+    ]);
+    expect(openProblems([union], [accept(union)])).toEqual([union]);
+  });
+
+  test("the baseline is the newest CHANGELOG.md version that has a tag, fetched where the clone lacks it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "newest-release-"));
+    const git = (cwd: string, ...args: string[]) => {
+      const { success, stdout, stderr } = Bun.spawnSync(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args],
+        { cwd },
+      );
+      if (!success) throw new Error(stderr.toString());
+      return stdout.toString().trim();
+    };
+    try {
+      const origin = join(dir, "origin");
+      mkdirSync(origin);
+      git(origin, "init", "-q", "-b", "main");
+      const list = (...versions: string[]) => {
+        writeFileSync(
+          join(origin, "CHANGELOG.md"),
+          versions.map((version) => `## ${version}\n`).join("\n"),
+        );
+        git(origin, "add", ".");
+        git(origin, "commit", "-q", "-m", "x");
+      };
+      const release = (version: string) =>
+        git(
+          origin,
+          ...["tag", "-a", version, "-m"],
+          `${version}\n\nCreated by the Images run 1 after the release approval`,
+        );
+      list("v0.1.0");
+      release("v0.1.0");
+      list("v0.2.0", "v0.1.0");
+      release("v0.2.0");
+      list("v0.3.0", "v0.2.0", "v0.1.0");
+      // Pushed by hand: no version of the changelog.
+      git(origin, "tag", "v9.9.9");
+      git(origin, "commit", "-q", "--allow-empty", "-m", "two");
+
+      for (const depth of [[], ["--depth=1"]]) {
+        const clone = join(dir, `clone${depth.length}`);
+        const url = `file://${origin}`;
+        git(dir, "clone", "-q", "--no-tags", ...depth, url, clone);
+        const before = git(clone, "rev-parse", "--is-shallow-repository");
+        expect(newestRelease(clone)).toBe("v0.2.0");
+        expect(git(clone, "tag").split("\n")).toContain("v0.2.0");
+        // A full clone keeps its history.
+        expect(git(clone, "rev-parse", "--is-shallow-repository")).toBe(before);
+      }
+      // A remote that cannot be read is no answer about a tag.
+      const cut = join(dir, "clone0");
+      git(cut, "remote", "set-url", "origin", join(dir, "gone"));
+      expect(() => newestRelease(cut)).toThrow("ls-remote");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -145,8 +220,32 @@ describe("compatibilityProblems", () => {
     ]);
   });
 
+  test("a worker of this tree takes an error with a code and fields it does not know", () => {
+    const later = describeProtocol(
+      {
+        ...contracts,
+        apiErrorResponseSchema: z.object({
+          error: z
+            .object({
+              code: z.enum(["merge_off"]),
+              message: z.string().min(1),
+              next: z.string(),
+            })
+            .strict(),
+        }),
+      } as never,
+      z as never,
+      "output",
+    );
+    const worker = describeProtocol(contracts as never, z as never);
+    expect(
+      compatibilityProblems(worker, later).filter((line) =>
+        line.trimStart().startsWith("error"),
+      ),
+    ).toEqual([]);
+  });
+
   describe("a node JSON Schema cannot carry", () => {
-    const head = { release: null, commit: "" };
     const tree = (value: z.ZodType) => ({
       WORKER_PROTOCOL_ROUTES: {
         "/ready": {
@@ -156,11 +255,11 @@ describe("compatibilityProblems", () => {
       },
       apiErrorResponseSchema: contracts.apiErrorResponseSchema,
     });
-    const before = describeProtocol(tree(z.string()) as never, z, head);
+    const before = describeProtocol(tree(z.string()) as never, z);
     const after = (value: z.ZodType) =>
       compatibilityProblems(
         before,
-        describeProtocol(tree(value) as never, z, head, "output"),
+        describeProtocol(tree(value) as never, z, "output"),
       ).filter((line) => line.startsWith("/ready response"));
     const unrepresented = (type: string) =>
       `/ready response: code-only check $/properties/value no JSON Schema (${type}) is new or changed; JSON Schema cannot show what it accepts`;
@@ -178,7 +277,7 @@ describe("compatibilityProblems", () => {
       // The new request schema's stand-in {} takes the old worker's string.
       const request = compatibilityProblems(
         before,
-        describeProtocol(tree(z.date()) as never, z, head, "output"),
+        describeProtocol(tree(z.date()) as never, z, "output"),
       ).filter((line) => line.startsWith("/ready request"));
       expect(request).toEqual([
         "/ready request: code-only check $/properties/value no JSON Schema (date) is new or changed; JSON Schema cannot show what it accepts",

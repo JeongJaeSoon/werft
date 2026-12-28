@@ -30,6 +30,7 @@ function snapshot(
     recentToolDenials: TOOL_DENIAL_BASES.map((basis) => ({ basis, count: 0 })),
     sessions: [],
     settledTurns: [],
+    failedTurns: [],
     outcomeUnknownTurns: 0,
     waitingForCapacity: 0,
     warmSeats: { starting: 0, ready: 0, failed: 0 },
@@ -49,6 +50,7 @@ function snapshot(
     toolCalls: [],
     providerUsage: [],
     launchQueue: { sessions: 0, oldestWaitSeconds: 0 },
+    packageAdvisoryListAt: null,
     inputQueueOldestAgeSeconds: 0,
     conversationTurns: (["called", "engaged", "overheard"] as const).map(
       (value) => ({
@@ -191,6 +193,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   sessions_open: ["agent", "holding"],
   sessions_by_worker_image: ["image"],
   turns_total: ["status"],
+  turns_failed_total: ["code"],
   turn_duration_seconds: ["status", "le"],
   turns_outcome_unknown: [],
   tool_calls_total: ["tool"],
@@ -210,6 +213,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   ],
   provider_line_agent_sent_last_minute: ["connection", "model", "agent"],
   launch_queue_sessions: [],
+  package_advisory_list_age_seconds: [],
   launch_queue_oldest_wait_seconds: [],
   scheduler_pass_duration_seconds: ["le"],
   scheduler_passes_total: ["outcome"],
@@ -366,6 +370,10 @@ describe("exposition", () => {
             le: [0, 0, 0, 0, 1, 1, 1, 1, 1, 1],
           },
         ],
+        failedTurns: [
+          { code: "PROVIDER_BUSY", count: 3 },
+          { code: "none", count: 1 },
+        ],
         outcomeUnknownTurns: 1,
         toolCalls: [
           { name: 'we"ird\\name', outcome: "denied", count: 2, firstAt: at(0) },
@@ -423,6 +431,8 @@ describe("exposition", () => {
       'werft_turn_duration_seconds_sum{status="completed"} 42.5',
     );
     expect(lines).toContain('werft_turns_total{status="completed"} 2');
+    expect(lines).toContain('werft_turns_failed_total{code="PROVIDER_BUSY"} 3');
+    expect(lines).toContain('werft_turns_failed_total{code="none"} 1');
     expect(lines).toContain(
       'werft_tool_calls{tool="we\\"ird\\\\name",outcome="denied"} 2',
     );
@@ -471,6 +481,20 @@ describe("exposition", () => {
       lines.filter((line) => line.startsWith("werft_launch_queue_")),
     ).toEqual([]);
     expect(lines).toContain("werft_input_queue_oldest_age_seconds 3");
+  });
+
+  test("the age of the advisory list is a sample once there is a list", () => {
+    const name = "werft_package_advisory_list_age_seconds";
+    const sampled = (packageAdvisoryListAt: Date | null) =>
+      renderMetrics(snapshot({ packageAdvisoryListAt }))
+        .split("\n")
+        .find((line) => line.startsWith(`${name} `));
+    expect(sampled(null)).toBeUndefined();
+    const age = Number(
+      sampled(new Date(Date.now() - 3_600_000))?.slice(name.length),
+    );
+    expect(age).toBeGreaterThanOrEqual(3600);
+    expect(age).toBeLessThan(3660);
   });
 
   test("the sessions waiting for room are always a sample, zero included: the alert on a wait that does not end reads it", () => {

@@ -14,6 +14,7 @@ import type {
 } from "@werft-ai/platform";
 import { slackMadeFromSearchLine } from "./slack-channels-read-line.ts";
 import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
+import { slackSigned } from "./slack-werft-said.ts";
 
 /**
  * A routine as a person asked for it in a thread, before anyone turned it
@@ -315,34 +316,36 @@ function weekdayNames(days: readonly number[], locale: UserLocale): string {
     .join(COPY[locale].daySeparator);
 }
 
-/** A schedule in a person's words, its times as the routine's zone reads them. */
+/**
+ * A schedule in a person's words, its times as the routine's zone reads them,
+ * `HH:MM` or as `clock` writes that.
+ */
 export function routineScheduleWords(
   schedule: RoutineSchedule,
   locale: UserLocale,
+  clock: (time: string) => string = (time) => time,
 ): string {
   const copy = COPY[locale];
+  const time = clock(schedule.time);
   switch (schedule.kind) {
     case "once":
-      return fill(copy.once, { date: schedule.date, time: schedule.time });
+      return fill(copy.once, { date: schedule.date, time });
     case "daily":
-      return fill(copy.daily, { time: schedule.time });
+      return fill(copy.daily, { time });
     case "weekdays":
-      return fill(copy.weekdays, { time: schedule.time });
+      return fill(copy.weekdays, { time });
     case "weekly":
       return fill(copy.weekly, {
         days: weekdayNames(schedule.days, locale),
-        time: schedule.time,
+        time,
       });
     case "monthly":
-      return fill(copy.monthly, {
-        day: String(schedule.day),
-        time: schedule.time,
-      });
+      return fill(copy.monthly, { day: String(schedule.day), time });
     case "every_hours":
       return fill(copy.everyHours, {
         hours: String(schedule.hours),
         date: schedule.date,
-        time: schedule.time,
+        time,
       });
   }
 }
@@ -538,7 +541,10 @@ export const slackExpiredRoutineProposalMessage = (input: OverCard) =>
 
 /** The same card once the routine ended with its deleted agent. */
 export const slackEndedRoutineProposalMessage = (input: OverCard) =>
-  overMessage(input, COPY[input.locale].ended);
+  overMessage(
+    input,
+    slackSigned("schedule.routine_stopped", COPY[input.locale].ended),
+  );
 
 /**
  * The same card once someone turned the routine on: the draft, and one line

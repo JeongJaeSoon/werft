@@ -1,11 +1,12 @@
-import type { Database } from "@werft-ai/db";
-import { createLogger, setLogIdentity } from "@werft-ai/observability";
-import { messageOf, UsageError } from "@werft-ai/platform";
+import type { Database, PassLockClient } from "@werft-ai/db";
 import {
-  openJobDatabase,
-  reportUncaught,
-  withJobDatabase,
-} from "../job-database.ts";
+  createLogger,
+  printError,
+  reportFailure,
+  startProcess,
+} from "@werft-ai/observability";
+import { messageOf, UsageError } from "@werft-ai/platform";
+import { openJobDatabase, withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 
 /** What a command that opens its own database is handed; tests hand their own. */
@@ -13,9 +14,12 @@ export type DatabaseCommandIo = {
   env: Record<string, string | undefined>;
   out: (line: string) => void;
   err: (line: string) => void;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
+  openDatabase: (databaseUrl: string) => Promise<{
+    db: Database;
+    close(): Promise<void>;
+    /** A connection of its own, for a lock held as long as the command runs. */
+    connect?: (() => Promise<PassLockClient>) | undefined;
+  }>;
 };
 
 /**
@@ -30,7 +34,11 @@ export async function runDatabaseCommand<C>(
     name: string;
     exit: { usage: number; unexpected: number };
     parse: (argv: string[]) => C;
-    run: (command: C, db: Database) => Promise<{ exit: number; line: unknown }>;
+    run: (
+      command: C,
+      db: Database,
+      connect?: () => Promise<PassLockClient>,
+    ) => Promise<{ exit: number; line: unknown }>;
   },
 ): Promise<number> {
   const fail = (code: number, message: string) => {
@@ -45,7 +53,11 @@ export async function runDatabaseCommand<C>(
     }
     const database = await io.openDatabase(databaseUrl);
     try {
-      const { exit, line } = await command.run(parsed, database.db);
+      const { exit, line } = await command.run(
+        parsed,
+        database.db,
+        database.connect,
+      );
       io.out(JSON.stringify(line));
       return exit;
     } finally {
@@ -71,32 +83,32 @@ export async function runIoCommand<E extends object = object>(
   main: (argv: string[], io: DatabaseCommandIo & E) => Promise<number>,
   extra?: E,
 ): Promise<void> {
-  setLogIdentity({ service: LOG_SERVICES.cli });
+  startProcess({ service: LOG_SERVICES.cli });
   try {
     process.exitCode = await main(Bun.argv.slice(2), {
       env: process.env,
       out: (line) => console.log(line),
-      err: (line) => console.error(line),
+      err: printError,
       async openDatabase(databaseUrl) {
-        const { db, close } = openJobDatabase(
+        const { db, pool, close } = openJobDatabase(
           name,
           databaseUrl,
           createLogger(),
         );
-        return { db, close };
+        return { db, close, connect: () => pool.connect() };
       },
       ...(extra as E),
     });
   } catch (error) {
-    reportUncaught(error);
+    reportFailure(error);
   }
 }
 
 /**
  * Reads this process's arguments with `parse` and runs `work` on a job pool
  * named `name`. Arguments that do not parse, or no `DATABASE_URL`, are an
- * operator's typo, not a crash: the message on stderr, exit 1, no stack. So
- * is an error `refusal` names; any other is reportUncaught's.
+ * operator's typo, not a crash: the message on stderr, exit 1. So is an error
+ * `refusal` names; any other is reportFailure's.
  */
 export async function runParsedDatabaseCommand<C>(
   name: string,
@@ -110,18 +122,18 @@ export async function runParsedDatabaseCommand<C>(
     withDatabase?: typeof withJobDatabase;
   } = {},
 ): Promise<void> {
-  setLogIdentity({ service: LOG_SERVICES.cli });
+  startProcess({ service: LOG_SERVICES.cli });
   let command: C;
   try {
     command = parse(Bun.argv.slice(2));
   } catch (error) {
-    console.error(messageOf(error));
+    printError(messageOf(error));
     process.exitCode = 1;
     return;
   }
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
-    console.error("DATABASE_URL is required");
+    printError("DATABASE_URL is required");
     process.exitCode = 1;
     return;
   }
@@ -131,8 +143,8 @@ export async function runParsedDatabaseCommand<C>(
     );
   } catch (error) {
     const refused = refusal(error);
-    if (refused === undefined) return reportUncaught(error);
-    console.error(refused);
+    if (refused === undefined) return reportFailure(error);
+    printError(refused);
     process.exitCode = 1;
   }
 }

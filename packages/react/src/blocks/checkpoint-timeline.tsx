@@ -133,6 +133,8 @@ export function CheckpointTimeline({
     session.repository === null &&
     items.length > 0 &&
     items.every((item) => item.changes === null);
+  // No heading over nothing: it comes with the first checkpoint.
+  if (items.length === 0 && !query.error) return <>{held}</>;
   return (
     <section
       aria-labelledby={titleId}
@@ -157,16 +159,8 @@ export function CheckpointTimeline({
           {t("session.checkpoints.noRepo")}
         </Text>
       ) : null}
-      {query.isPending && !query.error ? (
-        <Text variant="meta" role="status" className="m-0 py-2">
-          {t("sessions.loadingMore")}
-        </Text>
-      ) : query.error && items.length === 0 ? (
+      {query.error && items.length === 0 ? (
         renderError(query.error, () => void query.refetch())
-      ) : items.length === 0 ? (
-        <Text variant="meta" className="m-0 py-2">
-          {t("session.checkpoints.empty")}
-        </Text>
       ) : (
         <ol className="m-0 flex list-none flex-col p-0">
           {items.map((item, index) => {

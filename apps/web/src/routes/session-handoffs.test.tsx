@@ -45,9 +45,9 @@ function detail(id: string, extra: Partial<SessionDetail> = {}) {
     agent: {
       id: AGENT_ID,
       name: "배포 도우미",
-      release_version_no: 1,
-      release_label: null,
-      release_is_active: true,
+      settings_version_no: 1,
+      settings_label: null,
+      settings_is_active: true,
     },
     durability: {
       last_transcript_persisted_at: at(0),
@@ -242,8 +242,8 @@ describe("the session that handed work on", () => {
     );
     const said = [...handed.querySelectorAll<HTMLElement>("[data-side]")];
     expect(said.map((one) => one.dataset.side)).toEqual([
-      "self",
-      "self",
+      "other",
+      "other",
       "other",
     ]);
     // Among several agents, a request names whom it asks.
@@ -411,7 +411,8 @@ describe("the session that handed work on", () => {
 
   test("reads as in progress while an answer is awaited, and idle when a person is", async () => {
     const head = async () =>
-      (await screen.findByRole("heading", { level: 1 })).textContent;
+      (await screen.findByRole("heading", { level: 1 })).closest("header")
+        ?.textContent;
     open({ given: [docs()] });
     await line();
     expect(await head()).toContain("진행 중");
@@ -526,11 +527,11 @@ describe("the session that was handed work", () => {
   });
   const byAgent = [turn("1", 1, "<handoff>전달용 글</handoff>", true)];
 
-  test("draws the request on the right as its giver's and takes no message from a person", async () => {
+  test("draws the request on the left as its giver's and takes no message from a person", async () => {
     open({ received }, { turns: byAgent });
     const asked = await screen.findByText("PR 1234를 리뷰해 주세요.");
     const bubble = asked.closest<HTMLElement>("[data-side]");
-    expect(bubble?.dataset.side).toBe("self");
+    expect(bubble?.dataset.side).toBe("other");
     expect(bubble?.textContent).toContain("배포 도우미");
     expect(
       screen.getByText("어느 브랜치인가요?").closest<HTMLElement>("[data-side]")
@@ -568,6 +569,58 @@ describe("the session that was handed work", () => {
             .getAttribute("href")
         : null,
     ).toBe(`/sessions/${GIVER_ID}`);
+  });
+
+  test("cut off, names what nobody could confirm and does not say that a message takes it on", async () => {
+    const cut = { ...byAgent[0], status: "failed" } as TurnSummary;
+    open(
+      { received },
+      {
+        turns: [{ ...cut, terminal_reason: "worker_gone" }],
+        session: {
+          admission_state: "recovery_required",
+          status: "idle",
+          continues_from_save: {
+            saved_at: at(1),
+            waits: true,
+            unconfirmed_work: [
+              { kind: "tool", server: "tracker", tool: "create_issue" },
+            ],
+          },
+        },
+      },
+    );
+    const note = await waitFor(() => {
+      const found = document.querySelector("[data-slot=session-from-save]");
+      if (!found) throw new Error("nothing says it was cut off");
+      return found;
+    });
+    await waitFor(() =>
+      expect(note.textContent).toBe(
+        "tracker의 create_issue 도구를 쓰던 중에 끊겼고, 그 일이 됐는지 확인하지 못했습니다.",
+      ),
+    );
+  });
+
+  test("cut off and gone back to its save, says no more than that it was cut off", async () => {
+    const cut = { ...byAgent[0], status: "failed" } as TurnSummary;
+    open(
+      { received },
+      {
+        turns: [{ ...cut, terminal_reason: "worker_gone" }],
+        session: {
+          status: "idle",
+          continues_from_save: {
+            saved_at: at(1),
+            waits: false,
+            unconfirmed_work: [],
+          },
+        },
+      },
+    );
+    await screen.findByText("PR 1234를 리뷰해 주세요.");
+    await waitFor(() => expect(document.body.textContent).toContain("끊겼"));
+    expect(document.querySelector("[data-slot=session-from-save]")).toBeNull();
   });
 
   test("before the handoff is read, names no person as its writer", async () => {

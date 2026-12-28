@@ -46,7 +46,11 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
   -H 'Content-Type: application/json' -d '{"reason": "suspected compromise"}'
 ```
 
-한 트랜잭션에서 종료가 하는 일을 모두 하고, 그 세션의 모든 worker 토큰을 회수하며(다음 요청은 `401`), 어드민이 되돌리기 전까지 세션을 다시 띄우지 않는다. 그동안 이어 가기와 `start_fresh`는 거절된다. 세션 주인이나 다른 세션은 건드리지 않는다. `200`과 회수한 시각(`revoked_at`)이 오면 회수된 것이고, 세션 기록에 `execution_revoked` 이벤트와 receipt가 남는다. 이미 회수한 세션이면 `receipt_id`가 null이다. 실행이 묶여 있으면 닫힌 세션도 대상이다. 실행이 이미 사라진 닫힌 세션에는 회수할 것이 없어 `409 SESSION_CLOSED`를 받는다.
+회수는 되돌릴 수 있는 정지이며 **세션을 닫지 않는다**. 한 트랜잭션에서 지금 worker의 쓰기를 거절하고, 그 세션의 모든 worker 토큰을 회수하며(다음 요청은 `401`), 실행을 내리고, 대기 중인 입력을 취소하고, 열려 있던 질문과 승인 요청을 닫는다. 답을 나중에 받도록 보류해 둔 질문과 승인 요청은 남는다. 어드민이 되돌리기 전까지 세션을 다시 띄우지 않으며, 그동안 이어 가기와 `start_fresh`는 거절된다. 세션 주인의 계정과 API key, 다른 세션은 건드리지 않고, 이미 바깥에 한 일은 되돌리지 않는다.
+
+**회수는 종료를 대신하지 않는다.** 긴급 정지로 멈춰 아직 닫지 않은 세션은 회수한 뒤 3·4단계를 거쳐 5단계에서 닫는다.
+
+`200`과 회수한 시각(`revoked_at`)이 오면 회수된 것이고, 세션 기록에 `execution_revoked` 이벤트와 receipt가 남는다. 이미 회수한 세션이면 `receipt_id`가 null이다. 실행이 묶여 있으면 닫힌 세션도 대상이다. 실행이 이미 사라진 닫힌 세션에는 회수할 것이 없어 `409 SESSION_CLOSED`를 받는다.
 
 ### 3. 허용 주소, MCP, 키 끊기
 
@@ -87,7 +91,7 @@ curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > tur
 curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
-egress proxy 로그는 프로세스 stdout에만 있다. 로그가 넘어가기 전에 파일로 받는다. 세션 id는 허용된 연결(`Egress allowed`)의 줄과, 모델·저장소·MCP 서버로 나간 호출(`Credential route` 등)의 줄에 있다. 거절되거나 끊긴 연결의 줄에는 없다. 그래서 세션 id로 거른 파일과, 세션 id가 없는 줄을 따로 모은 파일 둘을 만든다. 모델 호출의 줄에는 호출 번호 `fields.exchange_id`도 있다.
+egress proxy 로그는 프로세스 stdout에만 있다. 로그가 넘어가기 전에 파일로 받는다. 세션 id는 허용된 연결(`Egress allowed`)의 줄과, 모델·저장소·MCP 서버로 나간 호출(`Credential route` 등)의 줄에 있다. 거절되거나 끊긴 연결의 줄에는 없다. 그래서 세션 id로 거른 파일과, 세션 id가 없는 줄을 따로 모은 파일 둘을 만든다. 모델 호출의 줄에는 호출 번호 `exchange_id`도 있다.
 
 ```bash
 SESSION='<suspect-session-id>'

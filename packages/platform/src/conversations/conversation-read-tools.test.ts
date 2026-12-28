@@ -16,6 +16,7 @@ import {
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import {
   type GitHubConversationReadGate,
   GitHubGateError,
@@ -158,6 +159,7 @@ function setup(
     decisions: [] as unknown[],
     taskAsks: [] as unknown[],
     postedAsks: [] as string[][],
+    unseenFor: [] as (string | null)[][],
     eventReads: [] as unknown[],
     repositoryReads: [] as unknown[],
     zoneAsks: 0,
@@ -218,6 +220,10 @@ function setup(
     async threadTask(input) {
       seen.taskAsks.push(input);
       return hid(input.askers) ? null : state.threadTask;
+    },
+    async unseenTasks({ people }) {
+      seen.unseenFor.push(people.map(({ userId }) => userId));
+      return hid(people) && state.threadTask !== null ? [state.threadTask] : [];
     },
     async postedReplies({ turnIds }) {
       seen.postedAsks.push([...turnIds]);
@@ -339,7 +345,7 @@ function setup(
       leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
       ...read,
     });
-  const progress = () => tools.progress(turn.turnId);
+  const progress = () => tools.progress(turn.turnId, new Date(0));
   return { state, seen, call, data, decide, turn, readRepository, progress };
 }
 
@@ -1346,7 +1352,7 @@ describe("read_task_progress", () => {
   });
 
   test("a secret-shaped value in what the task said, its error or its name is masked", async () => {
-    const token = ["ghp", crypto.randomUUID().replaceAll("-", "")].join("_");
+    const token = fakeSecret("github-pat");
     const s = setup(btw());
     s.state.threadTask = taskOf({ title: `use ${token}` });
     s.state.events = [
@@ -1355,7 +1361,7 @@ describe("read_task_progress", () => {
     ];
     const answered = await s.call("read_task_progress");
     if (answered.outcome !== "read") throw new Error("not read");
-    expect(answered.text).not.toContain(token);
+    expect(answered.text.includes(token)).toBe(false);
     expect(JSON.parse(answered.text)).toMatchObject({
       task: { name: "use [REDACTED]" },
       events: [
@@ -1385,7 +1391,7 @@ describe("read_task_progress", () => {
   });
 
   test("a secret across the 500-character cut is masked before the cut, so no piece of it is left", async () => {
-    const token = ["ghp", crypto.randomUUID().replaceAll("-", "")].join("_");
+    const token = fakeSecret("github-pat");
     // The secret starts at character 491: cut first, its first ten
     // characters would stay, too short for its shape to be masked.
     const before = `${"a".repeat(489)} `;
@@ -1397,9 +1403,9 @@ describe("read_task_progress", () => {
     ];
     const answered = await s.call("read_task_progress");
     if (answered.outcome !== "read") throw new Error("not read");
-    expect(answered.text).not.toContain("ghp_");
-    expect(answered.text).not.toContain(token.slice(4, 10));
-    expect(answered.text).not.toContain(token.slice(-6));
+    for (const piece of ["ghp_", token.slice(4, 10), token.slice(-6)]) {
+      expect(answered.text.includes(piece)).toBe(false);
+    }
     expect(JSON.parse(answered.text).events).toMatchObject([
       { kind: "said", text: `${"a".repeat(489)} [REDACTED]` },
       { kind: "error", message: `${"a".repeat(489)} [REDACTED]` },
@@ -1466,10 +1472,15 @@ describe("read_task_progress", () => {
 
 // How a task goes is told to who may see it: everyone the turn answers.
 describe("what of its tasks a turn is told", () => {
-  const ALL_OF_IT: TurnProgress = { threadOnly: false, leftOut: [] };
+  const ALL_OF_IT: TurnProgress = {
+    threadOnly: false,
+    leftOut: [],
+    unseen: [],
+  };
   const THREAD_ONLY: TurnProgress = {
     threadOnly: true,
     leftOut: ["list_open_tasks", "read_task_progress"],
+    unseen: "all",
   };
   const task: ConversationThreadTask = {
     sessionId: crypto.randomUUID(),
@@ -1537,8 +1548,23 @@ describe("what of its tasks a turn is told", () => {
     expect(await s.progress()).toEqual({
       threadOnly: true,
       leftOut: ["read_task_progress"],
+      unseen: [task],
     });
     expect(await tasksRead(s)).toEqual([false, false]);
+  });
+
+  test("what one of them may not see is asked of each of them, and in a DM of its person", async () => {
+    const own = turnOf();
+    for (const [turn, askers, people] of [
+      [own, [other], [own.requester.id, other]],
+      [agents(), [member, other], [member, other]],
+      [agents(), [], []],
+      [agents({ place: { kind: "dm", personUserId: member } }), [], [member]],
+    ] as const) {
+      const s = asked({ kind: "members", userIds: askers }, turn);
+      await s.progress();
+      expect(s.seen.unseenFor).toEqual([[...people]]);
+    }
   });
 
   test("a person's own turn that carries another's words is judged for both", async () => {

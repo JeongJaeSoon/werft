@@ -1,10 +1,17 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  onTestFinished,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type {
   ModelCall,
   ModelCallDetailResponse,
   ModelCallSummaryResponse,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
@@ -225,6 +232,71 @@ describe("모델 호출 탭", () => {
     expect(asked(shown, "/duration")).toEqual([]);
   });
 
+  test("[자세히]는 세 숫자가 무엇으로 이루어졌는지 펴고, 고른 것이 이 브라우저에 남으며, 걸린 시간은 펼 때만 묻는다", async () => {
+    localStorage.clear();
+    const shown = at();
+    const user = await setupUser();
+    const parts = () =>
+      [...document.querySelectorAll("[data-slot=call-figures] dl > div")].map(
+        (part) => part.textContent,
+      );
+    const more = await screen.findByRole("button", { name: "자세히" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(parts()).toEqual([]);
+    expect(asked(shown, "/duration")).toEqual([]);
+    await user.click(more);
+    await waitFor(() =>
+      expect(parts()).toEqual([
+        "성공2",
+        "모델이 붐빔1",
+        "사람이 멈춤1",
+        "캐시 읽기60",
+        "입력20",
+        "캐시 쓰기20",
+        "출력50",
+        "중앙값0.9초",
+        "95%가 이 안에2.0초",
+        "걸린 시간 중앙값1.9초",
+      ]),
+    );
+    expect(asked(shown, "/duration")).toHaveLength(1);
+
+    cleanup();
+    at();
+    await user.click(await screen.findByRole("button", { name: "간단히" }));
+    expect(parts()).toEqual([]);
+    cleanup();
+    at();
+    expect(await screen.findByRole("button", { name: "자세히" })).toBeTruthy();
+    localStorage.clear();
+  });
+
+  test("값이 하나뿐인 필터는 없고, 주소가 고른 것이면 지울 수 있게 남는다", async () => {
+    at();
+    await list();
+    const filter = await screen.findByRole("complementary", { name: "필터" });
+    await within(filter).findByText("하던 일");
+    expect(within(filter).queryByText("에이전트")).toBeNull();
+    expect(within(filter).queryByText("연결")).toBeNull();
+    cleanup();
+    at(`?agent=${AGENT}`);
+    await list();
+    expect(
+      await screen.findByRole("checkbox", { name: /배포 지기/ }),
+    ).toBeTruthy();
+  });
+
+  test("실패한 호출을 열면 모델 회사가 준 번호가 보이고, 성공한 호출에는 없다", async () => {
+    at(`?call=${CALLS[1]?.id}`);
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    expect(await within(dialog).findByText("HTTP 529")).toBeTruthy();
+    cleanup();
+    at(`?call=${CALLS[0]?.id}`);
+    const other = await screen.findByRole("dialog", { name: "호출 상세" });
+    await within(other).findByText("시도 번호");
+    expect(within(other).queryByText(/HTTP/)).toBeNull();
+  });
+
   test("합계가 늦어도 목록은 보이고, 합계를 못 읽으면 그 자리에만 다시 시도가 있다", async () => {
     let answer: (response: Response) => void = () => {};
     const held = new Promise<Response>((resolve) => {
@@ -291,7 +363,20 @@ describe("모델 호출 탭", () => {
   });
 
   test("거르개는 주소에 남고, CSV는 보이는 것과 같은 조건으로 받는다", async () => {
-    const shown = at("?period=7d");
+    const both = summary();
+    const [busy] = both.filters.connections;
+    if (busy === undefined) throw new Error("no connection");
+    const two = {
+      [`${BASE}/summary`]: () =>
+        json(200, {
+          ...both,
+          filters: {
+            ...both.filters,
+            connections: [busy, { ...busy, key: "사내 연결" }],
+          },
+        }),
+    };
+    const shown = at("?period=7d", two);
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: /^실패 1개/ }));
     const failed = ["busy", "refused", "model_error", "interrupted"];
@@ -480,6 +565,36 @@ describe("모델 호출 탭", () => {
     expect(within(dialog).queryByRole("heading", heading)).toBeNull();
   });
 
+  test("Slack 대화의 호출은 채널 이름으로, 볼 수 없는 채널이면 비공개 채널이라고만, 이름을 모르면 대화라고 나온다", async () => {
+    const chat = {
+      kind: "m2",
+      session_id: null,
+      conversation_id: crypto.randomUUID(),
+      conversation_kind: "channel",
+      turn_sequence: null,
+      turn_call: null,
+      place_label: null,
+    } as const;
+    const items = [
+      call("14:12:00", { ...chat, place_label: "deploys" }),
+      call("13:30:00", { ...chat, place_private: true }),
+      call("13:10:00", chat),
+    ];
+    at("", { [BASE]: () => json(200, page(items)) });
+    const [, ...rows] = within(await list()).getAllByRole("row");
+    expect(
+      rows.map((row) =>
+        ["#deploys", "비공개 채널", "대화"].map(
+          (place) => within(row).queryAllByText(place).length > 0,
+        ),
+      ),
+    ).toEqual([
+      [true, false, expect.any(Boolean)],
+      [false, true, expect.any(Boolean)],
+      [false, false, true],
+    ]);
+  });
+
   test("볼 수 없는 에이전트는 삭제된 것이라고 하지 않고, 에이전트로 가는 링크도 번호도 없다", async () => {
     const chat = {
       kind: "m2",
@@ -641,6 +756,359 @@ describe("모델 호출 탭", () => {
     await waitFor(() =>
       expect(asked(shown, "").at(-1)?.has("slow")).toBe(false),
     );
+  });
+
+  const OLD = "2026-11-05";
+  const OLD_RANGE = {
+    from: `${OLD}T00:00:00.000Z`,
+    to: "2026-11-06T00:00:00.000Z",
+  };
+  const oldCall = (figures: Partial<ModelCall> = {}) =>
+    call("14:12:00", { ended_at: `${OLD}T09:12:00.000Z`, ...figures });
+  /** The last 30 days have the calls above; the old day has one. */
+  const oldRoutes = (items: readonly ModelCall[]): Routes => {
+    const since = Date.parse(OLD_RANGE.from);
+    const ofDay = summary({
+      period: { since: OLD_RANGE.from, until: OLD_RANGE.to },
+      buckets: summary().buckets.map((bucket, index) => ({
+        ...bucket,
+        since: new Date(since + index * HOUR).toISOString(),
+      })),
+      period_call_count: items.length,
+    });
+    return {
+      [`${BASE}/summary`]: ({ url }) =>
+        json(
+          200,
+          new URL(url).searchParams.has("from")
+            ? ofDay
+            : summary({
+                period: {
+                  since: "2026-11-17T00:00:00.000Z",
+                  until: "2026-12-17T00:00:00.000Z",
+                },
+              }),
+        ),
+      [BASE]: () => json(200, page(items)),
+    };
+  };
+  const dayField = () =>
+    screen.findByLabelText<HTMLInputElement>("하루 고르기 (UTC)");
+
+  test("30일보다 오래된 날을 고르면 그날의 그래프와 목록이 나오고, 기간을 고르면 돌아온다", async () => {
+    const shown = at("", oldRoutes([oldCall()]));
+    await list();
+    // Half a year typed is no day with records.
+    fireEvent.change(await dayField(), { target: { value: "0002-11-05" } });
+    expect(shown.history.location.search).not.toContain("from=");
+    fireEvent.change(await dayField(), { target: { value: OLD } });
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("from")).toBe(OLD_RANGE.from),
+    );
+    expect(asked(shown, "").at(-1)?.get("to")).toBe(OLD_RANGE.to);
+    expect(asked(shown, "/connections").at(-1)?.get("from")).toBe(
+      OLD_RANGE.from,
+    );
+    expect((await dayField()).value).toBe(OLD);
+    const periods = screen.getByRole("group", { name: "기간" });
+    await waitFor(() =>
+      expect(
+        within(periods).queryAllByRole("button", { pressed: true }),
+      ).toEqual([]),
+    );
+    const drawn = (await graph()).closest("section")?.textContent ?? "";
+    expect(drawn).toContain("11월 5일");
+
+    // An hour of it is picked on the day's graph, and let go of to the day.
+    fireEvent.keyDown(await graph(), { key: "End" });
+    fireEvent.keyDown(await graph(), { key: "Enter" });
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("from")).toBe(`${OLD}T23:00:00.000Z`),
+    );
+    expect((await dayField()).value).toBe(OLD);
+    fireEvent.keyDown(await graph(), { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        new URLSearchParams(shown.history.location.search).get("from"),
+      ).toBe(OLD_RANGE.from),
+    );
+
+    const user = await setupUser();
+    await user.click(within(periods).getByRole("button", { name: "24시간" }));
+    await waitFor(() =>
+      expect(shown.history.location.search).not.toContain("from="),
+    );
+    expect((await dayField()).value).toBe("");
+  });
+
+  test("고른 날의 연결 상태를 기다리는 동안 앞 기간의 상태를 보이지 않는다", async () => {
+    const usual = routes()[`${BASE}/connections`];
+    let answer: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const shown = at("", {
+      ...oldRoutes([oldCall()]),
+      [`${BASE}/connections`]: (request) =>
+        new URL(request.url).searchParams.has("from")
+          ? held
+          : (usual?.(request) as Response),
+    });
+    const states = await screen.findByRole("group", { name: "연결 상태" });
+    const before = { name: /3개 중 1개/ };
+    await within(states).findByRole("button", before);
+    fireEvent.change(await dayField(), { target: { value: OLD } });
+    await waitFor(() =>
+      expect(asked(shown, "/connections").at(-1)?.get("from")).toBe(
+        OLD_RANGE.from,
+      ),
+    );
+    await list();
+    expect(within(states).queryAllByRole("button", before)).toHaveLength(0);
+    answer(
+      json(200, {
+        period: { since: OLD_RANGE.from, until: OLD_RANGE.to },
+        refreshed_at: NOW.toISOString(),
+        connections: [
+          {
+            connection_id: "기본 연결",
+            state: "failing",
+            call_count: 7,
+            failed_count: 7,
+            first_response_p50_ms: null,
+            last_failed_at: `${OLD}T09:12:00.000Z`,
+            succeeded_since: 0,
+          },
+        ],
+      }),
+    );
+    expect(
+      await within(states).findByRole("button", { name: /7개 중 7개/ }),
+    ).toBeTruthy();
+  });
+
+  // The graph and the figures of a whole old day are one read.
+  test.each([
+    ["그래프와 요약", "/summary"],
+    ["연결 상태", "/connections"],
+    ["목록", ""],
+  ])(
+    "옛날 하루의 %s만 제한 시간을 넘으면 그 자리만 오류이고, 나머지는 그대로 보인다",
+    async (_, late) => {
+      const all: Routes = { ...routes(), ...oldRoutes([oldCall()]) };
+      const usual = all[`${BASE}${late}`];
+      at(`?period=30d&from=${OLD_RANGE.from}&to=${OLD_RANGE.to}`, {
+        ...all,
+        [`${BASE}${late}`]: (request) =>
+          new URL(request.url).searchParams.has("from")
+            ? apiError(503, "BACKEND_UNAVAILABLE", "x", true)
+            : (usual?.(request) as Response),
+      });
+      const parts: Record<string, () => unknown> = {
+        "/summary": () => screen.queryByText("66.7%"),
+        "/connections": () =>
+          screen.queryByRole("button", { name: /기본 연결.*3개 중 1개/ }),
+        "": () => screen.queryByRole("table", { name: "호출" }),
+      };
+      await waitFor(() => {
+        expect(
+          screen.queryAllByRole("button", { name: "다시 시도" }).length,
+        ).toBe(1);
+        expect(
+          Object.keys(parts).filter((path) => parts[path]?.() === null),
+        ).toEqual([late]);
+      });
+      // What was not read is told of neither as none nor as 0. The graph's
+      // scale begins at 0 where it is drawn.
+      const none = [/호출이 없습니다/, /부른 일이 없습니다/, /^0(\.0)?%$/];
+      if (late === "/summary") none.push(/^0$/);
+      for (const words of none) {
+        expect(screen.queryAllByText(words).length).toBe(0);
+      }
+    },
+  );
+
+  test("옮긴 호출이 있는 기간을 하루 넘게 물은 주소는 까닭을 한 번만 알리고, 목록은 보인다", async () => {
+    const over = () =>
+      json(400, {
+        error: {
+          code: "BAD_REQUEST",
+          message: "x",
+          details: { reason_code: "moved_calls_over_a_day" },
+        },
+      });
+    at("?period=30d&from=2026-11-05T00:00:00Z&to=2026-11-07T00:00:00Z", {
+      ...oldRoutes([oldCall()]),
+      [`${BASE}/summary`]: ({ url }) =>
+        new URL(url).searchParams.has("from") ? over() : json(200, summary()),
+      [`${BASE}/connections`]: over,
+    });
+    expect(await list()).toBeTruthy();
+    expect(
+      await screen.findAllByText(
+        "오래된 호출은 하루씩 볼 수 있습니다. 맨 위 날짜 칸에서 하루를 고르세요.",
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryAllByRole("button", { name: "다시 시도" })).toEqual([]);
+  });
+
+  test("비용이 없는 옮긴 호출의 번호는 날짜도 골라야 한다고 알리고, 고르면 그날에서 찾는다", async () => {
+    const failed = oldCall({ result: "busy", tokens: null });
+    const shown = at(`?q=${failed.id}`, {
+      ...oldRoutes([failed]),
+      [`${BASE}/find`]: ({ url }) =>
+        json(
+          200,
+          new URL(url).searchParams.has("from")
+            ? { found: "call", ...page([failed]) }
+            : { found: null, ...page([]), moved_through: "2026-11-15" },
+        ),
+    });
+    expect(
+      await screen.findByText(
+        /11월 15일까지의 호출이라면 맨 위 날짜 칸에서 호출한 날\(UTC\)을 고르세요\.$/,
+      ),
+    ).toBeTruthy();
+    fireEvent.change(await dayField(), { target: { value: OLD } });
+    expect(await screen.findByText(/^11월 5일의 호출에서 찾았/)).toBeTruthy();
+    const last = asked(shown, "/find").at(-1);
+    expect([last?.get("number"), last?.get("from"), last?.get("to")]).toEqual([
+      failed.id,
+      OLD_RANGE.from,
+      OLD_RANGE.to,
+    ]);
+  });
+
+  test("연 호출은 날짜와 함께 주소에 남고, 옮긴 날의 대화는 그날만 세어 그날로 좁힌다", async () => {
+    const one = oldCall({
+      kind: "m2",
+      session_id: null,
+      conversation_id: crypto.randomUUID(),
+      conversation_kind: "channel",
+      turn_sequence: null,
+      turn_call: null,
+    });
+    const shown = at(`?period=30d&from=${OLD_RANGE.from}&to=${OLD_RANGE.to}`, {
+      ...oldRoutes([one]),
+      [`${BASE}/${one.id}`]: () => json(200, detail(one)),
+    });
+    const user = await setupUser();
+    const [row] = within(await list()).getAllByRole("button", {
+      name: /호출 열기$/,
+    });
+    if (row === undefined) throw new Error("no row");
+    await user.click(row);
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    expect(
+      await within(dialog).findByText("11월 5일 1개 가운데 1번째"),
+    ).toBeTruthy();
+    expect(new URLSearchParams(shown.history.location.search).get("on")).toBe(
+      OLD,
+    );
+    const read = asked(shown, `/${one.id}`).at(-1);
+    expect([read?.get("from"), read?.get("to")]).toEqual([
+      OLD_RANGE.from,
+      OLD_RANGE.to,
+    ]);
+    await user.click(
+      within(dialog).getByRole("button", { name: "이 대화의 호출만 보기" }),
+    );
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("conversation_id")).toBe(
+        one.conversation_id,
+      ),
+    );
+    expect(asked(shown, "").at(-1)?.get("from")).toBe(OLD_RANGE.from);
+    const address = new URLSearchParams(shown.history.location.search);
+    expect([address.has("call"), address.has("on")]).toEqual([false, false]);
+  });
+
+  test("휴대폰에서 연 호출도 날짜와 함께 주소에 남고, 닫으면 둘 다 없어진다", async () => {
+    setViewport({ width: 390, height: 844 });
+    onTestFinished(() => setViewport({ width: 1024, height: 768 }));
+    const one = oldCall();
+    const shown = at(`?period=30d&from=${OLD_RANGE.from}&to=${OLD_RANGE.to}`, {
+      ...oldRoutes([one]),
+      [`${BASE}/${one.id}`]: () => json(200, detail(one)),
+    });
+    const user = await setupUser();
+    const [row] = within(await list()).getAllByRole("button", {
+      name: /호출 열기$/,
+    });
+    if (row === undefined) throw new Error("no row");
+    await user.click(row);
+    await screen.findByRole("dialog", { name: "호출 상세" });
+    const kept = () => {
+      const address = new URLSearchParams(shown.history.location.search);
+      return [address.get("call"), address.get("on")];
+    };
+    expect(kept()).toEqual([one.id, OLD]);
+    await waitFor(() =>
+      expect(asked(shown, `/${one.id}`).at(-1)?.get("from")).toBe(
+        OLD_RANGE.from,
+      ),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(kept()).toEqual([null, null]));
+  });
+
+  test("비어 있는 쪽 뒤에 더 있으면 이어서 읽고, 그동안 없다고 하지 않는다", async () => {
+    const [only] = CALLS;
+    if (only === undefined) throw new Error("no call");
+    const shown = at("", {
+      [BASE]: ({ url }) =>
+        json(
+          200,
+          new URL(url).searchParams.has("cursor")
+            ? page([only])
+            : { items: [], next_cursor: "next" },
+        ),
+    });
+    const rows = await list();
+    await within(rows).findAllByRole("button", { name: /호출 열기$/ });
+    expect(asked(shown, "").map((query) => query.get("cursor"))).toEqual([
+      null,
+      "next",
+    ]);
+  });
+
+  test("이름을 확인하지 못한 채널이 있으면 일부가 빠졌을 수 있다고 그래프 위에, 찾은 것이 없으면 빈 목록에만 알린다", async () => {
+    const LEFT_OUT =
+      "이름을 확인하지 못한 Slack 채널이 있어 일부 호출이 빠졌을 수 있습니다.";
+    const gap = { channels_unconfirmed: true as const };
+    const search = "?q=릴리스";
+    at(search, {
+      [`${BASE}/summary`]: () => json(200, summary(gap)),
+      [BASE]: () => json(200, { ...page(CALLS), ...gap }),
+    });
+    const found = await list();
+    const over = await screen.findByText(LEFT_OUT, { exact: false });
+    expect(
+      over.compareDocumentPosition(await graph()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(over.compareDocumentPosition(found)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    cleanup();
+
+    at(search, {
+      [`${BASE}/summary`]: () => json(200, { ...EMPTY, ...gap }),
+      [BASE]: () => json(200, { ...page([]), ...gap }),
+    });
+    await screen.findByText("조건에 맞는 호출이 없습니다");
+    await waitFor(() => {
+      const [told, ...more] = screen.queryAllByText(LEFT_OUT);
+      expect(more).toHaveLength(0);
+      expect(
+        screen.getByRole("region", { name: "호출" }).contains(told ?? null),
+      ).toBe(true);
+    });
+    cleanup();
+
+    at(search);
+    await list();
+    expect(screen.queryAllByText(LEFT_OUT, { exact: false })).toHaveLength(0);
   });
 });
 

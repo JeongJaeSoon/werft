@@ -116,6 +116,7 @@ describe("the one definition", () => {
     approvalRequestId: "<uuid>",
     eventCursor: "<36진수>",
     conversationRelayKey: "<64자 16진수>",
+    telemetryRelayKey: "<64자 16진수>",
     builtinMcpGrant: "<내용>.<서명>",
   };
 
@@ -147,6 +148,10 @@ describe("the one definition", () => {
       "a password nobody has, hashed so an unknown user takes as long",
     ],
     "apps/control-host/src/api/oidc/flow-cookie.ts": ["a cipher's nonce"],
+    "apps/control-host/src/monitoring/pipeline.ts": [
+      "a test span's trace id",
+      "a test span's own id",
+    ],
     "apps/worker/src/extension-bundles.ts": ["a folder name", "a folder name"],
     "apps/worker/src/instruction-files.ts": ["a folder name"],
     "packages/adapters/chat/slack/src/slack-channel-search.ts": [
@@ -156,10 +161,10 @@ describe("the one definition", () => {
     "packages/db/src/conversations/conversation-call-store.ts": [
       "a hash no token has, for a call that is given none",
     ],
+    "packages/db/src/sessions/archive-objects.ts": ["an object's name"],
     "packages/db/src/sessions/audit-export-key.ts": [
       "the key the audit export's marks are proved with",
     ],
-    "packages/db/src/sessions/session-event-archives.ts": ["an object's name"],
     "packages/db/src/sessions/workspace-stamp.ts": [
       "a mark that tells one kept workspace from another",
     ],
@@ -167,6 +172,9 @@ describe("the one definition", () => {
       "the end of a suggested app name",
     ],
     "packages/platform/src/secrets/secret-cipher.ts": ["a cipher's nonce"],
+    "packages/platform/src/secrets/wrapped-key-box.ts": [
+      "the key one stored value is sealed under",
+    ],
     "packages/platform/src/workers/egress-ca-x509.ts": [
       "a certificate's serial number",
     ],

@@ -393,7 +393,7 @@ describe("API key", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "조직 API 키" }),
     ).toBeDefined();
-    expect(screen.queryByText("준비 중입니다")).toBeNull();
+    expect(screen.queryByText("아직 만들 수 없습니다")).toBeNull();
   });
 
   test("key ID는 잘리지 않고 전체로 보이며 복사할 수 있다", async () => {

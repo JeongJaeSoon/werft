@@ -3,6 +3,7 @@ import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_FRESH_TEXT_MAX,
+  CONVERSATION_TURN_TEXT_MAX,
   type ConversationRuntimeTurn,
   type ConversationTurnId,
   conversationIdSchema,
@@ -20,6 +21,7 @@ import {
 } from "./context-assembler.ts";
 import {
   createConversationReadTools,
+  THREAD_ALONE,
   type TurnProgress,
 } from "./conversation-read-tools.ts";
 import type { ConversationTopicTurn } from "./ports/conversation-read-tool-store.ts";
@@ -53,13 +55,16 @@ function turnOf(topicId = scope.topic_id): ConversationRuntimeTurn {
     provider: {
       kind: "anthropic",
       endpoint: "https://api.anthropic.com",
-      auth: { kind: "egress_token", token: ["wec", "t"].join("_") },
+      auth: { kind: "egress_token", token: `wec_${crypto.randomUUID()}` },
     },
     call: { max_tokens: 1_024 },
     input: { id: crypto.randomUUID(), text: "hi" },
     fresh_input: { id: crypto.randomUUID(), text: "hi" },
   });
 }
+
+/** A turn told all of the tasks around it. */
+const ALL: TurnProgress = { threadOnly: false, leftOut: [], unseen: [] };
 
 /** Contexts whose sources and deleted places the test sets as it goes. */
 function contexts() {
@@ -72,6 +77,7 @@ function contexts() {
     instructions: [] as string[],
     rooms: [] as (number | undefined)[],
     threadOnly: [] as (boolean | undefined)[],
+    clocks: [] as (string | undefined)[],
     leftOut: false,
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
@@ -86,6 +92,7 @@ function contexts() {
       state.instructions.push(input.instructions);
       state.rooms.push(input.room);
       state.threadOnly.push(input.threadOnly);
+      state.clocks.push(input.clock);
       if (state.result === "throw") throw new Error("database down");
       if (state.result !== null) return state.result;
       return {
@@ -114,7 +121,9 @@ const agentTurn = (): ConversationRuntimeTurn => ({
   repository_read_tools: ["read_repository_file"],
 });
 
-function setup(options: { repositoryReads?: false } = {}) {
+function setup(
+  options: { repositoryReads?: false; clockNote?: () => Promise<string> } = {},
+) {
   let clock = 0;
   const c = contexts();
   // What the agent may read now, as the repository reads say it.
@@ -132,7 +141,8 @@ function setup(options: { repositoryReads?: false } = {}) {
   const allowed = { bytes: [] as [string, number][], throws: false };
   // What each turn is told of its tasks.
   const told = {
-    now: { threadOnly: false, leftOut: [] } as TurnProgress | "throw",
+    now: ALL as TurnProgress | "throw",
+    since: [] as Date[],
   };
   const warned: Record<string, unknown>[] = [];
   // The turns' rows, oldest first, as every API process sees them.
@@ -159,7 +169,8 @@ function setup(options: { repositoryReads?: false } = {}) {
             return readable.now;
           },
         }),
-    async progress() {
+    async progress(_turnId, since) {
+      told.since.push(since);
       if (told.now === "throw") throw new Error("database down");
       return told.now;
     },
@@ -175,6 +186,9 @@ function setup(options: { repositoryReads?: false } = {}) {
       warn: (message, fields) => warned.push({ message, ...fields }),
     },
     now: () => clock,
+    ...(options.clockNote === undefined
+      ? {}
+      : { clockNote: options.clockNote }),
   });
   const row = (turn: ConversationRuntimeTurn) =>
     rows.push({
@@ -285,7 +299,72 @@ describe("a topic session that may have read how a task goes", () => {
   const LESS: TurnProgress = {
     threadOnly: true,
     leftOut: ["read_task_progress"],
+    unseen: [],
   };
+  /** A turn some of whose people may not see these tasks. */
+  const hidden = (...tasks: [sessionId: string, createdAt: number][]) => ({
+    ...ALL,
+    unseen: tasks.map(([sessionId, at]) => ({
+      sessionId,
+      createdAt: new Date(at),
+    })),
+  });
+
+  test("it goes on only while each task someone new may not see was read by none of its turns", async () => {
+    const s = setup();
+    const served = async (now: TurnProgress | "throw") => {
+      s.told.now = now;
+      return (await s.serve()).topic_session;
+    };
+    await served(hidden(["a", 0]));
+    expect(await served(hidden(["a", 0]))).toBe("keep");
+    expect(await served(hidden(["a", 0], ["b", 0]))).toBe("drop");
+    expect(await served(hidden(["a", 0]))).toBe("keep");
+    // The turn before could read "b".
+    expect(await served(hidden(["a", 0], ["b", 0]))).toBe("drop");
+    // One of whom nothing is known may see none of what it holds.
+    expect(await served(THREAD_ALONE)).toBe("drop");
+    expect(await served(hidden(["a", 0], ["b", 0]))).toBe("keep");
+    expect(await served("throw")).toBe("drop");
+  });
+
+  test("a turn that kept its list of tasks is not taken for one that read none", async () => {
+    const s = setup();
+    s.told.now = LESS;
+    await s.serve();
+    s.told.now = THREAD_ALONE;
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
+  });
+
+  test("a task made after its last turn ended is not one it holds, clocks a minute apart", async () => {
+    for (const [after, session] of [
+      [59_000, "drop"],
+      [61_000, "keep"],
+    ] as const) {
+      const s = setup();
+      await s.serve();
+      s.told.now = hidden([
+        "new",
+        (s.told.since[0]?.getTime() ?? 0) + 60_000 + after,
+      ]);
+      expect((await s.serve()).topic_session).toBe(session);
+    }
+  });
+
+  test("its tasks are asked of from its first turn on", async () => {
+    const s = setup();
+    for (const _ of [1, 2, 3]) {
+      await s.serve();
+      s.tick(60_000);
+    }
+    expect(new Set(s.told.since.map((since) => since.getTime())).size).toBe(1);
+    s.told.now = hidden(["a", 0]);
+    await s.serve();
+    await s.serve();
+    const [first, , , , anew] = s.told.since;
+    expect((anew?.getTime() ?? 0) - (first?.getTime() ?? 0)).toBe(180_000);
+  });
 
   test("a turn told only what its thread shows starts anew after one told more, without the tools; its like go on in it, and so does one told more", async () => {
     const s = setup();
@@ -299,7 +378,7 @@ describe("a topic session that may have read how a task goes", () => {
       left_out_tools: ["read_task_progress"],
     });
     expect((await s.serve()).topic_session).toBe("keep");
-    s.told.now = { threadOnly: false, leftOut: [] };
+    s.told.now = ALL;
     expect((await s.serve()).topic_session).toBe("keep");
     s.told.now = LESS;
     expect((await s.serve()).topic_session).toBe("drop");
@@ -323,7 +402,7 @@ describe("a topic session that may have read how a task goes", () => {
     s.state.result = "throw";
     expect((await s.serve()).left_out_tools).toEqual(["read_task_progress"]);
     s.state.result = null;
-    s.told.now = { threadOnly: false, leftOut: [] };
+    s.told.now = ALL;
     await s.serve();
     s.told.now = LESS;
     expect((await s.serve()).topic_session).toBe("drop");
@@ -557,9 +636,14 @@ describe("a topic session and its agent's instructions", () => {
 });
 
 describe("a topic session that may hold the agent's memory", () => {
-  const withMemory = (): ConversationRuntimeTurn => ({
+  const withMemory = (key = "everyone"): ConversationRuntimeTurn => ({
     ...turnOf(),
-    memory: { files: [{ path: "note.md", body: "kept" }] },
+    memory_folders: {
+      key,
+      folders: ["everyone"],
+      index: "",
+      files: [{ folder: "everyone", path: "note.md", body: "kept" }],
+    },
   });
 
   test("a turn carrying none starts anew after one that carried it, and the one after goes on", async () => {
@@ -568,20 +652,32 @@ describe("a topic session that may hold the agent's memory", () => {
     expect((await s.serve(withMemory())).topic_session).toBe("keep");
     const lower = await s.serve();
     expect(lower.topic_session).toBe("drop");
-    expect(lower).not.toHaveProperty("memory");
+    expect(lower).not.toHaveProperty("memory_folders");
     expect((await s.serve()).topic_session).toBe("keep");
   });
 
-  test("a turn carrying it goes on after one that carried none, and is what the next is held to", async () => {
+  test("a turn carrying other folders than the one before starts anew, whichever has more, and is what the next is held to", async () => {
     const s = setup();
     await s.serve();
-    expect((await s.serve(withMemory())).topic_session).toBe("keep");
-    expect((await s.serve()).topic_session).toBe("drop");
+    for (const [key, session] of [
+      ["everyone", "drop"],
+      ["everyone,channel", "drop"],
+      ["everyone,channel", "keep"],
+      ["shared", "drop"],
+      ["everyone", "drop"],
+    ] as const) {
+      expect([key, (await s.serve(withMemory(key))).topic_session]).toEqual([
+        key,
+        session,
+      ]);
+    }
   });
 
   test("an empty folder is one carried", async () => {
     const s = setup();
-    await s.serve({ ...turnOf(), memory: { files: [] } });
+    const turn = withMemory();
+    if (turn.memory_folders) turn.memory_folders.files = [];
+    await s.serve(turn);
     expect((await s.serve()).topic_session).toBe("drop");
   });
 
@@ -753,7 +849,7 @@ describe("createTopicSessionChecks", () => {
         async () => state.sharing,
       );
       const checks = createTopicSessionChecks({
-        progress: async () => ({ threadOnly: false, leftOut: [] }),
+        progress: async () => ALL,
         contexts,
         turns: { previousTurn: async () => last },
         instructions: async () => "",
@@ -902,6 +998,43 @@ describe("createTopicSessionChecks", () => {
     await s.serve(turnOf(), true, runtimeB);
     s.state.result = null;
     expect((await s.serve()).topic_session).toBe("drop");
+  });
+
+  test("a session that goes on past midnight is told the new day in its next turn", async () => {
+    let day = "It is now Saturday.";
+    const s = setup({ clockNote: async () => day });
+    const first = await s.serve();
+    expect(first.topic_session).toBe("drop");
+    expect(s.state.clocks).toEqual(["It is now Saturday."]);
+    day = "It is now Sunday.";
+    const next = await s.serve();
+    expect(next.topic_session).toBe("keep");
+    expect(next.input.text).toBe("It is now Sunday.\n\nhi");
+    expect(s.state.clocks.at(-1)).toBe("It is now Sunday.");
+  });
+
+  test("words with no room left for the time start anew, where there is some; they are handed as they are", async () => {
+    const s = setup({ clockNote: async () => "It is now Sunday." });
+    await s.serve();
+    const text = "a".repeat(CONVERSATION_TURN_TEXT_MAX);
+    const long = turnOf();
+    const out = await s.serve({ ...long, input: { ...long.input, text } });
+    expect(out.topic_session).toBe("drop");
+    expect(out.input.text).toBe(text);
+    expect(conversationRuntimeTurnSchema.safeParse(out).success).toBe(true);
+    expect(s.state.clocks.at(-1)).toBe("It is now Sunday.");
+  });
+
+  test("the time goes with the turn's words when its context could not be read, and a time not read goes nowhere", async () => {
+    const s = setup({ clockNote: async () => "It is now Sunday." });
+    s.state.result = "throw";
+    expect((await s.serve()).fresh_input.text).toBe("It is now Sunday.\n\nhi");
+    const unread = setup({
+      clockNote: () => Promise.reject(new Error("database down")),
+    });
+    const out = await unread.serve();
+    expect(out.input.text).toBe("hi");
+    expect(unread.state.clocks).toEqual([undefined]);
   });
 
   test("another topic's session is checked apart", async () => {

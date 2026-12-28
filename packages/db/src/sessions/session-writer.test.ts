@@ -30,6 +30,7 @@ import {
   createPostgresTurnInterrupts,
   createSessionUnitOfWorkWithoutSurface,
 } from "../index.ts";
+import { memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   MODEL_REMOVED_CAUSE,
@@ -923,7 +924,8 @@ test("an agent's key controls no other agent's session", async () => {
   expect(await CONTROLS.stop[1](key)).toEqual({ outcome: "actor_inactive" });
 });
 
-test("a fork opens nothing once its asker no longer sees the source session", async () => {
+/** A fork of the session `member` asked for; opens it at each call. */
+async function forkOfMembers() {
   const forkId = randomUUID();
   await joinFixtureTeam(db, workspaceId, idOf(member));
   await db.insert(schema.sessionForks).values({
@@ -938,7 +940,7 @@ test("a fork opens nothing once its asker no longer sees the source session", as
     firstInput: "go on",
     requestedBy: idOf(member),
   });
-  const open = () =>
+  return () =>
     createSessionUnitOfWorkWithoutSurface(db).acceptInputAtomic({
       limits: { storageLimitBytes: 1e15 },
       principal: member,
@@ -950,6 +952,75 @@ test("a fork opens nothing once its asker no longer sees the source session", as
       message: "go on",
       fork: { id: forkId },
     });
+}
+
+test("a session handed a folder of someone's memory takes a message or a fork only of those who read it", async () => {
+  const open = await forkOfMembers();
+  await sendInput(db, member, sessionId, "before");
+  expect(await open()).toMatchObject({ status: "requested" });
+  const agent = { workspaceId, agentId: await agentOf(releaseId) };
+  await handFolderOf(agent, starter);
+  await expect(sendInput(db, member, sessionId, "after")).rejects.toThrow(
+    "view_only",
+  );
+  expect(await open()).toEqual({ outcome: "fork_not_copied", status: null });
+  await sendInput(db, starter, sessionId, "its own");
+});
+
+/** The session's first turn was handed the folder of `who`'s memory. */
+async function handFolderOf(
+  agent: { workspaceId: string; agentId: string },
+  who: Caller,
+) {
+  const [folder] = await memoryFoldersOf(db, agent, [
+    { kind: "person", userId: idOf(who) },
+  ]);
+  await db
+    .update(schema.turns)
+    .set({ memoryFolderIds: [folder?.id as string] })
+    .where(
+      and(eq(schema.turns.sessionId, sessionId), eq(schema.turns.sequence, 1)),
+    );
+}
+
+test("whoever began a session that read a folder they do not see stops it, and does nothing else in it", async () => {
+  await handFolderOf(
+    { workspaceId, agentId: await agentOf(releaseId) },
+    member,
+  );
+  await expect(sendInput(db, starter, sessionId, "after")).rejects.toThrow(
+    "view_only",
+  );
+  for (const name of ["restart", "resume"] as const) {
+    expect([name, await CONTROLS[name][1](starter)]).toEqual([
+      name,
+      { outcome: "view_only" },
+    ]);
+  }
+  for (const [, write] of Object.values(SUBMITS)) {
+    expect(await write(starter)).toEqual({ outcome: "view_only" });
+  }
+  await untouched();
+  // Someone else who may control it does not stop it either.
+  expect(await CONTROLS.stop[1](admin)).not.toMatchObject({
+    outcome: "cancelled",
+  });
+  for (const name of ["interrupt", "stop", "pause", "close"] as const) {
+    const [allowed, write] = CONTROLS[name];
+    expect([name, await write(starter)]).toMatchObject([
+      name,
+      { outcome: allowed },
+    ]);
+  }
+  // Closed by now, which is what this one says and not that they may not.
+  expect(await CONTROLS.terminate[1](starter)).toMatchObject({
+    outcome: "rejected",
+    admissionState: "closed",
+  });
+});
+
+test("a fork opens nothing once its asker no longer sees the source session", async () => {
+  const open = await forkOfMembers();
   // Still being copied, which only someone who sees the source is told.
   expect(await open()).toEqual({
     outcome: "fork_not_copied",

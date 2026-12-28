@@ -28,7 +28,10 @@ type PauserDeps = Parameters<typeof slackRoutinePauser>[0];
  * through the button's own rule, as if they had pressed it where they wrote.
  */
 export function wireScheduledWorkTool(
-  deps: Pick<ToolDeps, "store" | "door" | "sharingOf" | "outsidersIn"> &
+  deps: Pick<
+    ToolDeps,
+    "store" | "door" | "sharingOf" | "outsidersIn" | "timeZoneOf"
+  > &
     PauserDeps & {
       appStore: Pick<SurfaceAppLookup, "findForAgent">;
     },
@@ -63,6 +66,18 @@ export function wireScheduledWorkTool(
       channelId: thread.channelId,
       threadTs: thread.ts,
     };
+    /** Whether Slack says if they are in the channel, and has it read. */
+    const placeKnown = async (channelId: string) => {
+      if (confirmed === null) return false;
+      const { userId } = confirmed;
+      const answer = await deps.channelMembers.answerMembership({
+        workspaceId,
+        agentId,
+        channelId,
+        userId,
+      });
+      return answer === "member" || answer === "not_member";
+    };
     const asked: ScheduledWorkAsker["asked"] = ({ askedBy }) =>
       askedBy.id ===
       (askedBy.kind === "user" ? confirmed?.userId : slackUserId);
@@ -72,16 +87,39 @@ export function wireScheduledWorkTool(
           ? person.kind
           : "unlinked",
       asked,
-      async shown() {
-        if (caller === null) return new Set();
+      async shown(privateChannels) {
+        if (caller === null) return { ids: new Set(), unread: false };
+        // First: the console lists what is known by then, and no more.
+        const known = await Promise.all(privateChannels.map(placeKnown));
         const { routines, lookBacks } = await console.listed(caller, agentId);
-        return new Set([...routines, ...lookBacks].map(({ id }) => id));
+        return {
+          ids: new Set([...routines, ...lookBacks].map(({ id }) => id)),
+          unread: known.includes(false),
+        };
       },
       manages: async () =>
         caller !== null && (await console.manages(caller, agentId)),
       async stop(work) {
         if (work.kind === "follow_up") {
-          // Their own, by the account they asked with.
+          if (caller !== null && work.askedBy.kind === "user") {
+            if (
+              !work.public &&
+              work.channelId !== null &&
+              !(await placeKnown(work.channelId))
+            ) {
+              return "unavailable";
+            }
+            const moved = await console.move(caller, agentId, {
+              act: "follow_up_stop",
+              id: work.id,
+            });
+            return moved === "moved"
+              ? "stopped"
+              : moved === "unchanged"
+                ? "already_stopped"
+                : "out_of_sight";
+          }
+          // Asked for by the Slack account alone, which no console knows.
           const ended = await createPostgresFollowUpStore(db).cancelAtomic({
             workspaceId,
             target: { id: work.id },
@@ -131,6 +169,16 @@ export function wireScheduledWorkTool(
     door: deps.door,
     sharingOf: deps.sharingOf,
     outsidersIn: deps.outsidersIn,
+    timeZoneOf: deps.timeZoneOf,
+    channelName: async ({ workspaceId, agentId, requester }, channelId) => {
+      const channel = await deps.startChannels.named({
+        workspaceId,
+        agentId,
+        channelId,
+        viewerUserId: requester.kind === "user" ? requester.id : null,
+      });
+      return channel?.name ?? null;
+    },
     askerOf,
     workOf: async ({ workspaceId, agentId }) => [
       ...(await stored.routines(workspaceId, agentId)),

@@ -114,6 +114,7 @@ export {
   forgetFollowUpNotes,
   lockWokenPlace,
   ofSessionThread,
+  sessionLookedBackAt,
   stopUnstartedTry,
   writeWokenTurn,
 } from "./follow-up-wake.ts";
@@ -142,6 +143,7 @@ export {
   proposalOfHidden,
   threadHidden,
   threadHidingOf,
+  topicHidden,
   topicIdHidden,
 } from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";

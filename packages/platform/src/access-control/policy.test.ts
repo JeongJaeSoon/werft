@@ -1016,6 +1016,58 @@ describe("decision log", () => {
     }
   });
 
+  test("on a request that only reads, a change's permission is an ordinary allow; a refusal, a reason and the reads named as such are kept", () => {
+    const allowed: AuthorizationDecision = {
+      outcome: "allow",
+      reason_code: "ok",
+      effective_scopes: [],
+      policy_version: "m17",
+      decision_id: crypto.randomUUID(),
+    };
+    const get = (action: AuthorizationAction, more = {}) => {
+      const asked = request(web, { action });
+      return {
+        ...asked,
+        subject: { ...asked.subject, read_only: true as const, ...more },
+      };
+    };
+    const kept = AUTHORIZATION_ACTION_VALUES.filter(
+      (action) => judgedAction(action) && mustRecord(get(action), allowed),
+    );
+    expect([...kept].sort()).toEqual([
+      "agent.budget_read",
+      "audit_log.read",
+      "audit_target.list",
+      "binding.reenable",
+      "conversation.post",
+      "conversation.view",
+      "conversation_turn.read",
+      "egress_access.read",
+      "egress_denial.read",
+      "egress_destination.read",
+      "judgment.read",
+      "launch_record.read",
+      "session.admin_list",
+      "session.approve",
+      "session.audit_read",
+      "session.share",
+      "task.spawn",
+      "usage.agent_read",
+      "usage.installation_read",
+      "usage.people_read",
+    ]);
+    for (const action of ["workspace.manage", "member.manage"] as const) {
+      expect(mustRecord(get(action), allowed)).toBe(false);
+      expect(mustRecord(request(web, { action }), allowed)).toBe(true);
+      expect(mustRecord(get(action), { ...allowed, outcome: "deny" })).toBe(
+        true,
+      );
+      expect(
+        mustRecord(get(action, { justification: "incident" }), allowed),
+      ).toBe(true);
+    }
+  });
+
   test("keeps every Slack input, and not a Slack read that was allowed", () => {
     const slack = callerFor(member, { kind: "slack" }, "req-slack");
     const allowed: AuthorizationDecision = {

@@ -107,7 +107,7 @@ async function sharedLeftovers(topic: string, text: string) {
 describe("a post a search found, on the real engine", () => {
   test("is in its topic's folder alone while the turn runs, and nowhere once the turn ended", async () => {
     const post = `post-${crypto.randomUUID()}`;
-    const permit = ["wec", crypto.randomUUID()].join("_");
+    const permit = `wec_${crypto.randomUUID()}`;
     const turn: ConversationRuntimeTurn = conversationRuntimeTurnSchema.parse({
       turn_id: crypto.randomUUID(),
       lease_id: crypto.randomUUID(),
@@ -197,6 +197,7 @@ describe("a post a search found, on the real engine", () => {
         text: JSON.stringify({ posts: [{ text: post }] }),
       }),
       decisionTool: async () => ({ outcome: "accepted" }),
+      followUpTool: async () => ({ outcome: "none_set" }),
       waitTool: async () => ({ outcome: "none_set" }),
       scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
       handoffTool: async () => ({ outcome: "turn_not_held" }),

@@ -1,3 +1,4 @@
+import { failing } from "./forward-allow.ts";
 import { readableByGitHubClients } from "./github-reply.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { maskedTarget } from "./masked-target.ts";
@@ -87,7 +88,7 @@ export type ConnectionRequests = (
 const unread: UnlistedReply = {
   kind: "reply",
   status: 503,
-  message: "egress denied: the connection could not be checked",
+  message: "the connection could not be checked, so the request was not sent",
   head: "retry-after: 1\r\n",
 };
 
@@ -139,6 +140,7 @@ export function createConnectionRequests(options: {
       headers?: unknown;
       request_id?: unknown;
     };
+    let judged = false;
     try {
       const response = await fetch(url, {
         method: "POST",
@@ -163,6 +165,7 @@ export function createConnectionRequests(options: {
       });
       if (response.status !== 200) {
         await response.body?.cancel();
+        judged = !failing(response.status);
         throw new Error(`the authorizer answered ${response.status}`);
       }
       body = (await response.json()) as typeof body;
@@ -171,10 +174,13 @@ export function createConnectionRequests(options: {
         ...where,
         reason: messageOf(error),
       });
-      return readableByGitHubClients(request, unread);
+      return readableByGitHubClients(
+        request,
+        judged ? unread : { ...unread, unanswered: true },
+      );
     }
     if (body.decision === "deny" && typeof body.reason === "string") {
-      options.logger.warn("Egress denied", {
+      options.logger.info("Egress denied", {
         ...where,
         method: methods[0],
         reason: `connection_${body.reason}`,

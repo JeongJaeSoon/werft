@@ -113,6 +113,7 @@ export function attemptOf(
     executionId: "exe_1",
     executionGeneration: 3,
     workspaceId: "11111111-1111-4111-8111-111111111111",
+    agentId: "22222222-2222-4222-8222-222222222222",
     fence: { state: "held" },
     ...overrides,
   };
@@ -264,6 +265,23 @@ export class CountingDrops implements DropCounter {
   dropped(reason: DropReason, count: number) {
     this.counts[reason] = (this.counts[reason] ?? 0) + count;
   }
+}
+
+/** Log lines as another process of Werft hands them in. */
+export function postLines(
+  body: string,
+  token = "tok",
+  headers: Record<string, string> = {},
+): Request {
+  return new Request("http://ingest.test/v1/logs", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/x-ndjson",
+      ...headers,
+    },
+    body,
+  });
 }
 
 export function post(

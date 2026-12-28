@@ -27,20 +27,42 @@ Reference: [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pendin
 
 Pending requests have `kind: "permission"` (`tool`, `input`) or `kind: "question"` (`questions[]` with `question_id`, `prompt`, `options[]`).
 
-The `summary` of a `permission` request lists named values in `details`: `change` is the file the tool writes, `branch` is the branch a push goes to, and `reason` is the first line of what the agent wrote about a command. A value the request does not carry is left out. When there is none, `details` is absent, so read `input`.
+The `summary` of a `permission` request lists named values in `details`: `change` is the file the tool writes, `branch` is the branch a push goes to, and `reason` is the first line of what the agent wrote about a command. A value the request does not carry is left out. When there is none, `details` is absent, so read `input`. A tool whose effect depends on the folder it is called in, such as a command or a search, also has `summary.folder`: the working folder at the time of the call, relative to the session's workspace (for example `payments/`), `.` for the top of the workspace and `null` for a place outside it. It is absent when the worker did not say.
 
-In the web console, a request card shows its kind (approval or question), how long it has waited and until when it can be answered. A wait of more than an hour turns the warning color. **Show input** lists the tool name and the `details` above as names and values. In the inbox's detail panel it is always open, with the whole input under **Raw JSON** below it, and answering shows an "Answered." notice. **Deny** denies at once with no confirmation step. The reason field on the card is folded away: **Add a reason** next to Deny unfolds it, and a denial sent without opening it carries no reason. A question with one choice to make shows its options as one row of buttons, and a button answers at once.
+On a session's screen in the web console, waiting requests stack in one box right above the message field. Each request is one line, titled with what the agent is about to do. A command without a description is titled with its first line. Press the line to see the tool's whole input, until when it can be answered and how long it has waited. A tool whose effect depends on the folder it is called in shows that **Folder** too, and the approval card in Slack has the same line. A command or a request with a folder starts out unfolded with all of it in view, and a wait of more than an hour turns the warning color. **Deny** denies at once, with no confirmation step and no reason. To leave a reason, press **Deny with a reason** inside the line. A question with one choice to make shows its options as buttons that answer at once, and a question that takes an answer of your own is answered in the message field. You can also answer from the inbox list, but a request that runs a command or has a folder has only **Review** there, so you see all of it before you answer. Answering in the inbox shows an "Answered." notice.
 
 When you open a session that started in Slack after more than an hour away, the console shows a **Progress** box above the message field. It gathers what the agent last wrote in its progress message, the requests that are yours to answer, and whom the work is waiting for, and you can answer right there. When you last looked is kept in that browser only, so no one else sees it.
 
 ### Parking and expiry rules
 
-- **Auto-pause (park)**: After 5 minutes without an answer—or immediately when no execution slot is free and another session is waiting—the session pauses (`pause_reason: awaiting_input`) and releases its worker. Notices post to the linked Slack thread (or the requester's Slack DM) and web chat.
+- **Auto-pause (park)**: After 5 minutes without an answer—or immediately when no execution slot is free and another session is waiting—the session pauses (`pause_reason: awaiting_input`) and releases its worker. The notice is posted where the work started ([Who is called, and where](#who-is-called)).
 - **Expiry (default 7 days)**: When `on_expiry` is `hold` (parked), an expired request keeps the session paused (`expired: true`, omitted from `pending_request_count`) and still accepts late answers without `409`. When `on_expiry` is `carry_on` (unparked), expiry declines and continues. After expiry, a human message (web or Slack thread; response includes `resumed: true`) or `resume` treats the request as declined and continues (API keys and Slack bots do not wake it). Once a human takes over the pause or the session resumes, late answers return `409 REQUEST_EXPIRED`.
 - **Non-parkable requests**: Requests without an approval checkpoint (for example, one asked while another tool was running) expire after 30 minutes. The agent does not go on without the answer: its turn ends there (turn `interrupted`, `terminal_reason: input_wait_expired`), and the expiry cancels any other request that turn was waiting on. A notice that the request expired and the work stopped posts to the linked Slack thread (or the requester's Slack DM) and web chat, and a human message carries the session on. Answers after the expiry return `409 REQUEST_EXPIRED`, those to the other requests included. An answer given just before the expiry that nothing had acted on yet shows as cancelled by the expiry, not as allowed.
 - **Outside work cut off by an expiry**: When the result of work under way outside at the expiry (a call to an MCP tool that is not read-only, a request to an allowed address) cannot be confirmed, the same notice says so, after why it was cut off. A person who asked for the work and whom that notice does not reach is told in a Slack DM or the console's inbox; if they are no longer a member, the agent's administrators are. If the agent has none either, it appears only in the workspace admins' inbox. Calls the server knows only read, and web requests that all went out through public web read, are not reported.
-- **Calls blocked by `auto` mode**: A request for a call that `auto` mode blocked parks and expires by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs. If the agent's permission settings changed in the meantime, the call does not run in that turn. If you deny it, it expires, or the person who allowed it can no longer approve by then, an identical call is refused without asking again until a person sends a new message.
+- **Calls `auto` mode hands to a person**: These are calls the classifier [blocked repeatedly or could not judge](/agents/permissions). Their requests park and expire by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs. If the agent's permission settings changed in the meantime, the call does not run in that turn. If you deny it, it expires, or the person who allowed it can no longer approve by then, an identical call is refused without asking again until a person sends a new message.
 - **Queued messages while parked**: Messages sent during `awaiting_input` queue as turns (receipt `accepted`). When answered or woken, turns run in order: pre-park queued messages → answered turn → post-park queued messages. After a human takes over the pause, messages return `409 SESSION_PAUSED`.
+- **The folder of an allow**: For a call whose effect depends on the working folder, such as a command or a search, an allow given after the session parked counts only in the folder the card showed. The shell of the turn that continues starts at the top of the workspace, so the agent is told that folder and goes there before it makes the call again. If the call is made in another folder, the allow names no folder, or the folder is outside the workspace, you are asked again with a card that names the current folder. "Allow for session" does not follow this rule.
+
+### Who is called, and where [#who-is-called]
+
+The agent asks where the work started, and with no answer it calls people again in the same place. Only someone it cannot reach there gets a direct message, from that agent's Slack app.
+
+| Where the work started | Where people are called | If that does not reach them |
+| --- | --- | --- |
+| A public channel's thread, or a routine that posts to the channel | A mention in the thread | Anyone not in the channel gets a DM, and the thread says so |
+| A private channel's thread, or a routine that posts there | A mention in the thread | Nobody outside the channel is told. The thread asks its members to invite that person |
+| Web or API | The web chat and the inbox | A DM, from the auto-pause on |
+| A direct conversation, or a session only you can see | That conversation | Nobody else is called. If your own session has no thread, you get a DM |
+
+When the call cannot be posted, such as when the thread is closed or muted or the channel is gone, the people it would have called get a DM while the work still waits. For a private channel's work, Werft checks again just before sending that the person is in the channel, and sends nothing if they are not or if it cannot tell.
+
+| When | Who is called |
+| --- | --- |
+| At the auto-pause | Whoever asked for the work. If there is no such person (a routine, or someone who left the workspace), the agent's admins |
+| Four hours after the pause | The agent's admins |
+| Once a day after that, and the day before expiry | Whoever asked and the agent's admins |
+
+The DM is a fixed message with the expiry time and an **Open session** button. It does not describe the work, and names the channel only for someone who is not in the public channel the work started in. People without a linked Slack account are not called in Slack. Once someone answers, no one is called again: the call in the thread is removed, and DMs already sent change to say no answer is needed. After the request expires, both stay as they are for as long as an answer still carries the work on.
 
 ### Allow for session (`remember: "session"`)
 
@@ -176,18 +198,18 @@ To set a wait:
 - The agent needs a [monthly budget](/usage-and-limits) above 0. The turns that carry the work on are paid from it.
 - The repository must be the session's own, or one the agent's GitHub settings allow. Waiting for CI also needs **Edit workflow files and see CI results** turned on in those settings.
 
-A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work.
+A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work and continue this session.
 
 ### Wait in a Slack conversation [#thread-waits]
 
 Mention the agent in a channel thread and ask, for example, "tell me when CI finishes on this PR". It waits in that thread without opening a session. Once it happens, the agent goes on in the same thread. When something needs fixing, it starts a task or hands the work to one already open.
 
 - **Who can set one**: A member who linked their Werft account and mentions the agent. A turn a Slack bot started, or one from a message that did not mention the agent, cannot set one. A turn that a wait started can wait again.
-- **Where**: Threads of channels only your organization uses. It cannot wait in a channel shared with another organization, or where that could not be confirmed. In a direct message, hand the work over as a task: the task's session waits and carries on.
+- **Where**: Channel threads. In a [channel shared with another organization](/integrations/slack#shared-channels), waiting for a pull request needs **Use connected tools** on, and waiting for a reply needs **Call agents** on. It cannot wait where the sharing could not be confirmed. In a direct message, hand the work over as a task: the task's session waits and carries on.
 - **What it reads**: Of a pull request in a repository connected to the agent, only the names and results of checks, the number, author and verdict of reviews, and whether it was merged. It reads no files and no text. For a repository the agent cannot read, it does not say whether the pull request exists.
 - **Waiting for a reply**: Ask, for example, "carry on once Minsu answers", and it can also wait for the next reply in that thread. It carries on from the first reply a member of your organization writes, whoever that is. Posts by bots, guests and people of other organizations do not count. If the reply itself calls the agent, only the turn it called runs, and the wait ends. It does not wait for replies in another thread or behind a link: ask the agent in that thread.
 
-Each time it carries on, the server checks again whether another organization shares the channel, whether the person who asked still has access, and whether the agent can read the repository. If any of these fails, the wait ends and the thread is told why, once.
+Each time it carries on, the server checks again whether this may be done in the channel, whether the person who asked still has access, and whether the agent can read the repository. If any of these fails, the wait ends and the thread is told why, once.
 
 ### Reviews of a PR the agent opened [#opened-reviews]
 
@@ -209,12 +231,12 @@ When a session's agent opens a PR, it waits for reviews of that PR without being
 | An emergency stop paused it | Once the stop is lifted, call the agent again in the Slack thread, or resume the session |
 | The provider refuses the model connection's key or model | It carries on by itself once an admin fixes the [model connection](/run-server/self-hosting/model-connections) |
 | The end date passed. It is seven days unless you name another | Ask again |
-| The person who asked can no longer give this agent work | Someone who can asks again |
+| The person who asked can no longer use this agent or session | Someone who can asks again |
 | What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
 | Someone pressed **Turn off** | Ask again |
 | Someone stopped the work | Ask again |
 | The session was started over | Press **Wait again** on the line where it started over |
-| A wait set in a thread: the channel is now shared with another organization | Ask again in a channel only your organization uses |
+| A wait set in a thread: another organization joined the channel, or the switch it needs in a shared channel was turned off | Ask again in a channel only your organization uses, or one with the switch on |
 | A wait set in a thread: the agent can no longer read the repository | Fix the agent's repository settings, then ask again |
 | A wait set in a thread: the message that asked was deleted, or the agent left the channel | Ask again |
 
@@ -224,7 +246,7 @@ An emergency stop of the agent, the channel, or the workspace pauses the waits s
 
 ### See and turn off waits
 
-- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. Once the wait ends or is turned off, that message changes to say so and **Turn off** goes away. While an emergency stop has the wait paused, that message says so, and no new one is posted. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
+- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. Once the wait ends or is turned off, that message goes away. While an emergency stop has the wait paused, that message says so, and no new one is posted. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
 - **Web console**: **Watching** on the agent's **Conversation log** tab shows the status and end date of each wait. Expand a row to see what has come in. The same waits show under the **Watching** tab of **My sessions** (those you asked for) and as a card at the end of the session's conversation. The person who asked and the agent's admins can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
 - **What turning off stops**: A turn that was queued because of that wait is canceled with it. A turn already running goes on to its end, and you are told so where you pressed. To stop that work too, stop the task. Turns a person asked for, or another wait started, are not affected.
 - **Inbox**: When work stops in a session with no Slack thread, the person who asked finds the reason under **Inbox** › **Stopped work**. It leaves the list once they press **Open session**.
@@ -268,11 +290,13 @@ A turn that read [posts in other channels](/integrations/slack-use#other-channel
 |---|---|
 | The session that handed the work over is stopped, started over or closed, or someone who can stop the work writes "stop" or `!restart` in the Slack thread | The handed work ends too |
 | Only the session with the handed work is stopped or closed | The agent that handed it over is told and carries on |
+| The session with the handed work is cut off midway | While the result of a push, or of a tool that changes something outside, is being checked, the work waits (15 minutes at most). If everything is confirmed and the session has an answer in line or something it waits for, it goes on. If something cannot be confirmed, or there is nothing to go on with, the handed work ends. The agent that handed it over is told that it failed, with the names of the tools that could not be confirmed, and carries on. It is also told to check, or ask a person, before it hands the work over again. When the work ends unconfirmed, the answers and waits left in the session end with it |
 | The session with the handed work waits for an approval or an answer | The handed work waits too. If the approval is denied, what the agent answers after that is the result. If nobody answers before the request [expires](#parking-and-expiry-rules), the handed work ends, and the agent that handed it over is told why and carries on. An answer after that carries on only the session that had the handed work |
 | The person who first asked does not answer what the other agent asked back | Once the question is as old as an approval request may get before it expires, the handed work ends, and the agent that handed it over is told why and carries on |
 | The agent, the channel or the workspace is under an emergency stop | The handed work ends. Lifting the stop does not carry it on. Ask again in the same place, and the agent reads the answers that had come back and goes on |
 | The two agents say the same thing three times, or ask and answer for 30 minutes with no result, not counting the time the other agent works | The agent that handed the work over says what it needs, and the two write nothing more until the person who first asked does |
 | The Slack message the request came from is deleted | The handed work ends, and what the two wrote is removed |
+| The Slack channel is shared with another organization after the work was handed over | An answer or a question that comes back does not carry the work on. When it cannot be confirmed whether the channel is shared, it waits up to an hour until it can |
 
 The screens of both sessions show who was handed what, how far it is, and what the two wrote. Someone who cannot see the session with the handed work sees only the agents' names and how many messages there were. In the conversation of the session that handed the work over, the text that came back and the contents of the tool calls that hold it are withheld from them too. An agent they cannot see is not named either: the screen says "an agent". The conversations of both sessions leave that name out too, and withhold the contents of the handoff tool calls that hold it. The screens call [`GET /v1/sessions/{id}/handoffs`](/reference/http-api/sessions/listSessionHandoffs), which takes a web sign-in only and refuses API keys. For what a Slack thread shows, see [Have it hand work to another agent](/integrations/slack-use#handoffs).
 

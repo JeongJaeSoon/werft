@@ -5,6 +5,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { recordEgressDenial } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   egressDenials,
@@ -19,7 +20,6 @@ import {
   TEST_CONNECTION_ID,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
-import { recordEgressDenial } from "./egress-denials.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
 const CATALOG: SessionCatalog = testSessionCatalog({

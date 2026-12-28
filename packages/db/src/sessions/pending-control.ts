@@ -78,6 +78,7 @@ import {
   recordStatus,
   takeInputAgain,
 } from "./session-events.ts";
+import { noteSessionSignals, type SignalTelling } from "./signal-windows.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
   parkDueSession,
@@ -92,6 +93,7 @@ import {
   openInterruptQuery,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
+import { allowFolder } from "./unspent-grants.ts";
 
 const CANCELLED_BEFORE_ANSWER = {
   park: "the turn was parked before the answer reached the request",
@@ -282,6 +284,7 @@ function staleOf(
 export function createPostgresWorkerPendingStore(
   db: Database,
   notices: SessionThreadNotices,
+  logger?: SignalTelling["logger"],
 ): WorkerPendingStore {
   return {
     registerAtomic(
@@ -357,8 +360,17 @@ export function createPostgresWorkerPendingStore(
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
         if (input.switchedOff === true) return { outcome: "switched_off" };
+        // A call the auto mode blocked, told to a person or not. Only a
+        // registration that is new gets here, so a retry counts none.
+        const blocked =
+          input.request.kind === "permission" &&
+          input.request.classifier?.verdict === "blocked";
+        const countBlocked = () =>
+          noteSessionSignals(tx, { notices, logger }, fence.sessionId, {
+            refused: blocked ? 1 : 0,
+          });
         if (input.noApprover !== undefined) {
-          await noteNoApprover(tx, notices, {
+          const noted = await noteNoApprover(tx, notices, {
             sessionId: fence.sessionId,
             attemptId: fence.attemptId,
             turnRowId: turn.id,
@@ -366,6 +378,7 @@ export function createPostgresWorkerPendingStore(
             place: input.noApprover.place,
             now: at,
           });
+          if (noted) await countBlocked();
           return { outcome: "no_approver" };
         }
         const ttlMs = input.ttlMs();
@@ -443,6 +456,7 @@ export function createPostgresWorkerPendingStore(
           tool: input.announce?.tool ?? null,
           checkpointRef: checkpoint?.manifestRef ?? null,
         });
+        await countBlocked();
         if (input.request.kind === "permission" && input.announce) {
           const name = auditIdOf(input.announce.tool) ?? INVALID_TOOL_NAME;
           await insertAskedToolCallAudit(tx, {
@@ -577,6 +591,7 @@ export function createPostgresWorkerPendingStore(
         const [row] = await tx
           .select({
             kind: pendingRequests.kind,
+            payload: pendingRequests.payload,
             answer: pendingRequests.answer,
             subject: grant
               ? pendingRequests.allowSubject
@@ -654,6 +669,7 @@ export function createPostgresWorkerPendingStore(
               row.settledAt === null &&
               row.settledReason !== ALLOW_WITHDRAWN &&
               row.inputHash === input.inputHash &&
+              madeWhereAllowed(row, input.folder) &&
               (await grantUnspent(
                 tx,
                 fence,
@@ -1156,6 +1172,16 @@ export function createPostgresWorkerPendingStore(
       });
     },
   };
+}
+
+// Whether the call is made in the folder its allow is for. An allow that names
+// none passes here: a worker that compares folders never spends one.
+function madeWhereAllowed(
+  row: { payload: unknown; answer: unknown },
+  folder: string | null | undefined,
+): boolean {
+  const allowed = allowFolder(row.payload, row.answer);
+  return allowed === undefined || (allowed !== null && allowed === folder);
 }
 
 // The grant a parked allow left for turn `turnId`, carried by this attempt's

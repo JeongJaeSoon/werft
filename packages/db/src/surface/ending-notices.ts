@@ -1,17 +1,29 @@
 import { randomUUID } from "node:crypto";
 import { CHECK_ON_GITHUB, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
-import { APPROVAL_WAIT_DEDUPE_PREFIX } from "@werft-ai/platform";
+import {
+  APPROVAL_WAIT_DEDUPE_PREFIX,
+  surfaceOutboxSaid,
+  waitsAtSaveDedupeKey,
+  waitsAtSaveNoticeText,
+} from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { userLocale } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
-import type {
-  EndingMessages,
-  EndingNotice,
-  EndingNoticeOf,
-  SessionEndingParts,
+import {
+  type AtSaveNotice,
+  type EndingMessages,
+  type EndingNotice,
+  type EndingNoticeOf,
+  fromToldSession,
+  type SessionEndingParts,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { sessionNoticeThread } from "./action-notices.ts";
+import { linkDetached } from "./detached-threads.ts";
+import { enqueueThreadNotice } from "./model-cut-notices.ts";
+import { channelLeft, channelReadByMembersNow } from "./slack-channel-left.ts";
 
 /** A row's key; its fourth part names the person, as an approval wait's does. */
 export const SESSION_ENDING_KEY_PREFIX = "session_ending:";
@@ -45,31 +57,34 @@ async function enqueueEndingDm(
       agentId: notice.agentId,
       slackAppId: app.slackAppId,
       installationId: notice.subject.installationId,
-      kind: "approval_dm",
+      ...surfaceOutboxSaid({
+        kind: "approval_dm",
+        body: {
+          tells: notice.tells,
+          text: [
+            notice.text(locale),
+            ...notice.urls.map((url) => `${CHECK_ON_GITHUB[locale]}: ${url}`),
+          ].join("\n"),
+          locale,
+          approver_as: notice.as,
+          ...(notice.memberOf === undefined
+            ? {}
+            : {
+                member_of: {
+                  user_id: notice.userId,
+                  channels: notice.memberOf.map((channel) => ({
+                    agent_id: channel.agentId,
+                    channel_id: channel.channelId,
+                  })),
+                },
+              }),
+        },
+      }),
       channelId: notice.subject.slackUserId,
       threadTs: "",
       slackUserId: null,
       sessionId: notice.sessionId,
       sessionLinkId: null,
-      body: {
-        text: [
-          notice.text(locale),
-          ...notice.urls.map((url) => `${CHECK_ON_GITHUB[locale]}: ${url}`),
-        ].join("\n"),
-        locale,
-        approver_as: notice.as,
-        ...(notice.memberOf === undefined
-          ? {}
-          : {
-              member_of: {
-                user_id: notice.userId,
-                channels: notice.memberOf.map((channel) => ({
-                  agent_id: channel.agentId,
-                  channel_id: channel.channelId,
-                })),
-              },
-            }),
-      },
       dedupeKey: dedupeKeyOf(notice.receiptId, notice.userId),
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
@@ -83,21 +98,76 @@ const endingDmOf = ({ receiptId, userId }: EndingNoticeOf) =>
   sql`SELECT 1 FROM slack_outbox o
     WHERE o.dedupe_key = ${SESSION_ENDING_KEY_PREFIX} || ${receiptId} || ':told:' || ${userId}`;
 
-/** The expired request's line to the person: a direct message, or a thread's. */
+/**
+ * The expired request's line to the person: a direct message, a thread's, or
+ * the thread's call that names them, unless a direct message took its place.
+ */
 const expiredLineOf = ({
   sessionId,
   turnId,
   userId,
 }: Omit<EndingNoticeOf, "receiptId">) => {
-  const key = sql`${APPROVAL_WAIT_DEDUPE_PREFIX} || ${turnId} || ':expired:' || ${userId}`;
+  const stage = sql`${APPROVAL_WAIT_DEDUPE_PREFIX} || ${turnId} || ':expired:'`;
+  const key = sql`${stage} || ${userId}`;
   return sql`SELECT 1 FROM slack_outbox o
     WHERE o.session_id = ${sessionId}
-      AND (o.dedupe_key = ${key} OR starts_with(o.dedupe_key, ${key} || ':'))`;
+      AND (o.dedupe_key = ${key} OR starts_with(o.dedupe_key, ${key} || ':')
+        OR (starts_with(o.dedupe_key, ${stage})
+          AND o.body #> '{calls,people}' @> jsonb_build_array(jsonb_build_object('user_id', ${userId}::text))
+          AND NOT EXISTS (SELECT 1 FROM slack_outbox d WHERE d.dedupe_key = ${key})))`;
 };
 
-export const slackEndingNotices: Pick<SessionEndingParts, "endingDm"> &
+/**
+ * What the thread of a session's link may be told: whether the session's
+ * answers go there now, and whether its members alone read it, so that a line
+ * there may name a repository.
+ */
+async function threadTakes(
+  tx: Database,
+  linkId: string,
+): Promise<{ answers: boolean; inside: boolean }> {
+  const inside = channelReadByMembersNow(
+    sql`l.installation_id`,
+    sql`l.channel_id`,
+  );
+  const [place] = rowsOf<{ answers: boolean; inside: boolean }>(
+    await tx.execute(sql`
+      SELECT p.inside, NOT p.kept AND (p.inside OR NOT p.told) AS answers
+      FROM (
+        SELECT (l.channel_id LIKE 'D%' OR ${inside}) AS inside,
+          (${linkDetached()} OR ${channelLeft(sql`l.installation_id`, sql`l.channel_id`)}) AS kept,
+          EXISTS (SELECT 1 ${fromToldSession("l")}) AS told
+        FROM session_links l WHERE l.id = ${linkId}::uuid) p`),
+  );
+  return place ?? { answers: false, inside: false };
+}
+
+/** The session's own thread hears that it waits at its last save, or nobody. */
+async function tellAtSave(
+  tx: Database,
+  { endingId, sessionId, savedAt, work }: AtSaveNotice,
+): Promise<boolean> {
+  const link = await sessionNoticeThread(tx, sessionId, "through_mute");
+  if (!link) return false;
+  const { answers, inside } = await threadTakes(tx, link.id);
+  if (!answers) return false;
+  await enqueueThreadNotice(tx, sessionId, {
+    throughMute: true,
+    tells: "save.waits",
+    text: (locale) =>
+      waitsAtSaveNoticeText(locale, { savedAt, work, named: inside }),
+    dedupeKey: (_workspaceId, linkId) => waitsAtSaveDedupeKey(endingId, linkId),
+  });
+  return true;
+}
+
+export const slackEndingNotices: Pick<
+  SessionEndingParts,
+  "endingDm" | "tellAtSave"
+> &
   EndingMessages = {
   endingDm: enqueueEndingDm,
+  tellAtSave,
   // A line beside a direct message was for the others in its thread.
   messageFailed: (of) => sql`(EXISTS (${endingDmOf(of)} AND o.status = 'failed')
     OR (EXISTS (${expiredLineOf(of)} AND o.status = 'failed')

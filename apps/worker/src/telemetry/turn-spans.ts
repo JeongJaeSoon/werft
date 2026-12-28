@@ -1,4 +1,13 @@
-import type { SessionEventPayload } from "@werft-ai/contracts";
+import type {
+  ClaimTelemetry,
+  NextInputResponse,
+  SessionEventPayload,
+} from "@werft-ai/contracts";
+import {
+  ERROR_DEFINITIONS,
+  isErrorCode,
+  retryableOf,
+} from "@werft-ai/contracts/errors";
 import {
   conversationTurnTraceId,
   formatTraceparent,
@@ -25,7 +34,15 @@ export interface TurnSpans {
   decided(decided: PendingDecided): void;
   granted(localId: string): void;
   beginCheckpoint(): CheckpointSpan;
-  end(outcome: { status: string; reason: string | null; usage: unknown }): void;
+  end(outcome: TurnOutcomeSeen): void;
+}
+
+interface TurnOutcomeSeen {
+  status: string;
+  reason: string | null;
+  /** The error table's code the failed turn was stored with. */
+  errorCode?: string | undefined;
+  usage: unknown;
 }
 
 export interface CheckpointSpan {
@@ -117,6 +134,32 @@ export interface TurnStart {
    */
   readonly queued?: { readonly at: number; readonly until: number };
 }
+
+/** What `beginTurn` takes, as the turn's input and its claim tell it. */
+export const turnStart = (
+  input: NonNullable<NextInputResponse["input"]>,
+  telemetry: Extract<ClaimTelemetry, { enabled: true }>,
+  checkpointRevision: number | null,
+): [TurnStart, ContentPolicy] => [
+  {
+    turnId: input.turn_id,
+    message: input.message,
+    traceContext: input.trace_context,
+    checkpointRevision,
+    ...(input.queued_at === undefined
+      ? {}
+      : {
+          queued: {
+            at: Date.parse(input.queued_at),
+            until: Date.parse(input.delivery_started_at),
+          },
+        }),
+  },
+  {
+    mode: input.content_mode ?? telemetry.content_mode,
+    maxBytes: telemetry.content_max_bytes,
+  },
+];
 
 interface TurnSpanOptions {
   readonly tracer: Tracer;
@@ -421,11 +464,7 @@ class ActiveTurn implements TurnSpans {
     };
   }
 
-  end(outcome: {
-    status: string;
-    reason: string | null;
-    usage: unknown;
-  }): void {
+  end(outcome: TurnOutcomeSeen): void {
     if (this.ended) return;
     this.closeLlm();
     const at = this.now();
@@ -438,6 +477,19 @@ class ActiveTurn implements TurnSpans {
     if (outcome.status === "failed" || outcome.status === "outcome_unknown") {
       this.root.setError(
         this.options.masker.mask(outcome.reason ?? outcome.status),
+      );
+    }
+    if (isErrorCode(outcome.errorCode)) {
+      const { errorCode } = outcome;
+      this.root.setAttribute("error.type", errorCode);
+      this.root.setAttribute(SPAN_ATTRIBUTES.errorCode, errorCode);
+      this.root.setAttribute(
+        SPAN_ATTRIBUTES.errorCategory,
+        ERROR_DEFINITIONS[errorCode].category,
+      );
+      this.root.setAttribute(
+        SPAN_ATTRIBUTES.errorRetryable,
+        retryableOf(errorCode),
       );
     }
     if (this.answer.length > 0) {

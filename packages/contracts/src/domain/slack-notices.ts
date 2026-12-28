@@ -5,16 +5,14 @@ import type {
 } from "../access-control/authorization-requests.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
 import {
-  TURN_STORAGE_UNAVAILABLE_REASON,
-  TURN_WORKER_GONE_REASON,
-} from "../worker-protocol/turn-reasons.ts";
-import {
   type NamedAdmins,
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
+import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
+import { SLACK_SHARED_CHANNEL_NOTICES } from "./slack-shared-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -31,6 +29,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
   outOfShare:
     "이 세션은 공유 범위 밖이라 요청할 수 없어요. 세션을 시작한 사람에게 공유를 요청하세요",
+  workViewOnly:
+    "이 스레드의 작업은 이제 보기만 할 수 있어요. 새 스레드에서 말해 주세요",
   credentialUnbound:
     "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요",
   failed: "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요",
@@ -38,7 +38,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "원래 글이 바뀌어 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
   continueDeleted:
     "원래 글이 지워져 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
-  capacityWait: "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
+  startLate: "시작이 늦어지고 있어요. 준비되면 바로 시작해요",
   // A notify_only thread's one start line, never edited.
   workStarted: "작업을 시작했어요",
   // A person needed where no card asks: a request the thread
@@ -136,13 +136,14 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
   ...SLACK_THREAD_NOTICES.ko,
   ...SLACK_CODE_CHANNEL_NOTICES.ko,
+  ...SLACK_SHARED_CHANNEL_NOTICES.ko,
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
   // The same refusal on a card that cannot be tied to its message: posted
   // by an earlier version, or its post never came back.
   pressEarlierCard:
-    "이 카드는 이전 판에서 올라와 처리할 수 없어요. 웹 콘솔에서 답하거나 새 요청을 기다려 주세요",
+    "이 카드는 더 이상 처리할 수 없어요. 웹 콘솔에서 답하거나 새 요청을 기다려 주세요",
   // A question pressed in a DM, of a session more than its person sees.
   sharedAnswerOnWeb:
     "이 세션은 다른 사람도 볼 수 있어 DM에서는 답을 받지 않아요. 웹에서 답해 주세요",
@@ -159,7 +160,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   continuesOnWeb: "이 작업은 웹에서 이어서 볼 수 있어요.",
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
-    "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
+    "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거절을 눌러 주세요",
   // A budget account's refusal, never the session's own limit: whose
   // monthly limit it is, as the ledger charged the call.
   budgetAccountUser:
@@ -261,8 +262,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Where not only members are known to read it, the short line below.
   mentionProviderRefused:
     "모델 연결에 문제가 있어 답할 수 없어요. 워크스페이스 어드민에게 알려 주세요",
-  // A mention's try no runtime took for its whole wait: said once to its
-  // caller, with no try after it. The short one is for a guest, and for a
+  // A mention's try no runtime took for its whole wait: said once,
+  // with no try after it. The short one is for a guest, and for a
   // channel not known to be free of another organization.
   mentionExpired:
     "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
@@ -272,7 +273,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Once for a mention still waiting a while after that: no button, it
   // waits on; and once when it is taken after it.
   mentionLate: "답이 늦어지고 있어요. 차례가 오면 이 스레드에 이어서 답할게요",
-  mentionResumed: "기다려 주셔서 고마워요. 이제 이어서 답할게요",
   // A mention's turn its writer never queued: ended, with nothing to try
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
@@ -285,9 +285,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // used where another organization or a guest takes part.
   workspaceToolsSharedChannel:
     "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
-  // To whoever asked for an open task, once: its channel became shared.
-  taskChannelShared:
-    "이 채널을 다른 조직과 공유했거나 초대 중이에요. 이 작업은 공유 전에 읽은 내용을 알고 있어요. 그 내용 없이 하려면 새 작업으로 시작하세요.",
   workspaceToolsRequester:
     "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Slack could not tell whether the place is shared, or who asked.
@@ -296,14 +293,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Such a person asked for another turn of the same work; never says who.
   workspaceToolsEarlierRequester:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
-  // The same, under a turn no person started.
-  workspaceToolsAgentTurn:
-    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 이번 일에서는 연결된 도구를 쓰지 않았어요. 구성원이 글을 쓰면 이어서 할 수 있어요",
   // A GitHub tool refused for the same people; never says who.
   githubRefused:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
   // Where a person's own MCP account would have come first
-  // (ownAccountsUnusedText).
+  // (ownAccountsUnusedLines).
   ownAccountSignInAgent:
     "{servers}: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
   ownAccountSignInWorkspace:
@@ -340,9 +334,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // where the work goes on after it (approvalWaitText). None names the
   // agent or the product.
   approvalWaitParked:
-    "승인을 기다리다 작업을 일시 정지했어요. 웹의 세션에서 요청에 답하면 이어져요. {time}까지 답이 없어도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
+    "승인을 기다리다 작업을 일시 정지했어요. 요청에 답하면 이어져요. {time}까지 답이 없어도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
   approvalWaitReminder:
-    "이 작업이 승인을 기다리며 멈춰 있어요. 웹의 세션에서 요청에 답하면 이어져요. {time}까지 답이 없어도 멈춘 채로 답을 기다려요.",
+    "이 작업이 승인을 기다리며 멈춰 있어요. 요청에 답하면 이어져요. {time}까지 답이 없어도 멈춘 채로 답을 기다려요.",
   approvalWaitLastDay:
     "이 작업이 승인을 기다리며 멈춰 있어요. 내일 {time}에 요청이 만료돼도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
   approvalWaitContinueThread:
@@ -359,6 +353,14 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // The same, when it cut off work outside that nobody could confirm.
   approvalWaitCut:
     "답을 기다리던 요청이 만료되어 하던 일이 끊겼어요. 하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요. 세션에서 이어 말하면 다시 이어 가요.",
+  // Calling people to a request: what its line adds of those not in the
+  // channel, and the direct message, which says nothing of the work.
+  approvalCallAbsent: "{names} 님은 이 채널에 없어서 DM으로 알렸어요.",
+  approvalCallInvite:
+    "답할 수 있는 {names} 님이 이 채널에 없어요. 채널에 초대해 주세요.",
+  approvalCallDm:
+    "에이전트의 일이 답을 기다리고 있어요. 요청은 {time}에 만료돼요.",
+  approvalCallOver: "이 요청에는 이제 답하지 않아도 돼요.",
   // A task the agent proposed on its own: its [Start] button, and what the
   // presser alone is told when the press starts nothing.
   proposalStart: "시작",
@@ -460,7 +462,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // The agent tried to wait for a pull request in a DM.
   waitNotInDm:
     "DM에서는 PR 소식을 기다렸다가 이어서 할 수 없어요. 작업으로 맡겨 달라고 하면 그 작업이 기다렸다가 이어서 해요.",
-  followUpCancelled: "이 스레드의 예약한 확인을 취소했어요.",
+  followUpCancelled: "이 스레드의 리마인드를 껐어요.",
   // A reminder held for a person: it stays in the console's list.
   followUpHeldQuiet:
     "7일 동안 이 스레드에 새 글이 없어 리마인드를 멈췄어요. 목록에는 '멈춤'으로 남아 있어요. 이어서 보려면 저를 불러 주세요.",
@@ -496,11 +498,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineResumeInactive: "계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
   routineResumeUnavailable:
     "지금은 루틴을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
-  // What the presser of [Stop] on a look back alone is told.
-  followUpStopped: "한 번 다시 보기로 한 일을 멈췄어요",
-  followUpStopRefused: "권한이 없거나 이미 끝난 일이라 멈추지 못했어요",
-  followUpStopUnlinked: "Slack 계정을 연결한 사람만 멈출 수 있어요",
-  followUpStopUnavailable: "지금은 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // What the presser of [Turn off] on a reminder alone is told.
+  followUpStopped: "리마인드를 껐어요",
+  followUpStopRefused: "권한이 없거나 이미 끝난 리마인드라 끄지 못했어요",
+  followUpStopUnlinked: "Slack 계정을 연결한 사람만 끌 수 있어요",
+  followUpStopUnavailable: "지금은 끄지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
   routineRunStopped: "이 회차는 멈췄어요",
@@ -544,10 +546,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "에이전트 계정 쓰기를 멈췄던 채널에서 게스트와 다른 조직 사람이 모두 나갔어요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
 } as const;
 
-export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
+export type SlackNoticeWord = keyof typeof SLACK_NOTICE_MESSAGES_KO;
 
 export const SLACK_NOTICE_MESSAGES: Readonly<
-  Record<UserLocale, Readonly<Record<SlackNoticeMessage, string>>>
+  Record<UserLocale, Readonly<Record<SlackNoticeWord, string>>>
 > = {
   ko: SLACK_NOTICE_MESSAGES_KO,
   ja: {
@@ -565,6 +567,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントはこのワークスペースのメンバーのみ利用できます",
     outOfShare:
       "このセッションは共有範囲外のため、リクエストできません。セッションを開始した人に共有を依頼してください",
+    workViewOnly:
+      "このスレッドの作業は、今は閲覧のみできます。新しいスレッドで話しかけてください",
     credentialUnbound:
       "接続設定が変更されたため、開始できませんでした。エージェントの管理者にお問い合わせください",
     failed:
@@ -573,7 +577,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "元のメッセージが編集されたため、続けられません。必要な内容を新しく送ってください。",
     continueDeleted:
       "元のメッセージが削除されたため、続けられません。必要な内容を新しく送ってください。",
-    capacityWait: "サーバーの空きを待っています。空きが出しだい始めます",
+    startLate: "開始が遅れています。準備ができしだい始めます",
     workStarted: "作業を始めました",
     needsPersonInput:
       "回答が必要なリクエストがあります。セッションで回答してください",
@@ -647,10 +651,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
     ...SLACK_THREAD_NOTICES.ja,
     ...SLACK_CODE_CHANNEL_NOTICES.ja,
+    ...SLACK_SHARED_CHANNEL_NOTICES.ja,
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
-      "このカードは以前のバージョンで投稿されたため処理できません。Webコンソールで回答するか、新しいリクエストをお待ちください",
+      "このカードはもう処理できません。Webコンソールで回答するか、新しいリクエストをお待ちください",
     sharedAnswerOnWeb:
       "このセッションは他の人も見られるため、DMでは回答を受け付けません。Webで回答してください。",
     threadMovedOn:
@@ -734,7 +739,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     mentionLate:
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
-    mentionResumed: "お待たせしました。続けてお答えします",
     mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
@@ -742,16 +746,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
       "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
-    taskChannelShared:
-      "このチャンネルは他の組織と共有中、または招待中です。この作業は、共有前に読んだ内容を知っています。その内容なしで進めるには、新しい作業を始めてください。",
     workspaceToolsRequester:
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
       "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsEarlierRequester:
       "この作業にゲストまたは確認できない人が参加したため、接続されたツールを一時的に使えません。しばらくしてからもう一度呼び出すか、新しい作業として始めてください",
-    workspaceToolsAgentTurn:
-      "この作業にゲストまたは確認できない人が参加したため、エージェントが自分で続けた今回の作業では、接続されたツールを使いませんでした。メンバーが書き込むと続けられます",
     githubRefused:
       "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
     ownAccountSignInAgent:
@@ -776,9 +776,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     requestsCancelledTeamChanged:
       "エージェントの担当チームが変わったため、回答を待っていたリクエストを取り消しました。まだ必要な場合は、もう一度依頼してください。",
     approvalWaitParked:
-      "承認を待ったまま作業を一時停止しました。Webのセッションでリクエストに答えると続きます。{time}までに回答がなくても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
+      "承認を待ったまま作業を一時停止しました。リクエストに答えると続きます。{time}までに回答がなくても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
     approvalWaitReminder:
-      "この作業は承認を待って停止しています。Webのセッションでリクエストに答えると続きます。{time}までに回答がなくても、停止したまま回答を待ちます。",
+      "この作業は承認を待って停止しています。リクエストに答えると続きます。{time}までに回答がなくても、停止したまま回答を待ちます。",
     approvalWaitLastDay:
       "この作業は承認を待って停止しています。明日の{time}にリクエストの期限が切れても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
     approvalWaitContinueThread:
@@ -791,6 +791,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "回答がないままリクエストの期限が切れたため、作業を止めました。セッションで続けて話すと再開します。",
     approvalWaitCut:
       "回答を待っていたリクエストの期限が切れたため、作業が途中で止まりました。進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。セッションで続けて話すと再開します。",
+    approvalCallAbsent:
+      "{names}さんはこのチャンネルにいないため、DMで知らせました。",
+    approvalCallInvite:
+      "回答できる{names}さんがこのチャンネルにいません。チャンネルに招待してください。",
+    approvalCallDm:
+      "エージェントの作業が回答を待っています。リクエストは{time}に期限が切れます。",
+    approvalCallOver: "このリクエストには、もう回答しなくて大丈夫です。",
     proposalStart: "開始",
     proposalExpired:
       "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
@@ -864,7 +871,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "サーバーが止まっていた間に、このスレッドをあとで確認する予定の時刻が過ぎたためスキップしました。まだ必要な場合は、もう一度依頼してください。",
     waitNotInDm:
       "DMでは、PRの動きを待ってから続けることができません。タスクとして任せると伝えれば、そのタスクが待ってから続けます。",
-    followUpCancelled: "このスレッドで予定していた確認を取り消しました。",
+    followUpCancelled: "このスレッドのリマインドをオフにしました。",
     followUpHeldQuiet:
       "7 日間このスレッドに新しい投稿がないため、リマインドを止めました。一覧には「停止中」として残っています。続けて確認するには、私を呼んでください。",
     followUpHeldSame:
@@ -895,12 +902,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineResumeInactive: "アカウントまたはその連携が無効なため再開できません",
     routineResumeUnavailable:
       "今はルーティンを再開できませんでした。しばらくしてからもう一度押してください",
-    followUpStopped: "一度だけの見直しを停止しました",
+    followUpStopped: "リマインドをオフにしました",
     followUpStopRefused:
-      "権限がないか、すでに終了しているため、停止できませんでした",
-    followUpStopUnlinked: "Slackアカウントを連携した人だけが停止できます",
+      "権限がないか、すでに終了しているため、オフにできませんでした",
+    followUpStopUnlinked: "Slackアカウントを連携した人だけがオフにできます",
     followUpStopUnavailable:
-      "今は停止できませんでした。しばらくしてからもう一度押してください",
+      "今はオフにできませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
@@ -949,6 +956,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     membersOnly: "Only members of this workspace can use this agent",
     outOfShare:
       "This session isn't shared with you, so you can't make requests in it. Ask the person who started the session to share it",
+    workViewOnly:
+      "You can only view this thread's work now. Ask in a new thread instead",
     credentialUnbound:
       "The connection settings changed, so the agent couldn't start. Contact the agent's admin",
     failed: "We couldn't process the request right now. Try again shortly",
@@ -956,8 +965,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The original message was edited, so it can't be continued. Send what you need as a new message.",
     continueDeleted:
       "The original message was deleted, so it can't be continued. Send what you need as a new message.",
-    capacityWait:
-      "Waiting for free server capacity. It starts as soon as capacity frees up",
+    startLate:
+      "This is taking a while to start. It begins as soon as it's ready",
     workStarted: "Started working on this",
     needsPersonInput:
       "A request is waiting for your answer. Answer it in the session",
@@ -1030,10 +1039,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A limit set on the people who use this agent doesn't allow a tool this session uses",
     ...SLACK_THREAD_NOTICES.en,
     ...SLACK_CODE_CHANNEL_NOTICES.en,
+    ...SLACK_SHARED_CHANNEL_NOTICES.en,
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
-      "This card was posted by an earlier version and can't be handled. Answer in the web console or wait for a new request",
+      "This card can no longer be handled. Answer in the web console or wait for a new request",
     sharedAnswerOnWeb:
       "Others can see this session, so it can't take answers from a DM. Please answer on the web.",
     threadMovedOn:
@@ -1115,7 +1125,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     mentionLate:
       "My answer is running late. I'll reply in this thread when it's my turn.",
-    mentionResumed: "Thanks for waiting. Picking this up now.",
     mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
@@ -1123,16 +1132,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
       "This channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
-    taskChannelShared:
-      "This channel is shared with another organization or has a pending invitation to one. This task still knows what it read before that. To go on without it, start a new task.",
     workspaceToolsRequester:
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
       "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
     workspaceToolsEarlierRequester:
       "A guest or someone who could not be confirmed took part in this work, so connected tools cannot be used for now. Ask again later, or start this as new work",
-    workspaceToolsAgentTurn:
-      "A guest or someone who could not be confirmed took part in this work, so the agent did not use connected tools while carrying on by itself. It can go on once a member writes here",
     githubRefused:
       "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
     ownAccountSignInAgent:
@@ -1157,9 +1162,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     requestsCancelledTeamChanged:
       "The agent's responsible team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
     approvalWaitParked:
-      "This task paused while waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused and waiting: an answer still carries it on, and {continue}",
+      "This task paused while waiting for approval. It continues once the request is answered. With no answer by {time}, it stays paused and waiting: an answer still carries it on, and {continue}",
     approvalWaitReminder:
-      "This task is paused, waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused, still waiting for one.",
+      "This task is paused, waiting for approval. It continues once the request is answered. With no answer by {time}, it stays paused, still waiting for one.",
     approvalWaitLastDay:
       "This task is paused, waiting for approval. When the request expires tomorrow, {time}, the task stays paused: an answer still carries it on, and {continue}",
     approvalWaitContinueThread:
@@ -1172,6 +1177,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Nobody answered the request before it expired, so this task stopped. Writing in its session carries it on.",
     approvalWaitCut:
       "A request expired with no answer, which cut off the work in progress. It may already have taken effect outside. I could not confirm whether it finished. Writing in its session carries it on.",
+    approvalCallAbsent:
+      "Not in this channel, so told in a direct message: {names}.",
+    approvalCallInvite:
+      "Able to answer, but not in this channel: {names}. Please invite them.",
+    approvalCallDm:
+      "An agent's work is waiting for an answer. The request expires {time}.",
+    approvalCallOver: "You no longer need to answer this request.",
     proposalStart: "Start",
     proposalExpired:
       "This proposal expired and is closed. Mention me to ask again if you still need it",
@@ -1245,7 +1257,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The time set to check this thread again passed while the server was down, so it was skipped. Ask again if it is still needed.",
     waitNotInDm:
       "I can't wait for a pull request and carry on in a DM. Ask me to run it as a task, and the task will wait and carry on.",
-    followUpCancelled: "The scheduled check of this thread was cancelled.",
+    followUpCancelled: "The reminder in this thread was turned off.",
     followUpHeldQuiet:
       'I paused the reminder because this thread had no new post for 7 days. It stays in the list as "Paused". To pick it up again, mention me.',
     followUpHeldSame:
@@ -1279,13 +1291,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Your account or its link is inactive, so you can't turn it back on",
     routineResumeUnavailable:
       "The routine couldn't be turned back on right now. Press again in a moment",
-    followUpStopped: "The one-time follow-up is stopped",
+    followUpStopped: "The reminder is turned off",
     followUpStopRefused:
-      "It wasn't stopped: it is over, or you don't have permission",
+      "It wasn't turned off: it is over, or you don't have permission",
     followUpStopUnlinked:
-      "Only someone who linked their Slack account can stop it",
+      "Only someone who linked their Slack account can turn it off",
     followUpStopUnavailable:
-      "It couldn't be stopped right now. Press again in a moment",
+      "It couldn't be turned off right now. Press again in a moment",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
@@ -1334,6 +1346,7 @@ const NOTICE_FOR: Record<
   restricted_by_admin: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
+  shared_channel_off: "sharedChannelOff",
   agent_ceiling: "noRight",
   agent_private: "noRight",
   caller_limited: "noRight",
@@ -1353,6 +1366,7 @@ const NOTICE_FOR: Record<
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",
   cleaned_up: "outOfShare",
+  share_view_only: "workViewOnly",
   conversation_hidden: "outOfShare",
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
@@ -1397,27 +1411,14 @@ export type SlackNotice = {
   link_url?: string;
 };
 
-/**
- * The words of a cut-off turn's notice when its reason has words of its own:
- * what happened, and a note under it. Undefined for a lost lease's.
- */
-export function slackCutOffWords(
-  locale: UserLocale,
-  reason: string | null | undefined,
-): { said: string; note: string } | undefined {
-  const copy = SLACK_NOTICE_MESSAGES[locale];
-  if (reason === TURN_WORKER_GONE_REASON) {
-    return { said: copy.workerGone, note: copy.workerGoneNote };
-  }
-  if (reason === TURN_STORAGE_UNAVAILABLE_REASON) {
-    return { said: copy.storageUnavailable, note: "" };
-  }
-  return undefined;
-}
+/** Words said after a notice's own. */
+export type SlackNoticePart = Omit<SlackNotice, "message"> & {
+  message: SlackNoticeWord;
+};
 
 // A name is written by its owner: as Slack text it must not read as a mention
 // or a link.
-const slackEscaped = (text: string) =>
+export const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
@@ -1430,10 +1431,7 @@ export function slackDateTime(at: Date): string {
 /** A notice's words in one language, its `{count}`, `{time}`, `{channel}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<
-    SlackNotice,
-    "message" | "count" | "time" | "admins" | "channel"
-  >,
+  notice: SlackNoticePart,
 ): string {
   let text = withNamedAdmins(
     SLACK_NOTICE_MESSAGES[locale][notice.message],

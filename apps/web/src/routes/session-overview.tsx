@@ -3,6 +3,7 @@ import type { SessionStatus, SessionSummary } from "@werft-ai/contracts";
 import { QUIET_ADMISSION_STATES } from "@werft-ai/core";
 import { usePendingRequests } from "@werft-ai/react";
 import {
+  AgentFace,
   OPERATIONS_MESSAGES,
   sessionReminderOf,
   sessionState,
@@ -14,14 +15,13 @@ import {
 } from "@werft-ai/react/components";
 import {
   Avatar,
-  avatarInitials,
-  avatarTone,
   Badge,
   Button,
   Code,
   cn,
   formatClockTime,
   formatDuration,
+  personInitials,
   StatusText,
   Table,
   TableBody,
@@ -63,15 +63,19 @@ export function pageCost(sessions: readonly SessionSummary[]): number | null {
  */
 export function SessionsOverview({
   sessions,
+  paged,
 }: {
   readonly sessions: readonly SessionSummary[];
+  /** More sessions than these: the sum is then the page's. */
+  readonly paged: boolean;
 }) {
   const { t, locale } = useI18n();
+  const costSum = t(paged ? "pagination.costSum" : "sessionList.admin.costSum");
   const now = useMinute(true);
   const usd = OPERATIONS_MESSAGES[locale].format.usd;
   const cost = pageCost(sessions);
   return (
-    <TableContainer label={t("sessions.tableLabel")} className="w-full">
+    <TableContainer label={t("sessions.tableLabel")}>
       <Table stackOnPhone={true} aria-label={t("sessions.tableLabel")}>
         <TableHeader>
           <TableRow>
@@ -115,20 +119,16 @@ export function SessionsOverview({
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell>
-              {t("sessionList.admin.pageCount", { count: sessions.length })}
-            </TableCell>
             <TableCell />
             <TableCell />
             <TableCell />
             <TableCell />
             <TableCell />
             <TableCell />
-            <TableCell variant="numeric">
-              {t("sessionList.admin.costSum")}
-            </TableCell>
+            <TableCell />
+            <TableCell variant="numeric">{costSum}</TableCell>
             <TableCell variant="numeric" keepOnPhone={true}>
-              <TableSum label={t("sessionList.admin.costSum")}>
+              <TableSum label={costSum}>
                 {cost === null ? t("sessionList.unknown") : usd(cost)}
               </TableSum>
             </TableCell>
@@ -166,9 +166,8 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
       ? null
       : t(`sessions.admission.${session.admission_state}`);
   const reminder = sessionReminderOf(session);
-  const detail = [
+  const parts = [
     admission,
-    waited,
     reminder?.state === "next"
       ? `${t("session.chat.reminder.watching")} · ${t(
           "session.chat.reminder.next",
@@ -180,26 +179,40 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
         ? t("session.chat.reminder.paused")
         : null,
     session.admin_termination ? t("sessionList.adminStop") : null,
+    session.asked_person ? t("sessionList.asked") : null,
   ].filter((part) => part !== null);
   return {
     dot,
     status: t(waitKey ?? label ?? "shell.statusUnknown"),
-    // A word apart from the status, in the cell's size, as the design's sub text.
-    detail: detail.map((part) => (
+    // Words apart from the status, in the cell's size, as the design's sub text.
+    detail: parts.map((part) => (
       <Fragment key={part}>
         {" "}
-        <span
-          className={
-            since && isLate(since, now) && part === waited
-              ? LATE
-              : "text-subtle-foreground"
-          }
-        >
-          {part}
-        </span>
+        <span className="text-subtle-foreground">{part}</span>
       </Fragment>
     )),
+    /** Since when the oldest open request waits, and how long that is. */
+    wait:
+      since && waited
+        ? { since, text: waited, late: isLate(since, now) }
+        : null,
   };
+}
+
+/** How long a session has waited, after its state's word. */
+export function WaitWords({
+  wait,
+}: {
+  readonly wait: ReturnType<typeof useSessionRowStatus>["wait"];
+}) {
+  return wait ? (
+    <>
+      {" "}
+      <span className={wait.late ? LATE : "text-subtle-foreground"}>
+        {wait.text}
+      </span>
+    </>
+  ) : null;
 }
 
 /** Who asked for a session, as its page says it: a routine for one a routine began. */
@@ -212,6 +225,32 @@ export function useSessionRequester(): (
     if (session.routine_source) return t("sessionList.source.routine");
     return session.created_by?.display_name;
   };
+}
+
+/** Who asked for a session, a person with their photo; nothing where nobody is known. */
+export function SessionRequester({
+  session,
+}: {
+  readonly session: SessionSummary;
+}) {
+  const name = useSessionRequester()(session);
+  if (name === undefined) return null;
+  const person =
+    session.routine_deleted || session.routine_source
+      ? null
+      : session.created_by;
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle">
+      {person ? (
+        <Avatar
+          initials={personInitials(name)}
+          photo={person.photo_url ?? undefined}
+          className="size-5"
+        />
+      ) : null}
+      <span className="min-w-0 truncate">{name}</span>
+    </span>
+  );
 }
 
 /** Where a session was started: its routine's times, else the surface and its Slack channel. */
@@ -250,7 +289,7 @@ function Row({
 }) {
   const { t, locale } = useI18n();
   const unknown = t("sessionList.unknown");
-  const { dot, status, detail } = useSessionRowStatus(session, now);
+  const { dot, status, detail, wait } = useSessionRowStatus(session, now);
   const source = useSessionSource()(session);
   const shortId = shortSessionId(session.id);
   // Untitled, the row shows the id's head; the link's name keeps it whole.
@@ -299,13 +338,14 @@ function Row({
           <>
             <span className={PHONE_LINE}>
               <StatusText status={dot}>{status}</StatusText>
+              <WaitWords wait={wait} />
               {detail}
               <span aria-hidden="true">·</span>
               <span>{agentName}</span>
               {requester ? (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{requester}</span>
+                  <SessionRequester session={session} />
                 </>
               ) : null}
             </span>
@@ -339,19 +379,13 @@ function Row({
             {session.title ?? withheld ?? shortId}
           </Link>
           {session.preview ? (
-            <Badge variant="violet">{t("session.preview")}</Badge>
+            <Badge variant="gray">{t("session.preview")}</Badge>
           ) : null}
         </span>
       </TableCell>
       <TableCell {...NO_STOP}>
         <span className="flex min-w-0 items-center gap-2">
-          {session.agent ? (
-            <Avatar
-              shape="square"
-              tone={avatarTone(session.agent.name)}
-              initials={avatarInitials(session.agent.name)}
-            />
-          ) : null}
+          {session.agent ? <AgentFace agent={session.agent} /> : null}
           <span
             className={cn(
               "min-w-0 truncate",
@@ -370,9 +404,12 @@ function Row({
       <TableCell variant="nowrap" {...NO_STOP}>
         <span className="sr-only">{t("sessions.column.status")}: </span>
         <StatusText status={dot}>{status}</StatusText>
+        <WaitWords wait={wait} />
         {detail}
       </TableCell>
-      <TableCell {...NO_STOP}>{requester ?? unknown}</TableCell>
+      <TableCell {...NO_STOP}>
+        {requester ? <SessionRequester session={session} /> : unknown}
+      </TableCell>
       <TableCell className="text-subtle-foreground" {...NO_STOP}>
         {source}
       </TableCell>

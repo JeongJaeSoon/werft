@@ -8,7 +8,6 @@ import {
   createAuthorizationPolicy,
   createUsageService,
   type SessionBudget,
-  type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
@@ -40,9 +39,9 @@ import {
   workerOf,
 } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { routineInput, routineWorld } from "../testing/routines.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 
 /**
@@ -53,25 +52,6 @@ import { createPostgresUsageReader } from "../usage/usage-reader.ts";
  */
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000003a");
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 const NO_LIMIT: SessionBudget = { costUsd: 1_000, tokens: null };
 
 let client: PGlite;

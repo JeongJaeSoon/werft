@@ -23,6 +23,7 @@ import {
   type ConversationHidingService,
   type ConversationThreadReader,
   channelNameGate,
+  conversationChannels,
   createAuditThreadPostTexts,
   createConversationCalls,
   createConversationFollowUpService,
@@ -116,6 +117,7 @@ export function conversationConsoleRoutes(deps: {
     store: createPostgresConversationTurnListStore(db),
     postTexts,
     auditPostTexts,
+    channels: conversationChannels(deps.startChannels),
   });
   const followUps = createConversationFollowUpService({
     authorization,

@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   apiConnectionStandIn,
+  apiConnectionStandInKey,
   type ClaimInput,
   type CommandSource,
   type EnvironmentRun,
@@ -15,7 +16,7 @@ import {
   mergeWerftConfigs,
   type RepositoryCommandStore,
   repositoryHandover,
-  type SecretKey,
+  type SecretBox,
   usableEnv,
   type WorkerBinding,
   type WorkerFence,
@@ -91,15 +92,16 @@ export async function withSessionEnvironment(
   tx: Database,
   input: ClaimInput,
   binding: WorkerBinding,
-  secretKey: SecretKey | null,
+  standInKey: Buffer | null,
 ): Promise<WorkerBinding> {
   const repositoryOnWire = await claimRepositoryEnvironment(
     tx,
     fenceScope(binding),
     input.sessionEnvironment === true,
     input.reportsRepositoryCommands === true,
-    secretKey,
+    standInKey,
     input.attachedEnvironment === true,
+    input.checksFiles === true,
   );
   return { ...binding, repositoryOnWire };
 }
@@ -191,7 +193,7 @@ export async function sessionStartCommands(db: Database, sessionId: string) {
  */
 async function connectionStandIns(
   db: Database,
-  secretKey: SecretKey,
+  standInKey: Buffer,
   of: { sessionId: string; workspaceId: string; agentId: string },
 ) {
   const fields = await agentApiConnectionFields(db, of);
@@ -200,7 +202,7 @@ async function connectionStandIns(
     .map((field) => ({
       name: field.envName,
       value: apiConnectionStandIn(
-        secretKey,
+        standInKey,
         { sessionId: of.sessionId, ...field },
         field,
       ),
@@ -228,17 +230,28 @@ async function isLookAroundTurn(
 }
 
 /**
+ * What a claim's stand-ins are made with; null for one that takes none. Asked
+ * for before the claim's transaction, which holds rows while it runs.
+ */
+export const claimStandInKey = async (
+  box: SecretBox | null | undefined,
+  { sessionEnvironment }: Pick<ClaimInput, "sessionEnvironment">,
+): Promise<Buffer | null> =>
+  box && sessionEnvironment === true ? apiConnectionStandInKey(box) : null;
+
+/**
  * The gate has already refreshed the branches. Keep only capability flags on
  * the attempt. An installation with no secret key stores no connection key,
- * so it has no stand-in to hand out.
+ * so it has no `standInKey` and no stand-in to hand out.
  */
 export async function claimRepositoryEnvironment(
   db: Database,
   scope: AttemptScope,
   acceptsEnvironment: boolean,
   reportsResults: boolean,
-  secretKey: SecretKey | null,
+  standInKey: Buffer | null,
   setsAttached = false,
+  checksFiles = false,
 ) {
   return db.transaction(async (tx) => {
     const [session] = await tx
@@ -257,14 +270,15 @@ export async function claimRepositoryEnvironment(
         acceptsSessionEnvironment: acceptsEnvironment,
         reportsRepositoryCommands: reportsResults,
         setsAttachedEnvironment: setsAttached,
+        checksFiles,
       })
       .where(eq(attempts.id, scope.attempt_id));
     if (!acceptsEnvironment) return {};
     const github =
-      secretKey !== null && (await sessionLendsGitHub(tx, scope.session_id))
+      standInKey !== null && (await sessionLendsGitHub(tx, scope.session_id))
         ? GITHUB_STAND_IN_NAMES.map((name) => ({
             name,
-            value: githubStandIn(secretKey, scope.session_id),
+            value: githubStandIn(standInKey, scope.session_id),
             source: "api_connection" as const,
           }))
         : [];
@@ -279,9 +293,9 @@ export async function claimRepositoryEnvironment(
     if (next && (await isLookAroundTurn(tx, scope.session_id, next.sequence)))
       return github.length ? { session_environment: github } : {};
     const standIns =
-      secretKey === null || session.agentId === null
+      standInKey === null || session.agentId === null
         ? []
-        : await connectionStandIns(tx, secretKey, {
+        : await connectionStandIns(tx, standInKey, {
             sessionId: scope.session_id,
             workspaceId: session.workspaceId,
             agentId: session.agentId,

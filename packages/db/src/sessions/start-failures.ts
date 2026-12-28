@@ -69,6 +69,7 @@ export function logStartFailure(
   detail: string,
 ): void {
   logger?.warn("Session could not be started", {
+    event: "session.start_failed",
     session_id: start.sessionId,
     ...("attemptId" in start
       ? { attempt_id: start.attemptId }

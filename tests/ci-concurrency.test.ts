@@ -40,6 +40,7 @@ const RELEASE_BY_NAME = new Set([
   "pages.yml",
   "ci-image-mirror.yml",
   "ci-kind-node.yml",
+  "package-advisories.yml",
   "worker-compat.yml",
 ]);
 const isRelease = (file: string, workflow: Workflow) =>
@@ -56,24 +57,15 @@ const LATEST_WINS: Record<string, string> = {
     "every main run mirrors the whole list as of its own commit",
   "ci-kind-node-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}":
     "every main run builds its own commit's image and pushes only an absent tag",
+  "package-advisories-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}":
+    "every main run makes the whole list anew",
   "release-latest":
     "every run marks the highest stable of all published releases Latest",
   "pages-${{ (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') && 'deploy' || github.run_id }}":
     "every run deploys the site its tags and manual runs call for, not its own ref",
 };
 
-// Serial groups of one release. Jobs share one only when they release the same
-// commit or the same tag, so no release waits behind another and none can
-// replace another's waiting job.
-const PER_RELEASE: Record<string, string> = {
-  "images-promote-${{ github.sha }}":
-    "vX and sha-<12> are written for one commit; its tags promote one at a time",
-  "images-release-${{ github.ref_name }}": "a pushed tag's own GitHub Release",
-  "images-release-${{ needs.release-detect.outputs.tag }}":
-    "the GitHub Release of the tag a main run releases",
-};
-
-const NAMED = [LATEST_WINS, PER_RELEASE].flatMap((list) => Object.keys(list));
+const NAMED = Object.keys(LATEST_WINS);
 
 const groupsOf = ({ file, workflow }: (typeof workflows)[number]) => [
   ...(workflow.concurrency ? [{ where: file, ...workflow.concurrency }] : []),
@@ -146,27 +138,14 @@ describe("images.yml release groups", () => {
     Object.entries(jobs)
       .filter(([, job]) => job.concurrency?.group === name)
       .map(([job]) => job);
-  const tagPush =
-    "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')";
 
-  test("a release waits only behind its own commit or tag", () => {
-    const promote = "images-promote-${{ github.sha }}";
-    expect(inGroup(promote)).toEqual(["promote", "promote-release"]);
-    // github.ref_name is the tag only in a run a tag push started.
-    expect(inGroup("images-release-${{ github.ref_name }}")).toEqual([
-      "release",
-    ]);
-    expect(jobs.release?.if).toBe(tagPush);
+  test("no job of a release waits behind another release, but the Latest mark's", () => {
+    // Two runs never publish one version: only one of them makes its tag.
     expect(
-      inGroup("images-release-${{ needs.release-detect.outputs.tag }}"),
-    ).toEqual(["release-publish"]);
-    // No job is left in a group every release shares, but the Latest mark's.
-    const literal = Object.entries(jobs)
-      .filter(
-        ([, job]) => job.concurrency && !job.concurrency.group.includes("{{"),
-      )
-      .map(([name]) => name);
-    expect(literal).toEqual(["latest", "latest-release"]);
+      Object.entries(jobs)
+        .filter(([, job]) => job.concurrency)
+        .map(([name]) => name),
+    ).toEqual(["latest-release"]);
   });
 
   test("the shared group only marks Latest, from every release and no version of its own", () => {
@@ -193,11 +172,9 @@ describe("images.yml release groups", () => {
   });
 
   test("a release's own jobs leave the Latest mark alone", () => {
-    for (const group of Object.keys(PER_RELEASE)) {
-      for (const name of inGroup(group)) {
-        const runs = (jobs[name]?.steps ?? []).map((step) => step.run ?? "");
-        expect(runs.join("\n")).not.toContain("release-latest.sh");
-      }
+    for (const name of ["promote-release", "release-publish"]) {
+      const runs = (jobs[name]?.steps ?? []).map((step) => step.run ?? "");
+      expect(runs.join("\n")).not.toContain("release-latest.sh");
     }
     const publish = readFileSync(
       join(dir, "..", "scripts", "release-publish.sh"),
@@ -397,9 +374,13 @@ function evaluate(source: string, context: Record<string, unknown>): unknown {
 }
 
 describe("every workflow a pull request starts", () => {
-  const onPullRequest = workflows.filter(
-    ({ workflow }) => "pull_request" in workflow.on,
-  );
+  // release-pr.yml starts on an edit of the release pull request's text, and
+  // no push of a pull request starts it.
+  const onPullRequest = workflows.filter(({ workflow }) => {
+    if (!("pull_request" in workflow.on)) return false;
+    const pr = workflow.on.pull_request as { types?: string[] } | null;
+    return pr?.types?.includes("synchronize") ?? true;
+  });
   /** The group and cancel-in-progress of one run of a workflow. */
   const run = (
     { workflow, file }: (typeof workflows)[number],
@@ -535,18 +516,43 @@ describe("ci.yml main push group", () => {
     };
     expect(group(pr)).toBe("CI-pull_request-12");
     expect(cancels(pr)).toBe("true");
-    const manual = (allow_parallel: string) => ({
+    const manual = (allow_parallel: string, everything = "false") => ({
       workflow: "CI",
       event_name: "workflow_dispatch",
       ref: "refs/heads/main",
       sha,
       run_id: "99",
-      event: { inputs: { only: "e2e", allow_parallel } },
+      event: { inputs: { only: "e2e", allow_parallel, everything } },
     });
     expect(group(manual("false"))).toBe(
       `CI-workflow_dispatch-refs/heads/main-${sha}-e2e`,
     );
     expect(group(manual("true"))).toBe("CI-workflow_dispatch-99");
+    // The narrower run of the same commit does not cancel it.
+    expect(group(manual("false", "true"))).not.toBe(group(manual("false")));
+  });
+
+  test("only a manual run of all jobs of a branch is planned as its pull request", () => {
+    const steps = (
+      ci?.jobs.changes as {
+        steps?: { id?: string; env?: Record<string, string> }[];
+      }
+    ).steps;
+    const expression = steps
+      ?.find((step) => step.id === "plan")
+      ?.env?.PLAN_BRANCH?.replace(/^\$\{\{|\}\}$/g, "");
+    const branch = (ref: string, inputs: Record<string, string>) =>
+      evaluate(expression ?? "", { github: { ref, event: { inputs } } });
+    const all = { only: "all", everything: "false" };
+    expect(branch("refs/heads/fix", all)).toBe(true);
+    for (const [ref, inputs] of [
+      ["refs/heads/main", all],
+      ["refs/tags/v1.2.3", all],
+      ["refs/heads/fix", { ...all, everything: "true" }],
+      ["refs/heads/fix", { ...all, only: "e2e" }],
+      ["refs/pull/1/merge", {}],
+    ] as const)
+      expect(branch(ref, inputs)).toBe(false);
   });
 
   type Step = { if?: string; uses?: string; run?: string };
@@ -571,7 +577,10 @@ describe("ci.yml main push group", () => {
         evaluate(jobs[name]?.if ?? "", {
           github: { event_name, ref: "refs/heads/main", event: {} },
           needs: {
-            changes: { result: "success", outputs: { ...outputs, ...plan } },
+            changes: {
+              result: "success",
+              outputs: { ...outputs, planned_as: event_name, ...plan },
+            },
           },
         }),
       );
@@ -592,6 +601,9 @@ describe("ci.yml main push group", () => {
         name,
         dispatch: true,
       });
+      expect(
+        runs(name, "workflow_dispatch", { planned_as: "pull_request" }),
+      ).toBe(false);
       // A red suite fails its run: nothing lets it pass quietly.
       expect(
         (jobs[name] as { "continue-on-error"?: unknown })["continue-on-error"],

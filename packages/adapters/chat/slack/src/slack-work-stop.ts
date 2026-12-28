@@ -3,7 +3,8 @@ import {
   SLACK_INTERACTION_ACTIONS,
   type SlackInteractionValue,
   type SlackNotice,
-  slackNoticeText,
+  type SlackSaid,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import type {
   Caller,
@@ -39,6 +40,8 @@ export function workStopNotice(
   switch (stopped.outcome) {
     case "not_permitted":
       return { message: "stopNotPermitted" };
+    case "view_only":
+      return { message: "workViewOnly" };
     case "restricted":
       return { message: "restrictedByAdmin" };
     case "closed":
@@ -66,12 +69,12 @@ export function createWorkPress(
       pressed: Pressed,
       value: SlackInteractionValue,
     ): Promise<{ caller: Caller } | { refused: string }>;
-    tell(pressed: Pressed, text: string): Promise<void>;
+    tell(pressed: Pressed, said: SlackSaid): Promise<void>;
     newRequestId(): string;
   },
 ) {
   const notice = (pressed: Pressed, said: SlackNotice) =>
-    host.tell(pressed, slackNoticeText(pressed.locale, said));
+    host.tell(pressed, slackNoticeSaid(pressed.locale, said));
 
   // The same stop the word is, judged by the session's own rule.
   const stop = async (
@@ -87,6 +90,7 @@ export function createWorkPress(
     if (said !== null) await notice(pressed, said);
     switch (stopped.outcome) {
       case "not_permitted":
+      case "view_only":
       case "restricted":
         return `refused:${stopped.outcome}`;
       case "closed":

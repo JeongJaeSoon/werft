@@ -48,6 +48,8 @@ const ko = {
   statusCutOff:
     "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
   statusHeld: "하던 턴이 끊겨 있어요. 답하면 하던 곳에서 이어 갑니다.",
+  statusWaitsAtSave:
+    "작업이 중간에 끊겼어요. 이 스레드에 이어서 말하면 마지막으로 저장한 때({time})부터 이어 가요.",
   statusIdle: "도는 일이 없어요. 마지막 턴은 {time}에 끝났어요.",
   statusNothing: "도는 일이 없어요.",
   statusAnswering: "지금 답을 만들고 있어요.",
@@ -179,6 +181,8 @@ export const SLACK_THREAD_NOTICES = {
       "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
     statusHeld:
       "途中のターンが途切れています。返信すると中断したところから続けます。",
+    statusWaitsAtSave:
+      "作業が途中で途切れました。このスレッドに続けて書き込むと、最後に保存した時点（{time}）から続けます。",
     statusIdle:
       "動いている作業はありません。最後のターンは{time}に終わりました。",
     statusNothing: "動いている作業はありません。",
@@ -294,6 +298,8 @@ export const SLACK_THREAD_NOTICES = {
       "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
     statusHeld:
       "The turn I was on was cut off. Reply and I'll go on from where I was.",
+    statusWaitsAtSave:
+      "I was cut off. Reply in this thread and I go on from the last save ({time}).",
     statusIdle: "Nothing is running. The last turn ended at {time}.",
     statusNothing: "Nothing is running.",
     statusAnswering: "Writing an answer now.",

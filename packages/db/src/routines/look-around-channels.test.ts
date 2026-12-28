@@ -8,6 +8,7 @@ import {
   conversationIdSchema,
   conversationRuntimeIdSchema,
   conversationTurnLeaseIdSchema,
+  type RoutineTimeZone,
   type SessionId,
 } from "@werft-ai/contracts";
 import {
@@ -35,6 +36,7 @@ import {
   lookAroundChannels,
   users,
 } from "../schema.ts";
+import { clockOfConversationTurn } from "../surface/turn-clock.ts";
 import {
   type RoutineWorld,
   RUN_READER,
@@ -82,7 +84,7 @@ describe("the channels of a look-around run on PostgreSQL", () => {
   const store = () => createPostgresLookAroundChannels(db);
 
   /** An open run of a routine that watches `C0SUPPORT`. */
-  async function opened() {
+  async function opened(input: Parameters<typeof routineInput>[1] = {}) {
     const source = {
       id: randomUUID(),
       kind: "channel" as const,
@@ -90,7 +92,11 @@ describe("the channels of a look-around run on PostgreSQL", () => {
     };
     const routines = createPostgresRoutineStore(db);
     const routine = await routines.create(
-      routineInput(world, { kind: "look_around", sources: [source] }),
+      routineInput(world, {
+        kind: "look_around",
+        sources: [source],
+        ...input,
+      }),
     );
     const claimed = await routines.claim(
       () => ({ start: Date.now(), skipped: null, nextRunAt: null }),
@@ -263,6 +269,7 @@ describe("the channels of a look-around run on PostgreSQL", () => {
     });
     if (admitted.outcome !== "admitted") throw new Error("not admitted");
     const reads = createChannelReads({
+      timeZoneOf: async () => null,
       gate: {
         judge: async (_turn, channelId) => ({
           outcome: "open",
@@ -272,7 +279,7 @@ describe("the channels of a look-around run on PostgreSQL", () => {
         foundRefusal: async () => null,
       },
       store: createPostgresChannelReadStore(db),
-      openPass: () => null,
+      openPass: async () => null,
       turns,
       posts: {
         channelIdOf: async () => "C0SUPPORT",
@@ -473,6 +480,30 @@ describe("the channels of a look-around run on PostgreSQL", () => {
       ],
     ]);
     expect(JSON.stringify(page)).not.toContain(FINDING.text);
+  });
+
+  test("the turn that reads a channel is on the clock of the run's routine, asked again as well", async () => {
+    const { read } = await opened({
+      timeZone: "Asia/Tokyo" as RoutineTimeZone,
+    });
+    const clockNow = async () => {
+      const { turnId, attempt } = await read();
+      if (turnId === null) throw new Error("no turn");
+      return {
+        turnId,
+        attempt,
+        clock: await clockOfConversationTurn(db, turnId),
+      };
+    };
+    const clock = { timeZone: "Asia/Tokyo" };
+    await wake(await read());
+    const first = await clockNow();
+    expect(first).toMatchObject({ attempt: 1, clock });
+    await store().requeue(await read());
+    await wake(await read());
+    const second = await clockNow();
+    expect(second).toMatchObject({ attempt: 2, clock });
+    expect(second.turnId).not.toBe(first.turnId);
   });
 
   test("a try that read nothing goes back to be asked again, and a row moved since is left as it is", async () => {

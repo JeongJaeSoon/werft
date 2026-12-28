@@ -76,7 +76,8 @@ describe("a refusal by an API connection", () => {
     expect(github.status).toBe("HTTP/1.1 503 Service Unavailable");
     expect(github.headers.get("retry-after")).toBe("1");
     expect(JSON.parse(github.body)).toEqual({
-      message: "egress denied: the connection could not be checked",
+      message:
+        "the connection could not be checked, so the request was not sent",
     });
   });
 });

@@ -527,7 +527,7 @@ test("the repository relay refuses redirects and cannot be reopened after shutdo
           `${origin}/repository/app/.git/info/refs?service=git-upload-pack`,
         )
       ).status,
-    ).toBe(502);
+    ).toBe(503);
     expect(redirected).toBe(false);
     expect((await fetch(`${origin}/repository-other`)).status).toBe(404);
     relay.stop();

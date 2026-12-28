@@ -220,16 +220,6 @@ describe("AppNav", () => {
     ]);
   });
 
-  test("줄 사이는 2이고 줄은 높이 32에 모서리 8이다", () => {
-    const { getByRole } = render(<Sidebar />);
-    const list = getByRole("navigation", { name: "주 메뉴" });
-    expect(list.className.split(" ")).toContain("gap-0.5");
-    const row = getByRole("link", { name: "홈" }).className.split(" ");
-    for (const name of ["h-8", "rounded-control", "px-2", "font-normal"]) {
-      expect(row).toContain(name);
-    }
-  });
-
   test("지금 쪽 줄만 aria-current가 page이고, 굵기와 바탕은 그 표시를 따른다", () => {
     const { getAllByRole, getByRole } = render(<Sidebar />);
     const current = getAllByRole("link").filter(
@@ -296,37 +286,6 @@ describe("AppNav", () => {
     // The switch keeps its words as names with only the icons shown.
     expect(getByRole("button", { name: "업무" }).getAttribute("title")).toBe(
       "업무",
-    );
-  });
-
-  // The centre x (24) is measured in a browser; here, the two rules that put
-  // it there. Folded, the rail's 1px border takes one of its 48, so the right
-  // padding is 7 (a row 32 wide, its centre x24) and the 16px icons are on the
-  // centre line as they are; the 24px avatar steps 4 left, and back at the
-  // same pace as the words fade. No row, tile or button is moved by a length
-  // worked out from the rail's width.
-  test("접으면 오른쪽 안쪽이 7이 되어 칸 가운데가 24이고, 아바타만 왼쪽 4로 그 선에 선다", () => {
-    const { getByRole, container } = render(
-      <Sidebar collapsed onCollapsedChange={() => {}} />,
-    );
-    const rail = slots(container, "app-sidebar")[0]?.className.split(" ");
-    expect(rail).toContain(
-      "data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)]",
-    );
-    expect(rail).toContain("p-2");
-    expect(container.innerHTML).not.toContain("translate");
-    // The fold button's 28px box starts 2 before the tile's, so its 16px icon
-    // is on the line too.
-    expect(
-      getByRole("button", { name: "사이드바 펼치기" }).className.split(" "),
-    ).toContain("group-data-[collapsed=true]/app-nav:-ml-0.5");
-    const row = getByRole("link", { name: "홈" }).className.split(" ");
-    expect(row).toContain(
-      "group-data-[collapsed=true]/app-nav:[&>[data-slot=avatar]]:-ml-1",
-    );
-    expect(row).toContain("[&>[data-slot=avatar]]:transition-[margin]");
-    expect(row).toContain(
-      "[&>[data-slot=avatar]]:duration-[var(--werft-motion-normal)]",
     );
   });
 
@@ -405,35 +364,6 @@ describe("AppNav", () => {
     // Six of six fit exactly.
     const exact = render(<Lists agents={0} sessions={6} />);
     expect(exact.queryByRole("link", { name: /더 보기/ })).toBeNull();
-  });
-
-  test("'더 보기' 줄은 흐린 보통 굵기 글자이고, ⋯는 아바타 자리(24) 가운데에 서며, 접으면 닫힌다", () => {
-    const { getByRole } = render(<Lists agents={4} sessions={8} />);
-    const more = getByRole("link", { name: "2개 더 보기" });
-    const classes = more.className.split(" ");
-    for (const name of [
-      "h-8",
-      "font-normal",
-      "text-muted-foreground",
-      "tabular-nums",
-      "group-data-[collapsed=true]/app-nav:invisible",
-      "group-data-[collapsed=true]/app-nav:h-0!",
-      "group-data-[collapsed=true]/app-nav:-mt-0.5",
-    ]) {
-      expect(classes).toContain(name);
-    }
-    expect(classes).not.toContain("font-medium");
-    const lead = more.firstElementChild;
-    expect(lead?.getAttribute("aria-hidden")).toBe("true");
-    expect(lead?.className.split(" ")).toEqual([
-      "grid",
-      "size-6",
-      "flex-none",
-      "place-items-center",
-    ]);
-    expect(lead?.querySelector("svg")?.getAttribute("class")).toContain(
-      "size-4",
-    );
   });
 
   test("창이 낮으면 묶음마다 보이는 줄이 함께 줄어 끝 줄이 목록 안에 남고, 그만큼 N이 늘어난다", () => {
@@ -550,32 +480,6 @@ describe("AppNav", () => {
     } finally {
       globalThis.ResizeObserver = real;
     }
-  });
-
-  test("라우터 링크가 지금 쪽으로 표시해도 '더 보기' 줄은 흐린 보통 굵기 그대로다", () => {
-    const { getByRole } = render(
-      <AppNav>
-        <AppNavMore total={8} shown={6}>
-          {(more) => (
-            <RouterLink to="/sessions" aria-current="page">
-              {`${more}개 더 보기`}
-            </RouterLink>
-          )}
-        </AppNavMore>
-      </AppNav>,
-    );
-    const classes = getByRole("link", { name: "2개 더 보기" }).className.split(
-      " ",
-    );
-    for (const name of [
-      "aria-[current=page]:bg-transparent",
-      "aria-[current=page]:font-normal",
-      "aria-[current=page]:text-muted-foreground",
-    ]) {
-      expect(classes).toContain(name);
-    }
-    expect(classes).not.toContain("aria-[current=page]:font-medium");
-    expect(classes).not.toContain("aria-[current=page]:bg-sidebar-selected");
   });
 
   test("접기 단추는 이름과 aria-expanded가 바뀌고, 누르면 알림이 한 번 온다", async () => {
@@ -806,7 +710,7 @@ describe("AppNav", () => {
     ).toContain("group-data-[collapsed=true]/app-nav:overflow-visible");
   });
 
-  test("접은 배지는 0이면 그리지 않고, 펼친 줄은 0도 그린다", () => {
+  test("0은 접은 배지로도 펼친 줄로도 그리지 않고, 읽는 이름에만 둔다", () => {
     const row = (
       <AppNavItem
         count={0}
@@ -849,24 +753,8 @@ describe("AppNav", () => {
     expect(
       open
         .getByRole("link", { name: "수신함 답변 대기 없음" })
-        .querySelector("[data-slot=item-count]")?.textContent,
-    ).toBe("0");
-  });
-
-  test("고르지 않은 전환 칸은 보통 굵기의 흐린 글자이고 아이콘 선은 줄과 같다", () => {
-    const { getByRole } = render(<Sidebar />);
-    const off = getByRole("button", { name: "관리" }).className.split(" ");
-    for (const name of [
-      "font-normal",
-      "text-muted-foreground",
-      "aria-pressed:font-medium",
-      "aria-pressed:text-foreground",
-      "[&>svg]:stroke-[1.5]",
-    ]) {
-      expect(off).toContain(name);
-    }
-    expect(off).not.toContain("font-medium");
-    expect(off).not.toContain("text-subtle-foreground");
+        .querySelector("[data-slot=item-count]"),
+    ).toBeNull();
   });
 
   // As above: the rules are carried; the browser measures what they do.

@@ -9,7 +9,7 @@ import {
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { SecretKey, SurfaceOutboxWriter } from "@werft-ai/platform";
+import type { SecretBox, SurfaceOutboxWriter } from "@werft-ai/platform";
 import {
   agentSlackBotToken,
   createSlackBotApi,
@@ -43,7 +43,7 @@ const sharedDms = { after: null as string | null };
  */
 export function slackPublishNotices(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   members: Pick<SlackChannelMembers, "fill">;
   apiUrl: string;
   fetch?: typeof fetch;
@@ -129,7 +129,7 @@ export async function slackPublishNoticeStep(
     if (sent > 0) logger.info(`Slack publish ${what} pass`, { sent, waiting });
   } catch (error) {
     logger.warn(`Slack publish ${what} pass failed`, {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }

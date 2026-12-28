@@ -52,7 +52,7 @@ export const shellKo = {
   "shell.inboxWaitingMore": "할 일 {count}개 이상",
   "shell.more.desc": "폰에서는 관리 화면과 내 계정이 여기 모입니다.",
   "shell.more.account": "내 계정",
-  "shell.more.note.home": "지금 상태와 할 일",
+  "shell.more.note.home": "볼 일과 오늘 한 일",
   "shell.more.note.agents": "설정, 권한, 루틴, Slack, GitHub",
   "shell.more.note.sessions": "모든 세션의 수, 목록은 볼 수 있는 것만",
   "shell.more.note.operations": "비용, 지금 도는 것, 도구, 에이전트 예산",
@@ -60,6 +60,7 @@ export const shellKo = {
   "shell.more.note.members": "사람, 팀, 초대",
   "shell.more.note.auditLog": "누가 무엇을 바꿨는지",
   "shell.more.note.workspaceSettings": "조직, 연결·도구, 시스템",
+  "shell.more.note.account": "언어·테마, 계정 연결, 로그인한 기기, 개인 API 키",
   "shell.mySessions": "내 세션",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
@@ -210,7 +211,7 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.inboxWaitingMore": "{count}+ to do",
   "shell.more.desc": "On a phone, Admin and your account gather here.",
   "shell.more.account": "My account",
-  "shell.more.note.home": "The current state and to-dos",
+  "shell.more.note.home": "What needs attention and today's work",
   "shell.more.note.agents": "Settings, access, routines, Slack, GitHub",
   "shell.more.note.sessions":
     "Every session counted; only those you can see listed",
@@ -220,6 +221,8 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.more.note.auditLog": "Who changed what",
   "shell.more.note.workspaceSettings":
     "Organization, connections & tools, system",
+  "shell.more.note.account":
+    "Language & theme, linked accounts, signed-in devices, personal API keys",
   "shell.mySessions": "My sessions",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
@@ -373,7 +376,7 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.desc":
     "スマートフォンでは、管理画面とアカウントがここにまとまります。",
   "shell.more.account": "アカウント",
-  "shell.more.note.home": "現在の状況とやること",
+  "shell.more.note.home": "要確認と今日の作業",
   "shell.more.note.agents": "設定・権限・ルーティン・Slack・GitHub",
   "shell.more.note.sessions": "全セッションの件数、一覧は見られるものだけ",
   "shell.more.note.operations": "費用・現在の稼働・ツール・エージェントの予算",
@@ -381,6 +384,8 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.note.members": "メンバー・チーム・招待",
   "shell.more.note.auditLog": "誰が何を変更したか",
   "shell.more.note.workspaceSettings": "組織、連携・ツール、システム",
+  "shell.more.note.account":
+    "言語・テーマ、アカウント連携、ログイン中の端末、個人 API キー",
   "shell.mySessions": "自分のセッション",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",

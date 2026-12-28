@@ -1,9 +1,9 @@
 import {
-  type Receipt,
+  type ReceiptListItem,
   type ReceiptRead,
   type ReceiptSessionTarget,
+  receiptListItemSchema,
   receiptReadSchema,
-  receiptSchema,
 } from "@werft-ai/contracts";
 import { receiptResultShown } from "../extensions/index.ts";
 import type { receipts } from "../schema.ts";
@@ -34,10 +34,13 @@ function receiptFields(row: typeof receipts.$inferSelect) {
   };
 }
 
-// The strict feed reader: its callers already filter by the operations this
-// build knows, so a row it cannot represent is not one to show. Let it throw.
-export function receiptFromRow(row: typeof receipts.$inferSelect): Receipt {
-  return receiptSchema.parse(receiptFields(row));
+// The feed reader: its callers already filter by the operations this build
+// knows, so a row of another is not one to show. Let it throw. An error code
+// it does not know passes as stored.
+export function receiptFromRow(
+  row: typeof receipts.$inferSelect,
+): ReceiptListItem {
+  return receiptListItemSchema.parse(receiptFields(row));
 }
 
 // The single read passes an operation this build does not know, as a newer

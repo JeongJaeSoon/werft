@@ -32,7 +32,7 @@ import {
 } from "./slack-thread-reader.ts";
 import { fakeSlackValue } from "./testing/slack-fakes.ts";
 
-const BOT = ["xoxb", "test", "thread", "reader"].join("-");
+const BOT = `xoxb-${crypto.randomUUID()}`;
 const thread = { teamId: "T0ACME", channelId: "C0OPS", ts: "100.0" };
 const asked = {
   workspaceId: "w-1",
@@ -568,7 +568,7 @@ describe("createSlackThreadReader", () => {
               if (limited === "conversations.info") {
                 throw new SlackRateLimitedError(limited, 30);
               }
-              return "internal";
+              return { sharing: "internal", organizations: [] };
             },
             async userInfo() {
               calls.push("users.info");
@@ -859,6 +859,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         endedTurns: unused,
         openTasks: unused,
         threadTask: unused,
+        unseenTasks: unused,
         postedReplies: unused,
         deletedReplyTurns: unused,
         previousTurn: unused,

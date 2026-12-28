@@ -8,7 +8,14 @@ import {
   WORKSPACE_SETTINGS,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
+  me,
+  memberMe,
+} from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { FILE_MAX_BYTES } from "./settings-transfer.tsx";
 import { NAMED_SETTINGS } from "./settings-transfer-values.ts";
@@ -282,6 +289,19 @@ describe("exporting the settings", () => {
       expect(screen.getAllByRole("alert").length).toBeGreaterThan(0),
     );
     expect(saved).toHaveLength(0);
+  });
+
+  test("an export the key service stopped says so", async () => {
+    renderAt(
+      PAGE,
+      routes(() => json(500, {}), { [EXPORT]: () => keyServiceError() }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "설정 파일 받기" }),
+    );
+    // On the page and in the live region.
+    expect(await screen.findAllByText(KEY_SERVICE_SAID)).toHaveLength(2);
   });
 });
 

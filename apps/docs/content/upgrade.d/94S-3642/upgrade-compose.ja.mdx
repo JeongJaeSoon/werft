@@ -1,0 +1,7 @@
+#### API の古い名前と env 二つをなくすリリース [#api의-옛-이름과-env-두-개를-빼는-릴리스]
+
+エージェント API を呼ぶプログラムが、`v0.6.20` で変わった名前をまだ古い名前で読んでいる場合は、上げる前に直す。応答から `active_release_id`、`previous_release_id`、`agent_release_id`、`release_id`、`active_release`、`releases`、`unreadable_releases`、`release`、`release_` で始まる項目がなくなり、新しい名前だけが残る。`POST /v1/agents/{id}/releases` はなくなり、`POST /v1/agents/{id}/activate` は `settings_id` だけを受け取る。新しい名前は `v0.6.20` から使える。`v0.6.19` から直接上げた場合は、開いたままのコンソールを再読み込みする。
+
+migrate は `TRACE_CONTENT_MODE` と `PACKAGES_MIN_RELEASE_AGE_DAYS` をもう移さない。前の版の migrate がすでにコンソールのセッションルールへ移している。値が残っていれば migrate のログに `Ignored removed settings: <名前>` が残るので、env から消す。
+
+データは変わらないため、`vPREVIOUS` に戻せる。

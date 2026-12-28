@@ -74,15 +74,17 @@ export async function sizeApiPool(
   );
 }
 
-/** With `tracer`, each statement run under a request span draws a span. */
+/** With `tracer`, the statements run under a request span are told on it (`traceQueries`). */
 export function createApiPool(
   connectionString: string,
   logger: StructuredLogger,
   timeouts: PoolTimeouts = API_POOL_TIMEOUTS,
   tracer?: Tracer,
+  onWait?: (ms: number) => void,
 ): Pool {
   const pool = createEnforcedPool(connectionString, logger, "api", timeouts, {
     max: DEFAULT_REQUEST_CONNECTIONS,
+    ...(onWait === undefined ? {} : { onWait }),
   });
   return tracer === undefined ? pool : traceQueries(pool, tracer);
 }

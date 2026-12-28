@@ -20,10 +20,9 @@ import {
   memoryFileMove,
   memoryFolderFull,
   mergeMemoryLines,
-  turnMemoryAccess,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { userDisplayName } from "../access-control/index.ts";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { memoryFileToldTo, userDisplayName } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
@@ -34,26 +33,32 @@ import {
   memoryRevisions,
 } from "../schema.ts";
 import {
-  askedInsideAgent,
+  conversationMemory,
   creditedRequesterKindOf,
-  type MemoryReaders,
   markMemoryMounted,
-  memoryAccessOfNext,
+  memoryOfNext,
   memorySessionOf,
+  wroteOther,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { handDroppedPaths, recordDroppedPaths } from "./dropped-paths.ts";
-import { folderRows, lockFolder } from "./folder.ts";
+import {
+  agentFiles,
+  folderOfDocument,
+  folderRows,
+  lockFolder,
+  staysIn,
+} from "./folder.ts";
 import { harvestIn } from "./harvest.ts";
+import type { MemoryReaders } from "./readers.ts";
 
+/** The document, and the files that share its folder's room. */
 async function lockedDocument(tx: Database, input: MemoryFileAction) {
   await lockFolder(tx, input.agentId);
-  const rows = await folderRows(tx, input.workspaceId, input.agentId);
-  return {
-    rows,
-    doc: rows.find((row) => row.id === input.documentId) ?? null,
-  };
+  const all = await folderRows(tx, input.workspaceId, input.agentId);
+  const doc = all.find((row) => row.id === input.documentId) ?? null;
+  return { rows: all.filter((row) => row.folderId === doc?.folderId), doc };
 }
 
 async function eraserOf(tx: Database, userId: string) {
@@ -91,9 +96,8 @@ export function eraseMemoryRevision(
       )
       .where(
         and(
-          eq(memoryDocuments.workspaceId, input.workspaceId),
-          eq(memoryDocuments.agentId, input.agentId),
-          eq(memoryDocuments.scope, "agent"),
+          agentFiles(input.workspaceId, input.agentId),
+          memoryFileToldTo(tx, input.viewer, sql`${memoryDocuments}`),
           eq(memoryDocuments.id, input.documentId),
           eq(memoryRevisions.revision, input.revision),
         ),
@@ -143,10 +147,29 @@ export function eraseMemoryRevision(
   });
 }
 
-const receiptTarget = (input: MemoryFileAction) => ({
+export const receiptTarget = (
+  input: Pick<MemoryFileAction, "agentId" | "workspaceId">,
+) => ({
   resource: { kind: "agent", id: input.agentId },
   workspaceId: input.workspaceId,
 });
+
+/**
+ * Deletes a file with every revision, by a person's word. Its caller holds the
+ * folder's lock and records the deletion.
+ */
+export async function purgeDocument(
+  tx: Database,
+  input: Pick<MemoryFileAction, "principal" | "agentId" | "workspaceId">,
+  doc: { id: string; bodySha256: string | null },
+): Promise<string> {
+  await tx.delete(memoryDocuments).where(eq(memoryDocuments.id, doc.id));
+  return writeSucceededReceipt(tx, input.principal, {
+    operation: "purge_memory_file",
+    ...receiptTarget(input),
+    result: { document_id: doc.id, body_sha256: doc.bodySha256 },
+  });
+}
 
 /** `merge` is how two sessions' versions of one file become one. */
 export function createMemoryStoreWith(
@@ -173,10 +196,12 @@ export function createMemoryStoreWith(
   }
 
   return {
-    async folder(workspaceId: WorkspaceId, agentId: AgentId) {
+    async files(folderIds) {
+      if (folderIds.length === 0) return [];
       const rows = await db
         .select({
           documentId: memoryDocuments.id,
+          folderId: memoryDocuments.folderId,
           path: memoryDocuments.path,
           revision: memoryRevisions.revision,
           bodySha256: memoryRevisions.bodySha256,
@@ -192,9 +217,8 @@ export function createMemoryStoreWith(
         )
         .where(
           and(
-            eq(memoryDocuments.workspaceId, workspaceId),
-            eq(memoryDocuments.agentId, agentId),
-            eq(memoryDocuments.scope, "agent"),
+            inArray(memoryDocuments.folderId, [...folderIds]),
+            isNotNull(folderOfDocument()),
             eq(memoryDocuments.state, "active"),
             eq(memoryRevisions.scanStatus, "clean"),
           ),
@@ -204,6 +228,7 @@ export function createMemoryStoreWith(
         (row): MemoryFile => ({
           ...row,
           documentId: row.documentId as MemoryDocumentId,
+          folderId: row.folderId as string,
           path: row.path as string,
         }),
       );
@@ -225,50 +250,42 @@ export function createMemoryStoreWith(
       );
     },
 
-    nextAccess: (sessionId) => memoryAccessOfNext(db, sessionId, readers),
+    nextFolders: async (sessionId) =>
+      (await memoryOfNext(db, sessionId, readers)).read,
 
-    async conversationAccess(turnId) {
+    async conversationFolders(turnId) {
       const [turn] = await db
         .select()
         .from(conversationTurns)
         .where(eq(conversationTurns.id, turnId));
-      if (turn === undefined) return "off";
+      if (turn === undefined) return [];
       const { workspaceId, agentId, conversationId } = turn;
+      const agent = { workspaceId, agentId };
       const [row] = rowsOf<{
         agent_access: MemoryAccess | null;
         ceiling: MemoryAccess;
       }>(await db.execute(sql`SELECT ${memoryLevelsOf(agentId, workspaceId)}`));
-      if (!row || row.agent_access === null) return "off";
+      if (!row || row.agent_access === null) return [];
       const { requesterKind, requesterId } = turn;
-      const asked = { requesterKind, requesterId, requesterAuth: null };
-      return turnMemoryAccess({
+      const reach = {
         agentAccess: row.agent_access,
         ceiling: row.ceiling,
-        scope: "workspace",
         requesterKind:
           requesterKindSchema.safeParse(requesterKind).data ?? "unknown",
-        slackUserKind: await creditedRequesterKindOf(db, workspaceId, asked),
-        // What it answers beside its asker's own post is not judged here.
-        askedInside:
-          (turn.sources?.direct.length ?? 0) <= 1 &&
-          (await askedInsideAgent(db, { workspaceId, agentId }, [asked])),
-        companyOnly: await readers.companyOnly(db, {
-          sessionId: null,
-          agentId,
-          parentConversationId: conversationId,
+        askerKind: await creditedRequesterKindOf(db, workspaceId, {
+          requesterKind,
+          requesterId,
+          requesterAuth: null,
         }),
-        turnOrigin: "other",
-        preview: false,
-        conversation: true,
-        earlierBelowReadWrite: false,
-      });
+      } as const;
+      return conversationMemory(db, agent, conversationId, reach, readers);
     },
 
-    async recordMount(attemptId: AttemptId, files) {
+    async recordMount(attemptId: AttemptId, folderIds, files) {
       await db.transaction(async (tx) => {
-        // An empty folder is a mount too: its attempt's turns write the
-        // agent's first files.
-        await markMemoryMounted(tx, attemptId);
+        // Empty folders are a mount too: its attempt's turns write their
+        // first files.
+        await markMemoryMounted(tx, attemptId, folderIds);
         if (files.length === 0) return;
         await tx
           .insert(memoryMounts)
@@ -287,8 +304,12 @@ export function createMemoryStoreWith(
     recordDropped: (sessionId, dropped) =>
       recordDroppedPaths(db, sessionId, dropped),
 
-    handDropped: (sessionId, attemptId) =>
-      handDroppedPaths(db, sessionId, attemptId),
+    async handDropped(sessionId, attemptId) {
+      const { write } = await memoryOfNext(db, sessionId, readers);
+      return write === null || (await wroteOther(db, sessionId, write.id))
+        ? { paths: [], more: 0 }
+        : handDroppedPaths(db, sessionId, attemptId);
+    },
 
     async revision(workspaceId, agentId, documentId, revision) {
       const [row] = await db
@@ -348,7 +369,7 @@ export function createMemoryStoreWith(
         });
         await tx
           .update(memoryDocuments)
-          .set({ state: "active", currentRevision: revision })
+          .set({ ...staysIn(doc), state: "active", currentRevision: revision })
           .where(eq(memoryDocuments.id, doc.id));
         const receiptId = await writeSucceededReceipt(tx, input.principal, {
           operation: "revert_memory_file",
@@ -400,7 +421,11 @@ export function createMemoryStoreWith(
           );
         await tx
           .update(memoryDocuments)
-          .set({ state: "active", currentRevision: held.revision })
+          .set({
+            ...staysIn(doc),
+            state: "active",
+            currentRevision: held.revision,
+          })
           .where(eq(memoryDocuments.id, doc.id));
         const receiptId = await writeSucceededReceipt(tx, input.principal, {
           operation: "release_memory_file",
@@ -423,14 +448,9 @@ export function createMemoryStoreWith(
         const { doc } = await lockedDocument(tx, input);
         if (doc === null) return { outcome: "not_found" };
         const last = await revisionRow(tx, doc.id, doc.lastRevision);
-        await tx.delete(memoryDocuments).where(eq(memoryDocuments.id, doc.id));
-        const receiptId = await writeSucceededReceipt(tx, input.principal, {
-          operation: "purge_memory_file",
-          ...receiptTarget(input),
-          result: {
-            document_id: doc.id,
-            body_sha256: doc.bodySha256 ?? last?.bodySha256 ?? null,
-          },
+        const receiptId = await purgeDocument(tx, input, {
+          id: doc.id,
+          bodySha256: doc.bodySha256 ?? last?.bodySha256 ?? null,
         });
         await recordDeletion(tx, deletions, {
           workspace_id: input.workspaceId,

@@ -76,7 +76,7 @@ describe("the isolation checks", () => {
   test("an installation that runs none has no section", async () => {
     open({});
     const nav = await screen.findByRole("navigation", {
-      name: "이 쪽의 구역",
+      name: "이 화면의 구역",
     });
     expect(
       within(nav).queryAllByRole("link", { name: "격리 확인" }).length,

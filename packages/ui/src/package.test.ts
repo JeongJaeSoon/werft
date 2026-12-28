@@ -34,8 +34,10 @@ const ALLOWED_RUNTIME_DEPENDENCIES = [
   "@radix-ui/react-tabs",
   "class-variance-authority",
   "clsx",
+  "highlight.js",
   "lucide-react",
   "tailwind-merge",
+  "unbash",
 ];
 
 // Files copied from a third party stay in the web app. The kit is published, so

@@ -186,6 +186,13 @@ export async function putWords(
     ON CONFLICT (workspace_id, team_id, channel_id, ts)
       DO UPDATE SET files = excluded.files`);
   await run(sql`
+    INSERT INTO slack_held_files (workspace_id, team_id, channel_id, ts,
+      file_id, position, name, held)
+    VALUES (${world.workspaceId}::uuid, ${place}, ${threadTs}, 'F0B', 2,
+      ${`${word}.zip`}, 'too_many')
+    ON CONFLICT (workspace_id, team_id, channel_id, ts, file_id)
+      DO UPDATE SET name = excluded.name`);
+  await run(sql`
     INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
       conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
       source_ts, due_at, note, state)
@@ -288,9 +295,10 @@ export async function putWords(
     const line = randomUUID();
     await run(sql`
       INSERT INTO channel_summary_lines (id, workspace_id, team_id,
-        channel_id, origin_id, text, written_by_agent_id, from_version)
+        channel_id, origin_id, text, written_by_agent_id, from_version,
+        posts_only)
       VALUES (${line}::uuid, ${world.workspaceId}::uuid, ${place},
-        ${line}::uuid, ${word}, ${world.agentId}::uuid, 1)`);
+        ${line}::uuid, ${word}, ${world.agentId}::uuid, 1, true)`);
     for (const ts of refs) {
       await run(sql`
         INSERT INTO channel_summary_line_sources (line_id, input_id,

@@ -570,7 +570,7 @@ describe("the session's GitHub pull requests", () => {
     expect(rows[1]?.querySelector("a")?.getAttribute("target")).toBe("_blank");
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(/acme\/demo#1열림$/),
-      expect.stringMatching(/acme\/demo#2\+84−12머지됨$/),
+      expect.stringMatching(/acme\/demo#2\+84−12병합됨$/),
       expect.stringMatching(/acme\/demo#3닫힘/),
     ]);
     // The files themselves are not listed: the API counts them only.

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AttachedEnvironmentRequest,
+  type ClaimEngineTelemetry,
   type PermissionGrant,
   REPOSITORY_PINS_MAX,
   type RuntimeConfig,
@@ -18,12 +19,14 @@ import {
 import type { WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger } from "./console-logger.ts";
 import { CredentialRelay } from "./credential-relay.ts";
+import { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
 import { ScriptedRun } from "./testing/scripted-run.ts";
 import { unwiredCheckpoints } from "./testing/unwired-checkpoints.ts";
 import { waitFor } from "./testing/wait-for.ts";
 import { WorkerHost, type WorkerLogger } from "./worker-host.ts";
+import type { RuntimeLaunch } from "./worker-host-types.ts";
 
 // The host driven by a run that implements the contract directly, with no
 // Claude driver underneath, so nothing here leans on how the Claude adapter
@@ -127,6 +130,68 @@ test("worker shutdown closes the credential relay listener", async () => {
   } finally {
     relay.stop();
   }
+});
+
+test("[보안] the engine is told where to write its own data and never whose it is, and is heard as it ends", async () => {
+  const sent: { authorization: string | null }[] = [];
+  const relay = new EngineTelemetryRelay({
+    fetch: async (_, init) => {
+      sent.push(Object.fromEntries(new Headers(init.headers)) as never);
+      return new Response();
+    },
+  });
+  const work = async (engine_telemetry?: ClaimEngineTelemetry) => {
+    let launched: RuntimeLaunch | undefined;
+    const run = new ScriptedRun();
+    run.onSend = (input) => finish(run, input);
+    const gateway = new FakeWorkerGateway();
+    const claim = gateway.bootstrapClaim.bind(gateway);
+    let credential = "";
+    gateway.bootstrapClaim = async (request) => {
+      const claimed = await claim(request);
+      credential = claimed.session_credential;
+      return { ...claimed, ...(engine_telemetry && { engine_telemetry }) };
+    };
+    gateway.enqueue("hello");
+    const close = run.close.bind(run);
+    run.close = async () => {
+      const endpoint = launched?.telemetry?.endpoint;
+      if (endpoint)
+        await fetch(`${endpoint}/v1/logs`, { method: "POST", body: "{}" });
+      await close();
+    };
+    await new WorkerHost({
+      checkpoints: unwiredCheckpoints,
+      engineTelemetry: relay,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      gateway,
+      runtimes: {
+        launcherFor: () => ({
+          start: (launch) => {
+            launched = launch;
+            return run;
+          },
+        }),
+      },
+      timeouts,
+      workspace: noWorkspace,
+    }).runLoop();
+    return { launched, credential };
+  };
+  expect((await work()).launched).not.toHaveProperty("telemetry");
+  const { launched, credential } = await work({
+    ingest_url: "http://api.internal:4319",
+    signals: ["logs"],
+    include_content: false,
+    metrics: null,
+  });
+  expect(launched?.telemetry).toMatchObject({
+    signals: ["logs"],
+    includeContent: false,
+  });
+  expect(JSON.stringify(launched)).not.toContain(credential);
+  expect(sent).toMatchObject([{ authorization: `Bearer ${credential}` }]);
+  relay.stop();
 });
 
 test("every line after a claim names its session, attempt and workspace, and the next session's names none of the one before", async () => {
@@ -590,6 +655,11 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       gateway.bootstrapClaim = async (request) => ({
         ...(await claim(request)),
         workspace,
+        session_environment: [
+          { name: "STAGE", value: "test", source: "api_connection" },
+          // The platform's own value stands over any that comes in.
+          { name: "GRADLE_USER_HOME", value: "/w", source: "api_connection" },
+        ],
       });
       const handed: unknown[] = [];
       const warnings: string[] = [];
@@ -599,6 +669,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         gateway,
         packageManagers: async (_token, _github, modules) => {
           handed.push(modules);
+          return { GRADLE_USER_HOME: "/home/worker/.gradle" };
         },
         repositoryRoutes: async (given) => {
           handed.push(given);
@@ -612,8 +683,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         },
         runtimes: {
           launcherFor: () => ({
-            start: () => {
-              handed.push("started");
+            start: ({ sessionEnvironment }) => {
+              handed.push(sessionEnvironment);
               return run;
             },
           }),
@@ -627,7 +698,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       expect(handed).toEqual([
         workspace,
         outcome === "written" ? ["github.com/o/app", "github.com/o/docs"] : [],
-        "started",
+        { STAGE: "test", GRADLE_USER_HOME: "/home/worker/.gradle" },
       ]);
       expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
       expect(warnings.includes("worker.repository_routes.not_written")).toBe(
@@ -670,6 +741,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       gateway,
       packageManagers: async (_token, _github, given) => {
         modules.push(given);
+        return {};
       },
       repositoryRoutes: async (given) => {
         routed.push(structuredClone(given));

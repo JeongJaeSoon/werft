@@ -45,6 +45,7 @@ import {
   type GitHubGateReceipt,
   type GitHubGateStore,
   type GitHubGrant,
+  type GitHubLockfileReadGate,
   GitHubPermissionError,
   type GitHubPermissions,
   type GitHubReleaseRead,
@@ -54,6 +55,7 @@ import {
   GitHubUnavailableError,
   type GitHubWork,
   githubRefusalMessage,
+  LOCKFILE_READ_PERMISSIONS,
   RELEASE_INSTRUCTIONS_PERMISSIONS,
 } from "../ports/github-gate.ts";
 import {
@@ -128,7 +130,8 @@ export function createGitHubGate(deps: {
 }): GitHubGate &
   GitHubReleaseReadGate &
   GitHubConversationReadGate &
-  GitHubConfigReadGate {
+  GitHubConfigReadGate &
+  GitHubLockfileReadGate {
   const { store, catalog, connections } = deps;
   const resolver =
     deps.resolver ??
@@ -139,10 +142,13 @@ export function createGitHubGate(deps: {
   const refuse = (reason: GitHubRefusal): never => {
     throw new GitHubGateError(reason, null);
   };
-  async function contentsRead(read: GitHubReleaseRead | GitHubConfigRead) {
+  async function contentsRead(
+    read: GitHubReleaseRead | GitHubConfigRead,
+    purpose: "release_instructions" | "config_read" | "lockfile_read",
+    permissions = RELEASE_INSTRUCTIONS_PERMISSIONS,
+  ) {
     const release = "ownerId" in read;
     const ownerId = release ? read.ownerId : read.workspaceId;
-    const purpose = release ? "release_instructions" : "config_read";
     const entry = Object.hasOwn(catalog.repositories, read.repositoryId)
       ? catalog.repositories[read.repositoryId]
       : undefined;
@@ -156,11 +162,7 @@ export function createGitHubGate(deps: {
       throw new GitHubUnavailableError(`No author App to read: ${choice.kind}`);
     }
     const { connection, connectionId } = choice;
-    const issued = await connection.credential(
-      repo,
-      RELEASE_INSTRUCTIONS_PERMISSIONS,
-      purpose,
-    );
+    const issued = await connection.credential(repo, permissions, purpose);
     if (issued.fresh) {
       await store.recordReceipt({
         ownerId,
@@ -177,7 +179,7 @@ export function createGitHubGate(deps: {
           connection_id: connectionId,
           ...(choice.pinnedBy === null ? {} : { pinned_by: choice.pinnedBy }),
           app_id: connection.appId,
-          permissions: RELEASE_INSTRUCTIONS_PERMISSIONS,
+          permissions,
           expires_at: issued.credential.expiresAt?.toISOString() ?? null,
         },
         error: null,
@@ -770,9 +772,17 @@ export function createGitHubGate(deps: {
       };
     },
 
-    releaseRead: contentsRead,
+    releaseRead: (read) => contentsRead(read, "release_instructions"),
     async configRead({ workspaceId, repositoryId }) {
-      const grant = await contentsRead({ workspaceId, repositoryId });
+      const read = { workspaceId, repositoryId };
+      return (await contentsRead(read, "config_read"))?.api ?? null;
+    },
+    async lockfileRead({ workspaceId, repositoryId }) {
+      const grant = await contentsRead(
+        { workspaceId, repositoryId },
+        "lockfile_read",
+        LOCKFILE_READ_PERMISSIONS,
+      );
       return grant?.api ?? null;
     },
 

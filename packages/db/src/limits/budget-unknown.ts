@@ -19,7 +19,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { UNSETTLED_TURN_STATUSES } from "../sessions/index.ts";
+import { leftUnknown, UNSETTLED_TURN_STATUSES } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   conversationCallOf,
@@ -106,10 +106,11 @@ function deadUnknownCandidates(
   const ofAttempt = sql`${turns.sessionId} = ${providerExchanges.sessionId} AND ${turns.attemptId} = ${providerExchanges.attemptId}`;
   const margin = sql`${TURN_CLOCK_MARGIN_MS}::double precision * interval '1 millisecond'`;
   const aroundOpen = sql`${turns.startedAt} <= ${providerExchanges.openedAt} + ${margin} AND (${turns.endedAt} IS NULL OR ${turns.endedAt} >= ${providerExchanges.openedAt} - ${margin})`;
-  // Of unknown outcome on a closed session: no one decides it any more.
-  const cutByClose = sql`(${turns.status} = 'outcome_unknown' AND EXISTS (
+  // Of unknown outcome on a closed session, or one that went on without it:
+  // no one decides it any more.
+  const cutByClose = sql`(${turns.status} = 'outcome_unknown' AND (${leftUnknown('"turns"')} OR EXISTS (
     SELECT 1 FROM ${sessions}
-    WHERE ${sessions.id} = ${turns.sessionId} AND ${sessions.admissionState} = 'closed'))`;
+    WHERE ${sessions.id} = ${turns.sessionId} AND ${sessions.admissionState} = 'closed')))`;
   const sessionCallDead = sql`EXISTS (
     SELECT 1 FROM ${providerExchanges}
     WHERE ${providerExchanges.exchangeId} = ${budgetReservations.callId}

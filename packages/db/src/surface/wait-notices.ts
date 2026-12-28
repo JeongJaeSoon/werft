@@ -4,9 +4,10 @@ import {
   DEFAULT_USER_LOCALE,
   type UserLocale,
   type WaitNotice,
+  waitNoticeName,
   waitNoticeText,
 } from "@werft-ai/contracts";
-import type { WaitAskerOfAgent } from "@werft-ai/platform";
+import { surfaceOutboxSaid, type WaitAskerOfAgent } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -283,19 +284,22 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       agentId: link.agentId,
       slackAppId: link.slackAppId,
       installationId: link.installationId,
-      kind: "failure_notice",
+      ...surfaceOutboxSaid({
+        kind: "failure_notice",
+        body: {
+          tells: waitNoticeName(shown),
+          text: textOf(shown),
+          ...(forMembers && { for_members: textOf(forMembers) }),
+          locale,
+          ...(asker === null ? {} : { mention_user_ids: [asker] }),
+          ...(notice.is === "armed" ? { wait_id: wait.id } : {}),
+        },
+      }),
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: null,
       sessionId: isSessionWait(wait) ? wait.place.sessionId : null,
       sessionLinkId: link.id,
-      body: {
-        text: textOf(shown),
-        ...(forMembers && { for_members: textOf(forMembers) }),
-        locale,
-        ...(asker === null ? {} : { mention_user_ids: [asker] }),
-        ...(notice.is === "armed" ? { wait_id: wait.id } : {}),
-      },
       dedupeKey,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey });

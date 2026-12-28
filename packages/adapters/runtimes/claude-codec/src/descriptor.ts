@@ -1,6 +1,7 @@
 import type { RuntimeDescriptor } from "@werft-ai/runtime-core";
 
 import { CLAUDE_CHECKPOINT_ENGINE } from "./checkpoint-codec.ts";
+import { CLAUDE_TELEMETRY } from "./telemetry.ts";
 import { CLAUDE_AGENT_SDK_VERSION, CLAUDE_CODE_VERSION } from "./versions.ts";
 
 export const CLAUDE_DESCRIPTOR: RuntimeDescriptor = {
@@ -32,4 +33,5 @@ export const CLAUDE_DESCRIPTOR: RuntimeDescriptor = {
   toolEnv: "engine_inherited",
   secretEnv: "none",
   instructionFiles: ["AGENTS.md", "CLAUDE.md"],
+  telemetry: CLAUDE_TELEMETRY,
 };

@@ -107,6 +107,12 @@ async function drain(
   return { posted, asked, drained };
 }
 
+/** A channel the agent answers in, that is not the company's alone. */
+const besides =
+  (sharing: "external" | null): Deps["sharingOf"] =>
+  (_row, use) =>
+    Promise.resolve(use === "call" ? "internal" : sharing);
+
 const texts = (sent: { posted: SurfaceOutboxBody[] }) =>
   sent.posted.map((body) => body.text);
 const never = () => new Promise<Outsiders>(() => {});
@@ -142,8 +148,8 @@ test("[보안] it does not wherever anyone else reads the channel, or that is no
         throw new Error("no answer");
       },
     },
-    "another organization shares it": { sharingOf: async () => "external" },
-    "its sharing is not known": { sharingOf: async () => null },
+    "another organization shares it": { sharingOf: besides("external") },
+    "its sharing is not known": { sharingOf: besides(null) },
     "the stored list is not of members alone": {
       readByMembersOnly: async () => false,
     },
@@ -157,6 +163,23 @@ test("[보안] it does not wherever anyone else reads the channel, or that is no
     });
   }
 });
+
+test.each([
+  ["internal", { ...PLAIN, thread_if_refused: true }],
+  ["external", PLAIN],
+  [null, PLAIN],
+] as const)(
+  "a line for one person falls back to the thread only where a post goes: %s",
+  async (sharing, body) => {
+    const line = {
+      ...row("1", { ...PLAIN, thread_if_refused: true }),
+      kind: "notice" as const,
+      surfaceUserId: "U0KIM",
+    };
+    const sent = await drain([[line]], { sharingOf: async () => sharing });
+    expect(sent.posted).toEqual([body]);
+  },
+);
 
 test("a row with no such line asks nothing", async () => {
   const sent = await drain([[row("notice", PLAIN)]], { outsidersIn: never });
@@ -241,7 +264,7 @@ test.each([
     { outsidersIn: async (): Promise<Outsiders> => "unknown" },
     false,
   ],
-  ["another company too", { sharingOf: async () => "shared" as never }, false],
+  ["another company too", { sharingOf: besides("external") }, false],
   ["someone just joined", { readByMembersOnly: async () => false }, false],
 ] as const)(
   "a routine draft says which places cannot be read, and why, where its channel is read by members alone: %s",
@@ -293,7 +316,7 @@ test("a look-around's card names only the channels seen to be public as it is se
   const channelPlace: Deps["slack"]["channelPlace"] = async (_token, id) => {
     if (id === "C0DOWN") throw new Error("no answer");
     const kind = id === "C0OPEN" ? "public_channel" : "private_channel";
-    return { kind, sharing: "internal" };
+    return { kind, sharing: "internal", organizations: [] };
   };
   const looked = async (slack: object) =>
     (await drain([[card]], { slack: slack as Deps["slack"] })).posted[0]
@@ -305,7 +328,7 @@ test("a look-around's card names only the channels seen to be public as it is se
 const READERS: [string, Parameters<typeof drain>[1], boolean][] = [
   ["members alone", {}, true],
   ["a guest too", { outsidersIn: async () => "present" }, false],
-  ["another company too", { sharingOf: async () => "external" }, false],
+  ["another company too", { sharingOf: besides("external") }, false],
   ["who is not known", { outsidersIn: async () => "unknown" }, false],
 ];
 

@@ -13,8 +13,11 @@ import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { agentSummaries } from "./agents/agent-summaries.ts";
 import {
+  createPostgresSessionFleet,
   createPostgresSessionReader,
+  createPostgresTimelineStore,
   createPostgresUsageReader,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
@@ -221,8 +224,12 @@ test("the agents a member may not see stand in one row, and no part of the answe
   }
 });
 
-test("the rows add up to the counts, for each reader and filter", async () => {
-  for (const userId of [member, colleague])
+test.each([
+  ["a member", () => member],
+  ["a colleague", () => colleague],
+])(
+  "the rows add up to the counts for %s, whatever the filter",
+  async (_, userId) => {
     for (const filter of [
       {},
       { status: "idle" },
@@ -231,7 +238,7 @@ test("the rows add up to the counts, for each reader and filter", async () => {
       // Naming a hidden agent finds none of its sessions.
       { agent_id: secrets[0]?.id },
     ] as CountSessionsQuery[]) {
-      const { agents = [], counts } = await count(userId, {
+      const { agents = [], counts } = await count(userId(), {
         ...filter,
         by: "agent",
       });
@@ -240,7 +247,7 @@ test("the rows add up to the counts, for each reader and filter", async () => {
           agents.reduce((sum, row) => sum + row.sessions[status], 0),
           `${JSON.stringify(filter)} ${status}`,
         ).toBe(counts[status]);
-      expect(await count(userId, filter)).toEqual({
+      expect(await count(userId(), filter)).toEqual({
         counts,
         total: Object.entries(counts).reduce(
           (sum, [status, n]) => sum + (status === "cut_off" ? 0 : n),
@@ -248,16 +255,20 @@ test("the rows add up to the counts, for each reader and filter", async () => {
         ),
       });
     }
+  },
+);
+
+test("naming a hidden agent gives no row", async () => {
   expect(
     (await count(member, { agent_id: secrets[0]?.id, by: "agent" })).agents,
   ).toEqual([]);
 });
 
-test("both reads run with JIT off, and the connection they ran on keeps its own setting", async () => {
+test("the counts, the fleet's figures and the timeline are read with JIT off, and the connection they ran on keeps its own setting", async () => {
   const settingOf = async (on: Pick<PGlite, "query">) =>
     (await on.query<{ jit: string }>("SHOW jit")).rows[0]?.jit;
   const readWith: (string | undefined)[] = [];
-  // Asked on the transaction itself just before each count is.
+  // Asked on the transaction itself just before each read is.
   const watched = new Proxy(client, {
     get(target, key) {
       if (key !== "transaction") {
@@ -269,7 +280,8 @@ test("both reads run with JIT off, and the connection they ran on keeps its own 
           run({
             ...tx,
             query: async (text, params, options) => {
-              if (text.includes("count(*)")) readWith.push(await settingOf(tx));
+              if (/^\s*(select|with)\b/i.test(text))
+                readWith.push(await settingOf(tx));
               return tx.query(text, params, options);
             },
           }),
@@ -277,10 +289,33 @@ test("both reads run with JIT off, and the connection they ran on keeps its own 
     },
   });
   await client.exec("SET jit = on");
-  await createPostgresSessionReader(
-    drizzle(watched, { schema }) as unknown as Database,
-  ).countSessions(ws, { by: "agent" }, viewerOf(member));
-  expect(readWith).toEqual(["off", "off"]);
+  const through = drizzle(watched, { schema }) as unknown as Database;
+  const viewer = viewerOf(member);
+  await createPostgresSessionReader(through).countSessions(
+    ws,
+    { by: "agent" },
+    viewer,
+  );
+  expect(readWith.splice(0)).toEqual(["off", "off", "off"]);
+  const fleet = createPostgresSessionFleet(through);
+  await fleet.costOf(ws, {}, viewer);
+  expect(readWith.splice(0)).toEqual(["off"]);
+  await fleet.agentFleet(ws, [known.id], viewer);
+  expect(readWith.splice(0)).toEqual(["off", "off", "off"]);
+  // The live counts and the parked ones; the small reads beside them stay out.
+  await agentSummaries(through, ws, [known.id], viewer);
+  expect(readWith.splice(0)).toEqual(["off", "off"]);
+  await createPostgresTimelineStore(through).sessionEvents({
+    workspaceId: ws,
+    since: new Date(0).toISOString(),
+    until: new Date().toISOString(),
+    agentId: null,
+    outcome: null,
+    cursor: undefined,
+    limit: 50,
+    viewer,
+  });
+  expect(readWith).toEqual(["off"]);
   expect(await settingOf(client)).toBe("on");
 });
 
@@ -349,6 +384,16 @@ test("each figure is the length of the list it opens, for readers of different r
       ).toBe(ids.length);
       lists[status] = ids.length;
     }
+    const card = (
+      await agentSummaries(db, ws, [known.id], viewerOf(userId))
+    ).get(known.id);
+    const row = agents.find(({ agent }) => agent?.id === known.id)?.sessions;
+    // Outside the team that manages the agent there is no card at all.
+    expect([card?.running_count, card?.needs_input_count]).toEqual(
+      userId === colleague
+        ? [undefined, undefined]
+        : [row?.running, row?.needs_input],
+    );
     return lists;
   };
   expect(await listed(member, "idle")).toEqual(expect.arrayContaining(lost));

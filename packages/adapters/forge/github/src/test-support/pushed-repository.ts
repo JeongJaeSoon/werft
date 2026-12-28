@@ -140,13 +140,12 @@ export async function startPushedRepositories(
         });
         const pusher = createGitPusher({
           scanner: {
-            async scan(files, own = "") {
-              if (!`${own}/`.startsWith(`${directory}/`)) {
-                throw new Error(
-                  "the scan was given no place on the push's disk",
-                );
+            async scan(files) {
+              for (const file of files) {
+                if (!("from" in file && file.from.startsWith(`${directory}/`)))
+                  throw new Error("the scan was given a file off the disk");
               }
-              return await scanner.scan(files, own);
+              return await scanner.scan(files);
             },
           },
           gitRunner: async (args, settings) => {

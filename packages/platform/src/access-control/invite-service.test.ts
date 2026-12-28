@@ -282,11 +282,11 @@ describe("invite service", () => {
                   administeredAgents: [],
                   teams: [],
                   lastActiveAt: null,
-                  photoVersion: "a1",
                 },
               ]
             : [],
         next_cursor: "next",
+        total: 7,
       }),
     });
     const admin = user(ADMIN, "admin");
@@ -303,13 +303,13 @@ describe("invite service", () => {
           user_id: MEMBER,
           disabled_at: null,
           primary_owner: true,
-          photo_url: `/v1/members/${MEMBER}/photo?v=a1`,
           actions: expect.objectContaining({
             disable: { allowed: false, reason: "primary_owner" },
           }),
         }),
       ],
       next_cursor: "next",
+      total: 7,
       assignable_roles: ["admin", "member"],
     });
   });

@@ -257,6 +257,11 @@ export function createPostgresLookAroundPosts(
         kind: "look_around_post",
         threadTs: "",
         body: asWerftNotice({
+          tells: (row.place_reads ?? []).some(
+            ({ news, told }) => news === "unread" && told,
+          )
+            ? "look_around.unread"
+            : "look_around.readable",
           text: notice.text,
           for_members: notice.forMembers,
           ...(row.members_only && { members_only: true }),

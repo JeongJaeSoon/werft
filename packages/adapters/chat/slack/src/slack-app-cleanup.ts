@@ -1,5 +1,6 @@
 import type { SlackAppCleanup, SlackAppCleanupStep } from "@werft-ai/contracts";
 import {
+  KeyServiceError,
   SessionServiceError,
   type SurfaceAppCleanupOutcome,
   type SurfaceAppCleanupStore,
@@ -54,7 +55,7 @@ const FINISH_ATTEMPTS = 3;
  * Records an app Slack has just made. When it cannot be (its row was
  * replaced meanwhile, its agent deleted, the database away) the app is taken
  * out of Slack again, so the next creation leaves no second one behind; null
- * then.
+ * then, or the KeyServiceError that kept its secrets from being sealed.
  */
 export async function recordCreatedSlackApp(
   apps: Pick<SurfaceAppLifecycle, "finishCreate" | "bookUnkeptApp"> &
@@ -62,10 +63,13 @@ export async function recordCreatedSlackApp(
   cleanups: SlackAppCleanups,
   input: Parameters<SurfaceAppLifecycle["finishCreate"]>[0],
 ): Promise<SurfaceAppRecord | null> {
+  let failure: unknown;
   for (let attempt = 1; attempt <= FINISH_ATTEMPTS; attempt += 1) {
     try {
       return await apps.finishCreate(input);
-    } catch {}
+    } catch (error) {
+      failure = error;
+    }
   }
   const { workspaceId, slackAppId } = input;
   const made = { appId: input.created.appId, maker: input.tokenUserId };
@@ -84,6 +88,7 @@ export async function recordCreatedSlackApp(
     .catch(() => unstored);
   if (tried === null) return apps.find(workspaceId, slackAppId);
   await cleanups.run(tried);
+  if (failure instanceof KeyServiceError) throw failure;
   return null;
 }
 
@@ -216,7 +221,7 @@ export function createSlackAppCleanups(deps: {
       // The try's lease runs out and another one follows.
       deps.logger?.warn("Slack app delete cleanup not recorded", {
         slack_app_id: tried.slackAppId,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
     return cleanup;

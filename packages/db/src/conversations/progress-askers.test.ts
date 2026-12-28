@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   createConversationReadTools,
+  createTopicSessionChecks,
   hashConversationCallToken,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -41,6 +42,7 @@ import {
 } from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import { createPostgresTopicTurnContexts } from "./context-fragments.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { takeMentionCarried } from "./slack-turn-inputs.ts";
@@ -534,5 +536,312 @@ describe("a thread's task is told only to those who may see it", () => {
     } finally {
       inPrivate.add(userId);
     }
+  });
+
+  test("a mention by one who may not use the agent now is told nothing of it", async () => {
+    const place = await threadWithTask();
+    expect(await told(await asked(place, ["noAgent"], true))).toEqual(NOTHING);
+  });
+
+  /** Runs `then` with "sees" no longer let to use the agent. */
+  async function withoutTheAgent(then: () => Promise<void>) {
+    const admin = {
+      workspaceId: ws,
+      agentId,
+      userId: people.get("sees") as string,
+    };
+    await db
+      .delete(schema.agentAdmins)
+      .where(eq(schema.agentAdmins.userId, admin.userId));
+    try {
+      await then();
+    } finally {
+      await db.insert(schema.agentAdmins).values(admin);
+    }
+  }
+
+  test("nor a turn asked for by an account linked to no one, whatever is kept of its posts", async () => {
+    for (const [asker, expected] of [
+      ["sees", EVERYTHING],
+      ["unlinked", NOTHING],
+    ] as const) {
+      const turn = await asked(await threadWithTask(), ["sees"], true);
+      await db
+        .update(schema.conversationTurns)
+        .set({
+          requesterKind: "slack_user",
+          requesterId: ASKERS[asker],
+          inputPosts: null,
+        })
+        .where(eq(schema.conversationTurns.id, turn.turnId));
+      expect(await told(turn)).toEqual(expected);
+    }
+  });
+
+  test("each read of a turn is judged by what its people may do then", async () => {
+    const turn = await asked(await threadWithTask(), ["sees"], true);
+    expect(await told(turn)).toEqual(EVERYTHING);
+    await withoutTheAgent(async () => {
+      expect(await told(turn)).toEqual(NOTHING);
+    });
+    expect(await told(turn)).toEqual(EVERYTHING);
+  });
+
+  describe("the engine session a thread's turns go on in", () => {
+    const runtimeId = conversationRuntimeIdSchema.parse(randomUUID());
+
+    /** Hands turns out as the control host does, over the real store and tools. */
+    function handing() {
+      const checks = createTopicSessionChecks({
+        contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
+        turns: createPostgresConversationReadToolStore(db),
+        instructions: async () => "",
+        progress: tools().progress,
+      });
+      return {
+        async out(turn: Held) {
+          const [row] = await db
+            .select()
+            .from(schema.conversationTurns)
+            .where(eq(schema.conversationTurns.id, turn.turnId));
+          return await checks.handOut(
+            {
+              turn_id: turn.turnId,
+              input: { text: "how is it going?" },
+              fresh_input: { text: "" },
+              scope: {
+                workspace_id: ws,
+                agent_id: agentId,
+                conversation_id: row?.conversationId,
+                topic_id: row?.topicId,
+              },
+            } as never,
+            runtimeId,
+            true,
+          );
+        },
+        async end(turn: Held, completed = true) {
+          await db.execute(sql`
+            UPDATE conversation_turn_queue SET state = 'ended',
+              outcome = '{}'::jsonb, ended_at = now(), lease_id = NULL,
+              runtime_id = NULL, lease_expires_at = NULL
+            WHERE turn_id = ${turn.turnId}::uuid`);
+          await db.execute(
+            completed
+              ? sql`UPDATE conversation_turns SET state = 'decided',
+                  decision = 'no_reply', ended_at = now()
+                  WHERE id = ${turn.turnId}::uuid`
+              : sql`UPDATE conversation_turns SET state = 'no_decision',
+                  ended_at = now() WHERE id = ${turn.turnId}::uuid`,
+          );
+          checks.ended(turn.turnId, completed);
+        },
+      };
+    }
+
+    /** A task of another thread that only "sees" is shown: its giver is theirs. */
+    async function ownTask() {
+      const { title } = await threadWithTask();
+      const giver = randomUUID();
+      await db.insert(sessions).values({
+        id: giver,
+        ownerId: ws,
+        workspaceId: ws,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        agentReleaseId: release,
+        createdByUserId: people.get("sees") as string,
+      });
+      await db.insert(sessionShares).values({
+        sessionId: giver,
+        ownerId: ws,
+        workspaceId: ws,
+        scope: "private",
+      });
+      await db
+        .update(sessions)
+        .set({ handedFromSessionId: giver, handedByAgentId: agentId })
+        .where(eq(sessions.title, title));
+      return title;
+    }
+
+    test("goes on for people who may each see what it may hold", async () => {
+      const place = await threadWithTask();
+      const { out, end } = handing();
+      for (const [by, session] of [
+        [["sees"], "drop"],
+        [["sees"], "keep"],
+        [["seesToo"], "keep"],
+        [["seesToo", "sees"], "keep"],
+      ] as const) {
+        const turn = await asked(place, by, false);
+        expect((await out(turn)).topic_session).toBe(session);
+        await end(turn);
+      }
+    });
+
+    test("starts anew for one who may see no task, after a turn that could list some", async () => {
+      const elsewhere = await threadWithTask();
+      const place = await threadWithTask(PUBLIC, "private");
+      const { out, end } = handing();
+      const first = await asked(place, ["sees"], true);
+      expect((await out(first)).left_out_tools).toEqual(["read_task_progress"]);
+      expect(await read(first, "list_open_tasks")).toContain(elsewhere.title);
+      await end(first);
+      const second = await asked(place, ["unlinked"], false);
+      const { left_out_tools, topic_session } = await out(second);
+      expect(left_out_tools).toHaveLength(2);
+      expect(topic_session).toBe("drop");
+    });
+
+    test("starts anew for one who may not see a task that it may hold, ended since or not", async () => {
+      // The one still open would hide what the ended one alone does.
+      for (const ended of [true, false]) {
+        const place = await threadWithTask();
+        const title = await ownTask();
+        const { out, end } = handing();
+        const first = await asked(place, ["sees"], true);
+        await out(first);
+        expect(await read(first, "list_open_tasks")).toContain(title);
+        if (ended) {
+          await db
+            .update(sessions)
+            .set({
+              admissionState: "closed",
+              status: "stopped",
+              updatedAt: new Date(),
+            })
+            .where(eq(sessions.title, title));
+        }
+        await end(first);
+        const second = await asked(place, ["seesToo"], true);
+        const handed = await out(second);
+        expect(await read(second, "list_open_tasks")).not.toContain(title);
+        expect(handed).not.toHaveProperty("left_out_tools");
+        expect([ended, handed.topic_session]).toEqual([ended, "drop"]);
+        // What it starts anew holds no more than they see.
+        await end(second);
+        const third = await asked(place, ["seesToo"], true);
+        expect((await out(third)).topic_session).toBe("keep");
+      }
+    });
+
+    test("a session its thread holds counts as its task, whoever asked for it", async () => {
+      const place = await threadWithTask(PUBLIC, "private");
+      const [task] = await db
+        .update(sessions)
+        .set({ parentConversationId: null })
+        .where(eq(sessions.title, place.title))
+        .returning({ id: sessions.id });
+      const store = createPostgresConversationReadToolStore(db);
+      const { turnId } = await asked(place, ["sees"], true);
+      const turn = await store.toolTurn(turnId);
+      if (turn === null) throw new Error("no turn");
+      const unseen = await store.unseenTasks({
+        turn,
+        people: [],
+        since: new Date(),
+      });
+      expect(unseen.map(({ sessionId }) => sessionId)).toContain(
+        task?.id as string,
+      );
+    });
+
+    test("starts anew once a task it may hold left its thread or was hidden", async () => {
+      const left = async (title: string) => {
+        const [task] = await db
+          .update(sessions)
+          .set({ createdByUserId: people.get("sees") as string })
+          .where(eq(sessions.title, title))
+          .returning({ id: sessions.id });
+        await db.insert(sessionShares).values({
+          sessionId: task?.id as string,
+          ownerId: ws,
+          workspaceId: ws,
+          scope: "private",
+        });
+      };
+      const hide = (title: string) =>
+        db.execute(sql`INSERT INTO hidden_sessions (hidden_id, session_id, relation)
+          SELECT gen_random_uuid(), id, 'own' FROM sessions WHERE title = ${title}`);
+      for (const goes of [left, hide]) {
+        const place = await threadWithTask();
+        const elsewhere = await threadWithTask();
+        const { out, end } = handing();
+        const first = await asked(place, ["sees"], true);
+        await out(first);
+        await end(first);
+        await goes(elsewhere.title);
+        const second = await asked(place, ["sees"], true);
+        expect((await out(second)).topic_session).toBe("drop");
+      }
+    });
+
+    test("goes on past a task made only after its last turn", async () => {
+      const place = await threadWithTask();
+      const { out, end } = handing();
+      const first = await asked(place, ["seesToo"], true);
+      await out(first);
+      await end(first);
+      await db
+        .update(sessions)
+        .set({ createdAt: new Date(Date.now() + 5 * 60_000) })
+        .where(eq(sessions.title, await ownTask()));
+      const second = await asked(place, ["seesToo"], true);
+      expect((await out(second)).topic_session).toBe("keep");
+    });
+
+    test("a failed turn tried again is judged anew, and goes on in nothing", async () => {
+      const place = await threadWithTask();
+      const { out, end } = handing();
+      const first = await asked(place, ["sees"], true);
+      expect(await out(first)).not.toHaveProperty("left_out_tools");
+      expect(await told(first)).toEqual(EVERYTHING);
+      await end(first, false);
+      await withoutTheAgent(async () => {
+        const again = await asked(place, ["sees"], true, first);
+        const handed = await out(again);
+        expect(handed.topic_session).toBe("drop");
+        expect(handed.left_out_tools).toHaveLength(2);
+        expect(await told(again)).toEqual(NOTHING);
+      });
+    });
+
+    test("tells one who may see no task of an open proposal, but not what only its draft says", async () => {
+      const place = await threadWithTask(PUBLIC, "private");
+      const { out, end } = handing();
+      const first = await asked(place, ["sees"], true);
+      await end(first);
+      const [row] = await db
+        .select()
+        .from(schema.conversationTurns)
+        .where(eq(schema.conversationTurns.id, first.turnId));
+      await db.insert(schema.taskProposals).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        agentId,
+        conversationId: row?.conversationId,
+        topicId: row?.topicId,
+        turnId: first.turnId,
+        state: "open",
+        effect: "none",
+        sourceTs: first.firstTs,
+        installationId,
+        teamId: TEAM,
+        channelId: place.channelId,
+        threadTs: place.ts,
+        openedAt: new Date(),
+        expiresAt: new Date(Date.now() + 3_600_000),
+        draft: {
+          goal: "finish the export of the ledger",
+          doneWhen: "done",
+          repository: null,
+        },
+      } as never);
+      const second = await asked(place, ["unlinked"], false);
+      const { fresh_input } = await out(second);
+      expect(fresh_input.text).toContain("[open proposal]");
+      expect(fresh_input.text).not.toContain("ledger");
+    });
   });
 });

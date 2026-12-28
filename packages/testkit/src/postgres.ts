@@ -83,13 +83,16 @@ export async function createTempDatabase(
       // A pool's end() resolves before its backends have read the goodbye;
       // forced off first, each answers an idle client a FATAL that the ended
       // pool raises as an unhandled error (Bun 1.4 reads past end()).
-      for (let waited = 0; waited < 2_000; waited += 20) {
+      // The first looks come close together: every test waits here once.
+      let pause = 1;
+      for (let waited = 0; waited < 2_000; waited += pause) {
         const { rows } = await pool.query<{ connected: number }>(
           "SELECT count(*)::int AS connected FROM pg_stat_activity WHERE datname = $1",
           [name],
         );
         if (rows[0]?.connected === 0) break;
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        pause = Math.min(pause * 2, 20);
+        await new Promise((resolve) => setTimeout(resolve, pause));
       }
       await pool.query(`DROP DATABASE IF EXISTS ${quoted} WITH (FORCE)`);
     });
@@ -141,7 +144,9 @@ function migrationsDigest(): string {
       .update(content)
       .update("\0");
   }
-  hash.update(readFileSync(join(db, "src", "migrate.ts")));
+  for (const file of ["migrate.ts", "migration-journal.ts"]) {
+    hash.update(readFileSync(join(db, "src", file)));
+  }
   hash.update(DEFAULT_AGENT_BUDGETS_SQL);
   return hash.digest("hex").slice(0, 16);
 }

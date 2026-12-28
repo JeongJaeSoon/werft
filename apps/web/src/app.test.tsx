@@ -91,7 +91,10 @@ describe("상태 화면", () => {
   test("bootstrap 화면은 어드민 유무를 단정하지 않고 안내를 한 번만 한다", async () => {
     renderAt("/bootstrap", {});
     expect(
-      await screen.findByRole("heading", { name: "첫 어드민 만들기" }),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "설정 링크로 열어야 합니다",
+      }),
     ).toBeDefined();
     expect(screen.queryByText("아직 어드민이 없습니다")).toBeNull();
     expect(screen.getAllByText(/setup-link 명령/)).toHaveLength(1);
@@ -115,9 +118,6 @@ describe("workspace shell", () => {
   test("/auth/me의 사용자·워크스페이스와 bootstrap checklist를 보인다", async () => {
     renderAt("/", meOk);
     expect(await screen.findByRole("heading", { name: "현황" })).toBeDefined();
-    expect(
-      screen.getByText("워크스페이스가 지금 어떤지와 어드민이 볼 일입니다."),
-    ).toBeDefined();
     const steps = within(
       await screen.findByRole("region", { name: "시작하기" }),
     ).getAllByRole("listitem");
@@ -192,7 +192,7 @@ describe("workspace shell", () => {
     test("다시 물어도 502면 잠시 뒤 다시 시도하라고 말한다", async () => {
       const { api } = renderAt(
         "/",
-        { ...meOk, "GET /v1/sessions": gateway },
+        { ...meOk, "GET /v1/overview": gateway },
         "ko",
         retrying,
       );
@@ -203,13 +203,9 @@ describe("workspace shell", () => {
           )
         ).length,
       ).toBeGreaterThan(0);
-      // Home reads several lists of sessions; each is asked exactly so often.
-      const perList = new Map<string, number>();
-      for (const { search } of callsTo(api.calls, "/v1/sessions"))
-        perList.set(search, (perList.get(search) ?? 0) + 1);
-      expect(perList.size).toBeGreaterThan(0);
-      for (const count of perList.values())
-        expect(count).toBe(retrying.length + 1);
+      expect(callsTo(api.calls, "/v1/overview")).toHaveLength(
+        retrying.length + 1,
+      );
     });
 
     test("502를 받은 로그아웃은 다시 보내지 않는다", async () => {
@@ -823,7 +819,7 @@ describe("i18n·반응형·키보드", () => {
     await screen.findByRole("button", { name: /^Owner/ });
     // The home reads have gone out by now; a stream would have gone with them.
     await waitFor(() =>
-      expect(callsTo(api.calls, "/v1/my-teams").length).toBeGreaterThan(0),
+      expect(callsTo(api.calls, "/v1/overview").length).toBeGreaterThan(0),
     );
     expect(callsTo(api.calls, "/v1/console/stream")).toEqual([]);
   });

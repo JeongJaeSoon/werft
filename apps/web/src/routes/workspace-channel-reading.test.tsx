@@ -5,6 +5,8 @@ import {
   json,
   me,
   memberMe,
+  SLACK_APPROVALS,
+  slackApprovals,
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
@@ -19,6 +21,26 @@ const reads: Routes = {
   [`GET /v1/workspaces/${WORKSPACE_ID}/slack-apps`]: () =>
     json(200, { items: [] }),
 };
+
+/** Apps that wait for approval, each for the one feature named. */
+const approvals =
+  (...apps: [name: string, feature: "channel_search" | "reactions"][]) =>
+  (request: Request) =>
+    json(
+      200,
+      slackApprovals(
+        apps.map(([name, feature]) => ({
+          slack_app_id: crypto.randomUUID(),
+          agent: { id: crypto.randomUUID(), name },
+          team_name: null,
+          state: "needs_approval",
+          missing_features: [{ feature, scopes: [feature] }],
+          last_started: null,
+          last_approved: null,
+        })),
+        new URL(request.url).searchParams,
+      ),
+    );
 
 const section = async () =>
   within(await screen.findByRole("region", { name: "Slack 채널 읽기" }));
@@ -124,6 +146,12 @@ describe("how agents read Slack channels", () => {
           },
         });
       },
+      [`GET ${SLACK_APPROVALS}`]: approvals(
+        ["정산 도우미", "channel_search"],
+        ["문의 분류", "channel_search"],
+        ["리뷰 도우미", "reactions"],
+        ["배포 도우미", "channel_search"],
+      ),
       [`POST ${READING}`]: async (request: Request) => {
         const sent = (await request.json()) as { channel_search: boolean };
         on = sent.channel_search;
@@ -132,23 +160,28 @@ describe("how agents read Slack channels", () => {
       },
     });
     const user = await setupUser();
-    const box = await screen.findByRole("region", { name: "Slack 채널 검색" });
+    const box = await screen.findByRole("region", { name: "공개 채널 검색" });
     const toggle = within(box).getByRole("switch", {
-      name: "모든 공개 채널에서 찾기",
+      name: "들어가지 않은 공개 채널에서도 찾기",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(box.textContent).toContain("한 번 더 승인해야 검색합니다");
+    // 리뷰 도우미 waits for another permission.
+    expect(
+      await within(box).findByText("다시 승인해야 하는 앱 3개"),
+    ).toBeDefined();
+    expect(box.textContent).toContain("정산 도우미, 문의 분류 외 1개. Slack에");
+    expect(box.textContent).not.toContain("리뷰 도우미");
     expect(
       within(box)
-        .getByRole("link", { name: "Slack 앱 승인" })
+        .getByRole("link", { name: "승인하러 가기" })
         .getAttribute("href"),
-    ).toBe("/agents/slack-approvals");
+    ).toBe("/agents/slack-approvals?feature=channel_search");
     await user.click(toggle);
     await waitFor(() =>
       expect(toggle.getAttribute("aria-disabled")).toBe("true"),
     );
     saving.resolve();
-    await screen.findByText("Slack 채널 검색을 저장했습니다.");
+    await screen.findByText("공개 채널 검색을 저장했습니다.");
     expect(
       api.calls.filter((call) => call.path === READING).map((c) => c.body),
     ).toEqual([
@@ -161,6 +194,27 @@ describe("how agents read Slack channels", () => {
     await waitFor(() =>
       expect(toggle.getAttribute("aria-checked")).toBe("false"),
     );
+    expect(box.textContent).not.toContain("다시 승인해야 하는 앱");
+  });
+
+  test("with no app to approve for the search, no row and no link to the approvals", async () => {
+    const { api } = renderAt(SLACK, {
+      ...reads,
+      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      [`GET ${SLACK_APPROVALS}`]: approvals(["리뷰 도우미", "reactions"]),
+    });
+    const box = await screen.findByRole("region", { name: "공개 채널 검색" });
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (call) =>
+            call.path === SLACK_APPROVALS &&
+            call.search.includes("feature=channel_search"),
+        ),
+      ).toBe(true),
+    );
+    expect(box.textContent).not.toContain("다시 승인해야 하는 앱");
+    expect(within(box).queryByRole("link")).toBeNull();
   });
 
   test("[보안] a member reads the search switch and gets no working one", async () => {
@@ -168,7 +222,7 @@ describe("how agents read Slack channels", () => {
       ...reads,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    const box = await screen.findByRole("region", { name: "Slack 채널 검색" });
+    const box = await screen.findByRole("region", { name: "공개 채널 검색" });
     const toggle = within(box).getByRole("switch");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(toggle.hasAttribute("disabled")).toBe(true);

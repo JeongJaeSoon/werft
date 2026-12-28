@@ -224,7 +224,9 @@ object_store() {
 # scripts/lib/checkpoint-pins-cli.ts against the project's published
 # postgres port, with the credentials that container was started with, and
 # the chosen store. It is the one step that needs the production codec,
-# which only this checkout's bun has.
+# which only this checkout's bun has. SETTINGS_PG_PASSWORD, which test-ops.sh
+# exports for its own project once the database took it, goes before the
+# container's: a container keeps the password it was made with.
 checkpoint_pins() {
   local project="$1" bucket="$2"
   shift 2
@@ -233,6 +235,7 @@ checkpoint_pins() {
   pg_user="$(container_env "$project" postgres POSTGRES_USER)"
   pg_db="$(container_env "$project" postgres POSTGRES_DB)"
   pg_password="$(container_env "$project" postgres POSTGRES_PASSWORD)"
+  [ -z "${SETTINGS_PG_PASSWORD:-}" ] || pg_password="$SETTINGS_PG_PASSWORD"
   DATABASE_URL="postgresql://$(uri_escape "$pg_user"):$(uri_escape "$pg_password")@127.0.0.1:${pg_port}/$(uri_escape "$pg_db")" \
     with_object_store "$project" "$bucket" bun_script "${REPO_ROOT}/scripts/lib/checkpoint-pins-cli.ts" "$@"
 }
@@ -241,21 +244,26 @@ uri_escape() {
   jq -rn --arg value "$1" '$value | @uri'
 }
 
-# The migrations this checkout expects, one `<hash> <when> <tag>` per line in
-# the order they run: the numbered ones the journal lists, then the ones named
-# by their time. The hash is sha256 of the whole SQL file, which is what
-# drizzle.__drizzle_migrations records (see packages/db/src/migration-journal.ts),
-# so it compares directly with a dump.
+# `expected_migrations <applied>`: the migrations this checkout expects of the
+# database that recorded <applied>, a JSON list of {hash, when} by time. One
+# `<hash> <when> <tag>` per line in the order they ran: the baseline, or what it
+# replaced where the database is older than it, then the later ones. The hash is
+# sha256 of the whole SQL file, which is what drizzle.__drizzle_migrations
+# records (see packages/db/src/migration-journal.ts), so it compares directly
+# with a dump.
 expected_migrations() {
-  local journal="${MIGRATIONS_DIR}/meta/_journal.json"
-  [ -r "$journal" ] || die "migration journal not found: $journal"
-  {
-    jq -r '.entries[] | "\(.when) \(.tag)"' "$journal"
-    ls "$MIGRATIONS_DIR" | LC_ALL=C sort | jq -rR 'capture("^(?<tag>(?<at>[0-9]{14})_.*)\\.sql$")
-      | "\(.at | strptime("%Y%m%d%H%M%S") | mktime * 1000) \(.tag)"'
-  } | while read -r when tag; do
-    printf '%s %s %s\n' "$(sha256_file "${MIGRATIONS_DIR}/${tag}.sql")" "$when" "$tag"
-  done
+  local baseline="${MIGRATIONS_DIR}/baseline.json" first when tag
+  [ -r "$baseline" ] || die "migration list not found: $baseline"
+  first="$(printf '%s' "$1" | jq -r '.[0].when // empty')"
+  ls "$MIGRATIONS_DIR" | LC_ALL=C sort | jq -rR 'capture("^(?<tag>(?<at>[0-9]{14})_.*)\\.sql$")
+    | "\(.at | strptime("%Y%m%d%H%M%S") | mktime * 1000) \(.tag)"' \
+    | while read -r when tag; do
+      if [ "$tag" = "$(jq -r .tag "$baseline")" ] && [ "${first:-$when}" -lt "$when" ]; then
+        jq -r '.migrations[] | "\(.hash) \(.when) \(.tag)"' "$baseline"
+      else
+        printf '%s %s %s\n' "$(sha256_file "${MIGRATIONS_DIR}/${tag}.sql")" "$when" "$tag"
+      fi
+    done
 }
 
 # Refuses a backup whose applied migration list is not exactly this checkout's.
@@ -273,15 +281,15 @@ schema_check() {
   fi
   local applied expected
   applied="$(jq -r '.schema.applied[] | "\(.hash) \(.when)"' "$manifest")"
-  expected="$(expected_migrations | cut -d' ' -f1,2)"
-  if [ "$applied" = "$expected" ]; then
+  expected="$(expected_migrations "$(jq -c .schema.applied "$manifest")")"
+  if [ "$applied" = "$(printf '%s\n' "$expected" | cut -d' ' -f1,2)" ]; then
     log "schema: backup matches checkout head $(jq -r '.schema.head_tag' "$manifest")"
     return 0
   fi
   log "schema: backup applied migrations differ from this checkout"
   log "schema: backup head = $(jq -r '.schema.head_tag // "?"' "$manifest") ($(printf '%s\n' "$applied" | grep -c . || true) applied)"
-  log "schema: checkout head = $(expected_migrations | tail -n1 | cut -d' ' -f3) ($(expected_migrations | wc -l | tr -d ' ') expected)"
-  diff <(printf '%s\n' "$expected") <(printf '%s\n' "$applied") >&2 || true
+  log "schema: checkout head = $(printf '%s\n' "$expected" | tail -n1 | cut -d' ' -f3) ($(printf '%s\n' "$expected" | wc -l | tr -d ' ') expected)"
+  diff <(printf '%s\n' "$expected" | cut -d' ' -f1,2) <(printf '%s\n' "$applied") >&2 || true
   return "$EXIT_SCHEMA_MISMATCH"
 }
 

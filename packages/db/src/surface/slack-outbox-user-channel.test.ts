@@ -53,7 +53,7 @@ function entryOf(
     sessionLinkId: null,
     body: { text: "Done." },
     dedupeKey: `${kind}:${channelId}`,
-  };
+  } as SurfaceOutboxEntry;
 }
 
 function rowOf({ appId, surfaceUserId, ...rest }: SurfaceOutboxEntry) {

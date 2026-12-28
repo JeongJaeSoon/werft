@@ -1,4 +1,4 @@
-import { rename } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MAX_PUSH_REFUSAL_FILES } from "@werft-ai/contracts";
 import {
@@ -79,8 +79,11 @@ export function createGitPusher(options: {
   const gitRunner = options.gitRunner ?? defaultGitRunner;
   const roomOf = options.roomOf ?? diskRoom;
 
-  /** git in the bare repository of `directory`, on the disk's room as it is now. */
-  async function gitIn(input: PushRemote & { directory: string }) {
+  /** git in a bare repository of `directory`, on the disk's room as it is now. */
+  async function gitIn(
+    input: PushRemote & { directory: string },
+    name = "repo.git",
+  ) {
     const { directory, headers, remoteUrl } = input;
     const limits = {
       cpuSeconds: CPU_SECONDS,
@@ -100,7 +103,7 @@ export function createGitPusher(options: {
         `http.${remoteUrl}.extraHeader`;
       remoteEnv[`GIT_CONFIG_VALUE_${index + 1}`] = `${name}: ${value}`;
     });
-    const repository = join(directory, "repo.git");
+    const repository = join(directory, name);
     const run = (
       args: readonly string[],
       { remote = false, outputLimitBytes }: RunOptions = {},
@@ -122,13 +125,16 @@ export function createGitPusher(options: {
         },
       );
     /** Fetches objects, checked, and never a tag or a submodule beside them. */
-    const fetch = (refspecs: readonly string[], prune = false) =>
+    const fetch = (
+      refspecs: readonly string[],
+      options: readonly ("--prune" | "--filter=tree:0")[] = [],
+    ) =>
       run(
         [
           ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
           "fetch",
           "--progress",
-          ...(prune ? ["--prune"] : []),
+          ...options,
           "--no-tags",
           "--no-write-fetch-head",
           remoteUrl,
@@ -235,7 +241,11 @@ export function createGitPusher(options: {
         if (input.object !== null) {
           const refusal = await check(git, input, input.object, remote);
           if (refusal !== null) return refusal;
-          const held = await bringsHeldBack(git, input, input.object);
+          const held = await bringsHeldBack(
+            input,
+            input.object,
+            remote.refs.get("HEAD"),
+          );
           if (held !== null) return held;
         }
         if (!(await input.stillAllowed())) {
@@ -377,22 +387,59 @@ export function createGitPusher(options: {
     return await checkSecrets(git, input, { commit, tags, defaultTip, before });
   }
 
-  /** After `check`, which has fetched what the ref held. */
+  /** After `check`, which has fetched what the ref and the default branch hold. */
   async function bringsHeldBack(
-    git: Git,
-    { expected, heldBack }: GitPushInput,
+    input: GitPushInput,
     object: string,
+    defaultTip: string | undefined,
   ): Promise<Refused | null> {
-    const held = new Set(await heldBack?.());
-    if (held.size === 0) return null;
-    const brought = await git.run(
-      ["rev-list", object, ...(expected === null ? [] : ["--not", expected])],
-      { outputLimitBytes: MAX_LISTED_BYTES },
+    const { expected, heldBack } = input;
+    const tips = [...new Set(await heldBack?.())];
+    if (tips.length === 0) return null;
+    // One fetch for however many, of commits alone. It has a repository of
+    // its own, over the push's objects: a filtered fetch marks the one it
+    // goes into as missing some, and the push is sent from the other.
+    const git = await gitIn(input, "held.git");
+    await git.init();
+    await writeFile(
+      join(git.repository, "objects", "info", "alternates"),
+      `${join(input.directory, "repo.git", "objects")}\n`,
     );
-    if (!whole(brought)) {
-      return refused("push_failed", "the pushed commits could not be listed");
-    }
-    return brought.stdout.split("\n").some((commit) => held.has(commit))
+    got(
+      "the commits held back",
+      await git.fetch(
+        tips.map((tip, at) => `+${tip}:refs/held/${at}`),
+        ["--filter=tree:0"],
+      ),
+    );
+    const list = async (args: readonly string[]) => {
+      const listed = await git.run(args, {
+        outputLimitBytes: MAX_LISTED_BYTES,
+      });
+      if (!whole(listed)) {
+        throw new OutsideError("git", "the commits held back were not listed");
+      }
+      return listed.stdout.split("\n").filter(Boolean);
+    };
+    const there = expected === null ? [] : [expected];
+    const tipsBrought = await list([
+      "for-each-ref",
+      "--format=%(objectname)",
+      `--merged=${object}`,
+      ...there.map((commit) => `--no-merged=${commit}`),
+      "refs/held/",
+    ]);
+    // What the default branch has too is no longer theirs alone.
+    const elsewhere = [
+      "--not",
+      ...there,
+      ...(defaultTip === undefined ? [] : [defaultTip]),
+    ];
+    const held = new Set(
+      await list(["rev-list", "--glob=refs/held/*", ...elsewhere]),
+    );
+    const brought = await list(["rev-list", object, ...elsewhere]);
+    return tipsBrought.length > 0 || brought.some((commit) => held.has(commit))
       ? refused("held_back", "the push brings a commit held back from the ref")
       : null;
   }
@@ -446,7 +493,7 @@ export function createGitPusher(options: {
       // One deleted since is no longer there.
       got(
         "the branches",
-        await git.fetch(["+refs/heads/*:refs/push/branches/*"], true),
+        await git.fetch(["+refs/heads/*:refs/push/branches/*"], ["--prune"]),
       );
       secrets = await look([...tips, "--glob=refs/push/branches/*"]);
     }

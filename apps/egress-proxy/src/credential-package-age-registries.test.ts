@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
-import type { PackageHold } from "./package-hold-report.ts";
+import type { PackageHold } from "./package-security/package-hold-report.ts";
 
 const ROUTE_KEY = "r".repeat(40);
 const AUTHORIZER_KEY = "authorizer-test-bearer";
@@ -528,7 +528,7 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
       }).toEqual({
         path,
         status: 403,
-        text: "the packages route cannot tell this path's release age\n",
+        text: "the packages route cannot tell which version this path reads\n",
       });
     }
     expect(reg.seen).toEqual([]);

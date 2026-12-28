@@ -12,18 +12,17 @@ import {
   agentReleaseIdSchema,
   agentVersionIdSchema,
   canonicalJsonOfJson,
-  formerly,
   INT4_MAX,
   namedPeopleSchema,
   PAGE_LIMIT_MAX,
   pageSchema,
   paginationQuerySchema,
+  photoUrlSchema,
   receiptIdSchema,
   sessionIdSchema,
   sha256HexSchema,
   timestampSchema,
   userIdSchema,
-  withFormerNames,
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
@@ -33,6 +32,7 @@ import {
   agentCardSchema,
   mcpServerIdSchema,
 } from "./card.ts";
+import { agentCharacterSchema } from "./character.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
 import {
   dockerPolicySchema,
@@ -63,6 +63,7 @@ export {
   CARD_FORBIDDEN_REMOVED_MESSAGE,
   CARD_FORBIDDEN_SHAPE_ISSUE,
 } from "./card-forbidden.ts";
+export * from "./character.ts";
 export * from "./github-policy.ts";
 export * from "./release.ts";
 export * from "./release-instructions.ts";
@@ -117,6 +118,10 @@ export const agentSchema = z
      * its platform prompt, so a change reaches the sessions started after it.
      */
     description: agentDescriptionSchema.nullable(),
+    character: agentCharacterSchema.optional().meta({
+      description:
+        "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+    }),
     /**
      * The team whose members administer the agent (in the holding team that
      * took agents which had none, only its leads). Every agent has one.
@@ -139,7 +144,11 @@ export const agentSchema = z
          * leaves the workspace keeps their user row, so it still names them.
          */
         stopped_by: z
-          .object({ user_id: userIdSchema, name: z.string() })
+          .object({
+            user_id: userIdSchema,
+            name: z.string(),
+            photo_url: photoUrlSchema,
+          })
           .strict()
           .nullable(),
         reason: z.string(),
@@ -165,10 +174,6 @@ export const agentSchema = z
       }),
     /** The saved settings the agent runs, or null before any activation. */
     active_settings_id: agentReleaseIdSchema.nullable(),
-    active_release_id: formerly(
-      agentReleaseIdSchema.nullable(),
-      "active_settings_id",
-    ),
     activation_revision: activationRevisionSchema,
     /**
      * Always false: nothing moves an agent off a model that left its
@@ -222,8 +227,7 @@ export const agentSchema = z
     created_at: timestampSchema,
     updated_at: timestampSchema,
   })
-  .strict()
-  .overwrite(withFormerNames({ active_settings_id: "active_release_id" }));
+  .strict();
 
 /** Insert-only. `content_sha256` is sha256 over the canonical JSON of the card. */
 export const agentVersionSchema = z
@@ -345,15 +349,9 @@ export const agentDetailSchema = z
      * reads, with the rest in `unreadable_settings`.
      */
     settings_history: z.array(agentReleaseSchema),
-    releases: formerly(z.array(agentReleaseSchema), "settings_history"),
     /** Null also while the active settings are among `unreadable_settings`. */
     active_settings: agentReleaseSchema.nullable(),
-    active_release: formerly(agentReleaseSchema.nullable(), "active_settings"),
     unreadable_settings: z.array(unreadableReleaseSchema),
-    unreadable_releases: formerly(
-      z.array(unreadableReleaseSchema),
-      "unreadable_settings",
-    ),
     /** Those who made `settings_history`. */
     people: namedPeopleSchema,
     /** Bumped by every intent to change what the agent does. */
@@ -361,14 +359,7 @@ export const agentDetailSchema = z
     draft: agentDraftSchema.nullable(),
     effective_behavior: effectiveBehaviorSchema,
   })
-  .strict()
-  .overwrite(
-    withFormerNames({
-      settings_history: "releases",
-      active_settings: "active_release",
-      unreadable_settings: "unreadable_releases",
-    }),
-  );
+  .strict();
 
 export const RELEASE_STATUS_VALUES = [
   "applied",
@@ -390,17 +381,14 @@ export const settingsSaveSchema = z
     status: releaseStatusSchema,
     reason: z.string().min(1).max(128).nullable(),
     settings_id: agentReleaseIdSchema.nullable(),
-    release_id: formerly(agentReleaseIdSchema.nullable(), "settings_id"),
     /** The version this save wrote or resolved to; null when it sent no card. */
     version_id: agentVersionIdSchema.nullable(),
   })
-  .strict()
-  .overwrite(withFormerNames({ settings_id: "release_id" }));
+  .strict();
 
 export const saveAgentResponseSchema = agentDetailSchema
   .extend({
     settings_save: settingsSaveSchema,
-    release: formerly(settingsSaveSchema, "settings_save"),
     warnings: z
       .array(z.enum(AGENT_SAVE_WARNING_VALUES))
       .min(1)
@@ -417,8 +405,7 @@ export const saveAgentResponseSchema = agentDetailSchema
         description: `The line numbers (counting from 1) of the card's \`agents_md\` that look like a secret, such as an API token, a password after its name or a login in a URL. Only the first ${SECRET_LINES_MAX} are listed. The save still stores them, so move the secret to a connection's settings and save again. Only numbers are sent, never the lines. Present exactly when \`warnings\` holds \`agents_md_secret_lines\`.`,
       }),
   })
-  .strict()
-  .overwrite(withFormerNames({ settings_save: "release" }));
+  .strict();
 
 export const deleteAgentResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
@@ -471,14 +458,12 @@ export const agentSummarySchema = z
     connection_id: z.string().min(1).max(128).nullable(),
     /** The active settings', or null before any activation. */
     settings_label: releaseLabelSchema.nullable(),
-    release_label: formerly(releaseLabelSchema.nullable(), "settings_label"),
     /**
      * The model the active settings run, or null before any activation. A
      * screen compares it with its connection's model list to warn when the
      * model has left it.
      */
     settings_model: z.string().min(1).nullable(),
-    release_model: formerly(z.string().min(1).nullable(), "settings_model"),
     /**
      * The model the newest draft names while no settings are active, else
      * null. Absent from a server older than the field.
@@ -566,13 +551,7 @@ export const agentSummarySchema = z
      */
     channels: z.array(z.enum(AGENT_CHANNEL_VALUES)),
   })
-  .strict()
-  .overwrite(
-    withFormerNames({
-      settings_label: "release_label",
-      settings_model: "release_model",
-    }),
-  );
+  .strict();
 
 /**
  * Which `GET /v1/agents/counts` bucket the agent is in: `active` (status
@@ -714,6 +693,10 @@ export const createAgentRequestSchema = z
     description: agentDescriptionInputSchema
       .transform((description) => description ?? undefined)
       .optional(),
+    character: agentCharacterSchema.optional().meta({
+      description:
+        "Left out, the agent gets a kind the workspace's other agents use least.",
+    }),
     /** Admins name any live team; anyone else only a team they are in. */
     managing_team_id: z.uuid({
       error: (issue) =>
@@ -739,7 +722,7 @@ export const createAgentRequestSchema = z
   .strict();
 /**
  * A `card` adds a version unless it equals one the agent already has;
- * `name` and `description` change the row only. A card or a connection
+ * `name`, `description` and `character` change the row only. A card or a connection
  * changes what the agent does: the save then makes a release of it and
  * activates it, unless it equals what the agent already runs (`unchanged`).
  * A connection alone re-saves the card the agent runs now.
@@ -748,6 +731,7 @@ export const updateAgentRequestSchema = z
   .object({
     name: agentNameInputSchema.optional(),
     description: agentDescriptionInputSchema.nullable().optional(),
+    character: agentCharacterSchema.optional(),
     /** Changes the row only, at once; no release is made. */
     packages_enabled: z.boolean().optional(),
     /** Row only, no release. `highest` is refused where the installation has no runtime for it (`isolation_level_unavailable`) unless it is the agent's own; a level below the installation's lowest is refused first (`isolation_level_below_lowest`), with the same exception. */
@@ -780,11 +764,9 @@ export const createAgentReleaseRequestSchema = z
 export const createAgentReleaseResponseSchema = z
   .object({
     settings: agentReleaseSchema,
-    release: formerly(agentReleaseSchema, "settings"),
     created: z.boolean(),
   })
-  .strict()
-  .overwrite(withFormerNames({ settings: "release" }));
+  .strict();
 
 /** CAS: a stale `expected_revision` answers 409 REVISION_CONFLICT. */
 export const activateAgentRequestSchema = z
@@ -797,22 +779,11 @@ export const activateAgentRequestSchema = z
 export const activateAgentResponseSchema = z
   .object({
     active_settings_id: agentReleaseIdSchema,
-    active_release_id: formerly(agentReleaseIdSchema, "active_settings_id"),
     previous_settings_id: agentReleaseIdSchema.nullable(),
-    previous_release_id: formerly(
-      agentReleaseIdSchema.nullable(),
-      "previous_settings_id",
-    ),
     activation_revision: activationRevisionSchema,
     receipt_id: receiptIdSchema.nullable(),
   })
-  .strict()
-  .overwrite(
-    withFormerNames({
-      active_settings_id: "active_release_id",
-      previous_settings_id: "previous_release_id",
-    }),
-  );
+  .strict();
 
 /**
  * GET /v1/connections: the provider connections an agent release may name,

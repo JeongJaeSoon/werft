@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { completeSlackInstallRequestSchema } from "@werft-ai/contracts";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
-import { apiError, json, me } from "../../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
+  me,
+} from "../../test-support/fake-api.ts";
 import {
   appHarness,
   WAITING_SESSIONS,
@@ -423,6 +429,16 @@ describe("Slack install callback over the browser's history", () => {
     );
     expect(posts()).toHaveLength(1);
   });
+
+  test.each([true, false])(
+    "an install the key service kept from being stored says so, not that its end is unknown (retryable: %p)",
+    async (retryable) => {
+      openInBrowser(APPROVED, {
+        [COMPLETE]: () => keyServiceError(retryable),
+      });
+      await waitFor(() => expect(shown()).toBe(KEY_SERVICE_SAID));
+    },
+  );
 
   test("an install Slack's consent screen refused says so", async () => {
     const { posts } = openInBrowser(CALLBACK, {

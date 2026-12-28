@@ -545,16 +545,16 @@ integration("pause on PostgreSQL", () => {
     // The turn's own checkpoint was refused (a dev server still running):
     // nothing covers it, whatever the reason says.
     const uncovered = await idleOn("advisory-uncovered", true);
-    // The exit already hands that gap to an operator; a row from
-    // before that check still meets the pause's own coverage rule.
-    expect((await sessionRow(uncovered.sessionId)).admissionState).toBe(
-      "recovery_required",
-    );
+    // The exit already wrote that turn off to go on from the save; a row
+    // from before it did still meets the pause's own coverage rule.
+    expect(await sessionRow(uncovered.sessionId)).toMatchObject({
+      admissionState: "active",
+      unsavedTurnSequence: 2,
+    });
     await db
       .update(sessions)
       .set({
-        admissionState: "active",
-        status: "idle",
+        unsavedTurnSequence: null,
         checkpointPendingReason: "background_writer",
       })
       .where(eq(sessions.id, uncovered.sessionId));

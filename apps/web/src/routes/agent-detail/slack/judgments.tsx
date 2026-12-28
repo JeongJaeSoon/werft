@@ -213,7 +213,7 @@ export function SlackJudgments({
       })}
       actions={
         manages ? (
-          <MoreLink asChild size="control">
+          <MoreLink asChild size="control" arrow>
             <RouterLink
               to="/agents/$id"
               params={{ id: agentId }}

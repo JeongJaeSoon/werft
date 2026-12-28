@@ -132,7 +132,7 @@ export function createEgressDenialHandler(deps: {
       });
     } catch (error) {
       deps.logger.warn("Egress denial not recorded", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return problem(503, "BACKEND_UNAVAILABLE", "Denial not recorded");
     }

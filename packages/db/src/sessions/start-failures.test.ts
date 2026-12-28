@@ -140,6 +140,7 @@ describe("[보안] work that could not start", () => {
     });
     expect(logged).toEqual([
       {
+        event: "session.start_failed",
         session_id: sessionId,
         execution_id: expect.any(String),
         launch_attempts: 1,
@@ -169,6 +170,7 @@ describe("[보안] work that could not start", () => {
     expect([await stored(), read.all].join()).not.toContain(SAID);
     expect(logged).toEqual([
       {
+        event: "session.start_failed",
         session_id: sessionId,
         attempt_id: claimed.attempt_id,
         detail: expect.stringContaining(SAID),
@@ -201,6 +203,7 @@ test("only a release that cut a start is logged as one: resuming or restoring, a
       says
         ? [
             {
+              event: "session.start_failed",
               session_id: fence.sessionId,
               attempt_id: attemptId,
               detail: SAID,

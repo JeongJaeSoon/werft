@@ -184,7 +184,7 @@ describe("node capacity check", () => {
       {
         level: "warn",
         message: "Node capacity check skipped: the nodes could not be read",
-        fields: { error: "nodes is forbidden" },
+        fields: { error: new Error("nodes is forbidden") },
       },
     ]);
   });

@@ -21,6 +21,7 @@ import {
   WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
 import { dataBlock } from "../data-block.ts";
+import type { MemoryService } from "../memory/index.ts";
 import { delayOrAbort } from "../polling.ts";
 import type {
   ConversationTurnOutcome,
@@ -514,8 +515,6 @@ export type MentionTurnEndings = {
   waiting: number;
   /** Mention tries still waiting past the late line's time whose thread was told so. */
   late: number;
-  /** Mention tries taken after their thread was told they run late, told so. */
-  resumed: number;
   /** Mention turns tried again, their next try queued. */
   retried: number;
   /** Web input tries their writer never queued, queued again. */
@@ -627,7 +626,6 @@ export async function endMentionTurns(deps: {
     placedAgain: 0,
     waiting: 0,
     late: 0,
-    resumed: 0,
     retried: 0,
     requeued: 0,
     unfinished: 0,
@@ -765,7 +763,7 @@ export async function endMentionTurns(deps: {
       } catch (error) {
         deps.logger.warn("Mention turn retry line not written", {
           conversation_turn_id: turnId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     });
@@ -983,6 +981,7 @@ export async function endMentionTurns(deps: {
       }
       // The next try holds the thread now; this one was marked set back.
       if (tried === "retried") continue;
+      await deps.retries.takeLinesDown(turn.turnId);
       // Never queued: its text was only ever in the queue's sealed copy, so
       // no try follows, and the thread is asked to send it again. Only when
       // this pass ended it still running: a stop or a delete that ended it
@@ -1032,7 +1031,6 @@ export async function endMentionTurns(deps: {
       "late",
       () => deps.retries.latePast(MENTION_TURN_LATE_LINE_MS, deps.limit),
     ],
-    ["resumed", () => deps.retries.takenAfterLate(deps.limit)],
   ] as const;
   for (const [line, due] of lines) {
     if (Date.now() >= deps.deadline) return result;
@@ -1124,14 +1122,11 @@ export function createConversationRuntimeTurns(deps: {
   /** Checks a turn's topic session as a runtime takes it, and learns how it ended. */
   topicSessions?: Pick<TopicSessionChecks, "handOut" | "ended">;
   /**
-   * The memory folder of a turn's agent as it stands now, for a new session
-   * of the topic to read; null when the turn may not read it. Absent, no
-   * turn carries one.
+   * The folders of its agent's memory a turn may read, as they stand now, for
+   * a new session of the topic; null when it may read none. Absent, no turn
+   * carries any.
    */
-  memory?: (
-    turnId: ConversationTurnId,
-    scope: ConversationRuntimeTurn["scope"],
-  ) => Promise<readonly { path: string; body: string }[] | null>;
+  memory?: MemoryService["conversationFolders"];
   /**
    * The read tools an earlier try of a turn's input used, by name, for a
    * runtime that takes them to read again first. Absent, no turn carries any.
@@ -1226,19 +1221,26 @@ export function createConversationRuntimeTurns(deps: {
     const takesTasksReadFiles = takes("tasks_read_files");
     const takesInstructionsNotice = takes("instructions_notice");
     const takesInstructionsBytes = takes("instructions_bytes");
-    // A folder that cannot be read is left out: the turn is leased
-    // already, and runs without it rather than not at all. Read first:
+    // Folders that cannot be read are left out: the turn is leased
+    // already, and runs without them rather than not at all. Read first:
     // the topic's session is checked against what the turn carries.
-    const files = await deps
-      .memory?.(leased.turn_id, leased.scope)
-      .catch(() => null);
+    const memory = takes("memory_folders")
+      ? await deps.memory?.(leased.turn_id, leased.scope).catch(() => null)
+      : null;
     const turn: ConversationRuntimeTurn = {
       ...leased,
-      ...(files == null
+      ...(memory == null
         ? {}
         : {
-            memory: {
-              files: files.map(({ path, body }) => ({ path, body })),
+            memory_folders: {
+              key: memory.key,
+              folders: memory.directories,
+              index: memory.index,
+              files: memory.files.map(({ directory, path, body }) => ({
+                folder: directory,
+                path,
+                body,
+              })),
             },
           }),
     };

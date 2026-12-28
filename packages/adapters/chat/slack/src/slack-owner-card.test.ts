@@ -7,6 +7,7 @@ import {
   SLACK_CHANNEL_THREAD_TS,
   SLACK_INTERACTION_ACTIONS,
   type SlackEphemeralBlockActionsPayload,
+  type SlackSaid,
   slackOwnAccountText,
 } from "@werft-ai/contracts";
 import {
@@ -36,7 +37,7 @@ let attached: { agentId: string; channelId: string; threadTs: string } | null;
 let linked: string;
 let answers: unknown[];
 /** What the card became: null for one that went. */
-let cards: (string | null)[];
+let cards: (SlackSaid | null)[];
 let refusals: unknown[];
 let answered: string | Error;
 let standing: SlackPromptResult | "open";
@@ -87,9 +88,9 @@ async function press(actionId: string, threadTs: string | null = THREAD) {
         userId: linked,
       }),
     },
-    closeCard: async (_: unknown, url: string | undefined, text: string) => {
+    closeCard: async (_: unknown, url: string | undefined, said: SlackSaid) => {
       expect(url).toBe("https://hooks.slack.com/actions/1");
-      cards.push(text);
+      cards.push(said);
     },
     webUrl: () => WEB,
     admit: async (
@@ -132,7 +133,10 @@ async function press(actionId: string, threadTs: string | null = THREAD) {
 
 const allow = { kind: "permission", decision: "allow" };
 const deny = { kind: "permission", decision: "deny" };
-const DROPPED = slackOwnAccountText("ko", "dropped", { web: WEB });
+const DROPPED = {
+  tells: "account.dropped",
+  text: slackOwnAccountText("ko", "dropped", { web: WEB }),
+} as const;
 const { settled, already } = SLACK_PROMPT_MESSAGES.ko;
 
 describe("a press by the person whose card it is", () => {
@@ -142,7 +146,7 @@ describe("a press by the person whose card it is", () => {
     [
       "on any other tool says what was decided",
       permissionAllow,
-      settled.allowed,
+      { tells: "request.granted", text: settled.allowed } as const,
     ],
   ])("%s", async (_what, action, card) => {
     expect(await press(action)).toBe("answered");
@@ -153,7 +157,11 @@ describe("a press by the person whose card it is", () => {
   test.each([
     ["a post allowed on the web goes", "allowed", null],
     ["a post refused on the web says so", "denied", DROPPED],
-    ["a request that ended says so", "expired", already.expired],
+    [
+      "a request that ended says so",
+      "expired",
+      { tells: "request.already", text: already.expired },
+    ],
   ] as const)("again, or after the web: %s", async (_what, state, card) => {
     answered = "already";
     standing = state;
@@ -170,7 +178,10 @@ describe("a press by the person whose card it is", () => {
     // Slack names no thread for what is posted in the channel itself.
     expect(await press(threadPostDeny, null)).toBe("answered");
     expect(cards).toEqual([
-      `채널에 올리지 않았습니다. 답은 <${WEB}|웹에서 볼 수 있습니다>.`,
+      {
+        tells: "account.dropped",
+        text: `채널에 올리지 않았어요. 답은 <${WEB}|웹에서 볼 수 있어요>.`,
+      },
     ]);
   });
 

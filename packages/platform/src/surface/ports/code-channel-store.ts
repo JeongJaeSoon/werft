@@ -4,6 +4,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfaceOutboxKind } from "../../ports/surface-outbox-store.ts";
+import type { SurfaceToldPlace } from "./told-place.ts";
 
 /** The app and team a Slack event names, which are one installation. */
 export type CodeChannelApp = { appId: string; teamId: string };
@@ -65,7 +66,11 @@ export type CodeChannelToTell = CodeChannelPlace & {
 export type CodeChannelToEnd = CodeChannelPlace & {
   channelId: string;
   linkId: string;
-  reason: "completed" | "cancelled" | "failed" | "abandoned";
+  /**
+   * `ended_on_web`: a person ended the session there. `abandoned`: its time
+   * rules closed it. `completed` also when nothing says why it ended.
+   */
+  reason: "completed" | "cancelled" | "failed" | "abandoned" | "ended_on_web";
   attempts: number;
 };
 
@@ -104,8 +109,8 @@ export type CodeChannelAudience = {
 export type CodeChannelPullRequest = CodeChannelPlace & {
   channelId: string;
   linkId: string;
-  /** Whether the work came from a channel not known to be public. */
-  originPrivate: boolean;
+  /** What decides whether the session, told of other channels, may speak there. */
+  told: SurfaceToldPlace | null;
   url: string;
   repository: string;
   number: number;
@@ -207,7 +212,8 @@ export interface CodeChannelStore {
   pullRequestShown(id: CodeChannelId, shows: string): Promise<void>;
 }
 
-const END_PREFIX = "code_channel_end:";
+/** What the key of each row that tells the origin thread of the end begins with. */
+export const CODE_CHANNEL_END_PREFIX = "code_channel_end:";
 
 /** The outbox keys of what a code channel's work tells, one row each. */
 export const codeChannelKeys = {
@@ -218,15 +224,15 @@ export const codeChannelKeys = {
   pullRequest: (id: CodeChannelId, url: string) =>
     `code_channel_pull_request:${id}:${url}`,
   /** The end as the origin thread is told it; `n` counts its tries. */
-  end: (id: CodeChannelId, n: number) => `${END_PREFIX}${id}:${n}`,
+  end: (id: CodeChannelId, n: number) => `${CODE_CHANNEL_END_PREFIX}${id}:${n}`,
   /** The fixed line in place of the row `dedupeKey`. */
   held: (id: CodeChannelId, dedupeKey: string) =>
-    `${dedupeKey.startsWith(END_PREFIX) ? END_PREFIX : "code_channel_held:"}${id}:held:${dedupeKey}`,
+    `${dedupeKey.startsWith(CODE_CHANNEL_END_PREFIX) ? CODE_CHANNEL_END_PREFIX : "code_channel_held:"}${id}:held:${dedupeKey}`,
 } as const;
 
 /** Whether a closed link's row is the end its origin thread is told. */
 export const isCodeChannelEnd = (dedupeKey: string): boolean =>
-  dedupeKey.startsWith(END_PREFIX);
+  dedupeKey.startsWith(CODE_CHANNEL_END_PREFIX);
 
 /**
  * What of a session goes out by an outbox row of each kind, and so what a code
@@ -266,4 +272,5 @@ export const CODE_CHANNEL_OUTBOX_PLACES = {
   look_around_proposal: "elsewhere",
   budget_notice: "elsewhere",
   finish_dm: "elsewhere",
+  file_post: "held",
 } as const satisfies Record<SurfaceOutboxKind, "held" | "elsewhere">;

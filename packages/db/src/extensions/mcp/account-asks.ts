@@ -9,7 +9,7 @@ import {
   type McpAccountAskForPress,
   type McpAccountAskStore,
 } from "@werft-ai/platform";
-import { and, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { mcpAccountAsks, turns, workspaceMcpServers } from "../../schema.ts";
@@ -149,6 +149,21 @@ export async function dropAccountNeed(db: Database, id: string): Promise<void> {
     .update(asks)
     .set({ state: "dropped" })
     .where(and(eq(asks.id, id), eq(asks.state, "needed")));
+}
+
+/**
+ * The same of every need `which` says of `a`, and of every answer that allowed
+ * one and is not carried out yet: it opens no work any more. An answer carried
+ * out stays, and so does a question still open.
+ */
+export async function dropAccountNeedsOf(
+  tx: Database,
+  which: SQL,
+): Promise<void> {
+  await tx.execute(sql`UPDATE mcp_account_asks a SET state = 'dropped',
+      chosen = NULL, chosen_at = NULL, remember = NULL
+    WHERE (a.state = 'needed' OR (a.state = 'chosen'
+      AND a.chosen <> 'decline' AND a.carried_out_at IS NULL)) AND ${which}`);
 }
 
 /** Drops the needs that waited a day for their turn to end or Slack to say. */

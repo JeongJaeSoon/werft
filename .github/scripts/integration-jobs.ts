@@ -29,12 +29,15 @@
 //                                                        <dir> is the repository to check, this
 //                                                        one by default
 //   integration-jobs.ts files <domain> <shard>           the files that shard runs, one ./path per line
+//   integration-jobs.ts timings <domain> <shard>         their weights as `bun test --timings` reads
+//                                                        them, so the processes of a shard start
+//                                                        with its slowest files
 //   integration-jobs.ts verify <domain> <shard> <junit>  fails unless the junit report ran exactly
 //                                                        those files and skipped only what the
 //                                                        domain declares for them
 //
-// PLAN_FILES (a JSON list, `matrix`, `files` and `verify`) narrows each domain
-// to those files (narrow).
+// PLAN_FILES (a JSON list, `matrix`, `files`, `timings` and `verify`) narrows
+// each domain to those files (narrow).
 
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -47,6 +50,8 @@ export type IntegrationJob = {
   paths: string[];
   skips: DeclaredSkip[];
   shards: number;
+  /** Test processes a shard runs its files in, side by side. */
+  processes: number;
   /** Seconds per file, for the files that outweigh the rest: see shardFiles. */
   weights: Record<string, number>;
 };
@@ -63,9 +68,14 @@ export type MatrixEntry = Services & {
   name: string;
   shard: number;
   shards: number;
+  processes: number;
 };
 
 const DECLARATION = ".github/integration-domains.yml";
+
+// The runner has four CPUs. A fourth process gets no more tests done and makes
+// each take up to twice as long.
+const PROCESSES = 3;
 
 type Entry = IntegrationJob & Services & { readsTree: string[] };
 
@@ -83,6 +93,7 @@ function readEntries(declaration: string): Entry[] {
       paths,
       skips = [],
       shards = 1,
+      processes = PROCESSES,
       weights = {},
       reads_tree: readsTree = [],
     } = entry;
@@ -118,8 +129,12 @@ function readEntries(declaration: string): Entry[] {
     ) {
       throw new Error(`${domain}: skips must be a list of {file, test}`);
     }
-    if (typeof shards !== "number" || !Number.isInteger(shards) || shards < 1) {
-      throw new Error(`${domain}: shards must be a whole number of 1 or more`);
+    for (const [name, count] of Object.entries({ shards, processes })) {
+      if (!Number.isInteger(count) || (count as number) < 1) {
+        throw new Error(
+          `${domain}: ${name} must be a whole number of 1 or more`,
+        );
+      }
     }
     if (
       typeof weights !== "object" ||
@@ -143,7 +158,8 @@ function readEntries(declaration: string): Entry[] {
       docker: entry.docker as boolean,
       paths,
       skips: skips as DeclaredSkip[],
-      shards,
+      shards: shards as number,
+      processes: processes as number,
       weights: weights as Record<string, number>,
       readsTree: readsTree as string[],
     };
@@ -200,11 +216,12 @@ export function alwaysWithFiles(
 /** The domains declared in .github/integration-domains.yml, in order. */
 export function readJobs(declaration: string): IntegrationJob[] {
   return readEntries(declaration).map(
-    ({ domain, paths, skips, shards, weights }) => ({
+    ({ domain, paths, skips, shards, processes, weights }) => ({
       domain,
       paths,
       skips,
       shards,
+      processes,
       weights,
     }),
   );
@@ -256,6 +273,7 @@ export function matrix(
         name: shards === 1 ? domain : `${domain} ${index + 1}/${shards}`,
         shard: index + 1,
         shards,
+        processes: entry.processes,
         postgres,
         localstack,
         docker,
@@ -706,12 +724,12 @@ function main(argv: string[]): void {
       (command === "select" && argv.length === 2) ||
       (command === "check" &&
         (argv.length === 1 || (argv.length === 3 && domain === "--root"))) ||
-      (command === "files" && argv.length === 3) ||
+      ((command === "files" || command === "timings") && argv.length === 3) ||
       (command === "verify" && argv.length === 4)
     )
   ) {
     console.error(
-      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | check [--root <dir>] | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
+      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | check [--root <dir>] | files <domain> <shard> | timings <domain> <shard> | verify <domain> <shard> <junit.xml>",
     );
     process.exit(2);
   }
@@ -799,6 +817,14 @@ function main(argv: string[]): void {
   if (command === "files") {
     console.error(`${name}: ${owned.length} of ${files.length} files`);
     for (const path of owned) console.log(`./${path}`);
+    return;
+  }
+
+  if (command === "timings") {
+    const milliseconds = Object.fromEntries(
+      owned.map((path) => [path, (job.weights[path] ?? 1) * 1000]),
+    );
+    console.log(JSON.stringify({ version: 1, files: milliseconds }));
     return;
   }
 

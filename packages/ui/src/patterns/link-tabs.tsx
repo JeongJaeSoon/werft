@@ -7,8 +7,9 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
-import { ItemCount } from "../primitives/item-count.tsx";
+import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
 import { Link } from "../primitives/link.tsx";
+import { segmentTrackClassName } from "../primitives/segmented-control.tsx";
 import { underlineTabClassName } from "../primitives/tabs.tsx";
 
 /*
@@ -20,6 +21,8 @@ import { underlineTabClassName } from "../primitives/tabs.tsx";
 export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
   /** Names the tabs for screen readers, e.g. "API 키 종류". */
   readonly "aria-label": string;
+  /** `segment` is a choice under a row of tabs: a SegmentedControl's look. */
+  readonly variant?: "line" | "segment" | undefined;
 };
 
 /**
@@ -27,11 +30,13 @@ export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
  * room on every side keeps a focused tab's 2px outline at 2px offset out of
  * the scroll clip: padding given back by margin above, below and on the left,
  * and the list's own padding on the right, so the nav never grows past its
- * parent's right edge.
+ * parent's right edge. On a phone the line runs to both edges of the page,
+ * past its 16px.
  */
 export function LinkTabs({
   className,
   children,
+  variant = "line",
   ...props
 }: LinkTabsProps): JSX.Element {
   return (
@@ -40,13 +45,19 @@ export function LinkTabs({
       data-orientation="horizontal"
       className={cn(
         "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
+        variant === "line" && "max-md:-mx-4 max-md:pl-0",
         className,
       )}
       {...props}
     >
       <ul
-        data-variant="line"
-        className="group/tabs-list m-0 flex w-max min-w-full list-none gap-5 border-border border-b py-0 pr-1 pl-0"
+        data-variant={variant}
+        className={cn(
+          "group/tabs-list m-0 list-none",
+          variant === "segment"
+            ? segmentTrackClassName
+            : "flex w-max min-w-full gap-5 border-border border-b py-0 pr-1 pl-0 max-md:px-4",
+        )}
       >
         {children}
       </ul>
@@ -64,13 +75,15 @@ export type LinkTabProps = ComponentProps<"a"> & {
    * for a parent path too), so give such a link exact matching.
    */
   readonly current?: boolean | undefined;
-  /** Drawn after the label, 0 included; omit for no count. */
+  /** Drawn after the label; a 0 is only said. */
   readonly count?: number | undefined;
   /**
    * Screen-reader text for the count, e.g. "3개 실행 중". Without it the
    * number itself is read after the label.
    */
   readonly countLabel?: ReactNode | undefined;
+  /** Draws a count above 0 as a toned badge: somebody has to answer it. */
+  readonly countTone?: ItemCountTone | undefined;
   /** Render the single child (a router link) as the tab. */
   readonly asChild?: boolean | undefined;
 };
@@ -97,13 +110,14 @@ export function LinkTab({
   current = false,
   count,
   countLabel,
+  countTone,
   asChild = false,
   children,
   ...props
 }: LinkTabProps): JSX.Element {
   const countNode =
     count === undefined ? null : (
-      <ItemCount count={count} countLabel={countLabel} />
+      <ItemCount count={count} countLabel={countLabel} tone={countTone} />
     );
   const child =
     asChild && isValidElement<ChildProps>(children) ? children : null;
@@ -117,8 +131,12 @@ export function LinkTab({
         asChild={child !== null}
         className={cn(
           "relative flex items-center gap-2 whitespace-nowrap font-normal text-control text-muted-foreground no-underline!",
-          "hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:after:opacity-100",
+          "hover:text-foreground aria-[current=page]:font-medium group-data-[variant=line]/tabs-list:aria-[current=page]:text-sidebar-selected-text group-data-[variant=line]/tabs-list:aria-[current=page]:after:opacity-100",
           underlineTabClassName,
+          "group-data-[variant=segment]/tabs-list:h-7 group-data-[variant=segment]/tabs-list:gap-1.5 group-data-[variant=segment]/tabs-list:rounded-[var(--werft-radius-sm)] group-data-[variant=segment]/tabs-list:px-3 group-data-[variant=segment]/tabs-list:text-description",
+          "group-data-[variant=segment]/tabs-list:aria-[current=page]:bg-segment-thumb group-data-[variant=segment]/tabs-list:aria-[current=page]:text-foreground group-data-[variant=segment]/tabs-list:aria-[current=page]:shadow-segment-thumb",
+          // On a phone the thumb is 32px, and pressable over 44.
+          "max-md:group-data-[variant=segment]/tabs-list:h-8 max-md:group-data-[variant=segment]/tabs-list:min-h-0",
           className,
         )}
         {...props}

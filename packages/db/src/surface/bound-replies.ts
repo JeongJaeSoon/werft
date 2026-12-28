@@ -12,7 +12,10 @@ import type {
   TaskReplyRoute,
 } from "@werft-ai/platform";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
-import { workspaceStopHolds } from "../access-control/index.ts";
+import {
+  sessionsOnlyViewedBy,
+  workspaceStopHolds,
+} from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   codeChannelHidingOf,
@@ -247,6 +250,11 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       };
     },
 
+    async viewsOnly(sessionId, userId) {
+      const viewer = { userId, apiKeyId: null };
+      return (await sessionsOnlyViewedBy(db, [sessionId], viewer)).size > 0;
+    },
+
     async hiddenByAdmin({ installationId, channelId, threadTs }) {
       if (!UUID.test(installationId)) return null;
       const at = { installationId, channelId };
@@ -434,6 +442,26 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       return row === undefined
         ? null
         : { sessionId: row.session_id, spokeUnanswered: row.spoke };
+    },
+
+    async answerAgain(post) {
+      if (rowsOf(await db.execute(answeredOf(post))).length > 0) return true;
+      // Due now, `resumeAnswers` judges it again under the gate as it is then,
+      // unless the post is too old or deleted by then. What a stop or a hide
+      // gave up stays so (`giveUpAnswers`).
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE conversation_judgments j SET answer = NULL,
+            answer_due_at = now()
+          FROM conversation_inputs i
+          WHERE ${taskJudgmentsOf(post)} AND i.id = j.input_id
+            AND i.buffer_expires_at IS NOT NULL
+            AND j.target_ts = ${post.ts} AND j.turn_id IS NULL
+            AND (j.answer IS NULL OR j.answer = 'not_started')
+            AND j.answer_resume IS DISTINCT FROM 'stopped'
+          RETURNING j.id`),
+      );
+      return rows.length > 0;
     },
 
     async answeredUnasked(post) {

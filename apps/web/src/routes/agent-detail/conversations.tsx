@@ -2,6 +2,7 @@ import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  ConversationTurnBodyState,
   ConversationTurnItem,
   ConversationTurnRequesterKind,
   Initiator,
@@ -15,6 +16,7 @@ import {
   Button,
   EmptyState,
   FilterMenu,
+  formatDay,
   Link,
   RowLines,
   Section,
@@ -25,6 +27,8 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableDay,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -34,27 +38,29 @@ import {
 import { useRef, useState } from "react";
 import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
+import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import {
   CursorListFailure,
+  LIST_READ,
   ListPagination,
   useCursorPage,
+  useListFrom,
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
+import { useOpened } from "../../components/window-steps.tsx";
 import {
-  PHONE_LINE,
-  PHONE_ROW,
-  WRAPPED_CELL,
-} from "../../components/stacked-cells.ts";
-import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+  type Locale,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../../i18n/i18n.tsx";
 import {
   TurnDetailDialog,
   WAITING_LABEL,
+  withheldLabel,
 } from "./conversation-turn-detail.tsx";
 import { FollowUpsSection } from "./follow-ups.tsx";
-
-/** Rows on one page of the list. */
-export const TURN_PAGE_SIZE = 50;
 
 type Turn = ConversationTurnItem;
 type Show = "all" | Initiator;
@@ -141,7 +147,7 @@ function turnPagesQuery(
             params: {
               path: { id: agentId },
               query: {
-                limit: TURN_PAGE_SIZE,
+                limit: LIST_READ,
                 ...(initiator ? { initiator } : {}),
                 ...(pageParam ? { cursor: pageParam } : {}),
               },
@@ -175,15 +181,14 @@ export function ConversationsTab({
   const { t } = useI18n();
   const { client } = useWerft();
   const [show, setShow] = useState<Show>("all");
-  const [page, setPage] = useState(1);
+  const [from, goTo] = useListFrom();
   const pages = useInfiniteQuery(
     turnPagesQuery(client, agentId, show, mounted),
   );
   const listed = useCursorPage({
     list: pages,
-    page,
-    pageSize: TURN_PAGE_SIZE,
-    onPageChange: setPage,
+    from,
+    goTo,
   });
   const forbidden = isApiError(pages.error, "FORBIDDEN");
   // The agent went away after the page read it: no rows of it stay.
@@ -217,7 +222,7 @@ export function ConversationsTab({
                 value={show}
                 onValueChange={(value) => {
                   setShow(value as Show);
-                  setPage(1);
+                  if (from > 1) goTo(1, { replace: true });
                 }}
               />
             </div>
@@ -249,7 +254,7 @@ export function ConversationsTab({
                     pages.data?.pages.flatMap((one) => one.people ?? []) ?? []
                   }
                 />
-                <CursorListFailure list={pages} page={listed} />
+                <CursorListFailure list={pages} />
                 <ListPagination list={listed} />
               </div>
             )}
@@ -272,16 +277,18 @@ function TurnTable({
   readonly people: readonly NamedPerson[];
 }) {
   const { t, locale } = useI18n();
-  const [opened, setOpened] = useState<string | null>(null);
+  const opened = useOpened("turn");
   // The row's own button, which focus goes back to when the detail closes.
   const opener = useRef<HTMLElement | null>(null);
   const open = (turnId: string, from: HTMLElement | null) => {
     opener.current = from;
-    setOpened(turnId);
+    opened.show(turnId);
   };
   const nameOf = usePeopleNames(people);
-  const format = OPERATIONS_MESSAGES[locale].format;
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
+  const notesOf = (row: Turn) => outcomeNotes(t, row, usd);
   const column = {
+    asked: t("agent.conversations.column.asked"),
     started: t("agent.conversations.column.started"),
     requester: t("agent.conversations.column.requester"),
     outcome: t("agent.conversations.column.outcome"),
@@ -289,21 +296,24 @@ function TurnTable({
   };
   return (
     <>
-      <TableContainer label={t("agent.conversations.title")} framed>
+      <TableContainer label={t("agent.conversations.title")}>
         <Table aria-label={t("agent.conversations.title")} stackOnPhone>
           <TableHeader>
             <TableRow>
-              <TableHead scope="col" ratio={0}>
-                {column.started}
+              <TableHead scope="col" ratio={3}>
+                {column.asked}
               </TableHead>
               <TableHead scope="col" ratio={1}>
                 {column.requester}
               </TableHead>
-              <TableHead scope="col" ratio={3}>
-                {column.outcome}
+              <TableHead scope="col" ratio={0}>
+                {column.started}
               </TableHead>
-              <TableHead scope="col" ratio={1}>
+              <TableHead scope="col" ratio={1.2}>
                 {column.place}
+              </TableHead>
+              <TableHead scope="col" ratio={1.4}>
+                {column.outcome}
               </TableHead>
               <TableHead scope="col" ratio={0}>
                 <span className="sr-only">
@@ -312,137 +322,152 @@ function TurnTable({
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow
-                key={row.id}
-                data-state={row.state}
-                className={`cursor-pointer ${PHONE_ROW}`}
-                // A pointer's shortcut; the row's own button is the keyboard's way.
-                onClick={(event) => {
-                  if ((event.target as HTMLElement).closest("a, button"))
-                    return;
-                  open(
-                    row.id,
-                    event.currentTarget.querySelector<HTMLElement>(
-                      "[data-turn-details]",
-                    ),
-                  );
-                }}
-              >
-                <TableCell className={PHONE_LINE}>
-                  <TableTime value={row.started_at} locale={locale} />
-                </TableCell>
-                <TableCell
-                  keepOnPhone
-                  className={WRAPPED_CELL}
-                  data-label={column.requester}
+          {byDay(rows, locale).map((day) => (
+            <TableBody key={day[0].id}>
+              <TableDay value={day[0].started_at} locale={locale} columns={6} />
+              {day.map((row) => (
+                <TableRow
+                  key={row.id}
+                  data-state={row.state}
+                  className="cursor-pointer"
+                  // A pointer's shortcut; the row's own button is the keyboard's way.
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest("a, button"))
+                      return;
+                    open(
+                      row.id,
+                      event.currentTarget.querySelector<HTMLElement>(
+                        "[data-turn-details]",
+                      ),
+                    );
+                  }}
                 >
-                  {requesterLabel(t, row, nameOf)}
-                </TableCell>
-                <TableCell keepOnPhone className={WRAPPED_CELL}>
-                  <RowLines>
-                    <StatusText
-                      status={STATE_DOT[row.state]}
-                      className="whitespace-normal"
-                    >
-                      {row.decision
-                        ? t(DECISION_LABEL[row.decision])
-                        : t(STATE_LABEL[row.state])}
-                    </StatusText>
-                    {row.waiting ? (
-                      <Text variant="meta">
-                        {t(WAITING_LABEL[row.waiting])}
-                      </Text>
-                    ) : null}
-                    {row.limit ? (
-                      <Text variant="meta">
-                        {t("agent.conversations.limitReached", {
-                          limit: t(LIMIT_LABEL[row.limit.reached]),
-                          by: t(LIMIT_SIDE_LABEL[row.limit.by]),
-                        })}
-                      </Text>
-                    ) : null}
-                    {row.refusal ? (
-                      <Text variant="meta" className="whitespace-normal">
-                        {row.refusal === "budget" &&
-                        row.refusal_reserve_cost_usd != null
-                          ? row.budget_held
-                            ? t("agent.conversations.refusal.budgetHeld")
-                            : row.budget_left_usd == null
-                              ? t("agent.conversations.refusal.budgetShort")
-                              : t("agent.conversations.refusal.budgetReserve", {
-                                  cost: format.usd(
-                                    row.refusal_reserve_cost_usd,
-                                  ),
-                                  left: format.usd(row.budget_left_usd),
-                                })
-                          : t(REFUSAL_LABEL[row.refusal])}
-                      </Text>
-                    ) : null}
-                    {!row.limit &&
-                    !row.refusal &&
-                    row.decision &&
-                    row.state !== "decided" ? (
-                      <Text variant="meta">{t(STATE_LABEL[row.state])}</Text>
-                    ) : null}
-                    {row.thread_task_session_id ? (
-                      <Link asChild variant="table">
-                        <RouterLink
-                          to="/sessions/$id"
-                          params={{ id: row.thread_task_session_id }}
-                          title={row.thread_task_session_id}
-                        >
-                          {t("agent.conversations.taskSession")}
-                        </RouterLink>
-                      </Link>
-                    ) : null}
-                  </RowLines>
-                </TableCell>
-                <TableCell
-                  keepOnPhone
-                  className={WRAPPED_CELL}
-                  data-label={column.place}
-                >
-                  <RowLines>
-                    <span>{t(PLACE_LABEL[row.place])}</span>
-                    {row.slack_thread ? (
-                      <Link
-                        href={row.slack_thread.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        variant="table"
-                      >
-                        {t("agent.conversations.slackThread")}
-                      </Link>
-                    ) : null}
-                  </RowLines>
-                </TableCell>
-                <TableCell keepOnPhone className={PHONE_LINE}>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="h-auto p-0"
-                    data-turn-details=""
-                    aria-label={t("agent.conversations.detailsOf", {
-                      time: new Date(row.started_at).toLocaleString(locale),
-                    })}
-                    onClick={(event) => open(row.id, event.currentTarget)}
+                  {/* On a phone the opened record has the two links. */}
+                  <TableCell
+                    summary={
+                      <>
+                        <TableFacts
+                          facts={[
+                            <span
+                              key="requester"
+                              className="flex min-w-0 items-center gap-1.5"
+                            >
+                              <Requester
+                                row={row}
+                                people={people}
+                                nameOf={nameOf}
+                              />
+                            </span>,
+                            <TableTime
+                              key="started"
+                              value={row.started_at}
+                              locale={locale}
+                              clockAlone
+                            />,
+                            placeText(t, row),
+                            outcomeText(t, row),
+                          ]}
+                        />
+                        {notesOf(row).map((note) => (
+                          <span
+                            key={note}
+                            className="mt-1 block whitespace-normal"
+                          >
+                            {note}
+                          </span>
+                        ))}
+                      </>
+                    }
                   >
-                    {t("agent.conversations.details")}
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
+                    <Asked turn={row} />
+                  </TableCell>
+                  <TableCell>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Requester row={row} people={people} nameOf={nameOf} />
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <TableTime
+                      value={row.started_at}
+                      locale={locale}
+                      clockAlone
+                    />
+                  </TableCell>
+                  <TableCell className="whitespace-normal wrap-anywhere md:py-2">
+                    <RowLines>
+                      <span>{placeText(t, row)}</span>
+                      {row.slack_thread ? (
+                        <Link
+                          href={row.slack_thread.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          variant="table"
+                        >
+                          {t("agent.conversations.slackThread")}
+                        </Link>
+                      ) : null}
+                    </RowLines>
+                  </TableCell>
+                  <TableCell className="whitespace-normal wrap-anywhere md:py-2">
+                    <RowLines>
+                      {row.state === "decided" && row.decision ? (
+                        <span>{outcomeText(t, row)}</span>
+                      ) : (
+                        <StatusText
+                          status={STATE_DOT[row.state]}
+                          className="whitespace-normal"
+                        >
+                          {outcomeText(t, row)}
+                        </StatusText>
+                      )}
+                      {notesOf(row).map((note) => (
+                        <Text
+                          key={note}
+                          variant="meta"
+                          className="whitespace-normal"
+                        >
+                          {note}
+                        </Text>
+                      ))}
+                      {row.thread_task_session_id ? (
+                        <Link asChild variant="table">
+                          <RouterLink
+                            to="/sessions/$id"
+                            params={{ id: row.thread_task_session_id }}
+                            title={row.thread_task_session_id}
+                          >
+                            {t("agent.conversations.taskSession")}
+                          </RouterLink>
+                        </Link>
+                      ) : null}
+                    </RowLines>
+                  </TableCell>
+                  <TableCell keepOnPhone>
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto p-0"
+                      data-turn-details=""
+                      aria-label={t("agent.conversations.detailsOf", {
+                        time: new Date(row.started_at).toLocaleString(locale),
+                      })}
+                      onClick={(event) => open(row.id, event.currentTarget)}
+                    >
+                      {t("agent.conversations.details")}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          ))}
         </Table>
       </TableContainer>
-      {opened === null ? null : (
+      {!opened.open || opened.id === undefined ? null : (
         // Mounted only while open: each opening reads the turn as it is now.
         <TurnDetailDialog
           agentId={agentId}
-          turnId={opened}
-          onClose={() => setOpened(null)}
+          turnId={opened.id}
+          onClose={() => opened.setOpen(false)}
           onCloseAutoFocus={(event) => {
             const element = opener.current;
             if (!element) return;
@@ -455,9 +480,138 @@ function TurnTable({
   );
 }
 
-function requesterLabel(
+type Day = [Turn, ...Turn[]];
+
+/** The rows, newest first, cut where the reader's day changes. */
+function byDay(rows: readonly Turn[], locale: Locale): Day[] {
+  const days: Day[] = [];
+  for (const row of rows) {
+    const day = days.at(-1);
+    if (
+      day &&
+      formatDay(day[0].started_at, locale) === formatDay(row.started_at, locale)
+    ) {
+      day.push(row);
+    } else {
+      days.push([row]);
+    }
+  }
+  return days;
+}
+
+const ASKED_MISSING = {
+  loading: "agent.conversations.asked.loading",
+  not_loaded: "agent.conversations.asked.not_loaded",
+  unavailable: "agent.conversations.detail.body.unavailable",
+  deleted: "agent.conversations.detail.body.deleted",
+} as const satisfies Record<
+  Exclude<ConversationTurnBodyState, "withheld">,
+  MessageKey
+>;
+
+/** The first part of what the turn was asked, or why there is none. */
+function Asked({ turn }: { readonly turn: Turn }) {
+  const { t } = useI18n();
+  const { asked } = turn;
+  // An older server does not say.
+  if (asked === undefined) return <>—</>;
+  if (asked !== null && asked.body !== null) return <>{asked.body}</>;
+  return (
+    <span className="text-subtle-foreground">
+      {t(
+        asked === null
+          ? "agent.conversations.asked.none"
+          : asked.body_state === "withheld"
+            ? withheldLabel(turn)
+            : ASKED_MISSING[asked.body_state ?? "unavailable"],
+      )}
+    </span>
+  );
+}
+
+/** How the turn ended: what it decided, or its state where it did not. */
+const outcomeText = (t: Translate, row: Turn) =>
+  t(row.decision ? DECISION_LABEL[row.decision] : STATE_LABEL[row.state]);
+
+/** What more there is to say of how it ended, a line each. */
+function outcomeNotes(
   t: Translate,
   row: Turn,
+  usd: (amount: string) => string,
+): string[] {
+  const notes: string[] = [];
+  if (row.waiting) notes.push(t(WAITING_LABEL[row.waiting]));
+  if (row.limit) {
+    notes.push(
+      t("agent.conversations.limitReached", {
+        limit: t(LIMIT_LABEL[row.limit.reached]),
+        by: t(LIMIT_SIDE_LABEL[row.limit.by]),
+      }),
+    );
+  }
+  if (row.refusal) {
+    notes.push(
+      row.refusal !== "budget" || row.refusal_reserve_cost_usd == null
+        ? t(REFUSAL_LABEL[row.refusal])
+        : row.budget_held
+          ? t("agent.conversations.refusal.budgetHeld")
+          : row.budget_left_usd == null
+            ? t("agent.conversations.refusal.budgetShort")
+            : t("agent.conversations.refusal.budgetReserve", {
+                cost: usd(row.refusal_reserve_cost_usd),
+                left: usd(row.budget_left_usd),
+              }),
+    );
+  }
+  if (!row.limit && !row.refusal && row.decision && row.state !== "decided") {
+    notes.push(t(STATE_LABEL[row.state]));
+  }
+  return notes;
+}
+
+/**
+ * The channel by its name; that it is a private one to who is not in it; and
+ * only that it was a channel where its name is not known or not to be told.
+ */
+export function placeText(
+  t: Translate,
+  row: Pick<Turn, "place" | "slack_channel">,
+): string {
+  const channel = row.slack_channel;
+  if (row.place !== "channel" || !channel) return t(PLACE_LABEL[row.place]);
+  return channel.name === null
+    ? t("agent.conversations.place.private")
+    : t("agent.conversations.place.named", { channel: channel.name });
+}
+
+export function Requester({
+  row,
+  people,
+  nameOf,
+}: {
+  readonly row: Pick<Turn, "requester">;
+  readonly people: readonly NamedPerson[];
+  readonly nameOf: ReadonlyMap<string, string>;
+}) {
+  const { t } = useI18n();
+  const { requester } = row;
+  const person =
+    "user_id" in requester
+      ? people.find(({ user_id }) => user_id === requester.user_id)
+      : undefined;
+  return (
+    <>
+      {person?.display_name ? (
+        <MemberPhoto name={person.display_name} photo={person.photo_url} />
+      ) : null}
+      <span className="truncate">{requesterLabel(t, row, nameOf)}</span>
+    </>
+  );
+}
+
+function requesterLabel(
+  t: Translate,
+  row: Pick<Turn, "requester">,
   nameOf: ReadonlyMap<string, string>,
 ): string {
   const { requester } = row;

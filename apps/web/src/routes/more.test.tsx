@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
-import demo from "../demo/fixtures.json";
 import {
   apiError,
   json,
@@ -10,6 +9,7 @@ import {
   USER_ID,
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
+import { overview } from "../test-support/fake-overview.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -28,7 +28,7 @@ const rows = (region: HTMLElement) =>
 
 // The admin rows of the prototype, each with what it holds under its name.
 const ADMIN_ROWS = [
-  ["현황지금 상태와 할 일", "/"],
+  ["현황볼 일과 오늘 한 일", "/"],
   ["에이전트 관리설정, 권한, 루틴, Slack, GitHub", "/agents"],
   ["세션 관리모든 세션의 수, 목록은 볼 수 있는 것만", "/sessions"],
   ["사용량비용, 지금 도는 것, 도구, 에이전트 예산", "/operations/usage"],
@@ -38,6 +38,8 @@ const ADMIN_ROWS = [
   ["워크스페이스 설정조직, 연결·도구, 시스템", "/more/settings"],
 ];
 
+const ACCOUNT_NOTE = "언어·테마, 계정 연결, 로그인한 기기, 개인 API 키";
+
 describe("More", () => {
   test("an admin sees every admin row, then the account: who (leading to it), their teams, logout", async () => {
     setViewport({ width: 390, height: 844 });
@@ -45,7 +47,7 @@ describe("More", () => {
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() => expect(rows(section("관리"))).toEqual(ADMIN_ROWS));
     expect(rows(section("내 계정"))).toEqual([
-      ["OWOwnerowner@example.com어드민", "/account"],
+      [`OWOwnerowner@example.com${ACCOUNT_NOTE}어드민`, "/account"],
       ["내 팀", "/teams"],
       ["로그아웃", null],
     ]);
@@ -59,7 +61,7 @@ describe("More", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     expect(rows(section("내 계정"))[0]).toEqual([
-      "OWOwnerowner@example.com프라이머리 오너",
+      `OWOwnerowner@example.com${ACCOUNT_NOTE}프라이머리 오너`,
       "/account",
     ]);
   });
@@ -122,7 +124,7 @@ describe("More", () => {
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
       expect(rows(section("관리"))[0]).toEqual([
-        "현황지금 상태와 할 일 1",
+        "현황볼 일과 오늘 한 일 1",
         "/",
       ]),
     );
@@ -137,29 +139,30 @@ describe("More", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
-      expect(rows(section("관리"))[0]?.[0]).toBe("현황지금 상태와 할 일 1+"),
+      expect(rows(section("관리"))[0]?.[0]).toBe("현황볼 일과 오늘 한 일 1+"),
     );
   });
 
-  // The overview reads these again on a 5 s beat; a count on a menu row must not.
-  test("the to-do count reads each waiting session once", async () => {
-    const id = randomUUID();
-    const session = demo.responses["/v1/sessions?limit=15"].json.items[0];
+  test("the to-do count opens no waiting session", async () => {
     const { api } = renderAt("/more", {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/sessions?status=needs_input": () =>
-        json(200, { items: [{ ...session, id }], next_cursor: null }),
-      [`GET /v1/sessions/${id}/pending-requests`]: () =>
-        json(200, { items: [], answerable: true }),
+      "GET /v1/overview": () =>
+        json(
+          200,
+          overview({
+            long_waits: {
+              sessions: 40,
+              oldest_at: "2026-12-19T00:00:00.000Z",
+              people: [],
+            },
+          }),
+        ),
     });
-    const reads = () =>
-      api.calls.filter(
-        (call) => call.path === `/v1/sessions/${id}/pending-requests`,
-      ).length;
-    await waitFor(() => expect(reads()).toBe(1));
-    await Bun.sleep(5_500);
-    expect(reads()).toBe(1);
-  }, 10_000);
+    await waitFor(() => expect(rows(section("관리"))[0]?.[0]).toMatch(/ 1$/));
+    expect(
+      api.calls.filter((call) => call.path.startsWith("/v1/sessions/")),
+    ).toEqual([]);
+  });
 
   test("a row opens its page", async () => {
     const { history } = renderAt("/more", {

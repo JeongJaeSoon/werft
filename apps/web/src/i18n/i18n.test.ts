@@ -106,6 +106,7 @@ import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
 import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
+import { characterEn, characterJa, characterKo } from "./character.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import {
   conversationRuntimesEn,
@@ -137,11 +138,6 @@ import {
   hiddenConversationsKo,
 } from "./hidden-conversations.ts";
 import { homeEn, homeJa, homeKo } from "./home.ts";
-import {
-  homeTimelineEn,
-  homeTimelineJa,
-  homeTimelineKo,
-} from "./home-timeline.ts";
 import {
   errorKey,
   initialLocale,
@@ -181,6 +177,7 @@ import {
   memoryAccessKo,
 } from "./memory-access.ts";
 import { modelsEn, modelsJa, modelsKo } from "./models.ts";
+import { monitoringEn, monitoringJa, monitoringKo } from "./monitoring.ts";
 import {
   networkAccessEn,
   networkAccessJa,
@@ -210,6 +207,11 @@ import {
   settingsTransferJa,
   settingsTransferKo,
 } from "./settings-transfer.ts";
+import {
+  sharedChannelsEn,
+  sharedChannelsJa,
+  sharedChannelsKo,
+} from "./shared-channels.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
 import {
   skillLibraryEn,
@@ -504,9 +506,12 @@ describe("i18n", () => {
     "settingsTransfer.kind.connection",
     "home.setup.connection",
     "home.setup.models",
+    "home.todo.keyRefused",
+    "home.todo.modelsRefused",
     "session.blocked.catalogMismatch",
     "session.settings.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
+    "session.event.modelFailed.refused",
     "dm.notStarted.connection",
     "agent.routines.run.reason.provider_refused",
     "waits.stuck.connection",
@@ -727,6 +732,16 @@ describe("i18n", () => {
     expect(korean.filter((text) => otherSpelling.test(text))).toEqual([]);
   });
 
+  test("English calls a one-to-one conversation by that name alone", () => {
+    const personal = /\bpersonal (conversation|chat)s?\b/i;
+    expect(catalogs.en["roster.openChatOff"]).toBe(
+      "This agent does not take one-to-one conversations.",
+    );
+    expect(
+      Object.values(catalogs.en).filter((text) => personal.test(String(text))),
+    ).toEqual([]);
+  });
+
   test("roles and save points go by one name in Korean and Japanese", () => {
     const old =
       /주 소유자|팀원|(비상|워크스페이스|서버) 관리자|체크포인트|Primary Owner|プライマリオーナー/;
@@ -866,16 +881,17 @@ describe("i18n", () => {
     const areas = {
       ko: [
         slackKo,
+        characterKo,
         commonKo,
         conversationRuntimesKo,
         shellKo,
         authKo,
         homeKo,
-        homeTimelineKo,
         hiddenConversationsKo,
         inboxKo,
         managingTeamChangeKo,
         membersKo,
+        monitoringKo,
         teamsKo,
         agentListKo,
         agentNewKo,
@@ -926,6 +942,7 @@ describe("i18n", () => {
         skillReviewKo,
         agentSkillsKo,
         agentSlackKo,
+        sharedChannelsKo,
         skillRepositoryWaitKo,
         githubKo,
         githubDeliveriesKo,
@@ -952,16 +969,17 @@ describe("i18n", () => {
       ],
       ja: [
         slackJa,
+        characterJa,
         commonJa,
         conversationRuntimesJa,
         shellJa,
         authJa,
         homeJa,
-        homeTimelineJa,
         hiddenConversationsJa,
         inboxJa,
         managingTeamChangeJa,
         membersJa,
+        monitoringJa,
         teamsJa,
         agentListJa,
         agentNewJa,
@@ -1012,6 +1030,7 @@ describe("i18n", () => {
         skillReviewJa,
         agentSkillsJa,
         agentSlackJa,
+        sharedChannelsJa,
         skillRepositoryWaitJa,
         githubJa,
         githubDeliveriesJa,
@@ -1038,16 +1057,17 @@ describe("i18n", () => {
       ],
       en: [
         slackEn,
+        characterEn,
         commonEn,
         conversationRuntimesEn,
         shellEn,
         authEn,
         homeEn,
-        homeTimelineEn,
         hiddenConversationsEn,
         inboxEn,
         managingTeamChangeEn,
         membersEn,
+        monitoringEn,
         teamsEn,
         agentListEn,
         agentNewEn,
@@ -1098,6 +1118,7 @@ describe("i18n", () => {
         skillReviewEn,
         agentSkillsEn,
         agentSlackEn,
+        sharedChannelsEn,
         skillRepositoryWaitEn,
         githubEn,
         githubDeliveriesEn,

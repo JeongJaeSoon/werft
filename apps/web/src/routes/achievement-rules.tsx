@@ -26,8 +26,8 @@ import {
   Badge,
   Button,
   buttonVariants,
-  Checkbox,
   Code,
+  cn,
   Dialog,
   DialogContent,
   DialogFooter,
@@ -45,6 +45,7 @@ import {
   Page,
   RadioGroup,
   RadioGroupItem,
+  RowList,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -53,7 +54,6 @@ import {
   Textarea,
   type TimestampLocale,
 } from "@werft-ai/ui";
-import { Lock } from "lucide-react";
 import {
   type FormEvent,
   Fragment,
@@ -72,17 +72,19 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
-import { FormRow } from "../components/form-row.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import { subjectParticle } from "../i18n/korean-particle.ts";
-import { AchievementTabs, achievementPeriod } from "./achievements.tsx";
+import { AchievementTabs } from "./achievements.tsx";
+import { achievementPeriod } from "./achievements-data.ts";
+import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
+  DecisionModelLock,
   useAchievementJudge,
   useDecisionModelSetup,
 } from "./decision-model.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import { EstimatedCalls } from "./session-achievements.tsx";
 
 // The server's ceilings; the web takes contracts as types only, so a test
@@ -113,6 +115,19 @@ const BUILTIN_FIELDS = {
 const NEW_TYPE = "__new_type__";
 const EDITOR_ID = "achievement-rule-editor";
 const SMALL_BUTTON = buttonVariants({ variant: "outline", size: "sm" });
+const ADD_CATEGORY_ID = "achievement-category-add";
+const NUMBER_INPUT = "w-22";
+/** Each section's id, which the list beside the page jumps to. */
+const SECTION = {
+  judge: "achievement-judge",
+  categories: "achievement-categories",
+  types: "achievement-types",
+  rules: "achievement-rules",
+} as const;
+
+const inUse = <T extends { readonly archived_at: string | null }>(
+  items: readonly T[],
+) => items.filter((item) => item.archived_at === null);
 
 type Reason = string | undefined;
 
@@ -199,13 +214,10 @@ function useCatalog() {
  * The workspace's figures for a period, or `readable: false` for a caller who
  * cannot read them: their own sessions would pass for the workspace's spend.
  */
-function useUsage(period: "1" | "30" | "month") {
+function useUsage(span: "1" | "30" | "month") {
   const { client } = useWerft();
   const allowed = useHasPermission("usage.installation_read");
-  const query = {
-    scope: "installation",
-    ...achievementPeriod(period),
-  } as const;
+  const query = { scope: "installation", ...achievementPeriod(span) } as const;
   const figures = useQuery({
     queryKey: scopedKey(client, "usage-achievements", query),
     queryFn: () =>
@@ -242,6 +254,14 @@ export function AchievementRulesScreen() {
   const [editing, setEditing] = useState<string | null>(null);
   const { categories, types, rules } = useCatalog();
   const failed = [categories, types, rules].find((query) => query.isError);
+  const lists =
+    !failed && categories.data && types.data && rules.data
+      ? {
+          categories: categories.data.items,
+          types: types.data.items,
+          rules: rules.data.items,
+        }
+      : undefined;
   const judge = useAchievementJudge();
   // The server refuses every change until a decision model is enabled.
   const locked =
@@ -281,60 +301,90 @@ export function AchievementRulesScreen() {
       <div className="flex min-w-0 flex-col gap-[var(--werft-space-section)]">
         <OutcomeLine outcome={outcome} />
         <div className="relative min-w-0">
-          <div
-            inert={locked}
-            className="flex min-w-0 flex-col gap-[var(--werft-space-section)]"
-          >
-            <JudgeCard reason={writeReason} onOutcome={setOutcome} />
-            {failed ? (
-              <div>
-                <LoadFailure
-                  error={failed.error}
-                  onRetry={() => {
-                    for (const query of [categories, types, rules]) {
-                      if (query.isError) void query.refetch();
-                    }
-                  }}
-                />
-              </div>
-            ) : categories.data && types.data && rules.data ? (
-              <>
-                <CategoriesCard
-                  categories={categories.data.items}
-                  rules={rules.data.items}
-                  reason={writeReason}
-                />
-                <TypesCard
-                  types={types.data.items}
-                  rules={rules.data.items}
-                  reason={writeReason}
-                />
-                <RulesCard
-                  categories={categories.data.items}
-                  types={types.data.items}
-                  rules={rules.data.items}
-                  reason={writeReason}
-                  onEdit={open}
-                  onOutcome={setOutcome}
-                />
-                {editing === null ? null : (
-                  <RuleEditor
-                    key={editing}
-                    rule={rules.data.items.find(
-                      (rule) => rule.family_id === editing,
-                    )}
-                    categories={categories.data.items}
-                    types={types.data.items}
-                    rules={rules.data.items}
+          <div inert={locked} className="min-w-0">
+            <SectionNavLayout
+              label={t("achievementRules.nav")}
+              groups={[
+                {
+                  items: [
+                    {
+                      id: SECTION.judge,
+                      label: t("achievementRules.judge.title"),
+                    },
+                    ...(lists
+                      ? [
+                          {
+                            id: SECTION.categories,
+                            label: t("achievementRules.category.title"),
+                            count: inUse(lists.categories).length,
+                          },
+                          {
+                            id: SECTION.types,
+                            label: t("achievementRules.type.title"),
+                            count: inUse(lists.types).length,
+                          },
+                          {
+                            id: SECTION.rules,
+                            label: t("achievementRules.rules.title"),
+                            count: lists.rules.length,
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              ]}
+            >
+              <JudgeCard reason={writeReason} onOutcome={setOutcome} />
+              {failed ? (
+                <div>
+                  <LoadFailure
+                    error={failed.error}
+                    onRetry={() => {
+                      for (const query of [categories, types, rules]) {
+                        if (query.isError) void query.refetch();
+                      }
+                    }}
+                  />
+                </div>
+              ) : lists ? (
+                <>
+                  <CategoriesCard
+                    categories={lists.categories}
+                    rules={lists.rules}
                     reason={writeReason}
-                    onClose={() => setEditing(null)}
+                  />
+                  <TypesCard
+                    types={lists.types}
+                    rules={lists.rules}
+                    reason={writeReason}
+                  />
+                  <RulesCard
+                    categories={lists.categories}
+                    types={lists.types}
+                    rules={lists.rules}
+                    reason={writeReason}
+                    onEdit={open}
                     onOutcome={setOutcome}
                   />
-                )}
-              </>
-            ) : (
-              <Skeleton height="12rem" label={t("status.loading.title")} />
-            )}
+                  {editing === null ? null : (
+                    <RuleEditor
+                      key={editing}
+                      rule={lists.rules.find(
+                        (rule) => rule.family_id === editing,
+                      )}
+                      categories={lists.categories}
+                      types={lists.types}
+                      rules={lists.rules}
+                      reason={writeReason}
+                      onClose={() => setEditing(null)}
+                      onOutcome={setOutcome}
+                    />
+                  )}
+                </>
+              ) : (
+                <Skeleton height="12rem" label={t("status.loading.title")} />
+              )}
+            </SectionNavLayout>
           </div>
           {locked ? <DecisionModelLock /> : null}
         </div>
@@ -344,53 +394,32 @@ export function AchievementRulesScreen() {
   );
 }
 
-// The header's "판정 모델 설정" is the way out; the notice only names the lock.
-function DecisionModelLock() {
-  const { t } = useI18n();
-  const titleId = useId();
-  return (
-    <div className="absolute inset-0 flex justify-center rounded-card bg-background/90">
-      {/* Sticky, so the notice stays in view over a long page. */}
-      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, this is a notice */}
-      <div
-        role="group"
-        aria-labelledby={titleId}
-        className="sticky top-[30vh] mx-4 mt-16 flex max-w-prose flex-col items-center gap-2 self-start text-center text-foreground"
-      >
-        <Lock aria-hidden="true" className="size-6" />
-        <Text id={titleId} weight="medium">
-          {t("decisionModel.lock.title")}
-        </Text>
-        <Text weight="medium">{t("decisionModel.lock.body")}</Text>
-      </div>
-    </div>
-  );
-}
-
 function RulesSection({
   id,
   title,
   count,
   description,
+  actions,
   foot,
   rows,
   titleRef,
   onSubmit,
   children,
 }: {
-  readonly id?: string;
+  readonly id: string;
   readonly title: string;
   readonly count?: number;
   readonly description: ReactNode;
+  readonly actions?: ReactNode;
   readonly foot?: ReactNode;
   readonly rows?: ReactNode;
   readonly titleRef?: Ref<HTMLHeadingElement>;
   readonly onSubmit?: (event: FormEvent) => void;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }) {
   return (
     <SettingsSection
-      id={id}
+      {...sectionTarget(id)}
       title={title}
       titleRef={titleRef}
       description={description}
@@ -401,6 +430,7 @@ function RulesSection({
           </Text>
         )
       }
+      actions={actions}
       foot={foot}
       rows={rows}
       onSubmit={onSubmit}
@@ -499,9 +529,7 @@ function JudgeCard({
   const form = draft ?? (settings ? judgeDraft(settings) : null);
   const set = (patch: Partial<JudgeDraft>) =>
     form && setDraft({ ...form, ...patch });
-  const turnsId = useId();
-  const budgetId = useId();
-  const perSessionId = useId();
+  const formId = useId();
 
   const save = useMutation<
     AchievementJudgeChangeResponse,
@@ -550,193 +578,168 @@ function JudgeCard({
   };
   return (
     <RulesSection
+      id={SECTION.judge}
       title={t("achievementRules.judge.title")}
       description={t("achievementRules.judge.description")}
-      onSubmit={submit}
+      actions={
+        <ReasonButton
+          type="submit"
+          form={formId}
+          className={buttonVariants({ size: "sm" })}
+          reason={reason}
+          aria-disabled={save.isPending || undefined}
+        >
+          {t("achievementRules.save")}
+        </ReasonButton>
+      }
       foot={
-        <>
-          {today.readable && month.readable ? (
-            <Text as="span" variant="meta">
-              <Marked
-                template={(slot) =>
-                  t("achievementRules.judge.cost", {
-                    today: slot,
-                    budget: format.usd(settings.daily_budget_usd),
-                    month: usd(month),
-                  })
-                }
-                mark={usd(today)}
-              />
-              <EstimatedCalls count={month.data?.judge_estimated_call_count} />
-            </Text>
-          ) : null}
-          <ReasonButton
-            type="submit"
-            className={buttonVariants({ size: "sm" })}
-            reason={reason}
-            aria-disabled={save.isPending || undefined}
-          >
-            {t("achievementRules.save")}
-          </ReasonButton>
-        </>
+        today.readable && month.readable ? (
+          <Text as="span" variant="meta">
+            {t("achievementRules.judge.cost", {
+              today: usd(today),
+              budget: format.usd(settings.daily_budget_usd),
+              month: usd(month),
+            })}
+            <EstimatedCalls count={month.data?.judge_estimated_call_count} />
+          </Text>
+        ) : null
       }
     >
-      {/* One block: the form's gap-4 would otherwise add to each row's rule. */}
-      <div>
-        <FormRow
-          label={t("achievementRules.judge.judge")}
-          hint={t("achievementRules.judge.judgeHint")}
-        >
-          <div className="max-w-85 *:w-full">
-            <NativeSelect
-              aria-label={t("achievementRules.judge.connection")}
-              value={form.connection}
-              disabled={locked}
-              onChange={(event) => set({ connection: event.target.value })}
-            >
-              <NativeSelectOption value="">
-                {t("achievementRules.judge.noConnection")}
-              </NativeSelectOption>
-              {connections.map((id) => (
-                <NativeSelectOption key={id} value={id}>
-                  {id}
+      <form id={formId} noValidate onSubmit={submit}>
+        <RowList variant="joined">
+          <SettingRow
+            title={t("achievementRules.judge.judge")}
+            description={t("achievementRules.judge.judgeHint")}
+            stackOnPhone
+            control={
+              <NativeSelect
+                value={form.connection}
+                disabled={locked}
+                onChange={(event) => set({ connection: event.target.value })}
+              >
+                <NativeSelectOption value="">
+                  {t("achievementRules.judge.noConnection")}
                 </NativeSelectOption>
-              ))}
-              {/* Named before it was disabled: kept so a save keeps it. */}
-              {settings.connection_id === null ||
-              connections.includes(settings.connection_id) ? null : (
-                <NativeSelectOption value={settings.connection_id}>
-                  {t("achievementRules.judge.unavailable", {
-                    id: settings.connection_id,
-                  })}
-                </NativeSelectOption>
-              )}
-            </NativeSelect>
-          </div>
-          <Text variant="meta">{t("achievementRules.judge.sent")}</Text>
-        </FormRow>
-        <FormRow
-          label={t("achievementRules.judge.when")}
-          hint={t("achievementRules.judge.whenHint")}
-        >
-          <Field orientation="horizontal">
-            <Checkbox
-              checked={form.on_evidence}
-              disabled={locked}
-              onCheckedChange={(on) => set({ on_evidence: on === true })}
-            />
-            <FieldLabel className="font-normal">
-              {t("achievementRules.judge.onEvidence")}
-            </FieldLabel>
-          </Field>
-          <Field orientation="horizontal">
-            <Checkbox
-              checked={form.turnsOn}
-              disabled={locked}
-              onCheckedChange={(on) => set({ turnsOn: on === true })}
-            />
-            <Input
-              id={turnsId}
-              type="number"
-              inputMode="numeric"
-              className="w-16 shrink-0"
-              min={5}
-              max={100}
-              step={1}
-              aria-label={t("achievementRules.judge.turns")}
-              value={form.turns}
-              disabled={locked}
-              onChange={(event) => set({ turns: event.target.value })}
-            />
-            <FieldLabel className="font-normal">
-              {t("achievementRules.judge.everyTurns")}
-            </FieldLabel>
-          </Field>
-          <Field orientation="horizontal">
-            <Checkbox
-              checked={form.on_idle}
-              disabled={locked}
-              onCheckedChange={(on) => set({ on_idle: on === true })}
-            />
-            <FieldLabel className="font-normal">
-              {t("achievementRules.judge.onIdle")}
-            </FieldLabel>
-          </Field>
-        </FormRow>
-        <FormRow
-          label={t("achievementRules.judge.transcript")}
-          hint={t("achievementRules.judge.transcriptHint")}
-        >
-          <RadioGroup
-            aria-label={t("achievementRules.judge.transcript")}
-            value={form.transcript}
-            disabled={locked}
-            onValueChange={(value) =>
-              set({ transcript: value as JudgeDraft["transcript"] })
+                {connections.map((id) => (
+                  <NativeSelectOption key={id} value={id}>
+                    {id}
+                  </NativeSelectOption>
+                ))}
+                {/* Named before it was disabled: kept so a save keeps it. */}
+                {settings.connection_id === null ||
+                connections.includes(settings.connection_id) ? null : (
+                  <NativeSelectOption value={settings.connection_id}>
+                    {t("achievementRules.judge.unavailable", {
+                      id: settings.connection_id,
+                    })}
+                  </NativeSelectOption>
+                )}
+              </NativeSelect>
             }
-            className="gap-2"
-          >
-            {(["none", "recent"] as const).map((value) => (
-              <Field key={value} orientation="horizontal">
-                <RadioGroupItem value={value} />
-                <FieldLabel className="font-normal">
-                  {t(
-                    value === "none"
-                      ? "achievementRules.judge.transcriptNone"
-                      : "achievementRules.judge.transcriptRecent",
-                  )}
-                </FieldLabel>
-              </Field>
-            ))}
-          </RadioGroup>
-        </FormRow>
-        <FormRow
-          label={t("achievementRules.judge.limits")}
-          hint={t("achievementRules.judge.limitsHint")}
-        >
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <div className="flex items-center gap-1.5">
-              <FieldLabel htmlFor={budgetId} className="font-normal">
-                {t("achievementRules.judge.dailyBudget")}
-              </FieldLabel>
-              <Text as="span" variant="sub" aria-hidden="true">
-                $
-              </Text>
+          />
+          <SettingRow
+            title={t("achievementRules.judge.onEvidence")}
+            description={t("achievementRules.judge.onEvidenceHint")}
+            control={
+              <Switch
+                checked={form.on_evidence}
+                disabled={locked}
+                onCheckedChange={(on) => set({ on_evidence: on })}
+              />
+            }
+          />
+          <SettingRow
+            title={t("achievementRules.judge.everyTurns")}
+            // Before the switch, and on a phone too, unlike a row's status.
+            actions={
               <Input
-                id={budgetId}
+                type="number"
+                inputMode="numeric"
+                className={cn(NUMBER_INPUT, "-order-1")}
+                min={5}
+                max={100}
+                step={1}
+                aria-label={t("achievementRules.judge.turns")}
+                value={form.turns}
+                disabled={locked || !form.turnsOn}
+                onChange={(event) => set({ turns: event.target.value })}
+              />
+            }
+            control={
+              <Switch
+                checked={form.turnsOn}
+                disabled={locked}
+                onCheckedChange={(on) => set({ turnsOn: on })}
+              />
+            }
+          />
+          <SettingRow
+            title={t("achievementRules.judge.onIdle")}
+            description={t("achievementRules.judge.onIdleHint")}
+            control={
+              <Switch
+                checked={form.on_idle}
+                disabled={locked}
+                onCheckedChange={(on) => set({ on_idle: on })}
+              />
+            }
+          />
+          <SettingRow
+            title={t("achievementRules.judge.transcript")}
+            description={t("achievementRules.judge.transcriptHint")}
+            stackOnPhone
+            control={
+              <NativeSelect
+                value={form.transcript}
+                disabled={locked}
+                onChange={(event) =>
+                  set({
+                    transcript: event.target.value as JudgeDraft["transcript"],
+                  })
+                }
+              >
+                <NativeSelectOption value="none">
+                  {t("achievementRules.judge.transcriptNone")}
+                </NativeSelectOption>
+                <NativeSelectOption value="recent">
+                  {t("achievementRules.judge.transcriptRecent")}
+                </NativeSelectOption>
+              </NativeSelect>
+            }
+          />
+          <SettingRow
+            title={t("achievementRules.judge.dailyBudget")}
+            description={t("achievementRules.judge.dailyBudgetHint")}
+            control={
+              <Input
                 type="number"
                 inputMode="decimal"
-                className="w-20"
+                className={NUMBER_INPUT}
                 min={0}
                 step="any"
                 value={form.budget}
                 disabled={locked}
                 onChange={(event) => set({ budget: event.target.value })}
               />
-            </div>
-            <div className="flex items-center gap-1.5">
-              <FieldLabel htmlFor={perSessionId} className="font-normal">
-                {t("achievementRules.judge.maxPerSession")}
-              </FieldLabel>
+            }
+          />
+          <SettingRow
+            title={t("achievementRules.judge.maxPerSession")}
+            control={
               <Input
-                id={perSessionId}
                 type="number"
                 inputMode="numeric"
-                className="w-20"
+                className={NUMBER_INPUT}
                 min={1}
                 step={1}
                 value={form.perSession}
                 disabled={locked}
                 onChange={(event) => set({ perSession: event.target.value })}
               />
-              {/* The label already says what it counts; this is the unit. */}
-              <Text as="span" variant="sub" aria-hidden="true">
-                {t("achievementRules.judge.perSessionUnit")}
-              </Text>
-            </div>
-          </div>
-        </FormRow>
-      </div>
+            }
+          />
+        </RowList>
+      </form>
     </RulesSection>
   );
 }
@@ -799,6 +802,11 @@ function DialogError({ error }: { readonly error: string | null }) {
   );
 }
 
+/** A long name without spaces breaks instead of running under the button. */
+function RowName({ children }: { readonly children: string }) {
+  return <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>;
+}
+
 function CategoriesCard({
   categories,
   rules,
@@ -814,7 +822,6 @@ function CategoriesCard({
     null,
   );
   const opener = useRef<HTMLElement | null>(null);
-  const list = useRef<HTMLDivElement | null>(null);
   const open = (
     target: AchievementCategory | "new",
     event: { readonly currentTarget: HTMLElement },
@@ -822,53 +829,50 @@ function CategoriesCard({
     opener.current = event.currentTarget;
     setDialog(target);
   };
-  const shown = categories.filter((category) => category.archived_at === null);
+  const shown = inUse(categories);
   return (
     <RulesSection
+      id={SECTION.categories}
       title={t("achievementRules.category.title")}
       count={shown.length}
       description={t("achievementRules.category.description")}
-    >
-      <div ref={list} className="flex flex-wrap items-center gap-2 py-3">
-        <ul className="m-0 contents list-none p-0">
-          {shown.map((category) => (
-            <li
-              key={category.id}
-              className="inline-flex items-center gap-1.5 rounded-full border py-0.5 pr-1 pl-3"
-            >
-              {category.name}
-              <Text as="span" variant="meta">
-                {t("achievementRules.category.rules", {
-                  count: rules.filter(
-                    (rule) => rule.category_id === category.id,
-                  ).length,
-                })}
-              </Text>
-              <ReasonButton
-                className={buttonVariants({
-                  variant: "ghost",
-                  size: "sm",
-                  className: "h-6 rounded-full text-caption",
-                })}
-                reason={reason}
-                aria-label={t("achievementRules.category.renameOf", {
-                  name: category.name,
-                })}
-                onClick={(event) => open(category, event)}
-              >
-                {t("achievementRules.category.rename")}
-              </ReasonButton>
-            </li>
-          ))}
-        </ul>
+      actions={
         <ReasonButton
+          id={ADD_CATEGORY_ID}
           className={SMALL_BUTTON}
           reason={reason}
           onClick={(event) => open("new", event)}
         >
           {t("achievementRules.category.add")}
         </ReasonButton>
-      </div>
+      }
+      rows={shown.map((category) => (
+        <SettingRow
+          key={category.id}
+          title={<RowName>{category.name}</RowName>}
+          badge={
+            <Text as="span" variant="meta">
+              {t("achievementRules.category.rules", {
+                count: rules.filter((rule) => rule.category_id === category.id)
+                  .length,
+              })}
+            </Text>
+          }
+          actions={
+            <ReasonButton
+              className={SMALL_BUTTON}
+              reason={reason}
+              aria-label={t("achievementRules.category.renameOf", {
+                name: category.name,
+              })}
+              onClick={(event) => open(category, event)}
+            >
+              {t("achievementRules.category.rename")}
+            </ReasonButton>
+          }
+        />
+      ))}
+    >
       {dialog === null ? null : (
         // Mounted only while open: each opening starts from the saved name.
         <Dialog
@@ -890,10 +894,7 @@ function CategoriesCard({
               onDone={() => setDialog(null)}
               // The archived category's button leaves the list with it.
               onArchived={() => {
-                // The add button sits beside the list, not in it.
-                opener.current =
-                  list.current?.querySelector<HTMLElement>(":scope > button") ??
-                  null;
+                opener.current = document.getElementById(ADD_CATEGORY_ID);
                 setDialog(null);
               }}
             />
@@ -972,6 +973,11 @@ function CategoryForm({
           readOnly={pending}
           onChange={(event) => setName(event.target.value)}
         />
+        {category ? (
+          <FieldDescription>
+            {t("achievementRules.category.renameHint")}
+          </FieldDescription>
+        ) : null}
       </Field>
       <DialogFooter>
         {category ? (
@@ -1027,12 +1033,22 @@ function TypesCard({
     opener.current = event.currentTarget;
     setDialog(target);
   };
-  const shown = types.filter((type) => type.archived_at === null);
+  const shown = inUse(types);
   return (
     <RulesSection
+      id={SECTION.types}
       title={t("achievementRules.type.title")}
       count={shown.length}
       description={t("achievementRules.type.description")}
+      actions={
+        <ReasonButton
+          className={SMALL_BUTTON}
+          reason={reason}
+          onClick={(event) => open("new", event)}
+        >
+          {t("achievementRules.type.add")}
+        </ReasonButton>
+      }
       rows={shown.map((type) => {
         const used = rules
           .filter((rule) => rule.type_id === type.id)
@@ -1041,13 +1057,7 @@ function TypesCard({
         return (
           <SettingRow
             key={type.id}
-            title={
-              // A 40-character name without spaces must break, not run
-              // under the rename button.
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                {type.name}
-              </span>
-            }
+            title={<RowName>{type.name}</RowName>}
             badge={
               type.builtin ? (
                 <Badge variant="gray">
@@ -1095,20 +1105,6 @@ function TypesCard({
           />
         );
       })}
-      foot={
-        <>
-          <Text as="span" variant="meta">
-            {t("achievementRules.type.kinds")}
-          </Text>
-          <ReasonButton
-            className={SMALL_BUTTON}
-            reason={reason}
-            onClick={(event) => open("new", event)}
-          >
-            {t("achievementRules.type.add")}
-          </ReasonButton>
-        </>
-      }
     >
       <TypeDialog
         open={dialog !== null}
@@ -1328,38 +1324,32 @@ function RulesCard({
             {rule.title}
           </Button>
         }
+        badge={
+          <>
+            <Badge variant="gray">
+              {t(
+                rule.judge === "luna"
+                  ? "achievementRules.rules.luna"
+                  : "achievementRules.rules.always",
+              )}
+            </Badge>
+            {type && NEEDS_REVIEW.has(type.evidence_kind) ? (
+              <Badge variant="amber">
+                {t("achievementRules.rules.review")}
+              </Badge>
+            ) : null}
+          </>
+        }
         meta={
           <MetaLine
             parts={[
               ["type", <Code key="type">{type?.key ?? ""}</Code>],
-              [
-                "judge",
-                <Fragment key="judge">
-                  {rule.judge === "luna" ? (
-                    <Badge variant="blue">
-                      {t("achievementRules.rules.luna")}
-                    </Badge>
-                  ) : (
-                    <Badge variant="gray">
-                      {t("achievementRules.rules.always")}
-                    </Badge>
-                  )}
-                  {type && NEEDS_REVIEW.has(type.evidence_kind) ? (
-                    <>
-                      {" "}
-                      <Badge variant="amber">
-                        {t("achievementRules.rules.review")}
-                      </Badge>
-                    </>
-                  ) : null}
-                </Fragment>,
-              ],
               ["version", t("achievements.version", { version: rule.version })],
-              usage.readable
+              usage.readable && usage.data
                 ? [
                     "recent",
                     t("achievementRules.rules.recent", {
-                      count: usage.data ? (count?.achievement_count ?? 0) : "—",
+                      count: count?.achievement_count ?? 0,
                     }),
                   ]
                 : null,
@@ -1395,19 +1385,26 @@ function RulesCard({
 
   return (
     <RulesSection
+      id={SECTION.rules}
       title={t("achievementRules.rules.title")}
       count={rules.length}
       description={t("achievementRules.rules.description")}
     >
       {groups.map((group) => (
-        <SettingsSection
-          key={group.id}
-          titleAs="h3"
-          title={
-            categories.find((category) => category.id === group.id)?.name ?? ""
-          }
-          rows={group.rules.map(row)}
-        />
+        <div key={group.id} className="flex flex-col gap-2">
+          <h3
+            id={`${SECTION.rules}-${group.id}`}
+            className="m-0 font-normal text-description text-muted-foreground leading-5"
+          >
+            {categories.find((category) => category.id === group.id)?.name}
+          </h3>
+          <RowList
+            variant="joined"
+            aria-labelledby={`${SECTION.rules}-${group.id}`}
+          >
+            {group.rules.map(row)}
+          </RowList>
+        </div>
       ))}
     </RulesSection>
   );
@@ -1601,11 +1598,7 @@ function RuleEditor({
               : t("achievementRules.edit.metaBy", {
                   version: rule.version,
                   date: dateOf(rule.created_at, locale),
-                  // Korean marks the maker with a particle the name decides.
-                  name:
-                    locale === "ko"
-                      ? `${creatorName}${subjectParticle(creatorName)}`
-                      : creatorName,
+                  name: creatorName,
                 })
             : ""
         }

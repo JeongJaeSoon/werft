@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -10,13 +11,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CONVERSATION_LEASE_HEADERS,
   CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationRuntimeTurn,
+  conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTurnIdSchema,
-  FOLLOW_UP_WAKING,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
+import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
   AgentRun,
   RuntimeEvent,
@@ -27,6 +30,8 @@ import type {
 import { imageRuntime } from "../composition.ts";
 import { EngineProcesses } from "../engine-processes.ts";
 import { openMemoryFolder } from "../memory-folder.ts";
+import { createConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
 import { fakeConversationTools } from "../testing/fake-conversation-tools.ts";
 import { fakePermitRelay } from "../testing/fake-permit-relay.ts";
 import {
@@ -42,12 +47,15 @@ import {
   DECISION_ASKED_AGAIN,
   FILES_IN_TASKS_INSTRUCTIONS,
   laterInstructions,
+  NO_MEMORY_INSTRUCTIONS,
+  REMEMBER_BY_TASK_INSTRUCTIONS,
   turnInstructions,
   turnTools,
+  UNCALLED_FOLLOW_UP_INSTRUCTIONS,
   UNCALLED_TURN_INSTRUCTIONS,
 } from "./turn-runner.ts";
 
-const TOKEN = ["wec", "one-call-token"].join("_");
+const TOKEN = `wec_${crypto.randomUUID()}`;
 const BUILTIN = ["Bash", "Edit", "Read", "Write"];
 
 let root: string;
@@ -83,8 +91,7 @@ describe("what a turn is told of a later time", () => {
   const CALLED = ["reply", "route_to_task", "spawn_task", "no_reply"];
   const names = (tools: readonly string[]) =>
     tools.map((tool) => `mcp__conversation__${tool}`);
-  const told = (...tools: string[]) =>
-    laterInstructions(names(tools), "record") ?? "";
+  const told = (...tools: string[]) => laterInstructions(names(tools)) ?? "";
 
   test("it is never to promise a look at a set time, and names a tool only when the turn has it", () => {
     for (const [routine, wait] of [
@@ -113,28 +120,52 @@ describe("what a turn is told of a later time", () => {
     expect(told("reply", "no_reply", "propose_task")).toBe("");
   });
 
-  test("nothing is said of it once follow-ups are woken; a turn's own words go by the constant and its tools", () => {
+  test("a turn given the follow-up tool is told nothing of it, and one that was not, as in a DM or while none is woken, still is", () => {
     const tools = [...CALLED, "propose_routine"];
-    expect(laterInstructions(names([...tools, "wait_for"]), "on")).toBeNull();
-    // As a mention's turn comes: in a channel with the routine draft, in a DM
-    // without it, and with the wait tool or, from an older host, without.
     for (const decisions of [tools, CALLED]) {
       for (const wait_tools of [[CONVERSATION_WAIT_TOOL], undefined]) {
-        const words = turnInstructions(
-          conversationRuntimeTurnSchema.parse({
-            ...turn,
-            decision_tools: decisions,
-            wait_tools,
-          }),
-        ).map(({ text }) => text);
-        expect(words).toEqual([
-          CONVERSATION_TURN_INSTRUCTIONS,
-          ...(FOLLOW_UP_WAKING === "on"
-            ? []
-            : [told(...decisions, ...(wait_tools ?? []))]),
-        ]);
+        for (const follow_up_tools of [
+          [FOLLOW_UP_TOOL],
+          ["a_later_tool"],
+          undefined,
+        ]) {
+          const words = turnInstructions(
+            conversationRuntimeTurnSchema.parse({
+              ...turn,
+              decision_tools: decisions,
+              wait_tools,
+              follow_up_tools,
+            }),
+          ).map(({ text }) => text);
+          expect(words).toEqual([
+            CONVERSATION_TURN_INSTRUCTIONS,
+            ...(follow_up_tools?.includes(FOLLOW_UP_TOOL)
+              ? []
+              : [told(...decisions, ...(wait_tools ?? []))]),
+            NO_MEMORY_INSTRUCTIONS,
+          ]);
+        }
       }
     }
+  });
+
+  test("a turn nobody called that may set one is not told that it can set nothing for later", () => {
+    const words = (follow_up_tools?: string[]) =>
+      turnInstructions(
+        conversationRuntimeTurnSchema.parse({
+          ...turn,
+          decision_tools: ["reply", "no_reply", "propose_task"],
+          follow_up_tools,
+        }),
+      ).map(({ text }) => text);
+    expect(words([FOLLOW_UP_TOOL])).toEqual([
+      CONVERSATION_TURN_INSTRUCTIONS,
+      UNCALLED_FOLLOW_UP_INSTRUCTIONS,
+    ]);
+    expect(words()).toEqual([
+      CONVERSATION_TURN_INSTRUCTIONS,
+      UNCALLED_TURN_INSTRUCTIONS,
+    ]);
   });
 });
 
@@ -309,14 +340,87 @@ test("a new session's engine is told how the turn's person asks for a hide", asy
   expect(without.seen.start?.config).not.toHaveProperty("hideAsk");
 });
 
+test("[보안] a topic's engine writes its own data under each turn in turn, the keys the runtime holds taken out, to an address that is gone with its session", async () => {
+  const claimed = {
+    ingest_url: "http://api.internal:4319",
+    signals: ["logs"],
+    include_content: false,
+    metrics: null,
+  };
+  const { module, seen } = scripted([said("ok"), ended(), said("ok"), ended()]);
+  const senders: string[] = [];
+  const bodies: string[] = [];
+  const bearer = crypto.randomUUID();
+  const engineTelemetry = new EngineTelemetryRelay({
+    fetch: async (_, init) => {
+      const headers = new Headers(init.headers);
+      senders.push(headers.get(CONVERSATION_LEASE_HEADERS.turnId) ?? "");
+      bodies.push(String(init.body));
+      return new Response();
+    },
+  });
+  const permits = fakePermitRelay();
+  const sessions = new TopicSessions(new TopicDirectories(root), permits, {
+    engineTelemetry,
+  });
+  const runner = createConversationTurnRunner({
+    runtime: module,
+    sessions,
+    relay: permits,
+    tools: fakeConversationTools(),
+    engineTelemetry,
+    telemetry: createConversationTelemetry({
+      bearer,
+      runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+      requestTimeoutMs: 1_000,
+    }),
+  });
+  try {
+    await runner.run(turn, live());
+    expect(seen.start?.config).not.toHaveProperty("telemetry");
+    await sessions.drop(turn.scope.topic_id);
+    const turns = [1, 2].map(() =>
+      conversationRuntimeTurnSchema.parse({
+        ...turn,
+        turn_id: crypto.randomUUID(),
+        engine_telemetry: claimed,
+      }),
+    );
+    const held = [bearer, turn.provider.auth.token];
+    const write = () => {
+      const endpoint = seen.start?.config.telemetry?.endpoint;
+      const said = ["printed", ...held];
+      return fetch(`${endpoint}/v1/logs`, {
+        method: "POST",
+        body: JSON.stringify({ said }),
+      });
+    };
+    for (const one of turns) {
+      await runner.run(one, live());
+      expect((await write()).status).toBe(200);
+    }
+    expect(senders).toEqual(turns.map(({ turn_id }) => turn_id));
+    for (const body of bodies) {
+      expect(body).toContain("printed");
+      expect(held.map((one) => body.includes(one))).toEqual([false, false]);
+    }
+    await sessions.drop(turn.scope.topic_id);
+    expect((await write()).status).toBe(404);
+  } finally {
+    engineTelemetry.stop();
+  }
+});
+
 describe("a conversation turn that carries the agent's memory folder", () => {
   test("its new session starts with the folder laid out under the topic's home, closed to writes; a turn that carries none names none", async () => {
     const carried = conversationRuntimeTurnSchema.parse({
       ...turn,
-      memory: {
+      memory_folders: {
+        key: "f1",
+        folders: ["everyone", "channel"],
+        index: "- [Deploys](everyone/deploys.md)\n",
         files: [
-          { path: "MEMORY.md", body: "- [Deploys](project_deploys.md)\n" },
-          { path: "project_deploys.md", body: "Tuesdays.\n" },
+          { folder: "everyone", path: "deploys.md", body: "Tuesdays.\n" },
         ],
       },
     });
@@ -327,8 +431,12 @@ describe("a conversation turn that carries the agent's memory folder", () => {
       const folder = join(home, ".memory");
       expect(seen.start?.config.memoryDirectory).toBe(folder);
       expect(await readFile(join(folder, "MEMORY.md"), "utf8")).toBe(
-        "- [Deploys](project_deploys.md)\n",
+        "- [Deploys](everyone/deploys.md)\n",
       );
+      expect(await readFile(join(folder, "everyone/deploys.md"), "utf8")).toBe(
+        "Tuesdays.\n",
+      );
+      expect((await stat(join(folder, "channel"))).mode & 0o777).toBe(0o555);
       expect((await stat(folder)).mode & 0o777).toBe(0o555);
       expect((await stat(join(folder, "MEMORY.md"))).mode & 0o777).toBe(0o444);
     } finally {
@@ -341,13 +449,24 @@ describe("a conversation turn that carries the agent's memory folder", () => {
     expect(without.seen.start?.config).not.toHaveProperty("memoryDirectory");
   });
 
-  test("a session kept goes on for a turn that carries the folder, and a session started with it does not for one that carries none", async () => {
-    const memory = { files: [{ path: "MEMORY.md", body: "- kept\n" }] };
+  test("a turn with the one folder an older control host carries runs with none", async () => {
+    const { module, seen } = scripted([said("ok"), ended(), ended()]);
+    const older = conversationRuntimeTurnSchema.parse({
+      ...turn,
+      memory: { files: [{ path: "MEMORY.md", body: "- kept\n" }] },
+    });
+    await runnerOf(module).run(older, live());
+    expect(seen.start?.config).not.toHaveProperty("memoryDirectory");
+  });
+
+  test("a session kept goes on for a turn that carries the same folders, and for no other", async () => {
     for (const [first, next, goesOn] of [
-      [true, true, true],
-      [false, true, true],
-      [false, false, true],
-      [true, false, false],
+      ["f1", "f1", true],
+      [null, null, true],
+      [null, "f1", false],
+      ["f1", "f1,f2", false],
+      ["f1,f2", "f1", false],
+      ["f1", null, false],
     ] as const) {
       const { module, seen } = scripted([
         said("ok"),
@@ -358,12 +477,23 @@ describe("a conversation turn that carries the agent's memory folder", () => {
         ended(),
       ]);
       const runner = runnerOf(module);
-      const of = (carries: boolean, topic_session: "keep" | "drop") =>
+      const of = (key: string | null, topic_session: "keep" | "drop") =>
         conversationRuntimeTurnSchema.parse({
           ...turn,
           turn_id: crypto.randomUUID(),
           topic_session,
-          ...(carries ? { memory } : {}),
+          ...(key === null
+            ? {}
+            : {
+                memory_folders: {
+                  key,
+                  folders: ["everyone"],
+                  index: "",
+                  files: [
+                    { folder: "everyone", path: `${key}.md`, body: "- kept\n" },
+                  ],
+                },
+              }),
         });
       try {
         await runner.run(of(first, "drop"), live());
@@ -376,9 +506,17 @@ describe("a conversation turn that carries the agent's memory folder", () => {
             ({ message }) => message === turn.input.text,
           ),
         }).toEqual({ first, next, goesOn });
-        if (!goesOn) {
-          expect(seen.start?.config).not.toHaveProperty("memoryDirectory");
-        }
+        // What the last turn's engine finds is that turn's folder alone.
+        const folder = join(root, turn.scope.topic_id, "home/.memory/everyone");
+        const found = await readdir(folder).catch(() => []);
+        expect({ first, next, found }).toEqual({
+          first,
+          next,
+          found: next === null ? [] : [`${next}.md`],
+        });
+        expect("memoryDirectory" in (seen.start?.config ?? {})).toBe(
+          next !== null,
+        );
       } finally {
         openMemoryFolder(join(root, turn.scope.topic_id, "home"));
       }
@@ -691,6 +829,7 @@ describe("a conversation turn of an input tried before", () => {
             });
           }),
         decisionTool: async () => ({ outcome: "accepted" }),
+        followUpTool: async () => ({ outcome: "none_set" }),
         waitTool: async () => ({ outcome: "none_set" }),
         scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
         handoffTool: async () => ({ outcome: "turn_not_held" }),
@@ -1181,12 +1320,46 @@ describe("a conversation turn's repository read tools", () => {
     expect(told(["introduce", "no_reply"])).toBe(false);
   });
 
+  test("a turn that opens tasks is told how something is remembered: by a task when it reads its memory, not at all when that is off", () => {
+    const told = (
+      decision_tools: ConversationRuntimeTurn["decision_tools"],
+      memory_folders?: ConversationRuntimeTurn["memory_folders"],
+    ) =>
+      turnInstructions({ ...turn, decision_tools, memory_folders })
+        .map(({ text }) => text)
+        .filter((text) =>
+          [REMEMBER_BY_TASK_INSTRUCTIONS, NO_MEMORY_INSTRUCTIONS].includes(
+            text,
+          ),
+        );
+    const folders = { key: "a", folders: ["me"], index: "# Memory", files: [] };
+    expect(told(["reply", "spawn_task", "no_reply"], folders)).toEqual([
+      REMEMBER_BY_TASK_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "spawn_task", "no_reply"])).toEqual([
+      NO_MEMORY_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "no_reply", "propose_task"], folders)).toEqual([]);
+  });
+
   test("a turn given the wait tool has it, and the topic's next turn without it goes on in no session that has", async () => {
     const { module, seen } = reading("no_reply", { reason: "quiet" });
     const { runner } = runnerWith(module);
     const given = { ...own(), wait_tools: ["wait_for", "a_later_wait"] };
     expect((await runner.run(given, live())).outcome).toBe("completed");
     const tools = [...READS, "wait_for", ...OWN];
+    expect(toolsOf(seen)).toEqual(tools);
+    expect(seen.start?.config.tools).toEqual(named(tools));
+    await runner.run({ ...own(), topic_session: "keep" }, live());
+    expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
+  });
+
+  test("a turn given the follow-up tool has it, and the topic's next turn without it goes on in no session that has", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    const given = { ...own(), follow_up_tools: [FOLLOW_UP_TOOL, "a_later"] };
+    expect((await runner.run(given, live())).outcome).toBe("completed");
+    const tools = [...READS, FOLLOW_UP_TOOL, ...OWN];
     expect(toolsOf(seen)).toEqual(tools);
     expect(seen.start?.config.tools).toEqual(named(tools));
     await runner.run({ ...own(), topic_session: "keep" }, live());

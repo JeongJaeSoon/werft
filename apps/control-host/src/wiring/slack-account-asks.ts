@@ -1,7 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   isChannelThread,
-  slackNoticeText,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import {
   agentNameOf,
@@ -19,7 +19,7 @@ import {
 import {
   authorizeSlackInput,
   type createSlackBotApi,
-  postAgentEphemeral,
+  postWerftEphemeral,
   readOwnEarlierPosts,
   readOwnReply,
   slackBotToken,
@@ -116,15 +116,15 @@ export function wireOwnAccountWork(deps: {
             surfaceUserId: ask.requesterSlackUserId,
             agentId: ask.agentId,
           })) ?? DEFAULT_USER_LOCALE;
-        await postAgentEphemeral(
+        await postWerftEphemeral(
           { slack: botApi, agentName: (agentId) => agentNameOf(db, agentId) },
-          { botToken, agentId: ask.agentId },
+          { botToken, agentId: ask.agentId, locale },
           {
             channelId: ask.channelId,
             userId: ask.requesterSlackUserId,
             threadTs: ask.threadTs,
             ...slackWerftNoticeEphemeral(
-              { text: slackNoticeText(locale, { message }), locale },
+              { ...slackNoticeSaid(locale, { message }), locale },
               ask.channelId,
             ),
           },

@@ -30,6 +30,7 @@ import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
+import { characterEn } from "./character.ts";
 import { commonEn } from "./common.ts";
 import { conversationRuntimesEn } from "./conversation-runtimes.ts";
 import { dmEn } from "./dm.ts";
@@ -40,7 +41,6 @@ import { githubDeliveriesEn } from "./github-deliveries.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
 import { hiddenConversationsEn } from "./hidden-conversations.ts";
 import { homeEn } from "./home.ts";
-import { homeTimelineEn } from "./home-timeline.ts";
 import { inboxEn } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedEn } from "./linked.ts";
@@ -51,6 +51,7 @@ import { managingTeamChangeEn } from "./managing-team-change.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
+import { monitoringEn } from "./monitoring.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { permissionsEn } from "./permissions.ts";
@@ -64,6 +65,7 @@ import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
 import { settingsTransferEn } from "./settings-transfer.ts";
+import { sharedChannelsEn } from "./shared-channels.ts";
 import { shellEn } from "./shell.ts";
 import { skillLibraryEn } from "./skill-library.ts";
 import { skillRepositoriesEn } from "./skill-repositories.ts";
@@ -93,7 +95,7 @@ export const slackEn = {
   "slack.error.consoleOrigin":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an administrator to configure it.",
   "slack.error.eventsUrl":
-    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the events entrance under Settings > Connections & tools > App integrations > Slack.",
+    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the address for Slack notifications under Settings > Connections & tools > App integrations > Slack.",
   "slack.error.creating":
     "The app is being created. Refresh in a moment to see how it went.",
   "slack.error.notInstalled":
@@ -206,7 +208,7 @@ export const slackEn = {
   "slack.activateFirst": "Turn on the agent before creating its Slack app.",
   "slack.channels": "Channels",
   "slack.sectionNav": "Slack sections",
-  "slack.manage": "Manage",
+  "slack.creation": "Slack app creation",
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
   "slack.channelConnected": "Channel connected.",
@@ -425,7 +427,7 @@ export const slackEn = {
   "slack.inactive": "Inactive",
   "slack.channelMenu": "{channel} menu",
   "slack.channelSettings": "Channel settings",
-  "slack.channelSettingsOf": "{channel} settings",
+  "slack.channelSettingsOf": "{channel} · Channel settings",
   "slack.emergencyStop.action": "Emergency stop",
   "slack.emergencyStop.lift": "Lift the emergency stop",
   "slack.emergencyStop.badge": "Emergency-stopped",
@@ -480,12 +482,12 @@ export const slackEn = {
 
 export const en: Record<MessageKey, string> = {
   ...slackEn,
+  ...characterEn,
   ...commonEn,
   ...conversationRuntimesEn,
   ...shellEn,
   ...authEn,
   ...homeEn,
-  ...homeTimelineEn,
   ...inboxEn,
   ...managingTeamChangeEn,
   ...membersEn,
@@ -505,6 +507,7 @@ export const en: Record<MessageKey, string> = {
   ...permissionsEn,
   ...agentUsageEn,
   ...modelsEn,
+  ...monitoringEn,
   ...settingsEn,
   ...secretsEn,
   ...sessionsEn,
@@ -542,6 +545,7 @@ export const en: Record<MessageKey, string> = {
   ...skillReviewEn,
   ...agentSkillsEn,
   ...agentSlackEn,
+  ...sharedChannelsEn,
   ...skillRepositoryWaitEn,
   ...githubEn,
   ...githubDeliveriesEn,

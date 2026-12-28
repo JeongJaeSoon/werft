@@ -316,7 +316,8 @@ export type AppendMessageResult =
   | { outcome: "handed_work" }
   /** The handoff no longer waits for the answer. */
   | { outcome: "handoff_ended" }
-  | { outcome: "conflict" | "not_found" }
+  /** `view_only`: the sender may only view the session now (`shareAccess`). */
+  | { outcome: "conflict" | "not_found" | "view_only" }
   /** A continuation of a lost turn that a later turn of the session follows. */
   | { outcome: "superseded" }
   /** A continuation of a turn whose message was edited after the turn took it. */
@@ -394,6 +395,9 @@ export type SessionDetailRecord = Omit<
   spec: SpecSource | null;
   startingRoutine?: StartingRoutine | null;
   slackPlace?: StartPlace | null;
+  // The channel whose emergency stop holds the session, named as `slackPlace`
+  // is. Never exposed.
+  stoppedPlace?: StartPlace | null;
   // What the session has spent; the service turns it into `attention`
   // against the current limit, so a changed limit applies at once.
   spent_usd: number;

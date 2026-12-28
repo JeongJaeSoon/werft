@@ -23,6 +23,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import {
+  Activity,
   ArrowLeft,
   ArrowLeftRight,
   Book,
@@ -68,12 +69,7 @@ import {
   useState,
 } from "react";
 import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
-import {
-  useHasPermission,
-  useMe,
-  useOwnRoleLabel,
-  useRole,
-} from "../auth/guard.tsx";
+import { useHasPermission, useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import {
   LOCALE_NAMES,
@@ -81,6 +77,7 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { useOverviewReader } from "../routes/home-overview.ts";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
 import { MyAvatar } from "./agent-avatar.tsx";
 import { useOwnerlessAttention } from "./agent-ownerless.tsx";
@@ -118,6 +115,7 @@ type NavPath =
   | "/settings/workspace/api-keys"
   | "/settings/workspace/login"
   | "/settings/workspace/limits"
+  | "/settings/workspace/monitoring"
   | "/settings/workspace/runtime/packages"
   | "/settings/workspace/permissions"
   | "/settings/workspace/model-connections"
@@ -227,11 +225,10 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   const workspaceManage = useHasPermission("workspace.manage");
   const memberManage = useHasPermission("member.manage");
   const auditRead = useHasPermission("audit_log.read");
-  // The overview is the workspace admins' page, so its row is theirs alone.
-  // The address itself still opens for anyone until the first-screen change
-  // sends everyone else on to the inbox; the two share this one condition.
+  // The overview sends anyone else on to the inbox.
+  const { reader } = useOverviewReader();
   const admin: NavItem[] =
-    useRole() === "admin"
+    reader === "admin" || reader === "agent_admin"
       ? [{ to: "/", label: "nav.home", icon: LayoutDashboard }]
       : [];
   admin.push(
@@ -363,6 +360,11 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
           match: "/settings/workspace/runtime/packages",
           label: "limits.nav",
           icon: Server,
+        },
+        installationManage && {
+          to: "/settings/workspace/monitoring",
+          label: "monitoring.title",
+          icon: Activity,
         },
         installationManage &&
           RESPONSE_SERVERS_PATH in routesByPath && {
@@ -754,7 +756,7 @@ const THEME_ICONS: Record<Theme, LucideIcon> = {
 
 const ICON = "size-4 shrink-0";
 const MENU_CARD =
-  "absolute z-20 flex flex-col rounded-card border bg-popover p-1 text-popover-foreground shadow-pop";
+  "absolute z-20 flex flex-col rounded-card bg-popover p-1 text-popover-foreground shadow-pop";
 const MENU_ICON = cn(ICON, "text-muted-foreground");
 const MENU_RULE = "-mx-1 my-1 border-0 border-t";
 

@@ -31,7 +31,13 @@ describe("Sparkline", () => {
   test("점이 하나여도 폭 전체에 선을 그린다", () => {
     const { container } = render(<Sparkline values={[5]} label="a" />);
     expect(linePoints(container)).toEqual(["0.00,30.00", "100.00,30.00"]);
-    expect(container.querySelector("polygon")).not.toBeNull();
+  });
+
+  test("마지막 값 자리에 점을 찍는다", () => {
+    const { container } = render(<Sparkline values={[2, 6, 4]} label="a" />);
+    expect(container.querySelector("path")?.getAttribute("d")).toBe(
+      "M100.00,16.00h0",
+    );
   });
 
   test("값이 모두 같으면 아래쪽 평평한 선이다", () => {

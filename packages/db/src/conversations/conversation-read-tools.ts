@@ -755,6 +755,28 @@ export function createPostgresConversationReadToolStore(
       };
     },
 
+    async unseenTasks({ turn, people: [first = null, ...rest], since }) {
+      const threadSession = await threadSessionOf(db, turn);
+      const s = sessionAlias("sessions");
+      const rows = rowsOf<{ id: string; created_at: Date | string }>(
+        await db.execute(sql`
+          SELECT ${s}.id, ${s}.created_at
+          ${fromSessions("sessions")}
+          WHERE ${s}.workspace_id = ${turn.workspaceId}::uuid
+            AND (${s}.id = ${threadSession}::uuid
+              OR (${s}.parent_conversation_id = ${turn.conversationId}::uuid
+                AND (${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
+                  OR ${s}.updated_at >= ${since.toISOString()}::timestamptz)))
+            AND (${seenByAll(db, s, first, rest)}
+              ${turn.place.kind === "dm" ? sql`` : sql`AND NOT ${leftItsThread(s)}`}
+              AND NOT ${sessionCleanedUp(sql`${s}.id`)}) IS NOT TRUE`),
+      );
+      return rows.map((row) => ({
+        sessionId: row.id,
+        createdAt: new Date(row.created_at),
+      }));
+    },
+
     async postedReplies({ turn, sessionId, turnIds }) {
       if (turn.thread === null || turnIds.length === 0) return [];
       // The outbox key of a turn's reply (adapters' slackTurnDedupeKey).

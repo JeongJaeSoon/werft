@@ -1,8 +1,15 @@
 import type { SlackStartChannel } from "@werft-ai/contracts";
-import type { Caller, ChannelNameGate } from "../access-control/index.ts";
+import type {
+  Caller,
+  ChannelNameGate,
+  ConversationChannels,
+  SearchedChannels,
+} from "../access-control/index.ts";
 import { withOwnAccounts } from "./own-accounts-read.ts";
 import type {
+  SearchedStartChannels,
   SessionStartChannels,
+  StartChannelAnswer,
   StartPlace,
 } from "./ports/session-start-channels.ts";
 import type { TurnRecord } from "./ports/session-unit-of-work.ts";
@@ -19,18 +26,59 @@ export function channelNameGate(namer: SessionStartChannels): ChannelNameGate {
   };
 }
 
+/**
+ * The channels of conversations as a caller may see them, judged as a
+ * session's channel is; null for one Slack could not say anything of.
+ */
+export function conversationChannels(
+  namer: SessionStartChannels,
+): ConversationChannels {
+  const { answersOf } = startChannelReads(namer);
+  return async (caller, places) =>
+    (await answersOf(caller, places)).map((answer) =>
+      answer?.unconfirmed ? null : answer,
+    );
+}
+
+/** As `conversationChannels`, for the many channels a search goes through. */
+export function searchedChannels(
+  namer: SearchedStartChannels,
+): SearchedChannels {
+  return async (caller, places) => {
+    const viewer = {
+      workspaceId: caller.ownerId,
+      viewerUserId: nameViewerOf(caller),
+    };
+    return (await namer.namedInSearch(viewer, places)).map((answer) =>
+      answer.unconfirmed ? null : answer,
+    );
+  };
+}
+
+// A key is no member of any channel, whoever made it.
+const nameViewerOf = ({ actor }: Caller): string | null =>
+  actor?.apiKeyId ? null : (actor?.userId ?? null);
+
 /** Names the Slack channels a read started in, for the caller. */
 export function startChannelReads(namer: SessionStartChannels | undefined) {
-  // One ask per place. A key is no member of any channel, whoever made it.
   async function startChannelsOf(
     actor: Caller,
     places: readonly (StartPlace | null | undefined)[],
   ): Promise<(SlackStartChannel | null)[]> {
+    return (await answersOf(actor, places)).map(
+      (answer) =>
+        answer && { name: answer.name, is_private: answer.is_private },
+    );
+  }
+
+  // One ask per place.
+  async function answersOf(
+    actor: Caller,
+    places: readonly (StartPlace | null | undefined)[],
+  ): Promise<(StartChannelAnswer | null)[]> {
     if (namer === undefined) return places.map(() => null);
-    const viewerUserId = actor.actor?.apiKeyId
-      ? null
-      : (actor.actor?.userId ?? null);
-    const asked = new Map<string, Promise<SlackStartChannel | null>>();
+    const viewerUserId = nameViewerOf(actor);
+    const asked = new Map<string, Promise<StartChannelAnswer | null>>();
     return Promise.all(
       places.map((place) => {
         if (!place) return null;
@@ -44,7 +92,11 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
               channelId: place.channelId,
               viewerUserId,
             })
-            .catch(() => ({ name: null, is_private: true }));
+            .catch(() => ({
+              name: null,
+              is_private: true,
+              unconfirmed: true as const,
+            }));
           asked.set(key, answer);
         }
         return answer;
@@ -110,5 +162,5 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     });
   }
 
-  return { startChannelsOf, startChannelOf, shownTurnsOf };
+  return { answersOf, startChannelsOf, startChannelOf, shownTurnsOf };
 }

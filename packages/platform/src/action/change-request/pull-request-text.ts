@@ -5,6 +5,7 @@
 // but inert.
 
 import {
+  inOneLimit,
   maskSecretShapes,
   PRIVATE_KEY_BEGIN,
   PRIVATE_KEY_END,
@@ -89,10 +90,12 @@ export function cleanBodies(
   redact: (line: string) => string,
 ): string[] {
   const redactLine = lineRedactor(redact);
-  return texts.map((text) => {
-    const redacted = text.split("\n").map(redactLine).join("\n");
-    return cut(neutralizeReferences(redacted), max, TRUNCATED);
-  });
+  return inOneLimit(() =>
+    texts.map((text) => {
+      const redacted = text.split("\n").map(redactLine).join("\n");
+      return cut(neutralizeReferences(redacted), max, TRUNCATED);
+    }),
+  );
 }
 
 export function lineRedactor(
