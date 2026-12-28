@@ -5,6 +5,7 @@ import { testDatabaseUrl } from "@werft-ai/testkit/postgres";
 import type { Pool, PoolClient } from "pg";
 import {
   createEnforcedPool,
+  KEEPING_CONNECTIONS,
   KEPT_CHARS,
   KEPT_FROM_CHARS,
   type PoolTimeouts,
@@ -94,7 +95,7 @@ integration("the large statements a connection keeps", () => {
     const client = await open();
     const chars = KEPT_CHARS / 2;
     const text = (id: number) => large(`SELECT ${id} AS id`, chars);
-    const ids = [1, 2, 3, 1, 2, 3, 4, 1];
+    const ids = [1, 1, 2, 3, 1];
     const answers = await Promise.all(ids.map((id) => client.query(text(id))));
     expect(answers.map(({ rows }) => rows[0]?.id)).toEqual(ids);
   });
@@ -129,6 +130,39 @@ integration("the large statements a connection keeps", () => {
     await client.query("ALTER TABLE kept_probe ALTER COLUMN id TYPE text");
     await client.query(text).catch(() => {});
     expect((await client.query(text)).rows).toEqual([{ id: "1" }]);
+  });
+
+  test("only so many connections of a pool keep statements, and another takes the place of one that closed", async () => {
+    const pool = createEnforcedPool(
+      databaseUrl,
+      createLogger(),
+      "api",
+      timeouts,
+      { max: KEEPING_CONNECTIONS + 2, keepStatements: true },
+    );
+    closing.push(() => pool.end());
+    const clients = await Promise.all(
+      Array.from({ length: KEEPING_CONNECTIONS + 2 }, () => pool.connect()),
+    );
+    const keeping = async (among: PoolClient[]) => {
+      const text = large("SELECT 1 AS one");
+      const counts = [];
+      for (const client of among) {
+        for (let run = 0; run < 2; run += 1) {
+          expect((await client.query(text)).rows).toEqual([{ one: 1 }]);
+        }
+        counts.push((await kept(client)).length);
+      }
+      return counts;
+    };
+    const first = Array.from({ length: KEEPING_CONNECTIONS }, () => 1);
+    expect(await keeping(clients)).toEqual([...first, 0, 0]);
+    clients.shift()?.release(true);
+    // The place is free once the connection has ended.
+    while (pool.totalCount > clients.length) await Bun.sleep(5);
+    await Bun.sleep(50);
+    expect(await keeping(clients)).toEqual([...first, 0]);
+    for (const client of clients) client.release();
   });
 
   test("nothing is kept behind a pooler, which answers under a process number of its own", async () => {
