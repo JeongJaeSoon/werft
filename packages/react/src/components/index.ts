@@ -1,3 +1,4 @@
+export { githubRefusalBy } from "@werft-ai/contracts/github-rules";
 // Moved to @werft-ai/ui; kept here for importers of this entry point.
 export { MoreLink } from "@werft-ai/ui";
 export {
