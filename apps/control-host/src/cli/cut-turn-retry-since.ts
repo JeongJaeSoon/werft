@@ -4,7 +4,7 @@ import {
   takeFreshDatabase,
 } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
-import { messageOf, UsageError } from "@werft-ai/platform";
+import { UsageError } from "@werft-ai/platform";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 import {
   type DatabaseCommandIo,
@@ -269,7 +269,7 @@ if (import.meta.main) {
       } catch (error) {
         logger.warn("A Deployment could not be read", {
           name,
-          error: messageOf(error),
+          error,
         });
         return null;
       }

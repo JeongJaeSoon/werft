@@ -1,9 +1,14 @@
-import type { Principal, ReceiptActor } from "@werft-ai/contracts";
+import type {
+  ApiErrorCode,
+  Principal,
+  ReceiptActor,
+} from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
   receiptActorOf,
   requirePermitted,
+  SessionServiceError,
 } from "../../access-control/index.ts";
 
 export type PushActor = {
@@ -60,6 +65,23 @@ export const requireGitHubWrite = (
     id: sessionId,
     github_write: true,
   });
+
+/**
+ * The answer to a write GitHub did not take. Always of the retry case that
+ * says so: the same request again answers from its receipt, not from GitHub.
+ */
+export const githubWriteNotTaken = (
+  code: ApiErrorCode,
+  message: string,
+  details: object | null,
+): SessionServiceError =>
+  new SessionServiceError(
+    code,
+    message,
+    undefined,
+    details,
+    "github_write_not_taken",
+  );
 
 /**
  * Who may open a pull request from a push: a credential holding

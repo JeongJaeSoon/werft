@@ -139,7 +139,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
       await screen.findByRole("link", { name: "주인 없는 봇" })
     ).closest("li") as HTMLElement;
     expect(within(orphanRow).getByText("관리자 비활성")).toBeDefined();
-    expect(within(orphanRow).getByText(/부터 관리자 없음/)).toBeDefined();
+    expect(within(orphanRow).getByText(/11월 1일 09:00부터$/)).toBeDefined();
     const freshRow = screen
       .getByRole("link", { name: "갓 남은 봇" })
       .closest("li") as HTMLElement;
@@ -167,9 +167,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
     );
     expect(screen.getByRole("link", { name: "갓 남은 봇" })).toBeDefined();
     expect(
-      await screen.findByText(
-        "주인 없는 봇의 관리자로 결제팀을(를) 지정했습니다.",
-      ),
+      await screen.findByText("주인 없는 봇의 관리자를 지정했습니다: 결제팀"),
     ).toBeDefined();
     const posts = api.calls.filter((c) => c.method === "POST");
     expect(posts.map((c) => [c.path, c.body])).toEqual([

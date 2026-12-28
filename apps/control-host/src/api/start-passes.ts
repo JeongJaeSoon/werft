@@ -3,7 +3,6 @@ import {
   endLaterWorkOfDeletedAgents,
   endOthersPasswordSessions,
   fillCacheHourWrites,
-  moveSummaryLinks,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 
@@ -15,37 +14,20 @@ export function runStartPasses(
   db: Database,
   logger: Pick<StructuredLogger, "info" | "warn">,
   passes: {
-    moveSummaryLinks: (db: Database) => Promise<number>;
     fillCacheHourWrites: (db: Database) => Promise<number>;
     endLaterWorkOfDeletedAgents: (db: Database) => Promise<number>;
     endOthersPasswordSessions: (db: Database) => Promise<number>;
   } = {
-    moveSummaryLinks,
     fillCacheHourWrites,
     endLaterWorkOfDeletedAgents,
     endOthersPasswordSessions,
   },
 ): void {
   const {
-    moveSummaryLinks,
     fillCacheHourWrites,
     endLaterWorkOfDeletedAgents,
     endOthersPasswordSessions,
   } = passes;
-  // Links from before the posting columns: each start moves the `summary` ones
-  // left, so a failed start tries again on the next.
-  moveSummaryLinks(db).then(
-    (moved) => {
-      if (moved > 0)
-        logger.info("Summary session links moved", { links: moved });
-    },
-    (error: unknown) => {
-      logger.warn(
-        "Summary session links could not be moved; the next start tries again",
-        { error_name: error instanceof Error ? error.name : typeof error },
-      );
-    },
-  );
   // Session and model pairs from before the 1-hour cache column; the usage
   // breakdown reads their calls until they are filled.
   fillCacheHourWrites(db).then(

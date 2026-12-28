@@ -39,19 +39,22 @@ export function installationStatusRefetchMs(error: unknown): number | false {
 /** What one close takes (closeLostCheckpointNoticesRequestSchema). */
 const CLOSE_BATCH = 100;
 
+const dateAndTime = (locale: string, at: string) =>
+  new Intl.DateTimeFormat(locale, {
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(at));
+
 /** What a page that fills the screen's height subtracts (tokens.css). */
 const NOTICE_HEIGHT = "--werft-shell-notice-h";
 
-/**
- * Worker workspaces without a disk quota, noted on the session rules screen
- * for the people who run the installation (admins), for as long as it runs
- * that way.
- */
-export function DiskQuotaNotice() {
-  const { t, locale } = useI18n();
+/** What the server tells the people who run the installation (admins) of it. */
+export function useInstallationStatusRead() {
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
-  const status = useQuery({
+  return useQuery({
     queryKey: scopedKey(client, "installation-status"),
     queryFn: () =>
       unwrap(
@@ -63,11 +66,54 @@ export function DiskQuotaNotice() {
     retry: false,
     refetchInterval: (query) => installationStatusRefetchMs(query.state.error),
   });
-  if (!manages || status.data?.no_disk_quota !== true) return null;
+}
+
+function useInstallationStatus(): InstallationStatus | undefined {
+  const status = useInstallationStatusRead();
+  return useHasPermission("workspace.manage") ? status.data : undefined;
+}
+
+const KEY_SERVICE_TEXT = {
+  no_answer: "settings.keyService.noAnswer",
+  no_credentials: "settings.keyService.noCredentials",
+  key_disabled: "settings.keyService.keyDisabled",
+  key_missing: "settings.keyService.keyMissing",
+  no_permission: "settings.keyService.noPermission",
+  refused: "settings.keyService.refused",
+} as const;
+
+/**
+ * Why stored credentials do not open now, noted where the connections that
+ * need them are.
+ */
+export function KeyServiceNotice() {
+  const { t, locale } = useI18n();
+  const trouble = useInstallationStatus()?.key_service_trouble;
+  if (trouble === undefined) return null;
+  const { reason, since } = trouble;
+  const passes = reason === "no_answer" || reason === "no_credentials";
+  return (
+    <Alert variant="amber" role="status" data-slot="key-service-trouble">
+      <Text className="text-foreground">
+        {t(KEY_SERVICE_TEXT[reason], { when: dateAndTime(locale, since) })}{" "}
+        {t(passes ? "settings.keyService.kept" : "settings.keyService.stopped")}
+      </Text>
+    </Alert>
+  );
+}
+
+/**
+ * Worker workspaces without a disk quota, noted on the session rules screen
+ * for as long as the installation runs that way.
+ */
+export function DiskQuotaNotice() {
+  const { t, locale } = useI18n();
+  const status = useInstallationStatus();
+  if (status?.no_disk_quota !== true) return null;
   return (
     <Alert variant="amber" data-slot="no-disk-quota">
       <Text className="text-foreground">
-        {status.data.profile === "test"
+        {status.profile === "test"
           ? t("limits.noDiskQuota.test")
           : t("limits.noDiskQuota")}{" "}
         <Link
@@ -193,6 +239,14 @@ const ADDED_SAID = {
     "shell.adminsAdded.many.own_invite",
   ],
   operator: ["shell.adminsAdded.operator", "shell.adminsAdded.many.operator"],
+  you_by_role_change: [
+    "shell.adminsAdded.you_by_role_change",
+    "shell.adminsAdded.many.you_by_role_change",
+  ],
+  you_by_operator: [
+    "shell.adminsAdded.you_by_operator",
+    "shell.adminsAdded.many.you_by_operator",
+  ],
 } as const;
 
 /** The same of the admins added, each with who added them. */
@@ -402,13 +456,7 @@ export function InstallationNotices() {
     "werft.adminsAddedNoticeClosed",
     added[0]?.at,
   );
-  const when = (at: string) =>
-    new Intl.DateTimeFormat(locale, {
-      month: "long",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(new Date(at));
+  const when = (at: string) => dateAndTime(locale, at);
   const { slack_account: slackAccount, slack_channel_members: slackMembers } =
     useSlackNotices();
   const notLinked = slackMembers?.cause === "not_linked";

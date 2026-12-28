@@ -1,10 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as schema from "@werft-ai/db";
-import { type Database, secretValues, workspaces } from "@werft-ai/db";
+import {
+  type Database,
+  type PassLockClient,
+  secretValues,
+  workspaces,
+} from "@werft-ai/db";
 import { SecretKey, sealSecret, UsageError } from "@werft-ai/platform";
+import {
+  type FakeKeyWrapper,
+  fakeKeyRef,
+  fakeKeyWrapper,
+} from "@werft-ai/platform/testing/key-wrapper";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import type { ConfiguredKey } from "../wiring/secret-box.ts";
 import { UNREADABLE_ARGS } from "./cli-args.ts";
 import {
   masterKeyRewrapMain,
@@ -45,12 +56,10 @@ describe("master-key-rewrap arguments", () => {
       ARGS,
       filesOf({ "/keys/old": `${oldHex}\n`, "/keys/new": `${newHex}\r\n` }),
     );
-    expect(command.oldKey.bytes().equals(Buffer.from(oldHex, "hex"))).toBe(
-      true,
-    );
-    expect(command.newKey.bytes().equals(Buffer.from(newHex, "hex"))).toBe(
-      true,
-    );
+    const holds = (key: ConfiguredKey, hex: string) =>
+      key.kind === "key" && key.key.bytes().equals(Buffer.from(hex, "hex"));
+    expect(holds(command.oldKey, oldHex)).toBe(true);
+    expect(holds(command.newKey, newHex)).toBe(true);
     const printed = JSON.stringify(command);
     expect(printed.includes(oldHex) || printed.includes(newHex)).toBe(false);
   });
@@ -257,6 +266,126 @@ describe("master-key-rewrap as an operator runs it", () => {
         stopped: null,
       },
     ]);
+  }, 60_000);
+
+  async function toService(
+    change: (wrapper: FakeKeyWrapper) => void,
+    oldFile?: string,
+    connect?: () => Promise<PassLockClient>,
+  ) {
+    const oldHex = hexKey();
+    const value = randomBytes(24).toString("base64url");
+    const { pool, db } = await scene(SecretKey.fromHex(oldHex, "test"), value);
+    const wrapper = fakeKeyWrapper();
+    change(wrapper);
+    const lines: string[] = [];
+    try {
+      const exit = await masterKeyRewrapMain(
+        ["--old-key-file", OLD_PATH, "--new-key-file", NEW_PATH],
+        {
+          env: { DATABASE_URL: "postgres://unused" },
+          out: (line) => lines.push(line),
+          err: (line) => lines.push(line),
+          openDatabase: async () => ({ db, connect, close: async () => {} }),
+          readFile: filesOf({
+            [OLD_PATH]: oldFile ?? oldHex,
+            [NEW_PATH]: `${wrapper.ref}\n`,
+          }),
+          now: () => new Date("2026-12-27T00:00:00.000Z"),
+          keyWrapperOf: async () => wrapper,
+        },
+      );
+      const [row] = await db.select().from(secretValues);
+      const printed = lines.join("\n").toLowerCase();
+      expect(
+        [oldHex, value, wrapper.ref].some((text) =>
+          printed.includes(text.toLowerCase()),
+        ),
+      ).toBe(false);
+      return { exit, lines, keyRef: row?.keyRef, ref: wrapper.ref };
+    } finally {
+      await pool.close();
+    }
+  }
+
+  test("[보안] a file with a key service's address moves the values under it", async () => {
+    const { exit, lines, keyRef, ref } = await toService(() => {});
+    expect(exit).toBe(0);
+    expect(JSON.parse(lines[0] as string)).toMatchObject({
+      done: true,
+      tables: { secret_values: { rewrapped: 1 } },
+    });
+    expect(keyRef).toBe(ref);
+  }, 60_000);
+
+  test("[보안] a key service that does not let it: exit 1 with the reason, and the value stays as it was", async () => {
+    const { exit, lines, keyRef } = await toService((wrapper) => {
+      wrapper.failing = "no_permission";
+    });
+    expect(exit).toBe(1);
+    expect(JSON.parse(lines.find((line) => line[0] === "{") ?? "")).toEqual({
+      at: "2026-12-27T00:00:00.000Z",
+      done: false,
+      key_service: "no_permission",
+    });
+    expect(keyRef).toBeNull();
+  }, 60_000);
+
+  /** The connection the run's lock is on; `free` is what the server answers. */
+  function lockConnection(free: boolean) {
+    const said: string[] = [];
+    const connect = async (): Promise<PassLockClient> => ({
+      async query(text) {
+        said.push(text.includes("try_advisory_lock") ? "asked" : "unlocked");
+        return { rows: [{ locked: free }] };
+      },
+      release: () => said.push("released"),
+      on: () => {},
+      off: () => {},
+    });
+    return { said, connect };
+  }
+
+  test("[보안] while another run holds the lock: exit 1, and the value stays as it was", async () => {
+    const { said, connect } = lockConnection(false);
+    const { exit, lines, keyRef } = await toService(
+      () => {},
+      undefined,
+      connect,
+    );
+    expect(exit).toBe(1);
+    expect(lines.join("\n")).toContain("another master-key-rewrap is running");
+    expect(keyRef).toBeNull();
+    expect(said).toEqual(["asked", "released"]);
+  }, 60_000);
+
+  test.each([
+    ["ended", null, 0],
+    ["stopped by the key service", "no_permission", 1],
+  ] as const)(
+    "a run that %s gives the lock back",
+    async (_name, failing, code) => {
+      const { said, connect } = lockConnection(true);
+      const { exit } = await toService(
+        (wrapper) => {
+          wrapper.failing = failing;
+        },
+        undefined,
+        connect,
+      );
+      expect(exit).toBe(code);
+      expect(said).toEqual(["asked", "unlocked", "released"]);
+    },
+    60_000,
+  );
+
+  test("[보안] two keys neither of which is in use: exit 2 with what is wrong", async () => {
+    const { exit, lines, keyRef } = await toService(() => {}, fakeKeyRef());
+    expect(exit).toBe(2);
+    expect(lines.join("\n")).toContain(
+      "stored values are under neither of the two keys",
+    );
+    expect(keyRef).toBeNull();
   }, 60_000);
 
   test("[보안] stopped at a row neither key opens: exit 1, its table and id alone, with no key, key file path or value in anything printed", async () => {

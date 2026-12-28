@@ -1,3 +1,4 @@
+import type { SharedChannelUse } from "../access-control/index.ts";
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import { budgetTakesAgentWork } from "../limits/index.ts";
@@ -6,8 +7,8 @@ import {
   type PlaceMembers,
   personInPlace,
 } from "../surface/ports/person-in-place.ts";
-import type { FollowUpPassDeps } from "./follow-up-pass.ts";
-import type { FollowUpBlock } from "./ports/follow-up-store.ts";
+import type { FollowUpPlaceRead } from "./follow-up-pass.ts";
+import type { DueInThread, FollowUpBlock } from "./ports/follow-up-store.ts";
 
 /**
  * Reads, for a due follow-up, what its store cannot: whether the agent
@@ -28,8 +29,12 @@ export function followUpPlaces(deps: {
   }): Promise<boolean>;
   door: PlaceMembers;
   sharingOf: ChannelSharingNow;
-}): FollowUpPassDeps["placeOf"] {
-  return async ({ followUp, channelId, binding }) => {
+}) {
+  /** `use`: what waking there does, where another organization shares it. */
+  return async (
+    { followUp, channelId, binding }: DueInThread,
+    use: SharedChannelUse = "call",
+  ): Promise<FollowUpPlaceRead> => {
     const { workspaceId, agentId, askedBy } = followUp;
     const detail = await deps.agents.get(workspaceId, agentId);
     const release = detail?.active_settings ?? null;
@@ -45,7 +50,10 @@ export function followUpPlaces(deps: {
     const sharing =
       channelId === null || binding === null
         ? null
-        : await deps.sharingOf({ ...binding, workspaceId, agentId, channelId });
+        : await deps.sharingOf(
+            { ...binding, workspaceId, agentId, channelId },
+            use,
+          );
     // Asked only where it is judged: a private channel's follow-up.
     const asker =
       channelId === null || binding === null

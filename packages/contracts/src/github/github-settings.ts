@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { personSchema } from "../shared/named-person.ts";
 import { githubRefMatches } from "./github-rules.ts";
 
-// Imports zod and github-rules.ts only: agents/agents.ts pins these on a
-// release, and github-app.ts sits on an import cycle through workspaces.ts.
+// Imports zod, github-rules.ts and named-person.ts only: agents/agents.ts pins
+// these on a release, and github-app.ts sits on an import cycle through
+// workspaces.ts.
 
 /**
  * `author` clones, pushes and opens pull requests; `reviewer` only reviews,
@@ -41,10 +43,10 @@ export const storedGitHubFeaturesSchema = z.object(githubFeatureFields);
 
 /**
  * The agent's own switches, as a save sends them and a read answers them: a
- * pin's, and `merge`, which lets the agent merge the pull request its own
- * session opened. Only an agent's settings row and a session's start
- * snapshot carry `merge`, never a release pin; absent reads as off, so a row
- * saved before the key keeps merging off.
+ * pin's, and `merge`, which lets the agent merge pull requests, whoever opened
+ * them. Only an agent's settings row and a session's start snapshot carry
+ * `merge`, never a release pin; absent reads as off, so a row saved before the
+ * key keeps merging off.
  */
 const agentGitHubFeatureFields = {
   ...githubFeatureFields,
@@ -67,7 +69,7 @@ export const storedAgentGitHubFeaturesSchema = z.object(
 export const githubCeilingSchema = z
   .object({
     ...githubFeatureFields,
-    /** Lets an agent merge the pull request its own session opened. */
+    /** Lets an agent merge pull requests, whoever opened them. */
     merge: z.boolean().default(false),
   })
   .strict();
@@ -166,8 +168,8 @@ export const GITHUB_REFUSAL_VALUES = [
   "merge_off",
   // The agent's switch for approving reviews is off.
   "review_off",
-  // A merge or a close of a pull request the platform has no record of this
-  // session opening.
+  // A close, by `update_pull_request`, of a pull request the platform has no
+  // record of this session opening.
   "not_own_pull_request",
   // The session's agent was deleted: nothing of its sessions is written.
   "agent_deleted",
@@ -419,10 +421,7 @@ export const githubInstallationDetailSchema = z
      */
     connected: z
       .object({
-        by: z
-          .object({ user_id: z.uuid(), display_name: z.string().min(1) })
-          .strict()
-          .nullable(),
+        by: personSchema.nullable(),
         at: z.iso.datetime(),
       })
       .strict()

@@ -162,6 +162,11 @@ export function useModuleLocale(): Locale {
   return locale && Object.hasOwn(defaultMessages, locale) ? locale : "ko";
 }
 
+/** Null outside a provider, for a component that can be drawn without one. */
+export function useOptionalWerft(): WerftContextValue | null {
+  return useContext(WerftContext);
+}
+
 export function useWerft(): WerftContextValue {
   const value = useContext(WerftContext);
   if (!value) throw new Error("useWerft outside WerftProvider");

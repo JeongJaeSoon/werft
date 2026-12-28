@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { secretValueSchema } from "../access-control/slack-secrets.ts";
 import { ENV_VARIABLE_NAME_PATTERN } from "../agents/env-variables.ts";
-import { timestampSchema } from "../shared/index.ts";
+import { photoUrlSchema, timestampSchema } from "../shared/index.ts";
 import { egressEntryMethodsSchema } from "./egress-destinations.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
@@ -166,11 +166,15 @@ const connectionSummaryShape = {
   follows_allowed: z.boolean().optional(),
   /** False: no key is saved yet, so nothing is sent with it. */
   has_key: z.boolean(),
-  /** When the key was last saved, or else when it was registered, and who. */
+  /**
+   * When the key was last saved or the requests it goes with last changed, or
+   * else when it was registered, and who.
+   */
   updated_at: timestampSchema,
   updated_by: z.uuid().nullable(),
   /** Null once that account is gone. */
   updated_by_name: z.string().nullable(),
+  updated_by_photo_url: photoUrlSchema,
   /** The UTC date a key of it last went out; for one agent, that agent's. */
   last_used_on: z.iso.date().nullable(),
 };

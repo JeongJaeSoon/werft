@@ -19,6 +19,7 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  reasonCodeOf,
   SessionServiceError,
 } from "../access-control/index.ts";
 import {
@@ -216,14 +217,6 @@ export function taskRefusalNotice(
 // A session refusal that waiting may clear: the next pass tries again. Every
 // other code is final, and whoever asked is told instead.
 export const RETRYABLE_SESSION_CODES = new Set(["BACKEND_UNAVAILABLE"]);
-
-export const reasonCodeOf = (details: unknown): string | undefined =>
-  typeof details === "object" &&
-  details !== null &&
-  "reason_code" in details &&
-  typeof details.reason_code === "string"
-    ? details.reason_code
-    : undefined;
 
 /**
  * The effect of a mention turn's spawn_task decision: a task session, its

@@ -14,8 +14,7 @@ const { WerftProvider } = await import("../../provider.tsx");
 const {
   CostliestSessionsCard,
   CostReviewCard,
-  SeatTimeByLevelCard,
-  SeatTimeByTeamCard,
+  SeatTimeCard,
   SessionLimitsCard,
 } = await import("./cost-cards.tsx");
 
@@ -69,14 +68,15 @@ describe("비용이 큰 세션", () => {
       />,
     );
     const rows = cells(getByRole("table"));
+    // The day is drawn, its time read; the face's letters say the name again.
     expect(rows[0]).toEqual([
-      "분기 정산 표 대조문의 분류 · $14.82 · 2시간 41분 · 12월 9일",
+      "분기 정산 표 대조문의 분류 · $14.82 · 2시간 41분 · 12월 9일12월 9일 12:00",
       "문의 분류",
-      "이준우",
+      "준우이준우",
       "$14.82",
       "812K",
       "2시간 41분",
-      "12월 9일",
+      "12월 9일12월 9일 12:00",
     ]);
     expect(rows[1]?.slice(1, 4)).toEqual([
       "에이전트 없음",
@@ -105,13 +105,22 @@ describe("비용이 큰 세션", () => {
     }
   });
 
-  test("보여 줄 세션이 없어도 빠진 세션이 있다고 하지 않고, 실패면 표 대신 실패를 둔다", () => {
-    const some = show(<CostliestSessionsCard sessions={[session]} />);
-    const note = some.container.querySelector("p")?.textContent;
-    some.unmount();
+  test("'이상'을 푸는 글은 빠진 비용이 있는 줄이 있을 때만 있다", () => {
+    const words = "'이상'으로 적습니다";
+    const whole = show(<CostliestSessionsCard sessions={[session]} />);
+    expect(whole.container.textContent).not.toContain(words);
+    whole.unmount();
+    const short = show(
+      <CostliestSessionsCard
+        sessions={[session, { ...session, cost_complete: false }]}
+      />,
+    );
+    expect(short.container.textContent).toContain(words);
+  });
+
+  test("보여 줄 세션이 없으면 그렇다고 하고, 실패면 표 대신 실패를 둔다", () => {
     const none = show(<CostliestSessionsCard sessions={[]} />);
     expect(none.getByText("보여 줄 세션이 없습니다.")).toBeTruthy();
-    expect(none.container.querySelector("p")?.textContent).toBe(note as string);
     none.unmount();
     const failed = show(
       <CostliestSessionsCard sessions={undefined} error={<p>읽지 못함</p>} />,
@@ -271,43 +280,17 @@ describe("자리 시간", () => {
     },
   ];
 
-  test("수준별은 전용 VM과 표준을 늘 두고 팀을 더하며, 가벼움은 쓴 때만 둔다", () => {
-    const usual = show(<SeatTimeByLevelCard rows={rows} />);
-    expect(cells(usual.getByRole("table"))).toEqual([
-      ["전용 VM", "2시간"],
-      ["표준", "7시간"],
-    ]);
-    usual.unmount();
-    const light = show(
-      <SeatTimeByLevelCard
-        rows={[
-          {
-            team,
-            isolation_level: "reduced",
-            agent_count: 1,
-            seat_seconds: 3600,
-          },
-        ]}
-      />,
-    );
-    expect(cells(light.getByRole("table"))).toEqual([
-      ["전용 VM", "0시간"],
-      ["표준", "0시간"],
-      ["가벼움", "1시간"],
-    ]);
-  });
-
   test("정리된 세션이 빠진다는 글은 줄이 있든 없든 같다", () => {
     const words = "정리된 세션의 자리는 빠지므로";
     for (const given of [rows, [], undefined]) {
-      const view = show(<SeatTimeByLevelCard rows={given} />);
+      const view = show(<SeatTimeCard rows={given} />);
       expect(view.container.textContent).toContain(words);
       view.unmount();
     }
   });
 
-  test("팀별은 팀과 수준마다 한 줄이고, 한 시간이 안 되면 분으로 적는다", () => {
-    const { getByRole } = show(<SeatTimeByTeamCard rows={rows} />);
+  test("팀과 수준마다 한 줄이고, 한 시간이 안 되면 분으로 적는다", () => {
+    const { getByRole } = show(<SeatTimeCard rows={rows} />);
     const table = getByRole("table");
     expect(cells(table).map((row) => row.at(-1))).toEqual([
       "6시간",
@@ -315,27 +298,18 @@ describe("자리 시간", () => {
       "30분",
     ]);
     expect(cells(table)[0]?.slice(1, 3)).toEqual(["표준", "3개"]);
+    expect(cells(table)[1]?.slice(1, 3)).toEqual(["전용 VM", "1개"]);
     expect(cells(table)[2]?.[0]).toContain("에이전트 없음");
-    // Each bar is a share of all the seat time: 6 h + 2 h + 30 min.
-    expect(
-      within(table).getAllByRole("meter")[0]?.getAttribute("aria-valuemax"),
-    ).toBe("30600");
-    expect(
-      within(table)
-        .getAllByRole("meter")
-        .map((meter) => meter.getAttribute("aria-label")),
-    ).toContain("플랫폼 전용 VM 자리 시간 비율");
   });
 
-  test("자리를 쓴 세션이 없으면 팀별은 빈 줄로 말하고, 실패면 표 대신 실패를 둔다", () => {
-    const none = show(<SeatTimeByTeamCard rows={[]} />);
+  test("자리를 쓴 세션이 없으면 빈 줄로 말하고, 실패면 표 대신 실패를 둔다", () => {
+    const none = show(<SeatTimeCard rows={[]} />);
     expect(none.getByText("이 기간에 자리를 쓴 세션이 없습니다.")).toBeTruthy();
     none.unmount();
-    for (const Card of [SeatTimeByLevelCard, SeatTimeByTeamCard]) {
-      const failed = show(<Card rows={undefined} error={<p>읽지 못함</p>} />);
-      expect(failed.getByText("읽지 못함")).toBeTruthy();
-      expect(failed.queryByRole("table")).toBeNull();
-      failed.unmount();
-    }
+    const failed = show(
+      <SeatTimeCard rows={undefined} error={<p>읽지 못함</p>} />,
+    );
+    expect(failed.getByText("읽지 못함")).toBeTruthy();
+    expect(failed.queryByRole("table")).toBeNull();
   });
 });

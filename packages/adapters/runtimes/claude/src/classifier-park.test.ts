@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { approvalInputHash, type CarriedAnswers } from "@werft-ai/runtime-core";
-import { allowedNote } from "./classifier-grants.ts";
+import { allowedNote, blockedNote, TELL_PLAINLY } from "./classifier-grants.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { PermissionDecision, PermissionRequest } from "./driver.ts";
 import { buildSdkOptions } from "./runtime.ts";
@@ -8,8 +8,9 @@ import { TurnLedger } from "./turn-ledger.ts";
 
 const INPUT = { command: "npm publish" };
 const OFFERED = [{ toolName: "Bash", ruleContent: "npm publish" }];
-const CARRIED_CALLS = [approvalInputHash("Bash", INPUT)];
-const REFUSED_CALLS = CARRIED_CALLS.map((inputHash) => ({ inputHash }));
+const inputHash = approvalInputHash("Bash", INPUT);
+const CARRIED_CALLS = [{ inputHash, folder: "." }];
+const REFUSED_CALLS = [{ inputHash }];
 
 /** The gates of a run whose first input brought `refusedCallAllows` and `refusedCalls`. */
 function gates(
@@ -58,17 +59,23 @@ function gates(
         tool_name: "Bash",
         tool_input: INPUT,
         tool_use_id: id,
-        reason: "Looks risky",
+        cwd: "/workspace",
+        reason: "Classifier unavailable",
         ...extra,
       } as never,
       id,
       { signal },
     );
   };
-  const ask = (id: string, reason: object = {}) => {
+  const ask = (
+    id: string,
+    reason: object = {},
+    tool = "Bash",
+    input: Record<string, unknown> = INPUT,
+  ) => {
     const canUseTool = options.canUseTool;
     if (canUseTool === undefined) throw new Error("canUseTool is required");
-    return canUseTool("Bash", INPUT, {
+    return canUseTool(tool, input, {
       requestId: `request-${id}`,
       signal: new AbortController().signal,
       suggestions: [
@@ -124,7 +131,9 @@ describe("answers an input brings for its own turn", () => {
     const ledger = new TurnLedger("s1");
     const { ask, hook } = gates({ classifierApproval }, denies, ledger);
     // The first turn's own answers are about another call.
-    ledger.carryAnswers?.({ refusedCallAllows: ["b".repeat(64)] });
+    ledger.carryAnswers?.({
+      refusedCallAllows: [{ inputHash: "b".repeat(64), folder: "." }],
+    });
     ledger.observe(result);
     ledger.carryAnswers?.({ refusedCallAllows: CARRIED_CALLS });
 
@@ -370,6 +379,108 @@ describe("a run started with an allow carried for a refused call", () => {
   });
 });
 
+describe("an allow is for the folder the person was shown", () => {
+  const approval = { localId: "local", inputHash: "a".repeat(64) };
+  test.each([
+    ["of the same turn", undefined],
+    ["carried from a parked turn", CARRIED_CALLS],
+    ["carried with no folder said", [{ inputHash }]],
+    [
+      "carried for a place outside the workspace",
+      [{ inputHash, folder: null }],
+    ],
+  ])(
+    "%s: made in another folder, the call waits on a person who is shown that one, and their allow runs it there",
+    async (_how, refusedCallAllows) => {
+      const asked: PermissionRequest[] = [];
+      const { ask, hook } = gates(
+        {
+          classifierApproval: true,
+          ...(refusedCallAllows === undefined ? {} : { refusedCallAllows }),
+        },
+        async (request) => {
+          asked.push(request);
+          return { behavior: "allow", approval };
+        },
+      );
+      if (refusedCallAllows === undefined) {
+        await hook("PermissionDenied", "toolu_first");
+        asked.length = 0;
+      }
+      const there = { cwd: "/workspace/other" };
+      expect(await hook("PreToolUse", "toolu_1", undefined, there)).toEqual(
+        asksInstead,
+      );
+      expect((await ask("toolu_1"))?.behavior).toBe("allow");
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatchObject({
+        folder: "other",
+        classifier: {
+          verdict: "blocked",
+          reason:
+            "Auto mode refused this call before. The allow a person gave it then was not for this folder.",
+        },
+        held: true,
+      });
+      // Only the host's own allow would answer an ask marked so.
+      expect(asked[0]?.refusedBefore).toBeUndefined();
+      expect(asked[0]?.suggestedRules).toBeUndefined();
+    },
+  );
+
+  test("denied there, the call is refused in both folders", async () => {
+    const { ask, hook } = gates(
+      { classifierApproval: true, refusedCallAllows: CARRIED_CALLS },
+      async () => ({ behavior: "deny", message: "no", byPeople: true }),
+    );
+    await hook("PreToolUse", "toolu_1", undefined, { cwd: "/workspace/other" });
+    expect((await ask("toolu_1"))?.behavior).toBe("deny");
+    expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
+  });
+
+  test("in the same folder the person is not asked again, and it runs once", async () => {
+    const asked: string[] = [];
+    const { ask, hook } = gates({ classifierApproval: true }, async (one) => {
+      asked.push(one.toolUseId);
+      return { behavior: "allow", approval };
+    });
+    const there = { cwd: "/workspace/other" };
+    await hook("PermissionDenied", "toolu_1", undefined, there);
+    expect(await hook("PreToolUse", "toolu_2", undefined, there)).toEqual(
+      asksInstead,
+    );
+    expect((await ask("toolu_2"))?.behavior).toBe("allow");
+    expect(asked).toEqual(["toolu_1"]);
+    expect(await hook("PreToolUse", "toolu_3", undefined, there)).toEqual({});
+  });
+
+  test("a call no folder changes keeps its allow wherever it is made", async () => {
+    const asked: string[] = [];
+    const { ask, hook } = gates(
+      { classifierApproval: true, tools: ["Read"] },
+      async (one) => {
+        asked.push(one.toolUseId);
+        return { behavior: "allow", approval };
+      },
+    );
+    const read = {
+      tool_name: "Read",
+      tool_input: { file_path: "/etc/hosts" },
+    };
+    await hook("PermissionDenied", "toolu_1", undefined, read);
+    expect(
+      await hook("PreToolUse", "toolu_2", undefined, {
+        ...read,
+        cwd: "/workspace/other",
+      }),
+    ).toEqual(asksInstead);
+    expect((await ask("toolu_2", {}, "Read", read.tool_input))?.behavior).toBe(
+      "allow",
+    );
+    expect(asked).toEqual(["toolu_1"]);
+  });
+});
+
 describe("a refusal put to a person", () => {
   test("set aside for a park is held until the interrupt lands, and is no refusal of that person's", async () => {
     const { hook } = gates({ classifierApproval: true }, async () => ({
@@ -393,8 +504,7 @@ describe("a refusal put to a person", () => {
     expect(await hook("PreToolUse", "toolu_2")).toEqual({});
   });
 
-  const STANDS =
-    "It was not run, and the same call stays refused until a person sends a new message. Do not make it again: if you still need it, tell them why and ask.";
+  const STANDS = `It was not run, and the same call stays refused until a person sends a new message. Do not make it again: if you still need it, tell them why and ask. ${TELL_PLAINLY}`;
   const DENIED = "The user denied this request without giving a reason.";
   const LATE = "No answer arrived within 300s";
   const byPeople = (message: string) => async () => ({
@@ -431,6 +541,25 @@ describe("a refusal put to a person", () => {
       });
     },
   );
+
+  test("the calls auto mode blocked in a batch are told once, with how to speak of them; nobody is asked, and a batch without one is told nothing", async () => {
+    const { batch, hook } = gates({ classifierApproval: true }, async () => {
+      throw new Error("nobody is to be asked");
+    });
+    for (const id of ["toolu_1", "toolu_2"]) {
+      await hook("PermissionDenied", id, undefined, {
+        reason: "[Destructive] It publishes a package",
+      });
+    }
+    expect(await batch("toolu_other")).toEqual({});
+    expect(await batch("toolu_1", "toolu_other", "toolu_2")).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PostToolBatch",
+        additionalContext: `Auto mode refused Bash (toolu_1), Bash (toolu_2). None of that ran. Look for another safe way to do what the user asked, and do not work around the refusal. ${TELL_PLAINLY}`,
+      },
+    });
+    expect(await batch("toolu_1", "toolu_2")).toEqual({});
+  });
 
   test("one allowed and one denied in the same batch are each told", async () => {
     const approval = { localId: "local", inputHash: "a".repeat(64) };
@@ -708,7 +837,14 @@ describe("a refusal put to a person", () => {
       ledger,
     );
     await hook("PermissionDenied", "toolu_1");
-    expect(await batch("toolu_1")).toEqual({});
+    expect(await batch("toolu_1")).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PostToolBatch",
+        additionalContext: blockedNote([
+          { tool_name: "Bash", tool_use_id: "toolu_1" },
+        ]),
+      },
+    });
     expect(await hook("PreToolUse", "toolu_2")).toEqual({
       hookSpecificOutput: expect.objectContaining({
         permissionDecisionReason: expect.stringContaining("in this turn"),

@@ -997,6 +997,22 @@ describe("objectStoreOnBeat", () => {
     ).toBe("10.0.0.9:443");
   });
 
+  test("a store is judged on request, off the beat", async () => {
+    let hosts: readonly string[] | null = null;
+    const at = objectStoreOnBeat(
+      "10.0.0.9:8333",
+      undefined,
+      async () => hosts,
+      { now: () => 0, every: () => {} },
+      resolving({ "10.0.0.9": ["10.0.0.9"] }),
+    );
+    await at.judge();
+    expect(at.network()).toBeNull();
+    hosts = [];
+    await at.judge();
+    expect(at.network()).toBe("private");
+  });
+
   test("a store not judged is judged again every 5 s, a judged one every 30 s, and never two judgments at once", async () => {
     let now = 0;
     let period = 0;

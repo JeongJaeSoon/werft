@@ -1,6 +1,6 @@
 ---
 title: "HTTP API ガイド"
-description: curl でセッションを作り、答え、見守り、止め、結果を受け取る方法を作業ごとに案内します。
+description: curl でセッションを作り、答え、見守り、止め、結果を受け取る方法を作業ごとにまとめています。
 ---
 
 {/*
@@ -10,13 +10,11 @@ comments below included: they start the local stack, wait and check. Keep
 illustrative commands in `sh`, `json`, or `text` blocks. Code blocks must stay
 byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
-このページは Werft `/v1` API を `curl` で呼ぶ方法を作業ごとにまとめています。各節は一つの作業と、それに要るリクエスト一つか二つを示します。
-
-すべてのフィールドとエラーコードは [HTTP API リファレンス](/reference/http-api/auth/getApiRoot)を参照してください。サーバーの `GET /docs` でも同じリファレンスを見られます。
+Werft `/v1` API を `curl` で呼ぶ方法を作業ごとにまとめています。すべてのフィールドとエラーコードは [HTTP API リファレンス](/reference/http-api/auth/getApiRoot)か、サーバーの `GET /docs` で確認できます。
 
 ## 始める前に [#before-you-start]
 
-API キーで呼び出す場合は、次の三つの変数を一度だけ設定します。
+次の三つの変数を一度だけ設定します。
 
 - `API`: Werft サーバーのアドレス。
 - `KEY`: コンソールの **API キー** 画面で作ったキー。
@@ -28,7 +26,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-権限リクエストや質問への回答には、ログインした人の Cookie を使います（第 3 節）。コンソールに画面がまだない管理作業では、API キーの代わりにログイン Cookie（`WERFT_COOKIE`）を使います。管理者がコンソールにログインして受け取るセッション Cookie で、名前は `__Host-werft_session` です。コンソールにログインしたブラウザーの開発者ツールでこの Cookie の値をコピーし、`__Host-werft_session=<値>` の形で設定します。該当の例は `-H "Cookie: $WERFT_COOKIE"` で送ります。Cookie は API キーと同じ秘密情報として扱い、リポジトリ・ログ・チャットに残さないでください。
+権限リクエストや質問には、本人のログイン Cookie で答えます（3 節）。コンソールに画面がまだない管理作業では、管理者のログイン Cookie（`WERFT_COOKIE`）を使います。コンソールにログインしたブラウザーの開発者ツールで `__Host-werft_session` Cookie の値をコピーし、`__Host-werft_session=<値>` の形で設定して、リクエストには `-H "Cookie: $WERFT_COOKIE"` で付けます。Cookie は API キーと同じ秘密情報なので、リポジトリ・ログ・チャットに残さないでください。
 
 ```sh
 WERFT_COOKIE=<login-cookie>
@@ -100,7 +98,7 @@ curl -sS "$API/v1" "${H[@]}"
 - キーがない、または違えば `401 UNAUTHORIZED` です。
 - キーに必要な scope がなければ `403 FORBIDDEN` です。
 
-このページの作業に要る scope は次のとおりです。キーを作るときは使うものだけを選びます。
+このページの作業に要る scope です。キーを作るときは使うものだけを選びます。
 
 | scope | できること |
 | --- | --- |
@@ -114,15 +112,13 @@ curl -sS "$API/v1" "${H[@]}"
 
 OpenAPI: [`listUsableAgents`](/reference/http-api/agents/listUsableAgents), [`createSession`](/reference/http-api/sessions/createSession)
 
-エージェントに仕事を任せるにはセッションを作ります。最初のメッセージが最初のターンになります。
-
-まず、このキーで始められるエージェントとその id を見ます。
+エージェントに仕事を任せるにはセッションを作ります。最初のメッセージが最初のターンになります。まず、このキーで始められるエージェントとその id を見ます。
 
 ```bash
 curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
 ```
 
-受け取った `id` を `agent_id` に入れてセッションを作ります。セッションは常にそのエージェントの今の設定、つまり最後に保存した設定で動きます。
+受け取った `id` を `agent_id` に入れてセッションを作ります。セッションは常に、そのエージェントの最後に保存した設定で動きます。
 
 ```sh
 curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -157,16 +153,13 @@ SID=$(echo "$created" | jq -r .session_id)
 
 ### セッションのタイトル
 
-タイトルを渡さなければ最初のメッセージから作ります。後で変えるには、コンソールのセッション画面の **詳細** タブで **名前を変更** を使います。API キーでは変更できません。
-
-- タイトルは 80 文字までです。空、またはそれより長いと `400` です。
-- 変えられるのはセッションを作った人、エージェントの管理者、ワークスペース管理者だけです。
+タイトルを渡さなければ最初のメッセージから作ります。後で変えるには、コンソールのセッション画面の **詳細** タブで **名前を変更** を使います。変えられるのはセッションを作った人、エージェントの管理者、ワークスペース管理者だけで、API キーでは変更できません。タイトルは 80 文字までで、空か、それより長いと `400` です。
 
 ## 3. pending-requests で承認と質問に答える
 
 OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendingRequests), [`answerPendingRequest`](/reference/http-api/pending-requests/answerPendingRequest)
 
-エージェントがツールを使う許可を求めたり質問したりすると、答えるまでターンが止まります。開いているリクエストを読んで答え、ターンを先へ進めます。
+エージェントがツールを使う許可を求めたり質問したりすると、答えるまでターンが止まります。まず、開いているリクエストを読みます。
 
 {/*
 ```bash
@@ -178,7 +171,7 @@ wait_for_pending permission
 curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}"
 ```
 
-答えは API キーでは送れません。キーで送ると `403 FORBIDDEN` です。コンソールか Slack で答えるか、ログインした人の Cookie で送ります。
+答えは API キーでは送れません（`403 FORBIDDEN`）。コンソールか Slack で答えるか、ログインした人の Cookie で送ります。
 
 - Cookie で送るときは `X-Requested-With: werft-web` ヘッダーを付けます。
 - 権限リクエストには `action`（`allow` または `deny`）で答えます。
@@ -228,7 +221,7 @@ wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status s
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
 
-続けて仕事を頼むにはメッセージを送ります。メッセージ一つがターン一つになります。
+メッセージを送ると続けて仕事をします。メッセージ一つがターン一つになります。
 
 ```sh
 curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -417,7 +410,7 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 
 OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 
-ターンが途中で切れ、外で何をしたか分からないと、セッションは `admission_state: recovery_required` になり、そのターンは `outcome_unknown` になります。人が確かめてから、どう続けるかを決めます。
+ターンが途中で切れ、外で何をしたか分からないと、セッションは `admission_state: recovery_required` になります。セッション詳細に `continues_from_save` があれば、人が送った次のメッセージ（Web、Slack、個人キー）で最後の checkpoint から続けます（[途切れた後に続ける](/sessions/lifecycle#turn-states)）。エージェントキーを使うか、この値が `null` なら、人が確かめてから、どう続けるかを決めます。
 
 | `decision` | 使うとき |
 | --- | --- |
@@ -440,7 +433,9 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 セッション一つ、または期間全体でいくらかかったかを見ます。
 
-費用の推移 `GET /v1/usage/series` の `bucket` は `hour`・`day`・`week`・`auto` で、省略すると `day` です。`auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめ、`hour` は 31 日以下の期間にだけ使えます（それより長いと `400 BAD_REQUEST`）。`by=agent`・`user`・`team`・`model` を指定すると、区間ごとの費用（`cost_usd` と `conversation_cost_usd` の合計）を期間全体の上位キー（`top`）と残り（`rest_cost_usd`）にも分けます。キーの数はクエリの `top` で決めます（1〜10、省略すると 4）。`by` なしで `top` だけを指定すると `400 BAD_REQUEST` です。`by=model` は呼び出しのモデル別記録から数えるため、上位と残りの合計が区間の費用と一致しないことがあります。
+費用の推移は `GET /v1/usage/series` で読みます。`bucket` は `hour`、`day`（既定）、`week`、`auto` のどれかです。`auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめます。`hour` は 31 日以下の期間にだけ使え、それより長いと `400 BAD_REQUEST` です。
+
+`by` に `agent`、`user`、`team`、`model` のどれかを指定すると、区間ごとの費用（`cost_usd` と `conversation_cost_usd` の合計）を期間全体の上位キー（`top`）と残り（`rest_cost_usd`）に分けます。キーの数はクエリの `top`（1〜10、既定 4）で決め、`by` なしで `top` だけを指定すると `400 BAD_REQUEST` です。`by=model` は呼び出しのモデル別記録から数えるため、合計が区間の費用と一致しないことがあります。
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
@@ -466,7 +461,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
-応答を受け取れなかったとき、同じ仕事が二度起きないようにします。同じキーと同じ本文で送り直すと、最初の応答がそのまま返ります。
+応答を受け取れなかったら、同じキーと同じ本文で送り直します。仕事が二度起きることはなく、最初の応答がそのまま返ります。
 
 ```sh
 RETRY_KEY=$(uuidgen)
@@ -495,7 +490,7 @@ wait_for "/v1/sessions/$SID/turns/$RETRY_TURN" .status completed
 
 OpenAPI: [`listSessionPushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes), [`listPullRequests`](/reference/http-api/pushes-and-pull-requests/listPullRequests), [`openPullRequest`](/reference/http-api/pushes-and-pull-requests/openPullRequest)
 
-push は、エージェントがセッションの中で `git push` して行います。API では、何を push したかを読み、push したブランチから PR を開きます。
+push は、エージェントがセッションの中で `git push` して行います。API では、push したものを読み、push したブランチから PR を開きます。
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/pushes" "${H[@]}" | jq '.items'

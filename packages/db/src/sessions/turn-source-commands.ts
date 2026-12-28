@@ -63,16 +63,24 @@ export async function lockSessionForSourceInput(
   );
 }
 
-/** Whether a turn of the workspace has sources `holds` tests true. */
+/**
+ * Whether a turn of the workspace has sources `holds` tests true, or one a
+ * session carries on from another. Each table is asked by itself, so that the
+ * planner takes its index.
+ */
 export const turnsHoldPlace = (
   holds: (column: SourcesColumn) => Condition,
   workspaceId: Expression,
-) =>
-  condition(sql`EXISTS (
-    SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
+) => {
+  const among = (table: "turns" | "session_carried_turns") => sql`EXISTS (
+    SELECT 1 FROM ${sql.raw(table)} st JOIN sessions ss ON ss.id = st.session_id
     WHERE st.sources IS NOT NULL
       AND ${held(holds(sourcesColumn("st.sources")))}
-      AND ss.workspace_id = ${workspaceId})`);
+      AND ss.workspace_id = ${workspaceId})`;
+  return condition(
+    sql`(${among("turns")} OR ${among("session_carried_turns")})`,
+  );
+};
 
 /**
  * Rewrites, as `rename` gives them, the sources of the session's turns that
@@ -142,4 +150,16 @@ export async function collectObjectsAgain(
       AND checkpoint_collection_settled_at IS NOT NULL
       AND id IN (SELECT t.session_id FROM turns t
         WHERE t.sources @> ${JSON.stringify({ direct: [source] })}::jsonb)`);
+}
+
+/** The same for sessions known by id. */
+export async function collectObjectsOfSessionsAgain(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  if (sessionIds.length === 0) return;
+  await tx.execute(sql`
+    UPDATE sessions SET checkpoint_collection_settled_at = NULL
+    WHERE id = ANY(${sql.param(sessionIds)}::uuid[])
+      AND checkpoint_collection_settled_at IS NOT NULL`);
 }

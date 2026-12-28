@@ -18,11 +18,17 @@ const ALLOWED: Record<string, string> = {
   "changelog.d/94S-4026.md": "says what became of them",
   "docs/architecture/permissions.md": "says what became of them",
   "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.mdx":
-    "the upgrades that added them and took them away",
+    "the upgrade that added them",
   "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.en.mdx":
-    "the upgrades that added them and took them away",
+    "the upgrade that added them",
   "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.ja.mdx":
-    "the upgrades that added them and took them away",
+    "the upgrade that added them",
+  "apps/docs/content/upgrade.d/94S-4026/upgrade-compose.mdx":
+    "what the upgrade does with them",
+  "apps/docs/content/upgrade.d/94S-4026/upgrade-compose.en.mdx":
+    "what the upgrade does with them",
+  "apps/docs/content/upgrade.d/94S-4026/upgrade-compose.ja.mdx":
+    "what the upgrade does with them",
 };
 
 const files = () =>

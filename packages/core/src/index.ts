@@ -1,5 +1,7 @@
 export {
   ENDED_ADMISSION_STATES,
+  LISTED_ENDED_ADMISSION_STATES,
+  LISTED_OPEN_ADMISSION_STATES,
   QUIET_ADMISSION_STATES,
 } from "@werft-ai/contracts/admission-sets";
 export {
@@ -57,6 +59,8 @@ export {
   SIDEBAR_SESSION_ROWS,
   type StartedSessionStatus,
   scopedKey,
+  sessionCarriedTurnsQuery,
+  sessionCarryQuery,
   sessionCheckpointsQuery,
   sessionEgressDenialsQuery,
   sessionHandoffsQuery,
@@ -67,6 +71,7 @@ export {
   sessionPushesQuery,
   sessionQuery,
   sessionRestartsQuery,
+  sessionShareAccessQuery,
   sessionShareQuery,
   sessionsQuery,
   sessionTurnsQuery,

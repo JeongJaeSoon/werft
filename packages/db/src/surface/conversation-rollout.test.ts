@@ -413,7 +413,6 @@ describe("the conversation switch", () => {
                 own: "notify_only",
                 picked: null,
                 closed: null,
-                summary: null,
               },
             });
             // Nothing new is held once the switch is off.
@@ -898,7 +897,7 @@ async function binding(
 /** A link of the agent's; the session and release it names are not under test. */
 async function link(
   bindingId: string,
-  over: { reportMode?: string; closed?: boolean; summary?: boolean } = {},
+  over: { reportMode?: string; closed?: boolean } = {},
 ): Promise<string> {
   const id = randomUUID();
   await client.query("SET session_replication_role = replica");
@@ -906,9 +905,9 @@ async function link(
     await client.query(
       `INSERT INTO session_links (id, workspace_id, owner_id, installation_id,
          surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts,
-         agent_id, release_id, visibility, report_mode, closed_at, closed_reason)
-       VALUES ($1, $2, 'owner', $3, $4, $5, 'C1', $6, $6, $7, 'r1', $8, $9,
-         CASE WHEN $10 THEN now() END, CASE WHEN $10 THEN 'completed' END)`,
+         agent_id, release_id, report_mode, closed_at, closed_reason)
+       VALUES ($1, $2, 'owner', $3, $4, $5, 'C1', $6, $6, $7, 'r1', $8,
+         CASE WHEN $9 THEN now() END, CASE WHEN $9 THEN 'completed' END)`,
       [
         id,
         ws.id,
@@ -917,7 +916,6 @@ async function link(
         `ref-${id}`,
         `${++tsSeq}.000001`,
         agentId,
-        over.summary ? "summary" : "full",
         over.reportMode ?? null,
         over.closed ?? false,
       ],
@@ -953,7 +951,6 @@ async function links() {
     own: await link(channel, { reportMode: "notify_only" }),
     picked: await link(picked),
     closed: await link(channel, { closed: true }),
-    summary: await link(channel, { summary: true }),
   };
 }
 

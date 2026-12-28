@@ -15,12 +15,13 @@ export const agentAdminsKo = {
     "{team} 팀에 활성 팀 관리자가 없습니다. 다른 관리자를 추가하세요.",
   "agentAdmins.team": "팀",
   "agentAdmins.remove": "빼기",
-  "agentAdmins.removeFor": "{name}을(를) 관리자에서 빼기",
-  "agentAdmins.removeTitle": "{name}을(를) 관리자에서 뺄까요?",
+  "agentAdmins.removeFor": "관리자에서 빼기: {name}",
+  "agentAdmins.removeTitle": "{name}, 관리자에서 뺄까요?",
   "agentAdmins.removeConsequence":
     "관리자로 받은 이 에이전트의 관리 권한이 없어집니다. 다시 관리자로 추가하면 돌아옵니다.",
   "agentAdmins.removeSelfConsequence":
     "나 자신을 빼면 관리 권한을 잃습니다. 내가 속한 팀이 관리자가 아니면 이 에이전트를 더 바꿀 수 없고, 나를 다시 추가할 수도 없습니다.",
+  "agentAdmins.add": "관리자 추가",
   "agentAdmins.pick": "관리자로 추가할 사람이나 팀",
   "agentAdmins.pickPlaceholder": "이름·이메일·팀 이름으로 찾기",
   "agentAdmins.pickPeoplePlaceholder": "이름·이메일로 찾기",
@@ -34,8 +35,8 @@ export const agentAdminsKo = {
     "추가할 수 있는 사람이나 팀이 없습니다. 활성 구성원과 팀이 모두 이미 관리자입니다.",
   "agentAdmins.nothingLeftMyTeams":
     "추가할 수 있는 사람이 없습니다. 내가 속한 팀의 활성 구성원이 모두 이미 관리자입니다.",
-  "agentAdmins.added": "{name}을(를) 관리자로 추가했습니다.",
-  "agentAdmins.removed": "{name}을(를) 관리자에서 뺐습니다.",
+  "agentAdmins.added": "관리자로 추가했습니다: {name}",
+  "agentAdmins.removed": "관리자에서 뺐습니다: {name}",
   "agentAdmins.mine.title": "내가 관리하는 에이전트",
   "agentAdmins.mine.intro":
     "직접 또는 팀을 통해 관리자로 지정된 에이전트입니다. 열어서 카드와 관리자를 관리합니다.",
@@ -43,8 +44,9 @@ export const agentAdminsKo = {
   "agentAdmins.mine.truncated": "처음 {count}개만 보입니다.",
 
   "managingTeam.title": "담당 팀",
+  "managingTeam.andUsers": "담당 팀과 쓸 수 있는 사람",
   "managingTeam.intro":
-    "담당 팀 구성원 모두가 이 에이전트를 관리합니다. 담당 팀은 늘 하나이고 바꿀 수만 있으며, 활성 구성원이 한 명 이상 있어야 합니다.",
+    "이 에이전트를 맡은 팀입니다. 늘 하나이고, 활성 구성원이 한 명 이상 있어야 합니다.",
   "managingTeam.noActiveMember":
     "이 담당 팀에는 활성 구성원이 없어 이 에이전트를 관리할 사람이 없습니다. 팀에 구성원을 추가하세요.",
   "managingTeam.pick": "담당 팀으로 정할 팀",
@@ -55,7 +57,7 @@ export const agentAdminsKo = {
   "managingTeam.saving": "저장하는 중…",
   "managingTeam.audience":
     "담당 팀과 관리자가 아니면 이 에이전트의 설정을 볼 수 없습니다. 쓸 수 있는 사람은 이 에이전트를 부르고, 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",
-  "managingTeam.saved": "담당 팀을 {toTowards} 정했습니다.",
+  "managingTeam.saved": "담당 팀을 정했습니다: {to}",
   "managingTeam.notAllowed": "내가 속한 팀만 담당 팀으로 정할 수 있습니다.",
   "managingTeam.noChoices": "담당 팀으로 고를 수 있는 다른 팀이 없습니다.",
   "agent.ownerless.badge": "관리자 없음",
@@ -74,7 +76,7 @@ export const agentAdminsKo = {
   "agentsWithoutManager.emptyHint": "모든 에이전트에 활성 관리자가 있습니다.",
   "agentsWithoutManager.reason.no_manager": "관리자 없음",
   "agentsWithoutManager.reason.managers_inactive": "관리자 비활성",
-  "agentsWithoutManager.since": "{at}부터 관리자 없음",
+  "agentsWithoutManager.since": "{at}부터",
   "agentsWithoutManager.sinceUnknown": "시작 시각 확인 중",
   "agentsWithoutManager.truncated":
     "가장 오래된 {shown}개만 보입니다. 모두 {count}개입니다.",
@@ -83,8 +85,7 @@ export const agentAdminsKo = {
   "agentsWithoutManager.assignDescription":
     "활성 구성원 한 명이나 활성 구성원이 있는 팀을 고르세요. 지정하면 이 에이전트는 목록에서 빠지고 명령 기록이 남습니다.",
   "agentsWithoutManager.assigning": "지정하는 중…",
-  "agentsWithoutManager.assigned":
-    "{agent}의 관리자로 {name}을(를) 지정했습니다.",
+  "agentsWithoutManager.assigned": "{agent}의 관리자를 지정했습니다: {name}",
 };
 
 export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
@@ -110,6 +111,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
     "They lose the permission granted by this admin assignment to manage the agent. Adding them again restores that permission.",
   "agentAdmins.removeSelfConsequence":
     "Removing yourself takes away your admin rights. Unless a team you are in is an admin, you can no longer change this agent or add yourself back.",
+  "agentAdmins.add": "Add admin",
   "agentAdmins.pick": "Person or team to add as admin",
   "agentAdmins.pickPlaceholder": "Search by name, email or team",
   "agentAdmins.pickPeoplePlaceholder": "Search by name or email",
@@ -132,8 +134,9 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.mine.truncated": "Showing the first {count}.",
 
   "managingTeam.title": "Responsible team",
+  "managingTeam.andUsers": "Responsible team and who can use it",
   "managingTeam.intro":
-    "Every member of the responsible team manages this agent. An agent always has one responsible team, which can be changed but not cleared, and that team must keep at least one active member.",
+    "The team in charge of this agent. There is always one, with at least one active member.",
   "managingTeam.noActiveMember":
     "This responsible team has no active member, so no one manages this agent. Add a member to the team.",
   "managingTeam.pick": "Team to make the responsible team",
@@ -144,7 +147,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.saving": "Saving…",
   "managingTeam.audience":
     "Only the responsible team and admins see this agent's settings. People who can use the agent can call it, and see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them.",
-  "managingTeam.saved": "The responsible team is now {toTowards}.",
+  "managingTeam.saved": "The responsible team is now {to}.",
   "managingTeam.notAllowed": "You can only pick a team you are in.",
   "managingTeam.noChoices": "There is no other team you can pick.",
   "agent.ownerless.badge": "No admin",
@@ -163,7 +166,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agentsWithoutManager.emptyHint": "Every agent has an active admin.",
   "agentsWithoutManager.reason.no_manager": "No admin",
   "agentsWithoutManager.reason.managers_inactive": "Admins inactive",
-  "agentsWithoutManager.since": "Without an admin since {at}",
+  "agentsWithoutManager.since": "Since {at}",
   "agentsWithoutManager.sinceUnknown": "Start time being checked",
   "agentsWithoutManager.truncated":
     "Only the {shown} oldest are shown, of {count}.",
@@ -198,6 +201,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
     "管理者として持っていた、このエージェントを管理する権限がなくなります。再び追加すると元に戻ります。",
   "agentAdmins.removeSelfConsequence":
     "自分を外すと、管理者権限がなくなります。所属チームが管理者でない限り、このエージェントを変更することも、自分を再追加することもできなくなります。",
+  "agentAdmins.add": "管理者を追加",
   "agentAdmins.pick": "管理者に追加する人またはチーム",
   "agentAdmins.pickPlaceholder": "名前・メール・チーム名で検索",
   "agentAdmins.pickPeoplePlaceholder": "名前・メールで検索",
@@ -220,8 +224,9 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
     "管理者に指定されているエージェントはまだありません。",
   "agentAdmins.mine.truncated": "最初の {count}件を表示しています。",
   "managingTeam.title": "担当チーム",
+  "managingTeam.andUsers": "担当チームと使える人",
   "managingTeam.intro":
-    "担当チームのメンバー全員がこのエージェントを管理します。担当チームは常に1つで、変更のみでき、有効なメンバーが1人以上必要です。",
+    "このエージェントを受け持つチームです。常に1つで、有効なメンバーが1人以上必要です。",
   "managingTeam.noActiveMember":
     "この担当チームには有効なメンバーがいないため、このエージェントを管理する人がいません。チームにメンバーを追加してください。",
   "managingTeam.pick": "担当チームにするチーム",
@@ -232,7 +237,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.saving": "保存中…",
   "managingTeam.audience":
     "このエージェントの設定を見られるのは、担当チームと管理者だけです。エージェントを使える人は、このエージェントを呼び出し、公開チャンネルで始めたセッション、今参加している非公開チャンネルのセッション、自分のセッションと共有されたセッションを見られます。",
-  "managingTeam.saved": "担当チームを「{toTowards}」にしました。",
+  "managingTeam.saved": "担当チームを「{to}」にしました。",
   "managingTeam.notAllowed": "自分が所属するチームだけを担当チームにできます。",
   "managingTeam.noChoices": "担当チームに選べるほかのチームがありません。",
   "agent.ownerless.badge": "管理者なし",
@@ -253,7 +258,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
     "すべてのエージェントに有効な管理者がいます。",
   "agentsWithoutManager.reason.no_manager": "管理者なし",
   "agentsWithoutManager.reason.managers_inactive": "管理者が無効",
-  "agentsWithoutManager.since": "{at}から管理者なし",
+  "agentsWithoutManager.since": "{at}から",
   "agentsWithoutManager.sinceUnknown": "開始時刻を確認中",
   "agentsWithoutManager.truncated":
     "古い順に{shown}件だけ表示しています。全部で{count}件です。",

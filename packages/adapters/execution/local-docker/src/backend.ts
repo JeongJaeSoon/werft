@@ -2,12 +2,15 @@ import type { ExecutionState } from "@werft-ai/contracts";
 import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
   assertRuntimeInstalled,
+  CodedError,
   type EnsureExecutionResult,
   type ExecutionBackend,
   type ExecutionBackendCapabilities,
+  ExecutionConflictError,
   type ExecutionObservation,
   type ExecutionRef,
   hashWorkerToken,
+  IsolationContractError,
   isolationNetworkOf,
   isolationStampOf,
   isolationVerdictOf,
@@ -50,6 +53,10 @@ import {
 import {
   apiAtLeast,
   assertOnlyOn,
+  GATEWAY_MODE,
+  GATEWAY_MODE_MIN_API,
+  GATEWAY_MODE_OPTION,
+  GatewayModeUnsupportedError,
   membersFrom,
   type NetworkReadingLog,
   onlyOnProblem,
@@ -172,18 +179,6 @@ export { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
  * worker image's cooperation.
  */
 export const ISOLATION_CONTRACT = 7;
-
-/**
- * Without it even an internal bridge holds an address for the host (the
- * IPAM gateway), and whatever the host serves on that address or on a
- * wildcard is one hop from the worker, proxy or not. `isolated` leaves the
- * host no address on the network at all. Docker 28 (API 1.48) is the first
- * to know the mode.
- */
-export const GATEWAY_MODE_OPTION =
-  "com.docker.network.bridge.gateway_mode_ipv4";
-export const GATEWAY_MODE = "isolated";
-const GATEWAY_MODE_MIN_API = [1, 48] as const;
 
 /**
  * What goes in the label: the contract version and a fingerprint of the
@@ -333,13 +328,12 @@ export function quotaStampOf(quota: WorkspaceQuota): string {
  * it to re-create it would throw that tree away. So the launch stops and
  * says which volume and what is wrong with it.
  */
-export class WorkspaceQuotaError extends Error {
+export class WorkspaceQuotaError extends CodedError {
   constructor(
     readonly volume: string,
     readonly reason: string,
   ) {
-    super(`Workspace volume ${volume} ${reason}`);
-    this.name = "WorkspaceQuotaError";
+    super("WORKSPACE_STORAGE_FAILED", `Workspace volume ${volume} ${reason}`);
   }
 }
 
@@ -348,12 +342,12 @@ export class WorkspaceQuotaError extends Error {
  * it would destroy a volume this host has no claim on, and reusing it would
  * let a volume made elsewhere stand in for the proof the daemon owes.
  */
-export class QuotaProbeNameTakenError extends Error {
+export class QuotaProbeNameTakenError extends CodedError {
   constructor(readonly volume: string) {
     super(
+      "WORKSPACE_STORAGE_FAILED",
       `Volume ${volume} is not this host's quota probe. The preflight needs that name and will not remove a volume it did not create; rename or remove it deliberately.`,
     );
-    this.name = "QuotaProbeNameTakenError";
   }
 }
 
@@ -363,31 +357,31 @@ export class QuotaProbeNameTakenError extends Error {
  * ceiling, none of our labels. That is a hole straight through the workspace
  * quota, so the image is refused rather than launched around.
  */
-export class ImageVolumeError extends Error {
+export class ImageVolumeError extends CodedError {
   constructor(
     readonly image: string,
     readonly paths: string[],
   ) {
     super(
+      "EXECUTION_UNSUPPORTED",
       `Image ${image} declares VOLUME ${paths.join(", ")}. Docker would give each one an ` +
         "unbounded, unlabelled anonymous volume that no quota covers and no GC reclaims. " +
         "Build the worker image without those declarations.",
     );
-    this.name = "ImageVolumeError";
   }
 }
 
 /** The daemon's storage cannot carry a quota (no xfs `prjquota` behind it). */
-export class WorkspaceQuotaUnsupportedError extends Error {
+export class WorkspaceQuotaUnsupportedError extends CodedError {
   constructor(cause: string) {
     super(
+      "EXECUTION_UNSUPPORTED",
       `This Docker daemon cannot put a size and inode quota on a local volume (${cause}). ` +
         "An unbounded workspace lets one worker fill the daemon's disk and take " +
         "every other session on it down, so nothing is launched. Move the daemon's " +
         "storage onto xfs with prjquota, or opt out deliberately with " +
         "EXECUTION_WORKSPACE_QUOTA=off.",
     );
-    this.name = "WorkspaceQuotaUnsupportedError";
   }
 }
 
@@ -404,62 +398,17 @@ function isQuotaUnsupported(error: unknown): boolean {
  * one of those is a path from the worker to something it must not reach, and
  * a network whose members are unknown is not one to start a worker on.
  */
-export class NetworkIsolationError extends Error {
+export class NetworkIsolationError extends CodedError {
   constructor(
     readonly network: string,
     readonly reason: string,
   ) {
-    super(`Worker network ${network} ${reason}`);
-    this.name = "NetworkIsolationError";
+    super("ISOLATION_FAILED", `Worker network ${network} ${reason}`);
   }
 }
 
-/**
- * The daemon predates the gateway mode that keeps the host off a worker's
- * network. Refused rather than warned about: without it every host process
- * on a wildcard address is inside the worker's reach, and nothing here
- * could tell which of those matter. No opt-out yet — no supported target
- * runs Docker older than 28; one that has to is the trigger for adding it.
- */
-export class GatewayModeUnsupportedError extends Error {
-  constructor(readonly apiVersion: string) {
-    super(
-      `Docker API ${apiVersion} cannot give a worker network ${GATEWAY_MODE_OPTION}=${GATEWAY_MODE}; ` +
-        `Docker 28 (API ${GATEWAY_MODE_MIN_API.join(".")}) or later is required`,
-    );
-    this.name = "GatewayModeUnsupportedError";
-  }
-}
-
-export class ExecutionConflictError extends Error {
-  constructor(
-    readonly ref: ExecutionRef,
-    readonly expectedOperationId: string,
-    readonly foundOperationId: string | undefined,
-  ) {
-    super(
-      `Container for execution ${ref.executionId} generation ${ref.generation} belongs to operation ${foundOperationId ?? "<none>"}, not ${expectedOperationId}`,
-    );
-    this.name = "ExecutionConflictError";
-  }
-}
-
-/**
- * A container built under an isolation contract this host does not know.
- * Adopting it would trust a boundary we cannot check, replacing it would
- * swap it for a weaker one, so the pass refuses it and says so.
- */
-export class IsolationContractError extends Error {
-  constructor(
-    readonly ref: ExecutionRef,
-    readonly found: string | undefined,
-  ) {
-    super(
-      `Container for execution ${ref.executionId} generation ${ref.generation} carries isolation ${found ?? "<none>"}, newer than this control host's ${ISOLATION_CONTRACT}; roll forward or remove it deliberately`,
-    );
-    this.name = "IsolationContractError";
-  }
-}
+const NAME_CLASH_WAIT_MS = 10_000;
+const NAME_CLASH_LOOK_MS = 500;
 
 export class LocalDockerBackend implements ExecutionBackend {
   readonly kind = "local_docker" as const;
@@ -479,13 +428,18 @@ export class LocalDockerBackend implements ExecutionBackend {
   private readonly replacementWorkspaces = new Map<string, string>();
   private readonly room: NetworkRoom;
   private readonly debug: NetworkReadingLog | undefined;
+  private readonly nameClashWaitMs: number;
 
   constructor(
     config: LocalDockerBackendConfig,
     client?: DockerClient,
-    options: { debug?: NetworkReadingLog | undefined } = {},
+    options: {
+      debug?: NetworkReadingLog | undefined;
+      nameClashWaitMs?: number;
+    } = {},
   ) {
     this.debug = options.debug;
+    this.nameClashWaitMs = options.nameClashWaitMs ?? NAME_CLASH_WAIT_MS;
     this.config = validateLocalDockerConfig(config);
     this.client =
       client ??
@@ -699,8 +653,10 @@ export class LocalDockerBackend implements ExecutionBackend {
         try {
           if (verdict === "newer") {
             throw new IsolationContractError(
+              "Container",
               intent,
-              existing.Config.Labels?.[LABELS.isolation] ?? "<none>",
+              existing.Config.Labels?.[LABELS.isolation],
+              ISOLATION_CONTRACT,
             );
           }
           // Ownership first: a container that is not this launch's is a
@@ -760,6 +716,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         if (!(error instanceof DockerApiError) || error.status !== 409) {
           throw withoutSecrets(error, bootstrapNoncesIn(body));
         }
+        if (attempt === 0) await this.nameHolderAppears(name);
         continue;
       }
       const { Id } = created;
@@ -783,6 +740,19 @@ export class LocalDockerBackend implements ExecutionBackend {
     );
   }
 
+  /**
+   * The daemon reserves a name before the container under it can be
+   * inspected, so right after a refused create there may be nothing to judge
+   * yet. Only looks: another create would mint another credential.
+   */
+  private async nameHolderAppears(name: string): Promise<void> {
+    const until = performance.now() + this.nameClashWaitMs;
+    while ((await this.client.inspectContainer(name)) === null) {
+      if (performance.now() >= until) return;
+      await Bun.sleep(Math.min(NAME_CLASH_LOOK_MS, this.nameClashWaitMs));
+    }
+  }
+
   async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {
     const container = await this.client.inspectContainer(
       containerNameFor(ref, this.config.installationId),
@@ -800,7 +770,12 @@ export class LocalDockerBackend implements ExecutionBackend {
     if (verdict === "newer") {
       // Neither healthy nor ours to replace. Throwing leaves the row live and
       // the pass non-zero, which is the only honest answer.
-      throw new IsolationContractError(ref, labels[LABELS.isolation]);
+      throw new IsolationContractError(
+        "Container",
+        ref,
+        labels[LABELS.isolation],
+        ISOLATION_CONTRACT,
+      );
     }
     const state = stateOf(container.State.Status);
     const failed = state === "terminated" && container.State.ExitCode !== 0;
@@ -912,7 +887,12 @@ export class LocalDockerBackend implements ExecutionBackend {
     }
     const owner = container.Config.Labels?.[LABELS.installation];
     if (owner !== this.config.installationId) {
-      throw new ExecutionConflictError(ref, this.config.installationId, owner);
+      throw new ExecutionConflictError(
+        "Container",
+        ref,
+        this.config.installationId,
+        owner,
+      );
     }
     const labelled = Number(container.Config.Labels?.[LABELS.generation]);
     if (labelled !== ref.generation) {
@@ -1193,8 +1173,10 @@ export class LocalDockerBackend implements ExecutionBackend {
     if (existing === null) return null;
     if (contractVerdictOf(existing.Config.Labels, this.config) === "newer") {
       throw new IsolationContractError(
+        "Container",
         intent,
-        existing.Config.Labels?.[LABELS.isolation] ?? "<none>",
+        existing.Config.Labels?.[LABELS.isolation],
+        ISOLATION_CONTRACT,
       );
     }
     this.assertSameLaunch(intent, existing);
@@ -1655,7 +1637,12 @@ export class LocalDockerBackend implements ExecutionBackend {
       operationId !== intent.operationId ||
       owner !== this.config.installationId
     ) {
-      throw new ExecutionConflictError(intent, intent.operationId, operationId);
+      throw new ExecutionConflictError(
+        "Container",
+        intent,
+        intent.operationId,
+        operationId,
+      );
     }
   }
 
@@ -1667,6 +1654,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       Number(labels[LABELS.generation]) !== ref.generation
     ) {
       throw new ExecutionConflictError(
+        "Container",
         ref,
         `${this.config.installationId}/${ref.executionId}/g${ref.generation}`,
         `${labels[LABELS.installation]}/${labels[LABELS.executionId]}/g${labels[LABELS.generation]}`,

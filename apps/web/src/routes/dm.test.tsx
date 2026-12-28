@@ -24,6 +24,8 @@ import { agentListItem } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   USER_ID,
@@ -515,11 +517,14 @@ describe("웹 DM 화면", () => {
       "self",
       "other",
     ]);
-    // Theirs by name, wherever each was written; the clock follows its date.
+    // Theirs by name, wherever each was written; the day has its own line.
     const me = memberMe().user?.display_name ?? "?";
     expect(articles[0]?.querySelector("header")?.textContent).toMatch(
-      new RegExp(`^${me}.*일 \\d{2}:\\d{2}$`),
+      new RegExp(`^${me}\\d{2}:\\d{2}$`),
     );
+    expect(
+      chat.querySelector("[data-slot=chat-day]")?.textContent?.trim(),
+    ).toMatch(/^\d{1,2}월 \d{1,2}일$/);
     expect(articles[0]?.textContent).toContain("스테이징 배포 설정은");
     expect(articles[1]?.textContent).toContain("리뷰 도우미");
     expect(articles[1]?.querySelector("strong")?.textContent).toBe("설정 파일");
@@ -700,7 +705,7 @@ describe("웹 DM 화면", () => {
     const chat = await within(messages).findByRole("list", { name: "글" });
     const notes = [...chat.children].filter(
       (li) =>
-        li.querySelector("article") === null &&
+        li.querySelector("article, [data-slot=chat-day]") === null &&
         !li.matches("[data-slot=dm-topic-start]"),
     );
     expect(notes.length).toBe(cases.length);
@@ -1389,9 +1394,9 @@ describe("웹 DM 화면", () => {
     expect((await articleOf("읽고 한 답"))?.textContent).toEndWith(
       "읽은 곳: #고객문의(지난 7일), C0OPS(지난 1일), 비공개 채널 C0OPS(지난 2일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳 (12월 3일)",
     );
-    expect((await articleOf("그냥 한 답"))?.textContent).toEndWith(
-      "그냥 한 답",
-    );
+    const plain = (await articleOf("그냥 한 답"))?.textContent;
+    expect(plain).toContain("그냥 한 답");
+    expect(plain).not.toContain("읽은 곳");
   });
 
   test("답마다 표 이름이 다르고, 글과 답과 주제 첫 줄은 글자 방향을 스스로 정한다", async () => {
@@ -1626,6 +1631,21 @@ describe("웹 DM 입력창", () => {
     expect(again).toEqual(first as Record<string, unknown>);
     expect(edited?.body).toBe("고친 글");
     expect(edited?.client_message_id).not.toBe(first?.client_message_id);
+  });
+
+  test("키 서비스를 쓸 수 없어 보내지 못한 글은 그 까닭을 보인다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      composerServer(reviewer, id, () => keyServiceError()),
+    );
+    const messages = await pane("글");
+    write(
+      await within(messages).findByRole("textbox", { name: FIELD }),
+      "첫 글",
+    );
+    expect(await within(messages).findByText(KEY_SERVICE_SAID)).toBeDefined();
   });
 
   test("409 dm_off, 400, 409 IDEMPOTENCY_CONFLICT는 까닭을 보이고 다시 보내기를 두지 않는다", async () => {

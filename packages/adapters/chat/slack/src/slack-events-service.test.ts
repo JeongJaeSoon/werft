@@ -46,6 +46,8 @@ function world(
     ackDeadlineMs?: number;
     /** The channel work was moved to. */
     codeChannel?: string;
+    /** Whether the agent answers DMs; on when unset. */
+    dm?: "on" | "off";
     // Each call of the method waits for this before it reaches the store.
     hold?: {
       seen?: Promise<void>;
@@ -162,7 +164,9 @@ function world(
       },
     },
     people: people.store,
-    searchPasses: { seal: (agentId, value) => `${agentId}:${value.length}` },
+    searchPasses: {
+      seal: async (agentId, value) => `${agentId}:${value.length}`,
+    },
     bindings: {
       findLiveSlackChannel: async (_installationId, channelId) => {
         const kind = readyChannels.get(channelId);
@@ -190,6 +194,8 @@ function world(
       },
       wasRejected: async (_installationId, channelId) =>
         rejectedChannels.has(channelId),
+      ensureDmBinding: async () =>
+        ({ mode: options.dm ?? "on" }) as SurfaceBindingRecord,
     },
     now: () => clock,
   });
@@ -1222,6 +1228,7 @@ describe("Slack events service", () => {
         "channel",
         "channel_type",
         "text",
+        "text_withheld",
         "thread_ts",
         "ts",
         "type",
@@ -1259,6 +1266,8 @@ describe("Slack events service", () => {
     const event = (row?.payload as { event: Record<string, unknown> }).event;
     expect(event.bot_id).toBe("B0REVIEW");
     expect(event.text).toBe(`<@${BOT_USER}>`);
+    // Said on the row, so no edit of the message puts its text there.
+    expect(event.text_withheld).toBe(true);
   });
 
   test("in a channel waiting for approval, a user whose id begins with the bot's is not a mention of it", async () => {
@@ -2109,6 +2118,167 @@ describe("Slack edits and deletes", () => {
     for (const row of w.inbox.rows.values()) {
       expect(row).toMatchObject({ status: "processed", payload: null });
     }
+  });
+
+  const JUST_NOW = `${NOW_SECONDS - 5}.000100`;
+
+  const ASKS = `<@${BOT_USER}> a &amp; b`;
+  const DM = { channel: "D0PERSON", channel_type: "im" };
+  // Handed over only when a person of the team put the message to the agent.
+  for (const [name, kept, edit] of [
+    ["that names the agent", ASKS, { message: { text: ASKS } }],
+    [
+      "that named the agent before",
+      "never mind",
+      { message: { text: "never mind" }, previous_message: { text: ASKS } },
+    ],
+    ["in a DM that is on", "the fixed plan", { ...DM, dm: "on" }],
+    ["in a DM that is off", null, { ...DM, dm: "off" }],
+    ["that names no agent", null, {}],
+    [
+      "by a person of another organization",
+      null,
+      { message: { text: ASKS, user_team: "T0OTHER" } },
+    ],
+    [
+      "by a person of another organization, in a DM",
+      null,
+      { ...DM, dm: "on", message: { team: "T0OTHER" } },
+    ],
+    [
+      "by a bot the agent hears",
+      null,
+      { bots: ["U0P"], message: { text: ASKS, bot_id: "B0OTHER" } },
+    ],
+  ] as [string, string | null, Record<string, unknown>][]) {
+    test(`${kept === null ? "[보안] " : ""}an edit of a message still to come ${name} hands over ${kept === null ? "no text" : "the text Slack wrote"}`, async () => {
+      const { dm, bots, message, previous_message, ...event } = edit;
+      const w = world({
+        ...(dm === undefined ? {} : { dm: dm as "on" | "off" }),
+      });
+      await w.install();
+      if (bots !== undefined) {
+        w.identities.allowedBots.set(AGENT, bots as string[]);
+      }
+      w.readyChannels.set("C0CHAN", "public_channel");
+      await w.service.receive(
+        w.signed(
+          w.event({
+            ...EDITED,
+            ...event,
+            message: {
+              ...EDITED.message,
+              ...(message as object),
+              ts: JUST_NOW,
+            },
+            previous_message: {
+              ...EDITED.previous_message,
+              ...(previous_message as object),
+              ts: JUST_NOW,
+            },
+          }),
+        ),
+      );
+      expect(w.marks.edited.size).toBe(1);
+      const channel = String(event.channel ?? "C0CHAN");
+      expect(w.marks.editedOriginals).toEqual(
+        kept === null
+          ? []
+          : [
+              {
+                agentId: AGENT,
+                text: kept,
+                conversationKey: `${APP_ROW}:${channel}:${JUST_NOW}`,
+                authorUserId: "U0P",
+              },
+            ],
+      );
+    });
+  }
+
+  test("an edit in a code channel names the thread its message is stored under", async () => {
+    const w = world({ codeChannel: "C0CHAN" });
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const message = { ...EDITED.message, ts: JUST_NOW, text: ASKS };
+    await w.service.receive(w.signed(w.event({ ...EDITED, message })));
+    await w.service.receive(
+      w.signed(
+        w.event(
+          { ...message, channel: "C0CHAN", channel_type: "channel" },
+          { eventId: "Ev0MESSAGE" },
+        ),
+      ),
+    );
+    const keys = [...w.inbox.rows.values()].flatMap((row) =>
+      row.status === "received" && row.conversationKey !== null
+        ? [row.conversationKey]
+        : [],
+    );
+    expect(keys).toHaveLength(1);
+    expect(w.marks.editedOriginals.map((o) => o.conversationKey)).toEqual(keys);
+  });
+
+  // The message itself is stored without its text there, or not at all, so an
+  // edit of it brings none in.
+  for (const [name, arrange, event] of [
+    [
+      "a channel waiting for approval",
+      (w: ReturnType<typeof world>) => w.pendingChannels.add("G0WAIT"),
+      { channel: "G0WAIT", channel_type: "group" },
+    ],
+    [
+      "a private channel with no approval",
+      () => {},
+      { channel: "G0NEW", channel_type: "group" },
+    ],
+    [
+      "a channel the agent left",
+      (w: ReturnType<typeof world>) => w.leftChannels.add("C0LEFT"),
+      { channel: "C0LEFT", channel_type: "channel" },
+    ],
+  ] as const) {
+    for (const text of ["the secret plan", `<@${BOT_USER}> the secret plan`]) {
+      test(`[보안] an edit in ${name} hands over no text for its message${text.startsWith("<") ? ", mentioned or not" : ""}`, async () => {
+        const w = world();
+        await w.install();
+        arrange(w);
+        await w.service.receive(
+          w.signed(
+            w.event({
+              ...EDITED,
+              ...event,
+              message: { ...EDITED.message, ts: JUST_NOW, text },
+            }),
+          ),
+        );
+        expect(w.marks.edited.size).toBe(1);
+        expect(w.marks.editedOriginals).toEqual([]);
+      });
+    }
+  }
+
+  test("an edit of the agent's own post, or of one too old to still come, hands over no text for it", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const hourAgo = `${NOW_SECONDS - 3601}.000100`;
+    const text = `<@${BOT_USER}> the fixed plan`;
+    for (const [eventId, message] of [
+      ["Ev0OWN", { text, ts: JUST_NOW, user: BOT_USER, bot_id: "B0BOT" }],
+      ["Ev0OLD", { text, ts: hourAgo }],
+    ] as const) {
+      await w.service.receive(
+        w.signed(
+          w.event(
+            { ...EDITED, message: { ...EDITED.message, ...message } },
+            { eventId },
+          ),
+        ),
+      );
+    }
+    expect(w.marks.edited.size).toBe(2);
+    expect(w.marks.editedOriginals).toEqual([]);
   });
 
   test("an edit's new text is read from Slack's escapes once", async () => {

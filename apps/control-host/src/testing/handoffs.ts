@@ -25,6 +25,7 @@ import {
   hiddenSessions,
   memberTeamMembers,
   memberTeams,
+  sessionEndings,
   threadPersonalSessions,
   turns,
 } from "@werft-ai/db";
@@ -37,6 +38,7 @@ import {
   createSessionService,
   createWerftMcpServer,
   type NewHandoff,
+  type SessionPlaceObserver,
   type SessionService,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq } from "drizzle-orm";
@@ -230,12 +232,14 @@ export const passOf = (
   db: Database,
   sessions: Pick<SessionService, "createSession" | "appendMessage">,
   warnings: unknown[] = [],
-) => wired(db, sessions, warnings).pass;
+  place?: SessionPlaceObserver,
+) => wired(db, sessions, warnings, place).pass;
 
 const wired = (
   db: Database,
   sessions: Pick<SessionService, "createSession" | "appendMessage">,
   warnings: unknown[] = [],
+  place: SessionPlaceObserver = { observe: async () => {} },
 ) =>
   wireHandoffs(db, {
     sessions,
@@ -246,7 +250,7 @@ const wired = (
       catalog,
       runtimes: TEST_RUNTIMES,
     }),
-    place: { observe: async () => {} },
+    place,
     answerTtlMs: async () => ANSWER_TTL_MS,
     logger: {
       info: () => {},
@@ -257,7 +261,7 @@ const wired = (
 /** Calls a tool as the turn the session runs; the first text it answers. */
 export async function callTool(
   db: Database,
-  world: Pick<HandoffWorld, "sessions">,
+  world: Pick<HandoffWorld, "sessions"> & { place?: SessionPlaceObserver },
   sessionId: SessionId,
   name: string,
   args: Record<string, unknown> = {},
@@ -338,11 +342,11 @@ export const attachToThread = (
 
 const serverOf = (
   db: Database,
-  world: Pick<HandoffWorld, "sessions">,
+  world: Pick<HandoffWorld, "sessions"> & { place?: SessionPlaceObserver },
   warnings: unknown[] = [],
 ) =>
   createWerftMcpServer({
-    parts: [wired(db, world.sessions, warnings).tools],
+    parts: [wired(db, world.sessions, warnings, world.place).tools],
     version: "test",
     onInternalError: (error) => {
       throw error;
@@ -472,14 +476,20 @@ export async function endLastTurn(
     .returning({ id: turns.id });
   if (last === undefined) throw new Error("the session has no turn");
   const said = [
-    { type: "assistant", payload: { text: "Let me look." } },
+    {
+      type: "assistant",
+      payload: { type: "assistant", text: "Let me look." },
+    },
     {
       type: "tool_use",
-      payload: { tool_call: { id: "call-1", name: "Read", input: {} } },
+      payload: {
+        type: "tool_use",
+        tool_call: { id: "call-1", name: "Read", input: {} },
+      },
     },
     ...(result === null
       ? []
-      : [{ type: "assistant", payload: { text: result } }]),
+      : [{ type: "assistant", payload: { type: "assistant", text: result } }]),
   ];
   await db.insert(events).values(
     said.map((event, at) => ({
@@ -490,4 +500,27 @@ export async function endLastTurn(
       sourceSequence: at + 1,
     })),
   );
+  return last.id;
+}
+
+/** Its worker went midway, in a call of `tool` that nobody could confirm. */
+export async function cutOffIn(
+  db: Database,
+  sessionId: SessionId,
+  tool: string,
+): Promise<void> {
+  const turnId = await endLastTurn(db, sessionId, "failed", {
+    reason: "worker_gone",
+  });
+  const now = new Date();
+  await db.insert(sessionEndings).values({
+    receiptId: randomUUID(),
+    sessionId,
+    turnId,
+    openPushIds: [],
+    work: [{ kind: "tool", server: "tracker", tool, outcome: "unknown" }],
+    goneAt: now,
+    savedAt: now,
+    continuedAt: now,
+  });
 }

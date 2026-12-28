@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { sanitizeText, WIRE_VALUES } from "@werft-ai/system";
+import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
 import {
   cleanBody,
   cleanTitle,
@@ -61,19 +62,24 @@ describe("pull request text", () => {
   });
 
   test("hides fine-grained PATs and Slack tokens by the shared shapes, whatever the redactor, and private key blocks whole", () => {
-    const pat = `github${"_pat_"}${"A1".repeat(20)}`;
-    const slack = `xox${"b-"}${"1".repeat(12)}-abc`;
-    const pem = (edge: string) => `-----${edge} RSA PRIVATE KEY-----`;
+    const pat = fakeSecret("github-fine-grained-pat");
+    const slack = fakeSecret("slack-bot-token");
+    const key = fakeSecret("private-key").trimEnd().split("\n");
+    const begin = key[0] ?? "";
     const body = [
       "before",
       `token ${pat}`,
       `slack ${slack}`,
-      pem("BEGIN"),
-      "MIIEowIBAAKCAQEA",
-      pem("END"),
+      begin,
+      key[1],
+      key.at(-1),
       "after",
     ].join("\n");
-    expect(cleanBody(body, 1000, keep)).toBe(
+    const cleaned = cleanBody(body, 1000, keep);
+    for (const value of [pat, slack, key[1] ?? ""]) {
+      expect(cleaned.includes(value)).toBe(false);
+    }
+    expect(cleaned).toBe(
       [
         "before",
         "token [REDACTED]",
@@ -84,23 +90,21 @@ describe("pull request text", () => {
         "after",
       ].join("\n"),
     );
-    expect(cleanTitle(`Fix ${pat}`, keep)).toBe("Fix [REDACTED]");
-    expect(cleanTitle(`Fix ${pem("BEGIN")}`, keep)).toBe("[REDACTED]");
+    expect(unsaid(cleanTitle(`Fix ${pat}`, keep), pat)).toBe("Fix [REDACTED]");
+    expect(cleanTitle(`Fix ${begin}`, keep)).toBe("[REDACTED]");
   });
 
-  test("hides an API key and a trace id in either shape, in a body and a title", () => {
-    const { apiKey, egressTraceId } = WIRE_VALUES;
-    const shown = [apiKey, egressTraceId]
-      .flatMap(({ prefix, reads }) => [prefix, ...reads])
-      .flatMap((start) => {
-        const said = `with ${start}${randomBytes(32).toString("base64url")} now`;
-        return [cleanBody(said, 200, keep), cleanTitle(said, keep)];
-      });
-    expect(shown).toEqual(Array(8).fill("with [REDACTED] now"));
+  test("hides an API key in either shape, in a body and a title", () => {
+    const { apiKey } = WIRE_VALUES;
+    const shown = [apiKey.prefix, ...apiKey.reads].flatMap((start) => {
+      const said = `with ${start}${randomBytes(32).toString("base64url")} now`;
+      return [cleanBody(said, 200, keep), cleanTitle(said, keep)];
+    });
+    expect(shown).toEqual(Array(4).fill("with [REDACTED] now"));
   });
 
   test("a short word that only starts like a classic token stays in a log line, a body and a title", () => {
-    const word = `ghp${"_"}abc123`;
+    const word = "ghp_abc123";
     expect(sanitizeText(`use ${word} here`)).toBe(`use ${word} here`);
     expect(cleanBody(`ok\nuse ${word}\nbye`, 1000, keep)).toBe(
       `ok\nuse ${word}\nbye`,

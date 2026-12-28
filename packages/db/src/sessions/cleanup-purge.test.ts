@@ -34,6 +34,7 @@ import {
   type SessionPurgeParticipation,
 } from "./cleanup-purge.ts";
 import { createPostgresEgressDenialRead } from "./egress-denials.ts";
+import { purgeSessionAgain } from "./purge-again.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { INCOMPATIBLE_CHECKPOINT_REASON } from "./restore-failures.ts";
 import { checkStorageCounter } from "./storage-counter-check.ts";
@@ -308,6 +309,29 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
   await db.execute(sql`
     INSERT INTO session_unread_files (session_id, file_id, reason)
     VALUES (${id}, 'F0KEPT', 'too_large')`);
+  await db.execute(sql`
+    INSERT INTO slack_post_authors (workspace_id, team_id, channel_id, ts,
+      author_kind)
+    SELECT a.workspace_id, 'T0KEPT', 'C0KEPT', '1792800000.000100', 'unknown'
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}
+    ON CONFLICT DO NOTHING`);
+  await db.execute(sql`
+    INSERT INTO session_opened_files (session_id, file_id, turn_sequence,
+      workspace_id, team_id, channel_id, ts, name)
+    SELECT s.id, 'F0OPENED', 1, a.workspace_id, 'T0KEPT', 'C0KEPT',
+      '1792800000.000100', ${words}
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
+  await db.execute(sql`
+    INSERT INTO session_sent_files (id, session_id, turn_sequence, attempt_id,
+      link_id, position, path)
+    VALUES (gen_random_uuid(), ${id}, 1, ${attemptId}, gen_random_uuid(), 1,
+      ${words})`);
 
   await db.execute(sql`
     INSERT INTO control_intents (id, session_id, kind, target_turn_id,
@@ -360,8 +384,21 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       git_commit)
     VALUES (${id}, 'other-app', ${randomBytes(20).toString("hex")})`);
   await db.execute(sql`
+    INSERT INTO session_carried_turns (session_id, position, from_session_id,
+      asked, asked_by, answered, said_at, sources)
+    SELECT ${id}, p, ${randomUUID()}::uuid, ${words}, ${words}, ${words}, now(),
+      ${JSON.stringify({ direct: [words], inherited: [] })}::jsonb
+    FROM generate_series(0, 1) p`);
+  await db.execute(sql`
+    INSERT INTO session_package_versions (session_id, registry, name, version)
+    VALUES (${id}, 'npm', 'left-pad', '1.3.0')`);
+  await db.execute(sql`
     INSERT INTO session_stops (session_id, idempotency_key, cancelled)
     VALUES (${id}, ${randomUUID()}, 0)`);
+  await db.execute(sql`
+    INSERT INTO session_signal_windows (session_id, opened_at, egress, refused,
+      masked)
+    VALUES (${id}, now(), 1, 0, 0)`);
   await db.execute(sql`
     INSERT INTO retired_catalog_mcp_notices (session_id, server)
     VALUES (${id}, 'docs')`);
@@ -537,6 +574,8 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
 const ROWS_OF: Partial<Record<keyof typeof PURGED_BY, (s: Seeded) => SQL>> = {
   pending_requests: (s) => sql`session_id = ${s.sessionId}::uuid
     AND NOT (kind = 'permission' AND (answer ->> 'decision') = 'deny')`,
+  session_carried_turns: (s) => sql`session_id = ${s.sessionId}::uuid
+    AND (position > 0 OR num_nonnulls(asked, asked_by, answered, sources) > 0)`,
   turn_continuations: (s) => sql`turn_id IN (SELECT t.id FROM turns t
     WHERE t.session_id = ${s.sessionId}::uuid)`,
   worker_credentials: (s) => sql`attempt_id = ${s.attemptId}`,
@@ -627,6 +666,7 @@ async function figures(s: Seeded, period: { since: Date; until: Date }) {
     ),
     session: await usage.sessionUsage(s.ownerId, s.sessionId),
     settledTurns: metrics.settledTurns,
+    failedTurns: metrics.failedTurns,
     outcomeUnknownTurns: metrics.outcomeUnknownTurns,
     toolCalls: metrics.toolCalls,
     providerUsage: metrics.providerUsage,
@@ -787,6 +827,64 @@ describe("claiming a deleted session for its purge", () => {
     expect((await purge().claim()).claimed).toEqual([]);
   });
 
+  test("who could read the session is written down as its purge begins, on every way to one, and stays once its share is gone", async () => {
+    const share = async (s: Seeded, scope: string | null) => {
+      await db.execute(sql`
+        DELETE FROM session_shares WHERE session_id = ${s.sessionId}::uuid`);
+      if (scope === null) return;
+      await db.execute(sql`SET session_replication_role = replica`);
+      await db.execute(sql`
+        INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+        VALUES (${s.sessionId}::uuid, ${s.ownerId}, ${randomUUID()}::uuid,
+          ${scope})`);
+      await db.execute(sql`SET session_replication_role = origin`);
+    };
+    const written = async (s: Seeded) =>
+      rowsOf<{ share_scope: string | null }>(
+        await db.execute(sql`
+          SELECT share_scope FROM session_cleanups
+          WHERE session_id = ${s.sessionId}::uuid`),
+      )[0]?.share_scope;
+    const again = (s: Seeded) =>
+      purgeSessionAgain(db, {
+        v: 1,
+        id: randomUUID(),
+        kind: "session_purged",
+        session_id: s.sessionId,
+      });
+
+    const [waited, unshared, restored, noticed] = [
+      await closedSession(),
+      await closedSession(),
+      await closedSession(),
+      await closedSession(),
+    ];
+    await share(waited, "private_channel");
+    await share(restored, "people");
+    await share(noticed, "private");
+    for (const s of [waited, unshared, noticed]) await deleted(s.sessionId);
+    expect(await written(waited)).toBeNull();
+
+    await again(restored);
+    await again(noticed);
+    expect((await purge().claim()).claimed).toHaveLength(4);
+    const all = async () => [
+      await written(waited),
+      await written(unshared),
+      await written(restored),
+      await written(noticed),
+    ];
+    const scopes = ["private_channel", "workspace", "people", "private"];
+    expect(await all()).toEqual(scopes);
+
+    // Stopped once the shares had gone, and taken over.
+    for (const s of [waited, restored, noticed]) await share(s, null);
+    await pass(15 * MINUTE + SECOND);
+    for (const s of [restored, noticed]) await again(s);
+    expect((await run()).claimed).toHaveLength(4);
+    expect(await all()).toEqual(scopes);
+  });
+
   test("the rows of a session not being purged are refused, and none goes", async () => {
     const s = await closedSession();
     await fill(s);
@@ -830,6 +928,11 @@ describe("the rows of a purged session", () => {
       Object.entries(await purgedRowsOf(s)).filter(([, rows]) => rows > 0),
     ).toEqual([]);
     expect(await purgedRowsOf(other)).toEqual(untouched);
+    // Which session it carried on is still told, on one row.
+    expect(
+      await count(sql`SELECT count(*)::int AS n FROM session_carried_turns
+        WHERE session_id = ${s.sessionId}::uuid`),
+    ).toBe(1);
   });
 
   test("a kept table loses no row, and the sessions row stays", async () => {

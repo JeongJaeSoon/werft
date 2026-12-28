@@ -50,7 +50,7 @@ async function section() {
 async function openEditor() {
   const found = await section();
   const user = await setupUser();
-  await user.click(within(found).getByRole("button", { name: "고치기" }));
+  await user.click(within(found).getByRole("button", { name: "변경" }));
   const field = within(found).getByLabelText("지침 (Markdown)");
   return { found, field, user };
 }
@@ -364,6 +364,6 @@ describe("에이전트 지침 구역", () => {
     await screen.findByText(/보기만 할 수 있습니다/);
     const found = await section();
     expect(found.querySelector("pre")?.textContent).toBe("표로 답한다.");
-    expect(within(found).queryByRole("button", { name: "고치기" })).toBeNull();
+    expect(within(found).queryByRole("button", { name: "변경" })).toBeNull();
   });
 });

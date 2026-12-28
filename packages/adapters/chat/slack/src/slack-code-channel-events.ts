@@ -233,7 +233,7 @@ export function createSlackCodeChannelEvents(
           }).catch((error: unknown) => {
             deps.logger.warn("Who archived a code channel is not known", {
               session_id: back.sessionId,
-              error: error instanceof Error ? error.message : String(error),
+              error,
             });
             return null;
           });

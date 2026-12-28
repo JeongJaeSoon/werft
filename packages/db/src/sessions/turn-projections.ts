@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
+  SHARED_TOOLS_HINTS,
   type SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -18,11 +19,9 @@ import type { Database } from "../queries.ts";
 import {
   attempts,
   events,
-  executions,
   pendingRequests,
   sessions,
   turns,
-  workerLaunches,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -37,6 +36,7 @@ import {
   privateSession,
   type SessionRowName,
 } from "./session-projections.ts";
+import { leftUnknown } from "./status-sets.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -220,8 +220,8 @@ export const turnAskedByOutsider = sql`${slackRequesterKind} IN ('guest', 'exter
  * it took the turn, names no turn: its attempt's, up to the turn's end, counts.
  * `mcp_place_external`: `requester` when a Slack guest or a person of another
  * organization asked for it, or the refusal says it was for who asked, else
- * `shared_channel`. Only
- * `mcp_place_unconfirmed`: `unconfirmed`. Only for who asked for another turn
+ * `shared_channel`, as for a channel that keeps connected tools off. Only for
+ * what Slack did not say: `unconfirmed`. Only for who asked for another turn
  * of the attempt: `earlier_requester`; of the session, for a turn no person
  * started: `agent_turn`. Null when none was refused so.
  */
@@ -234,7 +234,9 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
       WHEN ${turnAskedByOutsider}
         OR bool_or(mr.result->>'reason' = 'mcp_place_external' AND mr.result->>'for_requester' = 'true')
       THEN 'requester' ELSE 'shared_channel' END
-    WHEN bool_or(mr.result->>'reason' = 'mcp_place_unconfirmed')
+    WHEN bool_or(mr.result->>'reason' IN ('shared_tools_workspace_off', 'shared_tools_channel_off'))
+    THEN 'shared_channel'
+    WHEN bool_or(mr.result->>'reason' IN ('mcp_place_unconfirmed', 'shared_tools_unconfirmed'))
     THEN 'unconfirmed'
     WHEN bool_or(mr.result->>'reason' = 'attempt_outside_requester')
     THEN 'earlier_requester'
@@ -247,7 +249,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
     AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
     AND mr.operation = 'call_mcp'
     AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
-    AND mr.result->>'reason' IN (${sqlLiterals(REQUESTER_REFUSALS_TOLD)})
+    AND mr.result->>'reason' IN (${sqlLiterals([...REQUESTER_REFUSALS_TOLD, ...Object.keys(SHARED_TOOLS_HINTS)])})
     AND mr.result->>'server_id' IS DISTINCT FROM 'github'
     AND (
       mr.target_ref->>'turn_id' = ${turns.sequence}::text
@@ -357,20 +359,16 @@ export const turnNoteColumns = {
   githubRefused: githubRefusedOfTurn,
   ownAccountsUnused: ownAccountsUnusedOfTurn,
   workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
+  mcpRefusals: mcpRefusalsOfTurn,
   egressDenied: egressDeniedOfTurn,
 };
 
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
-  githubRefused: true | null;
-  ownAccountsUnused: NonNullable<
-    SurfaceUnansweredTurn["ownAccountsUnused"]
-  > | null;
-  workspaceToolsSkipped: NonNullable<
-    SurfaceUnansweredTurn["workspaceToolsSkipped"]
-  > | null;
-  egressDenied: NonNullable<SurfaceUnansweredTurn["egressDenied"]> | null;
-  egressWithheld: true | null;
+  [N in keyof typeof turnNoteColumns | "egressWithheld"]: Exclude<
+    SurfaceUnansweredTurn[N],
+    undefined
+  >;
 };
 
 /** A row without the notes its turn has none of. */
@@ -378,6 +376,7 @@ export function withoutNullNotes<Rest>({
   githubRefused,
   ownAccountsUnused,
   workspaceToolsSkipped,
+  mcpRefusals,
   egressDenied,
   egressWithheld,
   ...rest
@@ -387,6 +386,7 @@ export function withoutNullNotes<Rest>({
     ...(githubRefused === null ? {} : { githubRefused }),
     ...(ownAccountsUnused === null ? {} : { ownAccountsUnused }),
     ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+    ...(mcpRefusals === null ? {} : { mcpRefusals }),
     ...(egressDenied === null ? {} : { egressDenied }),
     ...(egressWithheld === null || egressDenied === null
       ? {}
@@ -485,6 +485,16 @@ export const turnsJoined = () => ({
 /** The outer statement's turns rows under `as`, as its FROM names them. */
 export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
 
+/** The newest checkpoint the outer statement's turn `t` committed, if any. */
+export const checkpointRevisionOfTurn = sql<number | null>`(
+  SELECT max(cp.revision) FROM checkpoints cp
+  WHERE cp.session_id = t.session_id AND cp.turn_id = t.id)`;
+
+/** Whether the attempt's worker checks the files its agent picks to send. */
+export const attemptChecksFiles = (attemptId: SQL) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM attempts ca
+    WHERE ca.id = ${attemptId} AND ca.checks_files)`;
+
 /**
  * Whether the platform runs the outer statement's cut-off turn `as` again by
  * itself: a `retry` turn goes on from it (cut-turn-retry.ts).
@@ -525,12 +535,10 @@ export const joinTurn = (
   return sql`${sql.raw(kind)} turns ${at} ON ${at}.id = ${sql.raw(turnId)}`;
 };
 
-/** Whether the outer statement's `session` has a turn in one of `statuses`. */
-export const sessionTurnIn = (
-  session: '"sessions"."id"',
-  statuses: readonly string[],
-) =>
-  sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${sql.raw(session)} AND t.status IN (${sqlLiterals(statuses)}))`;
+/** Whether the outer statement's `session` has a turn whose unknown outcome
+ * still holds it. */
+export const sessionTurnUnknown = (session: '"sessions"."id"') =>
+  sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${sql.raw(session)} AND t.status = 'outcome_unknown' AND NOT ${leftUnknown("t")})`;
 
 /**
  * The turns of `place`'s workspace that name message `ts` of its channel as
@@ -547,11 +555,18 @@ export const turnsNamingSource = (
                       'channel_id', ${place.channelId}::text, 'ts', ${sql.raw(ts)})))`;
 
 /**
+ * Every turn's sources by session, those of the turns a session carries on
+ * from another included: in a FROM, under the caller's own name.
+ */
+const allTurnSources = sql`(SELECT t.session_id, t.sources FROM turns t
+      UNION ALL SELECT c.session_id, c.sources FROM session_carried_turns c)`;
+
+/**
  * The turns of the session `session` names that list sources, as `st`: a
  * query the caller tests further.
  */
 export const sourcedTurnsOf = (session: "s.id") =>
-  sql`SELECT 1 FROM turns st
+  sql`SELECT 1 FROM ${allTurnSources} st
     WHERE st.session_id = ${sql.raw(session)} AND st.sources IS NOT NULL`;
 
 /**
@@ -569,7 +584,7 @@ export const firstTurnSources = (session: "sessions") =>
 
 /**
  * The source lists of `sessionId`'s turns, those through turn `throughTurn`
- * (every turn when null).
+ * (every turn when null), with those of the turns it carries on from another.
  */
 export async function sourcesThroughTurn(
   tx: Database,
@@ -581,7 +596,10 @@ export async function sourcesThroughTurn(
         SELECT sources FROM turns
         WHERE session_id = ${sessionId}::uuid AND sources IS NOT NULL
           AND (${throughTurn}::int IS NULL
-            OR sequence <= ${throughTurn}::int)`),
+            OR sequence <= ${throughTurn}::int)
+        UNION ALL
+        SELECT sources FROM session_carried_turns
+        WHERE session_id = ${sessionId}::uuid AND sources IS NOT NULL`),
   );
 }
 
@@ -702,24 +720,6 @@ export const pendingRequestsJoined = () => ({
 export const attemptsJoined = () => ({
   table: sql`${attempts}`,
   id: columnAsJoined(attempts.id),
-});
-
-/** The worker_launches table as a builder statement joins it, and its columns. */
-export const workerLaunchesJoined = () => ({
-  table: sql`${workerLaunches}`,
-  executionId: columnAsJoined(workerLaunches.executionId),
-  generation: columnAsJoined(workerLaunches.generation),
-  sessionId: columnAsJoined(workerLaunches.sessionId),
-  slotReleasedAt: columnAsJoined(workerLaunches.slotReleasedAt),
-  claimedAttemptId: columnAsJoined(workerLaunches.claimedAttemptId),
-  capacityWaitSince: columnAsJoined(workerLaunches.capacityWaitSince),
-});
-
-/** The executions table as a builder statement joins it, and its columns. */
-export const executionsJoined = () => ({
-  table: sql`${executions}`,
-  id: columnAsJoined(executions.id),
-  desiredState: columnAsJoined(executions.desiredState),
 });
 
 /**

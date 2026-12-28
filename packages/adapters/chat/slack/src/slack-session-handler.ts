@@ -6,7 +6,6 @@ import {
   formatSurfaceRef,
   isChannelThread,
   messageTextSchema,
-  RESTRICTED_BY_ADMIN_REASON,
   type SlackMessageRef,
   type SlackNotice,
   type SlackNoticeMessage,
@@ -75,7 +74,9 @@ import {
 } from "./slack-inbox.ts";
 import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import {
+  editOf,
   heldSlackBody,
+  heldSlackPost,
   slackBodyOf,
   slackMessageSchema,
   unreadablePlace,
@@ -89,7 +90,7 @@ import {
   leftToBots,
 } from "./slack-post-facts.ts";
 import {
-  filesOfOurs,
+  filesFrom,
   type SlackPostFile,
   withoutFileNames,
 } from "./slack-post-files.ts";
@@ -110,8 +111,9 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
-import { leaveShared } from "./slack-shared-work.ts";
+import { leaveDetached, leaveShared } from "./slack-shared-work.ts";
 import {
+  barredNotice,
   budgetZeroNoticeTo,
   callerLimitedNotice,
   githubConnectNotice,
@@ -122,6 +124,7 @@ import { stopThreadWork, stopWordOf } from "./slack-stop-request.ts";
 import {
   heldOf,
   heldReplyPosts,
+  noticeToReader,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
   stoppedWorkHandling,
@@ -368,8 +371,8 @@ export function createSlackSessionHandler(
         return null;
       }
       if (beforeApproval(event.ts, live.approvedAt)) return null;
-      const bufferedBody = heldSlackBody(event);
-      if (!messageTextSchema.safeParse(bufferedBody).success) return null;
+      const buffered = heldSlackPost(event);
+      if (!messageTextSchema.safeParse(buffered.body).success) return null;
       // Files alone, put to no one, say nothing to judge.
       if (judged === "buffer_m1" && event.text.trim() === "") return null;
       const unheard = await deps.audience.unheardReason({
@@ -410,10 +413,7 @@ export function createSlackSessionHandler(
         topicId,
         channelId: event.channel,
         ts: event.ts,
-        buffered: {
-          body: bufferedBody,
-          slackUserId: event.user,
-        },
+        buffered,
         ...(judged === "m1" ? { judgment: "m1_engaged" as const } : {}),
       };
     };
@@ -497,6 +497,7 @@ export function createSlackSessionHandler(
         raw: (follower.payload as { event?: unknown }).event,
         text: slackBodyOf(next, agent.botUserId),
         body,
+        edit: editOf(next),
         slackUserId: next.user,
         rule: judgeThreadReply(next.text, agent.botUserId),
         inboundEventId: follower.id,
@@ -561,6 +562,7 @@ export function createSlackSessionHandler(
           topicId,
           ts: reply.ts,
           body: reply.body,
+          ...reply.edit,
           slackUserId: reply.slackUserId,
           rule: reply.rule,
           waitMs,
@@ -661,7 +663,7 @@ export function createSlackSessionHandler(
           requester,
           inboundEventId: post.inboundEventId,
           ...(kind === undefined ? {} : { kind }),
-          ...filesOfOurs(post.files, kind),
+          ...filesFrom(post.files, kind),
           raw: post.raw,
         });
       }
@@ -862,10 +864,7 @@ export function createSlackSessionHandler(
       );
       const rule = judgeThreadReply(event.text, agent.botUserId);
       // Held as the buffer holds a post: Slack's entities decoded.
-      const buffered = {
-        body: heldSlackBody(event),
-        slackUserId: event.user,
-      };
+      const buffered = heldSlackPost(event);
       if (work === "closed") {
         deps.logger.info("Slack reply of work done held for the judgment", ids);
         return {
@@ -976,17 +975,17 @@ export function createSlackSessionHandler(
       if (closed !== null) {
         if (
           heldFor?.spokeUnanswered === true &&
-          !(await deps.boundReplies.answeredUnasked({
+          !(await deps.boundReplies.answerAgain({
             agentId: agent.agentId,
             teamId: claim.teamId,
             channelId: event.channel,
             ts: event.ts,
           }))
         ) {
-          // M1 spoke, but its unasked turn was not made (the work open as
-          // it was written, or its write lost to a deadlock), and the work
-          // closed before taking the reply: nothing answers it. Said per look;
-          // the metric counts the post once.
+          // M1 spoke, but its unasked turn was not made (the work open as it
+          // was written, or its write lost to a deadlock), and its text went
+          // before the work closed, or a stop or a hide gave it up: nothing
+          // answers it. Said per look; the metric counts the post once.
           deps.logger.warn("Slack reply M1 spoke to is left unanswered", {
             ...ids,
             session_id: heldWork,
@@ -1281,7 +1280,7 @@ export function createSlackSessionHandler(
         });
         if (unheard !== null) break;
         let role: BatchPost["role"] = "context";
-        let files: ReturnType<typeof filesOfOurs> = {};
+        let files: ReturnType<typeof filesFrom> = {};
         if (mentioned) {
           const user = await deps.slack.userInfo(botToken, next.user);
           const decided = await authorizeSlackInput(deps, {
@@ -1313,10 +1312,7 @@ export function createSlackSessionHandler(
             decided.actorUserId !== null
           ) {
             role = "request";
-            files = filesOfOurs(
-              next.files,
-              slackUserKindOf(user, claim.teamId),
-            );
+            files = filesFrom(next.files, slackUserKindOf(user, claim.teamId));
           }
         }
         const post = { ts: next.ts, slackUserId: next.user, text, role };
@@ -1477,15 +1473,15 @@ export function createSlackSessionHandler(
     /**
      * A mention of stopped work by someone who may control its session
      * resumes it: the session's own resume judges the right and
-     * the state. True once the resume is accepted; the mention's turn is
+     * the state. Null once the resume is accepted; the mention's turn is
      * another transaction after it, and may still be refused or put off.
-     * False when the resume is refused: no right, or nothing to restore.
+     * When it is refused, what they are told for it, if not that it is stopped.
      */
     const resumeStopped = async (
       caller: Caller,
       sessionId: string,
       stopped: StoppedWork,
-    ): Promise<boolean> => {
+    ): Promise<{ notice?: SlackNotice } | null> => {
       await stillOurs();
       try {
         // Keyed by the post: its other event and a retry ask the same resume
@@ -1511,13 +1507,13 @@ export function createSlackSessionHandler(
           session_id: sessionId,
           code: error.code,
         });
-        return false;
+        return barredNotice(error.details) ?? {};
       }
       deps.logger.info("Slack mention resumed its stopped work", {
         ...ids,
         session_id: sessionId,
       });
-      return true;
+      return null;
     };
 
     // Says what became of a call kept for paused work; set by `stoppedWorkEnds`.
@@ -1567,16 +1563,14 @@ export function createSlackSessionHandler(
         reacted === undefined ? [event.ts] : [event.ts, reacted.ts],
       );
       if (deleted.length > 0) return true;
-      if (
-        handling === "resume" &&
-        resume &&
-        (await resumeStopped(caller, sessionId, stopped))
-      ) {
-        return false;
-      }
+      const refused =
+        handling === "resume" && resume
+          ? await resumeStopped(caller, sessionId, stopped)
+          : {};
+      if (refused === null) return false;
       const line = {
         ...here,
-        notice: { message: stoppedWorkNotice(stopped) },
+        notice: refused.notice ?? { message: stoppedWorkNotice(stopped) },
         ...stoppedWorkLocale(stopped),
       };
       // Kept as the paused work's turn: a person is told what became of it,
@@ -1608,6 +1602,7 @@ export function createSlackSessionHandler(
       if (handling !== "tell_thread") {
         await deps.notices.record({
           ...line,
+          notice: await noticeToReader(deps, caller, sessionId, line.notice),
           slackUserId: event.user,
           reason: "work_stopped",
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stopped_work:${event.ts}`,
@@ -2139,7 +2134,7 @@ export function createSlackSessionHandler(
       }
       const askedAt = new Date();
       const place = await deps.slack.channelPlace(botToken, event.channel);
-      heard = { sharing: place.sharing, askedAt };
+      heard = { ...place, askedAt };
       return place.kind;
     };
     const eventKind =
@@ -2324,6 +2319,7 @@ export function createSlackSessionHandler(
       }
       return;
     }
+    await leaveDetached(deps, found);
     if (decision.decision.outcome !== "allow") {
       // The decision itself failed, not the person: try the event again.
       if (decision.decision.reason_code === "error") {
@@ -2353,8 +2349,7 @@ export function createSlackSessionHandler(
       await notice("no_active_release", { message: "noActiveRelease" });
       return;
     }
-    // Read again: the binding the decision allowed on may be a newer one
-    // than the one read before it, approved after this message was sent.
+    // Read again: the decision may have allowed on a newer one, approved since.
     const allowedOn = dm
       ? binding
       : await deps.bindings.resolveSlackChannel(
@@ -2394,7 +2389,7 @@ export function createSlackSessionHandler(
     await unmuteOnRequest(deps, { ...asked, ...by });
     const files = fromBot
       ? {}
-      : filesOfOurs(event.files, slackUserKindOf(user, claim.teamId));
+      : filesFrom(event.files, slackUserKindOf(user, claim.teamId));
     // What the emoji is on, or the request an answer goes on, goes with the
     // ask, as read under its writer.
     const about = slackPostsAbout(event);
@@ -2412,7 +2407,7 @@ export function createSlackSessionHandler(
         { ...own, ...files },
         ...posts.map(({ files, ...post }) => ({
           ...post,
-          ...filesOfOurs(
+          ...filesFrom(
             files,
             standings.find((author) => author.id === post.slackUserId)
               ?.standing,
@@ -2825,6 +2820,7 @@ export function createSlackSessionHandler(
           sessionLinkId: link.id,
           ...line,
         });
+      const barred = barredNotice(error.details);
       // GITHUB_REFUSED: unreadable GitHub settings or the workspace ceiling.
       const refusal =
         error.code === "UNSUPPORTED_CAPABILITY" ||
@@ -2862,10 +2858,8 @@ export function createSlackSessionHandler(
         );
       } else if (reasonCodeOf(error.details) === "caller_limited") {
         await notice("caller_limited", callerLimitedNotice(error.details));
-      } else if (reasonCodeOf(error.details) === RESTRICTED_BY_ADMIN_REASON) {
-        await notice(RESTRICTED_BY_ADMIN_REASON, {
-          message: "restrictedByAdmin",
-        });
+      } else if (barred !== null) {
+        await notice(barred.reason, barred.notice);
       } else if (error.code === "STORAGE_LIMIT_EXCEEDED") {
         // Refused at the check or at commit, with the turn rolled back: the
         // item ends dropped, never retried, and the requester is told once.
@@ -2920,7 +2914,7 @@ export function createSlackSessionHandler(
           deps.logger.warn("Slack failed input not told", {
             id: claim.id,
             event_id: claim.eventId,
-            error: told instanceof Error ? told.message : String(told),
+            error: told,
           }),
         );
       }

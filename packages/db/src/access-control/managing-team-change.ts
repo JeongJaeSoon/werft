@@ -40,6 +40,7 @@ import {
   memberTeamMembers,
   memberTeams,
   memoryDocuments,
+  memoryFolders,
   users,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -55,6 +56,7 @@ import {
   lockTeamsForRule,
   teamHasManager,
 } from "./managing-team-keep-one.ts";
+import { folderOfFile, memoryFileToldTo } from "./memory-source-readers.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { liveMember } from "./relations.ts";
@@ -292,7 +294,7 @@ async function teamsNamed(db: Database, teamIds: readonly string[]) {
 async function previewMove(
   tx: Database,
   parts: ManagingTeamParts,
-  input: Move,
+  input: Parameters<ManagingTeamStore["preview"]>[0],
 ): Promise<PreviewManagingTeamResult> {
   const { workspaceId, userId } = input.actor;
   const people = await lockPeople(tx, workspaceId, [userId]);
@@ -319,13 +321,24 @@ async function previewMove(
     })
     .from(agentUsage)
     .where(eq(agentUsage.agentId, input.agentId));
+  // Everyone's folder, and of the files in none those this person is told of.
+  // That another folder has any is told to nobody here.
+  const file = sql`${memoryDocuments}`;
   const memory = await tx.$count(
     memoryDocuments,
     and(
       eq(memoryDocuments.workspaceId, workspaceId),
       eq(memoryDocuments.agentId, input.agentId),
-      eq(memoryDocuments.scope, "agent"),
+      inArray(memoryDocuments.scope, ["agent", "folder"]),
       eq(memoryDocuments.state, "active"),
+      sql`(${folderOfFile(file)} IS NULL OR ${memoryDocuments.folderId} IN (
+        SELECT mf.id FROM ${memoryFolders} mf
+        WHERE mf.agent_id = ${input.agentId}::uuid AND mf.kind = 'everyone'))`,
+      memoryFileToldTo(
+        tx,
+        { agentIds: [], ...input.sees, userId, apiKeyId: null },
+        file,
+      ),
     ),
   );
   const { member_count: _, ...from } = team(move.from);

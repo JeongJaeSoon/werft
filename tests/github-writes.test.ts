@@ -52,7 +52,9 @@ function services(authorization: AuthorizationPolicy) {
       authorization,
       store: past,
       gate: past,
-      checkText: past,
+      checkText: async () => {
+        throw new Reached();
+      },
       redact: (line) => line,
     }),
     pushes: {
@@ -95,13 +97,25 @@ const METHODS: {
     merge: {
       write: ({ pullRequests }, actor) =>
         pullRequests.merge(actor, SESSION, PULL, {
-          readBody: async () => ({ commit_sha: "a".repeat(40) }),
+          readBody: async () => ({
+            commit_sha: "a".repeat(40),
+            title: "Ready",
+            opened_by: "octocat",
+          }),
         }),
     },
     comment: {
       write: ({ pullRequests }, actor) =>
         pullRequests.comment(actor, SESSION, PULL, {
           readBody: async () => ({ body: "Ready" }),
+        }),
+    },
+    closeOther: {
+      write: ({ pullRequests }, actor) =>
+        pullRequests.closeOther(actor, SESSION, {
+          number: PULL,
+          title: "Ready",
+          opened_by: "octocat",
         }),
     },
     closeForAdmin: {
@@ -140,9 +154,11 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   getRepository: "read",
   getBranchHead: "read",
   hasBranch: "read",
+  history: "read",
   readTree: "read",
   readBlob: "read",
   findPullRequestForBranch: "read",
+  pullRequestsOpenedFrom: "read",
   isAncestor: "read",
   getPullRequest: "read",
   listPullRequestReviews: "read",
@@ -219,6 +235,7 @@ function person(
   by: "web" | "key" | "agent key",
   who: { kind: "member" | "guest"; external: boolean; alone: boolean },
   role: "member" | "owner" = "member",
+  access: "view" | "continue" = "continue",
 ) {
   const scopes = [...scopesForRole(role)];
   const principal: Extract<Principal, { kind: "user" | "api_key" }> =
@@ -261,6 +278,7 @@ function person(
       hiddenByAdmin: async () => false,
       frozen: async () => true,
       guestsAlone: async () => who.alone,
+      shareAccess: async () => access,
     },
   });
   const actor: Actor = {
@@ -327,6 +345,32 @@ describe("what a caller writes to GitHub", () => {
         expect([name, asked.at(-1)?.github_write]).toEqual([name, true]);
       }
     }
+  });
+
+  test("someone who only views the session writes nothing, though they may approve its work, and is told of GitHub", async () => {
+    const { actor, services: made } = person(
+      "web",
+      { kind: "member", external: false, alone: false },
+      "owner",
+      "view",
+    );
+    const told: string[] = [];
+    for (const [name, method] of methods) {
+      if (!("write" in method)) continue;
+      const refused = await method
+        .write(made, actor)
+        .catch((error: unknown) => error);
+      expect([name, refused]).toMatchObject([
+        name,
+        { code: "FORBIDDEN", details: { reason_code: "share_view_only" } },
+      ]);
+      if (/on GitHub itself/.test((refused as Error).message)) told.push(name);
+    }
+    expect(told).toEqual(
+      methods.flatMap(([name, method]) =>
+        name.startsWith("pullRequests.") && "write" in method ? [name] : [],
+      ),
+    );
   });
 
   test("a read is not judged as a write", async () => {

@@ -60,7 +60,11 @@ scripts/test-ops.sh upgrade release-new.json
 
 When the worker image changes, `upgrade` verifies whether uncollected checkpoints can restore on the new image. Incompatible sessions stop the command with exit code `3` and write affected IDs to `$TEST_OPS_STATE_DIR/upgrade-<timestamp>.sessions`. After notifying users, re-run with the exact ID list: `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` (any mismatch is rejected). If verification cannot finish, `upgrade` fails closed with all sessions holding uncollected checkpoints.
 
-When the api stops with notice (`compose stop`, an upgrade), a turn that makes no new model call while the api is away (a model response already arriving, a long tool run) carries on for up to about 65 seconds. A model call that starts in that time gets a 503 from egress authorization. For 3 seconds before it stops, the api hands workers a 75-second lease, and a worker lets go 10 seconds before that ends. If the api dies suddenly (SIGKILL, out of memory), the usual lease applies and the limit is 20 seconds.
+When the api stops with notice (`compose stop`, an upgrade), a running turn carries on for up to about 65 seconds while the api is away. For 3 seconds before it stops, the api hands workers a 75-second lease, and a worker lets go 10 seconds before that ends. If the api dies suddenly (SIGKILL, out of memory), the usual lease applies and the limit is 20 seconds.
+
+- **The egress proxy holds the requests that start in that time.** That covers model calls, MCP, git, package downloads and outside requests such as `curl`. Once the api answers again, the proxy asks for authorization afresh and only then sends the request; a refusal is refused at once. Nothing goes out before that.
+- **The wait is 75 seconds in all for one absence.** A request that is still not authorized by then is answered 503, and the turn ends in an error that says why. When a person stops the turn, the requests that wait end at once.
+- **The api is ready once it can judge outbound requests.** Until it knows the installation's own addresses and where the object store is, `/readyz` answers 503 (`config`). If it does not know within 20 seconds, it becomes ready all the same so that the cause can be fixed in the console, and says why in the api log line `Ready without being able to judge every outbound request` and in `detail.authorization_pending` of `/readyz`. In that case, a request that cannot be judged may still get a 503 after the api is ready.
 
 If `upgrade` stops before the new release comes up, `pending.json` remains in the state directory and blocks `start` and rollbacks to earlier releases. Fix the root cause and re-run `upgrade` with the same target release file. For a plain restart after `compose down` or reboot, use `scripts/test-ops.sh start` instead ([Stop and restart Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)).
 
@@ -83,7 +87,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
-- **Rollback and upgrade floors**: for releases after `v0.6.19`, both the upgrade floor and the rollback floor are `v0.6.19`. From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back only to `v0.6.19` ([Upgrading past `v0.6.19`](#v0619-다음-판으로-올릴-때)). When you upgrade to one of `v0.6.16` through `v0.6.19`, the upgrade floor is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). The rollback floor of those releases is `v0.2.0`, or any later release marked irreversible in the changelog. Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
+- **Rollback and upgrade floors**: for releases after `v0.6.21`, both the upgrade floor and the rollback floor are `v0.6.21` ([The release that puts the migrations into one file](#migration-기록을-파일-하나로-합친-릴리스)). For `v0.6.21` itself, both are `v0.6.20` ([Release where a session cut off before its save goes on](#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스)). For `v0.6.20` itself, both are `v0.6.19`. From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back only to `v0.6.19` ([Upgrading past `v0.6.19`](#v0619-다음-판으로-올릴-때)). When you upgrade to one of `v0.6.16` through `v0.6.19`, the upgrade floor is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). The rollback floor of those releases is `v0.2.0`, or any later release marked irreversible in the changelog. Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
 - **Staging verification**: on a test installation with new control-host + previous worker, confirm turn `1` completes → remove worker → turn `2` completes from checkpoint with no `400 BAD_REQUEST` on worker API requests.
 - **Unknown workspace and agent settings**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable agent settings into `unreadable_settings`. After storing new keys or switches, do not roll back to releases that reject them.
 
@@ -135,301 +139,22 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
-<a id="v070-다음-판으로-올릴-때" />
-### Upgrading past `v0.7.0`
-
-<a id="역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스" />
-#### The release that renames the roles and changes what team members may do
-
-**Stop every `api`, `slack` and `scheduler` before migrate runs.** An `upgrade` that changes the worker image stops the old servers before it runs migrate, so skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run it once with the final release. If an old server is left running, it refuses what a workspace owner does. It lets nobody do more than before the upgrade. On Kubernetes, scale the three to 0 right before you upgrade the control plane ([upgrade the control plane](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
-
-This release moves the roles as follows.
-
-- **A workspace admin becomes a workspace owner.** What they can do is the same. The primary owner stays.
-- **A team's leads and members all become managers of that team.** In earlier releases everyone in a team was an admin of the agents the team is responsible for, so nobody loses any work on an agent right after the upgrade. Only the team that holds agents that had no responsible team differs: its leads become team managers and the others stay team members. Team managers can now add and remove people in their own team, choose its managers and rename it. In earlier releases only a workspace admin could.
-- **Whoever is added to a team gets what the team has.** They see and use the agents the team is responsible for and the sessions shared with the team. Tell your team managers.
-- **Only workspace owners add and remove the people of a team that has a role or an exception.** A permission group given to a team in an earlier release counts. See [teams with a role or an exception](/roles-and-permissions#assigned-teams).
-- **Emails are shown to workspace owners alone.** Anyone else sees names only, in their own team and in an agent's list of managers too.
-- **Whoever you add to a team after the upgrade is a team member.** A team member uses the agent, reads its records, answers its approval requests, stops it in an emergency and pauses its routines. Team managers decide its settings, connections, channels, API keys and who may use it. See [permissions](/agents/permissions). After the upgrade, pick who stays a manager in each team and make the others team members.
-- **Permission groups in the permission settings become roles.** Everyone can do what they could before. A group inside a role is merged into that role. A group given directly to a team or a person becomes a role of the same name, given to the same team or person. If the name is taken, a number is added, and a group nothing used stays as a role given to no one. You can still import permission documents exported from earlier releases.
-- **Unused setup links are deleted.** Make a new one if you need it.
-- **Where password login is closed, only the primary owner logs in with a password.** If the primary owner has no password, the person chosen earlier stays until the primary owner makes one ([emergency login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)). When it moves to the primary owner, the earlier person is logged out wherever they logged in with a password.
-- **Change programs that call the API.** Role values, paths, field names and error codes change. A request under an earlier name is refused with `reason_code: renamed` and the new name. Responses carry only the new names. The changed names are in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
-
-If anyone would no longer manage an agent they manage now, migrate fails with the number of them and this migration changes nothing. It locks `users`, `memberships`, `invites`, `agents` and the team tables, and fails if a lock is not granted within 30 seconds. Run it again in that case.
-
-**To go back to an earlier release, run the SQL below first.** With the images alone rolled back the servers start, but the earlier release does not know the owner role, so nobody can manage the workspace. Stop every server, take a backup, run all of the following at once, then start the earlier release.
-
-- **Team members become agent admins again.** That is the earlier release's rule. It includes the people you added as, or changed to, team members after the upgrade.
-- Every team manager becomes a lead. Who was a lead before the upgrade cannot be restored. In the earlier release a lead and a member can do the same.
-- **If you go back and upgrade again, the people you made team members become team managers again.** The second upgrade moves everyone by the same rule as the first. Make them team members once more in each team.
-- Custom roles and their assignments decide the same in the earlier release. Groups that were merged or turned into roles are not split again.
-- The last `DELETE` makes the migration run when you upgrade again. If you leave it out, the roles are not moved.
-
-```sql
-BEGIN;
-SET LOCAL lock_timeout = '30s';
-LOCK TABLE users, memberships, invites, member_teams, member_team_members
-  IN SHARE ROW EXCLUSIVE MODE;
-
-DROP TRIGGER setup_link_epoch_on_membership_change ON memberships;
-DROP TRIGGER setup_link_epoch_on_membership_delete ON memberships;
-DROP TRIGGER memberships_keep_admin_update ON memberships;
-DROP TRIGGER memberships_keep_admin_delete ON memberships;
-DROP TRIGGER memberships_hold_new_admin ON memberships;
-DROP TRIGGER memberships_keep_primary_owner_update ON memberships;
-DROP TRIGGER memberships_keep_primary_owner_delete ON memberships;
-DROP TRIGGER team_managers_keep_one ON member_team_members;
-DROP FUNCTION team_managers_keep_one();
-ALTER TABLE memberships DROP CONSTRAINT memberships_role_check;
-ALTER TABLE invites DROP CONSTRAINT invites_role_check;
-ALTER TABLE member_team_members DROP CONSTRAINT member_team_members_role_check;
-
-UPDATE memberships SET role = 'admin' WHERE role = 'owner';
-UPDATE invites SET role = 'admin' WHERE role = 'owner';
-UPDATE member_team_members SET role = 'lead' WHERE role = 'manager';
-DELETE FROM setup_links;
-
-ALTER TABLE memberships ADD CONSTRAINT memberships_role_check
-  CHECK (role IN ('admin', 'member'));
-ALTER TABLE invites ADD CONSTRAINT invites_role_check
-  CHECK (role IN ('admin', 'member'));
-ALTER TABLE member_team_members ADD CONSTRAINT member_team_members_role_check
-  CHECK (role IN ('lead', 'member'));
-
-CREATE OR REPLACE FUNCTION "memberships_keep_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-  places uuid[];
-  place uuid;
-  account uuid;
-BEGIN
-  IF TG_TABLE_NAME = 'users' THEN
-    IF TG_OP = 'INSERT' THEN
-      account := NEW."id";
-    ELSE
-      account := OLD."id";
-    END IF;
-    SELECT array_agg(DISTINCT m."workspace_id" ORDER BY m."workspace_id")
-    INTO places
-    FROM "memberships" AS m
-    WHERE m."user_id" = account;
-  ELSE
-    places := ARRAY[OLD."workspace_id"];
-  END IF;
-  IF cardinality(places) > 0 AND current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'a write that can take a live admin away runs under READ COMMITTED only'
-      USING ERRCODE = 'invalid_transaction_state';
-  END IF;
-  FOREACH place IN ARRAY coalesce(places, '{}'::uuid[]) LOOP
-    PERFORM pg_advisory_xact_lock(hashtext('memberships_keep_admin'), hashtext(place::text));
-    IF account IS NOT NULL AND NOT EXISTS (
-      SELECT 1
-      FROM "memberships" AS m
-      WHERE m."workspace_id" = place
-        AND m."user_id" = account
-        AND m."role" = 'admin'
-        AND m."disabled_at" IS NULL
-    ) THEN
-      CONTINUE;
-    END IF;
-    IF EXISTS (SELECT 1 FROM "workspaces" WHERE "id" = place) AND NOT EXISTS (
-      SELECT 1
-      FROM "memberships" AS m
-      JOIN "users" AS u ON u."id" = m."user_id"
-      WHERE m."workspace_id" = place
-        AND m."role" = 'admin'
-        AND m."disabled_at" IS NULL
-        AND u."disabled_at" IS NULL
-    ) THEN
-      RAISE EXCEPTION 'workspace % would be left with no live admin', place
-        USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
-    END IF;
-  END LOOP;
-  RETURN NULL;
-END;
-$$;
-
-CREATE OR REPLACE FUNCTION "primary_owner_stays_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-  place uuid;
-  account uuid;
-BEGIN
-  IF TG_TABLE_NAME = 'workspaces' THEN
-    place := NEW."id";
-  ELSIF TG_TABLE_NAME = 'memberships' THEN
-    place := OLD."workspace_id";
-  ELSE
-    account := OLD."id";
-  END IF;
-  IF EXISTS (
-    SELECT 1
-    FROM "workspaces" AS w
-    WHERE (w."id" = place OR w."primary_owner_user_id" = account)
-      AND w."primary_owner_user_id" IS NOT NULL
-      AND NOT EXISTS (
-        SELECT 1
-        FROM "memberships" AS m
-        JOIN "users" AS u ON u."id" = m."user_id"
-        WHERE m."workspace_id" = w."id"
-          AND m."user_id" = w."primary_owner_user_id"
-          AND m."role" = 'admin'
-          AND m."disabled_at" IS NULL
-          AND u."disabled_at" IS NULL
-      )
-  ) THEN
-    RAISE EXCEPTION 'the primary owner would no longer be a live admin'
-      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
-  END IF;
-  RETURN NULL;
-END;
-$$;
-
-CREATE TRIGGER "setup_link_epoch_on_membership_change"
-  AFTER UPDATE OF "role", "disabled_at" ON "memberships"
-  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL))
-  EXECUTE FUNCTION "setup_link_epoch_bump"();
-CREATE TRIGGER "setup_link_epoch_on_membership_delete"
-  AFTER DELETE ON "memberships"
-  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
-  EXECUTE FUNCTION "setup_link_epoch_bump"();
-CREATE CONSTRAINT TRIGGER "memberships_keep_admin_update"
-  AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships"
-  DEFERRABLE INITIALLY DEFERRED
-  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL OR NEW."workspace_id" IS DISTINCT FROM OLD."workspace_id" OR NEW."user_id" IS DISTINCT FROM OLD."user_id"))
-  EXECUTE FUNCTION "memberships_keep_admin"();
-CREATE CONSTRAINT TRIGGER "memberships_keep_admin_delete"
-  AFTER DELETE ON "memberships"
-  DEFERRABLE INITIALLY DEFERRED
-  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
-  EXECUTE FUNCTION "memberships_keep_admin"();
-CREATE TRIGGER "memberships_hold_new_admin"
-  AFTER INSERT OR UPDATE OF "role", "disabled_at", "user_id", "workspace_id" ON "memberships"
-  FOR EACH ROW WHEN (NEW."role" = 'admin' AND NEW."disabled_at" IS NULL)
-  EXECUTE FUNCTION "memberships_hold_new_admin"();
-CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_update"
-  AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships"
-  DEFERRABLE INITIALLY DEFERRED
-  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
-  EXECUTE FUNCTION "primary_owner_stays_admin"();
-CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_delete"
-  AFTER DELETE ON "memberships"
-  DEFERRABLE INITIALLY DEFERRED
-  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
-  EXECUTE FUNCTION "primary_owner_stays_admin"();
-
-CREATE OR REPLACE FUNCTION "agent_admins_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  IF TG_OP = 'UPDATE' THEN
-    IF NEW."agent_id" = OLD."agent_id" THEN
-      RETURN NULL;
-    END IF;
-  END IF;
-  -- Only a delete rides on its team's archive, and only one made in this
-  -- transaction: the archive stamps now(), the transaction's start. A row
-  -- moved to another agent is checked. Nested: OLD of agent_admins has no
-  -- team_id to read.
-  IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'agent_admin_teams' THEN
-    IF EXISTS (
-      SELECT 1 FROM "member_teams"
-      WHERE "id" = OLD."team_id" AND "archived_at" = now()
-    ) THEN
-      RETURN NULL;
-    END IF;
-  END IF;
-  -- Locked before the rows are read: two transactions taking the agent's last
-  -- two rows queue here, and the second reads the first one's commit.
-  PERFORM 1 FROM "agents" AS a
-  JOIN "member_teams" AS t ON t."id" = a."managing_team_id"
-  WHERE a."id" = OLD."agent_id" AND a."deleted_at" IS NULL
-    AND t."holds_unassigned"
-  FOR NO KEY UPDATE OF a;
-  IF FOUND AND NOT EXISTS (
-    SELECT 1 FROM "agent_admins" WHERE "agent_id" = OLD."agent_id"
-  ) AND NOT EXISTS (
-    SELECT 1 FROM "agent_admin_teams" WHERE "agent_id" = OLD."agent_id"
-  ) THEN
-    RAISE EXCEPTION 'agent % would be left with no admin', OLD."agent_id"
-      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
-  END IF;
-  RETURN NULL;
-END;
-$$;
-
-DROP INDEX receipts_member_notice_idx;
-CREATE INDEX "receipts_member_notice_idx"
-  ON "receipts" USING btree ("owner_id","created_at")
-  WHERE "receipts"."operation" IN ('revoke_api_key',
-    'transfer_primary_owner',
-    'set_primary_owner',
-    'disconnect_slack_system_app',
-    'delete_slack_app',
-    'link_login_method',
-    'unlink_login_method',
-    'change_member_role',
-    'accept_invite',
-    'recover_admin');
-
-CREATE TABLE "grants" (
-  "id" uuid PRIMARY KEY NOT NULL,
-  "workspace_id" uuid NOT NULL,
-  "actor_kind" text NOT NULL,
-  "actor_id" text NOT NULL,
-  "service_principal_id" text,
-  "actions" text[] NOT NULL,
-  "resource_kind" text NOT NULL,
-  "resource_id" text NOT NULL,
-  "audience_kind" text NOT NULL,
-  "audience_id" text NOT NULL,
-  "scopes" text[] DEFAULT '{}' NOT NULL,
-  "revision" integer DEFAULT 0 NOT NULL,
-  "expires_at" timestamp with time zone,
-  "revoked_at" timestamp with time zone,
-  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-  CONSTRAINT "grants_actor_kind_check"
-    CHECK ("actor_kind" IN ('user', 'service')),
-  CONSTRAINT "grants_resource_kind_check"
-    CHECK ("resource_kind" IN ('workspace','session','invite','agent','agent_release','surface_binding','session_link','dispatch','memory','routine','artifact')),
-  CONSTRAINT "grants_audience_kind_check"
-    CHECK ("audience_kind" IN ('workspace','surface_binding','session_link','session')),
-  CONSTRAINT "grants_actions_check"
-    CHECK (cardinality("actions") > 0 AND coalesce(array_ndims("actions"), 1) = 1 AND "actions" <@ ARRAY['workspace.read','workspace.manage','agent.manage','binding.manage','binding.approve','routine.manage','session.read','session.submit','session.approve','session.control','session.recover','memory.read','memory.write','artifact.read','delivery.send']::text[]),
-  CONSTRAINT "grants_actions_resource_check"
-    CHECK ("actions" <@ CASE "resource_kind"
-    WHEN 'workspace' THEN ARRAY['workspace.read','workspace.manage','agent.manage','binding.manage','binding.approve','routine.manage','memory.read','memory.write']::text[]
-    WHEN 'session' THEN ARRAY['session.read','session.submit','session.approve','session.control','session.recover','artifact.read','delivery.send']::text[]
-    WHEN 'invite' THEN ARRAY[]::text[]
-    WHEN 'agent' THEN ARRAY['agent.manage','binding.manage','binding.approve','routine.manage','memory.read','memory.write']::text[]
-    WHEN 'agent_release' THEN ARRAY[]::text[]
-    WHEN 'surface_binding' THEN ARRAY['binding.manage','binding.approve','session.submit','delivery.send']::text[]
-    WHEN 'session_link' THEN ARRAY['session.read','session.submit','session.approve','session.control','delivery.send']::text[]
-    WHEN 'dispatch' THEN ARRAY[]::text[]
-    WHEN 'memory' THEN ARRAY['memory.read','memory.write']::text[]
-    WHEN 'routine' THEN ARRAY['routine.manage']::text[]
-    WHEN 'artifact' THEN ARRAY['artifact.read']::text[]
-    ELSE ARRAY[]::text[] END),
-  CONSTRAINT "grants_scopes_check"
-    CHECK (coalesce(array_ndims("scopes"), 1) = 1 AND "scopes" <@ ARRAY['sessions:read','sessions:write','sessions:approve','sessions:control','sessions:recover']::text[]),
-  CONSTRAINT "grants_revision_check"
-    CHECK ("revision" >= 0),
-  CONSTRAINT "grants_id_length_check"
-    CHECK (length("actor_id") BETWEEN 1 AND 128 AND ("service_principal_id" IS NULL OR length("service_principal_id") BETWEEN 1 AND 128) AND length("resource_id") BETWEEN 1 AND 512 AND length("audience_id") BETWEEN 1 AND 512),
-  CONSTRAINT "grants_workspace_ref_check"
-    CHECK (("resource_kind" <> 'workspace' OR "resource_id" = "workspace_id"::text) AND ("audience_kind" <> 'workspace' OR "audience_id" = "workspace_id"::text))
-);
-ALTER TABLE "grants"
-  ADD CONSTRAINT "grants_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id")
-  REFERENCES "workspaces"("id") ON DELETE no action ON UPDATE no action;
-CREATE INDEX "grants_lookup_idx" ON "grants"
-  USING btree ("workspace_id","actor_kind","actor_id","resource_kind","resource_id")
-  WHERE "revoked_at" IS NULL;
-
-DELETE FROM drizzle.__drizzle_migrations
-  WHERE created_at IN (1798327706000, 1798333161000, 1798339299000, 1798340526000);
-COMMIT;
-```
+<NextRelease />
 
 <a id="v0620-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.20`
+
+**From `v0.6.19` or earlier, upgrade to `v0.6.20` first, and roll back from this release only to `v0.6.20`.** Before you roll back, read these sections in this order: [handed work](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스), [deleted agents](#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스) and [sessions that were cut off](#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
+
+<a id="v0620-다음-판의-migration" />
+#### The migrations of this release
+
+There are 16, named by the time they were made, `20261226090833`–`20261226193414`. When you roll back to `v0.6.20`, leave the tables and columns as they are.
+
+- **They can take long on large tables.** Indexes are built on `slack_outbox`, `routine_runs` and `mcp_account_asks`. Writes are not blocked while an index is built. To check widened constraints, `slack_outbox`, `egress_denials`, `mcp_account_asks` and `session_unread_files` are read to the end. The time they take has not been measured. Look at the row counts before you upgrade, and if they are large, upgrade when you have room.
+- migrate fails when one statement runs longer than `300` seconds. Some migrations wait no longer than `30` seconds for a lock and fail past that. In either case, run it again.
+- **What is deleted** is [the unused tables and rows](#쓰지-않는-표와-행을-지우는-릴리스). No existing row is changed or filled. The rest add tables, columns and indexes, or change constraints and functions.
+- migrate stops if [Codex records](#남은-codex-기록을-먼저-지우는-릴리스) are left.
 
 <a id="남은-codex-기록을-먼저-지우는-릴리스" />
 #### Release to delete leftover Codex records before
@@ -494,7 +219,7 @@ You can roll back to `v0.6.20`. That release neither reads nor writes the droppe
 
 From this release, an agent can hand work to another agent in the same workspace and go on when the answer comes back ([hand work to another agent](/sessions/waiting-and-resume#handoffs)). There is no setting to turn on. Put api on the new release before web.
 
-You can roll back to an earlier release. Check the following first. It applies to every release without this feature: `v0.6.20` and all before it.
+You can roll back to `v0.6.20`. Check the following first.
 
 - **Sessions whose returned answers must stay hidden.** After a rollback, the answers that came back from handed work are visible to everyone who can see the session that handed it over, including people who cannot see the session that did the work.
   - For a session on the web or in a public channel, the person who started it can change its visibility to "Only me" before you roll back. A session changed to "Only me" cannot be widened again.
@@ -535,6 +260,37 @@ The worker image now has npm (with `npx`), pip, make, gcc, g++, curl, jq and Go.
 docker run --rm --network none -v <volume>:/workspace alpine \
   sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
 ```
+
+<a id="저장하지-못한-채-끊긴-세션이-이어-가는-릴리스" />
+#### Release where a session cut off before its save goes on
+
+From this release, a session that was cut off before all of its work was saved asks for no recovery decision and [goes on from its last checkpoint](/sessions/lifecycle#turn-states). An idle worker whose saves keep failing also [stops without saving](/run-server/self-hosting/capacity) once people were told, and gives its execution slot back. There is no setting to turn on.
+
+- **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** An earlier release asks for a recovery decision on a session left without its save, and no answer goes on from the last checkpoint. The same holds while this release and an earlier one run side by side.
+- A session an earlier release had already stopped goes on by the same rules once a person sends the next message. The upgrade itself changes none of them.
+- **Before you start the upgrade, look for sessions that could not be saved.** There are such sessions when `werft_sessions_unsaved` is above 0, and a session opened in Slack also has a notice in its thread. Push the work you want to keep, or let it be saved, first. Changes that were not saved may be lost when the worker is replaced.
+- A session that was never saved does not go on this way. Press **Start over** on the screen; the earlier conversation context is left out. A session that stopped before its first answer [goes on with the next message in a new context](/sessions/lifecycle#turn-states).
+- While you are rolled back to `v0.6.20`, a session that is cut off asks for a recovery decision, as before. A session that had already gone on from its last checkpoint and still has an `outcome_unknown` turn refuses two things: resuming after a pause, and answers to an approval request or a question that waited so long that its worker stopped. Do not pause such a session while you are rolled back. Both work again after you upgrade.
+- If a session was waiting for a person's message when you rolled back to `v0.6.20`, leave it as it is until you upgrade again. It then goes on with the next message. If you press **Start over** in the meantime, it starts without the earlier conversation. After any other recovery decision, it may not go on from its last checkpoint even once you upgrade.
+- To hear early of sessions that cannot be saved, set an alert on `werft_sessions_unsaved`.
+
+<a id="가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스" />
+#### Release that refuses a workflow run with a masked input
+
+From this release, the server computes the value that identifies a tool approval. A GitHub workflow run that asks a person for approval is refused, without posting a card, when the approval card would mask any of its input values ([tool calls a person approved](/integrations/github#approved-tool-calls)).
+
+- **A value that is no secret can be blocked too, because of its input's name.** A value is masked, whatever it is, when the name contains `token`, `secret`, `password`, `credential`, `cookie`, `authorization`, `api_key`, `access_key` or `private_key`, or is `home` or ends with `_home`. Case does not matter, and names written like `api-key`, `apiKey` or `access-key` count too. Names such as `max_tokens` and `token_count` count. A value shaped like a key or a token is masked as well.
+- **If your agents run workflows, check the input names of `workflow_dispatch` before you upgrade.** Rename such an input in the repository's workflow file, or have a person run that workflow on GitHub. Use the new name everywhere else that calls the workflow.
+- A blocked call is refused again with the same input. The agent is told which field was masked and that a person can run it on GitHub.
+- This change has no database migration, and you can roll back to `v0.6.20`.
+
+<a id="slack-기능과-api가-바뀌는-릴리스" />
+#### The release that changes Slack features and the API
+
+- **Upgrade the api before the web.** Reload consoles that were open.
+- **After the upgrade, approve each agent's Slack app again.** The new permissions are `files:read`, `files:write`, `reactions:read`, `commands`, `code_channels:manage`, and `search:read.public` for apps with Slack channel search on. A workspace admin or that agent's admin presses the Slack app approval action in the agent list of the web console. Until then only the new features are off.
+- **If you restrict outbound addresses, open port `443` of `files.slack.com` and `hooks.slack.com` for the api.**
+- **There is a breaking API change.** In `GET /v1/workspace/egress-accesses` and `GET /v1/agents/{id}/egress-accesses`, `first_allowed_at` becomes `first_on` and `last_at` becomes `last_on`, and the values are UTC dates (`YYYY-MM-DD`). Update programs that read them.
 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`

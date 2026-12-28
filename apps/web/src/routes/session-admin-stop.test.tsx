@@ -316,10 +316,10 @@ describe("세션 상세: 어드민이 종료한 세션", () => {
     expect(fresh.classList.contains("bg-card")).toBe(true);
     expect(fresh.classList.contains("border-border-strong")).toBe(true);
     expect(fresh.querySelector("svg")).not.toBeNull();
-    const head = screen.getByRole("heading", { level: 1 });
-    expect(head.textContent).toContain("멈춤");
+    const head = screen.getByRole("heading", { level: 1 }).closest("header");
+    expect(head?.textContent).toContain("멈춤");
     for (const other of ["쉬는 중", "일시 정지됨", "종료됨"])
-      expect(head.textContent).not.toContain(other);
+      expect(head?.textContent).not.toContain(other);
     // The design's band: a red border on no fill, no icon, and the way on
     // in its own cell after the words, which wraps under them when narrow.
     expect(alert.dataset.slot).toBe("session-stop-band");
@@ -355,9 +355,9 @@ describe("세션 상세: 어드민이 종료한 세션", () => {
       }),
     );
     await screen.findByText(/^어드민 종료 · 오늘 \d{2}:\d{2}$/);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
-      "멈춤",
-    );
+    expect(
+      screen.getByRole("heading", { level: 1 }).closest("header")?.textContent,
+    ).toContain("멈춤");
   });
 
   test("요청자가 멈춘 세션은 지금처럼 재개 단추를 둔다", async () => {

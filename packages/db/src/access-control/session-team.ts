@@ -52,6 +52,15 @@ const teamAt = (at: SQL, where: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${agentReleases} tr JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`tr.agent_id`, at)} JOIN ${memberTeams} tt ON tt.id = tp.team_id WHERE tr.id = sessions.agent_release_id AND ${where})`;
 
 /**
+ * The team the session was opened to is not deleted. Every workspace admin is
+ * inside it then (`personInsideTeamAt`), and nobody is once it is.
+ */
+export const openedToLiveTeam: SQL = teamAt(
+  openedToTeamAt,
+  sql`tt.archived_at IS NULL`,
+);
+
+/**
  * The team the session was opened to, for a caller that holds the row of its
  * agent `agentId`; `present`: it still manages the agent.
  */

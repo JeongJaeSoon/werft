@@ -75,6 +75,8 @@ const PEOPLE: Record<string, string> = {
   [`${ACCESS}/managing-team-change.ts`]: "moves an agent to another team",
   [`${ACCESS}/managing-team-keep-one.ts`]: "keeps a managing team's manager",
   [`${ACCESS}/member-teams.ts`]: "the teams and their people",
+  [`${ACCESS}/memory-folder-readers.ts`]:
+    "the people a team's memory folder is for, whatever their role in it",
   [`${ACCESS}/permission-store.ts`]: "the assignments of a person's teams",
   [`${ACCESS}/relations.ts`]: "the relations themselves",
   [`${ACCESS}/schema.ts`]: "the tables",

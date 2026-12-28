@@ -6,8 +6,8 @@ import remarkGfm from "remark-gfm";
 import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import states from "./fixtures/self-hosting-language-status.json";
-import pages from "./fixtures/self-hosting-pages.json";
+import { addNotes } from "../apps/docs/src/lib/upgrade-notes.ts";
+import { readDocsPage, selfHostingPages } from "./docs-page.ts";
 
 const root = join(import.meta.dir, "../apps/docs/content/docs");
 interface Node {
@@ -109,36 +109,17 @@ function facts(source: string) {
 }
 
 describe("self-hosting translation facts", () => {
-  test("Japanese implements all 33 approved destination pages", () => {
-    const implemented = new Set(
-      Object.values(states)
-        .filter((entry) => entry.locales.ja === "implemented")
-        .flatMap((entry) => entry.paths),
-    );
-    expect(implemented.size).toBe(33);
-    expect([...implemented].sort()).toEqual(
-      pages.map((page) => `run-server/self-hosting/${page.path}`).sort(),
-    );
-  });
-
-  for (const page of pages) {
-    const path = `run-server/self-hosting/${page.path}`;
-    const original = readFileSync(join(root, `${path}.mdx`), "utf8");
+  for (const page of selfHostingPages) {
+    const path = `run-server/self-hosting/${page}`;
+    const original = readDocsPage(join(root, `${path}.mdx`));
     const source = facts(original);
-    test(`${page.id}/${page.path}/ko: public anchors are unique`, () => {
+    test(`${page}/ko: public anchors are unique`, () => {
       const ids = publicIds(original);
       expect(new Set(ids).size).toBe(ids.length);
     });
-    for (const locale of ["en", "ja"] as const) {
-      const state = Object.values(states).find((entry) =>
-        entry.paths.includes(path),
-      );
-      if (state?.locales[locale] !== "implemented") continue;
-      test(`${page.id}/${page.path}/${locale}: facts match Korean`, () => {
-        const translated = readFileSync(
-          join(root, `${path}.${locale}.mdx`),
-          "utf8",
-        );
+    for (const locale of ["en", "ja"]) {
+      test(`${page}/${locale}: facts match Korean`, () => {
+        const translated = readDocsPage(join(root, `${path}.${locale}.mdx`));
         expect(readerHangul(translated)).toEqual([]);
         const ids = publicIds(translated);
         expect(new Set(ids).size).toBe(ids.length);
@@ -147,6 +128,47 @@ describe("self-hosting translation facts", () => {
       });
     }
   }
+
+  test("an upgrade note whose translation drifts makes its page drift", () => {
+    const file = "upgrade-kubernetes";
+    const shown = (language: string, sections: string) =>
+      addNotes(
+        "<NextRelease />\n",
+        `${file}${language}.mdx`,
+        [
+          {
+            name: "94S-1",
+            parts: new Map([
+              [`${file}${language}.mdx`, { intro: "", sections }],
+            ]),
+          },
+        ],
+        "v0.5.0",
+      );
+    const korean = shown("", "### 새 일\n\n`vPREVIOUS` 뒤 [3번](/a) 한다.");
+    const good =
+      "### New work [#새-일]\n\nAfter `vPREVIOUS`, do it [3 times](/a).";
+    const problems = (sections: string) => {
+      const page = shown(".en", sections);
+      return [
+        readerHangul(page).length > 0,
+        publicIds(korean).some((id) => !publicIds(page).includes(id)),
+        !Bun.deepEquals(facts(page), facts(korean)),
+      ];
+    };
+    expect(problems(good)).toEqual([false, false, false]);
+    expect(problems(`${good} 한국어`)).toEqual([true, false, false]);
+    expect(problems(good.replace(" [#새-일]", ""))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(problems(good.replace("3 times", "twice"))).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
 
   test("changed commands, table rows, numbers, variables, and links are detected", () => {
     const source =

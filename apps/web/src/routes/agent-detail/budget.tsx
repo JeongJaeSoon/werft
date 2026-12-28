@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import type {
   Agent,
   AgentBudgetLimit,
@@ -82,22 +87,24 @@ export function budgetStateOf(
   return percent >= usage.agent_stop_percent ? "own" : "ok";
 }
 
-const budgetKey = (client: Parameters<typeof queryKeysOf>[0], id: string) =>
+const budgetKey = (client: ApiClient, id: string) =>
   [...queryKeysOf(client).agent(id), "budget-limit"] as const;
 
 /** GET /v1/agents/{id}/budget-limit: workspace managers and the agent's admins. */
+export const agentBudgetQuery = (client: ApiClient, agentId: string) => ({
+  queryKey: budgetKey(client, agentId),
+  queryFn: () =>
+    unwrap(
+      client.GET("/v1/agents/{id}/budget-limit", {
+        params: { path: { id: agentId } },
+      }),
+    ),
+  retry: false as const,
+});
+
 export function useAgentBudget(agentId: string) {
   const { client } = useWerft();
-  return useQuery({
-    queryKey: budgetKey(client, agentId),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/agents/{id}/budget-limit", {
-          params: { path: { id: agentId } },
-        }),
-      ),
-    retry: false,
-  });
+  return useQuery(agentBudgetQuery(client, agentId));
 }
 
 /** The reader is not one of the budget's, or the API is from before it. */

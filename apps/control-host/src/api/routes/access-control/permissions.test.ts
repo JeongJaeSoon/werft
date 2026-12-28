@@ -6,8 +6,10 @@ import {
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
 import {
+  countedRead,
   createAuthorizationPolicy,
   createPermissionService,
+  type DecisionEntry,
   emptyPermissionPolicy,
   requirePermissionRevision,
 } from "@werft-ai/platform";
@@ -31,8 +33,11 @@ const inactive_targets = [
   },
   { target: { kind: "team" as const, id: crypto.randomUUID() }, name: "Old" },
 ];
+const recorded: DecisionEntry[] = [];
 const service = createPermissionService({
-  authorization: createAuthorizationPolicy(),
+  authorization: createAuthorizationPolicy({
+    decisions: { record: async (entry) => void recorded.push(entry) },
+  }),
   store: {
     async directory() {
       return {
@@ -96,6 +101,28 @@ test("a member cannot inspect the catalog or another member, export, preview or 
       .status,
   ).toBe(403);
   expect((await request(path, snapshot, "member")).status).toBe(403);
+});
+
+test("each export is a record of its own in the audit log, refused or not; the screen's read is an ordinary allow", async () => {
+  const recordsOf = async (url: string, role: "owner" | "member") => {
+    recorded.length = 0;
+    await request(url, undefined, role);
+    return recorded.map((entry) => [
+      entry.request.action,
+      entry.decision.outcome,
+      entry.ordinary === true,
+      countedRead(entry),
+    ]);
+  };
+  expect(await recordsOf(readExport, "owner")).toEqual([
+    ["member.manage", "allow", false, false],
+  ]);
+  expect(await recordsOf(readExport, "member")).toEqual([
+    ["member.manage", "deny", false, false],
+  ]);
+  expect(await recordsOf(path, "owner")).toEqual([
+    ["member.manage", "allow", true, true],
+  ]);
 });
 
 test("a manager can export and review a versioned change before applying it", async () => {

@@ -298,7 +298,10 @@ beforeAll(async () => {
         auditThreads: createSlackAuditThreadReader(readerDeps),
         logger,
       }),
-      startChannels: { named: async () => null, botName: async () => null },
+      startChannels: {
+        named: async () => ({ name: "deploys", is_private: false }),
+        botName: async () => null,
+      },
       stoppedWaits: {} as never,
       endingNotices: {} as never,
       deletionRecords: {} as never,

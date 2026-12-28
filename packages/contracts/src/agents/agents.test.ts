@@ -1202,14 +1202,7 @@ describe("agent list summary", () => {
     const page = { items: [agent], next_cursor: null };
     expect(listAgentsResponseSchema.parse(page)).toMatchObject(page);
     const { activation: _, ...row } = agent;
-    // The former name goes out beside the new one for one release.
-    expect(
-      agentSchema.parse({ ...row, active_settings_id: "sha256:a" }),
-    ).toEqual({
-      ...row,
-      active_settings_id: "sha256:a",
-      active_release_id: "sha256:a",
-    });
+    expect(agentSchema.parse(row)).toEqual(row);
     expect(agentListItemSchema.safeParse(row).success).toBe(false);
     expect(
       agentListItemSchema.safeParse({ ...agent, activation: "on" }).success,

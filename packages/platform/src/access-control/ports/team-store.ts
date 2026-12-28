@@ -30,8 +30,6 @@ export type TeamMember = {
   userId: string;
   email: string;
   displayName: string | null;
-  /** The version of the person's photo; null when they have none. */
-  photoVersion: string | null;
   role: TeamMemberRole;
   addedBy: string | null;
   addedAt: Date;
@@ -147,12 +145,13 @@ export interface TeamStore {
   ): Promise<TeamMembershipResult>;
   /**
    * One page by name, then id, of the teams whose name contains `q` when it
-   * is given; a malformed cursor throws InvalidCursorError.
+   * is given, and how many they are over every page; a malformed cursor
+   * throws InvalidCursorError.
    */
   list(
     workspaceId: string,
     query: ListTeamsQuery,
-  ): Promise<TeamPage<TeamListItem>>;
+  ): Promise<TeamPage<TeamListItem> & { total: number }>;
   get(workspaceId: string, teamId: string): Promise<TeamDetail | null>;
   /** One page of the live teams a live member of the workspace is in now. */
   listJoined(

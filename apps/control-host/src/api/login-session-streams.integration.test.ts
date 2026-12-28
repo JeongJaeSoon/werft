@@ -199,6 +199,8 @@ for (const engine of ENGINES) {
           createLogger({ sinks: [new MemoryLogSink()] }),
         );
         await notifier.start();
+        for (let i = 0; i < 200 && !notifier.listening; i += 1)
+          await Bun.sleep(10);
         expect(notifier.listening).toBe(true);
         wakeup = notifier;
         close = async () => {

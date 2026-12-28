@@ -26,6 +26,9 @@ const SWITCHES = {
   web_fetch_preflight: "workspace.webFetchLabel",
   personal_mcp_review_all: "workspace.personalReviewLabel",
   channel_search: "workspace.channelSearchLabel",
+  shared_channel_calls: "settingsTransfer.name.shared_channel_calls",
+  shared_channel_tools: "settingsTransfer.name.shared_channel_tools",
+  shared_channel_files: "settingsTransfer.name.shared_channel_files",
   audit_slack_text_hidden: "settingsTransfer.name.audit_slack_text_hidden",
 } as const satisfies Record<string, MessageKey>;
 

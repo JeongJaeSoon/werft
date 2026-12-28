@@ -16,6 +16,7 @@ import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import type { EgressResolver } from "./policy.ts";
+import { failedAlone, later } from "./unawaited.ts";
 
 /**
  * The forward port's question about a destination off its allowlists: is it
@@ -76,7 +77,9 @@ export type ForwardAnswer =
   /** An API from before the question: it answers 404. */
   | { kind: "older" }
   /** No answer that can be acted on: nothing opens. */
-  | { kind: "unread"; reason: string };
+  | { kind: "unread"; reason: string }
+  /** The same, as the API gave none or failed: worth asking again. */
+  | { kind: "unanswered"; reason: string };
 
 /** Why the address may not be dialled for this grant; null when it may. */
 export type ForwardJudge = (address: string) => string | null;
@@ -109,14 +112,16 @@ export type ForwardBound = "bound" | "refused" | "elsewhere" | "unread";
  * longer holds its session or its token is dead; `shared_address` when more
  * than one attempt is bound to the peer, so whose request it is cannot be
  * told; `unread` when no answer that can be acted on came, an older API's
- * refusal of the question among them.
+ * refusal of the question among them; `unanswered` when the API gave none or
+ * failed, so the same question may be answered a moment later.
  */
 export type ForwardMarked =
   | ForwardMarkedBy
   | "open"
   | "stale"
   | "shared_address"
-  | "unread";
+  | "unread"
+  | "unanswered";
 
 export type ForwardMarkedBy = "token" | "address" | "none";
 
@@ -179,6 +184,10 @@ const AUTHORIZER_ADDRESS_MEMORY_MS = 5 * 60_000;
 const ADDRESSES_KEPT = 64;
 
 const DENY_REASONS = new Set(["not_listed", "credential_route", "stale"]);
+
+/** An API that failed or asked for later, not one that judged the question. */
+export const failing = (status: number): boolean =>
+  status >= 500 || status === 429;
 
 /** The answer's body, read field by field; null when any is not as told. */
 export function forwardAnswerOf(
@@ -362,7 +371,7 @@ export function createForwardAllow(options: {
       } else if (status !== 200) {
         await response.body?.cancel();
         answer = {
-          kind: "unread",
+          kind: failing(status) ? "unanswered" : "unread",
           reason: `the authorizer answered ${status}`,
         };
       } else {
@@ -373,7 +382,7 @@ export function createForwardAllow(options: {
         };
       }
     } catch (error) {
-      answer = { kind: "unread", reason: messageOf(error) };
+      answer = { kind: "unanswered", reason: messageOf(error) };
     }
     const fields = {
       host: question.host,
@@ -384,7 +393,7 @@ export function createForwardAllow(options: {
     };
     if (status === 401) {
       logger.error("Forward allow list refused this proxy's bearer", fields);
-    } else if (answer.kind === "unread") {
+    } else if (answer.kind === "unread" || answer.kind === "unanswered") {
       logger.warn("Forward allow list could not be read", {
         ...fields,
         reason: answer.reason,
@@ -463,7 +472,7 @@ export function createForwardAllow(options: {
           } catch (error) {
             logger.warn("A credential route host did not resolve", {
               host,
-              error: messageOf(error),
+              error,
             });
           }
         }
@@ -547,7 +556,11 @@ export function createForwardAllow(options: {
   function schedule(key: string): void {
     const group = watched.get(key);
     if (group === undefined) return;
-    group.timer = setTimeout(() => void recheck(key), intervalMs);
+    // A recheck that failed opened nothing again: what it was for ends.
+    const failed = () => endAll(key, "it could not be judged again");
+    group.timer = later(logger, "recheck", intervalMs, failed, () =>
+      recheck(key),
+    );
     group.timer.unref?.();
   }
 
@@ -561,6 +574,23 @@ export function createForwardAllow(options: {
     return false;
   }
 
+  /** One that cannot be ended keeps none of the others open. */
+  function endOne(member: { end(reason: string): void }, reason: string): void {
+    try {
+      member.end(reason);
+    } catch (error) {
+      failedAlone(logger, "recheck end", error);
+    }
+  }
+
+  function endAll(key: string, reason: string): void {
+    const group = watched.get(key);
+    if (group === undefined) return;
+    watched.delete(key);
+    clearTimeout(group.timer);
+    for (const member of [...group.members]) endOne(member, reason);
+  }
+
   async function recheck(key: string): Promise<void> {
     const group = watched.get(key);
     if (group === undefined) return;
@@ -568,17 +598,13 @@ export function createForwardAllow(options: {
     if (!prune(key, group)) return;
     const answer = await askNow(group.question);
     if (watched.get(key) !== group || !prune(key, group)) return;
-    const endAll = (reason: string) => {
-      for (const member of group.members) member.end(reason);
-      watched.delete(key);
-    };
     if (answer.kind === "deny" || answer.kind === "older") {
-      endAll("its row is gone");
+      endAll(key, "its row is gone");
       return;
     }
-    if (answer.kind === "unread") {
+    if (answer.kind === "unread" || answer.kind === "unanswered") {
       if (now() - group.lastAllow >= graceMs) {
-        endAll("no answer from the authorizer within the grace");
+        endAll(key, "no answer from the authorizer within the grace");
         return;
       }
       schedule(key);
@@ -600,7 +626,7 @@ export function createForwardAllow(options: {
               : judged(member.address);
       if (reason === null) continue;
       group.members.delete(member);
-      member.end(reason);
+      endOne(member, reason);
     }
     if (group.members.size === 0) {
       watched.delete(key);
@@ -699,9 +725,12 @@ export function createForwardAllow(options: {
         }
       } else {
         await response.body?.cancel();
+        if (failing(status)) marked = "unanswered";
       }
-    } catch {}
-    if (marked === "unread") {
+    } catch {
+      marked = "unanswered";
+    }
+    if (marked === "unread" || marked === "unanswered") {
       logger.warn("Forward mark could not be asked", {
         host: question.host,
         port: question.port,

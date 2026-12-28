@@ -8,9 +8,18 @@ import type {
   ConversationRuntimeId,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  MonitoringSignal,
 } from "@werft-ai/contracts";
-import type { IngestSpan, TraceId } from "@werft-ai/observability";
+import type {
+  IngestSpan,
+  LogRecord,
+  OtlpLog,
+  OtlpMetric,
+  OtlpResource,
+  TraceId,
+} from "@werft-ai/observability";
 import type { ConversationRuntimeToken } from "@werft-ai/platform";
+import type { EngineTelemetry } from "@werft-ai/runtime-core";
 
 /** Who a session credential belongs to, and whether the attempt still holds the session. */
 export interface IngestAttempt {
@@ -20,6 +29,8 @@ export interface IngestAttempt {
   readonly executionGeneration: number;
   /** Null for a session created before workspaces: it goes to the install tenant. */
   readonly workspaceId: string | undefined;
+  /** None for a session of no agent. */
+  readonly agentId: string | undefined;
   /** `lost` carries the moment the attempt stopped owning the session. */
   readonly fence:
     | { readonly state: "held" }
@@ -96,18 +107,43 @@ export interface SpanIdentity {
   readonly resource: Readonly<Record<string, string | number>>;
 }
 
+/** Where words were said: a session, or a turn of a conversation outside any. */
+export interface WordsPlace {
+  readonly kind: "session" | "turn";
+  readonly id: string;
+}
+
+/** Whose what an engine wrote is, by its credential's row. */
+export interface EngineOwner {
+  /** Stamped on every record of it. */
+  readonly ids: Readonly<Record<string, string>>;
+  readonly place: WordsPlace;
+}
+
 /**
- * What one request's credential lets it write, alike for both lanes: whose
- * byte rate it is charged to, which traces it may write to, what is stamped
- * on its spans, and whether its lane carries no content whatever the
- * installation allows.
+ * What one request's credential lets it write, alike for every lane: whose
+ * byte rate it is charged to, which traces it may write to, and what is
+ * stamped on its spans and lines.
  */
 export interface IngestGrant {
   readonly rateKey: string;
-  traceIds(): Promise<ReadonlySet<TraceId>>;
+  /** Null for one of the server's own processes, which starts traces of its own. */
+  traceIds(): Promise<ReadonlySet<TraceId> | null>;
   readonly identity: SpanIdentity;
+  /** Null for a sender that runs no engine. */
+  readonly engine: EngineOwner | null;
   readonly fenced: boolean;
-  readonly metadataOnly: boolean;
+  /**
+   * One of the server's own processes, whose words stdout shows as they are.
+   * Any other sender's spans and lines go on without a word of theirs.
+   */
+  readonly ownProcess: boolean;
+}
+
+/** A credential of one of the server's own processes, for this listener alone. */
+export interface OwnProcessLane {
+  /** The service a bearer was given to, null for any other bearer. */
+  serviceOf(token: string): Promise<string | null>;
 }
 
 /** A lane's refusal, which the listener answers and logs as it stands. */
@@ -117,17 +153,46 @@ export interface IngestRefusal {
   readonly message: string;
 }
 
-/** A second masking pass over a content value, by the value itself. */
-export interface ValueMasker {
-  mask(value: string): string;
-}
-
 export interface SpanSink {
   send(spans: readonly IngestSpan[]): Promise<void>;
 }
 
+/** One record of an engine's, with and without the words in it. */
+export interface EngineRecord<T> {
+  /** Where the words were said, which has to be open to go with them. */
+  readonly place: WordsPlace;
+  /** Holds only what was known before the record was read. */
+  readonly bare: T;
+  /** As the engine wrote it, secret values masked. May throw: `bare` goes. */
+  worded(): T;
+}
+
+/** Where what an engine wrote goes on to, by the connection as it stands now. */
+export interface EngineSink {
+  /** The engine, as every record of it is said to come from. */
+  readonly resource: OtlpResource;
+  /** All that goes of a record without its words. */
+  readonly known: Pick<EngineTelemetry, "records" | "units" | "attributes">;
+  /** The models a record may name. */
+  models(): Promise<ReadonlySet<string>>;
+  wanted(signal: MonitoringSignal): boolean;
+  /** None of the three waits, and each decides whether the words go. */
+  spans(spans: readonly EngineRecord<IngestSpan>[]): void;
+  log(log: EngineRecord<OtlpLog>): void;
+  metric(metric: EngineRecord<OtlpMetric>): void;
+}
+
+/** Where lines of other processes go on to; `wanted` is false while nowhere. */
+export interface LineSink {
+  wanted(): boolean;
+  /** Never waits. */
+  write(record: LogRecord, resource: OtlpResource): void;
+}
+
 export type DropReason =
   | "foreign_trace"
+  | "unread_line"
+  | "unread_metric"
   | "rate_limited"
   | "queue_full"
   | "send_failed";

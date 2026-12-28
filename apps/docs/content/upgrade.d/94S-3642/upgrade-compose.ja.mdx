@@ -1,0 +1,6 @@
+#### API の古い名前と env 二つをなくすリリース [#api의-옛-이름과-env-두-개를-빼는-릴리스]
+
+エージェント API を呼ぶプログラムが、`v0.6.20` で変わった名前をまだ古い名前で読んでいる場合は、上げる前に直す。そのようなプログラムがなければ、することはない。応答から `active_release_id`、`previous_release_id`、`agent_release_id`、`release_id`、`active_release`、`releases`、`unreadable_releases`、`release`、`release_` で始まる項目がなくなり、新しい名前だけが残る。例外は receipt（`GET /v1/receipts/{receipt_id}`）の `result` で、`agent_release_id` がそのまま残る。`POST /v1/agents/{id}/releases` はなくなり、`POST /v1/agents/{id}/activate` は `settings_id` だけを受け取る。新しい名前は `v0.6.20` から使える。
+migrate は `TRACE_CONTENT_MODE` と `PACKAGES_MIN_RELEASE_AGE_DAYS` をもう移さない。前の版の migrate がすでにコンソールのセッションルールへ移している。値が残っていれば migrate のログに `Ignored removed settings: <名前>` が残るので、env から消す。
+
+migrate は、もう使わない古いトークン予算の値を DB から削除する。`vPREVIOUS` もその値を読まないため、戻せる。

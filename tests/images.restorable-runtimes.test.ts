@@ -220,34 +220,19 @@ describe("where the release takes the record", () => {
     );
   });
 
-  test("both release paths name the builds before the digests are promoted", () => {
-    for (const name of ["promote", "promote-release"]) {
-      const list = runs(images[name]);
-      const merged = list.findIndex((run) =>
-        run.includes("restorable-runtimes.sh merge"),
-      );
-      expect(merged).toBeGreaterThan(-1);
-      expect(merged).toBeLessThan(
-        list.findIndex((run) => run.includes("image-promote.sh")),
-      );
-    }
-    expect(runs(images["promote-release"]).join("\n")).toMatch(
-      /release-stage\.sh[\s\S]*restorable-runtimes\.sh merge/,
+  test("a release's records name the builds before they are checked and handed on", () => {
+    expect(runs(images["release-stage"]).join("\n")).toMatch(
+      /release-stage\.sh[\s\S]*restorable-runtimes\.sh merge[\s\S]*image-promote\.sh/,
     );
     // main's own promotion names none.
-    const mainMerge = (images["promote-main"]?.steps ?? []).find((step) =>
-      step.run?.includes("restorable-runtimes.sh merge"),
-    );
-    expect(mainMerge?.if).toBe(
-      "startsWith(env.RELEASE_REF || github.ref, 'refs/tags/v')",
+    expect(runs(images["promote-main"]).join("\n")).not.toContain(
+      "restorable-runtimes.sh",
     );
   });
 
-  test("both releases publish the note", () => {
-    for (const name of ["release", "release-publish"]) {
-      expect(runs(images[name]).join("\n")).toContain(
-        "restorable-runtimes.sh note",
-      );
-    }
+  test("the release publishes the note", () => {
+    expect(runs(images["release-publish"]).join("\n")).toContain(
+      "restorable-runtimes.sh note",
+    );
   });
 });

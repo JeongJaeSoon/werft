@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import {
   engineApiKey,
@@ -38,7 +37,7 @@ const mirror = {
   },
 };
 
-const formerTraceId = () => `wed_${randomBytes(32).toString("base64url")}`;
+const traceId = () => `egress-trace-${crypto.randomUUID()}`;
 
 /**
  * The header fields of the first request real git sends its proxy when it
@@ -98,7 +97,7 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
   "real git in the engine's environment",
   () => {
     test("sends the egress trace ID to the proxy with its first request", async () => {
-      const trace = `egress-trace-${crypto.randomUUID()}`;
+      const trace = traceId();
       const fields = await gitProxyRequest((proxy) =>
         runtimeEnvironment(
           { ...baseConfig, egressTraceId: trace },
@@ -110,20 +109,7 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
       );
     }, 20_000);
 
-    test("sends one of the former shape as the password", async () => {
-      const token = formerTraceId();
-      const fields = await gitProxyRequest((proxy) =>
-        runtimeEnvironment(
-          { ...baseConfig, egressTraceId: token },
-          { HTTPS_PROXY: proxy, https_proxy: proxy },
-        ),
-      );
-      expect(fields.get("proxy-authorization")).toBe(
-        `Basic ${btoa(`werft:${token}`)}`,
-      );
-    }, 20_000);
-
-    test("sends the proxy no credentials when the attempt has no token", async () => {
+    test("sends the proxy no credentials when the attempt has no trace id", async () => {
       const fields = await gitProxyRequest((proxy) =>
         runtimeEnvironment(baseConfig, {
           HTTPS_PROXY: proxy,
@@ -134,6 +120,79 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
     }, 20_000);
   },
 );
+
+describe("the engine's own logs, metrics and traces", () => {
+  const telemetry = {
+    endpoint: "http://127.0.0.1:4000/key",
+    signals: ["metrics", "traces"],
+    includeContent: false,
+    metrics: "delta",
+  } as const;
+  const added = (given: ClaudeRuntimeConfig["telemetry"]) => {
+    const before = runtimeEnvironment(baseConfig);
+    const after = runtimeEnvironment({
+      ...baseConfig,
+      ...(given === undefined ? {} : { telemetry: given }),
+    });
+    expect(after).toMatchObject(before);
+    return Object.fromEntries(
+      Object.entries(after).filter(([name]) => !(name in before)),
+    );
+  };
+
+  test("nothing in the engine's environment says a word of them while none are sent", () => {
+    expect(added(undefined)).toEqual({});
+    expect(
+      Object.keys(runtimeEnvironment(baseConfig)).filter((name) =>
+        /OTEL|TELEMETRY/.test(name),
+      ),
+    ).toEqual([]);
+  });
+
+  test("[보안] without the words, every switch that adds some is set to off", () => {
+    expect(added({ ...telemetry, signals: [...telemetry.signals] })).toEqual({
+      CLAUDE_CODE_ENABLE_TELEMETRY: "1",
+      CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1",
+      OTEL_LOGS_EXPORTER: "none",
+      OTEL_METRICS_EXPORTER: "otlp",
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/json",
+      OTEL_EXPORTER_OTLP_ENDPOINT: telemetry.endpoint,
+      OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: "delta",
+      OTEL_METRICS_INCLUDE_ACCOUNT_UUID: "false",
+      OTEL_LOG_USER_PROMPTS: "0",
+      OTEL_LOG_ASSISTANT_RESPONSES: "0",
+      OTEL_LOG_TOOL_DETAILS: "0",
+      OTEL_LOG_TOOL_CONTENT: "0",
+      OTEL_LOG_RAW_API_BODIES: "0",
+    });
+  });
+
+  test("with the words, all but the raw bodies are on, and a signal not chosen is not written", () => {
+    const environment = added({
+      ...telemetry,
+      signals: ["logs"],
+      includeContent: true,
+      metrics: null,
+    });
+    expect(environment).toMatchObject({
+      OTEL_LOGS_EXPORTER: "otlp",
+      OTEL_METRICS_EXPORTER: "none",
+      OTEL_TRACES_EXPORTER: "none",
+      OTEL_LOG_USER_PROMPTS: "1",
+      OTEL_LOG_ASSISTANT_RESPONSES: "1",
+      OTEL_LOG_TOOL_DETAILS: "1",
+      OTEL_LOG_TOOL_CONTENT: "1",
+      OTEL_LOG_RAW_API_BODIES: "0",
+    });
+    expect(environment).not.toHaveProperty(
+      "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+    );
+    expect(environment).not.toHaveProperty(
+      "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE",
+    );
+  });
+});
 
 describe("runtime profiles", () => {
   test("session values reach the engine while platform values take precedence", () => {
@@ -278,7 +337,7 @@ describe("runtime profiles", () => {
       CLAUDE_CONFIG_DIR: "/tenant/config",
       HOME: "/tenant/home",
       LANG: "C.UTF-8",
-      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin",
+      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin:/tenant/home/.cargo/bin",
       TMPDIR: expect.any(String),
     });
     expect(environment.HOST_PRIVATE_VALUE).toBeUndefined();
@@ -359,7 +418,7 @@ describe("runtime profiles", () => {
       // What makes a tool's bun or node script follow the proxy variables.
       NODE_USE_ENV_PROXY: "1",
       NO_PROXY: "localhost,127.0.0.1,::1",
-      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin",
+      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin:/tenant/home/.cargo/bin",
       TMPDIR: expect.any(String),
       http_proxy: "http://egress-proxy:3128",
       https_proxy: "http://egress-proxy:3128",
@@ -370,8 +429,9 @@ describe("runtime profiles", () => {
   });
 
   test("puts the egress trace ID into the proxy variables and not the bypass list", () => {
+    const trace = traceId();
     const environment = runtimeEnvironment(
-      { ...baseConfig, egressTraceId: "wed_marker" },
+      { ...baseConfig, egressTraceId: trace },
       {
         PATH: "/bin",
         HTTPS_PROXY: "http://egress-proxy:3128",
@@ -380,22 +440,20 @@ describe("runtime profiles", () => {
       },
     );
     expect(environment.HTTPS_PROXY).toBe(
-      "http://werft:wed_marker@egress-proxy:3128/",
+      `http://${trace}:none@egress-proxy:3128/`,
     );
     expect(environment.http_proxy).toBe(
-      "http://werft:wed_marker@egress-proxy:3128/",
+      `http://${trace}:none@egress-proxy:3128/`,
     );
     expect(environment.NO_PROXY).toBe("localhost");
     expect("HTTP_PROXY" in environment).toBe(false);
   });
 
-  test("tells git to send that token as Basic at once, and nothing when there is no token", () => {
+  test("tells git to send the trace id as Basic at once, and nothing when there is none", () => {
     const host = { PATH: "/bin", HTTPS_PROXY: "http://egress-proxy:3128" };
     expect(
-      runtimeEnvironment(
-        { ...baseConfig, egressTraceId: formerTraceId() },
-        host,
-      ).GIT_HTTP_PROXY_AUTHMETHOD,
+      runtimeEnvironment({ ...baseConfig, egressTraceId: traceId() }, host)
+        .GIT_HTTP_PROXY_AUTHMETHOD,
     ).toBe("basic");
     expect(
       "GIT_HTTP_PROXY_AUTHMETHOD" in runtimeEnvironment(baseConfig, host),

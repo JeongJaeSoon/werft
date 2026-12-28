@@ -159,18 +159,22 @@ export function workRoutes({
         .slice(0, Number(query.get("limit") ?? 50));
       return json(200, { items, next_cursor: null });
     },
-    "GET /v1/sessions/counts": () =>
-      json(200, {
+    // None of them has ended: a count of the ended ones is of nothing.
+    "GET /v1/sessions/counts": (request: Request) => {
+      const states = new URL(request.url).searchParams.get("admission_state");
+      const counted = states?.split(",").includes("closed") ? 0 : total;
+      return json(200, {
         counts: {
           queued: 0,
           running: 0,
           needs_input: 0,
-          idle: total,
+          idle: counted,
           failed: 0,
           stopped: 0,
           cut_off: 0,
         },
-        total,
-      }),
+        total: counted,
+      });
+    },
   };
 }

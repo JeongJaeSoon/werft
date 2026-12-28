@@ -108,7 +108,7 @@ async function run() {
   logged = [];
   const one = replica();
   await one.passAt(start - 60_000);
-  for (const offset of [0, 1_200, 2_400]) await one.passAt(start + offset);
+  for (const offset of [0, 2_000, 4_000]) await one.passAt(start + offset);
   return logged;
 }
 
@@ -363,9 +363,9 @@ describe("the scheduled channel kind check", () => {
     const next = moment + 86_400_000;
     day += 1;
     await one.passAt(next);
-    await one.passAt(next + 1_199);
+    await one.passAt(next + 1_999);
     expect(asked).toEqual(["C1"]);
-    await one.passAt(next + 1_200);
+    await one.passAt(next + 2_000);
     expect(asked).toEqual(["C1", "C2"]);
   });
 
@@ -392,7 +392,7 @@ describe("the scheduled channel kind check", () => {
     const moment = at("2026-12-21T04:00:00Z") + day * 86_400_000;
     const both = [replica(), replica()];
     for (const one of both) await one.passAt(moment - 1_000);
-    for (const offset of [0, 1_200, 2_400]) {
+    for (const offset of [0, 2_000, 4_000]) {
       await Promise.all(both.map((one) => one.passAt(moment + offset)));
     }
     expect(asked).toEqual(["C1", "C2"]);
@@ -608,12 +608,12 @@ describe("the check's step in the slack pass", () => {
 });
 
 describe("the check's settings", () => {
-  test("default to 04:00 UTC once a day; a save leaves one receipt", async () => {
+  test("default to every hour; a save leaves one receipt", async () => {
     const store = createPostgresInstallationConfigStore(db);
     const source = createInstallationConfigSource({ store, warn: () => {} });
     const view = await source.view();
     expect(view.slack_channel_kind_check_utc_minute.default).toBe(240);
-    expect(view.slack_channel_kind_check_interval_hours.default).toBe(24);
+    expect(view.slack_channel_kind_check_interval_hours.default).toBe(1);
     const userId = randomUUID();
     await db.insert(schema.users).values({
       id: userId,

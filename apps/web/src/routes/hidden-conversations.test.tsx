@@ -302,18 +302,16 @@ describe("숨긴 대화 목록", () => {
     );
     const cells = async (id: string) => {
       const row = (
-        await screen.findByText(short(id), { selector: "code" })
+        await screen.findByText(short(id), { selector: "td:nth-child(2) code" })
       ).closest("tr") as HTMLElement;
       return [...row.querySelectorAll("td")].map((cell) => cell.textContent);
     };
     const [, , ...rest] = await cells(unseen.name_id);
     expect(rest.slice(0, 4)).toEqual(["—", "—", "—", "—"]);
-    expect(rest.at(-1)).toBe("프라이머리 오너에게 부탁");
+    expect(rest.at(-1)).toBe("");
     expect(rest.at(-2)).not.toContain("정서윤");
-    await screen.findByText("이준우");
-    expect((await cells(booked.name_id)).at(-1)).toBe(
-      "프라이머리 오너에게 부탁",
-    );
+    await screen.findAllByText("이준우");
+    expect((await cells(booked.name_id)).at(-1)).toBe("");
     expect(screen.queryByRole("button", { name: /삭제 취소/ }) === null).toBe(
       true,
     );
@@ -332,7 +330,8 @@ describe("숨긴 대화 목록", () => {
       },
     });
     const user = await setupUser();
-    await screen.findByText("이준우");
+    // Whose it is, and who hid it.
+    await screen.findAllByText("이준우");
     const box = screen.getByRole("searchbox", {
       name: "사람, 에이전트, ID로 찾기",
     });

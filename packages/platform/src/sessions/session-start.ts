@@ -10,6 +10,7 @@ import {
   startRepositoryOf,
 } from "@werft-ai/contracts";
 import {
+  agentPrivateError,
   type Caller,
   decideReach,
   isAgentPrivate,
@@ -27,9 +28,11 @@ import { sessionExtensionsOf } from "../extensions/index.ts";
 import { operatorUnmetered } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { deriveSessionTitle } from "../titles/index.ts";
+import { carryRefused } from "./carry-refusals.ts";
 import { namedRelease, type SessionStartRequest } from "./named-release.ts";
 import { notRunnable } from "./not-runnable.ts";
 import type {
+  AcceptSessionInput,
   AcceptSessionTask,
   SessionInputOrigin,
   ToldChannels,
@@ -46,6 +49,20 @@ import type {
 } from "./session-service-deps.ts";
 import { startShareOf } from "./session-share-service.ts";
 import { startRepositoryRefusal } from "./start-repositories.ts";
+
+/** What a key stands for: sent again for anything else, it is a conflict. */
+const startHash = (input: {
+  body: SessionStartRequest;
+  fork?: { id: string };
+  carry?: AcceptSessionInput["carry"];
+}) =>
+  payloadHash(
+    input.fork !== undefined
+      ? { fork: input.fork.id }
+      : input.carry !== undefined
+        ? { ...input.body, carry: input.carry.sessionId }
+        : input.body,
+  );
 
 /** Starting a session: the release it pins, who may start it, and on what. */
 export function sessionStart(
@@ -121,7 +138,11 @@ export function sessionStart(
   // earlier acceptance of the same key is answered otherwise.
   async function hiddenStart(
     actor: Caller,
-    input: { idempotencyKey: string; body: SessionStartRequest },
+    input: {
+      idempotencyKey: string;
+      body: SessionStartRequest;
+      carry?: AcceptSessionInput["carry"];
+    },
     target: { agentId: string; releaseId: string },
   ): Promise<CreateSessionResponse> {
     await requirePermitted(authorization, actor, "session.submit", {
@@ -133,7 +154,7 @@ export function sessionStart(
     const result = await inputs.acceptInputAtomic({
       principal: actor,
       idempotencyKey: input.idempotencyKey,
-      payloadHash: payloadHash(input.body),
+      payloadHash: startHash(input),
       // The write refuses before it reads it.
       repository: null,
       agentReleaseId: target.releaseId,
@@ -142,6 +163,8 @@ export function sessionStart(
       limits: await inputLimits(),
     });
     if (result.outcome === "replayed") return result.response;
+    // They were shown the session, so its agent's being there is no news.
+    if (input.carry !== undefined) throw agentPrivateError();
     // Whatever else the write found (a key reused for another body, a key
     // that does not reach this agent, a requester gone) is something a missing
     // release never reaches, so it says what a missing release says.
@@ -176,12 +199,16 @@ export function sessionStart(
          * `body.message` says by the time it is sent again.
          */
         fork?: { id: string; linkId?: string };
+        /** As `AcceptSessionInput.carry`: the request is that session's id. */
+        carry?: AcceptSessionInput["carry"];
         /** As `AcceptSessionInput.threadLinkId`. */
         threadLinkId?: string;
         /** As `AcceptSessionInput.accountAskId`; needs `private`. */
         accountAskId?: string;
         /** As `AcceptSessionInput.handoffId`. */
         handoffId?: string;
+        /** Of handed work: whose channel the conversation is. */
+        giverAgentId?: string;
       },
     ): Promise<CreateSessionResponse> {
       if (input.accountAskId !== undefined && input.shareScope !== "private") {
@@ -264,12 +291,25 @@ export function sessionStart(
         (await deps.releases?.agentGitHubSettings(release.agent_id)) ?? null,
         release.policy_pins.github,
       );
-      const repositoryId = startRepositoryOf(
-        input.body.repository_id,
-        policy,
-        release.repository_id,
-      );
-      const sent = input.body.attached_repository_ids;
+      // Cloning is one of the connected tools: where the channel keeps those
+      // off, a session starts with no repository.
+      const cloned =
+        deps.tools === undefined ||
+        input.parentConversationId === undefined ||
+        (
+          await deps.tools({
+            agentId: input.giverAgentId ?? release.agent_id,
+            parentConversationId: input.parentConversationId,
+          })
+        ).refused === null;
+      const repositoryId = cloned
+        ? startRepositoryOf(
+            input.body.repository_id,
+            policy,
+            release.repository_id,
+          )
+        : null;
+      const sent = cloned ? input.body.attached_repository_ids : [];
       const refusal = await startRepositoryRefusal(catalog, {
         policy,
         repositoryId,
@@ -366,10 +406,9 @@ export function sessionStart(
       const result = await inputs.acceptInputAtomic({
         principal: actor,
         idempotencyKey: input.idempotencyKey,
-        payloadHash: payloadHash(
-          input.fork === undefined ? input.body : { fork: input.fork.id },
-        ),
+        payloadHash: startHash(input),
         ...(input.fork === undefined ? {} : { fork: input.fork }),
+        ...(input.carry === undefined ? {} : { carry: input.carry }),
         callerSubject: actor.subject,
         ...(callerLimited === null ? {} : { callerLimited }),
         ...(extensions === undefined ? {} : { extensions }),
@@ -452,10 +491,14 @@ export function sessionStart(
       if (result.outcome === "fork_not_copied") {
         throw forkNotCopied(result.status);
       }
+      if (result.outcome === "carry_refused") {
+        throw carryRefused(result.reason, sourceDeleted);
+      }
       return accepted(result, {
         // The agent turned private since the policy decided: a start answers
         // it as a release that is not there, as it does a requester who left.
-        agent_private: NOT_FOUND,
+        agent_private:
+          input.carry === undefined ? NOT_FOUND : agentPrivateError,
         source_deleted: sourceDeleted,
         unsupported: () =>
           extensionRefusal ??

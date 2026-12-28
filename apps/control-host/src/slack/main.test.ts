@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { slackOutboxPresentation, slackOutboxText } from "@werft-ai/chat-slack";
+import {
+  SLACK_WERFT_ICON_URL,
+  slackOutboxPresentation,
+  slackOutboxText,
+} from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -27,7 +31,6 @@ import {
   slackOutboundDeps,
   slackOutboxPass,
   slackOutboxPassSettings,
-  slackRepositoryViews,
   slackRoleSettings,
   slackRoleStartup,
   slackRoutineStep,
@@ -37,6 +40,7 @@ import {
   slackWaitMs,
   tellSlackRequester,
 } from "./main.ts";
+import { slackRepositoryViews } from "./repository-views.ts";
 
 const KEY = randomBytes(32).toString("hex");
 const base = {
@@ -55,17 +59,16 @@ function failure(start: () => unknown): string {
 
 describe("slack role startup", () => {
   test("takes the master key and reads no provider key", () => {
-    const { secretKey } = slackRoleStartup(base);
-    expect(secretKey).toBeInstanceOf(SecretKey);
+    expect(slackRoleStartup(base).kind).toBe("key");
   });
 
   test("reads no file catalog setting: a leftover one no longer stops it", () => {
-    const { secretKey } = slackRoleStartup({
+    const key = slackRoleStartup({
       ...base,
       PLATFORM_CONFIG_DIR: "/c",
       SESSION_CATALOG_JSON: "{}",
     });
-    expect(secretKey).toBeInstanceOf(SecretKey);
+    expect(key.kind).toBe("key");
   });
 
   test("a bad master key or setting stops it before any pass", () => {
@@ -83,7 +86,7 @@ describe("slack role startup", () => {
   // One pass child serves pass after pass, each building a handler: a timer
   // a handler starts outlives its pass and keeps reading a closed pool.
   test("a pass's handler leaves no timer running in the pass child", () => {
-    const { secretKey } = slackRoleStartup(base);
+    const secretKey = SecretKey.fromHex(KEY, "test");
     const original = globalThis.setInterval;
     const started: ReturnType<typeof setInterval>[] = [];
     globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
@@ -132,9 +135,7 @@ describe("slack role startup", () => {
       { SLACK_ROLE_TASK_REPLY_WAIT_SEC: "-1" },
       { SLACK_ROLE_INPUT_HOLD_SEC: "soon", SLACK_ROLE_CLOSE_LINKS: "on" },
     ]) {
-      expect(slackRoleStartup({ ...base, ...env }).secretKey).toBeInstanceOf(
-        SecretKey,
-      );
+      expect(slackRoleStartup({ ...base, ...env }).kind).toBe("key");
     }
   });
 });
@@ -154,8 +155,6 @@ describe("the pass's Slack send", () => {
     const tracer = createOtelTracer({
       serviceName: "werft-slack",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) {
@@ -707,6 +706,33 @@ test("a pass sends the answers of the turns it ended before any other step, and 
   expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
+// The other half of the api role's, in conversation-turns-wiring.test.ts.
+test("every Slack call of a pass goes through what hears a private channel", async () => {
+  const source = await Bun.file(new URL("./main.ts", import.meta.url)).text();
+  const from = source.indexOf("async function slackPass(");
+  const pass = source.slice(from, source.indexOf("\n}\n", from));
+  const heard = `const calling = hearingPrivateChannels({
+      db,
+      secretKey,
+      logger,
+      apiUrl: slackApiUrlFrom(environment),
+      ...slackSend(otel),
+    });
+    const send = { fetch: calling.fetch };`;
+  expect(pass).toContain(heard);
+  // No step makes a way to Slack of its own past the one above.
+  const rest = pass.replace(heard, "");
+  expect(rest).not.toMatch(/slackSend\(|slackApiUrlFrom\(|\bfetch\b/);
+  // These bring their own, so what hears comes last over it.
+  const outbound = rest.slice(rest.indexOf("wireSlackOutbound({"));
+  expect(outbound.slice(0, outbound.indexOf("});"))).toEndWith(
+    "...send,\n    ",
+  );
+  expect(rest.match(/slackSessionHandler\(\{[^}]*\}/)?.[0]).toContain(
+    "...send,",
+  );
+});
+
 test("each drain of the outbox is handed what the role keeps between passes", async () => {
   const source = await Bun.file(new URL("./main.ts", import.meta.url)).text();
   const drain = source.slice(
@@ -790,6 +816,7 @@ describe("tellSlackRequester", () => {
     );
     expect(told).toBe(true);
     const body = {
+      tells: "taskConnect" as const,
       text: SLACK_NOTICE_MESSAGES.en.taskConnect,
       locale: "en" as const,
       link_url,
@@ -802,7 +829,7 @@ describe("tellSlackRequester", () => {
         elements: [
           {
             type: "mrkdwn",
-            text: `ℹ️ Werft notice · ${slackOutboxText(body)}`,
+            text: `👉 ${slackOutboxText(body)}`,
             verbatim: true,
           },
         ],
@@ -816,7 +843,8 @@ describe("tellSlackRequester", () => {
         threadTs: "",
         text: slackOutboxText(body),
         blocks: notice.blocks,
-        username: "Payments Agent",
+        username: "Werft · Payments Agent",
+        iconUrl: SLACK_WERFT_ICON_URL,
       },
     ]);
   });

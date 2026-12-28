@@ -91,6 +91,17 @@ export const permissionClassifierSchema = z
   })
   .strict();
 
+/**
+ * The folder a tool call was made in, as a worker sends it: a path within the
+ * session's workspace, `WORKSPACE_ROOT` for the workspace itself, null for any
+ * place outside it. Never a whole path of the worker's.
+ */
+export const workingFolderSchema = z
+  .string()
+  .min(1)
+  .regex(/^(?!\/|\.\.(?:\/|$))/)
+  .nullable();
+
 // presentPendingRequest's result: message keys, not text; each surface words them.
 export const toolRequestPresentationSchema = z.object({
   verb: z.object({
@@ -99,6 +110,10 @@ export const toolRequestPresentationSchema = z.object({
   }),
   target: z.string().nullable(),
   excerpt: z.string().nullable(),
+  folder: z.string().min(1).nullable().optional().meta({
+    description:
+      "The folder a command or a search was called in, or a file tool given a path that is not whole: a path within the session's workspace ending in `/`, `.` for the workspace itself, and null for a place outside it. Absent for any other tool, and when the worker did not say.",
+  }),
   // Absent from a server older than it too: show what else there is.
   details: z
     .array(
@@ -191,7 +206,7 @@ export const endingNoticeItemSchema = z.object({
   // Null for an agent GET /v1/sessions does not name to the caller.
   agent_name: z.string().nullable(),
   asked_as: z.enum(ENDING_ASKED_AS_VALUES.map((stored) => apiName(stored))),
-  // `wait_expired`: the session is still open; a request in it expired.
+  // Only `closed` ended the session (ENDING_CAUSE_VALUES).
   cause: z.enum(ENDING_CAUSE_VALUES),
   ended_at: timestampSchema,
   // For an admin who cannot see the session; else empty.

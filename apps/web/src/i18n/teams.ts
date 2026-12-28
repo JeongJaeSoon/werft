@@ -42,7 +42,7 @@ export const teamsKo = {
   "teams.channel.results": "찾은 공개 채널",
   "teams.channel.hintNoApp":
     "이 워크스페이스에 설치된 Slack 앱이 없어 이름으로 찾을 수 없습니다. 채널 ID나 채널 링크를 붙여 넣으세요.",
-  "teams.channel.saved": "관리 채널을 {channel}(으)로 정했습니다.",
+  "teams.channel.saved": "관리 채널을 정했습니다: {channel}",
   "teams.channel.cleared": "관리 채널을 비웠습니다.",
   "teams.delete": "팀 삭제",
   "teams.deleted": "팀을 삭제했습니다: {name}",
@@ -119,9 +119,6 @@ export const teamsKo = {
   "teams.directory.adminNote":
     "팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다.",
   "teams.directory.admins": "어드민: {names}",
-  "teams.directory.adminNoteManages":
-    "구성원 이메일과 팀의 이번 달 사용액은 {place}에서 봅니다.",
-  "teams.directory.adminPlace": "관리 > 구성원 > 팀",
   "teams.directory.manage": "관리에서 바꾸기",
   "teams.directory.pick": "팀을 고르면 구성원과 맡은 에이전트가 보입니다.",
   "teams.directory.detailLabel": "팀 정보",
@@ -255,9 +252,6 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.agentsNone": "This team manages no agents.",
   "teams.directory.adminNote": "Admins create teams and add or remove people.",
   "teams.directory.admins": "Admins: {names}",
-  "teams.directory.adminNoteManages":
-    "Members' email addresses and what a team used this month are in {place}.",
-  "teams.directory.adminPlace": "Admin > Members > Teams",
   "teams.directory.manage": "Change in admin",
   "teams.directory.pick":
     "Pick a team to see its people and the agents it manages.",
@@ -394,9 +388,6 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.directory.adminNote":
     "チームの作成や人の追加・削除は管理者が行います。",
   "teams.directory.admins": "管理者: {names}",
-  "teams.directory.adminNoteManages":
-    "メンバーのメールアドレスとチームの今月の使用額は{place}で確認できます。",
-  "teams.directory.adminPlace": "管理 > メンバー > チーム",
   "teams.directory.manage": "管理で変更",
   "teams.directory.pick":
     "チームを選ぶと、メンバーと担当エージェントが表示されます。",

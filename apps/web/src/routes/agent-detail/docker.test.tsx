@@ -60,26 +60,27 @@ function routes({
 }
 
 const group = async () =>
-  within(await screen.findByRole("radiogroup", { name: "Docker" }));
+  within(await screen.findByRole("group", { name: "Docker" }));
 
 test("keyboard selection confirms blocking, cancels safely and saves only the two Docker policies", async () => {
   const { api, patches } = routes();
   renderAt(page, api);
-  const radios = await group();
+  const choices = await group();
   expect(screen.getByText("켜짐 (acme/web 저장소의 설정 파일)")).toBeTruthy();
-  const follow = radios.getByRole("radio", { name: "저장소 설정을 따름" });
-  const block = radios.getByRole("radio", { name: "막음" });
+  const follow = choices.getByRole("button", { name: "저장소 설정을 따름" });
+  const block = choices.getByRole("button", { name: "막음" });
   const user = await setupUser();
+  // The choice in use asks nothing and saves nothing.
   await user.click(follow);
-  await user.keyboard("{ArrowDown>}");
+  await user.tab();
+  await user.keyboard("{Enter}");
   const dialog = await screen.findByRole("alertdialog");
-  await user.keyboard("{/ArrowDown}");
   expect(dialog.textContent).toContain(
     "실행 중인 세션은 다음에 다시 열 때부터 Docker 없이 시작합니다.",
   );
   await user.click(within(dialog).getByRole("button", { name: "취소" }));
   expect(patches).toEqual([]);
-  expect(follow.getAttribute("aria-checked")).toBe("true");
+  expect(follow.getAttribute("aria-pressed")).toBe("true");
   await user.click(block);
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
@@ -87,7 +88,7 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
     }),
   );
   await screen.findByText("꺼짐 (에이전트 관리자나 어드민이 막음)");
-  expect(block.getAttribute("aria-checked")).toBe("true");
+  expect(block.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(follow.hasAttribute("disabled")).toBe(false));
   await user.click(follow);
   await screen.findByText("켜짐 (acme/web 저장소의 설정 파일)");
@@ -107,7 +108,7 @@ test("a repository names the env lines no session can take", async () => {
     ],
   });
   renderAt(page, api);
-  await screen.findByText("이 이름은 쓸 수 없음: XDG_CONFIG_HOME, PAGER");
+  await screen.findAllByText("이 이름은 쓸 수 없음: XDG_CONFIG_HOME, PAGER");
 });
 
 for (const [locale, said, off] of [
@@ -128,11 +129,11 @@ for (const [locale, said, off] of [
 test("a refused save keeps the old choice even when Docker is unavailable", async () => {
   const { api, patches } = routes({ fail: true });
   renderAt(page, api);
-  const radios = await group();
+  const choices = await group();
   const user = await setupUser();
   const section = screen.getByText(DOCKER_ON_NOT_YET.ko).closest("section");
   if (!section) throw new Error("missing Docker section");
-  await user.click(radios.getByRole("radio", { name: "막음" }));
+  await user.click(choices.getByRole("button", { name: "막음" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
       name: "막기",
@@ -141,22 +142,22 @@ test("a refused save keeps the old choice even when Docker is unavailable", asyn
   await within(section).findByRole("alert");
   expect(patches).toEqual([{ docker_policy: "blocked" }]);
   expect(
-    radios
-      .getByRole("radio", { name: "저장소 설정을 따름" })
-      .getAttribute("aria-checked"),
+    choices
+      .getByRole("button", { name: "저장소 설정을 따름" })
+      .getAttribute("aria-pressed"),
   ).toBe("true");
 });
 
 test("a reader sees both choices locked and cannot patch the agent", async () => {
   const { api, patches } = routes({ member: true });
   renderAt(page, api);
-  const radios = await group();
+  const choices = await group();
   await screen.findByText(/보기만 할 수 있습니다/);
   expect(
-    radios.getAllByRole("radio").map((el) => el.hasAttribute("disabled")),
+    choices.getAllByRole("button").map((el) => el.hasAttribute("disabled")),
   ).toEqual([true, true]);
   const user = await setupUser();
-  await user.click(radios.getByRole("radio", { name: "막음" }));
+  await user.click(choices.getByRole("button", { name: "막음" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(patches).toEqual([]);
 });
@@ -165,8 +166,8 @@ test("older agent responses default to following repositories without claiming a
   renderAt(page, routes({ legacy: true }).api);
   expect(
     (await group())
-      .getByRole("radio", { name: "저장소 설정을 따름" })
-      .getAttribute("aria-checked"),
+      .getByRole("button", { name: "저장소 설정을 따름" })
+      .getAttribute("aria-pressed"),
   ).toBe("true");
   expect(screen.getByText("저장소 설정을 확인할 수 없음")).toBeTruthy();
 });
@@ -235,9 +236,9 @@ for (const [locale, list, labels] of [
       read,
     }));
     renderAt(page, routes({ configs }).api, locale);
-    const rows = within(
-      await screen.findByRole("list", { name: list }),
-    ).getAllByRole("listitem");
+    const rows = within(await screen.findByRole("table", { name: list }))
+      .getAllByRole("row")
+      .slice(1);
     expect(rows).toHaveLength(labels.length);
     for (const [i, label] of labels.entries()) {
       expect(

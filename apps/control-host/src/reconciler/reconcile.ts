@@ -37,8 +37,9 @@ export type ReconcilerRun = {
   // Buffered Slack messages past their time (and of those, the unjudged), or
   // of a channel no longer heard; and ended judgment batches past M1's window.
   judgmentBufferPurged: JudgmentBufferPurge;
-  // Marks of deleted and edited Slack messages nothing points at.
-  slackSourceMarksPurged: { deleted: number; edited: number };
+  // Marks of deleted and edited Slack messages nothing points at, and the
+  // edited texts whose message did not come.
+  slackSourceMarksPurged: { deleted: number; edited: number; texts: number };
   // Kept authors of Slack messages nothing points at.
   slackPostAuthorsPurged: number;
   // Channel summary versions no longer current at any time in the last 7
@@ -140,11 +141,12 @@ export async function runReconciler(input: {
     limit: number;
   }): Promise<JudgmentBufferPurge>;
   // Delete and edit marks of Slack messages nothing points at, made more
-  // than the judgment buffer's lifetime and an hour ago.
+  // than the judgment buffer's lifetime and an hour ago; and the edited texts
+  // whose message did not come within 15 minutes.
   purgeSlackSourceMarks(options: {
     dryRun: boolean;
     limit: number;
-  }): Promise<{ deleted: number; edited: number }>;
+  }): Promise<{ deleted: number; edited: number; texts: number }>;
   // Who wrote a Slack message nothing points at any more.
   sweepSlackPostAuthors(options: {
     dryRun: boolean;
@@ -241,7 +243,7 @@ export async function runReconciler(input: {
     .catch((error: unknown) => {
       input.logger.warn("Unanswered requests not parked", {
         dry_run: dryRun,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return [];
     });
@@ -261,7 +263,7 @@ export async function runReconciler(input: {
     .catch((error: unknown) => {
       input.logger.warn("Parked approval waits not reminded", {
         dry_run: dryRun,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return [];
     });
@@ -275,7 +277,7 @@ export async function runReconciler(input: {
     .catch((error: unknown) => {
       input.logger.warn("Session statuses not settled", {
         dry_run: dryRun,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return [];
     });
@@ -328,6 +330,7 @@ export async function runReconciler(input: {
     dry_run: dryRun,
     deleted_count: slackSourceMarksPurged.deleted,
     edited_count: slackSourceMarksPurged.edited,
+    edited_text_count: slackSourceMarksPurged.texts,
   });
   const slackPostAuthorsPurged = await input.sweepSlackPostAuthors({
     dryRun,

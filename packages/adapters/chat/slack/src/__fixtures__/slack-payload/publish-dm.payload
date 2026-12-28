@@ -38,6 +38,7 @@
           }
         ],
         "locale": "en",
+        "tells": "published.person",
         "text": "Your agent is published: Deploy"
       },
       "channelId": "U0PUBLISHER",
@@ -88,6 +89,7 @@
           }
         ],
         "locale": "ja",
+        "tells": "published.person",
         "text": "公開が完了しました: Deploy"
       },
       "channelId": "U0PUBLISHER",
@@ -138,6 +140,7 @@
           }
         ],
         "locale": "ko",
+        "tells": "published.person",
         "text": "게시를 마쳤습니다: Deploy"
       },
       "channelId": "U0PUBLISHER",

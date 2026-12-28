@@ -132,6 +132,7 @@ export function memberNoticeWorld() {
       .where(eq(workspaces.id, workspaceId));
 
     return {
+      workspaceId,
       from,
       to,
       told: (person: { slackUserId: string }) =>

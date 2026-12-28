@@ -65,6 +65,14 @@ const RECOVERED: MemberNotice = {
   kind: "admin_added",
   facts: { owner_name: "민호", by_name: null, via: "operator" },
 };
+const YOU_ADDED: MemberNotice = {
+  kind: "admin_added",
+  facts: { admin_name: "민호", by_name: "지수", via: "you_by_role_change" },
+};
+const YOU_RECOVERED: MemberNotice = {
+  kind: "admin_added",
+  facts: { admin_name: "민호", by_name: null, via: "you_by_operator" },
+};
 
 const message = (
   notice: MemberNotice,
@@ -111,6 +119,26 @@ describe("what a notice says", () => {
       { ...KEY, facts: { key_name: null } },
       "ja",
       "API キーが失効しました\n管理者があなたの API キーを失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
+    ],
+    [
+      { kind: "slack_apps_to_approve", facts: { count: 3 } },
+      "ko",
+      "승인할 Slack 앱이 있습니다\n새 버전의 Werft에 Slack 권한이 더 필요합니다. 회원님이 승인할 앱은 3개입니다. 승인하기 전에는 새 기능만 꺼져 있고 나머지는 그대로 움직입니다.",
+    ],
+    [
+      { kind: "slack_apps_to_approve", facts: { count: 3 } },
+      "en",
+      "Slack apps are waiting for your approval\nThe new version of Werft needs more Slack permissions. You have 3 apps to approve. Until then, only the new features are off and everything else keeps working.",
+    ],
+    [
+      { kind: "slack_apps_to_approve", facts: { count: 1 } },
+      "en",
+      "A Slack app is waiting for your approval\nThe new version of Werft needs more Slack permissions. You have 1 app to approve. Until then, only the new features are off and everything else keeps working.",
+    ],
+    [
+      { kind: "slack_apps_to_approve", facts: { count: 3 } },
+      "ja",
+      "承認待ちの Slack アプリがあります\n新しいバージョンの Werft には Slack の権限の追加が必要です。あなたが承認するアプリは 3 個です。承認するまでは新機能だけがオフになり、ほかはそのまま動作します。",
     ],
     [
       { kind: "test", facts: {} },
@@ -252,7 +280,7 @@ describe("what a notice says", () => {
     [
       ADDED,
       "en",
-      "There is a new admin\n지수 made 민호 an admin. If you didn't expect this, ask them or another admin.",
+      "There is a new admin\n지수 made 민호 an admin. If you didn't expect this, ask 지수 or another admin.",
     ],
     [
       ADDED,
@@ -304,6 +332,36 @@ describe("what a notice says", () => {
       "ja",
       "新しい管理者が追加されました\nサーバーの運用者が민호 さんを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
     ],
+    [
+      YOU_ADDED,
+      "ko",
+      "어드민이 되었습니다\n지수 님이 회원님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.",
+    ],
+    [
+      YOU_ADDED,
+      "en",
+      "You are now an admin\n지수 made you an admin. If you didn't expect this, ask 지수 or another admin.",
+    ],
+    [
+      YOU_ADDED,
+      "ja",
+      "管理者になりました\n지수 さんがあなたを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。",
+    ],
+    [
+      YOU_RECOVERED,
+      "ko",
+      "어드민이 되었습니다\n서버 운영자가 회원님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
+    ],
+    [
+      YOU_RECOVERED,
+      "en",
+      "You are now an admin\nThe server's operator made you an admin. If you didn't expect this, ask the operator.",
+    ],
+    [
+      YOU_RECOVERED,
+      "ja",
+      "管理者になりました\nサーバーの運用者があなたを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
+    ],
   ] as [MemberNotice, "ko" | "en" | "ja", string][])(
     "%o in %s",
     (notice, locale, text) => {
@@ -313,8 +371,20 @@ describe("what a notice says", () => {
 
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
+    const approve: MemberNotice = {
+      kind: "slack_apps_to_approve",
+      facts: { count: 2 },
+    };
     const links = [
-      ...[KEY, RECEIVED, GIVEN, LINKED, UNLINKED, trial, HIDDEN, ADDED],
+      KEY,
+      RECEIVED,
+      GIVEN,
+      LINKED,
+      UNLINKED,
+      trial,
+      HIDDEN,
+      ADDED,
+      approve,
     ].map(
       (notice) =>
         /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
@@ -328,6 +398,7 @@ describe("what a notice says", () => {
       `${CONSOLE}/settings/workspace/integrations/slack`,
       `${CONSOLE}/sessions/hidden/h1`,
       `${CONSOLE}/members`,
+      `${CONSOLE}/agents/slack-approvals`,
     ]);
   });
 
@@ -519,6 +590,7 @@ describe("a pass", () => {
     const swept = await createSlackMemberNotices({
       store: {
         collect: () => Promise.resolve(0),
+        collectScopeAsks: () => Promise.reject(new Error("no such table")),
         claim: () => Promise.resolve(claims.shift() ?? null),
         settle: (claim, result) => {
           settled.push([claim.id, result]);

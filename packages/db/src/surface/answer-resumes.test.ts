@@ -55,6 +55,8 @@ import {
 } from "../testing/spec-pins.ts";
 import { readPlatformMetrics } from "../usage/metrics-reader.ts";
 import { ANSWER_START_MS } from "./answer-resumes.ts";
+import { createPostgresBoundReplyStore } from "./bound-replies.ts";
+import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresConversationProposals } from "./conversation-proposals.ts";
 import {
   conversationReplyDedupeKey,
@@ -869,6 +871,137 @@ const CANCELLED: Record<string, SlackNoticeMessage> = {
   "the workspace": "taskWorkspaceStopped",
   "the channel": "taskChannelStopped",
 };
+
+/**
+ * A reply M1 spoke to that was left to open work, its unasked turn not begun
+ * (`null`) or not made. `closeWork` ends that work and asks for the reply to
+ * be judged again, as the Slack handler does; `after` is what came of it.
+ */
+async function leftToWork(answer: null | "not_started") {
+  const { ts } = await diedBeforeAnswering("and the changelog?");
+  const work = randomUUID();
+  await client.query(
+    `INSERT INTO sessions (id, owner_id, repo_url, branch, admission_state)
+     VALUES ($1, $2, 'https://github.com/acme/app.git', 'main', 'active')`,
+    [work, workspaceId],
+  );
+  await client.query(
+    `UPDATE conversation_judgments SET grade = 'm1_to_task',
+       work_session_id = $1, rule_decision = 'reply',
+       rule_reason = 'default_reply', answer = $2, answer_due_at = NULL`,
+    [work, answer],
+  );
+  return {
+    async closeWork() {
+      await client.query("UPDATE sessions SET admission_state = 'closed'");
+      return createPostgresBoundReplyStore(db).answerAgain({
+        agentId,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts,
+      });
+    },
+    async after() {
+      const server = serverOf();
+      server.ahead = ANSWER_START_MS + SEC;
+      await server.pass();
+      await server.pass();
+      return { read: server.read, turns: server.turns.length };
+    },
+  };
+}
+
+const GIVEN_UP = [
+  [null, "while it holds"],
+  [null, "once it has ended"],
+  ["not_started", "while it holds"],
+  ["not_started", "once it has ended"],
+] as const;
+
+/** A reply left to work that ends during or after `halt` stays given up. */
+async function staysGivenUp(
+  halt: { stop(): Promise<unknown>; end(): Promise<unknown> },
+  answer: (typeof GIVEN_UP)[number][0],
+  when: (typeof GIVEN_UP)[number][1],
+) {
+  const reply = await leftToWork(answer);
+  await halt.stop();
+  const records = await judgments();
+  expect(records).toMatchObject([
+    { answer: "not_started", answer_resume: "stopped", due: false },
+  ]);
+  if (when === "once it has ended") await halt.end();
+  expect(await reply.closeWork()).toBe(false);
+  expect(await reply.after()).toEqual({ read: [], turns: 0 });
+  if (when === "while it holds") await halt.end();
+  expect(await reply.closeWork()).toBe(false);
+  expect(await reply.after()).toEqual({ read: [], turns: 0 });
+  expect(await judgments()).toEqual(records);
+}
+
+test.each([null, "not_started"] as const)(
+  "a reply left to work (its answer %p) is judged again and answered once the work is closed",
+  async (answer) => {
+    const reply = await leftToWork(answer);
+    expect(await reply.closeWork()).toBe(true);
+    expect(await reply.after()).toEqual({
+      read: [["and the changelog?"]],
+      turns: 1,
+    });
+  },
+);
+
+test.each(GIVEN_UP)(
+  "hiding its conversation gives up a reply left to work (its answer %p), the work closed %s",
+  async (answer, when) => {
+    await client.query(
+      "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
+      [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
+    );
+    const owner = await person(db, workspaceId, "owner");
+    await client.query(
+      "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
+      [workspaceId, idOf(owner)],
+    );
+    const hiding = createPostgresConversationHiding(db, "disabled");
+    const act = () => ({
+      workspaceId,
+      userId: idOf(owner),
+      viewer: {
+        userId: idOf(owner),
+        apiKeyId: null,
+        keyAgentId: null,
+        agentIds: [agentId],
+        privateChannels: [],
+      },
+      all: true,
+      principal: owner,
+      receiptId: randomUUID(),
+    });
+    let hiddenId = "";
+    await staysGivenUp(
+      {
+        async stop() {
+          const done = await hiding.hide({
+            ...act(),
+            ref: { by: "id", id: topicId },
+            reason: "sensitive",
+            keep: [],
+          });
+          if (done.outcome !== "hidden") throw new Error(done.outcome);
+          hiddenId = done.hiddenId;
+        },
+        async end() {
+          expect(await hiding.restore({ hiddenId, ...act() })).toEqual({
+            outcome: "done",
+          });
+        },
+      },
+      answer,
+      when,
+    );
+  },
+);
 
 const taskSecret = () =>
   SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
@@ -1813,6 +1946,11 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     expect(server.read).toEqual([["deploy?"]]);
     expect(server.turns).toEqual([]);
   });
+
+  test.each(GIVEN_UP)(
+    "gives up a reply left to work (its answer %p), the work closed %s",
+    (answer, when) => staysGivenUp(halt, answer, when),
+  );
 
   test("leaves a reply to work going on to its work", async () => {
     await posted("and the changelog?");

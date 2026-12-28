@@ -1,7 +1,6 @@
 import {
   useInfiniteQuery,
   useMutation,
-  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -16,27 +15,30 @@ import {
   Button,
   DisabledReason,
   EmptyState,
-  formatTimestamp,
   LinkTab,
   LinkTabs,
   Page,
   RowList,
   SettingRow,
+  TableTime,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
+import { ExternalLink } from "lucide-react";
+import { Fragment } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
+import { withNodes } from "../components/with-nodes.tsx";
 import {
   errorKey,
   type MessageKey,
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { SessionTabs, useSessionCounts } from "./sessions.tsx";
+import { SessionTabs, useSessionTabCounts } from "./sessions.tsx";
 
 export type CleanupList = "notified" | "deleted" | "deferred";
 export type SessionCleanupsSearch = { readonly tab?: CleanupList };
@@ -74,11 +76,6 @@ const NOTICE = {
   failed: "sessionCleanups.notice.failed",
 } as const satisfies Record<Item["slack_notice"], MessageKey>;
 
-const NOTICE_DETAIL = {
-  no_thread: "sessionCleanups.noticeDetail.no_thread",
-  failed: "sessionCleanups.noticeDetail.failed",
-} as const satisfies Partial<Record<Item["slack_notice"], MessageKey>>;
-
 const DEFERRED_REASON = {
   push_request_undecided:
     "sessionCleanups.deferredReason.push_request_undecided",
@@ -113,26 +110,6 @@ export function sessionCleanupsSearch(
 const listKey = (client: ApiClient, list: CleanupList) =>
   scopedKey(client, "session-cleanups", list);
 
-/**
- * How many of the caller's workspace sessions are deleted and can still be
- * restored; undefined while unknown, or for one who may not list them.
- */
-export function useDeletedCount(): number | undefined {
-  const { client } = useWerft();
-  const lists = useHasPermission("session.workspace_list");
-  const read = useQuery({
-    queryKey: scopedKey(client, "session-cleanups", "counts"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/workspace/session-cleanups", {
-          params: { query: { state: "deleted", limit: 1 } },
-        }),
-      ) as Promise<CleanupPage>,
-    enabled: lists,
-  });
-  return lists ? read.data?.counts.deleted : undefined;
-}
-
 /** The `deleted` list carries the sessions being purged too. */
 const countOf = (counts: Counts, list: CleanupList) =>
   list === "deleted" ? counts.deleted + counts.purging : counts[list];
@@ -159,7 +136,7 @@ function Cleanups() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
-  const sessions = useSessionCounts();
+  const sessions = useSessionTabCounts();
   const { tab = "notified" } = sessionCleanupsSearch(
     useSearch({ strict: false }),
   );
@@ -194,7 +171,7 @@ function Cleanups() {
           void navigate({ to: "/sessions", search: status ? { status } : {} })
         }
       />
-      <LinkTabs aria-label={t("sessionCleanups.tabs")}>
+      <LinkTabs variant="segment" aria-label={t("sessionCleanups.tabs")}>
         {LISTS.map((list) => {
           const count = counts ? countOf(counts, list) : undefined;
           return (
@@ -202,9 +179,9 @@ function Cleanups() {
               key={list}
               asChild
               current={list === tab}
-              count={count}
+              count={count || undefined}
               countLabel={
-                count === undefined
+                !count
                   ? undefined
                   : t("sessionCleanups.tabCount", {
                       count: number.format(count),
@@ -222,7 +199,7 @@ function Cleanups() {
           );
         })}
       </LinkTabs>
-      {counts && counts.purged > 0 ? (
+      {tab === "deleted" && counts && counts.purged > 0 ? (
         <Text variant="meta">
           {t("sessionCleanups.purged", {
             count: number.format(counts.purged),
@@ -242,9 +219,9 @@ function Cleanups() {
         <div className="flex flex-col gap-4">
           <RowList
             variant="joined"
+            framed={false}
             aria-label={t(TAB[tab])}
-            // The settings layout zeroes the row inset; a framed list needs it.
-            className="[--werft-row-padding-x:var(--werft-space-4)]"
+            className="[--werft-row-padding-x:var(--werft-space-0)]"
           >
             {items.map((item) => (
               <CleanupRow key={item.session_id} list={tab} item={item} />
@@ -278,8 +255,7 @@ function CleanupRow({
   readonly list: CleanupList;
   readonly item: Item;
 }) {
-  const { t, locale } = useI18n();
-  const at = (iso: string) => formatTimestamp(iso, locale);
+  const { t } = useI18n();
   const title = item.title ?? t("sessionCleanups.untitled");
   // A deleted session reads as not found until it is restored.
   const name =
@@ -297,71 +273,108 @@ function CleanupRow({
       href={item.slack_permalink}
       target="_blank"
       newTabLabel={t("sessionCleanups.newTab")}
+      className="inline-flex items-center gap-1 font-normal text-description"
     >
       {t("sessionCleanups.slackThread")}
+      <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
     </TextLink>
   ) : null;
-  const lines = linesOf(list, item, t, at);
+  const { when, why } = linesOf(list, item, t);
   return (
     <SettingRow
       title={name}
       badge={<RowBadge list={list} item={item} />}
       description={
         <span className="flex flex-col gap-1">
-          {lines.map((line) => (
-            <span key={line}>{line}</span>
-          ))}
-          {slack ? <span>{slack}</span> : null}
+          {when.length > 0 ? (
+            <span>
+              {when.map(([key, iso], index) => (
+                <Fragment key={key}>
+                  {index > 0 ? " · " : null}
+                  {iso === null ? t(key) : <Dated words={key} iso={iso} />}
+                </Fragment>
+              ))}
+            </span>
+          ) : null}
+          {why ? <span>{why}</span> : null}
+          {slack ? <span className="md:hidden">{slack}</span> : null}
         </span>
       }
       actions={
-        list === "deleted" ? (
-          <RestoreButton item={item} title={title} />
+        slack || list === "deleted" ? (
+          <>
+            {slack ? <span className="max-md:hidden">{slack}</span> : null}
+            {list === "deleted" ? (
+              <RestoreButton item={item} title={title} />
+            ) : null}
+          </>
         ) : undefined
       }
     />
   );
 }
 
+/** Words about a day; the time of that day is a hover or a focus away. */
+function Dated({
+  words,
+  iso,
+}: {
+  readonly words: MessageKey;
+  readonly iso: string;
+}) {
+  const { t, locale } = useI18n();
+  return withNodes((vars) => t(words, vars), {
+    at: <TableTime value={iso} locale={locale} dateAlone />,
+  });
+}
+
+/** When it was used and goes, on one line; and why it is as it is, under it. */
 function linesOf(
   list: CleanupList,
   item: Item,
   t: Translate,
-  at: (iso: string) => string,
-): string[] {
+): {
+  readonly when: readonly (readonly [MessageKey, string | null])[];
+  readonly why: string | undefined;
+} {
   if (list === "deferred") {
-    return [
-      item.deferred_at
-        ? t("sessionCleanups.deferredAt", { at: at(item.deferred_at) })
-        : "",
-      item.deferred_reason
+    return {
+      when: item.deferred_at
+        ? [["sessionCleanups.deferredAt", item.deferred_at]]
+        : [],
+      why: item.deferred_reason
         ? t(
             known(DEFERRED_REASON, item.deferred_reason) ??
               "sessionCleanups.deferredReason.unknown",
           )
-        : "",
-    ].filter(Boolean);
+        : undefined,
+    };
   }
   if (list === "deleted") {
-    return [
-      item.deleted_at
-        ? t("sessionCleanups.deletedAt", { at: at(item.deleted_at) })
-        : "",
-      item.purge_after
-        ? t("sessionCleanups.purgeAfter", { at: at(item.purge_after) })
-        : "",
-      notRestorableText(item, t) ?? "",
-    ].filter(Boolean);
+    return {
+      when: [
+        ...(item.deleted_at
+          ? [["sessionCleanups.deletedAt", item.deleted_at] as const]
+          : []),
+        ...(item.purge_after
+          ? [["sessionCleanups.purgeAfter", item.purge_after] as const]
+          : []),
+      ],
+      why: notRestorableText(item, t),
+    };
   }
-  return [
-    t("sessionCleanups.lastUsed", { at: at(item.last_used_at) }),
-    item.delete_after
-      ? t("sessionCleanups.deleteAfter", { at: at(item.delete_after) })
-      : t("sessionCleanups.deleteAfterPending"),
-    item.slack_notice === "no_thread" || item.slack_notice === "failed"
-      ? t(NOTICE_DETAIL[item.slack_notice])
-      : "",
-  ].filter(Boolean);
+  return {
+    when: [
+      ["sessionCleanups.lastUsed", item.last_used_at],
+      item.delete_after
+        ? ["sessionCleanups.deleteAfter", item.delete_after]
+        : ["sessionCleanups.deleteAfterPending", null],
+    ],
+    why:
+      item.slack_notice === "failed"
+        ? t("sessionCleanups.noticeDetail.failed")
+        : undefined,
+  };
 }
 
 function RowBadge({
@@ -383,12 +396,7 @@ function RowBadge({
       <Badge variant="gray">{t("sessionCleanups.purging")}</Badge>
     ) : null;
   }
-  const variant =
-    item.slack_notice === "failed"
-      ? "red"
-      : item.slack_notice === "sent"
-        ? "gray"
-        : "amber";
+  const variant = item.slack_notice === "failed" ? "red" : "gray";
   const key = known(NOTICE, item.slack_notice);
   return key ? <Badge variant={variant}>{t(key)}</Badge> : null;
 }

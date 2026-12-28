@@ -48,6 +48,12 @@ test("query keys", () => {
     agentSessions: keys.agentSessions("id-1"),
     sessionUsage: keys.sessionUsage("id-1"),
     sessionShare: keys.sessionShare("id-1"),
+    sessionShareAccess: keys.sessionShareAccess("id-1", {
+      userIds: ["id-2"],
+      teamIds: ["id-3"],
+    }),
+    sessionCarriedTurns: keys.sessionCarriedTurns("id-1"),
+    sessionCarry: keys.sessionCarry("id-1"),
     pendingRequests: keys.pendingRequests("id-1"),
     sessionTurns: keys.sessionTurns("id-1"),
     sessionCheckpoints: keys.sessionCheckpoints("id-1"),
@@ -104,7 +110,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(48);
+  expect(factories.length).toBe(51);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
@@ -113,7 +119,12 @@ test("query options and the request each query makes", async () => {
     const optionsForQuery =
       name === "memberPermissionsQuery"
         ? queries.memberPermissionsQuery(client, 7, "id-1")
-        : factory(client, "id-1");
+        : name === "sessionShareAccessQuery"
+          ? queries.sessionShareAccessQuery(client, "id-1", {
+              userIds: ["id-2"],
+              teamIds: ["id-3"],
+            })
+          : factory(client, "id-1");
     const { queryFn, ...options } = optionsForQuery as {
       queryFn: (context: { pageParam: null }) => Promise<unknown>;
     };

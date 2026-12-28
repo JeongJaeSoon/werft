@@ -256,6 +256,41 @@ describe("API connections as stored", () => {
     expect(JSON.stringify(audit).includes(value)).toBe(false);
   });
 
+  test("a change of the requests a key goes with moves on when the connection last changed and by whom, until its key is saved again", async () => {
+    const { ws, admin } = await world();
+    const other = await person(db, ws, "owner");
+    const api = management();
+    const { id } = await api.create(admin, null, registration());
+    const save = () =>
+      api.putKey(admin, null, id, {
+        fields: [{ field_no: 1, value: fakeKey() }],
+      });
+    const last = async () => {
+      const { connections } = await api.list(admin);
+      const found = connections.find((one) => one.id === id);
+      if (found === undefined) throw new Error("the connection is not listed");
+      return { at: Date.parse(found.updated_at), by: found.updated_by };
+    };
+    await save();
+    const saved = await last();
+    expect(saved.by).toBe(idOf(admin));
+    // The same as saved changes nothing.
+    await api.update(other, id, { methods: null });
+    expect(await last()).toEqual(saved);
+
+    await Bun.sleep(2);
+    await api.update(other, id, { methods: ["POST"] });
+    const changed = await last();
+    expect(changed.by).toBe(idOf(other));
+    expect(changed.at).toBeGreaterThan(saved.at);
+
+    await Bun.sleep(2);
+    await save();
+    const again = await last();
+    expect(again.by).toBe(idOf(admin));
+    expect(again.at).toBeGreaterThan(changed.at);
+  });
+
   test("[보안] a change is recorded with its level, name and addresses and no character of the value", async () => {
     const { ws, admin } = await world();
     const api = management();
@@ -1182,6 +1217,7 @@ describe("API connections as stored", () => {
     // The names a repository file may not set: by name, by prefix and an
     // engine's settings.
     for (const name of [
+      "OTEL_EXPORTER_OTLP_HEADERS",
       "EDITOR",
       "NPM_CONFIG_REGISTRY",
       "DISABLE_PROMPT_CACHING_HAIKU",

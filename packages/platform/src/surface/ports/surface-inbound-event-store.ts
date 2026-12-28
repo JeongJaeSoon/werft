@@ -6,7 +6,7 @@ import type {
   SlackInboundDropReason,
   ThreadReplyRule,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-store.ts";
+import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-said.ts";
 
 /** How posts that waited too long end: how old, and the line for their writers. */
 export type SurfaceInboundExpiry = {
@@ -110,14 +110,19 @@ export type InboundInputReceipt = {
 /**
  * An unmentioned message the receive path holds for the judgment: its text and
  * poster, kept in its topic until the buffer's lifetime ends. Its row completes
- * without it when a delete or edit mark of the message came first, or the
- * channel stopped listening meanwhile.
+ * without it when a delete mark of the message came first, or an edit whose
+ * text was not kept, or the channel stopped listening meanwhile.
  */
 export type BufferedInputReceipt = {
   topicId: ConversationTopicId;
   channelId: string;
   ts: string;
-  buffered: { body: string; slackUserId: string };
+  buffered: {
+    body: string;
+    slackUserId: string;
+    /** The edit `body` is the text of (ISO), one marked before it was taken. */
+    editedAt?: string;
+  };
   /**
    * Held for its own judgment, not a batch's: `m1_engaged`, a reply in a thread
    * the agent took part in that has no session; or a reply in a thread bound to
@@ -214,6 +219,8 @@ export interface SurfaceInboundEventStore {
    * agent took that message already, and records the agent's engagement in
    * it, once per message. A buffered message is held instead, with no
    * engagement. A stopped post's held row goes, and its line is enqueued.
+   * False when the lease is gone, or when a buffered message was edited while
+   * it was handled: the row is then given back with its edited text.
    */
   complete(
     fence: SurfaceInboundFence,

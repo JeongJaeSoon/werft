@@ -570,7 +570,7 @@ describe("the session's GitHub pull requests", () => {
     expect(rows[1]?.querySelector("a")?.getAttribute("target")).toBe("_blank");
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(/acme\/demo#1열림$/),
-      expect.stringMatching(/acme\/demo#2\+84−12머지됨$/),
+      expect.stringMatching(/acme\/demo#2\+84−12병합됨$/),
       expect.stringMatching(/acme\/demo#3닫힘/),
     ]);
     // The files themselves are not listed: the API counts them only.
@@ -978,7 +978,7 @@ describe("the session's GitHub pull requests", () => {
     });
     await openOutputs();
     const refusals = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     failing = true;
     await failAgain(services, "github-refusals");
@@ -1011,11 +1011,14 @@ describe("the session's GitHub pull requests", () => {
       })[0];
     await waitFor(() => expect(read()?.state.data === undefined).toBe(false));
     expect(
-      screen.queryByRole("region", { name: "최근 GitHub 거절" }) === null,
+      screen.queryByRole("region", { name: "최근 거절된 GitHub 작업" }) ===
+        null,
     ).toBe(true);
     failing = true;
     await failAgain(services, "github-refusals");
-    const refusals = screen.getByRole("region", { name: "최근 GitHub 거절" });
+    const refusals = screen.getByRole("region", {
+      name: "최근 거절된 GitHub 작업",
+    });
     const alert = within(refusals).getByRole("alert");
     expect(alert.textContent).toContain("불러오지 못했습니다");
     expect(alert.textContent?.includes(STALE)).toBe(false);
@@ -1051,7 +1054,7 @@ describe("the session's GitHub pull requests", () => {
     );
     await openOutputs();
     const refusals = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     const rows = within(refusals).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -1076,16 +1079,68 @@ describe("the session's GitHub pull requests", () => {
     );
     await openOutputs();
     const refusals = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     const rows = within(refusals).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(
-        /^머지가 꺼져 있음 \(에이전트 GitHub 설정 또는 워크스페이스 상한\)PR 머지 · /,
+        /^이 에이전트는 PR 병합이 꺼져 있습니다\. 에이전트의 GitHub 설정과 앱 연동 > GitHub에서 모두 켜져 있어야 합니다\.PR 병합 · /,
       ),
     ]);
     expect(refusals.textContent).not.toMatch(/merge_off|agentGitHub/);
   });
+
+  test.each([
+    [
+      "ko",
+      "최근 거절된 GitHub 작업",
+      ["Werft 설정에서 거절", "Werft에서 거절", "GitHub에서 거절"],
+    ],
+    [
+      "en",
+      "Recently refused GitHub work",
+      ["Refused by Werft settings", "Refused by Werft", "Refused by GitHub"],
+    ],
+    [
+      "ja",
+      "最近拒否された GitHub の作業",
+      ["Werft の設定で拒否", "Werft が拒否", "GitHub が拒否"],
+    ],
+  ] as const)(
+    "a refusal says whether Werft's settings, Werft or GitHub refused it (%s)",
+    async (locale, title, by) => {
+      const user = await setupUser();
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        pulled(
+          [],
+          outputs,
+          (
+            [
+              "merge_off",
+              "not_own_pull_request",
+              "app_permission_missing",
+            ] as const
+          ).map((reason_code, at) => ({
+            receipt_id: `019a0000-0000-7000-8000-0000000000c${at}`,
+            operation: "merge_pull_request" as const,
+            purpose: "merge" as const,
+            reason_code,
+            created_at: AT,
+          })),
+        ),
+        locale,
+      );
+      await user.click(
+        await screen.findByRole("tab", { name: /^(결과물|Outputs|成果物)/ }),
+      );
+      const refusals = await screen.findByRole("region", { name: title });
+      const rows = within(refusals).getAllByRole("listitem");
+      expect(rows.map((row) => row.textContent?.split(" · ")[1])).toEqual([
+        ...by,
+      ]);
+    },
+  );
 });
 
 describe("the session's GitHub work", () => {

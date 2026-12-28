@@ -11,16 +11,13 @@ import {
   Code,
   CopyButton,
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   Field,
   FieldError,
   FieldLabel,
-  focusBack,
   formatTableDateTime,
   Input,
   Link,
@@ -51,6 +48,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useMe } from "../../../auth/guard.tsx";
 import {
   useAgentAction,
   useManagesAgent,
@@ -65,6 +63,13 @@ import {
 import { reasonCodeOf } from "../../workspace-slack.tsx";
 import type { SlackApp } from "./actions.ts";
 import { Outcome, RecheckButton, RecheckError } from "./app.tsx";
+import {
+  ChannelSettingsWindow,
+  type SharedUse,
+  SharedUseLink,
+  SharedUseRows,
+  sharedChannelLine,
+} from "./channel-settings.tsx";
 import {
   EmergencyStopDialog,
   EmergencyStopLine,
@@ -282,8 +287,9 @@ const CHANGED = {
 } as const satisfies Record<"slack" | "web", Record<"by" | "anon", MessageKey>>;
 
 /**
- * What a channel is listened to for: every message, or mentions only. Under a
- * channel moved to mentions, who moved it and when, since Slack's own button
+ * What a channel is listened to for: every message, or mentions only. A
+ * channel shared with another organization has no such choice. Under a channel
+ * moved to mentions, who moved it and when, since Slack's own button
  * moves it too.
  */
 function ListenRow({
@@ -301,38 +307,26 @@ function ListenRow({
   readonly onChange: (listen: Listen) => void;
 }) {
   const { t, locale } = useI18n();
-  const sharedId = useId();
-  const shared = row.external_shared === true;
   const changed = row.listen === "mention" ? row.listen_changed : null;
   return (
     <SettingRow
       stackOnPhone
       title={t("agentSlack.listen.column")}
       meta={
-        <>
-          {shared ? (
-            <Text as="span" id={sharedId} variant="sub">
-              {t("agentSlack.listen.sharedOnly")}
-            </Text>
-          ) : null}
-          {changed ? (
-            <Text as="span" variant="sub">
-              {t(
-                CHANGED[changed.via][changed.by_name === null ? "anon" : "by"],
-                {
-                  name: changed.by_name ?? "",
-                },
-              )}
-              {" · "}
-              {new Intl.DateTimeFormat(
-                locale,
-                Date.now() - Date.parse(changed.at) < WEEK_MS
-                  ? { weekday: "long" }
-                  : { month: "short", day: "numeric" },
-              ).format(new Date(changed.at))}
-            </Text>
-          ) : null}
-        </>
+        changed ? (
+          <Text as="span" variant="sub">
+            {t(CHANGED[changed.via][changed.by_name === null ? "anon" : "by"], {
+              name: changed.by_name ?? "",
+            })}
+            {" · "}
+            {new Intl.DateTimeFormat(
+              locale,
+              Date.now() - Date.parse(changed.at) < WEEK_MS
+                ? { weekday: "long" }
+                : { month: "short", day: "numeric" },
+            ).format(new Date(changed.at))}
+          </Text>
+        ) : undefined
       }
       actions={
         <span className={SELECT_CELL}>
@@ -343,12 +337,10 @@ function ListenRow({
             value={row.listen}
             aria-disabled={busy}
             aria-invalid={refusalId !== undefined}
-            aria-describedby={refusalId ?? (shared ? sharedId : undefined)}
+            aria-describedby={refusalId}
             onChange={(event) => onChange(event.target.value as Listen)}
           >
-            {/* The server refuses every message of a channel other
-              organizations read. */}
-            <NativeSelectOption value="free" disabled={shared}>
+            <NativeSelectOption value="free">
               {t(LISTEN_LABEL.free)}
             </NativeSelectOption>
             <NativeSelectOption value="mention">
@@ -658,6 +650,7 @@ export function SlackChannels({
     return () => clearTimeout(timer);
   }, [input]);
   const manages = useManagesAgent();
+  const sharedAllowed = useMe()?.workspace?.settings;
   const bindings = useSlackBindings(agentId);
   const channels = useSlackChannels(agentId, query, manages);
   const update = useMutation({
@@ -727,21 +720,29 @@ export function SlackChannels({
   });
   const refusalId = useId();
   const refusedRow = update.isError ? update.variables?.row : undefined;
+  const failed = update.isError ? update.variables?.kind : undefined;
+  const refusedUse =
+    failed === "shared_tools" || failed === "shared_files" ? failed : null;
   // A refusal belongs to the one control whose save it refused.
   const refused = (row: Binding, kind: BindingChange["kind"]) =>
     refusedRow?.id === row.id && update.variables?.kind === kind;
   const rows =
     bindings.data?.items.filter((row) => row.surface_kind !== "dm") ?? [];
-  // Slack's channel list leaves an archived channel out, so its name comes
-  // from a lookup by id.
-  const archivedIds = rows.flatMap((row) =>
-    row.membership?.error === ARCHIVED_ERROR &&
+  // The picker's list is read a page at a time and leaves archived channels
+  // out, so the names it did not bring come from a lookup by id. Slack tells
+  // nothing of a deleted channel.
+  const unnamedIds = rows.flatMap((row) =>
+    row.status !== "gone" &&
     row.external_surface_id &&
     !names[row.external_surface_id]
       ? [row.external_surface_id]
       : [],
   );
-  const archivedNames = useSlackChannelNames(agentId, archivedIds);
+  const lookedUpNames = useSlackChannelNames(
+    agentId,
+    unnamedIds,
+    manages && !channels.isPending,
+  );
   const listed = [
     ...new Map(
       channels.data?.pages.flatMap((page) =>
@@ -781,16 +782,20 @@ export function SlackChannels({
           channel_id: row.external_surface_id,
           mode,
           // A channel that hears nothing is in use again by hearing
-          // everything; otherwise only its own select sends `listen`, so a
-          // channel the server moved to mention stays there.
+          // everything it may; otherwise only its own select sends `listen`,
+          // so a channel the server moved to mention stays there.
           ...(mode === "on" && row.listen === "off"
-            ? { listen: "free" as const }
+            ? {
+                listen: row.external_shared
+                  ? ("mention" as const)
+                  : ("free" as const),
+              }
             : {}),
         },
       });
   };
   const edit = (
-    kind: "report" | "listen" | "account",
+    kind: "report" | "listen" | "account" | SharedUse,
     row: Binding,
     name: string,
     changed: Omit<BindingEdit, "channel_id">,
@@ -821,18 +826,17 @@ export function SlackChannels({
     const known = row.external_surface_id
       ? names[row.external_surface_id]
       : undefined;
-    const lookedUp = archivedNames.data?.items.find(
+    const lookedUp = lookedUpNames.data?.items.find(
       (item) => item.id === row.external_surface_id,
     );
-    const archivedName =
-      row.membership?.error === ARCHIVED_ERROR
-        ? (known?.name ??
-          (lookedUp?.state === "known" ? lookedUp.name : undefined))
-        : undefined;
-    if (archivedName) return t("slack.archivedChannel", { name: archivedName });
-    if (known) return `#${known.name}`;
+    const archived = row.membership?.error === ARCHIVED_ERROR;
+    const name =
+      known?.name ?? (lookedUp?.state === "known" ? lookedUp.name : undefined);
+    if (name)
+      return archived ? t("slack.archivedChannel", { name }) : `#${name}`;
     return t(
-      row.surface_kind === "private_channel" || lookedUp?.state === "unknown"
+      row.surface_kind === "private_channel" ||
+        (archived && lookedUp?.state === "unknown")
         ? "slack.privateChannel"
         : "slack.channelId",
       { id: row.external_surface_id ?? "" },
@@ -867,7 +871,9 @@ export function SlackChannels({
           <InviteCopy command={invite} notify={notify} />
         </span>
       );
-    return null;
+    return row.external_shared && inUse(row)
+      ? t(sharedChannelLine(row, sharedAllowed))
+      : null;
   };
   const badgesOf = (row: Binding, name: string) => {
     const pausedAt = guestPausedAt(row);
@@ -875,6 +881,9 @@ export function SlackChannels({
       <>
         {row.surface_kind === "private_channel" ? (
           <VisibilityBadge isPrivate />
+        ) : null}
+        {row.external_shared ? (
+          <Badge variant="gray">{t("sharedChannels.badge")}</Badge>
         ) : null}
         {row.home ? <Badge variant="gray">{t("slack.home")}</Badge> : null}
         {pausedAt ? <GuestPause at={pausedAt} name={name} /> : null}
@@ -979,7 +988,7 @@ export function SlackChannels({
       {update.error ? (
         <div>
           <FieldError id={refusalId}>
-            {refusedRow === undefined
+            {refusedRow === undefined || refusedUse
               ? slackFailure(update.error, t)
               : update.variables?.kind === "account"
                 ? t("slack.agentAccount.failed", {
@@ -1153,6 +1162,8 @@ export function SlackChannels({
                       return (
                         <SettingRow
                           key={row.id}
+                          // As tall with one line as with two.
+                          className="min-h-[calc(--spacing(10)+var(--werft-row-line-gap)+2*var(--werft-row-padding-y))]"
                           title={<ChannelName>{name}</ChannelName>}
                           badge={badgesOf(row, name)}
                           description={whyOf(row, name)}
@@ -1173,26 +1184,21 @@ export function SlackChannels({
         onClose={() => setStopTarget(null)}
         onDone={setNotice}
       />
-      <Dialog
+      <ChannelSettingsWindow
+        title={t("slack.channelSettingsOf", { channel: openName })}
+        note={
+          openRow?.external_shared ? t("sharedChannels.mentionsOnly") : null
+        }
         open={openRow !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setOpened(null);
-        }}
+        opener={settingsOpener}
+        onClose={() => setOpened(null)}
       >
-        <DialogContent
-          aria-describedby={undefined}
-          onCloseAutoFocus={(event) => focusBack(settingsOpener.current)(event)}
-        >
-          {openRow ? (
-            <>
-              <DialogHeader>
-                <DialogTitle className="[overflow-wrap:anywhere]">
-                  {t("slack.channelSettingsOf", { channel: openName })}
-                </DialogTitle>
-              </DialogHeader>
-              {messages}
-              {/* The dialog has its own margin. */}
-              <RowList variant="joined" framed={false} className="[&>li]:px-0">
+        {openRow ? (
+          <>
+            {messages}
+            {/* The window has its own margin. */}
+            <RowList variant="joined" framed={false} className="[&>li]:px-0">
+              {openRow.external_shared ? null : (
                 <ListenRow
                   row={openRow}
                   name={openName}
@@ -1200,40 +1206,48 @@ export function SlackChannels({
                   refusalId={refused(openRow, "listen") ? refusalId : undefined}
                   onChange={(listen) => changeListen(openRow, openName, listen)}
                 />
-                <ReportRow
+              )}
+              <ReportRow
+                row={openRow}
+                name={openName}
+                defaultNow={defaultReportNow}
+                busy={update.isPending}
+                refusalId={refused(openRow, "report") ? refusalId : undefined}
+                onChange={(mode) => changeReport(openRow, openName, mode)}
+              />
+              {openRow.external_shared ? (
+                <SharedUseRows
+                  row={openRow}
+                  allowed={sharedAllowed}
+                  busy={update.isPending}
+                  refused={refusedUse}
+                  refusalId={refusalId}
+                  onChange={(use, on) =>
+                    edit(use, openRow, openName, { [use]: on })
+                  }
+                />
+              ) : // An older server sends no switch and would refuse one.
+              openRow.agent_account === undefined ? null : (
+                <AgentAccountRow
                   row={openRow}
                   name={openName}
-                  defaultNow={defaultReportNow}
                   busy={update.isPending}
-                  refusalId={refused(openRow, "report") ? refusalId : undefined}
-                  onChange={(mode) => changeReport(openRow, openName, mode)}
+                  refusalId={
+                    refused(openRow, "account") ? refusalId : undefined
+                  }
+                  onChange={(on) => changeAccount(openRow, openName, on)}
                 />
-                {/* An older server sends no switch and would refuse one. */}
-                {openRow.agent_account === undefined ? null : (
-                  <AgentAccountRow
-                    row={openRow}
-                    name={openName}
-                    busy={update.isPending}
-                    refusalId={
-                      refused(openRow, "account") ? refusalId : undefined
-                    }
-                    onChange={(on) => changeAccount(openRow, openName, on)}
-                  />
-                )}
-              </RowList>
-              <DialogFooter>
-                <DialogClose asChild>
-                  <Button type="button" variant="outline">
-                    {t("common.close")}
-                  </Button>
-                </DialogClose>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+              )}
+            </RowList>
+            {openRow.external_shared ? (
+              <SharedUseLink allowed={sharedAllowed} />
+            ) : null}
+          </>
+        ) : null}
+      </ChannelSettingsWindow>
       <Dialog open={picking} onOpenChange={setPicking}>
         <DialogContent
+          closeLabel={t("common.close")}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             (locked

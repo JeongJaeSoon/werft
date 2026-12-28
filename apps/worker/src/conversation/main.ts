@@ -6,7 +6,7 @@ import {
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
-import { imageVersion } from "@werft-ai/observability";
+import { imageVersion, startProcess } from "@werft-ai/observability";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { imageRuntime } from "../composition.ts";
 import {
@@ -17,6 +17,8 @@ import {
 import { messageOf } from "../message-of.ts";
 import { denySameUserInspection } from "../process-hardening.ts";
 import { createConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
+import { createWorkerLogLines } from "../telemetry/log-lines.ts";
 import { TELEMETRY_SHUTDOWN_MS } from "../worker-host-types.ts";
 import {
   type ConversationRuntimeEnvironment,
@@ -54,10 +56,12 @@ export async function main(
   door: { tokenFile?: string } = {},
 ): Promise<void> {
   const config = conversationRuntimeConfigFromEnv(environment);
+  const logLines = createWorkerLogLines();
   const logger = createConsoleLogger({
     level: environment.LOG_LEVEL,
     service: CONVERSATION_RUNTIME_SERVICE,
     version: imageVersion(environment),
+    forward: logLines.forward,
   });
   const ignored = removedTimerSettingsWarning(environment);
   if (ignored !== undefined) logger.warn(ignored);
@@ -74,11 +78,13 @@ export async function main(
   );
   const relay = new PermitRelay(
     `${config.egressCredentialUrl.replace(/\/$/, "")}/provider`,
+    { warn: logger.warn },
   );
+  const engineTelemetry = new EngineTelemetryRelay({ warn: logger.warn });
   const sessions = new TopicSessions(
     new TopicDirectories(config.topicsDir),
     relay,
-    { room: room.turns },
+    { room: room.turns, engineTelemetry },
   );
   const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
   // The bearer lives in this process's memory alone, for as long as it runs.
@@ -103,6 +109,7 @@ export async function main(
     bearer: bearer,
     runtimeId,
     requestTimeoutMs: config.requestTimeoutMs,
+    logLines: logLines.lines,
     ...(runtime.eventCodec === undefined ? {} : { codec: runtime.eventCodec }),
   });
   const host = new ConversationHost({
@@ -113,6 +120,7 @@ export async function main(
       relay,
       tools: new ConversationTools(source),
       telemetry,
+      engineTelemetry,
     }),
     sessions,
     logger,
@@ -133,6 +141,7 @@ export async function main(
   } finally {
     for (const { signal, handler } of handlers) process.off(signal, handler);
     relay.stop();
+    engineTelemetry.stop();
   }
 }
 
@@ -157,8 +166,8 @@ export async function healthy(
 }
 
 /**
- * The process's exit code. A run that ends with an error leaves one JSON line
- * with the stack as a field, not the runtime's multi-line dump.
+ * The process's exit code. A run that ends with an error leaves one log line,
+ * not the runtime's multi-line dump.
  */
 export async function exitCodeOf(
   run: () => Promise<void>,
@@ -171,9 +180,8 @@ export async function exitCodeOf(
     const refused = error instanceof WorkerGatewayRequestError;
     logger.error("conversation_runtime.exited", {
       reason: refused ? "영구 오류라 종료" : "오류로 종료",
-      ...(refused ? { status: error.status, code: error.code } : {}),
-      error: messageOf(error),
-      stack: error instanceof Error ? error.stack : undefined,
+      ...(refused ? { status: error.status } : {}),
+      error: error instanceof Error ? error : new Error(messageOf(error)),
     });
     return 1;
   }
@@ -186,6 +194,7 @@ if (import.meta.main) {
   // First: before the launch environment is read and long before the engine,
   // which shares this uid, is started.
   denySameUserInspection();
+  startProcess({ service: CONVERSATION_RUNTIME_SERVICE });
   process.exit(
     await exitCodeOf(
       () => main(),

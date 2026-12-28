@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runsOutsideTransaction } from "./migrate.ts";
-import { readJournal } from "./migration-journal.ts";
+import {
+  type JournalEntry,
+  readBaseline,
+  readJournal,
+} from "./migration-journal.ts";
 
 // Tables that grow with use. DDL that rewrites one, or scans it under a lock
 // that blocks writes, stalls the API for as long as the table is large; a
@@ -80,19 +84,23 @@ export const GROWING_TABLES: readonly string[] = [
   "memory_derivations",
   "memory_documents",
   "memory_dropped_paths",
+  "memory_folders",
   "memory_harvest_answers",
   "memory_harvest_refusals",
   "memory_index_lines",
   "memory_mounts",
+  "memory_moves",
   "memory_promotions",
   "memory_revisions",
   "memory_tombstones",
   "model_call_added_days",
+  "model_call_archives",
   "model_call_day_hours",
   "model_call_day_places",
   "model_call_day_sums",
   "model_calls",
   "no_approver_notices",
+  "package_versions",
   "pending_requests",
   "permission_grants",
   "provider_usage",
@@ -104,6 +112,7 @@ export const GROWING_TABLES: readonly string[] = [
   "routine_proposals",
   "routine_runs",
   "session_achievements",
+  "session_carried_turns",
   "session_cleanups",
   "session_commit_attributions",
   "session_ending_notices",
@@ -112,21 +121,26 @@ export const GROWING_TABLES: readonly string[] = [
   "session_forks",
   "session_links",
   "session_model_usage",
+  "session_opened_files",
   "session_outcomes",
+  "session_package_versions",
   "session_pre_metering_cost",
   "session_progress_notes",
   "session_pushes",
   "session_repository_attachments",
   "session_repository_commands",
   "session_repository_pins",
+  "session_sent_files",
   "session_share_targets",
   "session_shares",
+  "session_signal_windows",
   "session_stops",
   "session_title_requests",
   "session_unread_files",
   "sessions",
   "slack_emoji_asks",
   "slack_finish_tells",
+  "slack_held_files",
   "slack_inbound_events",
   "slack_member_notices",
   "slack_outbox",
@@ -165,7 +179,11 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "github_webhook_settings",
     "installation_config",
     "login_settings",
+    "monitoring_connections",
+    "monitoring_metric_turns",
+    "monitoring_signal_states",
     "neutral_field_progress",
+    "package_advisory_list",
     "scheduler_pass_totals",
     "session_cleanup_sweep",
     "settings_generation",
@@ -177,6 +195,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   "counts summed per name, model, status or duration": [
     "provider_usage_totals",
     "tool_call_outcomes",
+    "turn_failed_totals",
     "turn_settled_totals",
   ],
   "rows go once their work is done, or within about a day": [
@@ -185,6 +204,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "execution_queue_samples",
     "github_app_manifest_states",
     "github_installation_states",
+    "installation_host_addresses",
     "mention_thread_statuses",
     "pending_deletion_records",
     "provider_call_line",
@@ -195,6 +215,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "setup_links",
     "slack_app_cleanups",
     "slack_install_states",
+    "telemetry_sender_tokens",
     "unassigned_sessions",
   ],
   "one per person, their account, or their group": [
@@ -274,6 +295,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "github_installation_snapshots",
     "github_packages_settings",
     "github_workspace_settings",
+    "key_custody",
     "login_providers",
     "look_around_marks",
     "memory_workspace_settings",
@@ -305,10 +327,6 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   "one per GitHub App": ["github_webhook_mismatches"],
   "one per GitHub rate limit": ["outcome_refresh_quotas"],
 };
-
-// Migrations up to this one were reviewed when the rules were written
-// and have run on every installation; only later ones are checked.
-const SAFETY_CHECKED_AFTER_IDX = 200;
 
 const VOLATILE_DEFAULT =
   /\bDEFAULT\s+[^,;]*\b(gen_random_uuid|uuid_generate_v\d\w*|random|clock_timestamp|timeofday|nextval)\s*\(/i;
@@ -448,17 +466,17 @@ function rerunProblems(statement: string, undone: Set<string>): string[] {
   return problems;
 }
 
+/** The migrations that run on tables with rows in them. */
+function afterBaseline(folder: string): JournalEntry[] {
+  const { tag } = readBaseline(folder);
+  return readJournal(folder).filter((entry) => entry.tag !== tag);
+}
+
 /** Every rule a migration after the baseline breaks; empty when all hold. */
-export function migrationSafetyProblems(
-  folder: string,
-  checkedAfterIdx = SAFETY_CHECKED_AFTER_IDX,
-): string[] {
+export function migrationSafetyProblems(folder: string): string[] {
   const growing = new Set(GROWING_TABLES);
   const problems: string[] = [];
-  for (const entry of readJournal(folder)) {
-    if (entry.idx <= checkedAfterIdx) {
-      continue;
-    }
+  for (const entry of afterBaseline(folder)) {
     const file = `${entry.tag}.sql`;
     const raw = readFileSync(join(folder, file), "utf8");
     const outside = runsOutsideTransaction(
@@ -622,18 +640,13 @@ export function migrationSafetyProblems(
       );
       if (update?.[1] && update[2] && existingGrowing(update[2])) {
         problems.push(
-          `${file}: ${update[1].toUpperCase()} on ${update[2]} inside the migration holds its row locks until the whole migration commits; backfill in batches outside it (0170, 0182)`,
+          `${file}: ${update[1].toUpperCase()} on ${update[2]} inside the migration holds its row locks until the whole migration commits; backfill in batches outside it`,
         );
       }
     }
   }
   return problems;
 }
-
-// Migrations up to this one predate the contract rule; 0270 removed the
-// execution profiles with the release that dropped their workers from the
-// support window.
-const CONTRACT_CHECKED_AFTER_IDX = 273;
 
 // The support window is the current release and the one before it, and a
 // release preparation merged before its tag still ships what follows: with
@@ -979,13 +992,9 @@ export function changelogReleases(
 export function contractProblems(
   folder: string,
   releases = changelogReleases(),
-  checkedAfterIdx = CONTRACT_CHECKED_AFTER_IDX,
 ): string[] {
   const problems: string[] = [];
-  for (const entry of readJournal(folder)) {
-    if (entry.idx <= checkedAfterIdx) {
-      continue;
-    }
+  for (const entry of afterBaseline(folder)) {
     const file = `${entry.tag}.sql`;
     const raw = readFileSync(join(folder, file), "utf8");
     const lastUse = new Map(

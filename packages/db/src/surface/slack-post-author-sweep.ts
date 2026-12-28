@@ -26,7 +26,7 @@ export async function sweepSlackPostAuthors(
     ts: expression(sql`old.ts`),
   };
   return db.transaction(async (tx) => {
-    const old = rowsOf<{ at: string; used: boolean }>(
+    const old = rowsOf<{ at: string; known: boolean }>(
       await tx.execute(sql`
         WITH old AS MATERIALIZED (
           SELECT a.ctid, a.workspace_id, a.team_id, a.channel_id, a.ts
@@ -34,24 +34,37 @@ export async function sweepSlackPostAuthors(
           WHERE a.checked_at < now() - make_interval(secs => ${checkMs / 1000})
           ORDER BY a.checked_at LIMIT ${options.limit}
           FOR UPDATE SKIP LOCKED)
-        SELECT old.ctid::text AS at, (${knownSlackSource(row)} OR EXISTS (
-          SELECT 1 FROM task_proposal_sources p
-          WHERE p.workspace_id = ${row.workspaceId}
-            AND p.team_id = ${row.teamId} AND p.channel_id = ${row.channelId}
-            AND p.ts = ${row.ts})) AS used
+        SELECT old.ctid::text AS at, ${knownSlackSource(row)} AS known
         FROM old`),
     );
-    const at = (used: boolean) =>
-      sql`ctid = ANY(${sql.param(
-        old.flatMap((one) => (one.used === used ? [one.at] : [])),
-      )}::tid[])`;
-    const unused = old.filter(({ used }) => !used).length;
-    if (options.dryRun) return unused;
     // Locked above, so each row is still where it was.
+    const among = (rows: readonly string[]) =>
+      sql`ctid = ANY(${sql.param(rows)}::tid[])`;
+    // Asked apart: every table in one statement costs enough to be compiled.
+    const unused = rowsOf<{ at: string }>(
+      await tx.execute(sql`
+        SELECT old.ctid::text AS at FROM slack_post_authors old
+        WHERE old.${among(old.flatMap(({ at, known }) => (known ? [] : [at])))}
+          AND NOT EXISTS (
+            SELECT 1 FROM task_proposal_sources p
+            WHERE p.workspace_id = ${row.workspaceId}
+              AND p.team_id = ${row.teamId} AND p.channel_id = ${row.channelId}
+              AND p.ts = ${row.ts})
+          AND NOT EXISTS (
+            SELECT 1 FROM session_opened_files f
+            WHERE f.workspace_id = ${row.workspaceId}
+              AND f.team_id = ${row.teamId} AND f.channel_id = ${row.channelId}
+              AND f.ts = ${row.ts})`),
+    ).map(({ at }) => at);
+    if (options.dryRun) return unused.length;
+    const gone = new Set(unused);
+    const used = old.flatMap(({ at }) => (gone.has(at) ? [] : [at]));
     await tx.execute(
-      sql`UPDATE slack_post_authors SET checked_at = now() WHERE ${at(true)}`,
+      sql`UPDATE slack_post_authors SET checked_at = now() WHERE ${among(used)}`,
     );
-    await tx.execute(sql`DELETE FROM slack_post_authors WHERE ${at(false)}`);
-    return unused;
+    await tx.execute(
+      sql`DELETE FROM slack_post_authors WHERE ${among(unused)}`,
+    );
+    return unused.length;
   });
 }

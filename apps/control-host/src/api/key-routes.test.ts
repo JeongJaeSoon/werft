@@ -57,6 +57,9 @@ const EXPECTED = {
   downloadSessionOutput: ALL,
   appendSessionMessage: ALL,
   listSessionTurns: ALL,
+  carrySession: ["personal"],
+  previewSessionCarry: ["personal"],
+  listCarriedTurns: ALL,
   getSessionTurn: ALL,
   continueSessionTurn: ALL,
   streamSessionEvents: ALL,
@@ -134,9 +137,10 @@ function setup() {
       };
     },
   } as unknown as AuthorizationPolicy;
+  const logs = new MemoryLogSink();
   const app = createApiApp({
     identity: web.identity,
-    logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
+    logger: new StructuredLogger({ sinks: [logs] }),
     authorization,
     keyStore: {
       async find(hash) {
@@ -204,7 +208,17 @@ function setup() {
       : reached.length - before === 1;
   }
 
-  return { web, tokens, bareToken, reached, authorized, call, passes };
+  return {
+    app,
+    web,
+    logs,
+    tokens,
+    bareToken,
+    reached,
+    authorized,
+    call,
+    passes,
+  };
 }
 
 const world = setup();
@@ -250,6 +264,36 @@ describe("a key against every declared route", () => {
       }
     });
   }
+});
+
+test("a request refused for what its sender is or sent is an info line, not a warning", async () => {
+  const { app, bareToken, logs, tokens, web } = setup();
+  const send = (method: string, path: string, headers: HeadersInit) =>
+    app.request(path, { method, headers });
+  const bearer = (token: string | undefined) => ({
+    Authorization: `Bearer ${token}`,
+  });
+  const refusals = [
+    [401, await send("GET", "/v1/sessions", {})],
+    [403, await send("GET", "/v1/teams", bearer(tokens.get("personal")))],
+    [403, await send("GET", "/v1/sessions", bearer(bareToken))],
+    // A cookie without the header only the console's own pages send.
+    [403, await send("POST", "/v1/teams", { Cookie: web.cookieFor("owner") })],
+  ] as const;
+  for (const [status, response] of refusals) {
+    expect(response.status).toBe(status);
+  }
+  expect(
+    logs.records
+      .filter(({ message }) => /failed|refused/.test(message))
+      .map(({ level, message }) => [level, message]),
+  ).toEqual([
+    ["info", "API authentication failed"],
+    ["info", "API request refused: route not open to API keys"],
+    ["info", "API request refused for a missing scope"],
+    ["info", "API request refused by CSRF check"],
+  ]);
+  expect(logs.records.map(({ level }) => level)).not.toContain("warn");
 });
 
 describe("a signed-in person on the routes keys no longer reach", () => {

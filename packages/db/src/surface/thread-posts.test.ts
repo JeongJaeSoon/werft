@@ -16,6 +16,7 @@ import {
 import { THREAD_POST_REQUEST_TOOL } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -23,7 +24,10 @@ import { reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
-import { threadPostsLine } from "./thread-post-words.ts";
+import {
+  threadPostsLine,
+  threadPostsParticipation,
+} from "./thread-post-words.ts";
 import { createPostgresThreadPostStore } from "./thread-posts.ts";
 
 // [Security] A personal session attached to a thread posts its results to
@@ -165,15 +169,19 @@ const post = (
   requestId = REQUEST,
 ) => posts().post({ ...of, requestId, text });
 
-/** `by` allows a call that posts `text`, once, as the attempt's turn asked. */
+/**
+ * `by` allows a call that posts `text`, once, as the attempt's turn asked, on
+ * a card that showed `shown`.
+ */
 const approve = (
   of: { sessionId: string; attemptId: string },
   text: string,
   by = OWNER,
+  shown = text,
 ) =>
   client.query(
     `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, tool_use_id, tool, payload, input_hash, expires_at, resolved_at, answered_at, answer, allow_subject)
-     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
+     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text, 'input', jsonb_build_object('text', $6::text)), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
      FROM turns WHERE session_id = $1 AND status = 'running'`,
     [
       of.sessionId,
@@ -190,6 +198,7 @@ const approve = (
         },
         surface: { kind: "web" },
       }),
+      shown,
     ],
   );
 
@@ -219,7 +228,7 @@ const toOwner = (of: { sessionId: string }, dedupeKey: string) => ({
   surfaceUserId: "U0MINJI",
   sessionId: of.sessionId,
   sessionLinkId: null,
-  body: { text: "A line." },
+  body: { tells: "account.silent" as const, text: "A line." },
   dedupeKey,
 });
 
@@ -355,12 +364,24 @@ describe("a post of a session attached to a thread", () => {
     const unsent = async (
       code: string,
       of: { sessionId: string; attemptId: string },
+      text = "The summary.",
     ) => {
-      expect(await post(of, "The summary.")).toBe("posted");
+      expect(await post(of, text)).toBe("posted");
       const [row, ...more] = await claimed();
       if (row === undefined) throw new Error("the post was not claimed");
       expect(more).toEqual([]);
       await outbox().settle(row, { status: "failed", errorCode: code });
+    };
+    /** The session's next turn runs, the one before it over. */
+    const laterTurn = async (of: { sessionId: string; attemptId: string }) => {
+      await client.query(
+        "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1",
+        [of.sessionId],
+      );
+      await client.query(
+        "INSERT INTO turns (session_id, sequence, message, status, attempt_id) VALUES ($1, 2, 'post it again', 'running', $2)",
+        [of.sessionId, of.attemptId],
+      );
     };
     const ends = async () =>
       (
@@ -428,6 +449,49 @@ describe("a post of a session attached to a thread", () => {
       ]);
     });
 
+    test("as an emergency stop ended it, goes anew from a later turn, once, and not from its own", async () => {
+      const of = await session();
+      await unsent("emergency_stopped", of);
+      expect(await post(of, "The summary.")).toBe("undelivered");
+      expect(await claimed()).toEqual([]);
+
+      await laterTurn(of);
+      const told = () =>
+        threadPostsParticipation.threadPosts(
+          db,
+          { ...of, sequence: 3 },
+          { attemptId: of.attemptId, through: 2 },
+        );
+      expect(await told()).toContain("| The summary.");
+      expect(await post(of, "The summary.")).toBe("posted");
+      expect(await post(of, "The summary.")).toBe("duplicate");
+      expect(await ends()).toEqual([
+        ["failed", "posted_again"],
+        ["pending", null],
+      ]);
+      // It is on its way: the agent is told of it no more.
+      expect(await told()).toBeNull();
+    });
+
+    test("as an emergency stop ended it, goes from a later turn only on an approval where posts are reviewed", async () => {
+      const of = await session();
+      await unsent("emergency_stopped", of);
+      await laterTurn(of);
+      await reviewAll(true);
+      expect(await post(of, "The summary.")).toBe("undelivered");
+      expect(await ends()).toEqual([["failed", "emergency_stopped"]]);
+      await approve(of, "The summary.");
+      expect(await post(of, "The summary.")).toBe("posted");
+    });
+
+    test("for another reason, does not go from a later turn by itself, though a stop ended another post", async () => {
+      const of = await session();
+      await unsent("ratelimited", of);
+      await unsent("emergency_stopped", of, "The figures.");
+      await laterTurn(of);
+      expect(await post(of, "The summary.")).toBe("undelivered");
+    });
+
     test("goes once with an older image closing rows beside this one", async () => {
       const of = await session();
       // As its pass closes a row of a session with no link.
@@ -459,7 +523,8 @@ describe("a post of a session attached to a thread", () => {
   });
 
   test("a text part of which is hidden from people is not posted, whichever way the session posts, and nothing of it is kept", async () => {
-    const text = "Wi-Fi password: ask the desk\nTwo people join in April";
+    const password = fakeSecret("strong-password");
+    const text = `Wi-Fi password: ${password}\nTwo people join in April`;
     const of = await session();
     expect(await post(of, text)).toBe("masked");
     await reviewAll(true);
@@ -473,7 +538,9 @@ describe("a post of a session attached to a thread", () => {
         (result as { reason: string }).reason,
       ]),
     ).toEqual([["failed", "post_masked"]]);
-    expect(JSON.stringify(receipts)).not.toMatch(/desk|password|April/);
+    const kept = JSON.stringify(receipts);
+    expect(kept.includes(password)).toBe(false);
+    expect(kept).not.toMatch(/password|April/);
     await reviewAll(false);
     expect(await post(of, "Two people join in April")).toBe("posted");
   });
@@ -761,8 +828,11 @@ describe("the next turn of the thread's own session", () => {
     );
     return slackTs(at);
   }
-  const told = (sessionId: string, sequence = 2) =>
-    threadPostsLine(db, { sessionId, sequence });
+  const told = (
+    sessionId: string,
+    sequence = 2,
+    held = { attemptId: "att-next", through: sequence - 1 },
+  ) => threadPostsLine(db, { sessionId, sequence }, held);
 
   test("is handed what was posted since the last one, oldest first, each as a block of material", async () => {
     const thread = await threads();
@@ -806,6 +876,28 @@ describe("the next turn of the thread's own session", () => {
     const next = await told(thread, 3);
     expect(next).toContain("| A later one.");
     expect(next).not.toContain("The summary.");
+  });
+
+  test("is handed again what the turns after its save were told, when it goes on from that save, and once more only then", async () => {
+    const thread = await threads();
+    await sent("Before the save.", ago(90));
+    await sent("The summary.");
+    await client.query(
+      "UPDATE turns SET delivery_started_at = $2 WHERE session_id = $1 AND sequence = 2",
+      [thread, ago(5)],
+    );
+    await sent("A later one.", ago(2));
+    const held = { attemptId: "att-next", through: 1 };
+    const line = await told(thread, 3, held);
+    expect(line).toContain("| The summary.");
+    expect(line).toContain("| A later one.");
+    expect(line).not.toContain("Before the save.");
+    // The turn it went on with is in the context, saved yet or not.
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status, attempt_id, delivery_started_at) VALUES ($1, 3, 'go on', 'completed', $2, $3)",
+      [thread, held.attemptId, ago(1)],
+    );
+    expect(await told(thread, 4, held)).toBeNull();
   });
 
   test.each(["pending", "sending", "uncertain", "failed"])(
@@ -1130,6 +1222,7 @@ describe("the way a session posts, worked out again at every call", () => {
         session_id: of.sessionId,
         session_link_id: null,
         body: {
+          tells: "account.changed",
           text: "올리는 방식이 바뀌어서 이번 답은 올리지 않았어요. 다시 부탁하면 먼저 보여 드릴게요.",
           locale: "ko",
         },
@@ -1270,6 +1363,19 @@ describe("the way a session posts, worked out again at every call", () => {
     expect(await post(of, SECRET_TEXT)).toBe("unapproved");
     await client.query("DELETE FROM approval_spends");
     await client.query("DELETE FROM pending_requests");
+  });
+
+  test("an approval posts only the text its card showed", async () => {
+    const of = await session();
+    await reviewAll(true);
+    await listed(of);
+    await approve(of, "The summary.", OWNER, "Another text.");
+    expect(await post(of, "The summary.")).toBe("unapproved");
+    expect(await post(of, "Another text.")).toBe("unapproved");
+    expect(await outboxRows()).toEqual([]);
+
+    await approve(of, "The summary.");
+    expect(await post(of, "The summary.")).toBe("posted");
   });
 
   test("an approval kept for the session posts the text it was given on, once, and no other", async () => {

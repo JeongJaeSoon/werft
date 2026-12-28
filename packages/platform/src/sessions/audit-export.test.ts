@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
+import { inOneLimit, type SearchThread } from "@werft-ai/system";
+import {
+  slowToSearch,
+  unsaid,
+  whileChecksFail,
+} from "@werft-ai/testkit/secret-shapes";
 import {
   type AuditBundleRow,
   type AuditExportObjects,
@@ -45,7 +51,10 @@ type PutResult = Awaited<ReturnType<AuditExportObjects["putImmutable"]>>;
  */
 function scene(
   tables: Record<string, Marked[]>,
-  { versioned = true }: { versioned?: boolean } = {},
+  {
+    versioned = true,
+    thread,
+  }: { versioned?: boolean; thread?: SearchThread } = {},
 ) {
   const events: string[] = [];
   const fail: string[] = [];
@@ -79,11 +88,14 @@ function scene(
     async pick(input) {
       asked(`pick ${input.table}`);
       picks.push(input);
-      const [first] = tables[input.table] ?? [];
+      const due = (tables[input.table] ?? []).filter(
+        (row) => !input.except.includes(row.id),
+      );
+      const [first] = due;
       if (first === undefined) return null;
       return {
         workspaceId: first.workspaceId,
-        rows: (tables[input.table] ?? [])
+        rows: due
           .filter((row) => row.workspaceId === first.workspaceId)
           .slice(0, input.maxRows)
           .map(({ workspaceId: _, ...row }) => row),
@@ -154,6 +166,7 @@ function scene(
       settledForMs: name === "receipts" ? 60_000 : 0,
     })),
     now: () => state.clock,
+    ...(thread === undefined ? {} : { thread }),
   });
   return {
     backlog,
@@ -506,14 +519,105 @@ describe("the export of marked audit rows to the bucket", () => {
         settledForMs: 60_000,
         maxRows: 1000,
         maxBytes: 8 * 1024 * 1024,
+        except: [],
       },
       {
         table: "authz_decisions",
         settledForMs: 0,
         maxRows: 1000,
         maxBytes: 8 * 1024 * 1024,
+        except: [],
       },
     ]);
+  });
+
+  test("rows this thread has no time to check go out whole all the same, their secrets hidden", async () => {
+    const { pass, stored, tables } = scene({
+      receipts: [
+        marked("a", { row: `{"note": "all is well"}` }),
+        marked("b", { row: `{"note": "sent ${shaped} now"}` }),
+      ],
+    });
+
+    const done = await whileChecksFail(() => pass());
+
+    expect(done).toMatchObject({ bundles: 2, rows: 2, failed: [] });
+    expect(tables.receipts).toEqual([]);
+    const lines = [...stored.values()].flatMap(({ body }) =>
+      decodeAuditBundle(body).map((line) => unsaid(line, shaped)),
+    );
+    expect(lines.sort()).toEqual([
+      `{"id":"a","version":7,"row":{"note":"all is well"}}`,
+      `{"id":"b","version":7,"row":{"note":"sent [REDACTED] now"}}`,
+    ]);
+  });
+
+  test("a row whose check is not finished is not sent, is told, holds up no other row and goes out in a later pass", async () => {
+    const state = { answers: false, runs: 0 };
+    const { pass, stored, tables } = scene(
+      {
+        receipts: [
+          marked("slow", {
+            row: JSON.stringify({ note: slowToSearch(120_000) }),
+          }),
+          marked("a"),
+          marked("b", { workspaceId: OTHER_WORKSPACE }),
+        ],
+      },
+      {
+        thread: {
+          run: async ({ queries }) => {
+            state.runs += 1;
+            return state.answers
+              ? { answer: { found: queries.map(() => []) } }
+              : { unanswered: "timeout" };
+          },
+        },
+      },
+    );
+    const sent = () =>
+      [...stored.values()].map(({ body }) => idsIn(body).join());
+
+    const first = await pass();
+
+    expect(first).toMatchObject({ bundles: 2, rows: 2, stopped: null });
+    expect(first.failed).toMatchObject([
+      { table: "receipts", error: { code: "TIME_LIMIT" } },
+    ]);
+    expect(sent()).toEqual(["a", "b"]);
+    expect(idsMarked(tables.receipts)).toEqual(["slow"]);
+    expect(state.runs).toBe(1);
+
+    state.answers = true;
+    const second = await pass();
+
+    expect(second).toMatchObject({ bundles: 1, rows: 1, failed: [] });
+    expect(sent()).toEqual(["a", "b", "slow"]);
+    expect(tables.receipts).toEqual([]);
+  });
+
+  test("once the budget is spent one such row is still tried, and the others wait", async () => {
+    let runs = 0;
+    const held = scene(
+      { receipts: [marked("a"), marked("b"), marked("c")] },
+      {
+        thread: {
+          run: async () => {
+            runs += 1;
+            held.state.clock += 5_000;
+            return { unanswered: "timeout" };
+          },
+        },
+      },
+    );
+
+    const done = await whileChecksFail(() => held.pass());
+
+    expect(runs).toBe(1);
+    expect(done).toMatchObject({ bundles: 0, rows: 0 });
+    expect(done.failed).toHaveLength(1);
+    expect(held.stored.size).toBe(0);
+    expect(idsMarked(held.tables.receipts)).toEqual(["a", "b", "c"]);
   });
 
   test("each table's rows from before its trigger are marked a page a pass, and a table whose page fails is still exported", async () => {
@@ -630,7 +734,14 @@ describe("an audit line as it goes out", () => {
   test("a text of megabytes goes out whole", () => {
     const line = JSON.stringify({ note: `a "b" \\ 한글\n`.repeat(300_000) });
     expect(line.length).toBeGreaterThan(4 * 1024 * 1024);
-    expect(redactAuditLine(line) === line).toBe(true);
+    // What the text comes to, not how fast this machine gets there.
+    const shown = inOneLimit(() => redactAuditLine(line), 60_000);
+    expect(shown === line).toBe(true);
+  }, 90_000);
+
+  test("a line there was no time to check is thrown, never written with a gap", async () => {
+    const shown = whileChecksFail(() => redactAuditLine(`{"note": "fine"}`));
+    await expect(shown).rejects.toMatchObject({ code: "TIME_LIMIT" });
   });
 
   test("a member redaction loses is withheld, never written as it was", () => {

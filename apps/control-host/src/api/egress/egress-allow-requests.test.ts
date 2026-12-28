@@ -839,6 +839,12 @@ describe("deciding a request", () => {
     await refused(ws.a, releases[0]?.id ?? "", [["10.0.3.15", 5432, 4]]);
     const { request } = await ask(agentAdmin(), agentsOf.a1, "10.0.3.15", 5432);
     judgment.network = "private";
+    const allows = async () =>
+      (
+        await pool.query(
+          "SELECT id FROM authz_decisions WHERE action = 'workspace.manage'",
+        )
+      ).rows.length;
     expect(
       await refusal(requests.decide(admin(), request.id, allowAll)),
     ).toEqual({
@@ -846,10 +852,12 @@ describe("deciding a request", () => {
       reason: "private_address_unacknowledged",
     });
     expect(await rows()).toEqual([]);
+    expect(await allows()).toBe(0);
     await requests.decide(admin(), request.id, {
       ...allowAll,
       acknowledge_private: true,
     });
+    expect(await allows()).toBe(1);
     expect(await rows()).toEqual([{ agent_id: null, network: "private" }]);
   });
 

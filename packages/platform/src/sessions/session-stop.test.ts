@@ -222,6 +222,28 @@ describe("createSessionStop", () => {
     expect(run.calls).toEqual([]);
   });
 
+  test("a caller who may only view the session is told so, whether the policy or the store finds it, and one that answers errors gets the policy's", async () => {
+    const cancelled = {
+      outcome: "cancelled",
+      cancelled: 1,
+      waits: 0,
+      runningTurnId: "3",
+      closed: false,
+    } as const;
+    for (const run of [
+      stopWith(cancelled, { authorization: policy("deny", "share_view_only") }),
+      stopWith({ outcome: "view_only" }),
+    ]) {
+      expect(await run.result).toEqual({ outcome: "view_only" });
+      expect(await run.restarted()).toEqual({ outcome: "view_only" });
+      await expect(run.restarted("thrown")).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "share_view_only" },
+      });
+      expect(run.calls).not.toContain("interrupt");
+    }
+  });
+
   test("a viewer who holds sessions:read alone stops nothing", async () => {
     const run = stopWith(
       {

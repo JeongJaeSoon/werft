@@ -62,8 +62,11 @@ import {
   PHONE_ROW,
   WRAPPED_CELL,
 } from "../../components/stacked-cells.ts";
+import { dialogOf, useOpened } from "../../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { MemoryCount, MemoryFiles } from "./memory-files.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
+import { shownBody, shownPath } from "./memory-text.ts";
 
 /** Rows one read of a list asks for. */
 const PAGE_SIZE = 50;
@@ -112,25 +115,6 @@ const HELD_CAUSE_LABEL = {
   held_apart: "agent.memory.held.cause.held_apart",
   instructions: "agent.memory.held.cause.instructions",
 } as const satisfies Record<Held["cause"], MessageKey>;
-
-// Format, separator, control and private-use characters: a recorded name may
-// carry one meant to reorder or hide what is drawn beside it.
-const UNDRAWN = /[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/gu;
-
-const named = (char: string) =>
-  `⟨U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
-
-/** The path with every character that is not drawn as itself named instead. */
-function shownPath(path: string): string {
-  return path.replace(UNDRAWN, named);
-}
-
-/** A body drawn the same way, its line breaks and tabs kept. */
-function shownBody(body: string): string {
-  return body.replace(UNDRAWN, (char) =>
-    char === "\n" || char === "\t" ? char : named(char),
-  );
-}
 
 function refusalPagesQuery(
   client: ApiClient,
@@ -198,13 +182,16 @@ function memoryIndexQuery(
   });
 }
 
-/** How the agent uses its memory, and what was not written to it. */
+/** How the agent uses its memory, what is in it and what was not written. */
 export function MemoryTab({
   agentId,
+  teamId,
   manages,
   mounted,
 }: {
   readonly agentId: string;
+  /** The team that manages the agent now. */
+  readonly teamId: string | null;
   /** Admin or the agent's admin: who the server answers. */
   readonly manages: boolean;
   /** Read once the tab has been opened. */
@@ -215,10 +202,17 @@ export function MemoryTab({
     return <Text variant="sub">{t("agent.memory.forbidden")}</Text>;
   }
   return (
-    <div className="flex min-w-0 flex-col gap-8">
-      <MemorySettings agentId={agentId} enabled={mounted} />
+    <div className="flex min-w-0 flex-col gap-5">
+      <MemorySettings agentId={agentId} enabled={mounted}>
+        <MemoryCount agentId={agentId} enabled={mounted} />
+      </MemorySettings>
       <IndexNotice agentId={agentId} enabled={mounted} />
-      <NotWritten agentId={agentId} enabled={mounted} />
+      <MemoryFiles
+        agentId={agentId}
+        teamId={teamId}
+        enabled={mounted}
+        unwritten={<NotWritten agentId={agentId} enabled={mounted} />}
+      />
     </div>
   );
 }
@@ -613,7 +607,10 @@ function HeldBody({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const [open, setOpen] = useState(false);
+  const { open, onOpenChange } = dialogOf(
+    useOpened("held"),
+    `${row.document_id}:${row.revision}`,
+  );
   const read = useQuery({
     queryKey: scopedKey(
       client,
@@ -639,7 +636,7 @@ function HeldBody({
   });
   const path = shownPath(row.path);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button
           type="button"
@@ -650,7 +647,11 @@ function HeldBody({
           {t("agent.memory.held.view")}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[48rem]">
+      <DialogContent
+        phone="page"
+        backLabel={t("agent.memory.held.close")}
+        className="max-h-[85vh] overflow-y-auto sm:max-w-[48rem]"
+      >
         <DialogHeader>
           <DialogTitle>
             <span dir="ltr" translate="no" className="wrap-anywhere font-mono">
@@ -679,7 +680,7 @@ function HeldBody({
             </RouterLink>
           </Link>
         ) : null}
-        <DialogFooter>
+        <DialogFooter closeOnly>
           <DialogClose asChild>
             <Button type="button" variant="outline">
               {t("agent.memory.held.close")}

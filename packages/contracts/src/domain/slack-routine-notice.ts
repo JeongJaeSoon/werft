@@ -1,11 +1,13 @@
 import type { UserLocale } from "../access-control/auth.ts";
+import type { SlackNoticeMessage, SlackSaid } from "./slack-notice-kinds.ts";
 import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 
 /**
  * A line Werft posts about a routine where its runs go: a run's first line
  * (`run_started`, which carries the [Pause]), runs skipped in a row, the
  * routine pausing itself (with the people it tells), a run cut off, a run
- * stopped past its per-run token maximum, and runs a down server let pass.
+ * stopped past its per-run token maximum, runs a down server let pass, and a
+ * run kept from its thread's work for who is in that work's code channel.
  */
 export type RoutineNotice =
   | { kind: "run_started"; name: string; createdBy: string | null }
@@ -25,9 +27,48 @@ export type RoutineNotice =
     }
   | { kind: "run_interrupted"; name: string }
   | { kind: "run_token_max"; tokens: number }
-  | { kind: "server_down"; name: string; count: number };
+  | { kind: "server_down"; name: string; count: number }
+  | { kind: "code_channel_held"; name: string; again: boolean };
 
 const SLACK_USER_ID = /^[UW][A-Z0-9]{2,}$/;
+
+const PAUSED_TELLS = {
+  missed: "routinePausedMissed",
+  run_token_max: "routinePausedRunTokenMax",
+  thread_gone: "routinePausedThreadGone",
+  maker_unseen: "routinePausedMakerUnseen",
+  once_maker_unseen: "routineSkippedMakerUnseen",
+  ignored: "routinePausedIgnored",
+} as const;
+
+function tellsOf(notice: RoutineNotice): SlackNoticeMessage {
+  switch (notice.kind) {
+    case "run_started":
+      return "routineLabel";
+    case "skips_continue":
+      return "routineSkipsContinue";
+    case "paused_itself":
+      return PAUSED_TELLS[notice.cause];
+    case "run_interrupted":
+      return "routineRunInterrupted";
+    case "run_token_max":
+      return "routineRunTokenMax";
+    case "server_down":
+      return "routineServerDown";
+    case "code_channel_held":
+      return notice.again
+        ? "routineCodeChannelHeld"
+        : "routineCodeChannelHeldLast";
+  }
+}
+
+export const routineNoticeSaid = (
+  locale: UserLocale,
+  notice: RoutineNotice,
+): SlackSaid => ({
+  tells: tellsOf(notice),
+  text: routineNoticeText(locale, notice),
+});
 
 function wholeAboveZero(field: string, value: number): string {
   if (!Number.isSafeInteger(value) || value < 1) {
@@ -72,18 +113,10 @@ export function routineNoticeText(
       if (bad !== undefined) {
         throw new RangeError("mentionUserIds must be Slack user ids");
       }
-      const key = {
-        missed: "routinePausedMissed",
-        run_token_max: "routinePausedRunTokenMax",
-        thread_gone: "routinePausedThreadGone",
-        maker_unseen: "routinePausedMakerUnseen",
-        once_maker_unseen: "routineSkippedMakerUnseen",
-        ignored: "routinePausedIgnored",
-      } as const;
       // Checked only where a line says it: one stopped for its maker may
       // have missed no run.
       const text = named(
-        messages[key[notice.cause]].replaceAll("{count}", () =>
+        messages[PAUSED_TELLS[notice.cause]].replaceAll("{count}", () =>
           wholeAboveZero("count", notice.count),
         ),
         notice.name,
@@ -104,6 +137,13 @@ export function routineNoticeText(
           "{count}",
           wholeAboveZero("count", notice.count),
         ),
+        notice.name,
+      );
+    case "code_channel_held":
+      return named(
+        notice.again
+          ? messages.routineCodeChannelHeld
+          : messages.routineCodeChannelHeldLast,
         notice.name,
       );
   }

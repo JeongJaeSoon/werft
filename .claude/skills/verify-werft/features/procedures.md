@@ -140,7 +140,7 @@ ap_web PATCH "/v1/members/$MID" '{"role":"member"}'
 node "$U" "$RUN" login member
 ```
 
-기대: 모두 200. PATCH는 member 객체 자체(`user_id`·`role`), disable/enable은 `member`·`receipt_id`. disable 뒤 `member.disabled_at`이 있고 enable 뒤 null. 마지막 role member. 비활성 때 기존 cookie는 무효가 되므로 다시 로그인한다. 보호된 owner·마지막 owner·사용자 단위 비활성·인수 시나리오는 [access-control.md](access-control.md) a의 별도 계정으로 수행한다.
+기대: 모두 200. PATCH는 member 객체 자체(`user_id`·`role`), disable/enable은 `member`·`receipt_id`. disable 뒤 `member.disabled_at`이 있고 enable 뒤 null. 마지막 role member. 비활성 때 기존 cookie는 무효가 되므로 다시 로그인한다. 보호된 owner·마지막 owner·사용자 단위 비활성 시나리오는 [access-control.md](access-control.md) a의 별도 계정으로 수행한다.
 
 ## P-API-TEAMS — 팀·에이전트 관리자
 
@@ -300,7 +300,7 @@ ap_get '/v1/sessions?status=closed'
 
 기대: 첫 목록 200 `items` 한 개, `next_cursor:null`; id=SID. counts 200 `total:1`, `counts.idle:1`, `queued/running/needs_input/failed/stopped:0`. shared는 자기 세션을 빼므로 빈 items. assigned는 자신이 관리하는 AID의 세션을 포함한다. all도 포함. 잘못된 relation/status는 400. API q는 제목 대소문자 무시 부분 일치·ID prefix이며 최대 200자. 다른 사람의 private 세션은 목록·counts로 넓혀 볼 수 없다([access-control.md](access-control.md) e).
 
-`channel`·`created_by`는 query가 아니다. 응답 필드다. 목록의 `agent`·`created_by`·`channel`·`model`·`repository`를 detail과 비교한다. `created_by`는 takeover 뒤에도 최초 시작한 사람이고 legacy·발급자 없는 key는 null일 수 있다. 소스: `packages/contracts/src/api/session.ts`, `packages/db/src/session-relations.integration.test.ts`.
+`channel`·`created_by`는 query가 아니다. 응답 필드다. 목록의 `agent`·`created_by`·`channel`·`model`·`repository`를 detail과 비교한다. `created_by`는 최초 시작한 사람이고 legacy·발급자 없는 key는 null일 수 있다. 소스: `packages/contracts/src/api/session.ts`, `packages/db/src/session-relations.integration.test.ts`.
 
 ## P-API-SHARE — 제목·공유·관리 열람
 
@@ -324,11 +324,10 @@ ap_as owner
 ap_web POST "/v1/sessions/$SID/share" "$(jq -nc --arg t "$TID" '{scope:"team",team_ids:[$t]}')"
 ap_web POST "/v1/sessions/$SID/share" '{"scope":"workspace"}'
 ap_web GET /v1/workspace/sessions
-ap_web POST "/v1/sessions/$SID/audit-read" '{"justification":"verify audit read"}'
-ap_web GET /v1/takeovers
+ap_web POST "/v1/sessions/$SID/audit-read" '{"justification_category":"other","justification":"verify audit read","justification_reference":"verify"}'
 ```
 
-기대: rename 200 title 변경, share GET 200 `scope:"workspace"`, share 변경 200 `share`·`receipt_id`. private 뒤 member detail 404, shared 목록 items 빈 배열. people 뒤 shared 목록 SID 한 개와 counts total 1. team·workspace 변경 200. admin 목록 200 `items[].session_id`(내용 없는 메타데이터), audit-read 200 `session`·`turns`. 인수 대기는 현재 빈 items. source: `packages/contracts/src/access-control/session-shares.ts`, `takeovers.ts`, `apps/control-host/src/api/routes/access-control/session-shares.ts`.
+기대: rename 200 title 변경, share GET 200 `scope:"workspace"`, share 변경 200 `share`·`receipt_id`. private 뒤 member detail 404, shared 목록 items 빈 배열. people 뒤 shared 목록 SID 한 개와 counts total 1. team·workspace 변경 200. admin 목록 200 `items[].session_id`(내용 없는 메타데이터), audit-read 200 `session`·`turns`. source: `packages/contracts/src/access-control/session-shares.ts`, `session-share-requests.ts`, `apps/control-host/src/api/routes/access-control/session-shares.ts`.
 
 ## P-API-USAGE — 내 합계·설치 합계·한도
 
@@ -492,7 +491,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" eval '({switches:document.querySelectorAll("main [role=switch]").length,links:[...document.querySelectorAll("[data-slot=app-sidebar] nav a")].map(x=>x.innerText)})'
 ```
 
-기대: 연동 목록 Slack “연결 안 됨”, GitHub·Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 담당 팀의 팀 관리자(팀 관리자가 없는 팀에 처음 들어간 사람)이므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. admin은 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
+기대: 연동 목록 Slack “연결 안 됨”, GitHub “어드민이 사용자 연결을 켜야 합니다”(“연결” 비활성), Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 담당 팀의 팀 관리자(팀 관리자가 없는 팀에 처음 들어간 사람)이므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. admin은 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
 
 언어·테마 구역에서 한국어·日本語·English와 테마를 고른다. member가 `/settings/workspace`를 열면 권한 없음 안내만 보인다. owner로 다시 로그인한다.
 

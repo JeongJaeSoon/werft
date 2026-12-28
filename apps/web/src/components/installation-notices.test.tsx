@@ -248,13 +248,12 @@ describe("the banners each login closes for itself", () => {
     })),
   });
 
-  const added = (
-    ...admins: [string, "role_change" | "invite" | "own_invite" | "operator"][]
-  ): Partial<User> => ({
-    owners_added: admins.map(([owner_name, via]) => ({
+  type Added = NonNullable<User["owners_added"]>[number];
+  const added = (...owners: [string, Added["via"]][]): Partial<User> => ({
+    owners_added: owners.map(([owner_name, via]) => ({
       at: AT,
       owner_name,
-      by_name: via === "operator" ? null : "지수",
+      by_name: via.endsWith("operator") ? null : "지수",
       via,
     })),
   });
@@ -296,6 +295,25 @@ describe("the banners each login closes for itself", () => {
       `${WHEN}에 서버 운영자가 민호 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요. 구성원 보기`,
     ],
     [
+      "the reader, made an admin by another admin",
+      added(["민호", "you_by_role_change"]),
+      `${WHEN}에 지수 님이 회원님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요. 구성원 보기`,
+    ],
+    [
+      "the reader, made an admin by the server's operator",
+      added(["민호", "you_by_operator"]),
+      `${WHEN}에 서버 운영자가 회원님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요. 구성원 보기`,
+    ],
+    [
+      "the reader among several admins",
+      added(
+        ["유나", "invite"],
+        ["민호", "you_by_role_change"],
+        ["민호", "you_by_operator"],
+      ),
+      "어드민이 3번 추가되었습니다: 유나 님(지수 님이 초대), 회원님(지수 님이 변경) 및 회원님(서버 운영자가 지정). 모르는 일이 있다면 추가한 사람이나 다른 어드민에게 물어보세요. 구성원 보기",
+    ],
+    [
       "several admins, each with who made them",
       added(
         ["민호", "role_change"],
@@ -303,7 +321,7 @@ describe("the banners each login closes for itself", () => {
         ["도윤", "own_invite"],
         ["서준", "operator"],
       ),
-      "어드민이 4번 추가되었습니다: 민호 님(지수 님이 변경), 유나 님(지수 님이 초대), 도윤 님(회원님이 초대) 및 서준 님(서버 운영자가 지정). 모르는 일이 있다면 바꾼 사람이나 다른 어드민에게 물어보세요. 구성원 보기",
+      "어드민이 4번 추가되었습니다: 민호 님(지수 님이 변경), 유나 님(지수 님이 초대), 도윤 님(회원님이 초대) 및 서준 님(서버 운영자가 지정). 모르는 일이 있다면 추가한 사람이나 다른 어드민에게 물어보세요. 구성원 보기",
     ],
     [
       "a transfer, with a password",
@@ -378,7 +396,7 @@ describe("the banner for a linked Slack account that could not be checked", () =
 
   test("says what is known, and goes with the lists read again once the account is told", async () => {
     let state: keyof typeof TEXTS | undefined = "unconfirmed";
-    const { api, services } = renderAt("/", {
+    const { api, services } = renderAt("/sessions", {
       [ME]: () =>
         json(200, { ...memberMe(), ...(state && { slack_account: state }) }),
     });
@@ -535,7 +553,7 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
 
   test("it goes, with the lists read again, once the members are read", async () => {
     let told: Told | undefined = { cause: "unknown" };
-    const { api, services } = renderAt("/", {
+    const { api, services } = renderAt("/sessions", {
       [ME]: () =>
         json(200, {
           ...memberMe(),
@@ -578,7 +596,7 @@ describe("the banner for checkpoints a test installation gave up at start", () =
   }
 
   test("a member is shown nothing and the notices are not asked for", async () => {
-    const { api } = renderAt("/", {
+    const { api } = renderAt("/sessions", {
       [ME]: () => json(200, memberMe()),
       [NOTICES]: () => json(200, twoStarts),
     });
@@ -771,6 +789,78 @@ const CONFIG = {
   session_archive: { available: true, reason: null },
 };
 
+describe("the note for a key service that does not open stored credentials", () => {
+  const PAGE = "/settings/workspace/model-connections";
+  const SINCE = "2026-12-27T00:00:00.000Z";
+  const open = (
+    trouble: { reason: string; since: string } | null,
+    options: {
+      locale?: "en" | "ja";
+      signedInAs?: ReturnType<typeof me>;
+    } = {},
+  ) =>
+    renderAt(
+      PAGE,
+      {
+        [ME]: () => json(200, options.signedInAs ?? me()),
+        [NOTICES]: () => json(200, { notices: [] }),
+        [STATUS]: () =>
+          json(200, {
+            profile: "production",
+            no_disk_quota: false,
+            ...(trouble === null ? {} : { key_service_trouble: trouble }),
+          }),
+        "GET /v1/installation/settings/connections": () =>
+          json(200, {
+            items: [],
+            credential_hosts: null,
+            endpoint_defaults: {},
+          }),
+      },
+      options.locale,
+    );
+  const note = () =>
+    document.querySelector<HTMLElement>("[data-slot=key-service-trouble]");
+
+  test.each([
+    ["no_answer", "부터 답하지 않습니다.", "다시 연결되면"],
+    ["no_credentials", "로그인하지 못해", "다시 연결되면"],
+    ["key_disabled", "키가 꺼져 있거나 삭제될 예정", "키를 다시 쓸 수 있게"],
+    ["key_missing", "부터 찾을 수 없습니다", "키를 다시 쓸 수 있게"],
+    ["no_permission", "부터 서버에 없습니다", "키를 다시 쓸 수 있게"],
+    ["refused", "요청을 거절합니다", "키를 다시 쓸 수 있게"],
+  ])(
+    "%s is told on the model connections with what follows from it",
+    async (reason, cause, after) => {
+      open({ reason, since: SINCE });
+      await waitFor(() => expect(note() === null).toBe(false));
+      const text = note()?.textContent ?? "";
+      expect(text).toContain(cause);
+      expect(text).toContain(after);
+      expect(text).toContain("12월 27일");
+    },
+  );
+
+  test.each([
+    ["en", "has not answered since December 27"],
+    ["ja", "12月27日"],
+  ] as const)("it is told in %s", async (locale, text) => {
+    open({ reason: "no_answer", since: SINCE }, { locale });
+    await waitFor(() => expect(note()?.textContent ?? "").toContain(text));
+  });
+
+  test("nothing shows while the server names no trouble", async () => {
+    const { api, services } = open(null);
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) => call.path === "/v1/installation-status"),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(note() === null).toBe(true);
+  });
+});
+
 describe("the note for an installation without a disk quota", () => {
   const SETTINGS = "/settings/workspace/limits";
   const answers = (profile: "test" | "production", signedInAs = me()) => ({
@@ -805,7 +895,18 @@ describe("the note for an installation without a disk quota", () => {
       });
     }
 
-    for (const path of ["/", "/agents", "/account"]) {
+    test(`an ${role} is not shown it on /, whose to-dos ask for the status`, async () => {
+      const { api, services } = renderAt(
+        "/",
+        answers("production", signedInAs),
+      );
+      await shell();
+      await waitFor(() => expect(asked(api)).toBe(true));
+      await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+      expect(quotaNote() === null).toBe(true);
+    });
+
+    for (const path of ["/agents", "/account"]) {
       test(`an ${role} is not shown it on ${path}, and the status is not asked for`, async () => {
         const { api } = renderAt(path, answers("production", signedInAs));
         await shell();

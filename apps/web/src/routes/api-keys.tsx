@@ -27,6 +27,7 @@ import {
   Combobox,
   ConfirmDialog,
   CopyButton,
+  cn,
   EmptyState,
   Field,
   FieldContent,
@@ -42,6 +43,7 @@ import {
   RelativeTime,
   RowAction,
   RowLines,
+  SettingRow,
   SettingsSection,
   Table,
   TableBody,
@@ -90,7 +92,7 @@ import { credentialLifetimesQuery } from "./login-settings.tsx";
 
 const ICON = "size-3.5 shrink-0";
 // 24px, inside a 40px row.
-const KEY_COPY = "-my-1 h-6 min-w-6 shrink-0 gap-1 px-1 text-xs";
+const KEY_COPY = "-my-1 h-6 min-w-6 shrink-0 gap-1 px-1 text-caption";
 // Room for a second line; a cell with one line keeps the 40px row.
 const TWO_LINES = "md:py-1.5";
 
@@ -417,9 +419,14 @@ export function OrgKeysScreen() {
     );
   return (
     <Page title={t("apiKeys.orgTitle")} description={t("apiKeys.orgIntro")}>
-      <EmptyState
-        title={t("apiKeys.orgPending")}
-        description={t("apiKeys.orgPendingBody")}
+      <SettingsSection
+        title={t("apiKeys.orgIssued")}
+        rows={
+          <SettingRow
+            title={t("apiKeys.orgPending")}
+            description={t("apiKeys.orgPendingBody")}
+          />
+        }
       />
     </Page>
   );
@@ -651,7 +658,9 @@ function KeyList({
                       ) : null}
                     </RowLines>
                   </TableCell>
-                  <TableCell>{scopes}</TableCell>
+                  <TableCell className={cn(TWO_LINES, "whitespace-normal")}>
+                    {scopes}
+                  </TableCell>
                   <TableCell variant="nowrap" className={TWO_LINES}>
                     <TableTime
                       value={key.created_at}

@@ -1,0 +1,17 @@
+#### migration の記録を 1 つのファイルにまとめたリリース [#migration-기록을-파일-하나로-합친-릴리스]
+
+`v0.6.20` 以前のインストールだけが、上げる前に先に `v0.6.21` へ上げます。`v0.6.21` なら、することはありません。`v0.6.21` までの migration 607 個を 1 つのファイル（`20261226193415_baseline`）にまとめました。新しくインストールするとこのファイルから実行し、`v0.6.21` から上げるときは実行しません。既存の表と行、適用の記録は変わりません。
+
+- **`v0.6.21` まで上げた DB だけを受け付けます。** アップグレード下限とロールバック下限はどちらも `v0.6.21` です。それより前の版から上げると、`scripts/test-ops.sh upgrade` はサービスを止める前に終了コード `3` で拒否し、足りない migration の名前と `upgrade it to v0.6.21 first, then to this version` を出します。インストールは動いていたままなので、`v0.6.21` の `source_commit` を checkout して `v0.6.21` へ上げてから、もう一度上げます。migrate を直接実行すると、migrate が `Refusing to migrate, nothing was changed` を出して止まります。このときも DB はそのままです。
+- サービスが止まったまま `pending.json` が残り、拒否の文が先に `v0.6.21` へ上げるよう求めている場合、同じ release では完了できません。`v0.6.21` の `source_commit` を checkout して `bun install --frozen-lockfile` を実行し、`pending.json` を `v0.6.21` の release ファイルに置き換えてから上げます。終わるまでインストールは止まったままです。
+
+```bash
+cp release-v0.6.21.json "${TEST_OPS_STATE_DIR:-/var/lib/werft/test-ops}/pending.json"
+scripts/test-ops.sh upgrade release-v0.6.21.json
+```
+
+- 適用の記録が `v0.6.21` のファイルと違うと、`restore a backup of a database that only releases migrated` を出して止まります。リリースではないビルドで migrate した DB です。リリースだけを使った DB のバックアップを復元します。
+- **`v0.6.21` から上げたインストールは `v0.6.21` に戻せます。** 前の版の migrate も、することがないまま終わります。
+- **この版で新しくインストールした DB では `v0.6.21` 以前を起動できません。** 前の版の migrate は `the database is missing migration 0000_gifted_morg, though it has later ones` を出して止まり、`/readyz` も同じ理由で準備完了になりません。DB は変わらないので、この版で起動し直します。
+- `v0.6.21` で取ったバックアップは `v0.6.21` で[復元](/run-server/self-hosting/backup-and-restore)してから、この版へ上げます。それより前の版のバックアップは、その版で復元してから `v0.6.21` を経由して上げます。
+- postgres のコンテナは、最初に上げるときに一度作り直されます。初回起動時に SQL を入れていた mount がなくなったためです。データの volume はそのまま使います。

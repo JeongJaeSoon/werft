@@ -24,8 +24,10 @@ import type {
 import { readOnceMore, scopedKey, teamsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  CostliestSessionsList,
   Findings,
   findTools,
+  OPERATIONS_MESSAGES,
   OperationsHead,
   type OperationsTab,
   sortTools,
@@ -38,12 +40,16 @@ import {
   ToolsSummary,
   ToolTable,
   USAGE_BREAKDOWN_LIMIT,
+  USAGE_COST_TREND_MESSAGES,
+  USAGE_DETAIL_KINDS,
   USAGE_SPLITS,
   USAGE_TAB_PERIODS,
   UsageBasis,
   UsageBreakdown,
   UsageCell,
   UsageCostTrend,
+  UsageDetails,
+  UsageFigures,
   UsageFilters,
   UsageGrid,
   UsageInitiatorSplit,
@@ -52,15 +58,13 @@ import {
   UsageReadAt,
   type UsageSplit,
   UsageToolCallsCard,
-  UsageTotalsCard,
-  UsageTrendCard,
-  type UsageTrendKind,
 } from "@werft-ai/react/components";
 import {
   APP_NAV_BESIDE,
   Card,
   EmptyState,
   linkVariants,
+  PHONE_QUERY,
   Sheet,
   SheetContent,
   useMediaQuery,
@@ -68,6 +72,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import { searchOfCost } from "./model-calls-search.ts";
@@ -91,10 +96,11 @@ import {
   CostReview,
   OwnSessionLimits,
   SeatTime,
+  USAGE_STALE_MS,
 } from "./usage-cost-cards.tsx";
 
-const USAGE_STALE_MS = 60_000;
-const USAGE_TRENDS: readonly UsageTrendKind[] = ["sessions", "runTime"];
+/** A hue for each of the five largest names; the rest share the grey one. */
+const TOP_NAMES = 5;
 
 function useUsageFilters() {
   // Every tab with filters validates its search as OperationsSearch at least.
@@ -156,7 +162,7 @@ function usageSeriesQuery(
               until,
               ...(bucket === undefined ? {} : { bucket }),
               ...narrowQuery(narrow),
-              ...(by === undefined ? {} : { by }),
+              ...(by === undefined ? {} : { by, top: TOP_NAMES }),
             },
           },
         }),
@@ -505,8 +511,12 @@ type UsageSet = {
 };
 
 export function OperationsUsageScreen() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  // "cost", "sessions" and "runTime", or the cost with the bar pressed in it:
+  // "cost.2026-12-08".
+  const details = useOpened("details", "open");
   const filters = useUsageFilters();
   const period = usagePeriod(filters.days);
   const { since, until } = period;
@@ -657,11 +667,23 @@ export function OperationsUsageScreen() {
       <LoadFailure error={error} onRetry={() => void retry()} />
     </Card>
   );
-  const totals = (
-    <UsageTotalsCard
+  const restCount =
+    shown?.names.error || !shown?.names.data
+      ? undefined
+      : shown.names.data.rows.length - (shown.cost.data?.top?.length ?? 0);
+  const [opened, ...bar] = details.open ? (details.id ?? "").split(".") : [];
+  const detail = USAGE_DETAIL_KINDS.find((kind) => kind === opened);
+  const pickBar = (pick: string | undefined) =>
+    details.show(pick === undefined ? "cost" : `cost.${pick}`);
+  // The cost's parts come with the split, which may have failed alone.
+  const detailSeries =
+    detail === "cost" ? shown?.cost.data : shown?.series.data;
+  const figures = (
+    <UsageFigures
       buckets={shown?.series.data?.buckets}
       unknownPrice={shown?.series.data?.unknown_price}
       mix={shown?.models.error ? null : shown?.models.data?.totals}
+      onDetails={empty ? undefined : details.show}
       callsLink={(children) => (
         <Link
           to="/operations/model-calls"
@@ -670,11 +692,52 @@ export function OperationsUsageScreen() {
             shown?.days ?? filters.days,
             narrow.agent_id,
           )}
-          className="text-foreground no-underline"
         >
           {children}
         </Link>
       )}
+    />
+  );
+  const trend = (
+    <UsageCostTrend
+      series={shown?.cost.data}
+      split={shown?.split ?? split}
+      restCount={restCount}
+      days={shown?.days ?? filters.days}
+      onDetails={shown?.cost.error ? undefined : () => details.show("cost")}
+      onPick={pickBar}
+      names={
+        <UsageBreakdown
+          // A new split starts with an empty search box.
+          key={shown?.splits.by ?? split}
+          by={shown?.splits.by ?? split}
+          answer={shown?.splits.error ? undefined : shown?.splits.data}
+          error={
+            shown?.splits.error ? (
+              <LoadFailure
+                error={shown.splits.error}
+                onRetry={() => void splits.refetch()}
+              />
+            ) : undefined
+          }
+          find={shown?.splits.find}
+          // The old split's rows stay until the new ones are read; what
+          // was typed there is not the new split's search.
+          onFind={(q) => {
+            if ((shown?.splits.by ?? split) === split) setFind(q);
+          }}
+          all={shown?.splits.all ?? false}
+          onShowAll={() => setAll(true)}
+        />
+      }
+      error={
+        shown?.cost.error ? (
+          <LoadFailure
+            error={shown.cost.error}
+            onRetry={() => void cost.refetch()}
+          />
+        ) : undefined
+      }
     />
   );
   const ownLimits = (
@@ -717,9 +780,7 @@ export function OperationsUsageScreen() {
           aria-busy={fetching || undefined}
           className="flex min-w-0 flex-col gap-8"
         >
-          <UsageGrid>
-            <UsageCell span={12}>{totals}</UsageCell>
-          </UsageGrid>
+          {figures}
           <EmptyState title={t("operations.usageEmpty")} />
           {/* Limits hold before a first session, and sessions from before
               the period may hold seats in it. */}
@@ -736,62 +797,10 @@ export function OperationsUsageScreen() {
           aria-busy={fetching || undefined}
           className="flex min-w-0 flex-col gap-4"
         >
+          {/* On a phone the total and its chart come first. */}
+          {phone ? trend : figures}
+          {phone ? figures : trend}
           <UsageGrid>
-            <UsageCell span={8}>
-              <UsageCostTrend
-                series={shown?.cost.data}
-                split={shown?.split ?? split}
-                restCount={
-                  shown?.names.error || !shown?.names.data
-                    ? undefined
-                    : shown.names.data.rows.length -
-                      (shown.cost.data?.top?.length ?? 0)
-                }
-                days={shown?.days ?? filters.days}
-                error={
-                  shown?.cost.error ? (
-                    <LoadFailure
-                      error={shown.cost.error}
-                      onRetry={() => void cost.refetch()}
-                    />
-                  ) : undefined
-                }
-              />
-            </UsageCell>
-            <UsageCell span={4}>{totals}</UsageCell>
-            {USAGE_TRENDS.map((kind) => (
-              <UsageCell key={kind} span={6}>
-                <UsageTrendCard
-                  kind={kind}
-                  buckets={shown?.series.data?.buckets}
-                  unit={shown?.series.data?.bucket}
-                />
-              </UsageCell>
-            ))}
-            <UsageCell span={12}>
-              <UsageBreakdown
-                // A new split starts with an empty search box.
-                key={shown?.splits.by ?? split}
-                by={shown?.splits.by ?? split}
-                answer={shown?.splits.error ? undefined : shown?.splits.data}
-                error={
-                  shown?.splits.error ? (
-                    <LoadFailure
-                      error={shown.splits.error}
-                      onRetry={() => void splits.refetch()}
-                    />
-                  ) : undefined
-                }
-                find={shown?.splits.find}
-                // The old split's card stays until the new one is read; what
-                // was typed there is not the new split's search.
-                onFind={(q) => {
-                  if ((shown?.splits.by ?? split) === split) setFind(q);
-                }}
-                all={shown?.splits.all ?? false}
-                onShowAll={() => setAll(true)}
-              />
-            </UsageCell>
             {/* The models' read is of the cache hits alone: without it they
                 are a dash above. */}
             {shown?.models.error ? (
@@ -811,7 +820,11 @@ export function OperationsUsageScreen() {
               />
             </UsageCell>
             <UsageCell span={6}>
-              {shown?.agents.error ? null : (
+              {shown?.agents.error ? (
+                failure(shown.agents.error, () =>
+                  Promise.all([agents.refetch(), splits.refetch()]),
+                )
+              ) : (
                 <div className="flex min-w-0 flex-col gap-3">
                   <UsageInitiatorSplit
                     totals={agentTotals}
@@ -845,6 +858,51 @@ export function OperationsUsageScreen() {
           />
         </div>
       )}
+      <Sheet
+        open={detail !== undefined && detailSeries !== undefined}
+        onOpenChange={details.setOpen}
+      >
+        {detail === undefined || detailSeries === undefined ? null : (
+          <SheetContent
+            side={phone ? "bottom" : "right"}
+            phone="page"
+            title={
+              detail === "cost"
+                ? USAGE_COST_TREND_MESSAGES[locale].title
+                : OPERATIONS_MESSAGES[locale].usageTrend[detail]
+            }
+            closeLabel={t("common.close")}
+            over
+            className={phone ? undefined : "w-160 px-6"}
+          >
+            <UsageBasis
+              scope={shown?.scope ?? filters.scope}
+              period={detailSeries.period}
+              rule={false}
+            />
+            <UsageDetails
+              kind={detail}
+              series={detailSeries}
+              split={shown?.split ?? split}
+              restCount={restCount}
+              breakdown={shown?.names.error ? undefined : shown?.names.data}
+              // An hour's key has a dot of its own.
+              pick={bar.length > 0 ? bar.join(".") : undefined}
+              onPick={pickBar}
+              costliest={
+                <CostliestSessions
+                  key={filters.scope}
+                  as={CostliestSessionsList}
+                  scope={filters.scope}
+                  since={since}
+                  until={until}
+                  narrow={narrow}
+                />
+              }
+            />
+          </SheetContent>
+        )}
+      </Sheet>
     </>
   );
 }
@@ -857,13 +915,18 @@ export function OperationsToolsScreen() {
     from: "/authed/operations/tools",
   });
   const navigate = useNavigate();
-  const setPicked = (next: string | undefined) =>
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  const opened = useOpened("tool");
+  const setPicked = (next: string | undefined) => {
+    if (phone && next !== undefined) return opened.show(next);
+    if (phone) return opened.setOpen(false);
     void navigate({
       to: ".",
       search: (prev: OperationsToolsSearch) => ({ ...prev, tool: next }),
       replace: true,
       resetScroll: false,
     });
+  };
   const { since, until } = usagePeriod(filters.days);
   const tools = useQuery({
     ...usageToolsQuery(client, filters.scope, since, until, agentId),
@@ -955,6 +1018,7 @@ export function OperationsToolsScreen() {
           <UsageToolCallsCard
             perDay={loading ? undefined : tools.data?.per_day}
             perHour={loading ? undefined : tools.data?.per_hour}
+            refreshedAt={tools.data?.refreshed_at}
           />
         )}
         <ToolTable
@@ -1011,6 +1075,7 @@ export function OperationsToolsScreen() {
         {tool === undefined ? null : (
           <SheetContent
             side={beside ? "right" : "bottom"}
+            phone="page"
             title={tool.name}
             closeLabel={t("common.close")}
             className={beside ? "w-110" : undefined}

@@ -149,6 +149,19 @@ export function hasAgentRelation(
   return or(exists(named), exists(viaAdded), exists(viaManaging)) as SQL;
 }
 
+/** True where `userId`, a live member, staffs `agentId`, or manages it. */
+export function staffsAgent(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  agentId: SQLWrapper,
+): SQL {
+  return and(
+    liveMember(db, workspaceId, userId),
+    hasAgentRelation(db, workspaceId, userId, agentId, "team_member"),
+  ) as SQL;
+}
+
 /**
  * The strongest relation `userId` has to `agentId` as a live member of the
  * workspace (`hasAgentRelation`); null for none.

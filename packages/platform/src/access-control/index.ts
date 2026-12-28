@@ -5,13 +5,19 @@ export {
   type ApproverCandidate,
   approverRule,
   requesterAt,
+  turnNoApprover,
 } from "./approvers.ts";
 export { hiddenFromAudit } from "./audit-text.ts";
 export {
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "./caller-limit.ts";
-export { type ChannelNameGate, channelNamesFor } from "./channel-names.ts";
+export {
+  type ChannelNameGate,
+  type ConversationChannels,
+  channelNamesFor,
+  type SearchedChannels,
+} from "./channel-names.ts";
 export {
   consoleSessionRequired,
   consoleUserOf,
@@ -37,12 +43,15 @@ export {
   isAgentPrivate,
   permitted,
   readsPresentTeamOnly,
+  refusalReasonOf,
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,
+  requirePermittedOnceConfirmed,
   requireSessionRead,
   unlessUnseen,
   wouldAllow,
+  wouldDecide,
 } from "./require-permitted.ts";
 export {
   ACTOR_INACTIVE,
@@ -53,7 +62,9 @@ export {
   NOT_FOUND,
   OUTRANKED,
   PRIMARY_OWNER,
+  reasonCodeOf,
   SECRET_STORE_OFF,
+  SESSION_VIEW_ONLY,
   SessionServiceError,
   TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
@@ -61,4 +72,17 @@ export {
   TEAM_WITHOUT_MANAGER,
   WORKSPACE_RECLAIMING,
 } from "./service-errors.ts";
+export {
+  type SessionPlaceOf,
+  type SessionToolsGate,
+  SHARED_TOOLS_HINTS,
+  SharedToolsError,
+  type SharedToolsRefusal,
+} from "./session-tools.ts";
+export {
+  type ChannelSwitches,
+  type SharedChannelSwitches,
+  type SharedChannelUse,
+  sharedChannelRefusal,
+} from "./shared-channel-use.ts";
 export { watchViewerOf } from "./watches.ts";

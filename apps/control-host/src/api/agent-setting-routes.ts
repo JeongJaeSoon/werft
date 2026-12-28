@@ -8,11 +8,14 @@ import {
   createPostgresAgentPublicWebReadStore,
   createPostgresAgentWebSearchStore,
   createPostgresAgentWorkspaceMcpStore,
+  createPostgresDirectMessageReadStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
+  createPostgresMemoryFileStore,
   createPostgresMemoryRefusalListStore,
   createPostgresRoutineStore,
   createPostgresShadowDayResultStore,
+  createPostgresSharedChannelReader,
   createPostgresSurfaceBindingStore,
   createPostgresWorkspaceEmergencyStopStore,
   repositoryDockerNoticesFor,
@@ -22,6 +25,7 @@ import {
   type AgentStore,
   type AuthorizationPolicy,
   type ChannelMemberCheckable,
+  type ChannelReadAudience,
   type ChannelSharingReadable,
   channelNameGate,
   channelSharingNow,
@@ -34,6 +38,7 @@ import {
   createAgentWebSearchService,
   createDmSettingsService,
   createMemoryAccessService,
+  createMemoryFileService,
   createMemoryRefusalListService,
   createRoutineService,
   createShadowDayResultService,
@@ -42,6 +47,7 @@ import {
   type RoutineThreadFinder,
   type SessionStartChannels,
   type SurfaceBindingService,
+  viewerFor,
 } from "@werft-ai/platform";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
@@ -57,6 +63,7 @@ import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
+import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
@@ -77,9 +84,12 @@ export function agentSettingRoutes(deps: {
   threads: RoutineThreadFinder;
   channelMembers: ChannelMemberCheckable;
   channelSharing: ChannelSharingReadable;
+  channelReads: Pick<ChannelReadAudience, "outsidersIn">;
   startChannels: SessionStartChannels;
+  /** Says in Slack that a paused routine is back on. */
+  routineResumed: (routineId: string) => Promise<void>;
   slackBindings: Pick<SurfaceBindingService, "watchSlackChannel">;
-  slackApps: Parameters<typeof wireRoutineRunPlaces>[0]["apps"];
+  appStore: Parameters<typeof wireRoutineRunPlaces>[0]["apps"];
   catalog: Parameters<typeof wireLookAroundWatch>[0]["catalog"];
   deletionRecords: DeletionRecords;
   logger: StructuredLogger;
@@ -89,6 +99,27 @@ export function agentSettingRoutes(deps: {
     authorization,
     agents,
     store: createPostgresMemoryRefusalListStore(db, deps.deletionRecords),
+  });
+  const sharingOf = channelSharingNow({
+    sharing: deps.channelSharing,
+    switchesOf: createPostgresSharedChannelReader(db).switchesOf,
+  });
+  const memoryFiles = createMemoryFileService({
+    authorization,
+    agents,
+    store: createPostgresMemoryFileStore(db, deps.deletionRecords),
+    readers: {
+      viewerFor: (caller) => viewerFor(authorization, caller),
+      dmConversation: createPostgresDirectMessageReadStore(db).dmConversation,
+      channelNamed: (question) => deps.startChannels.named(question),
+      async membersAlone(channel) {
+        const [sharing, outsiders] = await Promise.all([
+          sharingOf(channel, "recall"),
+          deps.channelReads.outsidersIn(channel),
+        ]);
+        return sharing === "internal" && outsiders === "absent";
+      },
+    },
   });
   const access = createMemoryAccessService({
     authorization,
@@ -110,7 +141,6 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentPublicWebReadStore(db),
   });
-  const sharingOf = channelSharingNow({ sharing: deps.channelSharing });
   const routines = createRoutineService({
     authorization,
     store: createPostgresRoutineStore(db),
@@ -120,13 +150,14 @@ export function agentSettingRoutes(deps: {
     threads: deps.threads,
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
+    resumed: deps.routineResumed,
     sharingOf,
     watchChannel: deps.slackBindings.watchSlackChannel,
     runs: {
       placeOf: wireRoutineRunPlaces({
         db,
         authorization,
-        apps: deps.slackApps,
+        apps: deps.appStore,
         sharingOf,
       }),
       watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
@@ -164,6 +195,7 @@ export function agentSettingRoutes(deps: {
       logger,
     });
     registerMemoryRefusalRoutes(router, refusals);
+    registerMemoryFileRoutes(router, memoryFiles);
     registerMemoryAccessRoutes(router, access);
     registerDmSettingsRoutes(router, dm);
     registerAgentWebSearchRoutes(router, webSearch);

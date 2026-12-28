@@ -5,6 +5,7 @@ import {
   agentGitHubInputSchema,
   agentGitHubSettingsInputSchema,
   agentSummarySchema,
+  apiErrorResponseReadSchema,
   CONVERSATION_TURN_REQUESTER_KIND_VALUES,
   getReceiptResponseSchema,
   githubPolicyStartSchema,
@@ -15,6 +16,7 @@ import {
   RECEIPT_OPERATION_VALUES,
   REQUESTER_KIND_VALUES,
   RUNTIME_KIND_VALUES,
+  receiptListItemSchema,
   receiptSchema,
   repositoryRefOf,
   sessionEventPayloadSchema,
@@ -191,6 +193,44 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
       { path: ["error", "code"], known: API_ERROR_CODE_VALUES, empty: false },
     ],
     write: receiptSchema,
+  },
+  {
+    name: "receipt in a list",
+    read: receiptListItemSchema,
+    row: {
+      id: "019a0000-0000-7000-8000-000000000101",
+      operation: "dispatch_workflow",
+      target_ref: { session_id: SESSION, turn_id: "1", request_id: null },
+      status: "failed",
+      result: null,
+      error: { code: "INTERNAL_ERROR", message: "It stopped" },
+      created_at: AT,
+      updated_at: AT,
+    },
+    openAt: [
+      { path: ["error", "code"], known: API_ERROR_CODE_VALUES, empty: false },
+    ],
+    write: receiptSchema,
+  },
+  {
+    name: "error answer a worker reads",
+    read: apiErrorResponseReadSchema,
+    row: {
+      error: {
+        code: "FORBIDDEN",
+        message: "Not yours",
+        retryable: false,
+        request_id: "req-1",
+        details: null,
+      },
+    },
+    extraAt: [
+      { path: [], kept: false },
+      { path: ["error"], kept: false },
+    ],
+    openAt: [
+      { path: ["error", "code"], known: API_ERROR_CODE_VALUES, empty: false },
+    ],
   },
   {
     name: "workspace MCP server",

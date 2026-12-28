@@ -38,8 +38,10 @@ export {
   authzDecisionsAuditSource,
   recordDecisionIn,
 } from "./authz-decisions.ts";
+export { CLEANED_UP, sessionCleanupHid } from "./cleaned-sessions.ts";
 export {
   codeChannelAsked,
+  codeChannelOpenTo,
   codeChannelPlaces,
   codeChannelPrivateNow,
   originPrivateNow,
@@ -52,6 +54,7 @@ export {
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
+export { handedScope } from "./handed-scope.ts";
 export { agentOfRoutine, routineRunsNow } from "./identity-reader.ts";
 export {
   guestTurnClosed,
@@ -70,6 +73,24 @@ export {
   lockTeamsForRule,
   teamHasManager,
 } from "./managing-team-keep-one.ts";
+export {
+  hearsMemoryFolder,
+  memoryFolderReadBy,
+  memoryFolderToldTo,
+  memoryHearersKnown,
+  sessionsOnlyViewedBy,
+} from "./memory-folder-readers.ts";
+export {
+  folderOfFile,
+  maybeOncePrivate,
+  memoryFileReadBy,
+  memoryFileToldTo,
+  memoryRefusalToldTo,
+  oldMemoryChannels,
+  oldMemoryOfChannel,
+  oldMemoryOfOwnDm,
+  oldMemoryReadBy,
+} from "./memory-source-readers.ts";
 export { newAdminTold } from "./new-admins.ts";
 export {
   actorStillMember,
@@ -99,6 +120,7 @@ export {
   hasAgentRelation,
   insideAgent,
   liveMember,
+  staffsAgent,
   withoutManager,
 } from "./relations.ts";
 export { requestAuditOf } from "./request-audit.ts";
@@ -120,11 +142,11 @@ export {
 } from "./routine-writer.ts";
 export { workspaces } from "./schema.ts";
 export {
+  andOfGiver,
   behindPrivateChannel,
   channelsToAnswer,
   conversationVisibleTo,
   createPostgresSessionShareStore,
-  handedScope,
   inPublicChannel,
   ownerPrivateChannels,
   placeMostlySeen,
@@ -140,20 +162,28 @@ export {
   sessionStarter,
   sessionVisibilityBranches,
   sessionVisibleTo,
+  shareScope,
   submittedSessionsInShare,
   turnPlace,
   turnPlacesWithoutChannels,
   turnRowPlace,
-  writeStartShare,
 } from "./session-shares.ts";
 export {
   agentSpans,
+  openedToLiveTeam,
+  openedToTeam,
+  openToWorkspace,
   partOf,
   periodAt,
   presentTeamSince,
   withinSpans,
 } from "./session-team.ts";
-export { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
+export {
+  lockSessionWriter,
+  lockSessionWriting,
+  type SessionWrite,
+} from "./session-writer.ts";
+export { writeStartShare } from "./start-share.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { namedPeople, shownName, userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";

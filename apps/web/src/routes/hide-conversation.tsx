@@ -317,7 +317,7 @@ function Seen({
         )}
       </Text>
       <details className="group">
-        <summary className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-7 w-fit max-md:min-h-11 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground [&::-webkit-details-marker]:hidden">
           <ChevronRight
             aria-hidden="true"
             className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -372,7 +372,7 @@ function Seen({
   );
 }
 
-/** The sessions forked from it, each hidden with it unless unticked. */
+/** The sessions forked from it or carrying it on, each hidden with it unless unticked. */
 function Copies({
   conversation,
   names,
@@ -416,7 +416,7 @@ function Copies({
             <FieldLabel htmlFor={`${id}-${copy.id}`} className="font-normal">
               <SessionLine id={copy.id} title={copy.title}>
                 <span className="text-muted-foreground">
-                  {`${t("hiddenConversations.fork")} · ${names.person(copy.requested_by_user_id)}`}
+                  {names.person(copy.requested_by_user_id)}
                 </span>
               </SessionLine>
             </FieldLabel>

@@ -1,4 +1,5 @@
 import { apiErrorResponseSchema } from "@werft-ai/contracts";
+import { retryableOf } from "@werft-ai/contracts/errors";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { ListenerFetch } from "./ambiguous-path.ts";
 import { REQUEST_DEADLINE_MS } from "./deadline.ts";
@@ -112,7 +113,7 @@ function shuttingDown(): Response {
       error: {
         code: "BACKEND_UNAVAILABLE",
         message: "The API is shutting down, retry",
-        retryable: true,
+        retryable: retryableOf("BACKEND_UNAVAILABLE"),
         request_id: requestId,
         details: null,
       },

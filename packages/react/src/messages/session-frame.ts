@@ -6,7 +6,6 @@ import { DOCKER_NOT_YET } from "@werft-ai/contracts";
  * values.
  */
 export const sessionFrameKo = {
-  "session.head.agent": "에이전트",
   "session.head.by": "요청 {person}",
   "session.head.from": "{channel}에서 시작",
   "session.head.private": "비공개",
@@ -39,8 +38,8 @@ export const sessionFrameKo = {
   "session.tabs.label": "세션 정보",
   "session.tabs.outputs": "결과물",
   "session.tabs.outputs.count": "{count}개",
-  "session.tabs.outputs.refused": "{count}개, GitHub 거절 있음",
-  "session.tabs.outputs.refusedUncounted": "GitHub 거절 있음",
+  "session.tabs.outputs.refused": "{count}개, 거절된 GitHub 작업 있음",
+  "session.tabs.outputs.refusedUncounted": "거절된 GitHub 작업 있음",
   "session.tabs.activity": "활동",
   "session.info.title": "제목",
   "session.info.id": "세션 ID",
@@ -60,7 +59,6 @@ export const sessionFrameKo = {
 } as const;
 
 export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
-  "session.head.agent": "Agent",
   "session.head.by": "Requested by {person}",
   "session.head.from": "Started from {channel}",
   "session.head.private": "Private",
@@ -93,8 +91,8 @@ export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
   "session.tabs.label": "Session info",
   "session.tabs.outputs": "Outputs",
   "session.tabs.outputs.count": "{count}",
-  "session.tabs.outputs.refused": "{count}, with GitHub refusals",
-  "session.tabs.outputs.refusedUncounted": "with GitHub refusals",
+  "session.tabs.outputs.refused": "{count}, with refused GitHub work",
+  "session.tabs.outputs.refusedUncounted": "with refused GitHub work",
   "session.tabs.activity": "Activity",
   "session.info.title": "Title",
   "session.info.id": "Session ID",
@@ -114,7 +112,6 @@ export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
 };
 
 export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
-  "session.head.agent": "エージェント",
   "session.head.by": "依頼 {person}",
   "session.head.from": "{channel}で開始",
   "session.head.private": "非公開",
@@ -147,8 +144,8 @@ export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
   "session.tabs.label": "セッション情報",
   "session.tabs.outputs": "成果物",
   "session.tabs.outputs.count": "{count}件",
-  "session.tabs.outputs.refused": "{count}件、GitHub の拒否あり",
-  "session.tabs.outputs.refusedUncounted": "GitHub の拒否あり",
+  "session.tabs.outputs.refused": "{count}件、拒否された GitHub の作業あり",
+  "session.tabs.outputs.refusedUncounted": "拒否された GitHub の作業あり",
   "session.tabs.activity": "アクティビティ",
   "session.info.title": "タイトル",
   "session.info.id": "セッション ID",

@@ -96,6 +96,69 @@ describe("에이전트 삭제", () => {
     ]);
   });
 
+  test.each([
+    { paths: ["a.md", "b.md"], waiting: ["old.md"], count: "파일 3개" },
+    { paths: [], waiting: [], count: undefined },
+  ])(
+    "the window counts the memory the person can see ($count), and says the same of the rest whether or not there is any",
+    async ({ paths, waiting, count }) => {
+      const file = (path: string) => ({
+        document_id: crypto.randomUUID(),
+        path,
+        revision: 1,
+        name: null,
+        description: null,
+      });
+      const when = "2026-12-01T00:00:00.000Z";
+      const view = renderAt(SETTINGS, {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...agentServer().routes,
+        [`GET /v1/agents/${AGENT_ID}/memory/files`]: () =>
+          json(200, {
+            folders: [
+              {
+                id: crypto.randomUUID(),
+                kind: "everyone",
+                team: null,
+                channel: null,
+                in_use: null,
+                people_count: 2,
+                people: [],
+                files: paths.map((path) => ({
+                  ...file(path),
+                  first_written_at: when,
+                  written_at: when,
+                })),
+              },
+            ],
+            places: [],
+          }),
+        [`GET /v1/agents/${AGENT_ID}/memory/unplaced`]: () =>
+          json(200, {
+            files: waiting.map((path) => ({ ...file(path), movable: true })),
+          }),
+      });
+      const user = await setupUser();
+      await user.click(
+        await within(view.container).findByRole("button", {
+          name: "에이전트 삭제",
+        }),
+      );
+      const dialog = await within(document.body).findByRole("dialog");
+      await waitFor(() =>
+        expect(
+          within(dialog)
+            .getByRole("button", { name: "에이전트 삭제" })
+            .hasAttribute("disabled"),
+        ).toBe(false),
+      );
+      const text = dialog.textContent ?? "";
+      expect(text.match(/파일 \d+개/)?.[0]).toBe(count);
+      expect(text).toContain("볼 수 없는 기억이 있으면 그것도 삭제됩니다.");
+      expect(text).toContain("멈춰 두세요");
+    },
+  );
+
   test("거절되면 이 화면에 남아 이유를 말한다", async () => {
     const { history, container } = renderAt(SETTINGS, {
       "GET /v1/auth/me": () => json(200, me()),

@@ -81,18 +81,24 @@ async function codeOf(response: Response) {
 }
 
 describe("GET /v1/installation/settings/export", () => {
-  test("answers the document, and every refusal maps to its status", async () => {
+  test("answers the document as a copy taken out, and every refusal maps to its status", async () => {
+    const readOnly: unknown[] = [];
     const answered = await request(
       {
-        export: async () => ({
-          document: DOCUMENT as never,
-          digest: `sha256:${"a".repeat(64)}`,
-        }),
+        export: async ({ subject }) => {
+          readOnly.push(subject.read_only);
+          return {
+            document: DOCUMENT as never,
+            digest: `sha256:${"a".repeat(64)}`,
+          };
+        },
       },
       "GET",
       EXPORT_PATH,
     );
     expect(answered.status).toBe(200);
+    // The audit log keeps a row for it, not a count.
+    expect(readOnly).toEqual([undefined]);
     expect(exportSettingsResponseSchema.parse(await answered.json())).toEqual({
       document: DOCUMENT as never,
       digest: `sha256:${"a".repeat(64)}`,
@@ -102,6 +108,32 @@ describe("GET /v1/installation/settings/export", () => {
         .status,
     ).toBe(403);
     expect((await request({ export: outage }, "GET", EXPORT_PATH)).status).toBe(
+      503,
+    );
+  });
+
+  test("how much it holds is answered as an ordinary read, and every refusal maps to its status", async () => {
+    const path = `${EXPORT_PATH}/counts`;
+    const readOnly: unknown[] = [];
+    const counts = { connections: 1, settings: 2 };
+    const answered = await request(
+      {
+        exportCounts: async ({ subject }) => {
+          readOnly.push(subject.read_only);
+          return counts;
+        },
+      },
+      "GET",
+      path,
+    );
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual(counts);
+    expect(readOnly).toEqual([true]);
+    expect(
+      (await request({ exportCounts: refusing("FORBIDDEN") }, "GET", path))
+        .status,
+    ).toBe(403);
+    expect((await request({ exportCounts: outage }, "GET", path)).status).toBe(
       503,
     );
   });

@@ -5,6 +5,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { recordEgressDenial } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   egressDenials,
@@ -19,7 +20,6 @@ import {
   TEST_CONNECTION_ID,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
-import { recordEgressDenial } from "./egress-denials.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -254,7 +254,7 @@ describe("[보안] a web_search_off refusal", () => {
     expect(await db.select().from(egressDenials)).toEqual([]);
   });
 
-  test("a provider token keeps no other refusal, and a report token no web_search_off", async () => {
+  test("a provider token keeps no other refusal, and a trace id no web_search_off", async () => {
     const one = await claimedIn({ web_search: false });
     const provider = await hashOf(one.scope.attempt_id, "provider");
     const report = await hashOf(one.scope.attempt_id, "egress_report");

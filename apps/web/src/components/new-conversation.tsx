@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/contracts";
 import { agentSessionListsFilter, sessionListsFilter } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   AppNavItem,
   Button,
@@ -31,6 +32,7 @@ import {
   RadioGroupItem,
   Text,
   Textarea,
+  useEnterSends,
 } from "@werft-ai/ui";
 import { SquarePen } from "lucide-react";
 import {
@@ -46,7 +48,6 @@ import { useMe, useScopeReason } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { newSessionRefusal } from "../routes/agent-detail/new-session.tsx";
-import { AgentTile } from "./agent-avatar.tsx";
 import {
   EmergencyStopWord,
   listedAgentState,
@@ -221,11 +222,14 @@ export function NewConversation({
   };
 
   // Enter sends and Shift+Enter breaks the line, as the console's composer.
+  const enterSends = useEnterSends();
   const onTextKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (
+      !enterSends ||
       event.key !== "Enter" ||
       event.shiftKey ||
-      event.nativeEvent.isComposing
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229
     )
       return;
     event.preventDefault();
@@ -263,7 +267,7 @@ export function NewConversation({
         )}
       </DialogTrigger>
       <DialogContent
-        className="max-h-[calc(100dvh-var(--werft-space-8))] overflow-y-auto p-6 sm:max-w-130"
+        className="max-h-[calc(100dvh-var(--werft-space-8))] overflow-y-auto sm:max-w-130 md:p-6"
         onOpenAutoFocus={(event) => {
           // With the agent already known, writing starts at once; with a
           // choice, the first field is the search or the list.
@@ -322,7 +326,7 @@ export function NewConversation({
                     key={each.id}
                     orientation="horizontal"
                     data-agent={each.id}
-                    className="min-h-10 items-center px-3 hover:bg-hover has-data-[state=checked]:bg-hover"
+                    className="min-h-10 items-center px-3 hover:bg-hover has-data-[state=checked]:bg-picked"
                   >
                     <RadioGroupItem
                       id={`${itemId}-${each.id}`}
@@ -333,7 +337,7 @@ export function NewConversation({
                       htmlFor={`${itemId}-${each.id}`}
                       className="flex min-w-0 flex-1 items-center gap-2 font-normal"
                     >
-                      <AgentTile name={each.name} />
+                      <AgentFace agent={each} />
                       <span className="truncate font-medium">{each.name}</span>
                       <Text
                         as="span"
@@ -373,7 +377,8 @@ export function NewConversation({
               }}
             />
             <FieldDescription id={hintId}>
-              {t("shell.start.hint")} {t("shell.start.titleNote")}
+              {enterSends ? `${t("shell.start.hint")} ` : null}
+              {t("shell.start.titleNote")}
             </FieldDescription>
             <FieldError>
               {missing === "text"

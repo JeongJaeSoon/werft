@@ -1,4 +1,7 @@
-import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
+import type {
+  CheckpointManifest,
+  RuntimeFingerprint,
+} from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
 
 /**
@@ -78,6 +81,8 @@ export type SessionForkCopyOutcome =
   | { detail: string; reason: SessionForkFailure; status: "failed" };
 
 export interface SessionForkCopyStore {
+  /** The parts of a manifest the new session starts without. */
+  readonly leavesOut: readonly (keyof CheckpointManifest)[];
   /** The oldest fork not copied yet; null when none waits. */
   nextToCopy(): Promise<SessionForkCopy | null>;
   /**
@@ -123,6 +128,8 @@ export type SessionForkRequested =
   | { outcome: "not_found" }
   /** The asker may not write to the session any more. */
   | { outcome: "actor_inactive" }
+  /** The asker may only view the source session now. */
+  | { outcome: "view_only" }
   /** The session's agent was deleted: the session is only read. */
   | { outcome: "agent_deleted" }
   /** The session does another agent's work, which goes on nowhere else. */

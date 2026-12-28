@@ -28,12 +28,14 @@ import {
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   apiConnectionStandIn,
+  apiConnectionStandInKey,
   type Caller,
   createApiConnectionService,
   createAuthorizationPolicy,
   hashToken,
   SecretKey,
 } from "@werft-ai/platform";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import {
   ENTRY_METHODS,
   type EntryRule,
@@ -166,7 +168,7 @@ async function send(
     {
       db,
       logger: recordingLogger().logger,
-      observePlace: { observe: async () => undefined },
+      tools: openTools,
       github: {},
       secretKey,
       token: listenerToken,
@@ -223,7 +225,7 @@ async function send(
         ? {}
         : {
             authorization: `Bearer ${apiConnectionStandIn(
-              secretKey,
+              await apiConnectionStandInKey(secretKey),
               { sessionId: world.sessionId, connectionId: key.id, fieldNo: 1 },
               { fakePrefix: "", fakeLength: null },
             )}`,

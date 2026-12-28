@@ -84,6 +84,6 @@ test("someone who does not manage the agent reads the setting without a switch",
 
 test("a server without the setting shows nothing of it", async () => {
   renderAt(PAGE, routes(undefined).api);
-  await screen.findByRole("heading", { name: "워크스페이스 MCP 서버" });
+  await screen.findByRole("heading", { name: "MCP 서버" });
   expect(screen.queryByText(LABEL)).toBeNull();
 });

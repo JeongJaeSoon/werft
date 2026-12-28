@@ -3,6 +3,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type InstalledIsolation,
   repositoryDockerText,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import {
@@ -162,17 +163,20 @@ async function enqueue(
         agentId,
         slackAppId: admin.slackAppId,
         installationId: admin.installationId,
-        kind: "agent_admin_dm" as const,
+        ...surfaceOutboxSaid({
+          kind: "agent_admin_dm",
+          body: {
+            tells: "repository.docker_on",
+            text: repositoryDockerText(locale, admin.name, repositoryId),
+            locale,
+            docker_agent_id: agentId,
+          },
+        }),
         channelId: admin.channelId,
         threadTs: "",
         slackUserId: null,
         sessionId: null,
         sessionLinkId: null,
-        body: {
-          text: repositoryDockerText(locale, admin.name, repositoryId),
-          locale,
-          docker_agent_id: agentId,
-        },
         dedupeKey: `repository-docker:${agentId}:${admin.userId}:${now.getTime()}:${repositoryId}`,
       };
     }),

@@ -116,11 +116,21 @@ function server(lists: {
   };
 }
 
+const NO_COUNTS = {
+  queued: 0,
+  running: 0,
+  needs_input: 0,
+  idle: 0,
+  failed: 0,
+  stopped: 0,
+  cut_off: 0,
+};
+
 const list = () =>
-  screen.findByRole("list", { name: /곧 지울 세션|지운 세션|미룬 세션/ });
+  screen.findByRole("list", { name: /곧 삭제할 세션|삭제한 세션|미룬 세션/ });
 const tabs = () => screen.findByRole("navigation", { name: "정리 목록" });
 
-describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
+describe("설정 › 안 쓰는 세션 정리 › 곧 삭제할 세션", () => {
   test("이 화면의 탭은 줄의 맨 끝이라, 열 때와 수가 도착했을 때 보이는 데까지 스크롤한다", async () => {
     const scrolled: (string | null)[] = [];
     const scroll = Element.prototype.scrollIntoView;
@@ -131,21 +141,18 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
     try {
       renderAt(PAGE, {
         ...server({}),
-        "GET /v1/sessions/counts": () => counts.promise,
+        "GET /v1/sessions/counts": (request: Request) =>
+          new URL(request.url).searchParams
+            .get("admission_state")
+            ?.includes("closed")
+            ? json(200, { counts: NO_COUNTS, total: 0 })
+            : counts.promise,
       });
       await screen.findByRole("tab", { name: "삭제 예정·삭제됨" });
       expect(scrolled).toEqual(["삭제 예정·삭제됨"]);
       counts.resolve(
         json(200, {
-          counts: {
-            queued: 0,
-            running: 12,
-            needs_input: 0,
-            idle: 0,
-            failed: 0,
-            stopped: 0,
-            cut_off: 0,
-          },
+          counts: { ...NO_COUNTS, running: 12 },
           total: 12,
         }),
       );
@@ -156,7 +163,7 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
     }
   });
 
-  test("지울 날과 Slack 알림 결과를 보이고, 실패와 스레드 없음은 이 목록으로만 알렸다고 적는다", async () => {
+  test("삭제할 날과 Slack 알림 결과를 보이고, 실패하면 이 목록으로만 알렸다고 적는다", async () => {
     const long = "아주 긴 제목 ".repeat(30).trim();
     renderAt(
       PAGE,
@@ -174,18 +181,21 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
     expect(rows).toHaveLength(4);
     expect(rows[0]?.textContent).toContain(long);
     expect(rows[0]?.textContent).toContain("Slack 알림 보냄");
-    expect(rows[0]?.textContent).toContain("에 지웁니다");
+    // Both days on one line; the time of day is each one's to tell on hover.
+    const days = [...(rows[0]?.querySelectorAll("time") ?? [])];
+    expect(days).toHaveLength(2);
+    for (const day of days) expect(day.textContent).toMatch(/^\d+월 \d+일$/);
+    expect(days[0]?.parentElement === days[1]?.parentElement).toBe(true);
     expect(rows[1]?.textContent).toContain("Slack 알림 실패");
     expect(rows[1]?.textContent).toContain(
       "Slack에 알리지 못해 이 목록으로만 알렸습니다.",
     );
     expect(rows[2]?.textContent).toContain("Slack 스레드 없음");
-    expect(rows[2]?.textContent).toContain(
-      "Slack 스레드가 없어 이 목록으로만 알렸습니다.",
-    );
+    // The label says it all: no second sentence.
+    expect(rows[2]?.textContent).not.toContain("이 목록으로만 알렸습니다.");
     expect(rows[3]?.textContent).toContain("제목을 볼 수 없는 세션");
     expect(rows[3]?.textContent).toContain(
-      "Slack 알림 결과를 확인한 뒤 지울 날을 정합니다",
+      "Slack 알림 결과를 확인한 뒤 삭제할 날을 정합니다",
     );
     // A session about to go is still the session: its title opens it.
     within(rows[0] as HTMLElement).getByRole("link", { name: long });
@@ -219,7 +229,7 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
     expect(rows).toHaveLength(5);
     within(rows[0] as HTMLElement).getByRole("link", { name: "새 알림 값" });
     for (const row of rows.slice(0, 4)) {
-      expect(row.textContent).toContain("에 지웁니다");
+      expect(row.textContent).toContain("에 삭제합니다");
       expect(row.textContent).not.toContain("Slack 알림");
     }
     expect(rows[4]?.textContent).toContain("Slack 알림 보냄");
@@ -227,16 +237,16 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
 
   test("목록이 비면 언제 여기에 보이는지 적는다", async () => {
     renderAt(PAGE, server({}));
-    await screen.findByText("곧 지울 세션이 없습니다.");
+    await screen.findByText("곧 삭제할 세션이 없습니다.");
     screen.getByText(
       "쓰지 않은 기간이 정리 기간에 가까워진 세션은 Slack 스레드와 이 목록으로 알리고 여기에 보입니다.",
     );
   });
 });
 
-describe("설정 › 안 쓰는 세션 정리 › 지운 세션", () => {
+describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
   test("되살리기를 누르면 그 세션을 되살리고 목록을 다시 읽는다", async () => {
-    const hidden = deletedOf({ title: "지운 세션 하나" });
+    const hidden = deletedOf({ title: "삭제한 세션 하나" });
     let deleted = [hidden];
     const { api } = renderAt(PAGE, {
       ...server({
@@ -254,19 +264,19 @@ describe("설정 › 안 쓰는 세션 정리 › 지운 세션", () => {
         },
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("link", { name: /^지운 세션/ }));
+    await user.click(await screen.findByRole("link", { name: /^삭제한 세션/ }));
     const row = within(await list()).getByRole("listitem");
     // Hidden, it reads as not found: the row names it without a link.
-    expect(within(row).queryByRole("link", { name: "지운 세션 하나" })).toBe(
+    expect(within(row).queryByRole("link", { name: "삭제한 세션 하나" })).toBe(
       null,
     );
     await user.click(
-      within(row).getByRole("button", { name: "지운 세션 하나 되살리기" }),
+      within(row).getByRole("button", { name: "삭제한 세션 하나 되살리기" }),
     );
     await screen.findByText(
-      "세션을 되살렸습니다. 지우기 전 상태로 다시 보입니다.",
+      "세션을 되살렸습니다. 삭제하기 전 상태로 다시 보입니다.",
     );
-    await screen.findByText("지운 세션이 없습니다.");
+    await screen.findByText("삭제한 세션이 없습니다.");
     expect(
       api.calls.filter((call) => call.method === "POST").map((c) => c.path),
     ).toEqual([`/v1/workspace/session-cleanups/${hidden.session_id}/restore`]);
@@ -292,9 +302,9 @@ describe("설정 › 안 쓰는 세션 정리 › 지운 세션", () => {
     );
     const user = await setupUser();
     const rows = within(await list()).getAllByRole("listitem");
-    expect(rows[0]?.textContent).toContain("완전히 지우는 중");
+    expect(rows[0]?.textContent).toContain("완전히 삭제하는 중");
     expect(rows[0]?.textContent).toContain(
-      "완전히 지우는 중이라 되살릴 수 없습니다.",
+      "완전히 삭제하는 중이라 되살릴 수 없습니다.",
     );
     expect(rows[1]?.textContent).toContain(
       "되살리기 기간이 지나 되살릴 수 없습니다.",
@@ -311,7 +321,7 @@ describe("설정 › 안 쓰는 세션 정리 › 지운 세션", () => {
     }
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
     // The tab counts every hidden session, those being purged too.
-    within(await tabs()).getByRole("link", { name: /지운 세션.*2개/ });
+    within(await tabs()).getByRole("link", { name: /삭제한 세션.*2개/ });
   });
 
   test("되살리는 사이 더는 되살릴 수 없게 되면 그렇다고 알리고 목록을 다시 읽는다", async () => {
@@ -335,7 +345,7 @@ describe("설정 › 안 쓰는 세션 정리 › 지운 세션", () => {
     await screen.findByText(
       "이 세션은 더는 되살릴 수 없습니다. 목록을 다시 읽었습니다.",
     );
-    await screen.findByText("완전히 지우는 중");
+    await screen.findByText("완전히 삭제하는 중");
     expect(
       screen
         .getByRole("button", { name: "막 지워지는 세션 되살리기" })
@@ -372,8 +382,8 @@ describe("설정 › 안 쓰는 세션 정리 › 미룬 세션", () => {
     within(rows[0] as HTMLElement).getByRole("link", { name: "push 기다림" });
     expect(screen.queryByRole("button", { name: /되살리기/ })).toBe(null);
     const nav = await tabs();
-    within(nav).getByRole("link", { name: /곧 지울 세션.*3개/ });
-    within(nav).getByRole("link", { name: /지운 세션.*2개/ });
+    within(nav).getByRole("link", { name: /곧 삭제할 세션.*3개/ });
+    within(nav).getByRole("link", { name: /삭제한 세션.*2개/ });
     within(nav).getByRole("link", { name: /미룬 세션.*2개/ });
   });
 
@@ -425,14 +435,14 @@ describe("설정 › 안 쓰는 세션 정리 › 미룬 세션", () => {
     within(await tabs()).getByRole("link", { name: /미룬 세션.*1개/ });
     // The next run told it again: its put-off marks went with that.
     deferred = [];
-    await user.click(screen.getByRole("link", { name: /^곧 지울 세션/ }));
-    await screen.findByText("곧 지울 세션이 없습니다.");
+    await user.click(screen.getByRole("link", { name: /^곧 삭제할 세션/ }));
+    await screen.findByText("곧 삭제할 세션이 없습니다.");
     await user.click(screen.getByRole("link", { name: /^미룬 세션/ }));
     await screen.findByText("미룬 세션이 없습니다.");
     expect(screen.queryByRole("link", { name: "곧 다시 알릴 세션" })).toBe(
       null,
     );
-    within(await tabs()).getByRole("link", { name: /미룬 세션.*0개/ });
+    within(await tabs()).getByRole("link", { name: "미룬 세션" });
   });
 });
 

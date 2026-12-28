@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  photoUrlSchema,
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
@@ -11,7 +12,11 @@ export const departedRequesterSessionSchema = z
     session_id: sessionIdSchema,
     created_at: timestampSchema,
     departed_user: z
-      .object({ id: userIdSchema, display_name: z.string() })
+      .object({
+        id: userIdSchema,
+        display_name: z.string(),
+        photo_url: photoUrlSchema,
+      })
       .strict()
       .meta({ description: "The person who asked for the session." }),
   })

@@ -83,7 +83,10 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
     expect(
       api.calls
         .filter((call) => call.path === "/v1/agents")
-        .map((call) => new URLSearchParams(call.search).get("awaiting_budget")),
+        .map((call) => new URLSearchParams(call.search))
+        // The shell reads 100, for the characters it draws.
+        .filter((search) => search.get("limit") !== "100")
+        .map((search) => search.get("awaiting_budget")),
     ).toEqual([null, "true"]);
     // A screen reader hears the narrowed count, as it does for a search.
     expect(document.querySelector("output")?.textContent).toBe("1개 표시");
@@ -137,10 +140,10 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
     const team = await screen.findByRole("combobox", { name: "팀" });
     const said = () => document.querySelector("output")?.textContent;
     await user.selectOptions(picker, "0");
-    await waitFor(() => expect(said()).toBe("15개 표시"));
+    await waitFor(() => expect(said()).toBe("10개 표시"));
     await user.selectOptions(picker, "");
     await user.selectOptions(team, TEAM.id);
-    await waitFor(() => expect(said()).toBe("15개 표시"));
+    await waitFor(() => expect(said()).toBe("10개 표시"));
   });
 
   test("수를 세지 않는 옛 서버에는 고르는 칸을 두지 않는다", async () => {

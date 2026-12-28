@@ -4,8 +4,10 @@ import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { sessionFrozen } from "../sessions/index.ts";
+import { sessionsOnlyViewedBy } from "./memory-folder-readers.ts";
 import { lockWritePermission } from "./permission-store.ts";
 import {
+  holdsSession,
   keyReaches,
   type LockedSession,
   lockAgentUsage,
@@ -26,7 +28,7 @@ export type SessionWrite = {
   principal: Principal;
   action: keyof typeof SCOPES;
   /** As the policy's `session_act`. */
-  act?: "interrupt" | "control";
+  act?: "interrupt" | "stop" | "control";
   /** A manager's, with a reason: the session's share does not limit it. */
   justified?: boolean;
 };
@@ -44,7 +46,7 @@ export async function lockSessionWriter(
   requester: Requester | null;
   refusal(
     session: LockedSession,
-  ): Promise<"actor_inactive" | "not_found" | null>;
+  ): Promise<"actor_inactive" | "not_found" | "view_only" | null>;
   /**
    * Of an `interrupt` that `refusal` let through: the user it lets stop the
    * running turn and nothing else, as they may not control the session. Null
@@ -88,7 +90,7 @@ export async function lockSessionWriter(
           requester,
           session,
           usage?.allowed === true,
-          as,
+          as === "stop" ? "control" : as,
         )) === "ok";
       // Control first: it takes the agent and its teams, which come before the
       // share both take.
@@ -99,12 +101,43 @@ export async function lockSessionWriter(
           return "not_found";
         }
       }
+      // Whoever started it stops it, though they may only view it by now.
+      const stopsTheirs =
+        (act === "interrupt" || act === "stop") &&
+        holdsSession(session, requester);
+      if (
+        !justified &&
+        !stopsTheirs &&
+        (await sessionsOnlyViewedBy(tx, [session.id], requester)).size > 0
+      ) {
+        return "view_only";
+      }
       // Whoever may no longer use the agent still stops what they started.
       return action !== "session.submit" || usage === null || usage.allowed
         ? null
         : "actor_inactive";
     },
   };
+}
+
+/**
+ * `lockSessionReach` for one about to send to the session, or to begin another
+ * with its transcript: whoever may only view it (`sessionsOnlyViewedBy`) does
+ * neither. A routine is not asked: it writes in channels alone, whose sessions
+ * read no team's or person's memory folder. One that writes in a DM or on the
+ * console has to be.
+ */
+export async function lockSessionWriting(
+  tx: Database,
+  requester: Requester,
+  session: LockedSession,
+  usage: { allowed: boolean } | null | undefined,
+): Promise<"ok" | "not_found" | "view_only"> {
+  const uses = usage?.allowed === true;
+  const reach = await lockSessionReach(tx, requester, session, uses);
+  if (reach !== "ok" || requester.routineId !== null) return reach;
+  const viewed = await sessionsOnlyViewedBy(tx, [session.id], requester);
+  return viewed.size > 0 ? "view_only" : "ok";
 }
 
 // Shut to a reason, except that the admin's end passes it on a frozen

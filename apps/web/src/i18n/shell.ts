@@ -52,7 +52,7 @@ export const shellKo = {
   "shell.inboxWaitingMore": "할 일 {count}개 이상",
   "shell.more.desc": "폰에서는 관리 화면과 내 계정이 여기 모입니다.",
   "shell.more.account": "내 계정",
-  "shell.more.note.home": "지금 상태와 할 일",
+  "shell.more.note.home": "볼 일과 오늘 한 일",
   "shell.more.note.agents": "설정, 권한, 루틴, Slack, GitHub",
   "shell.more.note.sessions": "모든 세션의 수, 목록은 볼 수 있는 것만",
   "shell.more.note.operations": "비용, 지금 도는 것, 도구, 에이전트 예산",
@@ -60,6 +60,7 @@ export const shellKo = {
   "shell.more.note.members": "사람, 팀, 초대",
   "shell.more.note.auditLog": "누가 무엇을 바꿨는지",
   "shell.more.note.workspaceSettings": "조직, 연결·도구, 시스템",
+  "shell.more.note.account": "언어·테마, 계정 연결, 로그인한 기기, 개인 API 키",
   "shell.mySessions": "내 세션",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
@@ -134,12 +135,18 @@ export const shellKo = {
     "{when}에 회원님이 어드민으로 초대한 {name} 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 어드민에게 알리세요.",
   "shell.adminsAdded.operator":
     "{when}에 서버 운영자가 {name} 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
+  "shell.adminsAdded.you_by_role_change":
+    "{when}에 {by} 님이 회원님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.",
+  "shell.adminsAdded.you_by_operator":
+    "{when}에 서버 운영자가 회원님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
   "shell.adminsAdded.many":
-    "어드민이 {count}번 추가되었습니다: {admins}. 모르는 일이 있다면 바꾼 사람이나 다른 어드민에게 물어보세요.",
+    "어드민이 {count}번 추가되었습니다: {admins}. 모르는 일이 있다면 추가한 사람이나 다른 어드민에게 물어보세요.",
   "shell.adminsAdded.many.role_change": "{name} 님({by} 님이 변경)",
   "shell.adminsAdded.many.invite": "{name} 님({by} 님이 초대)",
   "shell.adminsAdded.many.own_invite": "{name} 님(회원님이 초대)",
   "shell.adminsAdded.many.operator": "{name} 님(서버 운영자가 지정)",
+  "shell.adminsAdded.many.you_by_role_change": "회원님({by} 님이 변경)",
+  "shell.adminsAdded.many.you_by_operator": "회원님(서버 운영자가 지정)",
   "shell.adminsAdded.open": "구성원 보기",
   "shell.adminsAdded.close": "닫기",
   "shell.teamManagersMade":
@@ -208,7 +215,7 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.inboxWaitingMore": "{count}+ to do",
   "shell.more.desc": "On a phone, Admin and your account gather here.",
   "shell.more.account": "My account",
-  "shell.more.note.home": "The current state and to-dos",
+  "shell.more.note.home": "What needs attention and today's work",
   "shell.more.note.agents": "Settings, access, routines, Slack, GitHub",
   "shell.more.note.sessions":
     "Every session counted; only those you can see listed",
@@ -218,6 +225,8 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.more.note.auditLog": "Who changed what",
   "shell.more.note.workspaceSettings":
     "Organization, connections & tools, system",
+  "shell.more.note.account":
+    "Language & theme, linked accounts, signed-in devices, personal API keys",
   "shell.mySessions": "My sessions",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
@@ -286,19 +295,26 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.loginMethods.open": "See my sign-in methods",
   "shell.loginMethods.close": "Close",
   "shell.adminsAdded.role_change":
-    "{by} made {name} an admin on {when}. If you didn't expect this, ask them or another admin.",
+    "{by} made {name} an admin on {when}. If you didn't expect this, ask {by} or another admin.",
   "shell.adminsAdded.invite":
     "{name} joined as an admin on {when}, invited by {by}. If you didn't expect this, ask who invited them or another admin.",
   "shell.adminsAdded.own_invite":
     "{name} joined as an admin on {when}, invited by you. If you didn't send this invite, tell another admin now.",
   "shell.adminsAdded.operator":
     "The server's operator made {name} an admin on {when}. If you didn't expect this, ask the operator.",
+  "shell.adminsAdded.you_by_role_change":
+    "{by} made you an admin on {when}. If you didn't expect this, ask {by} or another admin.",
+  "shell.adminsAdded.you_by_operator":
+    "The server's operator made you an admin on {when}. If you didn't expect this, ask the operator.",
   "shell.adminsAdded.many":
     "Admins were added {count} times: {admins}. If you didn't expect one of these, ask who added them or another admin.",
   "shell.adminsAdded.many.role_change": "{name} (changed by {by})",
   "shell.adminsAdded.many.invite": "{name} (invited by {by})",
   "shell.adminsAdded.many.own_invite": "{name} (invited by you)",
   "shell.adminsAdded.many.operator": "{name} (set by the server's operator)",
+  "shell.adminsAdded.many.you_by_role_change": "you (changed by {by})",
+  "shell.adminsAdded.many.you_by_operator":
+    "you (set by the server's operator)",
   "shell.adminsAdded.open": "See members",
   "shell.adminsAdded.close": "Close",
   "shell.teamManagersMade":
@@ -368,7 +384,7 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.desc":
     "スマートフォンでは、管理画面とアカウントがここにまとまります。",
   "shell.more.account": "アカウント",
-  "shell.more.note.home": "現在の状況とやること",
+  "shell.more.note.home": "要確認と今日の作業",
   "shell.more.note.agents": "設定・権限・ルーティン・Slack・GitHub",
   "shell.more.note.sessions": "全セッションの件数、一覧は見られるものだけ",
   "shell.more.note.operations": "費用・現在の稼働・ツール・エージェントの予算",
@@ -376,6 +392,8 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.note.members": "メンバー・チーム・招待",
   "shell.more.note.auditLog": "誰が何を変更したか",
   "shell.more.note.workspaceSettings": "組織、連携・ツール、システム",
+  "shell.more.note.account":
+    "言語・テーマ、アカウント連携、ログイン中の端末、個人 API キー",
   "shell.mySessions": "自分のセッション",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
@@ -452,12 +470,18 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
     "{when}に、あなたが管理者として招待した{name} さんが参加しました。招待した覚えがない場合は、すぐに別の管理者に知らせてください。",
   "shell.adminsAdded.operator":
     "{when}にサーバーの運用者が{name} さんを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
+  "shell.adminsAdded.you_by_role_change":
+    "{when}に{by} さんがあなたを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。",
+  "shell.adminsAdded.you_by_operator":
+    "{when}にサーバーの運用者があなたを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
   "shell.adminsAdded.many":
     "管理者が {count} 回追加されました: {admins}。心当たりのないものがある場合は、追加した人か別の管理者に確認してください。",
   "shell.adminsAdded.many.role_change": "{name} さん（{by} さんが変更）",
   "shell.adminsAdded.many.invite": "{name} さん（{by} さんが招待）",
   "shell.adminsAdded.many.own_invite": "{name} さん（あなたが招待）",
   "shell.adminsAdded.many.operator": "{name} さん（サーバーの運用者が設定）",
+  "shell.adminsAdded.many.you_by_role_change": "あなた（{by} さんが変更）",
+  "shell.adminsAdded.many.you_by_operator": "あなた（サーバーの運用者が設定）",
   "shell.adminsAdded.open": "メンバーを見る",
   "shell.adminsAdded.close": "閉じる",
   "shell.teamManagersMade":

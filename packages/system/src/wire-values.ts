@@ -36,12 +36,7 @@ export const WIRE_VALUES = {
   approvalRequestId: { kind: "id", prefix: "req_", masked: false },
   eventCursor: { kind: "id", prefix: "ev_", masked: false },
 
-  egressTraceId: {
-    kind: "trace",
-    prefix: "egress-trace-",
-    reads: ["wed_"],
-    masked: true,
-  },
+  egressTraceId: { kind: "trace", prefix: "egress-trace-", masked: false },
 
   // Held by a person or a customer's program.
   // `csp_` stays read: keys issued with it still work, some with no expiry.
@@ -70,8 +65,17 @@ export const WIRE_VALUES = {
   conversationCallToken: { kind: "token", prefix: "wec_", masked: true },
   titleToken: { kind: "token", prefix: "wet_", masked: true },
   judgmentToken: { kind: "token", prefix: "wej_", masked: true },
+  /** Of one of the server's processes, to hand its logs and spans to the api. */
+  telemetrySenderToken: { kind: "token", prefix: "wts_", masked: true },
   /** Between a conversation runtime and the engine beside it. */
   conversationRelayKey: {
+    kind: "token",
+    prefix: "",
+    masked: true,
+    encoding: "hex",
+  },
+  /** Between an engine and the listener beside it that hands its data on. */
+  telemetryRelayKey: {
     kind: "token",
     prefix: "",
     masked: true,
@@ -94,6 +98,8 @@ export const LOG_IDS = [
   "turn_id",
   "conversation_turn_id",
   "attempt_id",
+  // One model call, by its number in `model_calls`.
+  "exchange_id",
   "workspace_id",
   // A conversation runtime token's id, never the token.
   "runtime_token_id",

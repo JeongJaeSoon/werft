@@ -28,7 +28,13 @@ import { meQuery, workspacePermissionsQuery } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { StatusScreen } from "../../components/status-screen.tsx";
+import {
+  activeTabOf,
+  TAB_ROW,
+  useActiveTabInView,
+} from "../../components/tab-row.ts";
 import { ToastProvider, useNotify } from "../../components/toast.tsx";
+import { useOpened } from "../../components/window-steps.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { MemberAccess, PermissionMatrix } from "./access.tsx";
 import { Assignments } from "./assignments.tsx";
@@ -95,8 +101,22 @@ function Editor({
   const cache = useQueryClient();
   const notify = useNotify();
   const importOff = useId();
-  const [tab, setTab] = useState("matrix");
-  const [definition, setDefinition] = useState<Pick>({ open: false });
+  // "roles:…", or the assigned "user:…" and "team:…".
+  const opened = useOpened("entry");
+  const [kind, id] = opened.id?.split(/:(.*)/s) ?? [];
+  const [tab, setTab] = useState(
+    kind === undefined ? "matrix" : kind === "roles" ? "edit" : "assign",
+  );
+  const definition: Pick = {
+    id: kind === "roles" ? id : undefined,
+    open: opened.open,
+  };
+  const setAssigned = (next: Pick) =>
+    next.open && next.id !== undefined
+      ? opened.show(next.id)
+      : opened.setOpen(false);
+  const setDefinition = (next: Pick) =>
+    setAssigned({ ...next, id: next.id && `roles:${next.id}` });
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<PermissionPolicySnapshot | null>(null);
   const [preview, setPreview] = useState<PermissionPreview | null>(null);
@@ -110,7 +130,7 @@ function Editor({
   const importButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
-  const tabList = useRef<HTMLDivElement>(null);
+  const tabList = useActiveTabInView(tab);
   const problem = useRef<HTMLDivElement>(null);
   const key = workspacePermissionsQuery(client).queryKey;
   const policy = draft?.policy ?? data.policy;
@@ -164,11 +184,8 @@ function Editor({
     if (reviewed.current === reviewing) return;
     reviewed.current = reviewing;
     if (reviewing) reviewTitle.current?.focus();
-    else
-      tabList.current
-        ?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")
-        ?.focus();
-  }, [reviewing]);
+    else activeTabOf(tabList)?.focus();
+  }, [reviewing, tabList]);
   // The button that was refused may be off now, and far below the reason.
   const problemShown = stale || (!!error && !imported);
   useEffect(() => {
@@ -338,19 +355,14 @@ function Editor({
         {preview ? (
           <Review data={data} preview={preview} titleRef={reviewTitle} />
         ) : (
-          <Tabs value={tab} onValueChange={setTab}>
-            <div className="border-b" ref={tabList}>
-              <TabsList
-                variant="line"
-                className="max-w-full flex-wrap justify-start gap-y-1"
-              >
-                {tabs.map(([id, label]) => (
-                  <TabsTrigger key={id} value={id}>
-                    {t(label)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
+          <Tabs value={tab} onValueChange={setTab} className="max-md:gap-5">
+            <TabsList ref={tabList} variant="line" className={TAB_ROW}>
+              {tabs.map(([id, label]) => (
+                <TabsTrigger key={id} value={id}>
+                  {t(label)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
             <TabsContent value="matrix">
               <PermissionMatrix matrix={data.matrix} />
             </TabsContent>
@@ -363,7 +375,7 @@ function Editor({
               />
             </TabsContent>
             <TabsContent value="assign">
-              <Assignments {...props} />
+              <Assignments {...props} picked={opened} onPick={setAssigned} />
             </TabsContent>
             <TabsContent value="effective">
               <MemberAccess data={data} />

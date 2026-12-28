@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { CONVERSATION_DELETE_REASON_VALUES } from "../domain/hidden-conversations.ts";
 import {
+  personSchema,
+  photoUrlSchema,
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
@@ -28,7 +30,6 @@ import {
   emailSchema,
   inviteTokenSchema,
   isPlainDisplayName,
-  photoUrlSchema,
   workspaceNameInputSchema,
   workspaceSchema,
   workspaceSlugSchema,
@@ -488,7 +489,8 @@ export const authMeResponseSchema = z
          * but a role they changed, their own joining by an invite and those
          * from before they were an admin. The console shows a notice from it.
          * `by_name` is who changed the role or sent the invite, null for the
-         * server's operator. `own_invite` is an invite they sent.
+         * server's operator. `own_invite` is an invite they sent; `you_by_…`
+         * is of themselves made an admin.
          */
         owners_added: z
           .array(
@@ -502,6 +504,8 @@ export const authMeResponseSchema = z
                   "invite",
                   "own_invite",
                   "operator",
+                  "you_by_role_change",
+                  "you_by_operator",
                 ]),
               })
               .strict(),
@@ -516,15 +520,10 @@ export const authMeResponseSchema = z
       .strict()
       .nullable(),
     workspace: workspaceSchema.nullable(),
-    workspace_primary_owner: z
-      .object({ user_id: userIdSchema, display_name: displayNameSchema })
-      .strict()
-      .nullable()
-      .exactOptional()
-      .meta({
-        description:
-          "The workspace's primary owner, for its admins; null while nobody is. Absent for anyone else, and from a server before the field.",
-      }),
+    workspace_primary_owner: personSchema.nullable().exactOptional().meta({
+      description:
+        "The workspace's primary owner, for its admins; null while nobody is. Absent for anyone else, and from a server before the field.",
+    }),
     /** The effective ceiling; it can narrow the principal's, never widen it. */
     scopes: z.array(sessionScopeSchema),
     /**

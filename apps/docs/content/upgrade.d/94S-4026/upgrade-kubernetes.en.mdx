@@ -1,0 +1,10 @@
+### The release that renames the roles and changes what team members may do [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
+
+Take `api`, `slack` and `scheduler` down right before the `helm upgrade` of the control plane in [step 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체). Why, what changes and how to go back are in [the same section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스). Leave slack out on an installation with `slack.enabled: false`.
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler)'   # expect no pods
+```
+
+That `helm upgrade` brings the three back at the numbers in your values. With `api.autoscaling.enabled: true`, the HorizontalPodAutoscaler does not raise an api at 0 replicas, so start it yourself once `helm upgrade` is done: `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>`.

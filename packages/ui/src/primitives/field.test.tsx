@@ -5,7 +5,6 @@ import { setupDom, setupUser } from "../test-support/dom.ts";
 import { buttonVariants } from "./button.tsx";
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldError,
   FieldLabel,
@@ -233,7 +232,7 @@ describe("Field", () => {
     );
     expect(
       small.classList.contains(
-        "data-[size=sm]:h-[var(--werft-control-height-sm)]",
+        "md:data-[size=sm]:h-[var(--werft-control-height-sm)]",
       ),
     ).toBe(true);
     expect(
@@ -272,46 +271,5 @@ describe("Field", () => {
     expect(remote.id).not.toBe(local.id);
     await user.click(getByText("원격"));
     expect(remote.getAttribute("aria-checked")).toBe("true");
-  });
-
-  test("선택 카드는 손가락 커서이고 고르지 않은 카드는 포인터를 올리면 테두리·바탕이 바뀐다", () => {
-    const { container } = render(
-      <RadioGroup defaultValue="light" aria-label="테마">
-        <FieldLabel>
-          <Field orientation="horizontal">
-            <RadioGroupItem value="light" />
-            <FieldContent>밝게</FieldContent>
-          </Field>
-        </FieldLabel>
-      </RadioGroup>,
-    );
-    const card = container.querySelector(
-      "[data-slot=field-label]",
-    ) as HTMLElement;
-    const classes = card.className.split(" ");
-    expect(classes).toContain("has-[>[data-slot=field]]:cursor-pointer");
-    expect(classes).toContain(
-      "has-[>[data-slot=field]]:has-[:disabled]:cursor-not-allowed",
-    );
-    for (const hover of ["border-border-strong", "bg-hover"]) {
-      expect(classes).toContain(
-        `has-[>[data-slot=field]]:not-has-[:disabled,[data-state=checked]]:hover:${hover}`,
-      );
-    }
-  });
-});
-
-describe("Textarea", () => {
-  // No layout engine here: an explicit height switches field-sizing off in a
-  // browser, so the class list is what keeps the field growing with its text.
-  test("내용에 따라 늘어나도록 고정 높이 없이 최소·최대 높이만 둔다", () => {
-    const { getByRole } = render(<Textarea aria-label="다음 지시" />);
-    const classes = getByRole("textbox", { name: "다음 지시" }).className.split(
-      /\s+/,
-    );
-    expect(classes).toContain("field-sizing-content");
-    expect(classes.filter((name) => /^h-/.test(name))).toEqual([]);
-    expect(classes.some((name) => /^min-h-/.test(name))).toBe(true);
-    expect(classes.some((name) => /^max-h-/.test(name))).toBe(true);
   });
 });

@@ -202,6 +202,8 @@ export function useConversationNames(
     person: (id: string | null) =>
       members.data?.items.find((member) => member.user_id === id)
         ?.display_name ?? "—",
+    photo: (id: string | null) =>
+      members.data?.items.find((member) => member.user_id === id)?.photo_url,
     agent: (id: string | null) =>
       agents.data?.items.find((agent) => agent.id === id)?.name ?? "—",
   };
@@ -301,7 +303,7 @@ export function ConversationHead({
 /** The step's buttons, in reach whatever is opened above them. */
 export function StepActions({ children }: { readonly children: ReactNode }) {
   return (
-    <div className="sticky bottom-(--werft-shell-foot) z-10 flex justify-end gap-2 border-t bg-surface pt-3 pb-4 max-md:[&>*]:flex-1">
+    <div className="sticky bottom-(--werft-shell-foot) z-10 flex justify-end gap-2 border-t bg-background pt-3 pb-4 max-md:[&>*]:flex-1">
       {children}
     </div>
   );

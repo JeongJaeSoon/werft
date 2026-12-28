@@ -40,13 +40,21 @@ function positiveIntFromEnv(
   return Number(value);
 }
 
-type PropertyOptions<Ts> = { runs?: number; examples?: Ts[] };
+type PropertyOptions<Ts> = {
+  runs?: number;
+  examples?: Ts[];
+  share?: { nth: number; of: number };
+};
 
 /**
  * fc.assert on the fixed seed. A failure prints its seed, path and shrunk
  * counterexample; PROPERTY_SEED=<seed> PROPERTY_PATH=<path> replays it.
  * Examples run first, and `runs` values (times PROPERTY_RUNS_MULTIPLIER) are
  * generated after them, until PROPERTY_TIME_LIMIT_MS (a passing cut-off).
+ *
+ * A property too long for one test is split with `share`, the `nth` (from 1)
+ * of `of` tests. `runs` stays the number of all of them together: every test
+ * generates the same values, so each has to run its own part of them.
  */
 export function assertProperty<Ts>(
   property: fc.IProperty<Ts>,
@@ -61,14 +69,18 @@ export function assertProperty<Ts>(
   options: PropertyOptions<Ts> = {},
 ): Promise<void> | void {
   const examples = options.examples ?? [];
-  // fast-check counts examples in numRuns.
+  const { nth, of } = options.share ?? { nth: 1, of: 1 };
+  // fast-check counts examples in numRuns, and in a path.
+  const all =
+    (options.runs ?? 200) *
+      (positiveIntFromEnv("PROPERTY_RUNS_MULTIPLIER", 4) ?? 1) +
+    examples.length;
+  const from = Math.floor((all * (nth - 1)) / of);
   const limit = positiveIntFromEnv("PROPERTY_TIME_LIMIT_MS", 7);
   return fc.assert(property, {
+    ...(from === 0 ? {} : { path: String(from) }),
     ...replayFromEnv(),
-    numRuns:
-      (options.runs ?? 200) *
-        (positiveIntFromEnv("PROPERTY_RUNS_MULTIPLIER", 4) ?? 1) +
-      examples.length,
+    numRuns: Math.floor((all * nth) / of) - from,
     examples,
     ...(limit === undefined ? {} : { interruptAfterTimeLimit: limit }),
   });

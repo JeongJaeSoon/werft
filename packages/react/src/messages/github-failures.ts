@@ -87,7 +87,7 @@ export const githubFailuresKo: Messages = {
     head_moved:
       "브랜치가 push한 commit을 가리키지 않아 PR을 기록하지 않았습니다. GitHub에서 브랜치를 확인하세요.",
     closed_unrecorded:
-      "기록하기 전에 PR이 닫혔거나 머지됐습니다. GitHub에서 확인하세요.",
+      "기록하기 전에 PR이 닫혔거나 병합됐습니다. GitHub에서 확인하세요.",
     duplicate_pull_request:
       "맞는 PR이 둘 이상이라 고르지 않았습니다. GitHub에서 확인하세요.",
     base_not_found:

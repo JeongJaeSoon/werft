@@ -3,6 +3,7 @@ import { type Principal, scopesForRole } from "@werft-ai/contracts";
 import {
   callerFor,
   createAuthorizationPolicy,
+  type KeyServiceTrouble,
   SessionServiceError,
 } from "@werft-ai/platform";
 import {
@@ -92,6 +93,46 @@ test("the installation's own addresses are read afresh on every read, as the wat
   expect((await watching.read(person("owner"))).installation_hosts).toEqual({
     state: "known",
   });
+});
+
+test("what keeps the key service from being used is told while it does, to an admin alone", async () => {
+  let trouble: KeyServiceTrouble | null = {
+    reason: "key_disabled",
+    since: new Date("2026-12-27T00:00:00.000Z"),
+  };
+  let asked = 0;
+  const watching = createInstallationStatusReader({
+    authorization: createAuthorizationPolicy({
+      agents: { agentOf: async () => null, relationTo: async () => null },
+      decisions: { record: async () => {} },
+    }),
+    status: { profile: "production", no_disk_quota: false },
+    keyServiceTrouble: async () => {
+      asked += 1;
+      return trouble;
+    },
+  });
+  expect((await watching.read(person("owner"))).key_service_trouble).toEqual({
+    reason: "key_disabled",
+    since: "2026-12-27T00:00:00.000Z",
+  });
+  // Refused before the key service is asked, and the refusal tells nothing.
+  const refused = await watching.read(person("member")).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!(refused instanceof SessionServiceError)) throw new Error("allowed");
+  expect(refused.code).toBe("FORBIDDEN");
+  expect(
+    JSON.stringify([refused.message, refused.details]).includes("key_"),
+  ).toBe(false);
+  expect(asked).toBe(1);
+  trouble = null;
+  expect(await watching.read(person("owner"))).toEqual({
+    profile: "production",
+    no_disk_quota: false,
+  });
+  expect(asked).toBe(2);
 });
 
 test("only the exact off the scheduler accepts means no disk quota", () => {

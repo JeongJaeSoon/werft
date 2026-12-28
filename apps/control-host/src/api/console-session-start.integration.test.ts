@@ -358,7 +358,6 @@ integration("starting an agent's session from the console", () => {
           items: { id: string }[];
         }
       ).items.map((item) => item.id);
-    // Not a preview, it is what a console tab opened before the upgrade sends.
     const startOn = (headers: HeadersInit, preview?: true) =>
       send(
         "POST",
@@ -367,7 +366,7 @@ integration("starting an agent's session from the console", () => {
         {
           message: "미리 써 볼게",
           ...(preview === undefined
-            ? { agent_release_id: draftSettings }
+            ? { agent_id: draftId }
             : { settings_id: draftSettings, preview }),
         },
       );
@@ -387,12 +386,8 @@ integration("starting an agent's session from the console", () => {
     expect((await startOn(asCookie(cookies.outsider), true)).status).toBe(404);
     expect(await listed(cookies.owner, "/v1/agents")).toContain(draftId);
 
-    // Outside a preview the settings are not runnable yet.
-    const plain = await startOn(asCookie(cookies.owner));
-    expect(plain.status).toBe(409);
-    expect((await plain.json()).error.details.reason_code).toBe(
-      "release_unapproved",
-    );
+    // Outside a preview it has no settings to run yet.
+    expect((await startOn(asCookie(cookies.owner))).status).toBe(404);
 
     const preview = await startOn(asCookie(cookies.owner), true);
     expect(preview.status).toBe(201);
@@ -426,12 +421,6 @@ integration("starting an agent's session from the console", () => {
       Authorization: `Bearer ${((await issued.json()) as { secret: string }).secret}`,
     };
     expect((await startOn(keyHeaders, true)).status).toBe(400);
-    // Nor is the former name taken from a key.
-    const former = await startOn(keyHeaders);
-    expect(former.status).toBe(400);
-    expect(
-      JSON.stringify((await former.json()).error.details.issues),
-    ).toContain("agent_release_id is no longer taken: send agent_id");
 
     // Published, the team sees it and starts it as any agent.
     const published = await send(

@@ -62,11 +62,9 @@
 - **라이선스.** Go는 BSD-3-Clause다. 저작권 표시와 전문은 이미지 안 `/usr/local/go/LICENSE`에, 특허 허락은 `/usr/local/go/PATENTS`에 있다. Go 프로젝트가 https://go.dev/dl/ 에 배포한 것(sha256 고정)이고, `api`·`doc`·`test` 폴더만 뺐다.
 - **대응 소스.** 표준 라이브러리와 도구의 소스가 이미지 안 `/usr/local/go/src`에 함께 있다. 전체 소스는 https://github.com/golang/go/tree/go1.27.5 이다.
 
-### Gitleaks 8.30.1 (control-host, `/usr/local/bin/gitleaks`)
+### secret-filter (control-host, worker, egress-proxy)
 
-- **라이선스.** Gitleaks는 MIT다. 저작권 표시와 허가문 전문은 이미지 안 `/usr/local/share/doc/gitleaks/LICENSE`(https://github.com/gitleaks/gitleaks/blob/v8.30.1/LICENSE)에 있다. 이미지의 실행 파일은 control-host Dockerfile이 gitleaks 프로젝트의 v8.30.1 태그 소스(sha256 고정)에서 Go 1.27.5로 직접 빌드한 것이다. gitleaks 소스는 고치지 않았다. 바꾼 것은 의존 모듈 버전뿐이다: `github.com/andybalholm/brotli`를 v1.2.7로, `github.com/klauspost/compress`를 v1.20.2로, `golang.org/x/text`를 v0.39.0로, `github.com/ulikunitz/xz`를 v0.5.15로 올렸고, 그에 따라 `golang.org/x/sync`와 go.mod의 `go` 지시문(1.25.0)도 올라갔다(빌드가 go.mod·go.sum을 sha256으로 확인한다).
-- **정적으로 링크된 Go 코드.** 이 실행 파일은 Go 표준 라이브러리를 링크한다. 그 BSD-3-Clause 문구는 빌드한 Go의 것을 이미지 안 `/usr/local/share/doc/gitleaks/GO-LICENSE`에 두었다. https://github.com/gitleaks/gitleaks/blob/v8.30.1/go.mod 에 적힌 모듈(위에서 올린 버전 포함)도 링크한다. 빌드가 실행 파일에 기록된 모듈(`go version -m`)마다 그 모듈 소스 최상위의 LICENSE·COPYING·NOTICE 파일을 이미지 안 `/usr/local/share/doc/gitleaks/modules/<모듈>@<버전>/`에 두며, 그런 파일이 없는 모듈이 있으면 빌드가 실패한다.
-- **대응 소스.** https://github.com/gitleaks/gitleaks/tree/v8.30.1 (커밋 83d9cd684c87d95d656c1458ef04895a7f1cbd8e) 와 apps/control-host/Dockerfile의 `gitleaks` stage(모듈 버전 변경)
+- **라이선스.** `@94soon/secret-filter`는 MIT다. 전문은 이미지 안 `/app/node_modules/@94soon/secret-filter/dist/LICENSE`에 있다. 비밀 값을 찾는 규칙의 일부는 gitleaks(MIT)에서 왔고 Unicode 자료도 쓴다. 이들과 함께 묶인 구성요소의 고지는 같은 폴더의 `THIRD_PARTY_NOTICES`에 있다.
 
 ### Claude Code 실행 파일 (worker)
 
@@ -88,12 +86,14 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 
 | 패키지 | 버전 | 라이선스 | 이미지 |
 |---|---|---|---|
+| @94soon/secret-filter | 0.4.0 | MIT | control-host, worker, egress-proxy |
 | @anthropic-ai/claude-agent-sdk | 0.3.334 | SEE LICENSE IN README.md | worker |
 | @anthropic-ai/claude-agent-sdk-linux-arm64 | 0.3.334 | SEE LICENSE IN LICENSE.md | worker |
 | @anthropic-ai/claude-agent-sdk-linux-x64 | 0.3.334 | SEE LICENSE IN LICENSE.md | worker |
 | @anthropic-ai/sdk | 0.125.0 | MIT | worker |
 | @asteasolutions/zod-to-openapi | 9.1.0 | MIT | control-host |
 | @aws-sdk/checksums | 3.1001.0 | Apache-2.0 | control-host, worker |
+| @aws-sdk/client-kms | 3.1131.0 | Apache-2.0 | control-host |
 | @aws-sdk/client-s3 | 3.1131.0 | Apache-2.0 | control-host, worker |
 | @aws-sdk/core | 3.978.0 | Apache-2.0 | control-host, worker |
 | @aws-sdk/core | 3.978.1 | Apache-2.0 | control-host, worker |
@@ -156,8 +156,6 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | @opentelemetry/api | 1.9.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/api-logs | 0.223.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/core | 2.12.0 | Apache-2.0 | control-host, worker |
-| @opentelemetry/exporter-trace-otlp-proto | 0.223.0 | Apache-2.0 | control-host, worker |
-| @opentelemetry/otlp-exporter-base | 0.223.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/otlp-transformer | 0.223.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/resources | 2.12.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/sdk-logs | 0.223.0 | Apache-2.0 | control-host, worker |
@@ -266,6 +264,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | gopd | 1.2.0 | MIT | worker |
 | has-symbols | 1.1.0 | MIT | worker |
 | hasown | 2.0.4 | MIT | worker |
+| highlight.js | 11.12.0 | BSD-3-Clause | control-host |
 | hono | 4.13.26 | MIT | control-host, worker |
 | http-errors | 2.0.1 | MIT | worker |
 | iconv-lite | 0.7.3 | MIT | worker |
@@ -363,6 +362,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | ts-algebra | 2.0.0 | MIT | worker |
 | tslib | 2.8.1 | 0BSD | control-host, worker |
 | type-is | 2.1.0 | MIT | worker |
+| unbash | 6.0.6 | ISC | control-host |
 | undici-types | 8.9.0 | MIT | control-host |
 | universal-github-app-jwt | 2.2.2 | MIT | control-host |
 | universal-user-agent | 7.0.3 | ISC | control-host |
@@ -435,6 +435,14 @@ SOFTWARE.
 - **출처.** AffectUI가 MIT로 공개한 무료 컴포넌트. 지금은 옮겨 온 파일이 없다.
 - **라이선스.** MIT. 첫 조각을 들일 때 upstream LICENSE 원문을 저작권 줄까지 그대로 `apps/web/src/vendor/affectui/free/LICENSE`에 복사한다.
 - **쓰임.** 그대로 옮긴 파일은 위 폴더에 두며, 웹 콘솔이 import하면 control-host 이미지의 웹 bundle에 들어간다. Radix와 werft 토큰으로 다시 짠 파일은 packages/ui에 둘 수 있고, 파일 머리에 이 LICENSE를 가리키는 고지 한 줄을 둔다.
+
+### 패키지 보안 목록 (`package-advisories-v1.gz`, control-host와 egress-proxy)
+
+악성으로 알려진 패키지 버전과, 심각·높음 취약점을 고친 버전의 목록이다. 이미지에 들어가고, 설치한 Werft가 6시간마다 새것을 받는다. OSV(https://osv.dev)가 내는 파일에서 패키지 이름, 버전, 권고 번호만 뽑아 만든다. 줄마다 권고 번호가 있어 어디서 온 것인지 알 수 있다.
+
+- `MAL-`: OpenSSF Malicious Packages, Apache-2.0, https://github.com/ossf/malicious-packages
+- `GHSA-`: GitHub Advisory Database, CC BY 4.0(https://creativecommons.org/licenses/by/4.0/), https://github.com/github/advisory-database
+- OSV가 함께 싣는 PyPI Advisory Database(https://github.com/pypa/advisory-database)와 Go Vulnerability Database(https://github.com/golang/vulndb)도 CC BY 4.0이다.
 
 ## NOTICE 전문
 

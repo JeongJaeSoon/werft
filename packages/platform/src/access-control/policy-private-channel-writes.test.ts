@@ -409,6 +409,7 @@ describe("approving after the requester left the private channel", () => {
         },
       },
       logger: {
+        info() {},
         warn(message) {
           options.warned?.push(message);
         },

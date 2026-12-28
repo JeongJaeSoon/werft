@@ -74,7 +74,7 @@ function wiring(
     listen?: "free" | "mention" | "off";
   } = {},
 ) {
-  const turnToken = ["turn", crypto.randomUUID()].join("-");
+  const turnToken = crypto.randomUUID();
   const asked = {
     judged: [] as FollowUpWakeInput[],
     late: [] as unknown[],
@@ -257,6 +257,7 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
     expect(asked.late).toEqual([
       {
         id: due.followUp.id,
+        attempt: 1,
         block: null,
         asker: null,
         sharing: "internal",
@@ -278,6 +279,7 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
       {
         id: due.followUp.id,
         workspaceId: due.followUp.workspaceId,
+        attempt: 1,
         block: null,
         asker: null,
         sharing: "internal",
@@ -399,7 +401,7 @@ describe("the follow-ups' step of the Slack role's pass", () => {
       {
         level: "warn",
         message: "Slack follow-ups pass failed",
-        fields: { error: "store down" },
+        fields: { error: new Error("store down") },
       },
     ]);
   });

@@ -8,6 +8,7 @@ import { unwrap } from "@werft-ai/client";
 import type { AgentListItem, ListSessionsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  AgentFace,
   OPERATIONS_MESSAGES,
   shortSessionId,
 } from "@werft-ai/react/components";
@@ -24,24 +25,25 @@ import {
   LinkTab,
   LinkTabs,
   Page,
+  RelativeTime,
   Skeleton,
   Table,
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
-  TableTime,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { agentsQuery, assignedAgentsQuery, scopedKey } from "../api/queries.ts";
 import { useRole } from "../auth/guard.tsx";
-import { AgentTile } from "../components/agent-avatar.tsx";
 import {
   AgentLastChange,
   agentTeamText,
+  Dash,
 } from "../components/agent-columns.tsx";
 import {
   listedAgentState,
@@ -54,6 +56,7 @@ import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { isPlainClick } from "../components/row-link.ts";
 import { SessionStateText } from "../components/session-state.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { dmOn } from "./dm-state.ts";
@@ -102,21 +105,6 @@ export function rosterAgents(agents: readonly AgentListItem[]) {
 const activeSessions = (agent: AgentListItem) =>
   (agent.summary?.needs_input_count ?? 0) + (agent.summary?.running_count ?? 0);
 
-/*
- * The design's tab row: tabs 38px tall with 2px beside the label and 20px
- * between them, the line over the list's own border. LinkTab brings 36px, 8px
- * and 4px; these classes name the same variants LinkTab's own classes use, so
- * they replace them.
- */
-const TABS_CLASS = "[&_ul]:gap-5 max-md:-mx-4 max-md:px-4";
-const TAB_CLASS = [
-  "-mb-px gap-1.5",
-  "group-data-[variant=line]/tabs-list:h-9.5",
-  "group-data-[variant=line]/tabs-list:px-0.5",
-  "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
-  "group-data-[orientation=horizontal]/tabs:after:bottom-0",
-].join(" ");
-
 /** The intro the console already shows: the card's role, else the description. */
 export const aboutOf = (agent: AgentListItem) =>
   agent.summary?.version.role ?? agent.description ?? null;
@@ -132,8 +120,7 @@ export function RosterScreen() {
     ...assignedAgentsQuery(client),
     enabled: member,
   });
-  const [pickedId, setPickedId] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
+  const opened = useOpened("agent");
 
   const listed = rosterAgents(agents.data?.items ?? []);
   const managed = new Set(
@@ -148,7 +135,7 @@ export function RosterScreen() {
   const count = (which: RosterTab | "all") =>
     listed.filter((agent) => inTab(agent, which)).length;
   const rows = listed.filter((agent) => inTab(agent, tab));
-  const picked = rows.find((agent) => agent.id === pickedId) ?? rows[0];
+  const picked = rows.find((agent) => agent.id === opened.id) ?? rows[0];
   const tabs: readonly RosterTab[] = member ? [...STATES, "managed"] : STATES;
 
   return (
@@ -162,28 +149,31 @@ export function RosterScreen() {
           onRetry={() => void agents.refetch()}
         />
       ) : (
-        <DetailPanelRoot open={open} onOpenChange={setOpen}>
-          <DetailLayout>
-            <div className="flex min-w-0 flex-col gap-4 md:gap-6">
-              <LinkTabs aria-label={t("roster.tabs")} className={TABS_CLASS}>
+        <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+          <LinkTabs aria-label={t("roster.tabs")}>
+            <RosterTabLink
+              tab="all"
+              current={tab === "all"}
+              count={listed.length}
+              navigate={navigate}
+            />
+            {tabs.map((each) =>
+              count(each) > 0 ? (
                 <RosterTabLink
-                  tab="all"
-                  current={tab === "all"}
-                  count={listed.length}
+                  key={each}
+                  tab={each}
+                  current={tab === each}
+                  count={count(each)}
                   navigate={navigate}
                 />
-                {tabs.map((each) =>
-                  count(each) > 0 ? (
-                    <RosterTabLink
-                      key={each}
-                      tab={each}
-                      current={tab === each}
-                      count={count(each)}
-                      navigate={navigate}
-                    />
-                  ) : null,
-                )}
-              </LinkTabs>
+              ) : null,
+            )}
+          </LinkTabs>
+          <DetailPanelRoot
+            open={opened.open && picked?.id === opened.id}
+            onOpenChange={opened.setOpen}
+          >
+            <DetailLayout>
               {rows.length === 0 ? (
                 <EmptyState
                   size="sm"
@@ -197,27 +187,24 @@ export function RosterScreen() {
                   picked={picked?.id}
                   managed={managed}
                   member={member}
-                  onPick={(id) => {
-                    setPickedId(id);
-                    setOpen(true);
-                  }}
+                  onPick={opened.show}
                 />
               )}
-            </div>
-            {picked ? (
-              <DetailPanel
-                label={t("roster.panel")}
-                closeLabel={t("roster.panelClose")}
-              >
-                <AgentPanel
-                  key={picked.id}
-                  agent={picked}
-                  manager={managed.has(picked.id)}
-                />
-              </DetailPanel>
-            ) : null}
-          </DetailLayout>
-        </DetailPanelRoot>
+              {picked ? (
+                <DetailPanel
+                  label={t("roster.panel")}
+                  closeLabel={t("roster.panelClose")}
+                >
+                  <AgentPanel
+                    key={picked.id}
+                    agent={picked}
+                    manager={managed.has(picked.id)}
+                  />
+                </DetailPanel>
+              ) : null}
+            </DetailLayout>
+          </DetailPanelRoot>
+        </div>
       )}
     </Page>
   );
@@ -242,7 +229,7 @@ function RosterTabLink({
         ? t("roster.tab.managed")
         : t(ROSTER_TEXT[tab]);
   return (
-    <LinkTab asChild current={current} count={count} className={TAB_CLASS}>
+    <LinkTab asChild current={current} count={count}>
       {/* The address keeps the tab, so a reload or a shared link shows it. */}
       <RouterLink
         to="/dm"
@@ -353,22 +340,14 @@ function RosterRow({
       }}
     >
       <TableCell
+        lead={<AgentFace agent={agent} />}
         summary={
-          <>
-            <RosterStateText state={state} />
-            {about ? (
-              <>
-                <span aria-hidden="true" className="mx-1.5">
-                  ·
-                </span>
-                {about}
-              </>
-            ) : null}
-          </>
+          <TableFacts
+            facts={[<RosterStateText key="state" state={state} />, about]}
+          />
         }
       >
         <span className="flex min-w-0 items-center gap-2">
-          <AgentTile name={agent.name} />
           {/* The row is picked, not opened: the conversation opens from the
               details. The link still holds its address. */}
           <RouterLink
@@ -408,7 +387,9 @@ function RosterRow({
       <TableCell variant="nowrap">
         <RosterStateText state={state} />
       </TableCell>
-      <TableCell variant="numeric">{activeSessions(agent)}</TableCell>
+      <TableCell variant="numeric">
+        {activeSessions(agent) || <Dash label="0" />}
+      </TableCell>
       <TableCell>{agentTeamText(t, agent)}</TableCell>
     </TableRow>
   );
@@ -448,7 +429,7 @@ function AgentPanel({
     <div className="flex flex-col gap-3" data-slot="roster-panel">
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex min-w-0 items-center gap-2">
-          <AgentTile name={agent.name} />
+          <AgentFace agent={agent} />
           <Heading level={2} className="min-w-0 truncate" title={agent.name}>
             {agent.name}
           </Heading>
@@ -593,7 +574,12 @@ function PickedAgentSessions({ agent }: { readonly agent: AgentListItem }) {
                     {title}
                   </span>
                   <Text as="span" variant="meta" className="leading-5">
-                    <TableTime value={session.created_at} locale={locale} />
+                    <RelativeTime
+                      value={session.created_at}
+                      locale={locale}
+                      tableForm
+                      tabIndex={-1}
+                    />
                   </Text>
                 </span>
                 <SessionStateText

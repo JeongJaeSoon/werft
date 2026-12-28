@@ -463,7 +463,9 @@ describe("a look-around run's card [Start] through the API role's interactions",
     expect(wired.ephemerals).toEqual([
       { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.ja.channelOff },
     ]);
-    expect(wired.ephemeralNames).toEqual([await displayName(stage)]);
+    expect(wired.ephemeralNames).toEqual([
+      `Werft · ${await displayName(stage)}`,
+    ]);
   });
 
   test.each(["ko", "en", "ja"] as const)(
@@ -489,7 +491,9 @@ describe("a look-around run's card [Start] through the API role's interactions",
           text: SLACK_NOTICE_MESSAGES[locale].proposalAlreadyStarted,
         },
       ]);
-      expect(wired.ephemeralNames).toEqual([await displayName(stage)]);
+      expect(wired.ephemeralNames).toEqual([
+        `Werft · ${await displayName(stage)}`,
+      ]);
     },
   );
 
@@ -580,7 +584,9 @@ describe("a look-around run's card [Start] through the API role's interactions",
     expect(wired.posts[0]?.text).toContain(
       SLACK_NOTICE_MESSAGES.ja.lookAroundStartPost,
     );
-    expect(wired.posts[0]?.username).toBe(await displayName(stage));
+    expect(wired.posts[0]?.username).toBe(
+      `Werft · ${await displayName(stage)}`,
+    );
     expect(await proposalRow(db, stage.proposalId)).toMatchObject({
       state: "started",
       started_by_user_id: userId,

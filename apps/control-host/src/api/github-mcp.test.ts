@@ -42,10 +42,13 @@ import {
   createPostgresWorkerUnitOfWork,
   turnRowPlace,
 } from "@werft-ai/db";
+import { answerAs } from "@werft-ai/db/testing/asking-session";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { workerOf } from "@werft-ai/db/testing/gateway";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
+import { idOf, person } from "@werft-ai/db/testing/people";
 import { beforeCatalogRetired } from "@werft-ai/db/testing/retired-catalog";
 import {
   releaseSpecColumns,
@@ -82,8 +85,9 @@ import {
   PUSHED,
   pullRequestWorld,
 } from "@werft-ai/platform/testing/pull-request-world";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { REDACTED, sanitizeText } from "@werft-ai/system";
+import { maskForReader, REDACTED, sanitizeText } from "@werft-ai/system";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -257,6 +261,7 @@ beforeEach(async () => {
       grantKey: CHECKING.github,
       handle: createGitHubMcpServer({
         store,
+        tools: openTools,
         authorization,
         services: (bound) =>
           realServices?.(bound) ?? {
@@ -268,6 +273,7 @@ beforeEach(async () => {
               },
               update: unused,
               comment: unused,
+              closeOther: unused,
               merge: unused,
             },
           },
@@ -414,7 +420,27 @@ async function seeded(
     .update(schema.turns)
     .set({ status: "running", attemptId: claim.attempt_id })
     .where(eq(schema.turns.sessionId, claim.session_id));
-  return { agentId, userId, releaseId, claim, token };
+  const worker = workerOf(claim, launch.executionId);
+  return { agentId, userId, releaseId, claim, token, worker };
+}
+
+/** Its engine has no auto mode from here on, so it asks a person. */
+async function asksAPerson(sessionId: string) {
+  const [row] = await db
+    .select({ specSource: schema.sessions.specSource })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  const source = specSourceSchema.parse(row?.specSource);
+  const asks = {
+    ...source,
+    connection: { ...source.connection, kind: "litellm" as const },
+    model: "gpt-5",
+  };
+  expect(permissionModeOf(asks)).toBe("default");
+  await db
+    .update(schema.sessions)
+    .set({ specSource: asks })
+    .where(eq(schema.sessions.id, sessionId));
 }
 
 function authorize(body: unknown) {
@@ -489,7 +515,9 @@ describe("the built-in github MCP server on stored rows", () => {
       "mcp__github__open_pull_request",
       "mcp__github__update_pull_request",
       "mcp__github__comment_pull_request",
+      "mcp__github__close_other_pull_request",
       "mcp__github__merge_pull_request",
+      "mcp__github__check_github_switches",
       "mcp__github__list_repositories",
       "mcp__github__attach_repository",
     ]);
@@ -539,7 +567,7 @@ describe("the built-in github MCP server on stored rows", () => {
     const { claim } = await seeded({ github: settings({ workflows: true }) });
     const current = claim.runtime_config;
     expect(current.tools.join()).not.toMatch(
-      /request_push|get_|close_|reopen_/,
+      /request_push|get_|close_pull|reopen_/,
     );
     // The lists of each version since the oldest checkpoint there can be.
     const first = [
@@ -631,7 +659,9 @@ describe("the built-in github MCP server on stored rows", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "close_other_pull_request",
       "merge_pull_request",
+      "check_github_switches",
       "list_repositories",
       "attach_repository",
     ]);
@@ -664,19 +694,32 @@ describe("the built-in github MCP server on stored rows", () => {
   // that skips that stage and calls the server is held to the same records.
   describe("a merge in a session whose engine asks a person", () => {
     const MERGE = "mcp__github__merge_pull_request";
-    const args = (id: string) => ({
-      number: 7,
-      commit_sha: createHash("sha1").update(id).digest("hex"),
-    });
-    const merge = (token: unknown, id: string) =>
+    /** One an allow may be kept for; a merge is allowed a call at a time. */
+    const REVIEW = "mcp__github__submit_review";
+    const sha = (id: string) => createHash("sha1").update(id).digest("hex");
+    const args = (id: string, tool = MERGE) =>
+      tool === REVIEW
+        ? { number: 7, commit_id: sha(id), event: "APPROVE" }
+        : {
+            number: 7,
+            title: "Fix",
+            opened_by: "octocat",
+            commit_sha: sha(id),
+          };
+    const called = (tool: string) => (token: unknown, id: string) =>
       relay(token, {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "merge_pull_request", arguments: args(id) },
+        params: {
+          name: tool.replace("mcp__github__", ""),
+          arguments: args(id, tool),
+        },
       });
-    // `approval_missing`, or what lies past the check: the merge service,
-    // which these tests leave unwired.
+    const merge = called(MERGE);
+    const review = called(REVIEW);
+    // `approval_missing`, or what lies past the check: the services, which
+    // these tests leave unwired.
     const outcome = (answer: { status: number; body: unknown }) => {
       const text = (
         answer.body as { result: { content: Array<{ text: string }> } }
@@ -687,22 +730,16 @@ describe("the built-in github MCP server on stored rows", () => {
       return body.refusal?.details?.reason_code ?? body.refusal?.code;
     };
     const asking = async () => {
-      const seed = await seeded();
-      const [row] = await db
-        .select({ specSource: schema.sessions.specSource })
-        .from(schema.sessions)
-        .where(eq(schema.sessions.id, seed.claim.session_id));
-      const source = specSourceSchema.parse(row?.specSource);
-      const asks = {
-        ...source,
-        connection: { ...source.connection, kind: "litellm" as const },
-        model: "gpt-5",
-      };
-      expect(permissionModeOf(asks)).toBe("default");
-      await db
-        .update(schema.sessions)
-        .set({ specSource: asks })
-        .where(eq(schema.sessions.id, seed.claim.session_id));
+      const seed = await seeded({ github: settings({ review: true }) });
+      const [home] = await db
+        .select({ workspaceId: schema.memberships.workspaceId })
+        .from(schema.memberships)
+        .where(eq(schema.memberships.userId, seed.userId));
+      await db.insert(schema.githubWorkspaceSettings).values({
+        workspaceId: home?.workspaceId ?? "",
+        ceiling: { ...GITHUB_CEILING_DEFAULT, review: true },
+      });
+      await asksAPerson(seed.claim.session_id);
       const [turn] = await db
         .select({ id: schema.turns.id })
         .from(schema.turns)
@@ -714,6 +751,10 @@ describe("the built-in github MCP server on stored rows", () => {
         overrides: {
           attemptId?: string;
           tool?: string;
+          /** What its digest is taken over, where that is not `args`. */
+          input?: Record<string, unknown>;
+          /** What its card showed, where that is not the call's input. */
+          shown?: Record<string, unknown>;
           /** Kept for the session, given by this person. */
           keptBy?: string;
           decision?: "deny";
@@ -790,8 +831,16 @@ describe("the built-in github MCP server on stored rows", () => {
             overrides.attemptId ??
             (over ? `att-${randomUUID()}` : seed.claim.attempt_id),
           kind: "permission",
-          payload: {},
-          inputHash: approvalInputHash(overrides.tool ?? MERGE, args(id)),
+          payload: {
+            kind: "permission",
+            tool: overrides.tool ?? MERGE,
+            input: overrides.shown ?? args(id, overrides.tool),
+            remember_offer: [{ tool_name: overrides.tool ?? MERGE }],
+          },
+          inputHash: approvalInputHash(
+            overrides.tool ?? MERGE,
+            overrides.input ?? args(id, overrides.tool),
+          ),
           tool: overrides.tool ?? MERGE,
           expiresAt: new Date(Date.now() + 60_000),
           answer: {
@@ -862,6 +911,56 @@ describe("the built-in github MCP server on stored rows", () => {
       expect(outcome(await merge(token, id))).toBe("approval_missing");
     });
 
+    test("an allow given on a card that showed another input runs nothing, however often it is asked", async () => {
+      const { token, allow } = await asking();
+      const id = randomUUID();
+      for (let asked = 0; asked < 2; asked += 1) {
+        await allow(id, { shown: { ...args(id), number: 8 } });
+        expect(outcome(await merge(token, id))).toBe("approval_unconfirmed");
+      }
+      await allow(id);
+      expect(outcome(await merge(token, id))).toBe("internal_error");
+    });
+
+    describe("of a value the card masks", () => {
+      const run = (token: unknown, input: Record<string, unknown>) =>
+        relay(token, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "merge_pull_request", arguments: input },
+        });
+      const masked = () => {
+        const title = `Fix https://${randomUUID()}@example.com/`;
+        const input = { ...args(randomUUID()), title };
+        const shown = maskForReader(input);
+        expect(shown.title === title).toBe(false);
+        return { input, shown };
+      };
+
+      test("the text its card showed runs once, mask and all", async () => {
+        const { token, allow } = await asking();
+        const { shown } = masked();
+        await allow("", { input: shown, shown });
+        expect(outcome(await run(token, shown))).toBe("internal_error");
+        expect(outcome(await run(token, shown))).toBe("approval_missing");
+      });
+
+      test("nothing runs when its card masked the value", async () => {
+        const { token, allow } = await asking();
+        const { input, shown } = masked();
+        await allow("", { input, shown });
+        expect(outcome(await run(token, input))).toBe("approval_unconfirmed");
+      });
+
+      test("nothing runs on an allow kept under the digest of its card", async () => {
+        const { token, allow } = await asking();
+        const { input, shown } = masked();
+        await allow("", { input: shown, shown });
+        expect(outcome(await run(token, input))).toBe("approval_missing");
+      });
+    });
+
     test("a denial, or an allow from before who allowed was recorded, lets nothing run", async () => {
       const { token, allow } = await asking();
       const id = randomUUID();
@@ -874,11 +973,23 @@ describe("the built-in github MCP server on stored rows", () => {
       const { token, allow, claim, userId } = await asking();
       const id = randomUUID();
       await allow(id);
-      await allow(randomUUID(), { keptBy: userId });
+      await allow(randomUUID(), { keptBy: userId, tool: REVIEW });
       await db
         .update(schema.turns)
         .set({ status: "completed" })
         .where(eq(schema.turns.sessionId, claim.session_id));
+      expect(outcome(await merge(token, id))).toBe("approval_missing");
+      expect(outcome(await review(token, id))).toBe("approval_missing");
+    });
+
+    test("an allow kept for the session runs no merge but the one it was given for", async () => {
+      const { token, allow, userId } = await asking();
+      const id = randomUUID();
+      await allow(id, { keptBy: userId });
+      expect(outcome(await merge(token, randomUUID()))).toBe(
+        "approval_missing",
+      );
+      expect(outcome(await merge(token, id))).toBe("internal_error");
       expect(outcome(await merge(token, id))).toBe("approval_missing");
     });
 
@@ -886,11 +997,12 @@ describe("the built-in github MCP server on stored rows", () => {
       const { token, allow, userId } = await asking();
       await allow(randomUUID(), {
         keptBy: userId,
-        tool: "mcp__github__submit_review",
+        tool: "mcp__github__dispatch_workflow",
       });
-      await allow(randomUUID(), { keptBy: userId, settled: "cancelled" });
-      await allow(randomUUID(), { keptBy: userId, parked: true });
-      expect(outcome(await merge(token, randomUUID()))).toBe(
+      const kept = { keptBy: userId, tool: REVIEW };
+      await allow(randomUUID(), { ...kept, settled: "cancelled" });
+      await allow(randomUUID(), { ...kept, parked: true });
+      expect(outcome(await review(token, randomUUID()))).toBe(
         "approval_missing",
       );
     });
@@ -905,8 +1017,8 @@ describe("the built-in github MCP server on stored rows", () => {
 
     test("an allow kept for the session runs other calls of the tool while its giver may approve", async () => {
       const { token, allow, userId } = await asking();
-      await allow(randomUUID(), { keptBy: userId });
-      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+      await allow(randomUUID(), { keptBy: userId, tool: REVIEW });
+      expect(outcome(await review(token, randomUUID()))).toBe("internal_error");
       // The giver leaves the workspace; another admin stays.
       const [left] = await db
         .select({ workspaceId: schema.memberships.workspaceId })
@@ -927,14 +1039,14 @@ describe("the built-in github MCP server on stored rows", () => {
       await db
         .delete(schema.memberships)
         .where(eq(schema.memberships.userId, userId));
-      expect(outcome(await merge(token, randomUUID()))).toBe(
+      expect(outcome(await review(token, randomUUID()))).toBe(
         "approval_missing",
       );
     });
 
     test("an allow kept for the session runs nothing once a caller limit refuses the turn's requester", async () => {
       const { token, allow, userId, agentId } = await asking();
-      await allow(randomUUID(), { keptBy: userId });
+      await allow(randomUUID(), { keptBy: userId, tool: REVIEW });
       const [member] = await db
         .select({ workspaceId: schema.memberships.workspaceId })
         .from(schema.memberships)
@@ -949,7 +1061,7 @@ describe("the built-in github MCP server on stored rows", () => {
         toolsDeny: ["Read"],
         targetKind: "workspace",
       });
-      expect(outcome(await merge(token, randomUUID()))).toBe(
+      expect(outcome(await review(token, randomUUID()))).toBe(
         "approval_missing",
       );
     });
@@ -996,16 +1108,17 @@ describe("the built-in github MCP server on stored rows", () => {
     test("an allow kept for the session, given after the turn parked, runs its own call, then other calls once the worker reports it spent", async () => {
       const { token, allow, userId } = await asking();
       const id = randomUUID();
-      const request = await allow(id, { keptBy: userId, moved: {} });
-      expect(outcome(await merge(token, id))).toBe("internal_error");
-      expect(outcome(await merge(token, randomUUID()))).toBe(
+      const kept = { keptBy: userId, tool: REVIEW };
+      const request = await allow(id, { ...kept, moved: {} });
+      expect(outcome(await review(token, id))).toBe("internal_error");
+      expect(outcome(await review(token, randomUUID()))).toBe(
         "approval_missing",
       );
       await db
         .update(schema.permissionGrants)
         .set({ consumedAt: new Date() })
         .where(eq(schema.permissionGrants.requestId, request));
-      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+      expect(outcome(await review(token, randomUUID()))).toBe("internal_error");
     });
 
     test("an allow whose grant went to another attempt or turn, or whose call differs, lets nothing run", async () => {
@@ -1150,29 +1263,38 @@ describe("the built-in github MCP server on stored rows", () => {
     test("an allow kept for the session, given in a turn of another requester, lets nothing run", async () => {
       const { token, allow, claim, userId } = await asking();
       // An earlier turn of the same worker run.
-      const kept = { keptBy: userId, attemptId: claim.attempt_id };
+      const kept = {
+        keptBy: userId,
+        tool: REVIEW,
+        attemptId: claim.attempt_id,
+      };
       await allow(randomUUID(), { ...kept, askedBy: randomUUID() });
-      expect(outcome(await merge(token, randomUUID()))).toBe(
+      expect(outcome(await review(token, randomUUID()))).toBe(
         "approval_missing",
       );
       // The same allow, asked in a turn of the running turn's requester.
       await allow(randomUUID(), { ...kept, askedBy: userId });
-      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+      expect(outcome(await review(token, randomUUID()))).toBe("internal_error");
     });
 
     test("an allow kept for the session covers a call after the worker settled it as answered", async () => {
       const { token, allow, userId } = await asking();
-      await allow(randomUUID(), { keptBy: userId, settled: "answered" });
-      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+      await allow(randomUUID(), {
+        keptBy: userId,
+        tool: REVIEW,
+        settled: "answered",
+      });
+      expect(outcome(await review(token, randomUUID()))).toBe("internal_error");
     });
 
     test("an allow kept for the session, parked, covers a call once its grant is spent", async () => {
       const { token, allow, userId } = await asking();
       await allow(randomUUID(), {
         keptBy: userId,
+        tool: REVIEW,
         moved: { consumed: true },
       });
-      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+      expect(outcome(await review(token, randomUUID()))).toBe("internal_error");
     });
 
     test("a session whose spec cannot be read needs an approval", async () => {
@@ -2102,6 +2224,8 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
   const merge = (token: unknown) =>
     call(token, "merge_pull_request", {
       number: 7,
+      title: "Fix",
+      opened_by: "octocat",
       commit_sha: "a".repeat(40),
     });
   const answerOf = (answer: { body: unknown }) => JSON.stringify(answer.body);
@@ -2189,7 +2313,6 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       agentId: world.agentId,
       workspaceId: agent.workspaceId,
       repositories: ["app"],
-      pushApproval: false,
       features: on,
       actionsAllow: [],
       updatedBy: world.userId,
@@ -2607,7 +2730,6 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
       agentId: seed.agentId,
       workspaceId: member.workspaceId,
       repositories: ["app", "docs", "site"],
-      pushApproval: false,
       features,
       actionsAllow: [],
       updatedBy: seed.userId,
@@ -2795,7 +2917,12 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
         expect(there()?.state).toBe(state as never);
       }
       expect(
-        await done("merge_pull_request", { number, commit_sha: commit }),
+        await done("merge_pull_request", {
+          number,
+          title: "Fix it",
+          opened_by: "werft[bot]",
+          commit_sha: commit,
+        }),
       ).toMatchObject({ merged: true, method: "squash", head_sha: commit });
       expect(there()?.merged_at).not.toBeNull();
       const receipts = await db
@@ -2814,6 +2941,214 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
       }
     });
   }
+
+  describe.each([
+    {
+      name: "close_other_pull_request",
+      operation: "close_pull_request",
+      ended: { state: "closed", changed: true },
+    },
+    {
+      name: "merge_pull_request",
+      operation: "merge_pull_request",
+      ended: { merged: true, changed: true },
+    },
+  ])("$name on one the session did not open", ({ name, operation, ended }) => {
+    const TOOL = `mcp__github__${name}`;
+
+    /** One somebody opened on GitHub, and the call on it. */
+    const others = async (
+      w: Awaited<ReturnType<typeof world>>,
+      repository_id: string,
+    ) => {
+      const { name: head, commit } = await w.branch(repository_id);
+      const pulls = github.pullRequests("agent", repository_id);
+      const number = pulls.length + 1;
+      const pull: (typeof pulls)[number] = {
+        number,
+        head,
+        head_sha: commit,
+        base: "main",
+        title: "Try it",
+        body: "",
+        state: "open",
+        created_at: new Date().toISOString(),
+        merged_at: null,
+        closed_at: null,
+        author_app_id: 0,
+        user_login: "octocat",
+        html_url: `https://git.invalid/agent/${repository_id}/pull/${number}`,
+      };
+      pulls.push(pull);
+      return {
+        pull,
+        args: {
+          repository_id,
+          number,
+          title: "Try it",
+          opened_by: "octocat",
+          ...(name === "merge_pull_request" ? { commit_sha: commit } : {}),
+        },
+      };
+    };
+    /** The engine asks about the call, and `by` allows it. */
+    const askedAndAllowed = async (
+      w: Awaited<ReturnType<typeof world>>,
+      args: Record<string, unknown>,
+      by: Awaited<ReturnType<typeof person>>,
+      remember?: "session",
+    ) => {
+      const requestId = `req_${randomUUID()}`;
+      await gateway.registerPending(w.worker.principal, {
+        ...w.worker.scope,
+        turn_id: "1",
+        request_id: requestId,
+        input_hash: approvalInputHash(TOOL, args),
+        request: {
+          kind: "permission",
+          tool: TOOL,
+          input: args,
+          remember_offer: [{ tool_name: TOOL }],
+        },
+        announce: { tool_use_id: `toolu_${requestId}`, tool: TOOL },
+      });
+      const answered = await answerAs(db as never, by, w.claim.session_id, {
+        kind: "permission",
+        request_id: requestId,
+        decision: "allow",
+        ...(remember === undefined ? {} : { remember }),
+      });
+      return { requestId, answered };
+    };
+    const reasonOf = (body: {
+      refusal?: { details?: { reason_code?: string } };
+    }) => body.refusal?.details?.reason_code;
+
+    test("where a person is asked, it takes an allow of this very pull request, for one call, and the records name who asked and who allowed", async () => {
+      const w = await world();
+      await asksAPerson(w.claim.session_id);
+      const { pull, args } = await others(w, "app");
+      const unasked = await w.call(name, args);
+      expect(reasonOf(unasked.body)).toBe("approval_missing");
+      expect(w.asked()).toEqual({ api: [], tokens: [] });
+
+      const approver = await person(db as never, w.workspaceId, "owner");
+      const { requestId, answered } = await askedAndAllowed(w, args, approver);
+      expect(answered).toBe("ok");
+      // An allow is for the pull request the person was shown.
+      const { pull: another, args: anotherArgs } = await others(w, "app");
+      expect(reasonOf((await w.call(name, anotherArgs)).body)).toBe(
+        "approval_missing",
+      );
+      expect((await w.call(name, args)).body).toMatchObject({
+        ok: true,
+        result: ended,
+      });
+      expect([pull.state, another.state]).toEqual(["closed", "open"]);
+      expect(reasonOf((await w.call(name, args)).body)).toBe(
+        "approval_missing",
+      );
+
+      const records = await db
+        .select({
+          operation: schema.receipts.operation,
+          status: schema.receipts.status,
+          actor: schema.receipts.actor,
+          target: schema.receipts.targetRef,
+          result: schema.receipts.result,
+        })
+        .from(schema.receipts);
+      const of = (made: string) =>
+        records.filter((record) => record.operation === made);
+      expect(of(operation)).toEqual([
+        {
+          operation,
+          status: "succeeded",
+          actor: expect.objectContaining({ actor_user_id: w.userId }),
+          target: expect.objectContaining({ session_id: w.claim.session_id }),
+          result: expect.objectContaining({
+            repository_id: "app",
+            number: pull.number,
+            url: pull.html_url,
+            state: "closed",
+          }),
+        },
+      ]);
+      expect(of("answer")).toMatchObject([
+        {
+          actor: { actor_user_id: idOf(approver) },
+          target: {
+            session_id: w.claim.session_id,
+            request_id: requestId,
+          },
+        },
+      ]);
+      expect(idOf(approver)).not.toBe(w.userId);
+    });
+
+    test("an allow for the rest of the session is neither offered nor taken", async () => {
+      const w = await world();
+      await asksAPerson(w.claim.session_id);
+      const { pull, args } = await others(w, "app");
+      const approver = await person(db as never, w.workspaceId, "owner");
+      const { requestId, answered } = await askedAndAllowed(
+        w,
+        args,
+        approver,
+        "session",
+      );
+      expect(answered).toStartWith("BAD_REQUEST");
+      const [row] = await db
+        .select({ payload: schema.pendingRequests.payload })
+        .from(schema.pendingRequests)
+        .where(eq(schema.pendingRequests.requestId, requestId));
+      expect(row?.payload).toEqual({
+        kind: "permission",
+        tool: TOOL,
+        input: args,
+      });
+      expect(reasonOf((await w.call(name, args)).body)).toBe(
+        "approval_missing",
+      );
+      expect(pull.state).toBe("open");
+    });
+
+    test("in auto mode it runs once the engine lets it through, and one the call does not name rightly stays open", async () => {
+      const w = await world();
+      const { pull, args } = await others(w, "docs");
+      expect(
+        (
+          await w.call(name, {
+            ...args,
+            title: "Try it again",
+          })
+        ).body,
+      ).toMatchObject({
+        ok: false,
+        refusal: {
+          code: "pull_request_differs",
+          details: { title: "Try it", opened_by: "octocat" },
+        },
+      });
+      expect(pull.state).toBe("open");
+      expect((await w.call(name, args)).body).toMatchObject({
+        ok: true,
+        result: ended,
+      });
+      expect(pull.state).toBe("closed");
+    });
+
+    test("one in a repository not added stays open, and GitHub is asked nothing", async () => {
+      const w = await world();
+      const { pull, args } = await others(w, "site");
+      const before = w.asked();
+      expect(reasonOf((await w.call(name, args)).body)).toBe(
+        "repository_not_allowed",
+      );
+      expect(w.asked()).toEqual(before);
+      expect(pull.state).toBe("open");
+    });
+  });
 
   test("none is opened from a branch the session did not push", async () => {
     const w = await world();

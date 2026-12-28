@@ -13,6 +13,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { agentAdminDmHolds } from "../access-control/approval-wait-recipients.ts";
+import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore } from "../agents/agents.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -34,11 +35,13 @@ import {
   holdFixtureTeam,
   joinFixtureTeam,
 } from "../testing/fixture-team.ts";
+import { externalSharingRecords } from "./external-sharing.ts";
 import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
 import {
   registerSlackInstallation,
   verifySlackInstallation,
 } from "./slack-installations.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 import { createPostgresSurfaceGuestPauseStore } from "./surface-guest-pause.ts";
 
@@ -695,6 +698,77 @@ describe("a guest's pause of a channel's agent account", () => {
     expect(
       rows.filter((row) => row.text === en.agentAccountGuestsLeftAdmin),
     ).toHaveLength(slackIds.size);
+  });
+
+  test("[보안] while the agent is emergency-stopped the pause, which its settings show, is told to no admin, and guests leaving, which nothing else says, is", async () => {
+    const { workspaceId, agentId, owner, admin, installationId } =
+      await toldWorld();
+    await set(admin, agentId, "C0GUEST", true);
+    const stop = await createPostgresAgentEmergencyStopStore(db).stop({
+      principal: owner,
+      workspaceId,
+      agentId,
+      reason: "a drill",
+    });
+    expect(stop.outcome).toBe("stopped");
+    const channel = { installationId, channelId: "C0GUEST" };
+    expect(await pauses().pause(channel)).toBe("paused");
+    expect(await pauses().guestsLeft(channel)).toBe("told");
+    const sent = await createPostgresSlackOutboxStore(db).claim({
+      limit: 10,
+      leaseMs: 30_000,
+    });
+    expect(sent.map(({ kind, body }) => [kind, body.text])).toEqual(
+      Array(2).fill(["agent_admin_dm", en.agentAccountGuestsLeftAdmin]),
+    );
+  });
+
+  test("[보안] a share turns the channel's own switches off under an emergency stop of the agent too, and tells its admins only with none", async () => {
+    for (const stopped of [false, true]) {
+      const { workspaceId, agentId, owner, admin, slackIds } =
+        await toldWorld();
+      const on = await set(admin, agentId, "C0SHARED", true);
+      if (on.outcome !== "set") throw new Error(on.outcome);
+      const bound = eq(surfaceBindings.id, on.binding.id);
+      await db
+        .update(surfaceBindings)
+        .set({ externalShared: false, sharedTools: true, sharedFiles: true })
+        .where(bound);
+      if (stopped) {
+        await createPostgresAgentEmergencyStopStore(db).stop({
+          principal: owner,
+          workspaceId,
+          agentId,
+          reason: "a drill",
+        });
+      }
+      const heard = await externalSharingRecords(db).recordExternalShared(
+        agentId,
+        "C0SHARED",
+        true,
+        new Date(Date.now() + 1_000),
+        ["T0OTHER"],
+      );
+      expect(heard).toBe("external");
+      const [now] = await db
+        .select({
+          tools: surfaceBindings.sharedTools,
+          files: surfaceBindings.sharedFiles,
+        })
+        .from(surfaceBindings)
+        .where(bound);
+      expect(now).toEqual({ tools: false, files: false });
+      const sent = (
+        await createPostgresSlackOutboxStore(db).claim({
+          limit: 50,
+          leaseMs: 30_000,
+        })
+      ).filter((row) => row.agentId === agentId);
+      expect([stopped, sent.map(({ body }) => body.text)]).toEqual([
+        stopped,
+        stopped ? [] : Array(slackIds.size).fill(en.channelSharedAdmin),
+      ]);
+    }
   });
 
   test("a line to an admin goes only while that person is one", async () => {

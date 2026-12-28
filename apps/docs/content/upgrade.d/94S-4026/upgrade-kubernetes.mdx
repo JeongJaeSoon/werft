@@ -1,0 +1,10 @@
+### 역할의 이름과 팀 멤버의 권한이 바뀌는 릴리스
+
+[1단계](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)에서 제어 영역의 `helm upgrade`를 돌리기 바로 앞에 `api`, `slack`, `scheduler`를 내린다. 까닭과 바뀌는 것, 되돌리는 법은 [단일 서버 업그레이드의 같은 절](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)에 있다. `slack.enabled: false`인 설치는 slack을 뺀다.
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler)'   # expect no pods
+```
+
+그 `helm upgrade`가 셋을 values의 수로 다시 띄운다. `api.autoscaling.enabled: true`인 설치는 replica가 0인 api를 HorizontalPodAutoscaler가 늘리지 않으므로, `helm upgrade`가 끝나면 `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>`로 직접 띄운다.

@@ -1,67 +1,59 @@
 ---
 title: "One-to-one conversations"
-description: Chat one-to-one with an agent in the web console, hand off work to task sessions, and mirror with Slack DMs.
+description: Chat one-to-one with an agent in the web console, and carry on in a task session or a Slack DM.
 ---
 
-This page explains how workspace members start one-to-one conversations with agents in the web console, hand off work to task sessions when needed, and use them alongside Slack DMs.
+Chat one-to-one with an agent in the web console. Ask and get answers here, and hand work that needs tools to a task session. With a linked Slack account, the conversation also continues in your Slack DM.
 
-In the web console sidebar, click **All N ›** in the **Agents** heading to open the **Agents** screen (the roster). Clicking an agent's name in the sidebar goes straight to your **Conversations** screen with that agent. The **Conversations** screen shows your messages with that agent as one stream across topics, with a line where the topic changes. In the **Sessions and topics** panel on the right, the **Sessions** tab lists the sessions you started with the agent and the **Topics** tab lists the topics. Selecting a topic leaves only its messages; **Show the whole conversation** brings the rest back. To start a new session, use **New conversation** at the top of the sidebar ([Start a session](/sessions/start#start-in-the-web-console)).
+Click an agent's name in the sidebar to open your **Conversations** screen with it. If the name is not there, click **All N ›** in the **Agents** heading to find it. The conversation shows your messages as one stream, with a line where the topic changes. Selecting a topic under **Topics** in the panel on the right leaves only its messages; **Show the whole conversation** brings the rest back. The panel's **Sessions** tab lists the sessions you started with the agent, and its **Memory** tab the files the agent wrote about you. Only you read, edit and delete those files ([Memory](/agents/memory#memory-files)). To start a new session, use **New conversation** at the top of the sidebar ([Start a session](/sessions/start#start-in-the-web-console)).
 
-On a narrow screen such as a phone, tap **Agents** in the tab line at the bottom, or **New conversation** (the pen) at the right of the top line. Without the `sessions:write` permission the pen stays, dimmed, and does nothing; tapping it shows the same reason as the sidebar's **New conversation**: "You need the sessions:write permission for this." An open conversation hides the tab line; **Back** at the left of the top line returns to the list. The **Sessions and topics** panel opens as a sheet from the bottom.
+On a narrow screen such as a phone, go in through **Agents** in the tab line at the bottom, and start a new session with **New conversation** (the pen) at the top right. A dimmed pen means you do not have the `sessions:write` permission.
 
 ## Visibility and access
 
-- **Agents list**: Shows the switched-on agents that you manage or that your team is in charge of. An agent with one-to-one conversations disabled shows "Chat off" next to its name, and **Open conversation** in its details is blocked with the reason "This agent does not take personal conversations."
-- **Private to you**: Topics and messages are visible only to the signed-in user. Workspace admins cannot open another person's one-to-one conversations in the console. The primary owner can read one in [Audit view](/run-server/self-hosting/users-and-keys#audit-view) for an audit by giving a category, a reason and a reference (`POST /v1/conversations/{conversation_id}/audit-read`), and each read is recorded in the audit log.
-- **Sending**: Users who do not have permission to use an agent cannot send it messages.
+Topics and messages are visible only to you. Workspace admins cannot open another person's one-to-one conversations either. Only the primary owner can read one for an audit, in [Audit view](/run-server/self-hosting/users-and-keys#audit-view), by giving a category, a reason and a reference (`POST /v1/conversations/{conversation_id}/audit-read`). Each read is recorded in the audit log.
+
+The agents list shows the switched-on agents that you manage or that your team is in charge of. An agent marked "Chat off" does not take one-to-one conversations. You cannot send messages to an agent you do not have permission to use.
 
 ## Pick an agent on the Agents screen
 
-The **Agents** screen lists the agents you manage or your team is in charge of in a table and opens the details of the picked row on the right.
+Pick a row in the table on the **Agents** screen to open its details: the current state, model, managing team, connected channels and repositories, routines, 30-day session cost and recent sessions. **Open conversation** goes to the conversation. If you can read the agent's settings, **View details** also leads to the agent's detail page.
 
-- **Status tabs**: **All**, **Waiting for an answer**, **In progress**, **Idle** and **Emergency stop** come with their agent counts. A tab with a count of 0 is hidden, except **All**. Rows are ordered waiting, in progress, idle, then emergency stopped. An emergency stop is shown ahead of any other state.
-- **Managed by me tab**: Only for workspace members. It gathers the agents you are an agent admin of, and is absent when you manage none. A member's table has no **About** column; it shows **Agent**, **Status**, **Unfinished sessions** and **Managing team**, and rows you manage carry an **Agent admin** mark.
-- **Unfinished sessions**: The sessions waiting on an answer plus the sessions at work.
-- **Picking a row**: Clicking a row keeps the address and only changes the details on the right. The details show the state, intro, model, managing team, last change, Slack channel and repository connections, routine count, 30-day session cost and the five latest sessions. On a narrow screen the details open as a sheet from the bottom.
-- **Open conversation**: **Open conversation** in the details goes to the conversation screen with that agent. If you can read the agent's settings, **View details** also leads to the agent's detail page.
+The tabs at the top narrow the list to one state: **Waiting for an answer**, **In progress**, **Idle** or **Emergency stop**. A state with no agents has no tab. A workspace member who is an agent admin also gets a **Managed by me** tab with just those agents. **Unfinished sessions** counts the sessions waiting for an answer plus the ones at work.
 
 ## Start a conversation and send messages
 
 1. Choose an agent in the sidebar or on the **Agents** screen.
-2. Your message goes on with the latest topic, the one at the bottom of the screen. To start another, click **New topic** in the **Topics** tab; to go on with an earlier one, select it there.
-3. Write a message (1 to 16,000 characters) and press `Enter` to send (`Shift+Enter` for a new line).
+2. Your message goes on with the latest topic. To start another, click **New topic** in the **Topics** tab; to go on with an earlier one, select it there.
+3. Write a message (1 to 16,000 characters) and press `Enter` to send. `Shift+Enter` starts a new line.
 
-Werft keeps a copy of each sent message and queues it as a conversation turn counted against that agent's monthly budget. If it waits more than 10 seconds, "Working through earlier requests. It will answer shortly." appears; while retrying a turn that ended without a decision, "Trying again." appears. With no runner for 2 minutes in a row, the turn ends and says the agent cannot answer right now. Full queueing and retry rules are in [Approvals and answers](/integrations/slack#approvals-and-answers).
+Werft keeps a copy of each message you send, and the cost comes out of that agent's monthly budget. A message waits its turn behind earlier ones. After 10 seconds of waiting you see "Working through earlier requests. It will answer shortly.", and while the agent tries again, "Trying again."
 
-| Message state | Meaning |
-| --- | --- |
-| **Answering** | The agent is generating a reply |
-| **Answered** | The agent finished replying |
-| **Did not answer** | The agent decided not to reply |
-| **Handed to a task** | The agent opened a task session to continue the work |
-| **Could not answer** | Failed due to an error or constraint (shown with reason) |
+**Answering** stays under your message until the agent replies. If it decides not to, you see "Chose not to answer."; if it opened a task session, "Handed this to a task." If it could not answer, for example because the budget ran out or an error occurred, the reason is shown. When nothing is free to run the agent for 2 minutes, the message ends with a note that it cannot answer right now. The full waiting and retry rules are in [Approvals and answers](/integrations/slack#approvals-and-answers).
 
 ### Handing off to a task session
 
-Short one-to-one conversation turns carry no MCP servers and no skills. When a task needs those tools, ask the agent to open a task session (for example, "Start this as a new task") ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)). Once opened, the conversation shows a card saying the agent started a session. **Open session** goes to it, and work continues there.
+The short turns of a one-to-one conversation carry no MCP servers and no skills. When work needs them, ask the agent to open a task session, for example "Start this as a new task" ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)). A card appears in the conversation when the session opens. Click **Open session** and carry on there.
 
 ### When messages are refused or unhandled
 
-- **Emergency stop**: The conversation with a stopped agent says so in its heading and a banner, and the message box is blocked. You can write again once an admin turns the agent on.
-- **One-to-one conversations off**: The composer is replaced with "This agent is not taking one-to-one conversations right now. You can still read past conversations." and new messages are refused. Workspace admins and the agent's admins toggle this on the agent's **Settings** tab ([Status and lifecycle](/sessions/lifecycle)).
-- **No response server**: If the agent has not moved to answering when called because the install has no response server, a warning appears; sent messages stay visible with "Not handled: the agent is not taking conversations yet."
+When an agent is emergency-stopped, the conversation says so and the message box is blocked. You can write again once an agent admin or an admin turns the agent on.
+
+When one-to-one conversations are off, the message box is replaced with "This agent is not taking one-to-one conversations right now. You can still read past conversations." Workspace admins and the agent's admins turn them on and off on the agent's **Settings** tab.
+
+On an installation with no response server, an agent may not take conversations yet. A message you send then stays, marked "Not handled: the agent is not taking conversations yet."
 
 ## Use alongside Slack DMs
 
-When you have linked a Slack account, messages sent from the web are mirrored into your Slack DM with the agent app as `name (Web console)`, and the agent's replies post to that thread too. Without a linked account, the composer shows **Link a Slack account**. Other cases where mirroring does not occur are listed in [Approvals and answers](/integrations/slack#approvals-and-answers).
+If you have linked a Slack account, messages you send from the web are posted to your Slack DM with the agent app as `name (Web console)`, and the agent's replies go to the same thread. Without a linked account, the message box shows **Link a Slack account**. Other cases where nothing is posted to Slack are listed in [Approvals and answers](/integrations/slack#approvals-and-answers).
 
-If Slack delivery cannot be confirmed, the message shows "Could not confirm it reached Slack" with a **Send to Slack again** button (it is never retried automatically).
+A message whose Slack delivery cannot be confirmed is never sent again automatically. If you see "Could not confirm it reached Slack", click **Send to Slack again**.
 
-Conversations started in Slack DMs also appear in the topic list as **Topic started in Slack**. Slack message bodies are not stored in Werft; they are loaded from the Slack thread when you open the topic, with a reason and **View in Slack** link if loading fails.
+Conversations started in a Slack DM appear here too, as **Topic started in Slack**. Werft does not store the text of messages written in Slack; it reads them from Slack when you open the topic. If it cannot, it shows the reason and an **Open in Slack** link.
 
 ## API
 
-Use the endpoints below with a signed-in user's web session. API keys are refused.
+Call these with a signed-in user's web session. API keys are refused.
 
 | Action | API |
 | --- | --- |
@@ -69,7 +61,7 @@ Use the endpoints below with a signed-in user's web session. API keys are refuse
 | Read a topic's messages and turns | `GET /v1/agents/{id}/dm/topics/{topic_id}` |
 | Read messages and turns across topics, newest first | `GET /v1/agents/{id}/dm/messages` |
 | Send a message | `POST /v1/agents/{id}/dm/messages` |
-| Retry Slack mirror | `POST /v1/agents/{id}/dm/messages/{message_id}/mirror` |
+| Send to Slack again | `POST /v1/agents/{id}/dm/messages/{message_id}/mirror` |
 
 ## Read next
 

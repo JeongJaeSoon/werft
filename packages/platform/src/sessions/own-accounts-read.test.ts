@@ -4,8 +4,9 @@ import { callerFor } from "../access-control/policy.ts";
 import type { TurnRecord } from "./ports/session-unit-of-work.ts";
 import { sessionReads } from "./session-reads.ts";
 
-// Why a turn left its asker's own MCP account unused is told to them alone,
-// whichever read gives the turn or the call's receipt.
+// Why a turn left its asker's own MCP account unused, and which of its calls
+// were refused, is told to them alone, whichever read gives the turn or the
+// call's receipt.
 
 const asker = crypto.randomUUID();
 const workspace = crypto.randomUUID();
@@ -36,10 +37,7 @@ const told = [
   { server: "mail", reason: "sign_in_again", used: "workspace" },
   { server: "tracker", reason: "sign_in_again", used: "none" },
 ];
-const others = [
-  { server: "docs", used: "agent" },
-  { server: "mail", used: "workspace" },
-];
+const refused = [{ server: "linear", reason: "reconnect" }];
 
 const turnOf = (over: object = {}) =>
   ({
@@ -48,10 +46,15 @@ const turnOf = (over: object = {}) =>
     requester: { kind: "user", id: asker },
     askedByUserId: asker,
     own_accounts_unused: told,
+    mcp_refusals: refused,
     ...over,
   }) as unknown as TurnRecord;
 
-function readsOf(turn: TurnRecord | null, result: object = {}) {
+function readsOf(
+  turn: TurnRecord | null,
+  result: object = {},
+  error: object | null = null,
+) {
   const none = async () => new Map();
   const page = async () => ({ items: [turn], next_cursor: null });
   return sessionReads(
@@ -79,7 +82,7 @@ function readsOf(turn: TurnRecord | null, result: object = {}) {
             own_account_unused: "sign_in_again",
             ...result,
           },
-          error: null,
+          error,
         }),
       },
     } as never,
@@ -112,40 +115,36 @@ const NOT_THE_ASKER: [string, Caller][] = [
   ["another key", keyOf(null)],
 ];
 
-describe("a turn that left its asker's own accounts unused", () => {
+describe("a turn that left its asker's own accounts unused, and had calls refused", () => {
   for (const [read, of] of TURN_READS) {
     test(`${read}: its asker is told why`, async () => {
       const shown = await of(readsOf(turnOf()), person(asker));
-      expect(shown).toMatchObject({ own_accounts_unused: told });
+      expect(shown).toMatchObject({
+        own_accounts_unused: told,
+        mcp_refusals: refused,
+      });
       expect(shown).not.toHaveProperty("askedByUserId");
     });
 
     test.each(NOT_THE_ASKER)(
-      `${read}: %s is told which account was used, and nothing where none was`,
+      `${read}: %s is told nothing of them`,
       async (_reader, by) => {
         const shown = await of(readsOf(turnOf()), by);
         expect(shown).toMatchObject({ turn_id: "1" });
-        expect((shown as TurnRecord).own_accounts_unused as unknown).toEqual(
-          others,
-        );
+        expect(shown).not.toHaveProperty("own_accounts_unused");
+        expect(shown).not.toHaveProperty("mcp_refusals");
         expect(shown).not.toHaveProperty("askedByUserId");
-        const onlyNone = await of(
-          readsOf(turnOf({ own_accounts_unused: told.slice(2) })),
-          by,
-        );
-        expect(onlyNone).not.toHaveProperty("own_accounts_unused");
       },
     );
 
-    test(`${read}: of a turn nobody is known to have asked, no reader is told why`, async () => {
+    test(`${read}: of a turn nobody is known to have asked, no reader is told`, async () => {
       for (const askedByUserId of [null, undefined]) {
         const shown = await of(
           readsOf(turnOf({ askedByUserId })),
           person(asker),
         );
-        expect((shown as TurnRecord).own_accounts_unused as unknown).toEqual(
-          others,
-        );
+        expect(shown).not.toHaveProperty("own_accounts_unused");
+        expect(shown).not.toHaveProperty("mcp_refusals");
       }
     });
   }
@@ -180,4 +179,81 @@ describe("the receipt of such a call", () => {
   test("of a turn that is not there tells nobody why", async () => {
     expect(await resultFor(person(asker), null)).toEqual(shared);
   });
+});
+
+describe("the receipt of a call refused for its asker's own account", () => {
+  const error = {
+    code: "CREDENTIAL_UNBOUND",
+    message: "The connection must be signed in to again",
+  };
+  const read = async (by: Caller, result: object) =>
+    (await readsOf(turnOf(), result, error).getReceipt(
+      by,
+      "receipt",
+    )) as unknown as {
+      result: Record<string, unknown>;
+      error: { code: string; message: string };
+    };
+  const REFUSED: [string, Record<string, unknown>][] = [
+    ...[
+      "oauth_needs_reauth",
+      "credential_unavailable",
+      "mcp_server_unauthorized",
+      "mcp_server_forbidden",
+    ].map((reason): [string, Record<string, unknown>] => [
+      `their own, ${reason}`,
+      {
+        connection_owner: "user",
+        reason,
+        upstream_status: 401,
+        told: { server: "mail", reason: "reconnect", account: "own" },
+      },
+    ]),
+    [
+      "none connected",
+      {
+        connection_owner: undefined,
+        reason: "credential_unavailable",
+        told: { server: "mail", reason: "not_connected" },
+      },
+    ],
+  ];
+
+  test.each(REFUSED)("%s: its asker reads it whole", async (_name, result) => {
+    const receipt = await read(person(asker), result);
+    expect(receipt.result).toMatchObject({
+      reason: result.reason,
+      told: result.told,
+    });
+    expect(receipt.error).toEqual(error);
+  });
+
+  for (const [name, result] of REFUSED) {
+    test.each(NOT_THE_ASKER)(
+      `${name}: %s reads that it was refused, and not why`,
+      async (_reader, by) => {
+        const receipt = await read(by, result);
+        for (const field of ["reason", "told", "upstream_status"]) {
+          expect(receipt.result).not.toHaveProperty(field);
+        }
+        expect(receipt.result.server_id).toBe("mail");
+        expect(receipt.error.code).toBe(error.code);
+        expect(receipt.error.message).not.toContain("signed in");
+      },
+    );
+  }
+
+  test.each(NOT_THE_ASKER)(
+    "one refused for the agent's account tells %s why, not what its asker was told",
+    async (_reader, by) => {
+      const receipt = await read(by, {
+        connection_owner: "agent",
+        reason: "oauth_needs_reauth",
+        told: { server: "mail", reason: "reconnect", account: "agent" },
+      });
+      expect(receipt.result.reason).toBe("oauth_needs_reauth");
+      expect(receipt.result).not.toHaveProperty("told");
+      expect(receipt.error).toEqual(error);
+    },
+  );
 });

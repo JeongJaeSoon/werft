@@ -114,9 +114,9 @@ describe("tool findings", () => {
     }
     // The 201st by calls: every call failed, each about 13 s.
     await day("rare", {
-      calls: 2,
-      failed: 2,
-      totalMs: 26_000,
+      calls: 5,
+      failed: 5,
+      totalMs: 65_000,
       maxMs: 14_000,
       bucket: 100,
     });
@@ -143,12 +143,52 @@ describe("tool findings", () => {
     });
     expect(body.findings[0]?.figures).toEqual(first);
     expect(body.findings[1]?.figures).toEqual({
-      calls: 2,
-      failed: 2,
-      total_ms: 26_000,
+      calls: 5,
+      failed: 5,
+      total_ms: 65_000,
       median_ms: bucketMs(100),
       max_ms: 14_000,
     });
+  });
+
+  test("a rate needs five calls, and a tool that waits for a person is not one of time", async () => {
+    await day("Read", {
+      calls: 9,
+      failed: 1,
+      totalMs: 90,
+      maxMs: 14,
+      bucket: 25,
+    });
+    await day("Once", {
+      calls: 4,
+      failed: 4,
+      totalMs: 40,
+      maxMs: 14,
+      bucket: 9,
+    });
+    await day("AskUserQuestion", {
+      calls: 5,
+      failed: 0,
+      totalMs: 1_500_000,
+      maxMs: 300_000,
+      bucket: 120,
+    });
+    expect(kinds(await usageTools())).toEqual([
+      ["most_time", "Read"],
+      ["fails_often", "Read"],
+      ["slowest", "Read"],
+    ]);
+    // Its fifth call makes the rate one to show; every tool stays listed.
+    await db.execute(
+      sql`UPDATE tool_call_days SET calls = 5, failed = 5 WHERE name = 'Once'`,
+    );
+    const body = await usageTools();
+    expect(kinds(body)[1]).toEqual(["fails_often", "Once"]);
+    expect(body.tools.map((tool) => tool.name).sort()).toEqual([
+      "AskUserQuestion",
+      "Once",
+      "Read",
+    ]);
   });
 
   test("no tool called, or none with time or a failure, finds nothing", async () => {
@@ -163,6 +203,7 @@ describe("tool findings", () => {
       .record({
         // Spelled to tell code-unit order from a locale's.
         name: fc.constantFrom(
+          "AskUserQuestion",
           "Bash",
           "bash",
           "_x",
@@ -212,6 +253,8 @@ describe("tool findings", () => {
             medianMs: histMedianMs(t.counts, t.maxMs),
             maxMs: t.maxMs,
           }));
+          const asks = (row: (typeof rows)[number]) =>
+            row.name === "AskUserQuestion";
           const top = (
             kind: Kinds,
             score: (row: (typeof rows)[number]) => number,
@@ -229,9 +272,11 @@ describe("tool findings", () => {
             return best ? [{ kind, ...best }] : [];
           };
           expect(await reader.usageToolFindings(installation, PERIOD)).toEqual([
-            ...top("most_time", (r) => r.totalMs),
-            ...top("fails_often", (r) => r.failed / r.calls),
-            ...top("slowest", (r) => r.medianMs),
+            ...top("most_time", (r) => (asks(r) ? 0 : r.totalMs)),
+            ...top("fails_often", (r) =>
+              r.calls < 5 ? 0 : r.failed / r.calls,
+            ),
+            ...top("slowest", (r) => (asks(r) ? 0 : r.medianMs)),
           ]);
         },
       ),
@@ -363,8 +408,10 @@ describe("tool findings for scope=me", () => {
       await call(mine, "m2", "Read", 10);
       // Another person's calls: a tool failing every time, slow, and Bash
       // calls that would add time and a failure to my Bash.
-      await call(theirs, "t1", "Crawl", 50_000, true);
-      await call(theirs, "t2", "Bash", 90_000, true);
+      for (let n = 0; n < 5; n += 1)
+        await call(theirs, `c${n}`, "Crawl", 10_000, true);
+      await call(theirs, "t1", "Bash", 90_000, true);
+      await call(theirs, "t2", "Bash", 100);
       await projectToolCalls(db, {
         batchSize: 1000,
         budgetMs: 60_000,
@@ -401,22 +448,22 @@ describe("tool findings for scope=me", () => {
         expect.objectContaining({
           kind: "most_time",
           name: "Bash",
-          calls: 2,
+          calls: 3,
           failed: 1,
-          totalMs: 90_100,
+          totalMs: 90_200,
         }),
         expect.objectContaining({
           kind: "fails_often",
           name: "Crawl",
-          calls: 1,
-          failed: 1,
+          calls: 5,
+          failed: 5,
           totalMs: 50_000,
         }),
         expect.objectContaining({
           kind: "slowest",
           name: "Crawl",
-          calls: 1,
-          failed: 1,
+          calls: 5,
+          failed: 5,
           totalMs: 50_000,
         }),
       ]);

@@ -1,0 +1,3 @@
+### 패키지를 검사해서 받는 릴리스
+
+crates.io, Maven Central, npm, PyPI 같은 공개 레지스트리를 허용 주소로 쓰고 있었으면 올리기 전에 그 에이전트의 설정에서 "패키지 레지스트리"를 켠다. api의 egress를 직접 막은 설치는 `raw.githubusercontent.com`의 `443`을 연다. 다른 설치는 할 일이 없다. api가 바깥에서 새로 받는 주소, 올리는 동안 되지 않는 도구, 더하는 표는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#패키지를-검사해서-받는-릴리스)을 본다. 목록을 받을 주소를 바꾸려면 `api.extraEnv.PACKAGE_ADVISORIES_URL`에 적는다.

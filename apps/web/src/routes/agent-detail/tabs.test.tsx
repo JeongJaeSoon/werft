@@ -19,6 +19,7 @@ import {
   USER_ID,
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
+import { workSession } from "../../test-support/fake-work.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { usagePeriod } from "../usage.tsx";
 
@@ -41,7 +42,13 @@ const historyCells = (row: HTMLElement) =>
   within(row)
     .getAllByRole("cell")
     .slice(0, 2)
-    .map((cell) => cell.textContent);
+    .map((cell) => {
+      // A face with no photo draws initials, which no one is read.
+      const said = cell.cloneNode(true) as HTMLElement;
+      for (const drawn of said.querySelectorAll("[aria-hidden=true]"))
+        drawn.remove();
+      return said.textContent;
+    });
 const tabIn = (history: { location: { search: string } }) =>
   new URLSearchParams(history.location.search).get("tab");
 /** Each figure's label, value and note line, as drawn. */
@@ -278,15 +285,15 @@ describe("에이전트 상세 탭", () => {
       "위험 구역",
     ]);
     await user.click(screen.getByRole("tab", { name: "권한" }));
+    // The fake answers no read of who may use it, so only the team is named.
     expect(await headings()).toEqual(["담당 팀", "에이전트 관리자"]);
     await user.click(screen.getByRole("tab", { name: "연결" }));
     expect(await headings()).toEqual([
-      "워크스페이스 MCP 서버",
+      "MCP 서버",
       "허용 주소",
       "막힌 기록",
       "비밀 값",
-      "웹 검색",
-      "공개 웹 읽기",
+      "웹 검색·읽기",
     ]);
   });
 
@@ -486,6 +493,12 @@ describe("에이전트 상세 탭", () => {
               status: "running",
               last_event_at: "2026-10-02T00:00:00.000Z",
             }),
+            // Older by its shown time than the one the server lists after it.
+            session("3c4d5e6f-3d1e-4c7a-9b2f-5e6d7c8a9b04", {
+              title: "지난 정리",
+              status: "running",
+              last_event_at: "2026-09-30T00:00:00.000Z",
+            }),
             // A server from before settings labels: no version number stands in.
             session("1a2b3c4d-3d1e-4c7a-9b2f-5e6d7c8a9b02", {
               admission_state: "paused",
@@ -517,6 +530,7 @@ describe("에이전트 상세 탭", () => {
       ["배포 점검", "진행 중", "2026-10-02T00:00:00.000Z"],
       ["1a2b3c4d", "쉬는 중 일시 정지됨", "2026-10-01T00:00:00.000Z"],
       ["2b3c4d5e", "하던 일이 끊김", "2026-10-01T00:00:00.000Z"],
+      ["지난 정리", "진행 중", "2026-09-30T00:00:00.000Z"],
     ]);
     expect(
       within(table)
@@ -728,14 +742,15 @@ describe("에이전트 상세 탭", () => {
         ...agentServer().routes,
         "GET /v1/auth/me": () => json(200, viewer),
         "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+        "GET /v1/agents": () => apiError(503, "BACKEND_UNAVAILABLE", "down"),
         [`GET /v1/sessions/counts?agent_id=${AGENT_ID}`]: () =>
           json(200, sessionCounts(1, 2)),
       });
       const glance = await screen.findByRole("list", { name: "에이전트 현황" });
       await waitFor(() =>
         expect(figureTexts(glance).slice(0, 2)).toEqual([
-          ["진행 중", "1", "지금 실행 중인 세션"],
-          ["대기", "2", "답을 기다리는 세션"],
+          ["진행 중", "1"],
+          ["답변 대기", "2"],
         ]),
       );
       expect(
@@ -747,7 +762,10 @@ describe("에이전트 상세 탭", () => {
         `/sessions?status=running&agent_id=${AGENT_ID}`,
         `/sessions?status=needs_input&agent_id=${AGENT_ID}`,
       ]);
-      expect(api.calls.some((call) => call.path === "/v1/agents")).toBe(false);
+      // Only the shell reads the list, for the characters it draws.
+      expect(
+        api.calls.filter((call) => call.path === "/v1/agents").length,
+      ).toBeLessThanOrEqual(1);
     });
   }
 
@@ -768,7 +786,7 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() =>
       expect(figureTexts(glance).slice(0, 2)).toEqual([
         ["진행 중", "—", "불러오지 못함"],
-        ["대기", "—", "불러오지 못함"],
+        ["답변 대기", "—", "불러오지 못함"],
       ]),
     );
     // The dash is not read out; the reason under it is.
@@ -957,15 +975,15 @@ describe("에이전트 상세 탭", () => {
       await waitFor(() =>
         expect(termsOf(people)).toEqual([
           ["담당 팀", "재무"],
-          ["에이전트 관리자", "이민호, 정서윤 외 1명"],
+          ["에이전트 관리자", "민호이민호서윤정서윤외 1명"],
           ["쓸 수 있는 사람", text],
         ]),
       );
       const user = await setupUser();
       await user.click(screen.getByRole("tab", { name: "권한" }));
       expect(
-        (await screen.findByRole("radio", { name: text })).getAttribute(
-          "aria-checked",
+        (await screen.findByRole("button", { name: text })).getAttribute(
+          "aria-pressed",
         ),
       ).toBe("true");
     },
@@ -1249,6 +1267,152 @@ describe("에이전트 상세 탭", () => {
     expect(history.location.pathname).toBe(DETAIL);
   });
 
+  test("답변 대기는 이 에이전트의 세션에서 가장 오래 기다린 시간만 적고, 다른 에이전트의 것은 넣지 않는다", async () => {
+    const ago = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000).toISOString();
+    const others = workSession("다른 에이전트의 일", "needs_input");
+    const own = workSession("이 에이전트의 일", "needs_input");
+    const mine = {
+      ...own,
+      agent: own.agent && { ...own.agent, id: AGENT_ID },
+    };
+    const requests = (hours: number) => () =>
+      json(200, {
+        answerable: true,
+        items: [
+          {
+            kind: "permission",
+            request_id: `req-${hours}`,
+            turn_id: "turn-1",
+            attempt_id: "attempt-1",
+            created_at: ago(hours),
+            expires_at: ago(-1),
+            tool: "Bash",
+            input: { command: "ls" },
+          },
+        ],
+      });
+    renderAt(DETAIL, {
+      ...meOk,
+      ...agentServer().routes,
+      "GET /v1/sessions?status=needs_input": () =>
+        json(200, {
+          items: [mine, others],
+          next_cursor: null,
+        }),
+      [`GET /v1/sessions/${mine.id}/pending-requests`]: requests(3.5),
+      [`GET /v1/sessions/${others.id}/pending-requests`]: requests(9.5),
+      "GET /v1/sessions/counts": () => json(200, sessionCounts(0, 1)),
+    });
+    const glance = await screen.findByRole("list", { name: "에이전트 현황" });
+    await waitFor(() =>
+      expect(figureTexts(glance)[1]).toEqual([
+        "답변 대기",
+        "1",
+        "가장 오래 3시간",
+      ]),
+    );
+  });
+
+  const characterRow = async () =>
+    (await screen.findByText("캐릭터")).closest("li") as HTMLElement;
+  const kindIn = (row: HTMLElement) =>
+    row.querySelector<HTMLElement>("[data-kind]")?.dataset.kind;
+
+  test("바꿀 수 없는 사람에게 캐릭터는 그림만 보인다", async () => {
+    const server = agentServer({ actions: [] });
+    const character = { kind: "crab", color: "red" };
+    renderAt(`${DETAIL}?tab=settings`, {
+      ...server.routes,
+      [`GET ${PATH}`]: () =>
+        json(200, {
+          ...server.detail(),
+          agent: { ...server.detail().agent, character },
+        }),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    const row = await characterRow();
+    expect(kindIn(row)).toBe("crab");
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  test("판에서 키보드로 모양과 색을 고르면 캐릭터만 보내고 그림이 바뀐다", async () => {
+    const sent: unknown[] = [];
+    const server = agentServer();
+    let agent = {
+      ...server.detail().agent,
+      character: { kind: "boat", color: "red" },
+    };
+    const routes = {
+      ...server.routes,
+      [`GET ${PATH}`]: () => json(200, { ...server.detail(), agent }),
+      [`PATCH ${PATH}`]: async (request: Request) => {
+        const body = await request.json();
+        sent.push(body);
+        agent = { ...agent, ...body };
+        return json(200, {
+          ...server.detail(),
+          agent,
+          settings_save: {
+            status: "unchanged",
+            reason: null,
+            settings_id: null,
+            version_id: null,
+          },
+        });
+      },
+    };
+    renderAt(`${DETAIL}?tab=settings`, { ...meOk, ...routes });
+    const row = await characterRow();
+    expect(kindIn(row)).toBe("boat");
+    const user = await setupUser();
+    const openBoard = async () => {
+      within(row).getByRole("button", { name: "다른 캐릭터" }).focus();
+      await user.keyboard("{Enter}");
+      return within(
+        await screen.findByRole("dialog", { name: "캐릭터 고르기" }),
+      );
+    };
+    let board = await openBoard();
+    const kinds = within(board.getByRole("radiogroup", { name: "모양" }));
+    const colors = within(board.getByRole("radiogroup", { name: "색" }));
+    expect(kinds.getAllByRole("radio")).toHaveLength(20);
+    expect(colors.getAllByRole("radio")).toHaveLength(15);
+    const picked = (group: typeof kinds) =>
+      group
+        .getAllByRole("radio")
+        .filter((radio) => radio.getAttribute("aria-checked") === "true")
+        .map((radio) => radio.getAttribute("aria-label"));
+    expect(picked(kinds)).toEqual(["배"]);
+    kinds.getByRole("radio", { name: "배" }).focus();
+    // Held until the focus has moved, as a finger holds it: Radix picks the
+    // radio that takes the focus while an arrow is down.
+    await user.keyboard("{ArrowRight>}");
+    await waitFor(() => expect(picked(kinds)).toEqual(["고래"]));
+    await user.keyboard("{/ArrowRight}");
+    colors.getByRole("radio", { name: "빨강" }).focus();
+    await user.keyboard("{ArrowRight>}");
+    await waitFor(() => expect(picked(colors)).toEqual(["노랑"]));
+    await user.keyboard("{/ArrowRight}");
+    // Walking over the choices saves nothing, and neither does leaving.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toEqual([]);
+
+    board = await openBoard();
+    await user.click(board.getByRole("radio", { name: "고래" }));
+    await user.click(board.getByRole("radio", { name: "노랑" }));
+    board.getByRole("button", { name: "이 캐릭터로 하기" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(sent).toEqual([{ character: { kind: "whale", color: "yellow" } }]),
+    );
+    await waitFor(async () =>
+      expect(kindIn(await characterRow())).toBe("whale"),
+    );
+  });
+
   test("식별자를 복사하고, 실패하면 직접 복사하라고 한다", async () => {
     renderAt(`${DETAIL}?tab=card`, { ...meOk, ...agentServer().routes });
     const section = await screen.findByRole("region", { name: "기본" });
@@ -1267,7 +1431,7 @@ describe("에이전트 상세 탭", () => {
     try {
       const failed = "복사하지 못했습니다. 직접 선택해 복사하세요.";
       const button = within(section).getByRole("button", {
-        name: "식별자 복사",
+        name: "복사",
       });
       button.click();
       await within(section).findByText(failed);
@@ -1385,7 +1549,7 @@ describe("에이전트 상세 탭", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["언제", "누가", "무엇", "되돌리기"]);
+    ).toEqual(["저장 시각", "만든 사람", "바뀐 것", "되돌리기"]);
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
     // Its own column, and the line a phone shows instead.
     await within(row).findAllByText(/이민호/);
@@ -1399,7 +1563,7 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("columnheader")
         .filter((head) => !head.classList.contains("max-md:hidden"))
         .map((head) => head.textContent),
-    ).toEqual(["무엇", "되돌리기"]);
+    ).toEqual(["바뀐 것", "되돌리기"]);
     expect(
       within(row)
         .getAllByRole("cell")

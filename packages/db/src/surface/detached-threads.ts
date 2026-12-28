@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   slackClock,
-  slackNoticeText,
+  slackNoticeSaid,
   slackWerftWord,
 } from "@werft-ai/contracts";
-import type { SessionShareStore } from "@werft-ai/platform";
+import { type SessionShareStore, surfaceOutboxSaid } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { approvalDmRecipientHolds } from "../access-control/index.ts";
 import { hastenLinesOfSession } from "../handoffs/index.ts";
@@ -26,11 +26,9 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { codeChannelMayTake } from "./code-channel-audience.ts";
-import {
-  AFTER_TURN_CLOSED_LINK_GRACE,
-  closingReportMode,
-} from "./link-posting.ts";
+import { AFTER_TURN_CLOSED_LINK_GRACE, reportModeOf } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
+import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { channelReadByMembersNow } from "./slack-channel-left.ts";
 import { reopenSlackRequestMarks } from "./slack-request-marks.ts";
 
@@ -89,6 +87,18 @@ export const toldPlaceOf = (name: OutboxRowName) => {
 };
 
 /**
+ * What a card edited in place is told of where row `name` stands: `detached`,
+ * for a thread no longer its session's or a shared channel with calls turned
+ * off, and `told` (`toldPlaceOf`).
+ */
+export const cardStanding = (db: Database, name: OutboxRowName) => {
+  const row = sql.raw(name);
+  return sql`NOT ${stillShared(db, row)}
+    OR ${callsTurnedOff(sql`${row}.installation_id`, sql`${row}.channel_id`)}
+    AS detached, ${toldPlaceOf(name)} AS told`;
+};
+
+/**
  * The last word on outbox row `row` as its send begins: `stillShared`, and
  * for a session told of other channels, a channel known to be read by members
  * alone. Slack was asked just before; who came in since is caught here.
@@ -108,16 +118,41 @@ export const maySendNow = (db: Database, name: OutboxRowName) => {
  * whose work had not ended is told once that it ended here. The agent's emoji
  * come off the messages that asked for the work, ended or not.
  */
-async function detach(
+const detach = (tx: Database, only: SQL, busy: "wait" | "skip") =>
+  detachThreads(tx, sql`${linkDetached()} AND ${only}`, busy, true);
+
+/**
+ * Detaches every thread the agent's sessions have in a channel, as another
+ * organization comes to share it: what a session read before is not for its
+ * people, so it goes on in Werft alone. `enqueueSharedChannelNotices` tells
+ * who asked, and nothing is said in the thread.
+ */
+export const detachChannelThreads = (
   tx: Database,
-  only: SQL,
+  channel: { agentId: string; channelId: string },
+): Promise<number> =>
+  detachThreads(
+    tx,
+    sql`l.agent_id = ${channel.agentId}::uuid
+      AND l.channel_id = ${channel.channelId}
+      AND (l.closed_at IS NULL
+        OR l.closed_at > now() - ${AFTER_TURN_CLOSED_LINK_GRACE})`,
+    "wait",
+    false,
+  );
+
+/** `told`: a thread whose work had not ended is told so. */
+async function detachThreads(
+  tx: Database,
+  which: SQL,
   busy: "wait" | "skip",
+  told: boolean,
 ): Promise<number> {
   const links = rowsOf<{ id: string; session_id: string; open: boolean }>(
     await tx.execute(sql`
       SELECT l.id, l.session_id, l.closed_at IS NULL AS open
       FROM session_links l
-      WHERE l.revoked_at IS NULL AND ${linkDetached()} AND ${only}
+      WHERE l.revoked_at IS NULL AND ${which}
       ORDER BY l.id
       FOR NO KEY UPDATE OF l ${sql.raw(busy === "skip" ? "SKIP LOCKED" : "")}`),
   );
@@ -129,20 +164,24 @@ async function detach(
       revokedAt: sql`now()`,
       closedAt: sql`coalesce(${sessionLinks.closedAt}, now())`,
       closedReason: sql`coalesce(${sessionLinks.closedReason}, 'abandoned')`,
-      reportMode: closingReportMode(sql.raw('"session_links"')),
+      reportMode: reportModeOf(sql.raw('"session_links"')),
     })
     .where(inArray(sessionLinks.id, ids));
   await reopenSlackRequestMarks(tx, ids);
   for (const link of links) {
     if (!link.open) continue;
     if ((await sessionAdmission(tx, link.session_id)) === "closed") continue;
-    await tellDetached(tx, link.id);
+    await endDetached(tx, link.id, told);
   }
   return links.length;
 }
 
 // Under no session and no link: a detached link's own rows never go.
-async function tellDetached(tx: Database, linkId: string): Promise<void> {
+async function endDetached(
+  tx: Database,
+  linkId: string,
+  told: boolean,
+): Promise<void> {
   const [link] = await tx
     .select({
       workspaceId: sessionLinks.workspaceId,
@@ -166,21 +205,25 @@ async function tellDetached(tx: Database, linkId: string): Promise<void> {
   if (link === undefined) return;
   const { locale: preferred, ...place } = link;
   const locale = preferred ?? DEFAULT_USER_LOCALE;
-  const text = slackNoticeText(locale, { message: "threadEndedHere" });
   const line = {
     ...place,
     slackUserId: null,
     sessionId: null,
     sessionLinkId: null,
   };
-  await tx.insert(slackOutbox).values({
-    ...line,
-    id: randomUUID(),
-    // A `notice` is for one person; this line is for the thread.
-    kind: "failure_notice",
-    body: { text, locale },
-    dedupeKey: `${DETACHED_KEY_PREFIX}${linkId}`,
-  });
+  if (told) {
+    const said = slackNoticeSaid(locale, { message: "threadEndedHere" });
+    await tx.insert(slackOutbox).values({
+      ...line,
+      id: randomUUID(),
+      // A `notice` is for one person; this line is for the thread.
+      ...surfaceOutboxSaid({
+        kind: "failure_notice",
+        body: { ...said, locale },
+      }),
+      dedupeKey: `${DETACHED_KEY_PREFIX}${linkId}`,
+    });
+  }
   const progressKey = `progress:${linkId}`;
   const [posted] = await tx
     .select({ id: slackOutbox.id })
@@ -198,17 +241,19 @@ async function tellDetached(tx: Database, linkId: string): Promise<void> {
   await tx.insert(slackOutbox).values({
     ...line,
     id: randomUUID(),
-    kind: "progress",
     // As the message of any session closed with nobody asking ends: the same
     // line and no button, keyed as one, so it only ever edits the post. None of
     // the session's words: under no session, the row outlives its purge, and
     // this is the post's last edit, whatever they were made from.
-    body: {
-      text: closed,
-      locale,
-      foot: { text: `${closed} · ${slackClock(Date.now() / 1000)}` },
-      progress: { stage: "ended", note: null },
-    },
+    ...surfaceOutboxSaid({
+      kind: "progress",
+      body: {
+        text: closed,
+        locale,
+        foot: { text: `${closed} · ${slackClock(Date.now() / 1000)}` },
+        progress: { stage: "ended", note: null },
+      },
+    }),
     dedupeKey: `${progressKey}:0:closed:0:abandoned`,
     progressKey,
   });

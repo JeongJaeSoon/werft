@@ -269,6 +269,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // How a workspace's agents read Slack channels, changed; the result holds
   // the values before and after.
   "set_channel_reading",
+  // What agents may do in Slack channels shared with another organization,
+  // changed; the result holds the values before and after.
+  "set_shared_channels",
   // One agent's search of public channels turned off or back on; the result
   // holds the value before and after.
   "set_agent_channel_search",
@@ -363,6 +366,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // Installation settings by key: each changed key's value and the one
   // before it.
   "update_installation_config",
+  // Where the server's own logs, metrics and traces go: the destination, its
+  // address or site and the signals, before and after, and whether the key
+  // changed. Never the key or any part of it.
+  "connect_monitoring",
+  "disconnect_monitoring",
   // A conversation runtime's bearer taken back by an admin: the token's id
   // and seat and the turns it held. Never its text or its hash.
   "revoke_conversation_runtime_token",
@@ -464,10 +472,20 @@ export const RECEIPT_OPERATION_VALUES = [
   "refuse_egress",
   // A person's action on one file of an agent's memory folder: a file put
   // back to an earlier revision, deleted for good, or a held revision let
-  // in. The file's id, revisions and body hashes, never its text or path.
+  // in. The file's id, revisions and body hashes, never its text or path. A
+  // read gives the hashes to nobody, and the rest of any of these to who reads
+  // the file.
   "revert_memory_file",
   "purge_memory_file",
   "release_memory_file",
+  // A memory file put in a folder by a person, and back where it was: the
+  // file's id, its last revision and the folder.
+  "move_memory_file",
+  "move_memory_file_back",
+  // A memory file's text changed by a person, and lines of it deleted with
+  // every other revision's text: the file's id, revisions and body hashes.
+  "edit_memory_file",
+  "delete_memory_file_lines",
   // An earlier revision's text erased by a person: the file's id and the
   // revision, nothing of what it said.
   "erase_memory_revision",
@@ -629,7 +647,20 @@ export const receiptReadSchema = receiptSchema.extend({
     description:
       "What the receipt records. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is.",
   }),
-  // The same for a stored error code: an older server's, since removed, or a
+  // The same for the kind of thing the command was on.
+  target_ref: z.union([
+    receiptSessionTargetSchema,
+    receiptResourceTargetSchema.extend({
+      resource: resourceRefSchema.extend({
+        kind: z.string().min(1).meta({
+          description:
+            "What kind of thing the command was on. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is.",
+        }),
+      }),
+    }),
+    receiptUserTargetSchema,
+  ]),
+  // And for a stored error code: an older server's, since removed, or a
   // newer one's.
   error: z
     .object({
@@ -642,6 +673,11 @@ export const receiptReadSchema = receiptSchema.extend({
     .nullable(),
 });
 export const getReceiptResponseSchema = receiptReadSchema;
+// One receipt of a list. The list is picked by operations this version knows,
+// but one stored code it does not list must not fail the others with it.
+export const receiptListItemSchema = receiptSchema.extend({
+  error: receiptReadSchema.shape.error,
+});
 
 export const receiptAcceptedResponseSchema = z.object({
   receipt_id: receiptIdSchema,
@@ -690,6 +726,7 @@ export type ReceiptResourceTarget = z.infer<typeof receiptResourceTargetSchema>;
 export type ReceiptTarget = z.infer<typeof receiptTargetSchema>;
 export type Receipt = z.infer<typeof receiptSchema>;
 export type ReceiptRead = z.infer<typeof receiptReadSchema>;
+export type ReceiptListItem = z.infer<typeof receiptListItemSchema>;
 export type ReceiptAcceptedResponse = z.infer<
   typeof receiptAcceptedResponseSchema
 >;

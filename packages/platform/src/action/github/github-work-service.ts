@@ -29,6 +29,7 @@ import {
 } from "../../github/ports/github-gate.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
+  githubWriteNotTaken,
   type PushActor,
   receiptBy,
   requireGitHubWrite,
@@ -111,10 +112,13 @@ export function createGitHubWorkService(deps: {
     rawSessionId: string,
     asks: "read" | "write",
     work: Omit<GitHubWork, "sessionId" | "actor">,
+    /** Asked of one who may write, before the gate is. */
+    ready?: (sessionId: string) => Promise<void>,
   ): Promise<WorkGrant> {
     const sessionId = rawSessionId.toLowerCase();
     if (asks === "write") {
       await requireGitHubWrite(authorization, actor, sessionId);
+      await ready?.(sessionId);
     } else {
       await requirePermitted(authorization, actor.caller, "session.read", {
         kind: "session",
@@ -179,7 +183,7 @@ export function createGitHubWorkService(deps: {
     if (error.unsent) {
       const message =
         "Nothing was started: other writes to GitHub were ahead of this one for too long. Ask for the run again";
-      throw new SessionServiceError("BACKEND_UNAVAILABLE", message, undefined, {
+      throw githubWriteNotTaken("BACKEND_UNAVAILABLE", message, {
         receipt_id: receiptId,
         // A tool's answer has the details alone.
         hint: message,
@@ -188,16 +192,58 @@ export function createGitHubWorkService(deps: {
     throw unavailable(receiptId);
   }
 
+  /** Refuses a call whose text may not go; its receipt says only why. */
+  async function requireClean(
+    actor: PushActor,
+    sessionId: string,
+    operation: "dispatch_workflow" | "review_pull_request",
+    result: Record<string, unknown>,
+    written: Parameters<WrittenTextCheck>[0],
+  ): Promise<void> {
+    const held = await checkText(written);
+    if (held === null) return;
+    const { refusal, ...details } = held;
+    const receiptId = await store.recordReceipt({
+      ownerId: actor.ownerId,
+      sessionId,
+      ...receiptBy(actor),
+      operation,
+      status: "failed",
+      result: { ...result, reason_code: refusal },
+      error: null,
+    });
+    const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
+    throw githubWriteNotTaken(code, message, {
+      ...details,
+      refusal,
+      receipt_id: receiptId,
+    });
+  }
+
   return {
     async dispatch(
       actor: PushActor,
       sessionId: string,
       body: DispatchWorkflowRequest,
     ): Promise<DispatchWorkflowResponse> {
-      const grant = await granted(actor, sessionId, "write", {
-        purpose: "dispatch",
-        workflow: { file: body.workflow, ref: body.ref },
-      });
+      const grant = await granted(
+        actor,
+        sessionId,
+        "write",
+        {
+          purpose: "dispatch",
+          workflow: { file: body.workflow, ref: body.ref },
+        },
+        // Before the grant, which holds the branch for the run only shortly.
+        (id) =>
+          requireClean(
+            actor,
+            id,
+            "dispatch_workflow",
+            { session_id: id, workflow: body.workflow, ref: body.ref },
+            { inputs: body.inputs },
+          ),
+      );
       const inputs = body.inputs ?? {};
       const result = {
         workflow: body.workflow,
@@ -348,25 +394,13 @@ export function createGitHubWorkService(deps: {
         opened_by_session_id: opener?.sessionId ?? null,
         opened_by_agent_id: opener?.agentId ?? null,
       };
-      const held = await checkText({ body: body.body });
-      if (held !== null) {
-        const { refusal, ...details } = held;
-        const receiptId = await store.recordReceipt({
-          ownerId: grant.context.ownerId,
-          sessionId: grant.context.sessionId,
-          ...receiptBy(actor),
-          operation: "review_pull_request",
-          status: "failed",
-          result: { ...result, reason_code: refusal },
-          error: null,
-        });
-        const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
-        throw new SessionServiceError(code, message, undefined, {
-          ...details,
-          refusal,
-          receipt_id: receiptId,
-        });
-      }
+      await requireClean(
+        actor,
+        grant.context.sessionId,
+        "review_pull_request",
+        result,
+        { body: body.body },
+      );
       let review: { id: number; html_url: string };
       try {
         const { pullRequest } = await grant.api.getPullRequest(number);
@@ -452,10 +486,9 @@ function refusedByGate(error: GitHubGateError): SessionServiceError {
 }
 
 function unavailable(receiptId: string | null): SessionServiceError {
-  return new SessionServiceError(
+  return githubWriteNotTaken(
     "BACKEND_UNAVAILABLE",
     "GitHub did not take the call",
-    undefined,
     receiptId === null ? null : { receipt_id: receiptId },
   );
 }

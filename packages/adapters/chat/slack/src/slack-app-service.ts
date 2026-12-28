@@ -113,6 +113,7 @@ const slackRefused = (error: SlackApiError) =>
       ? { afterSeconds: error.retryAfterSeconds }
       : undefined,
     { reason_code: "slack_refused", slack_error: error.code },
+    error instanceof SlackRateLimitedError ? "slack_rate_limited" : undefined,
   );
 const answerLost = (method: string) =>
   new SessionServiceError(
@@ -1283,8 +1284,11 @@ export function createSlackAppService(deps: {
     }
     const agent = await apps.manifestAgent(workspaceId, agentId);
     if (agent === null) return "left";
+    const eventsUrl = await eventsUrlOf(agentId);
     const drift = agentManifestDrift(exported, record, (permissions) =>
       manifestOf(record, agent, {
+        // With no address now, still what a finalized app is to have.
+        eventsUrl: eventsUrl ?? record.events?.url ?? undefined,
         permissions,
         tasksTab: slackTasksTab(exported),
       }),
@@ -1305,7 +1309,6 @@ export function createSlackAppService(deps: {
       await recordManifestSync(workspaceId, slackAppId, null);
       return "left";
     }
-    const eventsUrl = await eventsUrlOf(agentId);
     if (eventsUrl === null) {
       await recordManifestSync(workspaceId, slackAppId, "events_url_unset");
       return "failed";

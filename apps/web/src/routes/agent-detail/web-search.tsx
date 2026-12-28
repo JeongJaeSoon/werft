@@ -1,19 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import {
-  FieldError,
-  RowList,
-  SettingRow,
-  SettingsSection,
-  Switch,
-  Text,
-} from "@werft-ai/ui";
+import { FieldError, SettingRow, Switch, Text } from "@werft-ai/ui";
 import { useId, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 
 /**
@@ -53,75 +45,71 @@ export function AgentWebSearch({ agentId }: { readonly agentId: string }) {
       setNotice(t(off ? "agentWebSearch.savedOff" : "agentWebSearch.savedOn"));
     },
   });
-  const title = t("agentWebSearch.title");
-  const body = (() => {
-    if (read.isPending) return <StatusScreen kind="loading" />;
-    if (read.isError)
-      return (
-        <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
-      );
-    const { web_search_off, workspace_web_search } = read.data;
-    const on = workspace_web_search && !web_search_off;
-    const why = !workspace_web_search
-      ? t("agentWebSearch.workspaceOff")
-      : admin
-        ? null
-        : t("agentWebSearch.adminOnly");
+  if (read.isPending) return <SettingRow title={t("agentWebSearch.label")} />;
+  if (read.isError)
     return (
-      <RowList variant="joined" aria-label={title}>
-        <SettingRow
-          title={t("agentWebSearch.label")}
-          description={t("agentWebSearch.hint")}
-          status={
-            <Text as="span" variant="sub">
-              {t(on ? "workspace.switchOn" : "workspace.switchOff")}
-            </Text>
-          }
-          meta={
-            <>
-              <ul
-                id={notesId}
-                className="m-0 flex list-none flex-col gap-1 p-0"
-              >
-                {why === null ? null : (
-                  <li>
-                    <Text as="span" variant="meta">
-                      {why}
-                    </Text>
-                  </li>
-                )}
-                <li>
-                  <Text as="span" variant="meta">
-                    {t("workspace.webSearchNote")}
-                  </Text>
-                </li>
-              </ul>
-              {save.error ? (
-                <FieldError>
-                  {refusalText(t, save.error, "workspace.manage", role)}
-                </FieldError>
-              ) : null}
-              <output
-                aria-live="polite"
-                className={notice ? "text-control" : "sr-only"}
-              >
-                {notice}
-              </output>
-            </>
-          }
-          control={
-            <Switch
-              checked={on}
-              aria-label={t("agentWebSearch.label")}
-              aria-describedby={notesId}
-              aria-disabled={save.isPending || undefined}
-              disabled={!admin || !workspace_web_search}
-              onCheckedChange={(next) => save.mutate(!next)}
-            />
-          }
-        />
-      </RowList>
+      <SettingRow
+        title={t("agentWebSearch.label")}
+        meta={
+          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+        }
+      />
     );
-  })();
-  return <SettingsSection title={title}>{body}</SettingsSection>;
+  const { web_search_off, workspace_web_search } = read.data;
+  const on = workspace_web_search && !web_search_off;
+  const why = !workspace_web_search
+    ? t("agentWebSearch.workspaceOff")
+    : admin
+      ? null
+      : t("agentWebSearch.adminOnly");
+  return (
+    <SettingRow
+      title={t("agentWebSearch.label")}
+      description={t("agentWebSearch.hint")}
+      status={
+        <Text as="span" variant="sub">
+          {t(on ? "workspace.switchOn" : "workspace.switchOff")}
+        </Text>
+      }
+      meta={
+        <>
+          <ul id={notesId} className="m-0 flex list-none flex-col gap-1 p-0">
+            {why === null ? null : (
+              <li>
+                <Text as="span" variant="meta">
+                  {why}
+                </Text>
+              </li>
+            )}
+            <li>
+              <Text as="span" variant="meta">
+                {t("workspace.webSearchNote")}
+              </Text>
+            </li>
+          </ul>
+          {save.error ? (
+            <FieldError>
+              {refusalText(t, save.error, "workspace.manage", role)}
+            </FieldError>
+          ) : null}
+          <output
+            aria-live="polite"
+            className={notice ? "text-control" : "sr-only"}
+          >
+            {notice}
+          </output>
+        </>
+      }
+      control={
+        <Switch
+          checked={on}
+          aria-label={t("agentWebSearch.label")}
+          aria-describedby={notesId}
+          aria-disabled={save.isPending || undefined}
+          disabled={!admin || !workspace_web_search}
+          onCheckedChange={(next) => save.mutate(!next)}
+        />
+      }
+    />
+  );
 }

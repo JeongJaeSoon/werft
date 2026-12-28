@@ -38,6 +38,8 @@ type Rule = {
     | "conversation";
   /** What an admin may do on a session outside its share, given a reason. */
   outOfShare?: true;
+  /** Refused to one whom the session's share lets only read it. */
+  viewOnlyRefused?: true;
   /** Of the sessions, only a frozen one, so a relation alone does not settle it. */
   frozenOnly?: true;
   /** Recorded when allowed, besides every action with needs or a conversation's. */
@@ -108,12 +110,20 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
     recordAllowed: true,
   },
   "session.read": { scope: "sessions:read", readOnly: true },
-  "session.submit": { scope: "sessions:write" },
+  "session.submit": { scope: "sessions:write", viewOnlyRefused: true },
   "session.approve": { scope: "sessions:approve", recordAllowed: true },
-  "session.control": { scope: "sessions:control", outOfShare: true },
-  "session.recover": { scope: "sessions:recover", outOfShare: true },
+  "session.control": {
+    scope: "sessions:control",
+    outOfShare: true,
+    viewOnlyRefused: true,
+  },
+  "session.recover": {
+    scope: "sessions:recover",
+    outOfShare: true,
+    viewOnlyRefused: true,
+  },
   "session.share": { judged: "share", recordAllowed: true },
-  "session.rename": { sharedScope: "sessions:write" },
+  "session.rename": { sharedScope: "sessions:write", viewOnlyRefused: true },
   "session.audit_read": {
     needs: { workspace: "primary_owner" },
     outOfShare: true,
@@ -202,6 +212,9 @@ export const RELATION_ACTIONS = actionsWhere(
 export const OUT_OF_SHARE_ACTIONS = actionsWhere(
   (rule) => rule.outOfShare === true,
 );
+export const VIEW_ONLY_REFUSED_ACTIONS = actionsWhere(
+  (rule) => rule.viewOnlyRefused === true,
+);
 export const FROZEN_ONLY_ACTIONS = actionsWhere(
   (rule) => rule.frozenOnly === true,
 );
@@ -228,6 +241,15 @@ const READ_ONLY_ACTIONS: ReadonlySet<string> = actionsWhere(
  */
 export function readOnlyAction(action: string): boolean {
   return READ_ONLY_ACTIONS.has(action);
+}
+
+/**
+ * Whether an action settled by a relation names a change. Its allow on a
+ * request that only reads is the right to open that screen, not a change that
+ * was made; the actions named for a read or a list are kept as what they say.
+ */
+export function namesChange(action: AuthorizationAction): boolean {
+  return RELATION_ACTIONS.has(action) && !/(read|list)$/.test(action);
 }
 
 function within(

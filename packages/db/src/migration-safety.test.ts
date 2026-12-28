@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { getTableName, isTable } from "drizzle-orm";
-import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
+import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import {
   changelogReleases,
   contractProblems,
@@ -36,32 +36,9 @@ const problemsOf = (...statements: string[]) =>
     .filter((problem) => /^\d+_under_test/.test(problem))
     .map((problem) => problem.replace(/^\d+_under_test/, "under_test"));
 
-// Released before their table was on GROWING_TABLES, and a released migration
-// does not change. Nothing is added: a new migration follows the rules.
-const RELEASED = [
-  "0203_worker_credentials_packages.sql: a new constraint on worker_credentials",
-  "0240_push_intent_superseded_reason.sql: a new constraint on push_intents",
-  "0270_remove_profiles.sql: the INSERT of slack_outbox rows",
-  "0270_remove_profiles.sql: a NOT NULL column without a DEFAULT fails on a non-empty agent_releases",
-  "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
-  "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
-  "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
-  "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
-  "0288_remove_external_credentials.sql: UPDATE on worker_credentials",
-  "0322_budget_root_slack_bot.sql: a new constraint on budget_reservations",
-  "0392_egress_denials.sql: a new constraint on worker_credentials",
-  "0510_release_instructions_length.sql: VALIDATE CONSTRAINT agent_releases_instructions_length_check",
-  "0518_routine_run_end_tokens.sql: a new constraint on routine_runs",
-];
-
 describe("migration safety", () => {
   test("the packaged migrations after the baseline follow the rules", () => {
-    const problems = migrationSafetyProblems(MIGRATIONS_FOLDER);
-    expect(
-      problems.map((problem, i) =>
-        problem.startsWith(RELEASED[i] ?? "\n") ? RELEASED[i] : problem,
-      ),
-    ).toEqual(RELEASED);
+    expect(migrationSafetyProblems(MIGRATIONS_FOLDER)).toEqual([]);
   });
 
   test("every table of the schema is told to grow or to stay small, once", () => {
@@ -279,13 +256,13 @@ describe("contract migrations", () => {
   const releases = ["v0.1.3", "v0.1.2", "v0.1.1", "v0.1.0"];
   // Only the migration under test: the packaged ones name real releases,
   // which the test above checks against CHANGELOG.md.
-  const packagedHead = readJournal(MIGRATIONS_FOLDER).at(-1)?.idx ?? -1;
   const contractsOf = (...statements: string[]) =>
     contractProblems(
       withMigration(statements.join("--> statement-breakpoint\n")),
       releases,
-      packagedHead,
-    ).map((problem) => problem.replace(/^\d+_under_test/, "under_test"));
+    )
+      .filter((problem) => /^\d+_under_test/.test(problem))
+      .map((problem) => problem.replace(/^\d+_under_test/, "under_test"));
   const unmarked = (how: string, target: string) =>
     `under_test.sql: ${how} ${target} while a release in the support window may still use it; ` +
     `name the last release that did with "-- contract: ${target} last used by vX.Y.Z"`;

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
 
 import { setupDom, setupUser } from "../test-support/dom.ts";
 
@@ -97,117 +98,18 @@ describe("SettingRow", () => {
     expect(container.querySelector("label")).toBe(null);
   });
 
-  test("어느 폭에서나 설명은 왼쪽 열에만 두고, 컨트롤은 오른쪽 열에서 행 전체의 세로 가운데에 두며, 640px 아래에서는 상태 글자만 뺀다", () => {
-    const { getByRole, getByText } = render(
+  test("누를 수 있는 스위치 옆에는 상태 글자가 없고, 바꿀 수 없으면 글자로 남는다", () => {
+    const row = (control: ReactNode) => (
       <RowList variant="joined">
-        <SettingRow
-          title="DM 받기"
-          description="에이전트가 DM으로도 답합니다."
-          status="꺼짐"
-          control={<Switch />}
-        />
-      </RowList>,
+        <SettingRow title="DM 받기" status="꺼짐" control={control} />
+      </RowList>
     );
-    const classes = (element: Element | null | undefined) =>
-      element?.className.split(" ") ?? [];
-    const row = getByRole("listitem");
-    for (const name of [
-      "grid",
-      "grid-cols-[minmax(0,1fr)_auto]",
-      "items-center",
-    ]) {
-      expect(classes(row)).toContain(name);
-    }
-    for (const name of ["flex", "items-start", "sm:items-center"]) {
-      expect(classes(row)).not.toContain(name);
-    }
-    const slot = getByRole("switch").parentElement;
-    for (const name of [
-      "col-start-2",
-      "row-start-1",
-      "row-span-2",
-      "self-center",
-    ]) {
-      expect(classes(slot)).toContain(name);
-    }
-    // No width-dependent placement: the same at 390 as at 1280.
-    expect(
-      classes(slot).filter((name) => /^(max-)?(sm|md|lg):/.test(name)),
-    ).toEqual([]);
-    expect(classes(slot)).not.toContain("self-start");
-    const title = getByText("DM 받기").parentElement;
-    expect(classes(title)).toContain("row-start-1");
-    expect(classes(title)).toContain("leading-5");
-    // A taller control (a select, a button) centres a one-line title on it.
-    expect(classes(title)).toContain("self-center");
-    const lines = getByText("에이전트가 DM으로도 답합니다.").parentElement;
-    for (const name of ["col-start-1", "row-start-2"]) {
-      expect(classes(lines)).toContain(name);
-    }
-    for (const name of ["col-span-2", "sm:col-span-1"]) {
-      expect(classes(lines)).not.toContain(name);
-    }
-    const status = getByText("꺼짐");
-    expect(classes(status)).toEqual(["hidden", "sm:contents"]);
-    expect(status.nextElementSibling === getByRole("switch")).toBe(true);
-  });
-
-  test("설명이 없으면 컨트롤이 두 줄에 걸치지 않는다", () => {
-    const { getByRole } = render(
-      <RowList variant="joined">
-        <SettingRow title="DM 받기" control={<Switch />} />
-      </RowList>,
-    );
-    const slot = getByRole("switch").parentElement;
-    expect(slot?.className.split(" ")).not.toContain("sm:row-span-2");
-  });
-
-  test("값 줄만 있는 행은 폰에서도 값을 제목 아래 왼쪽 열에 두고, 버튼을 두 줄의 가운데에 둔다", () => {
-    const { getByRole, getByText } = render(
-      <RowList variant="joined">
-        <SettingRow
-          title="비상 관리자"
-          meta="Dana · dana@example.test"
-          actions={<Button size="sm">바꾸기</Button>}
-        />
-      </RowList>,
-    );
-    const classes = (element: Element | null | undefined) =>
-      element?.className.split(" ") ?? [];
-    const slot = getByRole("button").parentElement;
-    for (const name of ["col-start-2", "row-start-1", "row-span-2"]) {
-      expect(classes(slot)).toContain(name);
-    }
-    expect(classes(slot)).toContain("self-center");
-    expect(classes(slot)).not.toContain("self-start");
-    const lines = getByText("Dana · dana@example.test");
-    expect(classes(lines)).toContain("col-start-1");
-    expect(classes(lines)).toContain("row-start-2");
-    expect(classes(lines)).not.toContain("col-span-2");
-    expect(classes(lines)).toContain("wrap-anywhere");
-  });
-
-  test("설명 글은 13px에 줄 높이 20px이다(컨트롤이 있어도 없어도)", () => {
-    const { getByText } = render(
-      <RowList variant="joined">
-        <SettingRow
-          title="DM 받기"
-          description="컨트롤 있는 설명"
-          control={<Switch />}
-        />
-        <SettingRow title="Slack 연결" description="컨트롤 없는 설명" />
-      </RowList>,
-    );
-    for (const text of ["컨트롤 있는 설명", "컨트롤 없는 설명"]) {
-      const classes = getByText(text).className.split(" ");
-      expect(classes).toContain("text-control");
-      expect(classes).toContain("leading-5");
-      expect(classes).not.toContain("text-caption");
-      expect(classes).not.toContain("leading-4");
-      // The line-height class comes after the size class, or tailwind-merge drops it.
-      expect(classes.indexOf("leading-5")).toBeGreaterThan(
-        classes.indexOf("text-control"),
-      );
-    }
+    const { queryByText, rerender } = render(row(<Switch />));
+    expect(queryByText("꺼짐")).toBeNull();
+    rerender(row(<Switch disabled />));
+    expect(queryByText("꺼짐")).not.toBeNull();
+    // What another control's words say, the control does not.
+    rerender(row(<NativeSelect />));
+    expect(queryByText("꺼짐")).not.toBeNull();
   });
 });

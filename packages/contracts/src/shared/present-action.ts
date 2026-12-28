@@ -49,6 +49,11 @@ export interface ToolRequestContext {
   readonly repository?: string | undefined;
   /** The name of the agent a tool writes to. */
   readonly agent?: string | undefined;
+  /**
+   * The folder the call was made in, as the worker sent it (`folder` of a
+   * permission request); absent when an older worker did not say.
+   */
+  readonly folder?: string | null | undefined;
 }
 
 /**
@@ -72,6 +77,15 @@ export const WRITES_TO_AGENT: readonly string[] = [
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
   CONFIRMED_ANSWER_REQUEST_TOOL,
 ];
+
+/**
+ * The built-in `github` server's tool that closes a pull request the session
+ * did not open, as a request about it names it: which one it is, by its title
+ * and who opened it, is what a person decides on.
+ */
+export const CLOSE_OTHER_PULL_REQUEST_TOOL = `${MCP_TOOL_PREFIX}github__close_other_pull_request`;
+/** Its tool that merges one, whoever opened it: decided on the same way. */
+export const MERGE_PULL_REQUEST_TOOL = `${MCP_TOOL_PREFIX}github__merge_pull_request`;
 
 /** What such a request sends, and to whom: an agent, or who took a handoff. */
 export type WritingToAgent =
@@ -101,12 +115,18 @@ export function writingToAgent(
     : null;
 }
 
-export const TOOL_DETAIL_NAMES = ["change", "reason"] as const;
+export const TOOL_DETAIL_NAMES = [
+  "change",
+  "reason",
+  "title",
+  "openedBy",
+] as const;
 export type ToolDetailName = (typeof TOOL_DETAIL_NAMES)[number];
 
 /**
  * `change`: the file a tool writes. `reason`: what the agent wrote about why
- * it runs a command.
+ * it runs a command. `title` and `openedBy`: of the pull request it closes or
+ * merges.
  */
 export interface ToolRequestDetail {
   readonly name: ToolDetailName;
@@ -119,11 +139,16 @@ export interface ToolRequestDetail {
  * the content without opening the raw input.
  * `details`: named values in the order a surface lists them; a value the
  * request does not carry has no entry, and with none the field is left out.
+ * `folder`: where in the session's workspace a tool that depends on it was
+ * called, listed before `details`: a path ending in "/", `WORKSPACE_ROOT` for
+ * the workspace itself, null for a place outside it. Left out for any other
+ * tool and when the worker did not say.
  */
 export interface ToolRequestPresentation {
   readonly verb: ToolVerbMessage;
   readonly target: string | null;
   readonly excerpt: string | null;
+  readonly folder?: string | null | undefined;
   readonly details?: ToolRequestDetail[] | undefined;
 }
 
@@ -249,6 +274,8 @@ function githubPresentation(
     }
     case "comment_pull_request":
       return onNumber("commentPullRequest");
+    case "close_other_pull_request":
+      return onNumber("closePullRequest");
     case "merge_pull_request":
       return onNumber("mergePullRequest");
     case "attach_repository":
@@ -277,6 +304,13 @@ function detailsOf(tool: string, input: unknown): ToolRequestDetail[] {
       break;
     case "NotebookEdit":
       found.push(["change", field(input, "notebook_path")]);
+      break;
+    case CLOSE_OTHER_PULL_REQUEST_TOOL:
+    case MERGE_PULL_REQUEST_TOOL:
+      found.push(
+        ["title", field(input, "title")],
+        ["openedBy", field(input, "opened_by")],
+      );
   }
   return found.flatMap(([name, value]) =>
     value
@@ -285,10 +319,64 @@ function detailsOf(tool: string, input: unknown): ToolRequestDetail[] {
   );
 }
 
+/** The workspace's own top folder, as a worker and the API name it. */
+export const WORKSPACE_ROOT = ".";
+
+/**
+ * Whether what the call does depends on the folder it is made in. A file tool
+ * given a whole path does not: a folder beside that path would only mislead.
+ */
+export function dependsOnFolder(tool: string, input: unknown): boolean {
+  switch (tool) {
+    case "Bash":
+    case "Monitor":
+      return true;
+    case "Glob":
+    case "Grep":
+      return !field(input, "path")?.startsWith("/");
+    case "Edit":
+    case "MultiEdit":
+    case "Read":
+    case "Write":
+      return field(input, "file_path")?.startsWith("/") === false;
+    case "NotebookEdit":
+      return field(input, "notebook_path")?.startsWith("/") === false;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether an allow given for a call made in `given` is for the same call made
+ * in `now`. A folder outside the workspace (null), or one nobody named, is
+ * not known to be the same one.
+ */
+export function allowCoversFolder(
+  tool: string,
+  input: unknown,
+  given: string | null | undefined,
+  now: string | null | undefined,
+): boolean {
+  return (
+    !dependsOnFolder(tool, input) ||
+    (typeof given === "string" && given === now)
+  );
+}
+
+/** A folder on one line, with what a person would not see spelled out. */
+function shownFolder(folder: string): string {
+  if (folder === WORKSPACE_ROOT) return folder;
+  const seen = folder.replace(
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    (char) => `\\u{${char.codePointAt(0)?.toString(16)}}`,
+  );
+  return clip(`${seen}/`, TARGET_MAX);
+}
+
 /**
  * The plain-words line a card shows over a tool's raw input: what the tool
- * does and what it does it to, with the named values under it. It helps a person decide; the raw input
- * still goes with it, folded. Never throws.
+ * does and what it does it to, with the named values under it. It helps a
+ * person decide; the raw input still goes with it, folded. Never throws.
  */
 export function presentPendingRequest(
   tool: string,
@@ -297,7 +385,14 @@ export function presentPendingRequest(
 ): ToolRequestPresentation {
   const presented = lineOf(tool, input, context);
   const details = detailsOf(tool, input);
-  return details.length === 0 ? presented : { ...presented, details };
+  const { folder } = context;
+  return {
+    ...presented,
+    ...(folder === undefined || !dependsOnFolder(tool, input)
+      ? {}
+      : { folder: folder === null ? null : shownFolder(folder) }),
+    ...(details.length === 0 ? {} : { details }),
+  };
 }
 
 function lineOf(

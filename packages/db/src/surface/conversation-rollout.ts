@@ -526,6 +526,7 @@ export async function tellTurnThreads(
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
+            tells: say.line,
             text: SLACK_NOTICE_MESSAGES[locale][say.line],
             locale,
           }),
@@ -568,9 +569,8 @@ const lowersFromOn = (
  * (`reportModeOf`: no mode of its own, and a DM or a channel that picks none)
  * would change mode mid-thread as the rollout crosses `on`. Each is given the
  * mode it had, so the thread ends as it began: a progress message posted
- * under `on` gets its last edit after a lowering. A link the start pass has
- * not moved from `summary` keeps its NULL. Nothing moves between `off` and
- * `shadow`, whose default is the same.
+ * under `on` gets its last edit after a lowering. Nothing moves between `off`
+ * and `shadow`, whose default is the same.
  */
 async function keepReportModes(
   tx: Database,
@@ -588,7 +588,6 @@ async function keepReportModes(
         AND l.agent_id = ${agentId}::uuid
         AND l.closed_at IS NULL
         AND l.report_mode IS NULL
-        AND l.visibility <> 'summary'
         AND (b.surface_kind = 'dm' OR b.report_mode IS NULL)
       RETURNING l.id::text AS id`),
   ).length;

@@ -122,7 +122,7 @@ test.each([
     expect(row?.dedupeKey).toBe("failure:link-1:3");
     expect(row?.body.text).toBe(`${said} ${beside}`);
     expect(texts(row?.body.blocks)).toEqual([
-      `section: ${said}`,
+      `section: 🛑 ${said}`,
       `context: ${beside}`,
       "actions",
     ]);
@@ -144,6 +144,51 @@ test.each([
   },
 );
 
+const OUTSIDE = {
+  ko: {
+    beside:
+      "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다. 이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.",
+    alone:
+      "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인할게요.",
+  },
+  en: {
+    beside:
+      "Work done after the last save may still be there. If you continue, the agent is told to check first for anything it already did outside, such as a push or a comment.",
+    alone:
+      "If you continue, I will first check for anything I already did outside, such as a push or a comment.",
+  },
+  ja: {
+    beside:
+      "最後の保存の後に行った作業は残っている場合があります。続けると、push やコメントなど、外部ですでに行ったことがないか先に確認するよう、エージェントに伝えます。",
+    alone:
+      "続ける場合は、push やコメントなど、外部ですでに行ったことがないか先に確認します。",
+  },
+};
+
+test.each([
+  ["worker_gone", {}, "beside"],
+  ["worker_gone", { cutTurnRetry: "gave_up" }, "beside"],
+  [WORKER_OWNERSHIP_LOST_REASON, {}, "alone"],
+  ["storage_unavailable", {}, "alone"],
+] as const)(
+  "a cut-off turn that may have done something outside says beside its button that this is looked for first (%s %j)",
+  async (terminalReason, over, which) => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const [row] = await rowsFor([
+        turn(3, { ...over, terminalReason, locale, reachedOutside: true }),
+      ]);
+      const [said, beside, actions] = texts(row?.body.blocks);
+      expect([beside, actions]).toEqual([
+        `context: ${OUTSIDE[locale][which]}`,
+        "actions",
+      ]);
+      expect(`section: 🛑 ${row?.body.text}`).toBe(
+        `${said} ${OUTSIDE[locale][which]}`,
+      );
+    }
+  },
+);
+
 test("once someone pressed, a gone worker's notice keeps its own words, and the line beside the button says it goes on", () => {
   const notice = slackOwnershipLostNotice({
     locale: "ko",
@@ -156,7 +201,7 @@ test("once someone pressed, a gone worker's notice keeps its own words, and the 
     "하던 턴이 끊겼습니다. 마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
   );
   expect(texts(notice.blocks)).toEqual([
-    "section: 하던 턴이 끊겼습니다.",
+    "context: ℹ️ 하던 턴이 끊겼습니다.",
     "context: 마지막 저장 지점에서 이어서 하고 있어요",
   ]);
 });
@@ -188,7 +233,7 @@ test.each([
     expect(row?.body.text).toBe(said);
     // The words name the button by the label it carries.
     expect(said).toContain(`[${label}]`);
-    expect(texts(row?.body.blocks)).toEqual([`section: ${said}`, "actions"]);
+    expect(texts(row?.body.blocks)).toEqual([`section: 🛑 ${said}`, "actions"]);
     const [go, open] = buttons(row?.body.blocks) as {
       action_id?: string;
       value?: string;
@@ -217,7 +262,7 @@ test("once someone pressed, a storage outage's notice keeps its own words, and t
   });
   expect(notice.text).toBe(SLACK_NOTICE_MESSAGES.ko.storageUnavailable);
   expect(texts(notice.blocks)).toEqual([
-    `section: ${SLACK_NOTICE_MESSAGES.ko.storageUnavailable}`,
+    `context: ℹ️ ${SLACK_NOTICE_MESSAGES.ko.storageUnavailable}`,
     "context: 마지막 저장 지점에서 이어서 하고 있어요",
   ]);
 });
@@ -307,7 +352,7 @@ test.each([
     ]);
     expect(row?.body.text).toBe(`${said} ${beside}`);
     expect(texts(row?.body.blocks)).toEqual([
-      `section: ${said}`,
+      `section: 🛑 ${said}`,
       `context: ${beside}`,
       "actions",
     ]);

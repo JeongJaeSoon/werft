@@ -12,6 +12,7 @@ import {
   FieldContent,
   FieldDescription,
   FieldLabel,
+  Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
@@ -20,6 +21,11 @@ import { useAgentAction } from "../../components/agent-access.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { EmergencyStopRow } from "./emergency-stop.tsx";
+import {
+  filesIn,
+  memoryFilesQuery,
+  unplacedQuery,
+} from "./memory-files-data.ts";
 import { slackAppQuery, slackKey } from "./slack/queries.ts";
 
 /**
@@ -55,6 +61,20 @@ export function AgentDangerZone({
     slackApp?.state === "created" && slackApp.created_by_token_user !== null
       ? slackApp
       : null;
+  const files = useQuery({
+    ...memoryFilesQuery(client, agent.id, confirming),
+    staleTime: 0,
+  });
+  const unplaced = useQuery({
+    ...unplacedQuery(client, agent.id, confirming),
+    staleTime: 0,
+  });
+  // Only what this person may read: that there is more is said to everyone,
+  // whether or not there is.
+  const memoryCount =
+    files.data && unplaced.data
+      ? filesIn(files.data.folders).length + unplaced.data.files.length
+      : 0;
   const [withApp, setWithApp] = useState(false);
   const appDeleted = useRef(false);
 
@@ -153,10 +173,21 @@ export function AgentDangerZone({
         cancelLabel={t("common.cancel")}
         tone="danger"
         busy={remove.isPending}
-        // Not before it is known whether there is a choice to make.
-        confirmDisabled={appRead.isLoading}
+        // Not before it is known what goes, and whether there is a choice.
+        confirmDisabled={
+          appRead.isLoading || files.isLoading || unplaced.isLoading
+        }
         onConfirm={() => remove.mutate()}
       >
+        <div className="flex flex-col gap-2 text-control leading-5">
+          <Text>{t("agent.deleteMemory")}</Text>
+          {memoryCount > 0 ? (
+            <Text weight="medium">
+              {t("agent.deleteMemoryCount", { count: memoryCount })}
+            </Text>
+          ) : null}
+          <Text>{t("agent.deleteOrStop")}</Text>
+        </div>
         {deletableApp ? (
           <Field orientation="horizontal">
             <Checkbox

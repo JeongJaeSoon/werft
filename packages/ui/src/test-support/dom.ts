@@ -144,7 +144,13 @@ export async function setupDom({
     await GlobalRegistrator.unregister();
   });
 
-  return testingLibrary;
+  // Testing Library's own `screen` is bound to the document that existed when
+  // it first loaded, which an earlier file's window took with it.
+  const screen = new Proxy(testingLibrary.screen, {
+    get: (_target, key) =>
+      Reflect.get(testingLibrary.within(document.body), key),
+  });
+  return { ...testingLibrary, screen };
 }
 
 interface HappyDomWindow {

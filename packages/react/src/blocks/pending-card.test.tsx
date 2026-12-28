@@ -131,7 +131,7 @@ describe("denying from a request card", () => {
   test("a folded reason field sends the denial with no reason", async () => {
     const { view, posted } = show([permission(ago(1))]);
     expect(view.queryByLabelText("Why deny? (optional)")).toBeNull();
-    fireEvent.click(view.getByRole("button", { name: /^Deny/ }));
+    fireEvent.click(view.getByRole("button", { name: /^Deny$/ }));
     await settle();
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({ action: "deny" });
@@ -140,42 +140,44 @@ describe("denying from a request card", () => {
 
   test("an unfolded field sends what was written with the denial", async () => {
     const { view, posted } = show([permission(ago(1))]);
-    const toggle = view.getByRole("button", { name: "Add a reason" });
+    const toggle = view.getByRole("button", { name: "Deny with a reason" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     fireEvent.change(view.getByLabelText("Why deny? (optional)"), {
       target: { value: "  too broad  " },
     });
-    fireEvent.click(view.getByRole("button", { name: /^Deny/ }));
+    fireEvent.click(view.getByRole("button", { name: /^Deny$/ }));
     await settle();
     expect(posted[0]).toMatchObject({ action: "deny", reason: "too broad" });
   });
 
   test("a reason written and then folded away is not sent", async () => {
     const { view, posted } = show([permission(ago(1))]);
-    const toggle = view.getByRole("button", { name: "Add a reason" });
+    const toggle = view.getByRole("button", { name: "Deny with a reason" });
     fireEvent.click(toggle);
     fireEvent.change(view.getByLabelText("Why deny? (optional)"), {
       target: { value: "too broad" },
     });
     fireEvent.click(toggle);
-    fireEvent.click(view.getByRole("button", { name: /^Deny/ }));
+    fireEvent.click(view.getByRole("button", { name: /^Deny$/ }));
     await settle();
     expect(posted[0]).not.toHaveProperty("reason");
   });
 
   test("the home line has no reason field and no button for one", () => {
     const { view } = show([permission(ago(1))], "summary");
-    expect(view.queryByRole("button", { name: "Add a reason" })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Deny with a reason" }),
+    ).toBeNull();
     expect(view.queryByLabelText("Why deny? (optional)")).toBeNull();
   });
 
   test("while the denial is on its way, the spinner is on Deny, not Allow", async () => {
     const { view } = show([permission(ago(1))]);
-    fireEvent.click(view.getByRole("button", { name: /^Deny/ }));
+    fireEvent.click(view.getByRole("button", { name: /^Deny$/ }));
     await settle();
-    const deny = view.getByRole("button", { name: /^Deny/ });
+    const deny = view.getByRole("button", { name: /^Deny$/ });
     const allow = view.getByRole("button", { name: /^Allow/ });
     expect(deny.querySelector('[data-slot="busy"]')).not.toBeNull();
     expect(allow.querySelector('[data-slot="busy"]')).toBeNull();
@@ -185,7 +187,7 @@ describe("denying from a request card", () => {
     const { view } = show([permission(ago(1))]);
     fireEvent.click(view.getByRole("button", { name: /^Allow/ }));
     await settle();
-    const deny = view.getByRole("button", { name: /^Deny/ });
+    const deny = view.getByRole("button", { name: /^Deny$/ });
     const allow = view.getByRole("button", { name: /^Allow/ });
     expect(allow.querySelector('[data-slot="busy"]')).not.toBeNull();
     expect(deny.querySelector('[data-slot="busy"]')).toBeNull();

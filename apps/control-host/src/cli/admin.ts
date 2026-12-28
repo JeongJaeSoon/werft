@@ -33,8 +33,12 @@ import {
   createLogger,
   type LogRecord,
   type LogSink,
+  printError,
+  renderLogRecord,
+  resolveLogFormat,
   type StructuredLogger,
-  withheldParams,
+  shownText,
+  stderrLogger,
 } from "@werft-ai/observability";
 import { type IdentityStore, messageOf } from "@werft-ai/platform";
 import {
@@ -107,18 +111,19 @@ export function setupLinkFile(
  * audit line is never lost.
  */
 export function containerLogSink(path = CONTAINER_LOG_PATH): LogSink {
+  // The container's log is no terminal, whatever this command runs on.
+  const format = resolveLogFormat(undefined, false);
   return {
     write(record: LogRecord) {
       try {
-        appendFileSync(path, `${JSON.stringify(record)}\n`);
+        appendFileSync(path, `${renderLogRecord(record, format)}\n`);
       } catch (error) {
-        console.error(
-          JSON.stringify({
-            ...record,
-            audit_sink: "stderr",
-            audit_sink_error: `${path}: ${messageOf(error)}`,
-          }),
-        );
+        const kept = {
+          ...record,
+          audit_sink: "stderr",
+          audit_sink_error: shownText(`${path}: ${messageOf(error)}`),
+        };
+        console.error(renderLogRecord(kept, format));
       }
     },
   };
@@ -246,23 +251,20 @@ async function runSetPrimaryOwner(
   try {
     args = parseSetPrimaryOwnerArgs(argv);
   } catch (error) {
-    console.error(messageOf(error));
+    printError(messageOf(error));
     return 2;
   }
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) {
-    console.error("DATABASE_URL is required");
+    printError("DATABASE_URL is required");
     return 1;
   }
-  const poolLogger = createLogger({
-    sinks: [{ write: (record) => console.error(JSON.stringify(record)) }],
-  });
   const token = generatePasswordResetToken();
   try {
     const result = await withDatabase(
       "set-primary-owner",
       databaseUrl,
-      poolLogger,
+      stderrLogger(),
       ({ db }) =>
         setPrimaryOwner(args, {
           set: (email) =>
@@ -280,7 +282,7 @@ async function runSetPrimaryOwner(
         }),
     );
     if (result.outcome === "not_found") {
-      console.error(
+      printError(
         "No live admin has that address. Make the person an admin first, then run this again.",
       );
       return NOT_A_LIVE_ADMIN_EXIT;
@@ -296,7 +298,7 @@ async function runSetPrimaryOwner(
     }
     return 0;
   } catch (error) {
-    console.error(withheldParams(messageOf(error)));
+    printError(messageOf(error));
     return 1;
   }
 }
@@ -308,7 +310,7 @@ export async function runAdmin(
   withDatabase: typeof withJobDatabase = withJobDatabase,
 ): Promise<number> {
   if (argv[0] === "close-session") {
-    console.error(
+    printError(
       removedCommand(
         "The session goes on. A workspace admin ends it with Admin stop in the console's session list, or POST /v1/workspace/sessions/{session_id}/terminate. One the admin cannot see is stopped with POST /v1/workspace/sessions/{session_id}/execution-revocation.",
       ),
@@ -324,24 +326,20 @@ export async function runAdmin(
     args = parseBootstrapOwnerArgs(argv);
     consoleOrigin = consoleOriginFrom(env);
   } catch (error) {
-    console.error(messageOf(error));
+    printError(messageOf(error));
     return 2;
   }
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) {
-    console.error("DATABASE_URL is required");
+    printError("DATABASE_URL is required");
     return 1;
   }
-  // stdout carries the path and the expiry alone; the pool's own lines go to
-  // stderr.
-  const poolLogger = createLogger({
-    sinks: [{ write: (record) => console.error(JSON.stringify(record)) }],
-  });
   try {
     const result = await withDatabase(
       "bootstrap-owner",
       databaseUrl,
-      poolLogger,
+      // stdout carries the path and the expiry alone.
+      stderrLogger(),
       ({ db }) =>
         bootstrapOwner(args, {
           store: new DatabaseIdentityStore(db),
@@ -350,7 +348,7 @@ export async function runAdmin(
         }),
     );
     if (result.outcome === "admin_exists") {
-      console.error(
+      printError(
         "A live owner exists, so no setup link is issued. An owner invites people from the console.",
       );
       return 1;
@@ -359,7 +357,7 @@ export async function runAdmin(
     console.log(`expires_at: ${result.expiresAt.toISOString()}`);
     return 0;
   } catch (error) {
-    console.error(withheldParams(messageOf(error)));
+    printError(messageOf(error));
     return 1;
   }
 }

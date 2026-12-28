@@ -51,6 +51,11 @@ const bindingOf = (heard: Heard) => ({
 });
 
 const now = () => NOW;
+/** All an admin can turn on: a look-around is not for a shared channel yet. */
+const switchesOf = async () => ({
+  workspace: { calls: true, tools: true, files: true },
+  channel: { tools: true, files: true },
+});
 
 const console_: Way = async (heard, sharing) => {
   const binding = bindingOf(heard);
@@ -80,7 +85,7 @@ const console_: Way = async (heard, sharing) => {
       findBinding: async () => binding,
       findLiveSlackChannel: async () => binding,
     },
-    sharingOf: channelSharingNow({ sharing, now }),
+    sharingOf: channelSharingNow({ sharing, switchesOf, now }),
     now,
   } as unknown as Parameters<typeof createRoutineService>[0]);
   const caller = callerFor(
@@ -135,6 +140,7 @@ const draft: Way = async (heard, sharing) => {
     sharingOf: turnChannelSharingNow({
       store: store as never,
       sharing,
+      switchesOf,
       now,
     }),
     serversOnOf: async () => [{ serverId: crypto.randomUUID(), name: "notes" }],
@@ -183,7 +189,7 @@ const start: Way = (heard, sharing) => {
         principal: { ownerId: WORKSPACE },
         userId: MAKER,
       }),
-      sharingOf: channelSharingNow({ sharing, now }),
+      sharingOf: channelSharingNow({ sharing, switchesOf, now }),
       messages: { closeStarted: async () => {} },
       now,
       logger: { info: () => {}, warn: () => {} },
@@ -231,7 +237,7 @@ const run: Way = async (heard, sharing) => {
       }),
     },
     providerRefused: async () => false,
-    sharingOf: channelSharingNow({ sharing, now }),
+    sharingOf: channelSharingNow({ sharing, switchesOf, now }),
   } as unknown as Parameters<typeof routineRunPlaces>[0]);
   const at = await read({
     workspaceId: WORKSPACE,

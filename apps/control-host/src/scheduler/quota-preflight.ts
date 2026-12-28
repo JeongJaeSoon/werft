@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { messageOf } from "@werft-ai/platform";
 import type { PassLoopLogger } from "../pass-loop/loop.ts";
 
 /**
@@ -48,7 +47,7 @@ export async function verifyWorkspaceQuotaOnce(input: {
       input.unnotedWarning ??
         "Workspace quota preflight passed but could not be noted; the next pass probes again",
       {
-        error: messageOf(error),
+        error,
         path: marker,
       },
     );

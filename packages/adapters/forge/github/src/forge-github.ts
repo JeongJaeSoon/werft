@@ -443,6 +443,7 @@ export function createGitHubConnection(
               ...pullRequestOf(data),
               title: data.title,
               body: data.body ?? "",
+              openedBy: data.user?.login ?? null,
               mergeCommitSha: data.merged_at ? data.merge_commit_sha : null,
               mergeableState: data.mergeable_state ?? null,
               mergeable: data.mergeable ?? null,

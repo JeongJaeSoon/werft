@@ -15,7 +15,7 @@ Allowed addresses are managed only on the console screens. They are not for API 
 
 | Role | Allowed addresses | Refused addresses | Allow requests |
 | --- | --- | --- | --- |
-| Workspace admin | Read, add, and remove all | Read all | Allow and return |
+| Workspace admin | Read, add, and remove all | Read all | Allow and decline |
 | Agent admin | Read addresses applying to their agent | Read for their agent | Submit and read status |
 | Regular member · API key | Not allowed (`403`) | Not allowed (`403`) | Not allowed (`403`) |
 
@@ -30,6 +30,8 @@ Workspace admins manage entries in the console under **Settings > System > Websi
 5. To delete an entry, click **Remove** on its row and confirm. A row with methods or paths shows them along with the note "Werft reads the content sent to this address".
 
 There is no cap on the number of addresses. Adding an address leaves an `allow_egress_destination` receipt and removing one leaves `remove_egress_destination`. Leaving the port empty uses `443`, and picking no agent applies the entry to the whole workspace. Picking methods (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) and path patterns makes an entry that opens only those requests. When `methods` is left out, the API and the console both save the entry as read-only (`GET`, `HEAD`, `OPTIONS`). To open every method, name all seven. The console's **All requests** sends them so. An entry saved without methods before this default keeps every method. Write a private address as its IP address and press **Allow private address** in the confirmation to add it as `private`. That confirmation applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is confirmed, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
+
+An agent's **Connections** tab shows the date the agent last reached each address open to it. The day is counted in UTC, and no time is shown. The date belongs to the address, not to the row. A use is shown on every allow row the address falls under: rows that differ only in methods or paths, a row for the exact name and a `*.` row, the workspace's rows and the agent's. Which row let the agent through is not recorded. Connections that only public web read opened are not counted. A date on a row that allows writes therefore does not mean that anything was written. The date is read from that agent's access records, so an address without a record, or a blocked one, has no date. `last_used_on` in the API is the same value.
 
 ### Block an address [#block]
 
@@ -74,7 +76,9 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 
 ### Addresses that carry credentials [#credential-addresses]
 
-A model connection, a repository's Git host, a workspace MCP server, the public package registries, GitHub Packages and the object store are not refused either: they are saved with a notice only. The entry shows "This address is already open and Werft handles it" (the API returns `notice: "credential_route"`). Requests keep the credential route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; Git hosts, MCP servers and the object store through their own routes and checks.
+A model connection, a repository's Git host, a workspace MCP server, GitHub Packages and the object store are not refused either: they are saved with a notice only. The entry shows "This address is already open and Werft handles it" (the API returns `notice: "credential_route"`). Requests keep the credential route with or without the entry: GitHub Packages with the workspace token and its allowlist; Git hosts, MCP servers and the object store through their own routes and checks.
+
+A public package registry's address is saved too, but an allow entry for it opens nothing and a block entry stops nothing. Packages are fetched only while **Package registries** is on in the agent's settings ([Public package registries](#package-registries)). The entry says so, one saved earlier included (the API returns `notice: "packages_route"`).
 
 A model connection address is the one exception. When you list the `host:port` of a model connection that no other route shares **by that exact name**, a session's code can call it directly **with its own key**. The installation's credential is not attached, and such direct calls are not counted in the session's usage or cost. Such an entry says "A session can call this address directly" (the API returns `direct_calls: true`). Wildcard entries and public web read do not open it. One entry for that exact name, on the workspace or the agent, opens it even beside a wildcard entry, and only for the port, methods and paths the exact-name entries allow. A model connection whose name resolves to a private address cannot be opened directly: that name is refused as `resolves_to_private`.
 
@@ -101,22 +105,17 @@ Common addresses can be brought into the table together with **Import a set**. S
 4. Click **Save** to save the remaining entries one by one as ordinary allowed addresses. An entry that cannot be saved (a metadata or installation address and the like) stays with its reason, without stopping the others. Leaving the page without saving drops the unsaved entries and opens nothing.
 
 - A saved entry is the same as one typed in. It keeps no link to its set, so a later release that changes the set leaves saved entries as they are.
-- Each entry leaves an `allow_egress_destination` receipt whose result names the set's id in `preset` (`npm`, `pypi` and so on). The API takes `preset` in the body too.
+- Each entry leaves an `allow_egress_destination` receipt whose result names the set's id in `preset` (`github_content`). The API takes `preset` in the body too.
 - An address Werft already opens, such as a public package registry, is saved and shows the "already open" notice above.
 - Only workspace admins import and save. Agent managers get no button.
 
-The first release's sets (all on port `443`, read only):
+The sets (port `443`, read only):
 
 | Set | Addresses |
 | --- | --- |
-| npm | `registry.npmjs.org` |
-| PyPI | `pypi.org`, `files.pythonhosted.org` |
-| Go modules | `proxy.golang.org`, `sum.golang.org` |
-| crates.io | `index.crates.io`, `static.crates.io` |
-| Maven Central | `repo.maven.apache.org`, `repo1.maven.org` |
 | GitHub downloads | `codeload.github.com`, `*.githubusercontent.com` |
 
-The [wait before using a new package version](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) applies to the [public package registries](#package-registries), npm, PyPI, RubyGems and Go, and still applies when their addresses are in the table, from a set or typed in. It does not apply to the crates.io, Maven Central and GitHub downloads sets or to any other allowed address.
+Packages from npm, PyPI, RubyGems, Go, crates.io and Maven Central come only through [public package downloads](#package-registries), not through allowed addresses. Adding their addresses to the table does not open a direct connection.
 
 ## Narrow by method and path [#methods-and-paths]
 
@@ -240,7 +239,7 @@ When an agent's responsible team changes, the agent's open requests are cancelle
 1. Open the **Requests** tab on **Website access** to see open requests (the default) or closed ones. `open_count` also appears beside the Settings and Website access menu items.
 2. To allow, pick the whole workspace or the requesting agents as the scope in the allow dialog. With the agents scope, one entry is added per active requesting agent (archived agents are skipped). Picked methods make entries that open only those methods; leaving methods out makes them read-only (GET, HEAD, OPTIONS). Path patterns are not accepted here. The console's allow dialog picks methods under **Advanced**: if the requesting agents have refused methods, it starts with those methods picked, and otherwise with **Read only**. The picked methods show on the **Advanced** line before saving and can be changed. The proxy judges a method both as written and in upper case, so a request refused with a lower-case method such as `get` is still refused when GET is picked in the allow dialog. Only an entry with **All requests** lets it through.
 3. Allowing re-runs the same checks as [adding an address](#add-and-remove-allowed-addresses). Private addresses still require `"acknowledge_private": true`, and any validation failure leaves the request open. On success, adding entries, closing the request, and writing receipts (`decide_egress_request` plus `allow_egress_destination` per row) commit in a single transaction.
-4. To return a request, enter a reason and press **Return**. The reason is shown to the requesting agent admins, who can open a new request if the agent is refused again. A button on the same screen returns all open workspace requests with one reason.
+4. To decline a request, enter a reason and press **Decline**. The reason is shown to the requesting agent admins, who can open a new request if the agent is refused again. A button on the same screen declines all open workspace requests with one reason. The agent's **Connections** tab shows a declined request as **Returned**.
 
 ### Allow request responses and error codes
 
@@ -252,7 +251,7 @@ When an agent's responsible team changes, the agent's open requests are cancelle
 | `400 not_denied` | No recorded refusal for that `host:port` on this agent |
 | `409 already_allowed` | Already allowed for the workspace or agent (shown as "Already allowed") |
 | `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
-| `409 request_closed` | Request was already allowed, returned, or cancelled because the responsible team changed |
+| `409 request_closed` | Request was already allowed, declined, or cancelled because the responsible team changed |
 | `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
 
 ## Three ways out [#outbound-ways]
@@ -271,7 +270,7 @@ If an admin puts an LLM service address (`api.anthropic.com`, `api.openai.com` a
 - A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
 - A **Read only** entry is enough.
 - WebFetch and `curl` inside a session use the same allowed address table. There is no way to open an address for only one of them.
-- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on under **Settings > Organization > General**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
+- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Settings > System > Website access**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
 
 ## Public web reading [#public-web-read]
 
@@ -289,7 +288,6 @@ Check these before you turn it on.
 - Even read only, content can leave in the URL, query and headers of a request. This switch opens that path to every public address.
 - The egress proxy [reads HTTPS](#https-inspection) on addresses opened this way to judge the method of each request. Tools that do not trust the Werft CA fail, and connection upgrades such as websocket are refused.
 - It opens for programs such as `curl` inside a session, not only for WebFetch.
-- Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.
 
 These stay closed while it is on.
 
@@ -304,7 +302,9 @@ A request other than GET, HEAD or OPTIONS is listed under [refused addresses](#c
 
 ## Public package registries [#package-registries]
 
-The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go and PyPI registries. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused. A newly released version is fetched once [the set period](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) has passed.
+The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused. The session's package tools are set up to go this way, and a direct connection to a registry's address is refused ([settings by tool, and tools that do not work](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)).
+
+A newly released version is fetched once [the set period](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) has passed. A version that fixes a serious vulnerability does not wait, and one in a lockfile on the team's default branch [does not wait when its hash matches](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A [version known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages) is always refused. Files fetched from an address an admin opened directly do not go through these checks.
 
 | Scope | Where to change it | Who | API |
 | --- | --- | --- | --- |
@@ -373,7 +373,7 @@ This box is console-only and is not for API keys or scripts. Opening it only rea
 
 ## Secrets and API connections [#api-connections]
 
-A secret registers the address and key of an external API that needs a key. The API calls it an API connection. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. When a session runs, the environment variable named by each connection that has a key gets the stand-in. Runs started by a look-around get none.
+A secret registers the address and key of an external API that needs a key. The API calls it an API connection. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. When a session runs, the environment variable named by each connection that has a key gets the stand-in. The agent is told each connection's name, addresses, and environment variable, where the value goes, and that the value is a stand-in. Runs started by a look-around get none and are told of none.
 
 A connection belongs to the workspace or to one agent.
 
@@ -393,7 +393,7 @@ There is no switch. A connection is in use as soon as it has a key. Members and 
 2. To replace a value, select **Change** in its row and enter the new one. It is attached from the next request. For a workspace value you can also change only which requests it is attached to, without entering a new value. To change the name, the address, or how it is attached, delete the secret and add it again.
 3. To delete it, select **Change**, then **Delete**. The confirmation says which agents can no longer use it, and which of the addresses it opened become blocked.
 
-A stored value is never shown again to anyone, not even its last characters. The list shows the name, the address, the date of the last use, and when and by whom it was changed. The date of the last use is a UTC date. In an agent's list it counts that agent's use only.
+A stored value is never shown again to anyone, not even its last characters. The list shows the name, the address, the date of the last use, and when and by whom the value was changed. Changing only the requests it is attached to leaves that date as it is. The date of the last use is a UTC date. In an agent's list it counts that agent's use only.
 
 An agent's **Connections** tab shows that agent's values together with the workspace's. Values marked **Workspace** cannot be changed there. Anyone who is neither an admin nor an admin of the agent sees a notice in place of the list.
 
@@ -428,7 +428,7 @@ An address Werft attaches its own credentials to (a repository's Git host, a Git
 
 Write an environment variable name with uppercase letters, digits and `_`. Names the platform sets, and names a tool reads its own settings from (`EDITOR`, names that start with `NPM_CONFIG_`, engine settings), are refused as `reserved`. The list is the one a repository's `.werft` file is held to. If a connection registered earlier uses a name that is blocked now, the session does not get it and that field in the `GET` list has `env_name_usable: false`. Delete the connection and register it under another name.
 
-`GET` returns the name, the addresses, the environment variable names, when and by whom the connection last changed, and the date it was last used. The requests the key is attached to are in `methods` (`null` means every method) and `path_patterns`. `follows_allowed: true` means no methods were named, so the key is also attached to the requests other settings open at the same address. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. For each address, an agent's list also says in `open` whether this agent's requests can carry the connection's key there under the current settings. A connection with no key saved yet has `has_key: false`, and its `open` is `false` too. `closes_on_delete` of an address says whether it is open now and becomes blocked once this connection is deleted. In the workspace's list it is `true` only when the address becomes blocked for every agent there is now. When it does for some only, `stays_open_to` names the agents it stays open to, such as those with GitHub on or with an allowed address of their own. When it stays open to every agent there is now and becomes blocked only for agents made later, `closes_to_new_agents` is `true`. While there is no agent yet, `closes_on_delete` says whether the address becomes blocked for agents made later. Agents made later are judged by the defaults they are made with: GitHub on, public web read off. In the workspace's list, `closes_on_delete` of each agent in `replaced_by` holds the addresses where only this connection opens some of the requests that agent sends its own key with. Once it is deleted, the agent can no longer send those requests. No part of a stored value can be read back.
+`GET` returns the name, the addresses, the environment variable names, when and by whom the value was last changed, and the date it was last used. The requests the key is attached to are in `methods` (`null` means every method) and `path_patterns`. `follows_allowed: true` means no methods were named, so the key is also attached to the requests other settings open at the same address. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. For each address, an agent's list also says in `open` whether this agent's requests can carry the connection's key there under the current settings. A connection with no key saved yet has `has_key: false`, and its `open` is `false` too. `closes_on_delete` of an address says whether it is open now and becomes blocked once this connection is deleted. In the workspace's list it is `true` only when the address becomes blocked for every agent there is now. When it does for some only, `stays_open_to` names the agents it stays open to, such as those with GitHub on or with an allowed address of their own. When it stays open to every agent there is now and becomes blocked only for agents made later, `closes_to_new_agents` is `true`. While there is no agent yet, `closes_on_delete` says whether the address becomes blocked for agents made later. Agents made later are judged by the defaults they are made with: GitHub on, public web read off. In the workspace's list, `closes_on_delete` of each agent in `replaced_by` holds the addresses where only this connection opens some of the requests that agent sends its own key with. Once it is deleted, the agent can no longer send those requests. No part of a stored value can be read back.
 
 Each change leaves one receipt, which names the connection, its addresses, and the agent when it is an agent connection. A receipt for changing what the key is attached to also names the methods and paths before and after.
 
@@ -461,7 +461,7 @@ The key is added only to requests whose [HTTPS the egress proxy inspects](#https
 
 - **Address**: The real key goes only to the addresses the connection names. A stand-in sent anywhere else is worth nothing. A request with an empty key header leaves only when the address is also an allowed address. So once you register a connection, GET requests to that address that used to work without a key through public web read are blocked too.
 - **Place**: Only the stand-in in the place the connection names (after `Authorization: Bearer`, or in a named header) is swapped. A request with any other value there is refused. Common credential headers the client adds itself, such as `Cookie` and `x-api-key`, are not sent. A value in a header with another name, or in the URL, is sent as it is. Basic auth, keys at the end of a URL, and secrets used as files are not covered yet.
-- **When no key is added**: A request that carries the stand-in is refused in a guest's turn, in a channel shared with another organization, and wherever Werft cannot confirm external sharing or the requester. Once a guest or an unconfirmed person has taken part in the work, it is refused in a member's turn too, until the run doing that work ends.
+- **When no key is added**: A request that carries the stand-in is refused in a guest's turn, in a [channel shared with another organization](/integrations/slack#shared-channels) that has **Use connected tools** off, and wherever Werft cannot confirm external sharing or the requester. Once a guest or an unconfirmed person has taken part in the work, it is refused in a member's turn too, until the run doing that work ends. In a shared channel with tools on, only a key registered for the workspace is added.
 - **Look-around runs**: Connections are not used in look-around runs, not even to read. They are used in a session you open from a proposal with **Start**.
 - **Responses**: If the real key comes back in a response, the proxy drops that header or cuts the response off. Only the key exactly as written is caught, not a re-encoded one such as base64. A compressed response cannot be checked, so it is not passed on.
 

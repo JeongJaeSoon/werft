@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { type LogRecord, logUncaught } from "@werft-ai/system/log-record";
 
 import { startAccessReports } from "./access-report.ts";
 import { startAddressReports } from "./address-report.ts";
@@ -26,10 +27,12 @@ import { drainThenStop } from "./drain.ts";
 import { createEgressWho, type EgressWho } from "./egress-identity.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
 import { createLeafCerts } from "./leaf-certs.ts";
+import { startLogLines } from "./log-lines.ts";
 import {
   createProxyLogger,
-  PROXY_SERVICE,
   type ProxyLogger,
+  proxyIdentity,
+  proxyStderrLogger,
 } from "./logger.ts";
 import {
   createModelCallReporter,
@@ -40,10 +43,10 @@ import {
   connectionsWithin,
   openFileLimitAtStart,
 } from "./open-files.ts";
-import {
-  createPackageHoldReporter,
-  type PackageHold,
-} from "./package-hold-report.ts";
+import { startAdvisorySource } from "./package-security/advisory-source.ts";
+import { createDefaultBranchReader } from "./package-security/default-branch.ts";
+import { createPackageHoldReporter } from "./package-security/package-hold-report.ts";
+import { createPackageInstallReporter } from "./package-security/package-install-report.ts";
 import {
   type EgressProxyOptions,
   startEgressProxy,
@@ -61,6 +64,8 @@ import { startRequestEnds } from "./request-ends.ts";
 import { sourceDigest } from "./source.ts";
 
 const MIB = 1024 * 1024;
+/** How long a stop waits for the last log lines to reach the api. */
+const LINES_CLOSE_MS = 1_000;
 
 /**
  * The only container on the worker network with a route off it. Workers
@@ -76,10 +81,23 @@ export async function main(
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
   const { drainCapMs } = stopping;
   const config = egressProxyConfigFromEnv(environment);
-  const logger = createProxyLogger(config.logLevel, undefined, {
-    service: PROXY_SERVICE,
-    version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
-  });
+  const loggerTo = (forward?: (record: LogRecord) => void) =>
+    createProxyLogger(
+      config.logLevel,
+      undefined,
+      proxyIdentity(environment),
+      config.logFormat,
+      forward,
+    );
+  const lines =
+    config.credential === null
+      ? null
+      : startLogLines({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          local: loggerTo(),
+        });
+  const logger = loggerTo(lines?.write);
   if (config.removed.length > 0) {
     logger.warn(
       `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses, the credential lists gave way to the connection, repository and object store settings, and the packages redirect hosts moved into Settings > System > Session rules; remove them`,
@@ -134,10 +152,10 @@ export async function main(
           token: config.credential.authorizerToken,
           logger,
         });
-  const holds =
+  const packages =
     config.credential === null
       ? null
-      : createPackageHoldReporter({
+      : await packageSecurity({
           authorizerUrl: config.credential.authorizerUrl,
           token: config.credential.authorizerToken,
           logger,
@@ -158,7 +176,7 @@ export async function main(
     ...(forwardAllow === null ? {} : { forwardAllow }),
     ...(who === undefined ? {} : { who }),
     ...(reportDenial === undefined ? {} : { reportDenial }),
-    ...(holds === null ? {} : { reportPackageHold: holds }),
+    ...(packages === null ? {} : { packages: packages.routes }),
     ...(modelCalls === null ? {} : { reportModelCall: modelCalls }),
     ...(config.credential === null
       ? {}
@@ -205,7 +223,7 @@ export async function main(
   if (
     config.credential === null ||
     options.credential === null ||
-    holds === null ||
+    packages === null ||
     modelCalls === null
   ) {
     logger.warn(
@@ -249,10 +267,33 @@ export async function main(
       await access?.stop();
       await ends?.stop();
       forwardAllow?.stop();
-      holds.stop();
+      packages.stop();
       // The calls this stop cut are told before the process goes.
       await modelCalls.settled();
       modelCalls.stop();
+      await lines?.close(LINES_CLOSE_MS);
+    },
+  };
+}
+
+/** What the packages route goes by and tells, all of it by the authorizer. */
+async function packageSecurity(authorizer: {
+  authorizerUrl: string;
+  token: string;
+  logger: ProxyLogger;
+}) {
+  const advisories = await startAdvisorySource(authorizer);
+  const holds = createPackageHoldReporter(authorizer);
+  return {
+    routes: {
+      packageAdvisories: advisories.current,
+      defaultBranchVersions: createDefaultBranchReader(authorizer),
+      reportPackageHold: holds,
+      reportPackageInstall: createPackageInstallReporter(authorizer),
+    },
+    stop() {
+      advisories.stop();
+      holds.stop();
     },
   };
 }
@@ -311,7 +352,7 @@ export function listenerOptions(
     forwardAllow?: ForwardAllow;
     who?: EgressWho;
     reportDenial?: (denial: EgressDenial) => void;
-    reportPackageHold?: (hold: PackageHold) => void;
+    packages?: Awaited<ReturnType<typeof packageSecurity>>["routes"];
     reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
     reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
   },
@@ -364,9 +405,7 @@ export function listenerOptions(
     // grant carries, the network of the setting that names it. A grant with
     // no mark the proxy keeps to is refused, wherever it points.
     policy: { allow: [], allowPrivate: [] },
-    ...(parts.reportPackageHold === undefined
-      ? {}
-      : { reportPackageHold: parts.reportPackageHold }),
+    ...parts.packages,
     ...(parts.reportModelCall === undefined
       ? {}
       : { reportModelCall: parts.reportModelCall }),
@@ -400,6 +439,7 @@ export function drainCapOf(args: string[]): number | undefined {
 }
 
 if (import.meta.main) {
+  logUncaught(proxyStderrLogger(process.env).error);
   const server = await main(process.env, {
     drainCapMs: drainCapOf(process.argv.slice(2)),
   });
@@ -407,7 +447,8 @@ if (import.meta.main) {
     // Once each: the same signal again ends the process without the drain,
     // while the other of the two only drains along with the first.
     process.once(signal, () => {
-      void Promise.resolve(server.stop()).finally(() => process.exit(0));
+      const exit = () => process.exit(0);
+      Promise.resolve(server.stop()).then(exit, exit);
     });
   }
 }

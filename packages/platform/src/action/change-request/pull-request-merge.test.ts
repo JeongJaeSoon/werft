@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { PullRequestMergeMethod } from "@werft-ai/contracts";
+import type {
+  MergePullRequestRequest,
+  PullRequestMergeMethod,
+} from "@werft-ai/contracts";
 import { GitHubCallError } from "../../github/ports/github-gate.ts";
 import {
   actor,
@@ -13,6 +16,7 @@ import {
   RECORDED,
   refusalOf,
   SESSION,
+  SHOWN,
 } from "../../testing/pull-request-world.ts";
 import { fakeRepositoryReads } from "../../testing/repository-tree-fake.ts";
 
@@ -24,10 +28,10 @@ const opened = (options: PullRequestWorldOptions = {}) => {
 };
 const merge = (
   world: PullRequestWorld,
-  asked: { commit_sha?: string; method?: PullRequestMergeMethod } = {},
+  asked: Partial<MergePullRequestRequest> = {},
 ) =>
   world.service.merge(actor, SESSION, 7, {
-    readBody: async () => ({ commit_sha: PUSHED, ...asked }),
+    readBody: async () => ({ ...SHOWN, commit_sha: PUSHED, ...asked }),
   });
 const failWith =
   (status: number, said: string | null = null) =>
@@ -42,18 +46,27 @@ const failWith =
       said,
     );
   };
-const blocked = async (world: PullRequestWorld) => {
-  const { code, details } = await refusalOf(merge(world));
-  expect(code).toBe("PULL_REQUEST_MERGE_BLOCKED");
-  expect(details.refusal).toBe("merge_blocked");
-  return details;
-};
+const refusedBy =
+  (heldBy: "werft" | "github") => async (world: PullRequestWorld) => {
+    const { code, details } = await refusalOf(merge(world));
+    expect(code).toBe("PULL_REQUEST_MERGE_BLOCKED");
+    expect(details).toMatchObject({
+      refusal: "merge_blocked",
+      held_by: heldBy,
+    });
+    return details;
+  };
+const blocked = refusedBy("github");
+/** Held by Werft, which GitHub was not asked about. */
+const held = refusedBy("werft");
 
 describe("what may be merged", () => {
   test("a pull request of this session, on the commit it pushed and named", async () => {
     const world = opened();
     expect(await merge(world)).toMatchObject({
-      pull_request: RECORDED,
+      repository_id: "app",
+      number: 7,
+      url: RECORDED.url,
       merged: true,
       changed: true,
       head_sha: PUSHED,
@@ -62,7 +75,7 @@ describe("what may be merged", () => {
     });
     // One grant, for the merge: no token was asked for to read a check.
     expect(world.works).toMatchObject([
-      { purpose: "merge", pullRequestUrl: RECORDED.url },
+      { purpose: "merge", repositoryId: "app" },
     ]);
     expect(world.receipts).toMatchObject([
       {
@@ -78,21 +91,85 @@ describe("what may be merged", () => {
     expect(world.dueAgain).toEqual([RECORDED.url]);
   });
 
-  test("not one the session has no record of, by number and by repository", async () => {
+  test("one a person opened, and one another session opened, with who asked on the receipt", async () => {
+    const others = {
+      session_id: "33333333-3333-4333-8333-333333333333",
+      created_at: RECORDED.created_at,
+    };
+    for (const [openedBy, saved] of [
+      ["octocat", []],
+      ["werft[bot]", [{ ...RECORDED, ...others }]],
+    ] as const) {
+      const world = pullRequestWorld();
+      world.pushes = [];
+      world.saved.push(...saved);
+      const { url } = world.add({
+        number: 7,
+        head: "theirs",
+        headSha: MOVED,
+        title: "Try it ",
+        openedBy,
+      });
+      expect(
+        await merge(world, {
+          title: "Try it",
+          opened_by: openedBy.toUpperCase(),
+          commit_sha: MOVED,
+        }),
+      ).toMatchObject({ number: 7, url, merged: true, changed: true });
+      expect(world.receipts.at(-1)).toMatchObject({
+        operation: "merge_pull_request",
+        sessionId: SESSION,
+        actor: { principal: { kind: "api_key", id: "key-1" } },
+        result: {
+          verdict: "allow",
+          repository_id: "app",
+          number: 7,
+          url,
+          head: "theirs",
+          merged: true,
+          head_sha: MOVED,
+        },
+      });
+      expect(world.dueAgain).toEqual([url]);
+    }
+  });
+
+  test("not one whose title or author is not what the call says, and the answer has GitHub's own", async () => {
+    for (const asked of [
+      { title: "another" },
+      { opened_by: "octocat" },
+      { title: "" },
+    ]) {
+      const world = opened();
+      expect(await refusalOf(merge(world, asked))).toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: { refusal: "pull_request_differs", ...SHOWN },
+      });
+      expect(world.calls).toEqual(["read 7"]);
+      expect(world.merges).toEqual([]);
+    }
+    const unknown = opened();
+    unknown.add({ number: 7, openedBy: null });
+    expect((await refusalOf(merge(unknown))).details).toMatchObject({
+      refusal: "pull_request_differs",
+      opened_by: null,
+    });
+    expect(unknown.merges).toEqual([]);
+  });
+
+  test("not one GitHub does not have", async () => {
     const world = pullRequestWorld();
-    world.add({ number: 7 });
     expect(await refusalOf(merge(world))).toMatchObject({
       code: "PULL_REQUEST_MISSING",
       details: { refusal: "no_pull_request" },
     });
-    world.saved.push(RECORDED);
-    const elsewhere = world.service.merge(actor, SESSION, 7, {
-      readBody: async () => ({ commit_sha: PUSHED, repository_id: "lib" }),
+    expect(world.receipts.at(-1)?.result).toMatchObject({
+      verdict: "refuse",
+      repository_id: "app",
+      number: 7,
     });
-    expect((await refusalOf(elsewhere)).details.refusal).toBe(
-      "no_pull_request",
-    );
-    expect(world.calls).toEqual([]);
+    expect(world.merges).toEqual([]);
   });
 
   test("not on another commit than the one looked at, now or by the time of the merge", async () => {
@@ -117,35 +194,35 @@ describe("what may be merged", () => {
     expect(named.merges).toEqual([]);
   });
 
-  test("not on a commit another session or a person pushed, though it is the head and named", async () => {
+  test("on a commit another session or a person pushed, when that is the one looked at", async () => {
     for (const pushes of [
       [],
       [{ repositoryId: "app", branch: HEAD, commit: MOVED, turnSequence: 1 }],
-      [{ repositoryId: "lib", branch: HEAD, commit: PUSHED, turnSequence: 1 }],
-      [{ repositoryId: "app", branch: "x", commit: PUSHED, turnSequence: 1 }],
     ]) {
       const world = opened();
       world.pushes = pushes;
-      expect(await refusalOf(merge(world))).toMatchObject({
-        code: "PUSH_NOT_PUSHED",
-        details: { refusal: "not_pushed" },
-      });
-      expect(world.merges).toEqual([]);
+      expect(await merge(world)).toMatchObject({ merged: true });
     }
   });
 
   test("not one whose base changed, or is another open pull request's branch", async () => {
     const moved = opened();
     moved.change(7, { base: "release" });
-    expect((await blocked(moved)).reason).toBe(
+    expect((await held(moved)).reason).toBe(
       "The pull request's base is now `release`, not the `develop` it was opened on.",
     );
     const stacked = opened();
     stacked.add({ number: 3, head: "develop", base: "main" });
-    expect((await blocked(stacked)).reason).toContain(
+    expect((await held(stacked)).reason).toContain(
       "head of another open pull request",
     );
-    expect([...moved.merges, ...stacked.merges]).toEqual([]);
+    const others = pullRequestWorld();
+    others.add({ number: 7 });
+    others.add({ number: 3, head: "develop", base: "main" });
+    expect((await held(others)).reason).toContain(
+      "head of another open pull request",
+    );
+    expect([...moved.merges, ...stacked.merges, ...others.merges]).toEqual([]);
   });
 
   test("not one closed; one merged already on that commit is answered as found", async () => {
@@ -354,7 +431,7 @@ describe("the files of a pull request", () => {
         filename: `src/${at}.ts`,
       }));
       world.files = [...others, file];
-      expect((await blocked(world)).reason).toBe(
+      expect((await held(world)).reason).toBe(
         `The pull request changes the settings of the secret check (\`${file.previousFilename ?? file.filename}\`). Only a person merges such a change, on GitHub.`,
       );
       expect(world.merges).toEqual([]);
@@ -378,13 +455,13 @@ describe("the files of a pull request", () => {
       const world = opened();
       world.files = [...files];
       world.fileCount = count;
-      expect((await blocked(world)).reason).toContain("Not every file");
+      expect((await held(world)).reason).toContain("Not every file");
       expect(world.merges).toEqual([]);
     }
     for (const to of [{ headSha: MOVED }, { base: "main" }]) {
       const world = opened();
       world.whileListed = to;
-      expect((await blocked(world)).reason).toContain(
+      expect((await held(world)).reason).toContain(
         "changed while its files were read",
       );
       expect(world.merges).toEqual([]);
@@ -439,7 +516,7 @@ describe("the record of a merge", () => {
 
     const starting = opened();
     starting.record = "run starting";
-    expect((await blocked(starting)).reason).toMatch(
+    expect((await held(starting)).reason).toMatch(
       /workflow run was just started/,
     );
     expect(starting.merges).toEqual(["start 1 branch develop"]);

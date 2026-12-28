@@ -247,6 +247,24 @@ exports[`query keys 1`] = `
     "sessions",
     "id-1",
   ],
+  "sessionCarriedTurns": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "sessions",
+    "id-1",
+    "carried-turns",
+  ],
+  "sessionCarry": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "sessions",
+    "id-1",
+    "carry",
+  ],
   "sessionCheckpoints": [
     {
       "actor": "user:u-1",
@@ -294,6 +312,24 @@ exports[`query keys 1`] = `
     "sessions",
     "id-1",
     "share",
+  ],
+  "sessionShareAccess": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "sessions",
+    "id-1",
+    "share",
+    "access",
+    {
+      "teamIds": [
+        "id-3",
+      ],
+      "userIds": [
+        "id-2",
+      ],
+    },
   ],
   "sessionTurns": [
     {
@@ -1012,6 +1048,58 @@ exports[`query options and the request each query makes 1`] = `
       "retry": false,
     },
   },
+  "sessionCarriedTurnsQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/carried-turns",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "carried-turns",
+      ],
+      "retry": false,
+    },
+  },
+  "sessionCarryQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/carry",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "carry",
+      ],
+      "retry": false,
+    },
+  },
   "sessionCheckpointsQuery": {
     "calls": [
       [
@@ -1230,6 +1318,45 @@ exports[`query options and the request each query makes 1`] = `
         "sessions",
         "id-1",
         "restarts",
+      ],
+      "retry": false,
+    },
+  },
+  "sessionShareAccessQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/share/access",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+            "query": {
+              "team_ids": "id-3",
+              "user_ids": "id-2",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "share",
+        "access",
+        {
+          "teamIds": [
+            "id-3",
+          ],
+          "userIds": [
+            "id-2",
+          ],
+        },
       ],
       "retry": false,
     },

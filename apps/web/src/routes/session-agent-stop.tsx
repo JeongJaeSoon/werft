@@ -81,7 +81,10 @@ export function useControlReason(
 function ResumeAction({ session }: { readonly session: SessionDetail }) {
   const { id, revision } = session;
   const { t } = useI18n();
-  const reason = useControlReason(session);
+  const withheld = useControlReason(session);
+  // Whoever started it may still stop it, and not have it go on.
+  const reason =
+    session.view_only === true ? t("session.viewOnly.control") : withheld;
   const control = useSessionControl(id);
   const whyId = `agent-on-why-${id}`;
   return (
@@ -114,8 +117,8 @@ function ResumeAction({ session }: { readonly session: SessionDetail }) {
 }
 
 /**
- * The session's band and its withheld actions while its agent's emergency
- * stop holds. The agent is the read the session's head makes for its link,
+ * The session's band and its withheld actions while an emergency stop of its
+ * agent, or of its agent in a Slack channel, holds. The agent is the read the session's head makes for its link,
  * never asked for again here. One the viewer may not read (404, or none on the session) leaves the session's
  * own word on the stop: when, in a band with no way on.
  */
@@ -243,7 +246,48 @@ export function useAgentStopOnSession(id: string): {
       unavailable: {},
     };
   }
-  if (told && (agentId === undefined || agentRead.isError)) {
+  const channel = session?.emergency_stop_channel;
+  // Lifting the channel's stop is the way on only where it alone holds.
+  const alone = session?.emergency_stop_channel_only === true;
+  const agentUnread = agentId === undefined || agentRead.isError;
+  if (
+    state !== "held" &&
+    channel &&
+    (alone || !(told && agentUnread)) &&
+    !ENDED_ADMISSION_STATES.includes(session.admission_state)
+  ) {
+    const inChannel = t("agent.estop.channelWhy");
+    return {
+      notice: (
+        <SessionStopBand
+          data-status="channel-emergency-stopped"
+          title={
+            channel.name === null
+              ? t("agent.estop.channelPrivate")
+              : isolatedLine(t("agent.estop.channel"), {
+                  channel: channel.name,
+                })
+          }
+          meta={t(
+            alone
+              ? paused
+                ? "agent.estop.channelOff"
+                : "agent.estop.channelOffOpen"
+              : paused
+                ? "agent.estop.channelOthers"
+                : "agent.estop.channelOthersOpen",
+          )}
+        />
+      ),
+      unavailable: {
+        send: inChannel,
+        pause: inChannel,
+        restart: inChannel,
+        resume: inChannel,
+      },
+    };
+  }
+  if (told && agentUnread) {
     // Read off the session, as the agent is not theirs to read. A server
     // older than the field says neither, and the band claims neither.
     const onAgain =

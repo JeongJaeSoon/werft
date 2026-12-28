@@ -6,14 +6,37 @@ import {
   SESSION_STATUS_VALUES,
   type SlackUserKind,
 } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
-import { customType, pgEnum } from "drizzle-orm/pg-core";
+import { getTableColumns, sql } from "drizzle-orm";
+import { customType, type PgTable, pgEnum } from "drizzle-orm/pg-core";
 
 export const bytea = customType<{ data: Uint8Array }>({
   dataType() {
     return "bytea";
   },
 });
+
+/**
+ * Takes columns out of the statements drizzle writes, ahead of the release
+ * that drops them. A column can go only once no running release names it, and
+ * drizzle names every declared column: in an INSERT that gives it no value,
+ * and in a bare `select()`. An INSERT leaves out the ones named here, whose
+ * database default then applies; a read selects the table's set in
+ * `live-columns.ts`.
+ *
+ * The declaration stays until the drop, or `db:generate` would write the drop.
+ */
+export function retireColumns<
+  T extends PgTable,
+  K extends keyof T["_"]["columns"] & string,
+>(table: T, ...retired: K[]): void {
+  const columns = getTableColumns(table);
+  for (const name of retired) {
+    const column = columns[name];
+    if (column === undefined) throw new Error(`no such column: ${name}`);
+    // What drizzle asks of a generated column; its types leave it out.
+    Object.assign(column, { shouldDisableInsert: () => true });
+  }
+}
 
 /**
  * Who someone was to the workspace when they wrote a row. `unknown`: nobody

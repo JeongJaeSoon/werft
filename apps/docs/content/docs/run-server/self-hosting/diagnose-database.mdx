@@ -9,13 +9,13 @@ outcome: "연결 포화와 느린 문장과 잠금 대기를 구분한다"
 
 ## 무엇을 하게 되나
 
-이 페이지에서는 DB 운영자가 Werft의 역할별 연결 예산과 실제 열린 연결을 비교하고, 느린 SQL 문장과 잠금 대기를 구분해 원인을 찾는 절차를 안내한다.
+Werft의 역할별 연결 예산과 실제 열린 연결을 비교하고, 느린 SQL 문장과 잠금 대기를 구분해 원인을 찾는다.
 
 ## 준비물
 
 - PostgreSQL 운영자 연결 권한과 DB 로그 조회 권한
-- [DB 연결 계약](/run-server/self-hosting/reference/database)의 역할별 연결 예산과 timeout 확인
-- 관리형 DB의 인스턴스 재시작과 확장(`EXTENSION`) 생성은 별도 운영 승인 범위임을 사전 확인
+- [DB 연결 계약](/run-server/self-hosting/reference/database)에서 확인한 역할별 연결 예산과 timeout
+- 관리형 DB의 인스턴스를 재시작하거나 확장(`EXTENSION`)을 만들 때 필요한 운영 승인
 
 ## 단계
 
@@ -23,7 +23,7 @@ outcome: "연결 포화와 느린 문장과 잠금 대기를 구분한다"
 
 API의 pool 대기 시간이 길어지면 먼저 역할별 실제 연결 수를 예산과 대조하고, 플랫폼 연결에 걸린 세션 timeout을 확인한다.
 
-1. DB에 접속해 역할별 연결 수를 조회한다. Compose에서는 status와 project label로 고른 DB 컨테이너에 `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>`로 접속하고, Helm에서는 운영자 DB 클라이언트로 접속한다.
+1. DB에 접속해 역할별 연결 수를 조회한다. Compose에서는 status와 project label로 고른 DB 컨테이너에 `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>`로 접속한다. Helm에서는 운영자 DB 클라이언트로 접속한다.
 
 ```sql
 SELECT application_name, state, count(*)
@@ -32,7 +32,7 @@ SELECT application_name, state, count(*)
  GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
-2. 플랫폼 연결에 실제 적용된 세션 설정(`statement_timeout`, `idle_in_transaction_session_timeout`)을 API 컨테이너의 풀로 직접 읽는다. 세션 설정은 각 연결에만 걸리므로 운영자 `psql`에서 `SHOW`를 실행해도 서버 기본값만 보일 뿐 플랫폼 설정을 증명하지 못한다.
+2. 플랫폼 연결에 실제 적용된 세션 설정(`statement_timeout`, `idle_in_transaction_session_timeout`)을 API 컨테이너의 풀로 직접 읽는다. 세션 설정은 각 연결에만 걸린다. 운영자 `psql`에서 `SHOW`를 실행하면 서버 기본값만 보인다.
 
 ```bash
 API_CONTAINER='<this-installation-api-container-id>'
@@ -90,7 +90,7 @@ Helm chart는 DB를 생성하지 않으므로 서버 파라미터도 바꾸지 �
 | `log_lock_waits` | `on` |
 | `shared_preload_libraries` | 기존 값에 `pg_stat_statements` 추가 |
 
-2. 플랫폼 DB에서 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`를 한 번 실행한다. 확장을 만들 권한(RDS는 `rds_superuser`)이 필요하며, 권한이 없는 환경에서 migration이 실패하지 않도록 migration은 확장을 만들지 않는다.
+2. 플랫폼 DB에서 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`를 한 번 실행한다. 확장을 만들 권한(RDS는 `rds_superuser`)이 필요하다. 권한이 없는 환경에서 실패하지 않도록 migration은 확장을 만들지 않는다.
 3. DB 로그 저장소(RDS는 CloudWatch Logs의 `postgresql` 로그)에서 `duration:`과 `still waiting`으로 느린 문장과 잠금 대기를 찾고, 위 `pg_stat_statements` 쿼리로 누적 시간을 비교한다.
 
 ## 확인

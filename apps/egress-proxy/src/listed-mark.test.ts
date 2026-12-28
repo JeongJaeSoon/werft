@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mint } from "@werft-ai/system/wire-values";
 import type {
   ForwardAddressQuestion,
   ForwardAllow,
@@ -16,7 +17,7 @@ const silent: ProxyLogger = {
   warn() {},
 };
 
-const token = `wed_${crypto.randomUUID()}`;
+const token = mint("egressTraceId");
 const LISTED: EgressDecision = {
   allowed: true,
   addresses: ["93.184.216.40"],
@@ -26,7 +27,7 @@ const request = {
   kind: "connect" as const,
   host: "registry.example.com",
   port: 443,
-  proxyAuthorization: () => `Basic ${btoa(`werft:${token}`)}`,
+  proxyAuthorization: () => `Basic ${btoa(`${token}:none`)}`,
 };
 
 function marking(
@@ -77,9 +78,10 @@ describe("the question about a destination on the proxy's own lists", () => {
   test("a question not answered by the dispatch's deadline opens nothing", async () => {
     const { markListed } = marking(() => new Promise(() => {}));
     const started = Date.now();
-    expect(await markListed(request, LISTED, "10.0.3.2", () => 20)).toEqual(
-      UNREAD,
-    );
+    expect(await markListed(request, LISTED, "10.0.3.2", () => 20)).toEqual({
+      ...UNREAD,
+      unanswered: true,
+    });
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
@@ -202,19 +204,19 @@ describe("a listed destination asked for without a token", () => {
 
   test("an address more than one attempt is bound to is refused: 403, its line saying why", async () => {
     for (const sent of [request, unnamed]) {
-      const warned: Array<[string, unknown]> = [];
+      const logged: Array<[string, unknown]> = [];
       const { markListed } = marking(
         async () => "shared_address",
         async () => "shared_address",
         {
           ...silent,
-          warn: (message, fields) => warned.push([message, fields]),
+          info: (message, fields) => logged.push([message, fields]),
         },
       );
       const refused = await markListed(sent, LISTED, "10.0.3.2", () => 1_000);
       expect(refused.kind === "reply" ? refused.status : null).toBe(403);
       // Exactly these fields: no peer address, session, attempt or token.
-      expect(warned).toEqual([
+      expect(logged).toEqual([
         [
           "Egress denied",
           {

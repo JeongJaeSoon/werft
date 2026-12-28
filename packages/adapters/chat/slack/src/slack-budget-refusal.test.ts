@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import {
+  SLACK_NOTICE_MESSAGES,
+  slackPublicLineText,
+} from "@werft-ai/contracts";
 import type {
   SurfaceOutboxEntry,
   SurfaceUnansweredTurn,
@@ -56,30 +59,40 @@ async function rowsFor(turns: SurfaceUnansweredTurn[]) {
 
 const userLine = SLACK_NOTICE_MESSAGES.ko.budgetAccountUser;
 
-test("a refused turn's notice says whose limit, never to try again: the first in the thread, a later one to the person who asked alone", async () => {
-  expect(
-    await rowsFor([
-      turn(1, { budgetRefusal: { owner: "user", first: true } }),
-      turn(2, { budgetRefusal: { owner: "team", first: false } }),
-    ]),
-  ).toEqual([
-    {
-      kind: "failure_notice",
-      channelId: "C0OPS",
-      slackUserId: null,
-      text: userLine,
-      mentions: ["U0ASKER"],
-      dedupeKey: "failure:link-1:1",
-    },
-    {
-      kind: "notice",
-      channelId: "C0OPS",
-      slackUserId: "U0ASKER",
-      text: SLACK_NOTICE_MESSAGES.ko.budgetAccountTeam,
-      mentions: null,
-      dedupeKey: "failure:link-1:2",
-    },
-  ]);
+test("a refused turn's notice says whose limit, never to try again: the team's to the thread, one person's to them alone, the thread told only that it was not answered", async () => {
+  for (const first of [true, false]) {
+    expect(
+      await rowsFor([
+        turn(1, { budgetRefusal: { owner: "user", first } }),
+        turn(2, { budgetRefusal: { owner: "team", first } }),
+      ]),
+    ).toEqual([
+      {
+        kind: "failure_notice",
+        channelId: "C0OPS",
+        slackUserId: null,
+        text: slackPublicLineText("ko", "requestUnanswered"),
+        mentions: null,
+        dedupeKey: "everyone:failure:link-1:1",
+      },
+      {
+        kind: "notice",
+        channelId: "C0OPS",
+        slackUserId: "U0ASKER",
+        text: userLine,
+        mentions: null,
+        dedupeKey: "failure:link-1:1",
+      },
+      {
+        kind: "failure_notice",
+        channelId: "C0OPS",
+        slackUserId: null,
+        text: SLACK_NOTICE_MESSAGES.ko.budgetAccountTeam,
+        mentions: ["U0ASKER"],
+        dedupeKey: "failure:link-1:2",
+      },
+    ]);
+  }
 });
 
 test("a refusal only the call's reserve made says the budget is short, with no amount, in each language, and no reason where the thread may not be told; one an older image kept reads as the limit reached", async () => {
@@ -167,7 +180,9 @@ test("a refusal names whose monthly limit it is in each language", async () => {
       await rowsFor([
         turn(1, { locale, budgetRefusal: { owner, first: true } }),
       ])
-    ).map((row) => row.text);
+    )
+      .filter((row) => !row.dedupeKey.startsWith("everyone:"))
+      .map((row) => row.text);
   expect(await textOf("agent", "ko")).toEqual([
     "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
   ]);
@@ -213,7 +228,9 @@ test("an account's refusal names the budget time zone the month lifts in, in eac
       },
     });
   const textOf = async (t: SurfaceUnansweredTurn) =>
-    (await rowsFor([t])).map((row) => row.text);
+    (await rowsFor([t]))
+      .filter((row) => !row.dedupeKey.startsWith("everyone:"))
+      .map((row) => row.text);
   expect(await textOf(zoned("ko", "team", "Asia/Seoul"))).toEqual([
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(Asia/Seoul)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
   ]);
@@ -303,7 +320,30 @@ test("an agent with no budget tells whoever asked, alone, what they are to it: w
       budgetZeroReader: { ...named, role: "member" },
     }),
   ]);
-  expect(rows.map((row) => [row.kind, row.slackUserId, row.text])).toEqual([
+  // The thread hears of each that it was not answered, but of the one told no
+  // reason, and in the direct message.
+  const beside = rows.filter((row) => row.dedupeKey.startsWith("everyone:"));
+  expect(
+    beside.map((row) => [row.dedupeKey, row.slackUserId, row.text]),
+  ).toEqual(
+    (
+      [
+        [1, "ko"],
+        [2, "ko"],
+        [3, "ko"],
+        [4, "ja"],
+      ] as const
+    ).map(([id, locale]) => [
+      `everyone:failure:link-1:${id}`,
+      null,
+      slackPublicLineText(locale, "requestUnanswered"),
+    ]),
+  );
+  expect(
+    rows
+      .filter((row) => !beside.includes(row))
+      .map((row) => [row.kind, row.slackUserId, row.text]),
+  ).toEqual([
     [
       "notice",
       "U0ASKER",
@@ -345,7 +385,7 @@ test("a direct message hears every refusal in the thread", async () => {
   ]);
 });
 
-test("a later refusal with no Slack account to tell alone goes to the thread", async () => {
+test("a refusal with no Slack account to tell alone goes to the thread", async () => {
   const rows = await rowsFor([
     turn(2, {
       requesterSlackUserId: null,
@@ -378,7 +418,10 @@ test("an account's refusal beside a session limit is told as the account's", asy
       sessionLimit: "spend",
     }),
   ]);
-  expect(rows.map((row) => row.text)).toEqual([userLine]);
+  expect(rows.map((row) => row.text)).toEqual([
+    slackPublicLineText("ko", "requestUnanswered"),
+    userLine,
+  ]);
 });
 
 test("a completed turn's answer is its own whatever a session limit refused before", async () => {
@@ -446,7 +489,7 @@ test("the budget page's link is given to a workspace admin alone, on a line no o
   ] as const) {
     expect(await linkOf({ ...over, channelId: "D0DM" })).toBe(false);
   }
-  // The first refusal of a channel thread is read by others.
+  // An agent's own limit is told to the thread, which others read.
   expect(await linkOf(spent)).toBe(false);
   for (const role of ["agent_manager", "member"] as const) {
     expect(await linkOf({ ...zero, budgetZeroReader: reader(role) })).toBe(

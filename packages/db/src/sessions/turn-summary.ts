@@ -1,4 +1,5 @@
 import {
+  isCutOffTurnReason,
   knownSurface,
   type McpRefusal,
   type OwnAccountUnused,
@@ -12,7 +13,9 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { sessionStarter } from "../access-control/index.ts";
+import type { Database } from "../queries.ts";
 import { turns, users, workerLaunches } from "../schema.ts";
+import { cutRequestTrace } from "./cut-turn-trace.ts";
 import {
   mcpRefusalsOfTurn,
   ownAccountsUnusedOfTurn,
@@ -85,7 +88,8 @@ export function slackPlaceOf(
   return agentId && message ? { agentId, channelId: message.channel_id } : null;
 }
 
-export function summarizeTurn(
+export async function summarizeTurn(
+  db: Database,
   {
     turn: row,
     awaitingInput,
@@ -99,7 +103,11 @@ export function summarizeTurn(
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
-): TurnRecord {
+): Promise<TurnRecord> {
+  const reachedOutside =
+    row.status === "failed" &&
+    isCutOffTurnReason(row.terminalReason) &&
+    (await cutRequestTrace(db, row)) !== null;
   return {
     askedByUserId,
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
@@ -126,10 +134,12 @@ export function summarizeTurn(
     routine: null,
     // A reason an engine wrote may quote what the turn read.
     terminal_reason: sourceDeletedAt === null ? row.terminalReason : null,
+    error_code: sourceDeletedAt === null ? row.errorCode : null,
     prepended_turn_id:
       row.prependedTurn !== null && row.prependSkipReason === null
         ? String(row.prependedTurn)
         : null,
+    ...(reachedOutside ? { may_have_reached_outside: true } : {}),
     checkpoint_revision: checkpointRevision,
     created_at: row.createdAt.toISOString(),
     started_at: row.startedAt?.toISOString() ?? null,

@@ -29,7 +29,7 @@ import {
   type LookAroundChannelReadDeps,
   type LookAroundChannelStore,
   lookAroundChannelReads,
-  type SecretKey,
+  type SecretBox,
   type SessionCatalog,
   storedRuntimeRuns,
 } from "@werft-ai/platform";
@@ -210,7 +210,7 @@ export function createLookAroundChannelWakes(deps: {
 /** How the routines' pass reads the channels its look-around runs watch. */
 export function slackLookAroundChannels(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: Pick<SessionCatalog, "connections">;
   gate: Pick<ChannelReadGate, "judge">;
   /** How long one pass may run, past which its claims are taken over. */

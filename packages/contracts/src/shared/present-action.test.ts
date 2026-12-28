@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { listPendingRequestsResponseSchema } from "../api/pending.ts";
 import {
+  allowCoversFolder,
   CONFIRMED_ANSWER_REQUEST_TOOL,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
   presentPendingRequest,
@@ -8,6 +9,23 @@ import {
   writesToAgent,
   writingToAgent,
 } from "./present-action.ts";
+
+test("an allow covers the call in the folder it was given for; one outside the workspace or not named covers none, and a call no folder changes is covered anywhere", () => {
+  const bash = (given?: string | null, now?: string | null) =>
+    allowCoversFolder("Bash", { command: "ls" }, given, now);
+  expect(bash("api", "api")).toBe(true);
+  expect(bash(".", ".")).toBe(true);
+  expect(bash("api", ".")).toBe(false);
+  expect(bash("api", undefined)).toBe(false);
+  expect(bash(undefined, "api")).toBe(false);
+  expect(bash(undefined, undefined)).toBe(false);
+  expect(bash(null, null)).toBe(false);
+  const read = (file_path: string) =>
+    allowCoversFolder("Read", { file_path }, "api", "web");
+  expect(read("/etc/hosts")).toBe(true);
+  expect(read("a.ts")).toBe(false);
+  expect(allowCoversFolder("WebFetch", {}, undefined, undefined)).toBe(true);
+});
 
 describe("presentPendingRequest", () => {
   test("names what a command does and to what", () => {
@@ -251,6 +269,9 @@ describe("presentPendingRequest", () => {
       "mergePullRequest",
       "acme/app #7",
     ]);
+    expect(line("close_other_pull_request", { number: 7 }, "acme/app")).toEqual(
+      ["closePullRequest", "acme/app #7"],
+    );
     // A question an earlier version's session still asks.
     expect(line("request_push", {}, "acme/app")).toEqual(["useMcpTool", null]);
   });
@@ -298,6 +319,18 @@ describe("presentPendingRequest", () => {
     expect(details("Write", { file_path: "a\nbranch: main" })).toEqual([
       { name: "change", value: "a branch: main" },
     ]);
+    for (const tool of ["close_other_pull_request", "merge_pull_request"]) {
+      expect(
+        details(`mcp__github__${tool}`, {
+          number: 7,
+          title: "Try it",
+          opened_by: "octocat",
+        }),
+      ).toEqual([
+        { name: "title", value: "Try it" },
+        { name: "openedBy", value: "octocat" },
+      ]);
+    }
     expect(details("Write", { file_path: "x".repeat(300) })).toEqual([
       { name: "change", value: `${"x".repeat(199)}…` },
     ]);
@@ -311,6 +344,52 @@ describe("presentPendingRequest", () => {
     expect(
       presentPendingRequest("mcp__github__merge_pull_request", { number: 7 }),
     ).not.toHaveProperty("details");
+  });
+
+  test("names the folder of a call whose meaning depends on it, and of no other", () => {
+    const folder = (tool: string, input: unknown = {}) =>
+      presentPendingRequest(tool, input, { folder: "payments" }).folder;
+    for (const tool of ["Bash", "Monitor", "Glob", "Grep"]) {
+      expect([tool, folder(tool)]).toEqual([tool, "payments/"]);
+    }
+    for (const tool of ["Glob", "Grep"]) {
+      expect(folder(tool, { path: "src" })).toBe("payments/");
+      expect(folder(tool, { path: "/workspace/src" })).toBeUndefined();
+    }
+    for (const [tool, key] of [
+      ["Edit", "file_path"],
+      ["MultiEdit", "file_path"],
+      ["Read", "file_path"],
+      ["Write", "file_path"],
+      ["NotebookEdit", "notebook_path"],
+    ] as const) {
+      expect([tool, folder(tool, { [key]: "a.ts" })]).toEqual([
+        tool,
+        "payments/",
+      ]);
+      expect(folder(tool, { [key]: "/workspace/a.ts" })).toBeUndefined();
+      expect(folder(tool)).toBeUndefined();
+    }
+    for (const tool of ["WebFetch", "WebSearch", "mcp__docs__search", "Task"]) {
+      expect([tool, folder(tool)]).toEqual([tool, undefined]);
+    }
+  });
+
+  test("keeps the workspace itself and a place outside it apart from a folder, and says nothing when the worker did not", () => {
+    const presented = (context: { folder?: string | null }) =>
+      presentPendingRequest("Bash", { command: "ls" }, context);
+    expect(presented({ folder: "." }).folder).toBe(".");
+    expect(presented({ folder: null }).folder).toBeNull();
+    expect(presented({})).not.toHaveProperty("folder");
+  });
+
+  test("a folder stays on one line, with what a person would not see spelled out", () => {
+    const shown = (folder: string) =>
+      presentPendingRequest("Bash", {}, { folder }).folder;
+    expect(shown("a\nb")).toBe("a\\u{a}b/");
+    expect(shown("pay\u202Ements\u200B")).toBe("pay\\u{202e}ments\\u{200b}/");
+    expect(shown("결제")).toBe("결제/");
+    expect(shown("x".repeat(300))).toBe(`${"x".repeat(199)}…`);
   });
 
   test("falls back to the raw input for an unknown tool", () => {
@@ -337,6 +416,7 @@ describe("presentPendingRequest", () => {
           verb: { key: `action.tool.${verb}` },
           target: null,
           excerpt: null,
+          folder: [undefined, null, ".", "a/"][index % 4],
           details: [{ name: "change", value: "a" }],
         },
       })),

@@ -37,8 +37,8 @@ export const UNREACHABLE: Unreachable = {
   reasonCode: "authorizer_unreachable",
 };
 /**
- * Waits between asks for a provider call held while the authorizer cannot
- * read its store; the last repeats.
+ * Waits between asks for a request held while the authorizer does not answer
+ * or cannot decide; the last repeats.
  */
 export const DEFAULT_UNDECIDED_BACKOFF_MS = [1_000, 2_000, 4_000] as const;
 /**
@@ -65,19 +65,21 @@ export const LINE_HOLD_MS = {
 const ASK_AGAIN_MS = 1_000;
 
 /**
- * The authorizer could not read the store it decides from, or told the call
- * to wait its turn in its provider's line. Neither a grant nor a refusal:
- * nothing goes upstream on it, and the same question may get an answer a
- * moment later, or when the answer said to ask again.
+ * The authorizer gave no answer, could not read the store it decides from,
+ * or told the call to wait its turn in its provider's line. Neither a grant
+ * nor a refusal: nothing goes upstream on it, and the same question may get
+ * an answer a moment later, or when the answer said to ask again.
  */
 export type Undecided = {
   kind: "undecided";
   reasonCode?: string;
+  /** What an outage said of when to come back, for the worker. */
+  retryAfterSeconds?: number;
   askAgainMs?: number;
   /** Told to wait, and its caller waits its turn itself: never held here. */
   callerWaits?: true;
 };
-type Answer =
+export type Answer =
   | { kind: "granted" }
   | { kind: "refused"; status: number }
   | Undecided;
@@ -127,12 +129,13 @@ export function refusalOf(body: unknown): unknown {
 
 /**
  * The refusal an authorizer's answer carries, read as {@link refusalOf}
- * reads it: a 403's or a 503's body. Any other status says nothing the
- * proxy reads, and its body is let go unread.
+ * reads it: a 401's, a 403's or a 503's body. Any other status says nothing
+ * the proxy reads, and its body is let go unread.
  */
 export async function refusalBody(response: Response): Promise<unknown> {
-  if (response.status !== 403 && response.status !== 503) {
-    await response.body?.cancel();
+  if (![401, 403, 503].includes(response.status)) {
+    // An answer cut off after its head cannot be let go; its status holds.
+    await response.body?.cancel().catch(() => {});
     return undefined;
   }
   return refusalOf(await response.json().catch(() => null));

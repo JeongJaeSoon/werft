@@ -16,7 +16,6 @@ import {
   runScheduler,
   SEAT_RULES,
   type SeatSettings,
-  type SessionCatalog,
   type TerminateExecutionResult,
   type TurnYieldSettings,
 } from "@werft-ai/platform";
@@ -48,30 +47,11 @@ import {
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { planLaunchFor, TEST_QUEUE } from "../testing/launches.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { parkDueRequests } from "./timed-park.ts";
 import { TURN_END_RETURN_LOCK } from "./turn-end-return.ts";
 
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 const LIMITS = { storageLimitBytes: 1e15 };
 const BUDGET = { costUsd: 1_000, tokens: null };
 const HOLD_S = SEAT_RULES.slotHoldSec;
@@ -1467,7 +1447,10 @@ function turnEndReturn(open: () => Promise<Opened>) {
   }, 60_000);
 }
 
-describe("a turn's end on PGlite", () => {
+const integration = testDatabaseUrl() ? describe : describe.skip;
+const withoutPostgres = testDatabaseUrl() ? () => undefined : describe;
+
+withoutPostgres("a turn's end on PGlite", () => {
   turnEndReturn(async () => {
     const client = await migratedPGlite();
     return {
@@ -1485,8 +1468,6 @@ describe("a turn's end on PGlite", () => {
     };
   });
 });
-
-const integration = testDatabaseUrl() ? describe : describe.skip;
 
 integration("a turn's end on PostgreSQL", () => {
   const pools: Pool[] = [];

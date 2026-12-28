@@ -347,6 +347,7 @@ describe("a push that adds an address inside the installation", () => {
         defaultBranch: "main",
         headers: [],
         remoteUrl: `${served.server.origin}/${own.bare.split("/").at(-1)}`,
+        heldBack: null,
         stillAllowed: async () => true,
       };
     };

@@ -74,7 +74,7 @@ migrateは権限を与えた最後に、`werft_app` が実際に持つ権限を�
 
 Helmの既定値（api 2、slack 1、scheduler・reconciler各1、metrics無効）と `max_connections` 100では、常時開き得る接続はapi 30 + scheduler 9 + reconciler 6 + slack 10 = 55です。応答サーバーを有効にするとapiのreplicaごとに1が加わります。`metrics.enabled` を有効にすると10が加わります。checkpoint GC（既定は日曜04:00）とsession archive（既定は日曜05:00）はCronJobで `concurrencyPolicy: Forbid` のため、それぞれ同時に1つだけ動きます。upgrade checkとmigrateはHelm hookで、1つが終わってから次が始まるため同時に動くのは1つだけです。この3つが重なると最大30が加わります。既定の日程では、GCが1時間を超えて動くか日程を変えた場合にだけGCとsession archiveが重なります。Composeではapi 15 + scheduler 10 + reconciler 6 + slack 10 = 41です。Composeのschedulerは、インストールが調べるサービスのアドレスを読む接続（`werft:inspected-addresses`）をもう1本持ちます。heartbeatプールの2本はapiの15に含まれます。リクエスト用プールの10から分けたものなので、合計は増えません。通知を送る接続は、役割ごとに1本ずつ合計に含まれます。PostgreSQLの既定 `max_connections` は100で、3はsuperuser用です。apiを増やす場合はreplicaごとに16、slackは10を足し、max_connectionsと比較してください。管理DBはインスタンスによって100未満の場合があるため、実際の値を確認します。
 
-すべてを有効にした最悪の合計は、Helmの既定値55 + 応答サーバー 2 + metrics 10 + 重なったjob 30 = 97です。superuser用を除いた97をすべて使うため、運用者がpsqlや運用者CLIを1つ足すだけで拒否されることがあります。この構成では `max_connections` を120以上に上げます。97に運用者CLI 1回分（10）、psqlと監視の余裕（5）、superuser用（3）を足した115を切り上げた値です。
+すべてを有効にした最悪の合計は、Helmの既定値55 + 応答サーバー 2 + metrics 10 + 重なったjob 30 = 97です。superuser用を除いた97をすべて使うため、運用者がpsqlや運用者CLIを1つ足すだけで拒否されることがあります。[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)を使うと、さらに4つ開くことがあります。1つのapiがメトリクスを60秒ごとに読む読み取り専用の接続（`api-monitoring`）が1つと、slack・scheduler・reconcilerがAPIへ送るためのトークンを受け取る短い接続（`telemetry-token`）が1つずつです。接続できない場合は、そのデータだけが遅れるか欠けます。この構成では `max_connections` を120以上に上げます。101に運用者CLI 1回分（10）、psqlなどの余裕（5）、superuser用（3）を足した119を切り上げた値です。
 
 <a id="api-풀의-크기" />
 ### apiプールの大きさ
@@ -93,11 +93,11 @@ floor((max_connections - 68) / (API_MAX_REPLICAS + 1)) - 8
 <a id="알림-연결" />
 ### 通知用の接続
 
-イベント通知用LISTEN接続（`werft:api-listen`）の通知は、セッションのイベントストリームと、次の入力を待つアイドル中のworkerのリクエストを起こします。通知が届くと、apiはそのリクエストをすぐに読み直します。通知がない間は5秒ごとに読み直します。キューの先頭の入力が待機中で、まだ渡せないセッション（引き継ぎが必要なセッションなど）は、250 msごとに読み直します。接続が切れると、再接続した時点で待機中のリクエストをすべて起こします。再接続できない間は、切断から遅くとも5秒後以降、250 msごとに読み直します。transactionモードのpoolerを経由すると、この接続でもLISTENは成功しますが、通知は届きません。会話ターンのキューと違い、apiはこれを検知しないため、アイドル中のworkerが新しい入力を受け取るまで最大5秒かかります。
+イベント通知用LISTEN接続（`werft:api-listen`）の通知は、セッションのイベントストリームと、次の入力を待つアイドル中のworkerのリクエストを起こします。通知が届くと、apiはそのリクエストをすぐに読み直します。通知がない間は5秒ごとに読み直します。キューの先頭の入力が待機中で、まだ渡せないセッション（引き継ぎが必要なセッションなど）は、250 msごとに読み直します。接続が切れると、再接続した時点で待機中のリクエストをすべて起こします。再接続できない間は、切断から遅くとも5秒後以降、250 msごとに読み直します。接続するたびに別の接続で通知を1つ送り、その通知がこの接続に戻ってくるかを確かめます。transactionモードのpoolerのように、LISTENが成功しても通知が届かない場合は、警告 `Session event notices do not arrive on the listening connection` を1回記録し、アイドル中のworkerのリクエストを250 msごとに読み直します。このときセッションのイベントストリームは15秒ごとに読み直します。
 
 通知を送る接続（`werft:<役割>-notify`）は、トランザクションが出した通知を、そのトランザクションがcommitされた後に送ります。通知を10 msの間集めて1つの文で送り、同じチャンネルの同じ内容は1回だけ送ります。ロールバックされたトランザクションの通知は送りません。トランザクションの中で通知を出すと、そのcommitがサーバー全体に1つしかないロックを待つため、処理中のトランザクションから通知を切り離しています。apiは起動時にこの接続を開きます。scheduler・reconciler・slackは、passが最初に通知を出すときに開き、passの終わりに残りの通知を送ってから閉じます。接続が切れると1秒後に再接続し、その間にたまった通知は再接続の後に送ります。commitと送信の間にプロセスが終了すると、その通知は失われます。失われた通知は、読む側の周期が補います。セッションのイベントストリームは15秒以内に、次の入力を待つworkerと会話ターンのキューは5秒以内に読み直します。schedulerのpassは5秒ごと、slackのpassは10秒ごとに動きます。運用者のCLIと1回実行して終わるjobは、この接続を開かずにトランザクションの中で通知を出します。
 
-schedulerのLISTEN接続（`werft:scheduler-listen`）に通知が届くと、次のpassがすぐに始まります。通知が届くのは、セッションがworkerを待つ列に並んだとき（workerのいないセッションに入力が届いたとき、再開や復旧がセッションを列に戻したとき）と、workerが終了したときです。workerの終了を知らせる通知では、0.5秒後にもう一度passを回します。コンテナの終了が少し遅れても、次の周期を待たずにslotを取り戻すためです。100 ms以内に続けて届いた通知は1回のpassにまとめます。passの実行中に届いた通知では、そのpassの終了後にもう1回だけpassを回します。passが失敗した後は、通知が届いても周期を守ります。通知がなくても、passは5秒ごとに動きます。接続するたびに短い接続をもう1本開いて通知を1つ送り、その通知がこの接続に戻ってくるかを確かめます。transactionモードのpoolerのように通知が届かない場合は、警告 `Pass wake notices do not arrive on the listening connection; passes run at the interval only` を1回記録し、周期だけでpassを回します。接続が切れると1秒後に再接続し、再接続したらpassを1回回します。
+schedulerのLISTEN接続（`werft:scheduler-listen`）に通知が届くと、次のpassがすぐに始まります。通知が届くのは、セッションがworkerを待つ列に並んだとき（workerのいないセッションに入力が届いたとき、再開や復旧がセッションを列に戻したとき、担当のworkerが消えたセッションが仕事を残したまま列に戻ったとき）と、列に並んだセッションのリポジトリ設定を読み終えたとき、workerが終了したときです。起動できずに終わったworkerのセッションは通知せず、次の周期でもう一度試します。workerの終了を知らせる通知では、0.5秒後にもう一度passを回します。コンテナの終了が少し遅れても、次の周期を待たずにslotを取り戻すためです。100 ms以内に続けて届いた通知は1回のpassにまとめます。passの実行中に届いた通知では、そのpassの終了後にもう1回だけpassを回します。passが失敗した後は、通知が届いても周期を守ります。通知がなくても、passは5秒ごとに動きます。接続するたびに短い接続をもう1本開いて通知を1つ送り、その通知がこの接続に戻ってくるかを確かめます。transactionモードのpoolerのように通知が届かない場合は、警告 `Pass wake notices do not arrive on the listening connection; passes run at the interval only` を1回記録し、周期だけでpassを回します。接続が切れると1秒後に再接続し、再接続したらpassを1回回します。
 
 slackのLISTEN接続（`werft:slack-listen`）に通知が届くと、次のpassがすぐに始まります。通知が届くのは、apiがSlackのイベントを記録したとき、turnが終わったとき、ほかのロールがoutboxに投稿を入れたとき（お知らせ、承認を待っているという案内、Slackのスレッドに写すWebの入力、rolloutを下げて取り消した会話のturnのスレッドへの案内など）です。セッションのturnは、workerが終えたとき、承認を待ってparkしたとき、leaseを失ったか実行が消えたとき、実行を起動できずにあきらめたとき、取り消されたか運用者が決めたときに通知します。会話のturnは、会話turnのキューで終わったとき（runtimeが終わりを知らせたとき、leaseが切れたとき、誰も引き取らなかったとき）、決定なしで終わったときに通知します。緊急停止が切った実行中のturnは通知せず、周期のpassが受け持ちます。通知のまとめ方、pass実行中に届いた通知、失敗後の周期、接続の確認と警告、再接続はschedulerと同じです。通知がなくても、passは10秒ごとに動きます。時間がたって初めて生じる仕事（進捗メッセージの更新、少しのあいだ保留した投稿の送信など）は、この周期のpassが受け持ちます。schedulerとslackのpass完了ログには、通知がそのpassを始めたかどうかが `woken` として付きます。
 
@@ -123,7 +123,7 @@ apiのheartbeatプール（`werft:api-heartbeat`）は、表のapiの値に加�
 <a id="migration이-잠그는-시간" />
 ## migrationによるロック時間
 
-古いmainから更新する場合、0127_session_provider_tokensはusage INSERT triggerを作って既存usageをbackfillし、0129_session_provider_tokens_capは合計をJavaScriptの安全な整数範囲に制限するtriggerへ置き換えます。0169_usage_breakdown_rollupはSHARE lockでusage INSERTを止めてセッション・モデル集計をbackfillするため、データ量によって書き込み停止が長くなります。適用済みの3つは再実行されません。未適用なら保守時間とDB量を確認し、変更履歴のバージョン別手順に従ってください。
+v0.7.0のmigrationは、空のDBか、v0.6.21まで更新したDBからだけ始まります。v0.6.21までのmigrationは1つのファイルにまとまり、空のDBでだけ実行されます。v0.6.21から来たDBでは実行されません。それ以外のDBでは、表をロックしたり変更したりする前に止まり、先に何をすべきかを知らせます。
 
 migrateのSQL上限は各300秒です。手動db:migrateとHelm hookなどが重なった場合、後の処理は先の終了を待ち、残りだけを適用します。Helm hook Jobはmigrate.activeDeadlineSeconds（既定600秒）で終了します。成長する表のindexはCREATE INDEX CONCURRENTLYで書き込みを止めずに作成します。300秒を超えそうなmigrationはrelease notesで告知します。CONCURRENTLYは開始時に開いていたtransactionの終了を待つため、運用者のpsqlでBEGINを開いたままだとその分遅れます。
 

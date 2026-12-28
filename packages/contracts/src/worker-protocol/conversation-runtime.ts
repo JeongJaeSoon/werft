@@ -12,7 +12,7 @@ import {
   conversationTopicIdSchema,
   slackTsSchema,
 } from "../domain/conversation.ts";
-import { memoryPathSchema } from "../domain/memory.ts";
+import { memoryFolderNameSchema, memoryPathSchema } from "../domain/memory.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import {
@@ -30,7 +30,10 @@ import {
   conversationTurnIdSchema,
 } from "./conversation-turn.ts";
 import { runtimeProviderSchema } from "./index.ts";
-import { claimTelemetrySchema } from "./telemetry.ts";
+import {
+  claimEngineTelemetrySchema,
+  claimTelemetrySchema,
+} from "./telemetry.ts";
 
 export {
   CONVERSATION_TURN_TEXT_MAX,
@@ -484,14 +487,38 @@ export const conversationRuntimeTurnSchema = z
       .max(CONVERSATION_TURN_DECISION_VALUES.length)
       .optional(),
     /**
-     * The agent's memory folder as it stands when the turn is taken, for a
-     * new session of the topic to read; a conversation turn never writes it.
-     * Absent while the agent's memory is off.
+     * From a control host older than `memory_folders`: the agent's one memory
+     * folder. Parsed so that its turn is not refused, and laid out no more.
      */
     memory: z
       .object({
         files: z.array(
           z.object({ path: memoryPathSchema, body: z.string() }).strict(),
+        ),
+      })
+      .strict()
+      .optional(),
+    /**
+     * The folders of the agent's memory the turn may read, as they stand when
+     * it is taken, for a new session of the topic; a conversation turn never
+     * writes them. `key` stands for those folders: a session started with
+     * another goes on for no turn of it. Only in a turn handed to a runtime
+     * that said it takes the field (`takes`); absent while the agent's memory
+     * is off, and when the turn may read none.
+     */
+    memory_folders: z
+      .object({
+        key: z.string().min(1).max(256),
+        folders: z.array(memoryFolderNameSchema).min(1),
+        index: z.string(),
+        files: z.array(
+          z
+            .object({
+              folder: memoryFolderNameSchema,
+              path: memoryPathSchema,
+              body: z.string(),
+            })
+            .strict(),
         ),
       })
       .strict()
@@ -600,10 +627,27 @@ export const conversationRuntimeTurnSchema = z
      */
     telemetry: claimTelemetrySchema.optional(),
     /**
+     * What an engine this turn starts is to send of itself, as a session claim
+     * says it. Never stored with the turn. Only in a turn handed to a runtime
+     * that said it takes the field (`takes`).
+     */
+    engine_telemetry: claimEngineTelemetrySchema.optional(),
+    /**
      * For a new session of the topic, which keeps it. Only in a turn handed to
      * a runtime that said it takes the field (`takes`).
      */
     hide_ask: hideAskSchema.optional(),
+    /**
+     * The read tools the engine is given without, by name: those of tasks,
+     * when the turn answers someone who may not see one. The server refuses
+     * them what they read either way. Only in a turn handed to a runtime that
+     * said it takes the field (`takes`).
+     */
+    left_out_tools: z
+      .array(z.string().min(1).max(64))
+      .min(1)
+      .max(32)
+      .optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -629,7 +673,10 @@ export const CONVERSATION_TURN_TAKES = [
   "instructions_bytes",
   "hide_ask",
   "beats_at_once",
+  "memory_folders",
   "telemetry",
+  "left_out_tools",
+  "engine_telemetry",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 
@@ -796,11 +843,13 @@ export const CONVERSATION_READ_TOOL_VALUES = [
 ] as const;
 export const conversationReadToolSchema = z.enum(CONVERSATION_READ_TOOL_VALUES);
 export type ConversationReadTool = z.infer<typeof conversationReadToolSchema>;
-/** The engine's names of the read tools: `mcp__conversation__<tool>`. */
-export const CONVERSATION_READ_TOOL_NAMES: readonly string[] =
-  CONVERSATION_READ_TOOL_VALUES.map(
-    (tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`,
-  );
+/** Those of them that read tasks. */
+export const CONVERSATION_TASK_READ_TOOL_VALUES = [
+  "list_open_tasks",
+  "read_task_progress",
+] as const satisfies readonly ConversationReadTool[];
+export type ConversationTaskReadTool =
+  (typeof CONVERSATION_TASK_READ_TOOL_VALUES)[number];
 const utf8 = new TextEncoder();
 /** How many thread reads one turn may make. */
 export const CONVERSATION_TURN_THREAD_READ_LIMIT = 2;
@@ -1076,10 +1125,15 @@ export type ConversationRuntimeLeaveResponse = z.infer<
 /**
  * A follow-up tool call. Its arguments are the follow-ups contract's, read
  * by the control host before anything is set, and refused when they do not
- * parse.
+ * parse. `local_until`: the runtime takes the answer's times in the zone of
+ * the person who asked; one older than this field sends none.
  */
 export const conversationFollowUpToolRequestSchema = z
-  .object({ ...leaseShape, args: z.record(z.string(), z.unknown()) })
+  .object({
+    ...leaseShape,
+    args: z.record(z.string(), z.unknown()),
+    local_until: z.literal(true).optional(),
+  })
   .strict();
 export type ConversationFollowUpToolRequest = z.infer<
   typeof conversationFollowUpToolRequestSchema
@@ -1089,7 +1143,9 @@ export type ConversationFollowUpToolRequest = z.infer<
  * note of the one it replaced there, to fold into the new one. `cancelled`,
  * and `none_set` when no follow-up was open in the thread. `reason` is a word
  * of the follow-ups contract or `tool_call_limit`, read as a word: a later
- * control host's is no error to a runtime that does not know it.
+ * control host's is no error to a runtime that does not know it. The `_local`
+ * times are on the clock of the person who asked, each with its zone, UTC
+ * where theirs is not known.
  */
 export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
   "outcome",
@@ -1098,6 +1154,8 @@ export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("set"),
         due_at: timestampSchema,
+        due_local: z.string().min(1).max(128).optional(),
+        now_local: z.string().min(1).max(128).optional(),
         replaced_note: z.string().max(TASK_INTERPRETATION_TEXT_MAX).nullable(),
       })
       .strict(),
@@ -1109,6 +1167,8 @@ export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
         reason: z.string().regex(/^[a-z_]{1,64}$/),
         /** With `too_far`: the latest time one may be set for now. */
         latest_at: timestampSchema.optional(),
+        /** With `too_soon`: the earliest time one may be set for now. */
+        earliest_local: z.string().min(1).max(128).optional(),
       })
       .strict(),
   ],
@@ -1117,15 +1177,9 @@ export type ConversationFollowUpToolResponse = z.infer<
   typeof conversationFollowUpToolResponseSchema
 >;
 
-/**
- * A wait tool call, its arguments the waits contract's, as a follow-up's.
- * `local_until`: the runtime takes `until_local` in the answer; one older
- * than this field sends none.
- */
+/** A wait tool call, its arguments the waits contract's, as a follow-up's. */
 export const conversationWaitToolRequestSchema =
-  conversationFollowUpToolRequestSchema.extend({
-    local_until: z.literal(true).optional(),
-  });
+  conversationFollowUpToolRequestSchema;
 /**
  * `waiting`: the agent goes on in the thread once it happens, by `until` at
  * the latest; `until_local` is that time in the zone of the person who asked,
@@ -1181,10 +1235,14 @@ export const SCHEDULED_WORK_REFUSAL_VALUES = [
   // Whether they are a member of the workspace could not be told, or they
   // are not.
   "person_unconfirmed",
+  // Another organization shares the channel, or Slack would not say.
+  "shared_channel",
   // Nothing with that id is told of where the turn is.
   "not_found",
   "account_not_linked",
   "no_right",
+  // They asked for the look back, and may see the agent or its place no more.
+  "out_of_sight",
   // It is stopped, or on, already.
   "already_stopped",
   "already_on",
@@ -1268,6 +1326,19 @@ export const conversationHandoffToolResponseSchema = z.discriminatedUnion(
 );
 export type ConversationHandoffToolResponse = z.infer<
   typeof conversationHandoffToolResponseSchema
+>;
+
+/**
+ * A tool's refusal as a runtime reads it when the tool's own schema does not
+ * take it: a later control host may give a reason this release does not know,
+ * or a field beside it, which is dropped.
+ */
+export const conversationToolRefusalReadSchema = z.object({
+  outcome: z.literal("refused"),
+  reason: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+});
+export type ConversationToolRefusalRead = z.infer<
+  typeof conversationToolRefusalReadSchema
 >;
 
 export const CONVERSATION_RUNTIME_ROUTE_PREFIX = "/conversation-runtime";

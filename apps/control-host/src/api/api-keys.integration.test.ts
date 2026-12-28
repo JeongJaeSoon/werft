@@ -475,10 +475,10 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     ).secret;
     const path = `/v1/receipts/${settingsReceiptId}`;
     const refused = await send("GET", path, bearer(ownersKey));
-    expect(refused.status).toBe(403);
+    expect(refused.status).toBe(404);
     expect(await errorOf(refused)).toMatchObject({
-      code: "FORBIDDEN",
-      details: { reason_code: "role" },
+      code: "NOT_FOUND",
+      details: null,
     });
     expect((await send("GET", path, asCookie(cookies.coOwner))).status).toBe(
       200,

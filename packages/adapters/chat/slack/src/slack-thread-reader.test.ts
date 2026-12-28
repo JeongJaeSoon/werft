@@ -31,7 +31,7 @@ import {
 } from "./slack-thread-reader.ts";
 import { fakeSlackValue } from "./testing/slack-fakes.ts";
 
-const BOT = ["xoxb", "test", "thread", "reader"].join("-");
+const BOT = `xoxb-${crypto.randomUUID()}`;
 const thread = { teamId: "T0ACME", channelId: "C0OPS", ts: "100.0" };
 const asked = {
   workspaceId: "w-1",
@@ -513,7 +513,7 @@ describe("createSlackThreadReader", () => {
               if (limited === "conversations.info") {
                 throw new SlackRateLimitedError(limited, 30);
               }
-              return "internal";
+              return { sharing: "internal", organizations: [] };
             },
             async userInfo() {
               calls.push("users.info");
@@ -788,6 +788,9 @@ describe("a conversation turn's read_thread over the Slack API", () => {
     const writers: PostWriter[] = [];
     const tools = createConversationReadTools({
       store: {
+        toolTurn: unused,
+        askersOf: unused,
+        threadHoldsTask: unused,
         admit: async () => ({ outcome: "admitted", turn }),
         recordDecision: unused,
         closeThreadReads: unused,
@@ -801,6 +804,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         endedTurns: unused,
         openTasks: unused,
         threadTask: unused,
+        unseenTasks: unused,
         postedReplies: unused,
         deletedReplyTurns: unused,
         previousTurn: unused,
@@ -886,8 +890,18 @@ describe("a conversation turn's read_thread over the Slack API", () => {
       note: READ_TOOL_DATA_NOTE,
       read: "thread",
       messages: [
-        { ts: "1765083600.000100", author: "U0ME", text: "mine" },
-        { ts: "1765083600.000200", author: "bot", text: "answer" },
+        {
+          ts: "1765083600.000100",
+          at: "2025-12-07 05:00 (UTC)",
+          author: "U0ME",
+          text: "mine",
+        },
+        {
+          ts: "1765083600.000200",
+          at: "2025-12-07 05:00 (UTC)",
+          author: "bot",
+          text: "answer",
+        },
       ],
     });
     expect(dm.warned).toEqual([]);

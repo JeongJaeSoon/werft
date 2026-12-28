@@ -5,12 +5,12 @@ import {
   agentIdSchema,
   pageSchema,
   paginationQuerySchema,
+  photoUrlSchema,
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
-import { photoUrlSchema } from "./workspaces.ts";
 
 // Teams: a group of people in a workspace. The team
 // managers of an agent's managing team, and of a team added to it, manage the
@@ -160,13 +160,14 @@ export const listTeamsQuerySchema = paginationQuerySchema.extend({
   }),
 });
 /**
- * A team manager as every member of the workspace reads it: the name and nothing
- * else. Their email is the member list's.
+ * A team manager as every member of the workspace reads it: the name and photo,
+ * and nothing else. Their email is the member list's.
  */
 export const teamManagerSchema = z
   .object({
     user_id: userIdSchema,
     display_name: z.string().nullable(),
+    photo_url: photoUrlSchema,
   })
   .strict();
 
@@ -180,7 +181,14 @@ export const teamListItemSchema = teamViewSchema
   .strict();
 
 /** The workspace's teams, by name then id. */
-export const listTeamsResponseSchema = pageSchema(teamListItemSchema);
+export const listTeamsResponseSchema = pageSchema(teamListItemSchema)
+  .extend({
+    total: z.number().int().nonnegative().optional().meta({
+      description:
+        "How many teams match, over every page. Absent from a server older than the field.",
+    }),
+  })
+  .strict();
 
 // ---------------------------------------------------------------------------
 // Who manages an agent: people named to it, and teams added to it
@@ -231,6 +239,7 @@ export const agentManagersViewSchema = z
                 "Only for those who read the member list (`member.manage`); absent for anyone else.",
             }),
             display_name: z.string().nullable(),
+            photo_url: photoUrlSchema,
             created_by: userIdSchema.nullable(),
             created_at: timestampSchema,
           })

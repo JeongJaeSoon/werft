@@ -1,8 +1,7 @@
 export const agentListKo = {
   "agents.title": "에이전트 관리",
   "agents.new": "새 에이전트",
-  "agents.intro":
-    "에이전트는 맡긴 세션을 하는 일꾼입니다. 관리자는 그 에이전트의 세션에서 온 요청에 답합니다.",
+  "agents.intro": "관리자는 그 에이전트의 세션에서 온 요청에 답합니다.",
   "agents.column.name": "에이전트",
   "agents.column.description": "소개",
   "agents.column.now": "지금",
@@ -12,7 +11,6 @@ export const agentListKo = {
   "agents.column.cost": "30일 비용",
   "agents.column.state": "상태",
   "agents.now": "진행 중 {running} · 답변 대기 {waiting}",
-  "agents.count": "{count}개",
   "agents.costSum": "비용 합계",
   "agents.costOf": "30일 비용은 세션과 대화의 비용을 더한 값입니다.",
   "agents.costWithheld": "볼 수 없음",
@@ -65,8 +63,7 @@ export const agentListKo = {
 export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.title": "Manage agents",
   "agents.new": "New agent",
-  "agents.intro":
-    "An agent runs the sessions people start with it. Its admins answer what its sessions ask.",
+  "agents.intro": "An agent's admins answer what its sessions ask.",
   "agents.column.name": "Agent",
   "agents.column.description": "About",
   "agents.column.now": "Now",
@@ -76,7 +73,6 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.column.cost": "30-day cost",
   "agents.column.state": "Status",
   "agents.now": "In progress {running} · Waiting for an answer {waiting}",
-  "agents.count": "{count} items",
   "agents.costSum": "Total cost",
   "agents.costOf":
     "The 30-day cost adds up the cost of sessions and conversations.",
@@ -164,7 +160,7 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.status.paused": "一時停止",
   "agents.status.archived": "アーカイブ済み",
   "agents.intro":
-    "エージェントは依頼されたセッションを行います。管理者はそのセッションからの依頼に回答します。",
+    "管理者は、そのエージェントのセッションからの依頼に回答します。",
   "agents.column.name": "エージェント",
   "agents.column.description": "紹介",
   "agents.column.now": "現在",
@@ -174,7 +170,6 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.column.cost": "30日間の費用",
   "agents.column.state": "状態",
   "agents.now": "進行中 {running} · 回答待ち {waiting}",
-  "agents.count": "{count}件",
   "agents.costSum": "費用合計",
   "agents.costOf": "30日間の費用は、セッションと会話の費用の合計です。",
   "agents.costWithheld": "表示できません",

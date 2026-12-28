@@ -12,6 +12,7 @@ import {
   Alert,
   AlertDescription,
   Badge,
+  Button,
   Combobox,
   ConfirmDialog,
   EmptyState,
@@ -24,12 +25,14 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
+import { Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   agentAdditionalTeamsQuery,
@@ -52,6 +55,7 @@ import {
 } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useManagesAgent } from "./agent-access.tsx";
+import { MemberPhoto } from "./agent-avatar.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import type { Outcome } from "./outcome.tsx";
 import { OPENS_ROW, ROW_LINK } from "./row-link.ts";
@@ -79,12 +83,29 @@ interface AdminListProps {
 
 export function AgentAdmins(props: AdminListProps) {
   const { t } = useI18n();
+  const { client } = useWerft();
+  const manages = useManagesAgent();
+  const read = useQuery(agentManagersQuery(client, props.agentId)).isSuccess;
+  const [picking, setPicking] = useState(false);
   return (
     <SettingsSection
       title={t("agentAdmins.title")}
       description={t("agentAdmins.intro")}
+      actions={
+        manages && read ? (
+          <Button
+            type="button"
+            variant="outline"
+            aria-expanded={picking}
+            onClick={() => setPicking(!picking)}
+          >
+            <Plus aria-hidden="true" />
+            {t("agentAdmins.add")}
+          </Button>
+        ) : undefined
+      }
     >
-      <AdminList {...props} />
+      <AdminList {...props} picking={picking} />
     </SettingsSection>
   );
 }
@@ -94,7 +115,11 @@ function AdminList({
   managingTeamId,
   notify,
   onOutcome,
-}: AdminListProps) {
+  picking,
+}: AdminListProps & {
+  /** The picker is open. It asks the server only then. */
+  readonly picking: boolean;
+}) {
   const manages = useManagesAgent();
   const { t } = useI18n();
   const { client } = useWerft();
@@ -112,9 +137,7 @@ function AdminList({
   // not leave a refused decision on every visit.
   const listsMembers = useHasPermission("member.manage");
   const listsTeams = useHasPermission("team.manage");
-  // The picker asks the server once someone reaches for it, a page of people
-  // and a page of teams at a time, as typing pauses.
-  const [picking, setPicking] = useState(false);
+  // A page of people and a page of teams at a time, as typing pauses.
   const [term, setTerm] = useState("");
   const q = term.trim() || undefined;
   const members = useInfiniteQuery({
@@ -225,6 +248,10 @@ function AdminList({
       picker.focus();
     }
   }, [change.isPending, pickerId]);
+
+  useEffect(() => {
+    if (picking) document.getElementById(pickerId)?.focus();
+  }, [picking, pickerId]);
 
   if (!managers.data || !agentTeams.data) {
     if (!unread?.error) return <StatusScreen kind="loading" />;
@@ -366,7 +393,9 @@ function AdminList({
     ...managingTeam.manager_names.map((name, at) => ({
       key: `m:${at}`,
       name: name ?? t("agentAdmins.unnamed"),
-      detail: null,
+      photo: undefined,
+      badges: null,
+      email: null,
       how: t("agentAdmins.viaTeam"),
       remove: undefined,
     })),
@@ -375,7 +404,12 @@ function AdminList({
       return {
         key: `u:${user.user_id}`,
         name,
-        detail: user.display_name === null ? null : (user.email ?? null),
+        photo: user.photo_url ?? undefined,
+        badges:
+          user.user_id === me?.user?.id ? (
+            <Badge>{t("members.you")}</Badge>
+          ) : null,
+        email: user.display_name === null ? null : (user.email ?? null),
         how: t("agentAdmins.direct"),
         remove: removeButton("users", user.user_id, name),
       };
@@ -383,7 +417,9 @@ function AdminList({
     ...added.map((row) => ({
       key: `t:${row.team_id}`,
       name: row.name,
-      detail: (
+      photo: undefined,
+      email: null,
+      badges: (
         <>
           <Badge>{t("agentAdmins.team")}</Badge>
           {row.team_id === managingTeamId ? (
@@ -396,7 +432,7 @@ function AdminList({
     })),
   ];
 
-  return (
+  const list = (
     <>
       {added
         .filter((row) => row.manager_names.length === 0)
@@ -426,15 +462,27 @@ function AdminList({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ key, name, detail, how, remove }) => (
+              {rows.map(({ key, name, photo, badges, email, how, remove }) => (
                 <TableRow key={key}>
-                  <TableCell summary={how}>
-                    {name}
-                    {detail ? (
-                      <Text as="span" variant="meta" className="ml-2">
-                        {detail}
+                  <TableCell
+                    lead={<MemberPhoto name={name} photo={photo} />}
+                    summary={<TableFacts facts={[how, email]} />}
+                  >
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <Text as="span" weight="medium">
+                        {name}
                       </Text>
-                    ) : null}
+                      {badges}
+                      {email ? (
+                        <Text
+                          as="span"
+                          variant="meta"
+                          className="max-md:hidden"
+                        >
+                          {email}
+                        </Text>
+                      ) : null}
+                    </span>
                   </TableCell>
                   <TableCell>{how}</TableCell>
                   {manages ? (
@@ -448,15 +496,13 @@ function AdminList({
           </Table>
         </TableContainer>
       )}
-      {manages ? (
-        // A form so the pointer and focus listeners sit on an element that may
-        // carry them; Enter never submits it (the picker takes the key).
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onPointerEnter={() => setPicking(true)}
-          onFocus={() => setPicking(true)}
-          onSubmit={(event) => event.preventDefault()}
-        >
+    </>
+  );
+
+  return (
+    <>
+      {manages && picking ? (
+        <div className="flex flex-wrap items-center gap-2">
           <label className="sr-only" htmlFor={pickerId}>
             {t("agentAdmins.pick")}
           </label>
@@ -516,8 +562,9 @@ function AdminList({
               {hint}
             </Text>
           ) : null}
-        </form>
+        </div>
       ) : null}
+      {list}
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => {
@@ -545,12 +592,7 @@ function AdminList({
  * The agents the viewer was named admin of. Admins hold the right
  * on every agent, so a list of some would mislead them and they get nothing.
  */
-export function AdministeredAgents({
-  showEmpty,
-}: {
-  /** Off where an empty section would only be noise (home). */
-  readonly showEmpty: boolean;
-}) {
+export function AdministeredAgents() {
   const { t } = useI18n();
   const { client } = useWerft();
   const everywhere = useHasPermission("agent.managers.manage");
@@ -560,7 +602,6 @@ export function AdministeredAgents({
   });
   if (everywhere || administered.isPending) return null;
   const items = administered.data?.items ?? [];
-  if (!administered.error && items.length === 0 && !showEmpty) return null;
 
   return (
     <Section title={t("agentAdmins.mine.title")}>

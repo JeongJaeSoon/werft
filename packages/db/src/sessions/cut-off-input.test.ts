@@ -40,8 +40,10 @@ import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { attemptRequestersOf } from "./attempt-requesters.ts";
 import {
+  CONTINUED_TRACE_LINE,
   CUT_OFF_INPUT_LINE,
   EDITED_INPUT_LINE,
+  LEFT_TRACE_LINE,
   NEW_WORKER_LINE,
 } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
@@ -278,6 +280,9 @@ describe("the turn right after a cut-off turn", () => {
   test("the continuation ([Continue]) runs the cut-off input alone", async () => {
     const worker = await runningTurn();
     await cutOff(worker);
+    expect(await publicTurn(worker.sessionId, "1")).not.toHaveProperty(
+      "may_have_reached_outside",
+    );
     const continued = await createPostgresSessionUnitOfWork(
       db,
     ).appendInputAtomic({
@@ -391,15 +396,21 @@ describe("a turn its worker ended for an object store it could not reach", () =>
       .set({ forwardAllowedAt: new Date() })
       .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
 
-  test("with a trace of reaching outside, a reply runs alone: its input is not put first, and the skip says why", async () => {
+  test("with a trace of reaching outside and nothing saved, a reply is told of the request before it, which is not run again, and the skip says why", async () => {
     const worker = await runningTurn();
     await leftTrace(worker.sessionId);
     await storageCut(worker);
+    expect(await publicTurn(worker.sessionId, "1")).toMatchObject({
+      may_have_reached_outside: true,
+    });
 
     await send(worker.sessionId, "second input");
-    const input = await delivered(await nextWorker(worker.sessionId));
+    const next = await nextWorker(worker.sessionId);
+    const input = await delivered(next);
     expect(input.turn_id).toBe("2");
-    expect(input.message).toBe("second input");
+    const told = `${LEFT_TRACE_LINE}\n\nfirst input\n\nThe new request:\n\nsecond input`;
+    expect(input.message).toBe(told);
+    expect((await delivered(next)).message).toBe(told);
     expect(await recordOf(worker.sessionId, 2)).toMatchObject({
       turn: 1,
       skipped: "left_trace",
@@ -409,29 +420,71 @@ describe("a turn its worker ended for an object store it could not reach", () =>
     });
   });
 
-  test("with a trace of reaching outside, [Continue] still runs its input again", async () => {
-    const worker = await runningTurn();
-    await leftTrace(worker.sessionId);
-    await storageCut(worker);
+  const goOnWith = async (sessionId: string, turn: number) => {
     const continued = await createPostgresSessionUnitOfWork(
       db,
     ).appendInputAtomic({
       principal: { ...OWNER, requestId: crypto.randomUUID() },
-      sessionId: worker.sessionId,
+      sessionId,
       idempotencyKey: crypto.randomUUID(),
-      payloadHash: "continue:1",
+      payloadHash: `continue:${turn}`,
       message: "",
-      continueTurn: 1,
+      continueTurn: turn,
       limits: LIMITS,
     });
     expect(continued.outcome).toBe("accepted");
+  };
 
-    const input = await delivered(await nextWorker(worker.sessionId));
-    expect(input.message).toBe("first input");
+  test("with a trace of reaching outside and nothing saved, [Continue] runs its input again, told to look first on every delivery", async () => {
+    const worker = await runningTurn();
+    await leftTrace(worker.sessionId);
+    await storageCut(worker);
+    await goOnWith(worker.sessionId, 1);
+
+    const next = await nextWorker(worker.sessionId);
+    const told = `${CONTINUED_TRACE_LINE}\n\nfirst input`;
+    expect((await delivered(next)).message).toBe(told);
+    expect((await delivered(next)).message).toBe(told);
     expect(await recordOf(worker.sessionId, 2)).toMatchObject({
       turn: 1,
       skipped: "continuation",
     });
+  });
+
+  test("a [Continue] cut off with no trace of its own still says what the run before it may have done", async () => {
+    const worker = await runningTurn();
+    await leftTrace(worker.sessionId);
+    await storageCut(worker);
+    await goOnWith(worker.sessionId, 1);
+    const second = await nextWorker(worker.sessionId);
+    await delivered(second);
+    await gateway.finalize(second.principal, {
+      ...second.scope,
+      turn_id: "2",
+      finalize_key: `${second.scope.attempt_id}:2`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "failed",
+        reason: TURN_STORAGE_UNAVAILABLE_REASON,
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+    await gateway.release(second.principal, {
+      ...second.scope,
+      reason: "Transcript mirror lost a batch to a storage outage",
+    });
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: second.executionId,
+      now: new Date(),
+    });
+    expect(await publicTurn(worker.sessionId, "2")).toMatchObject({
+      may_have_reached_outside: true,
+    });
+    await goOnWith(worker.sessionId, 2);
+    const { message } = await delivered(await nextWorker(worker.sessionId));
+    expect(message).toBe(`${CONTINUED_TRACE_LINE}\n\nfirst input`);
   });
 });
 
@@ -721,7 +774,7 @@ describe("a cut-off routine's run", () => {
 
     const reached = await runCutOffBehind({ forwardAllowedAt: new Date() });
     expect((await delivered(await nextWorker(reached))).message).toBe(
-      "second input",
+      `${LEFT_TRACE_LINE}\n\nthe run's input\n\nThe new request:\n\nsecond input`,
     );
     expect(await recordOf(reached, 3)).toMatchObject({
       turn: 2,

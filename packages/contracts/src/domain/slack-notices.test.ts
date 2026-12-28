@@ -12,7 +12,7 @@ import {
   budgetReserveNotice,
   budgetZeroNotice,
 } from "./slack-budget-notices.ts";
-import { approvalWaitText, cleanupNoticeText } from "./slack-dated-notices.ts";
+import { approvalWaitSaid, cleanupNoticeSaid } from "./slack-dated-notices.ts";
 import { listenChangedText, listenUndoneText } from "./slack-filled-notices.ts";
 import {
   SLACK_NOTICE_MESSAGES,
@@ -36,6 +36,7 @@ describe("slackNoticeFor", () => {
     ["stale_link", "session.submit", "connect", true],
     ["role", "session.submit", "noRequestRight", false],
     ["restricted_by_policy", "session.submit", "restrictedByAdmin", false],
+    ["share_view_only", "session.submit", "workViewOnly", false],
     ["surface_ceiling", "session.submit", "noRequestRight", false],
     ["role", "session.approve", "noApproveRight", false],
     ["surface_ceiling", "session.approve", "noApproveRight", false],
@@ -404,7 +405,9 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
   });
 });
 
-describe("approvalWaitText", () => {
+describe("approvalWaitSaid", () => {
+  const approvalWaitText = (...of: Parameters<typeof approvalWaitSaid>) =>
+    approvalWaitSaid(...of).text;
   const expiresAt = new Date("2026-12-09T03:04:59.900Z");
   const date =
     "<!date^1796785499^{date_short_pretty} {time}|2026-12-09 03:04 UTC>";
@@ -459,7 +462,9 @@ describe("approvalWaitText", () => {
   }
 });
 
-describe("cleanupNoticeText", () => {
+describe("cleanupNoticeSaid", () => {
+  const cleanupNoticeText = (...of: Parameters<typeof cleanupNoticeSaid>) =>
+    cleanupNoticeSaid(...of).text;
   const deleteAfter = new Date("2026-12-20T09:30:41.500Z");
   const date =
     "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";

@@ -19,10 +19,12 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionLinks, sessions, slackOutbox, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { emergencyStopHolds } from "../surface/emergency-stop-hold.ts";
 import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { slackSessionPurgeParticipation } from "../surface/session-purge-participation.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
+import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
@@ -526,6 +528,90 @@ describe("a notice's days", () => {
     expect(
       ms(row?.delete_after ?? null) - ms(row?.notice_settled_at ?? null),
     ).toBe(7 * DAY);
+  });
+
+  describe("[보안] under an emergency stop of its thread", () => {
+    const stopped = (on: boolean) =>
+      db.execute(sql`
+        UPDATE surface_bindings SET mode = ${on ? "off" : "on"},
+          emergency_stopped_at = ${on ? sql`now()` : sql`NULL`},
+          emergency_stop_reason = ${on ? "a drill" : null}`);
+
+    test("it is told only once the stop is over, and its days run from then", async () => {
+      const sessionId = await idleSession(40 * DAY);
+      await fixtureSessionThread(db, sessionId);
+      await stopped(true);
+      expect(await run(30)).toMatchObject({ notified: 0, waiting: 1 });
+      await pass(20 * DAY);
+      expect(await run(30)).toMatchObject({ notified: 0, deleted: 0 });
+      expect(await rowOf(sessionId)).toBeUndefined();
+      expect(await linesOf(sessionId)).toEqual([]);
+
+      await stopped(false);
+      await toldAndSent(sessionId, 30);
+      await pass(7 * DAY - HOUR);
+      expect(await run(30)).toMatchObject({ deleted: 0 });
+      await pass(2 * HOUR);
+      expect(await run(30)).toMatchObject({ deleted: 1 });
+    });
+
+    test("a line it ended counts for nothing: the session is told anew after it", async () => {
+      const sessionId = await idleSession(40 * DAY);
+      await fixtureSessionThread(db, sessionId);
+      expect((await run(30))?.notified).toBe(1);
+      await stopped(true);
+      await db.execute(sql`
+        UPDATE slack_outbox SET status = 'failed',
+          error_code = 'emergency_stopped'
+        WHERE session_id = ${sessionId}::uuid`);
+      expect(await run(30)).toMatchObject({ released: 1, notified: 0 });
+      await pass(20 * DAY);
+      expect(await run(30)).toMatchObject({ deleted: 0, notified: 0 });
+
+      await stopped(false);
+      await toldAndSent(sessionId, 30);
+      expect(await linesOf(sessionId)).toMatchObject([
+        { status: "failed" },
+        { status: "sent" },
+      ]);
+      expect((await rowOf(sessionId))?.slack_notice).toBe("sent");
+    });
+
+    test("a notice whose days run already is not let go", async () => {
+      const sessionId = await idleSession(40 * DAY);
+      await fixtureSessionThread(db, sessionId);
+      await toldAndSent(sessionId, 30);
+      await db.execute(sql`
+        UPDATE slack_outbox SET status = 'failed',
+          error_code = 'emergency_stopped'
+        WHERE session_id = ${sessionId}::uuid`);
+      await pass(HOUR);
+      expect(await run(30)).toMatchObject({ released: 0 });
+      expect((await rowOf(sessionId))?.slack_notice).toBe("sent");
+      // Nor what is kept of a session that was restored.
+      await db.execute(sql`
+        UPDATE session_cleanups SET state = 'restored', restored_at = now(),
+          slack_notice = 'pending'
+        WHERE session_id = ${sessionId}::uuid`);
+      await pass(HOUR);
+      expect(await run(30)).toMatchObject({ released: 0 });
+      expect((await rowOf(sessionId))?.state).toBe("restored");
+    });
+
+    test("a session with no thread is told on the console's list as ever", async () => {
+      const sessionId = await idleSession(40 * DAY);
+      const [agent] = await db.select().from(schema.agents);
+      const admin = await person(db, agent?.workspaceId ?? "", "owner");
+      await db.update(schema.agents).set({
+        status: "paused",
+        emergencyStoppedAt: new Date(),
+        emergencyStoppedBy: idOf(admin),
+        emergencyStopReason: "a drill",
+      });
+      expect(await emergencyStopHolds(db, sessionId)).toBe(true);
+      expect((await run(30))?.notified).toBe(1);
+      expect((await rowOf(sessionId))?.slack_notice).toBe("no_thread");
+    });
   });
 
   test("a notice's days, once set, are not set again", async () => {
@@ -1238,13 +1324,8 @@ describe("putting back a deleted session with a decision still open", () => {
 
 describe("a thread muted, or told of no turns", () => {
   // The fixture's thread: it hears of every turn.
-  const HEARS = { muted: false, reportMode: null, visibility: "full" } as const;
-  const SILENCED = [
-    { muted: true },
-    { reportMode: "none" },
-    // A summary link the start pass has not moved yet.
-    { visibility: "summary" },
-  ] as const;
+  const HEARS = { muted: false, reportMode: null } as const;
+  const SILENCED = [{ muted: true }, { reportMode: "none" }] as const;
 
   type Line = typeof slackOutbox.$inferSelect;
 

@@ -1,12 +1,12 @@
 export const workspaceGeneralKo = {
-  "workspace.sections": "일반 설정의 구역",
+  "workspace.sections": "이 쪽의 구역",
   "workspace.rename.action": "변경",
   "workspace.rename.title": "워크스페이스 이름 변경",
   "workspace.rename.hint":
     "콘솔에 보이는 이름만 바뀝니다. 워크스페이스 ID와 이미 만든 Slack 앱의 이름은 그대로입니다.",
   "workspace.rename.save": "저장",
   "workspace.rename.saving": "저장 중",
-  "workspace.rename.done": "워크스페이스 이름을 {name}(으)로 바꿨습니다.",
+  "workspace.rename.done": "워크스페이스 이름을 바꿨습니다: {name}",
   "workspace.rename.stale":
     "다른 사람이 먼저 이름을 바꿔 저장하지 않았습니다. 지금 이름은 {name}입니다. 그래도 바꾸려면 다시 저장하세요.",
   "workspace.rename.invalid":
@@ -83,7 +83,7 @@ export const workspaceGeneralEn: Record<
   keyof typeof workspaceGeneralKo,
   string
 > = {
-  "workspace.sections": "Sections of General",
+  "workspace.sections": "On this page",
   "workspace.rename.action": "Change",
   "workspace.rename.title": "Change workspace name",
   "workspace.rename.hint":
@@ -167,7 +167,7 @@ export const workspaceGeneralJa: Record<
   keyof typeof workspaceGeneralKo,
   string
 > = {
-  "workspace.sections": "一般設定のセクション",
+  "workspace.sections": "このページの項目",
   "workspace.rename.action": "変更",
   "workspace.rename.title": "ワークスペース名の変更",
   "workspace.rename.hint":

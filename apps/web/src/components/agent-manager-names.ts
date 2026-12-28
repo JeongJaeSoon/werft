@@ -26,17 +26,40 @@ function managersOf(
   return [...new Set(named)];
 }
 
-/** The people who manage the agent, five by name and the rest counted; "" when none is known. */
-export function useAgentManagerNames(agentId: string): string {
-  const { t, locale } = useI18n();
+/** The people who manage the agent, five by name and the rest counted; none when not known. */
+export function useAgentManagers(agentId: string): {
+  readonly people: readonly {
+    readonly name: string;
+    readonly photo: string | undefined;
+  }[];
+  readonly more: number;
+} {
   const { client } = useWerft();
   const people = useQuery(agentManagersQuery(client, agentId)).data;
   const teams = useQuery(agentAdditionalTeamsQuery(client, agentId)).data;
-  if (!people || !teams) return "";
+  if (!people || !teams) return { people: [], more: 0 };
   const managers = managersOf(people, teams);
   const names = managers.filter((name) => name !== null).slice(0, SHOWN);
+  return {
+    people: names.map((name) => ({
+      name,
+      // A team's people come by name alone, and a namesake has another face.
+      photo: teams.managing_team.manager_names.includes(name)
+        ? undefined
+        : (people.managers.find(
+            (user) => (user.display_name ?? user.email) === name,
+          )?.photo_url ?? undefined),
+    })),
+    more: managers.length - names.length,
+  };
+}
+
+/** `useAgentManagers` in one line of text; "" when none is known. */
+export function useAgentManagerNames(agentId: string): string {
+  const { t, locale } = useI18n();
+  const { people, more } = useAgentManagers(agentId);
   return adminNames(t, locale, {
-    owners: names,
-    more_owners: managers.length - names.length,
+    owners: people.map(({ name }) => name),
+    more_owners: more,
   });
 }

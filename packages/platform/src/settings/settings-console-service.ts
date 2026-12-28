@@ -18,6 +18,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   requirePermitted,
+  requirePermittedOnceConfirmed,
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../access-control/index.ts";
@@ -40,8 +41,7 @@ import {
 } from "../catalog/index.ts";
 import {
   type InstallationHostsCause,
-  installationHostsRetry,
-  installationHostsUnknown,
+  installationHostsRefusal,
 } from "../extensions/ports/installation-hosts.ts";
 import { rsaPrivateKey } from "../github/index.ts";
 import {
@@ -290,6 +290,10 @@ export function createSettingsConsoleService(deps: {
       kind: "workspace",
       id: caller.ownerId,
     });
+    return personOf(caller);
+  }
+
+  function personOf(caller: Caller): TeamActor {
     const userId = caller.actor?.userId;
     const workspaceId = caller.actor?.workspaceId;
     if (caller.subject.principal?.kind !== "user" || !userId || !workspaceId) {
@@ -443,11 +447,19 @@ export function createSettingsConsoleService(deps: {
       { network: ConnectionNetwork; acknowledgedPrivate: boolean } | undefined
     >,
   ): Promise<SettingsChangeResponse> {
-    const actor = await writer(caller, kind);
-    const entry = add();
-    const checked = headerValue(kind, entry.id, value);
-    if (!deps.secretStoreOn) throw SECRET_STORE_OFF();
-    const as = await registered?.(entry);
+    const { actor, entry, checked, as } = await requirePermittedOnceConfirmed(
+      deps.authorization,
+      caller,
+      ACTION[kind],
+      { kind: "workspace", id: caller.ownerId },
+      async () => {
+        const actor = personOf(caller);
+        const entry = add();
+        const checked = headerValue(kind, entry.id, value);
+        if (!deps.secretStoreOn) throw SECRET_STORE_OFF();
+        return { actor, entry, checked, as: await registered?.(entry) };
+      },
+    );
     return settled(
       as === undefined
         ? await store.create(entry, checked, actor)
@@ -483,12 +495,10 @@ export function createSettingsConsoleService(deps: {
         judged.problem === "installation_hosts_unavailable" ||
         judged.problem === "installation_hosts_pending"
       ) {
-        const retry = installationHostsRetry(judged.cause);
-        throw new SessionServiceError(
-          "BACKEND_UNAVAILABLE",
-          `connections.${id}.endpoint: ${installationHostsUnknown(judged.cause, judged.problem === "installation_hosts_pending")}; nothing was saved${retry === undefined ? "" : ", try again"}`,
-          retry,
-          { reason_code: judged.problem },
+        throw installationHostsRefusal(
+          { ...judged, problem: judged.problem },
+          (unknown) =>
+            `connections.${id}.endpoint: ${unknown}; nothing was saved`,
         );
       }
       throw judged.problem === "unreachable"
@@ -690,18 +700,19 @@ export function createSettingsConsoleService(deps: {
           outcome: error.reason,
           provider_status: error.status,
         });
-        const retryable =
+        const unavailable =
           error.reason === "provider_unreachable" ||
           error.reason === "provider_failed" ||
           error.reason === "installation_hosts_pending";
         throw new SessionServiceError(
-          retryable ? "BACKEND_UNAVAILABLE" : "BAD_REQUEST",
+          unavailable ? "BACKEND_UNAVAILABLE" : "BAD_REQUEST",
           error.message,
           undefined,
           {
             reason_code: error.reason,
             ...(error.status === null ? {} : { provider_status: error.status }),
           },
+          "models_not_listed",
         );
       }
       const saved = row.models ?? [];

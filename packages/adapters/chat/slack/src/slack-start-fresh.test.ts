@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
-import type {
-  SurfaceOutboxEntry,
-  SurfaceUnansweredTurn,
+import {
+  type SurfaceOutboxEntry,
+  type SurfaceUnansweredTurn,
+  wentOnFromSaveText,
 } from "@werft-ai/platform";
 import {
   enqueueSlackTurnAnswers,
@@ -76,7 +77,7 @@ test("a turn of unknown outcome with no save point is told in one line with no b
   expect(plain?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
 });
 
-test("the first answer after it opens with the earlier attempt, and with what is not known of it outside", async () => {
+test("the first answer after it tells under it of the earlier attempt, and of what is not known of it outside", async () => {
   const said = async (locale: "ko" | "en" | "ja", outsideUnknown: boolean) => {
     const [row] = await rowsFor([
       turn(2, {
@@ -89,21 +90,48 @@ test("the first answer after it opens with the earlier attempt, and with what is
     return row?.body.text;
   };
   expect(await said("ko", false)).toBe(
-    "앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요.\n\nDone.",
+    "Done.\n\n앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요.",
   );
   expect(await said("ko", true)).toBe(
-    "앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요. 바깥에 한 일이 있는지는 확인하지 못했어요.\n\nDone.",
+    "Done.\n\n앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요. 바깥에 한 일이 있는지는 확인하지 못했어요.",
   );
   expect(await said("en", true)).toBe(
-    "The earlier attempt was cut off before it answered. I read this thread and started again. I could not confirm whether it had already done anything outside.\n\nDone.",
+    "Done.\n\nThe earlier attempt was cut off before it answered. I read this thread and started again. I could not confirm whether it had already done anything outside.",
   );
   expect(await said("ja", true)).toBe(
-    "前回は返答する前に中断されました。このスレッドを読んで、新しく始めました。それまでに外部で何か行ったかどうかは確認できませんでした。\n\nDone.",
+    "Done.\n\n前回は返答する前に中断されました。このスレッドを読んで、新しく始めました。それまでに外部で何か行ったかどうかは確認できませんでした。",
   );
   const [next] = await rowsFor([
     turn(3, { state: "completed", events: answer("Done.") }),
   ]);
   expect(next?.body.text).toBe("Done.");
+});
+
+test("the first answer after a session went on from its last save says so under it, and a failed one does not", async () => {
+  const wentOnFrom = new Date("2026-12-26T05:02:00Z");
+  const said = async (locale: "ko" | "en" | "ja") => {
+    const [row] = await rowsFor([
+      turn(2, {
+        locale,
+        state: "completed",
+        events: answer("Done."),
+        wentOnFrom,
+      }),
+    ]);
+    return row?.body.text;
+  };
+  for (const locale of ["ko", "en", "ja"] as const) {
+    expect(await said(locale)).toBe(
+      `Done.\n\n${wentOnFromSaveText(locale, wentOnFrom)}`,
+    );
+  }
+  expect(await said("ko")).toMatch(
+    /마지막으로 저장한 때\(.+\)부터 이어서 했어요\. 그 뒤에 바꾼 파일은 남아 있지 않아요\.$/,
+  );
+  const [failed] = await rowsFor([
+    turn(2, { terminalReason: "execution_gone", wentOnFrom }),
+  ]);
+  expect(failed?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
 });
 
 test("a thread that hears only of its work's ends is told the same, once for the wait", async () => {

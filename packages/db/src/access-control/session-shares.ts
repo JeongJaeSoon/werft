@@ -2,7 +2,6 @@ import type {
   ConversationKind,
   ConversationTopicId,
   ListAuditTargetsResponse,
-  NewSessionShareScope,
   PendingRequestKind,
   SessionRelation,
   SessionShareScope,
@@ -66,13 +65,13 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
-  sessionCleanupHid,
   sessionFrozen,
   sessionHiddenByAdmin,
   sessionHidingOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { approverCandidatePages } from "./approver-candidates.ts";
+import { sessionCleanupHid } from "./cleaned-sessions.ts";
 import { codeChannelOpenTo, codeChannelPlaces } from "./code-channel-door.ts";
 import {
   channelKindOf,
@@ -82,6 +81,10 @@ import {
 } from "./conversation-visibility.ts";
 import { guestsAlone } from "./guest-work.ts";
 import { outsideKindOfUser } from "./linked-slack-accounts.ts";
+import {
+  sessionAccessOf,
+  sessionsOnlyViewedBy,
+} from "./memory-folder-readers.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { agentUsable, hasAgentRelation, workspaceAdmin } from "./relations.ts";
@@ -105,17 +108,11 @@ export function readScope(session: SQL, among: SQL = sql``): SQL {
 }
 
 /**
- * The share of work handed on: the one it is started with, a private
- * channel's staying its members' however public the channel is later. With
- * none, its person's alone in a direct message, else the workspace's, which
- * who sees the session it came from narrows (`sessionVisibleTo`).
+ * `readScope` of a session that may be purged, its share gone with its content:
+ * as the purge wrote it down, null for one from before it did.
  */
-export const handedScope = (start: {
-  shareScope?: "private" | "private_channel";
-  parentConversationId?: string;
-}) =>
-  start.shareScope ??
-  sql`CASE WHEN EXISTS (SELECT 1 FROM ${conversations} hdm WHERE hdm.id = ${start.parentConversationId ?? null}::uuid AND hdm.kind = 'dm') THEN 'private' ELSE 'workspace' END`;
+export const scopeOnceRead = (session: SQL): SQL =>
+  sql`(SELECT CASE WHEN pu.state IN ('purging', 'purged') THEN pu.share_scope ELSE ${readScope(session)} END FROM (SELECT 1) one LEFT JOIN session_cleanups pu ON pu.session_id = ${session}.id)`;
 
 // The share of the session the enclosing query reads from `sessions`.
 export const shareScope = readScope(sql`${sessions}`);
@@ -126,7 +123,16 @@ export const shareScope = readScope(sql`${sessions}`);
  * binding calls public. A kind not known counts as private, so it hides rather
  * than leaks. The one test of it, for every read and act.
  */
-export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
+export const behindPrivateChannel = behindDoor(shareScope);
+
+/** The same of a session that may be purged; null when nothing says. */
+export const onceBehindPrivateChannel = behindDoor(
+  scopeOnceRead(sql`${sessions}`),
+);
+
+function behindDoor(scope: SQL): SQL {
+  return sql`(${scope} = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
+}
 
 /** Its parent conversation is a channel a binding calls public. */
 export const inPublicChannel = sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${sessions}.parent_conversation_id AND oc.kind = 'channel' AND ${channelKindOf(sql`oc`)} = 'public_channel')`;
@@ -271,7 +277,7 @@ export function sessionVisibleTo(
  * handed work hands nothing on. A giver whose content is cleaned up lost its
  * share with it, so it lets nobody through.
  */
-const andOfGiver = (rule: SQL, giverRule: SQL): SQL =>
+export const andOfGiver = (rule: SQL, giverRule: SQL): SQL =>
   sql`(${rule} AND (${sessions}.handed_from_session_id IS NULL OR EXISTS (SELECT 1 FROM (SELECT giver.* FROM ${sessions} giver WHERE giver.id = ${sessions}.handed_from_session_id AND NOT ${sessionCleanedUp(sql`giver.id`)}) AS ${sql.identifier("sessions")} WHERE ${giverRule})))`;
 
 /**
@@ -398,8 +404,11 @@ export async function submittedSessionsInShare(
     ? await outsideKindOfUser(db, workspaceId, viewer.userId)
     : null;
   const outside = kind === "guest" || kind === "external";
+  const viewed = await sessionsOnlyViewedBy(db, sessionIds, viewer);
   return new Set(
-    rows.flatMap((row) => (row.closedToGuests && outside ? [] : [row.id])),
+    rows.flatMap((row) =>
+      (row.closedToGuests && outside) || viewed.has(row.id) ? [] : [row.id],
+    ),
   );
 }
 
@@ -842,48 +851,6 @@ export async function ownerPrivateChannels(
   });
 }
 
-/**
- * The share a new session starts with, and its creator's choice for the
- * next one, in the transaction that makes the session. No row is the
- * workspace default.
- */
-export async function writeStartShare(
-  tx: Database,
-  start: {
-    sessionId: string;
-    ownerId: string;
-    actor: { workspaceId: string | null; userId: string | null } | undefined;
-    scope: "private" | "private_channel" | undefined;
-    remember: NewSessionShareScope | undefined;
-  },
-): Promise<void> {
-  const { actor } = start;
-  if (start.scope !== undefined) {
-    if (!actor?.workspaceId) {
-      throw new Error("a share scope needs the session's workspace");
-    }
-    await tx.insert(sessionShares).values({
-      sessionId: start.sessionId,
-      ownerId: start.ownerId,
-      workspaceId: actor.workspaceId,
-      scope: start.scope,
-    });
-  }
-  if (start.remember === undefined) return;
-  if (!actor?.workspaceId || !actor.userId) {
-    throw new Error("a remembered share scope needs the person's membership");
-  }
-  await tx
-    .update(memberships)
-    .set({ newSessionShareScope: start.remember })
-    .where(
-      and(
-        eq(memberships.workspaceId, actor.workspaceId),
-        eq(memberships.userId, actor.userId),
-      ),
-    );
-}
-
 async function sessionChannels(
   db: Database,
   ownerId: string,
@@ -965,6 +932,11 @@ export function createPostgresSessionShareStore(
         )
         .limit(1);
       return row !== undefined;
+    },
+
+    async shareAccess(_ownerId, sessionId, viewer) {
+      const only = await sessionsOnlyViewedBy(db, [sessionId], viewer);
+      return only.size > 0 ? "view" : "continue";
     },
 
     async privateChannels(ownerId, sessionId) {
@@ -1051,6 +1023,7 @@ export function createPostgresSessionShareStore(
       );
     },
 
+    accessOf: (...asked) => sessionAccessOf(db, ...asked),
     set: (input) => setShare(db, input),
 
     async listForAdmin(ownerId, limit) {

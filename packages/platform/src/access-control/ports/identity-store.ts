@@ -263,12 +263,19 @@ export type NoticesEnded = { at: Date; byName: string | null };
 /**
  * Who became an admin, and by whom: a person who changed their role or
  * invited them, or with null the server's operator. `own_invite`: by an invite
- * of the person who is told.
+ * of the person who is told. `you_by_…`: the new admin is the person who is
+ * told.
  */
 export type NewAdminFacts = {
   owner_name: string;
   by_name: string | null;
-  via: "role_change" | "invite" | "own_invite" | "operator";
+  via:
+    | "role_change"
+    | "invite"
+    | "own_invite"
+    | "operator"
+    | "you_by_role_change"
+    | "you_by_operator";
 };
 export type NewAdmin = NewAdminFacts & { at: Date };
 
@@ -443,8 +450,6 @@ export type MemberRowRecord = MemberRecord & {
   /** The live teams they are in, by name. */
   teams: { id: string; name: string }[];
   lastActiveAt: Date | null;
-  /** The version of the member's photo; null when they have none. */
-  photoVersion: string | null;
 };
 
 /**
@@ -571,11 +576,18 @@ export interface InviteStore {
   }): Promise<RevokeInviteResult>;
   peekInvite(tokenHash: Uint8Array): Promise<InvitePeek>;
   acceptInvite(input: AcceptInviteInput): Promise<AcceptInviteResult>;
-  /** Throws InvalidCursorError for a cursor it did not mint. */
+  /**
+   * `total` counts every page. Throws InvalidCursorError for a cursor it did
+   * not mint.
+   */
   listMembers(
     workspaceId: string,
     query: ListMembersQuery,
-  ): Promise<{ items: MemberRowRecord[]; next_cursor: string | null }>;
+  ): Promise<{
+    items: MemberRowRecord[];
+    next_cursor: string | null;
+    total: number;
+  }>;
   changeMemberRole(input: {
     decision: UnrecordedAllow;
     userId: string;

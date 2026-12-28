@@ -1,5 +1,12 @@
+export { githubRefusalBy } from "@werft-ai/contracts/github-rules";
 // Moved to @werft-ai/ui; kept here for importers of this entry point.
 export { MoreLink } from "@werft-ai/ui";
+export {
+  AgentFace,
+  type AgentFaceProps,
+  AgentFigure,
+  type FacedAgent,
+} from "./agent-face.tsx";
 export {
   ApiErrorState,
   type ApiErrorStateProps,
@@ -35,10 +42,10 @@ export {
 export {
   CostliestSessionsCard,
   type CostliestSessionsCardProps,
+  CostliestSessionsList,
   CostReviewCard,
   type CostReviewCardProps,
-  SeatTimeByLevelCard,
-  SeatTimeByTeamCard,
+  SeatTimeCard,
   type SeatTimeCardProps,
   SessionLimitsCard,
   type SessionLimitsCardProps,
@@ -132,6 +139,14 @@ export {
   type ToolsSummaryProps,
 } from "./operations/tools-summary.tsx";
 export {
+  averageOf,
+  costMeasure,
+  hatchNote,
+  UsageBars,
+  usageCosts,
+  usageRows,
+} from "./operations/usage-bars.tsx";
+export {
   UsageBasis,
   type UsageBasisProps,
   UsageReadAt,
@@ -157,7 +172,19 @@ export {
 export {
   UsageCostTrend,
   type UsageCostTrendProps,
-} from "./operations/usage-daily-cost.tsx";
+} from "./operations/usage-cost-trend.tsx";
+export { USAGE_COST_TREND_MESSAGES } from "./operations/usage-cost-trend-messages.ts";
+export {
+  USAGE_DETAIL_KINDS,
+  type UsageDetailKind,
+  UsageDetails,
+  type UsageDetailsProps,
+} from "./operations/usage-details.tsx";
+export {
+  cacheHitRate,
+  UsageFigures,
+  type UsageFiguresProps,
+} from "./operations/usage-figures.tsx";
 export {
   USAGE_PERIODS,
   USAGE_SPLITS,
@@ -184,19 +211,7 @@ export {
 export {
   UsageToolCallsCard,
   type UsageToolCallsCardProps,
-  type UsageToolCallsView,
 } from "./operations/usage-tool-calls.tsx";
-export {
-  cacheHitRate,
-  UsageTotalsCard,
-  type UsageTotalsCardProps,
-} from "./operations/usage-totals.tsx";
-export {
-  CostLine,
-  UsageTrendCard,
-  type UsageTrendCardProps,
-  type UsageTrendKind,
-} from "./operations/usage-trend.tsx";
 export { ReceiptLink, type ReceiptLinkProps } from "./receipt/receipt-link.tsx";
 export {
   RECEIPT_OPERATION_LABEL,
@@ -231,7 +246,11 @@ export {
   useFollowEnd,
 } from "./session/follow-end.ts";
 export { Markdown, type MarkdownProps } from "./session/markdown.tsx";
-export { markdownPlainText } from "./session/markdown-text.ts";
+export {
+  type MarkdownPiece,
+  markdownPieces,
+  markdownPlainText,
+} from "./session/markdown-text.ts";
 export { Message, type MessageProps } from "./session/message.tsx";
 export {
   type QuestionAnswer,
@@ -285,6 +304,7 @@ export {
   StageIndicator,
   type StageIndicatorProps,
 } from "./session/stage-indicator.tsx";
+export { TalkState, type TalkStateProps } from "./session/talk-state.tsx";
 export {
   Timeline,
   type TimelineEntry,

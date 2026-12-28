@@ -22,6 +22,7 @@ import { SLACK_TOKEN_REVOKED_CODES } from "./slack-token-gone.ts";
 const SETTINGS_PATH = "/settings/workspace/integrations/slack";
 const LOGIN_METHODS_PATH = "/account#login-methods";
 const MEMBERS_PATH = "/members";
+const APPROVALS_PATH = "/agents/slack-approvals";
 
 export type NoticeWords = {
   title: string;
@@ -56,6 +57,12 @@ const added = (
   { facts }: Extract<MemberNotice, { kind: "admin_added" }>,
   words: Record<typeof facts.via, (name: string, by: string | null) => string>,
 ) => words[facts.via](facts.owner_name, facts.by_name);
+
+/** Whether the new admin is the person the notice goes to. */
+const ofReader = ({
+  facts: { via },
+}: Extract<MemberNotice, { kind: "admin_added" }>) =>
+  via === "you_by_role_change" || via === "you_by_operator";
 
 // Product copy. An admin who revoked a key is only "an admin", and why is
 // left to the console: the reason is free text somebody typed.
@@ -111,7 +118,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
           };
         case "admin_added":
           return {
-            title: "새 어드민이 생겼습니다",
+            title: ofReader(notice)
+              ? "어드민이 되었습니다"
+              : "새 어드민이 생겼습니다",
             body: added(notice, {
               role_change: (name, by) =>
                 `${by} 님이 ${name} 님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.`,
@@ -121,6 +130,10 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 `회원님이 어드민으로 초대한 ${name} 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 어드민에게 알리세요.`,
               operator: (name) =>
                 `서버 운영자가 ${name} 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.`,
+              you_by_role_change: (_you, by) =>
+                `${by} 님이 회원님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.`,
+              you_by_operator: () =>
+                "서버 운영자가 회원님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
             }),
             link: "구성원 열기",
             path: MEMBERS_PATH,
@@ -131,6 +144,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             body: `${notice.facts.by_name} 님이 ${workspace}의 Werft 앱을 Slack에서 해제했습니다. 이 앱의 마지막 알림입니다. 앱을 다시 설치할 때까지 보안 알림은 콘솔에만 보입니다. 모르는 일이라면 이 사람이나 다른 어드민에게 물어보세요.`,
             link: "Slack 설정 열기",
             path: SETTINGS_PATH,
+          };
+        case "slack_apps_to_approve":
+          return {
+            title: "승인할 Slack 앱이 있습니다",
+            body: `새 버전의 Werft에 Slack 권한이 더 필요합니다. 회원님이 승인할 앱은 ${notice.facts.count}개입니다. 승인하기 전에는 새 기능만 꺼져 있고 나머지는 그대로 움직입니다.`,
+            link: "Slack 앱 승인 열기",
+            path: APPROVALS_PATH,
           };
         case "test":
           return {
@@ -195,16 +215,22 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
           };
         case "admin_added":
           return {
-            title: "There is a new admin",
+            title: ofReader(notice)
+              ? "You are now an admin"
+              : "There is a new admin",
             body: added(notice, {
               role_change: (name, by) =>
-                `${by} made ${name} an admin. If you didn't expect this, ask them or another admin.`,
+                `${by} made ${name} an admin. If you didn't expect this, ask ${by} or another admin.`,
               invite: (name, by) =>
                 `${name} joined as an admin, invited by ${by}. If you didn't expect this, ask who invited them or another admin.`,
               own_invite: (name) =>
                 `${name} joined as an admin, invited by you. If you didn't send this invite, tell another admin right away.`,
               operator: (name) =>
                 `The server's operator made ${name} an admin. If you didn't expect this, ask the operator.`,
+              you_by_role_change: (_you, by) =>
+                `${by} made you an admin. If you didn't expect this, ask ${by} or another admin.`,
+              you_by_operator: () =>
+                "The server's operator made you an admin. If you didn't expect this, ask the operator.",
             }),
             link: "Open members",
             path: MEMBERS_PATH,
@@ -216,6 +242,18 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Open Slack settings",
             path: SETTINGS_PATH,
           };
+        case "slack_apps_to_approve": {
+          const { count } = notice.facts;
+          return {
+            title:
+              count === 1
+                ? "A Slack app is waiting for your approval"
+                : "Slack apps are waiting for your approval",
+            body: `The new version of Werft needs more Slack permissions. You have ${count === 1 ? "1 app" : `${count} apps`} to approve. Until then, only the new features are off and everything else keeps working.`,
+            link: "Open Slack app approvals",
+            path: APPROVALS_PATH,
+          };
+        }
         case "test":
           return {
             title: "This is a test notice",
@@ -279,7 +317,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
           };
         case "admin_added":
           return {
-            title: "新しい管理者が追加されました",
+            title: ofReader(notice)
+              ? "管理者になりました"
+              : "新しい管理者が追加されました",
             body: added(notice, {
               role_change: (name, by) =>
                 `${by} さんが${name} さんを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。`,
@@ -289,6 +329,10 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 `あなたが管理者として招待した${name} さんが参加しました。招待した覚えがない場合は、すぐに別の管理者に知らせてください。`,
               operator: (name) =>
                 `サーバーの運用者が${name} さんを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。`,
+              you_by_role_change: (_you, by) =>
+                `${by} さんがあなたを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。`,
+              you_by_operator: () =>
+                "サーバーの運用者があなたを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
             }),
             link: "メンバーを開く",
             path: MEMBERS_PATH,
@@ -299,6 +343,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             body: `${notice.facts.by_name} さんが${workspace}の Werft アプリを Slack から解除しました。このアプリからの最後の通知です。アプリを再インストールするまで、セキュリティ通知はコンソールにのみ表示されます。心当たりがない場合は、本人か別の管理者に確認してください。`,
             link: "Slack 設定を開く",
             path: SETTINGS_PATH,
+          };
+        case "slack_apps_to_approve":
+          return {
+            title: "承認待ちの Slack アプリがあります",
+            body: `新しいバージョンの Werft には Slack の権限の追加が必要です。あなたが承認するアプリは ${notice.facts.count} 個です。承認するまでは新機能だけがオフになり、ほかはそのまま動作します。`,
+            link: "Slack アプリの承認を開く",
+            path: APPROVALS_PATH,
           };
         case "test":
           return {
@@ -484,7 +535,7 @@ export function createSlackLastNotice(
     await deps.store.settle(claim, result).catch((error: unknown) =>
       deps.logger.warn("Slack member notice not settled", {
         id: claim.id,
-        error: error instanceof Error ? error.message : "error",
+        error,
       }),
     );
   };
@@ -523,6 +574,12 @@ export function createSlackMemberNotices(
       deadline: number;
     }): Promise<{ sent: number; unsent: number }> {
       await deps.store.collect(options.limit);
+      // Tried again on the next pass; the other notices go out meanwhile.
+      await deps.store.collectScopeAsks().catch((error: unknown) =>
+        deps.logger.warn("Slack approval notices not queued", {
+          error: error instanceof Error ? error.message : "error",
+        }),
+      );
       const swept = { sent: 0, unsent: 0 };
       for (let taken = 0; taken < options.limit; taken += 1) {
         if (Date.now() >= options.deadline) break;

@@ -236,7 +236,10 @@ function DomainList({
   return (
     <form className="flex w-full flex-col gap-4" onSubmit={submit} noValidate>
       <Field>
-        <p className="m-0 font-medium text-sm leading-snug" id={`${id}-title`}>
+        <p
+          className="m-0 font-medium text-control leading-5"
+          id={`${id}-title`}
+        >
           {t("workspace.webSearchDomains")}
         </p>
         <FieldDescription id={`${id}-hint`}>

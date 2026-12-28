@@ -4,6 +4,8 @@ import {
   type ListAdminSessionsResponse,
   type ListAuditTargetsResponse,
   type NewSessionShareScope,
+  type SessionShareAccess,
+  type SessionShareAccessQuery,
   type SessionShareView,
   type SetSessionShareRequest,
   type SetSessionShareResponse,
@@ -108,6 +110,22 @@ export function createSessionShareService(deps: {
       const share = await store.get(caller.ownerId, sessionId);
       if (!share) throw NOT_FOUND();
       return shareView(share);
+    },
+
+    async getShareAccess(
+      caller: Caller,
+      sessionId: string,
+      query: SessionShareAccessQuery,
+    ): Promise<SessionShareAccess> {
+      // Whom to share with is asked by who may share it.
+      await requirePermitted(authorization, caller, "session.share", {
+        kind: "session",
+        id: sessionId,
+      });
+      return store.accessOf(caller.ownerId, sessionId, {
+        userIds: query.user_ids ?? [],
+        teamIds: query.team_ids ?? [],
+      });
     },
 
     async setShare(

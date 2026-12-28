@@ -52,7 +52,10 @@ import {
   type WorkerHostOptions,
   type WorkerLogger,
 } from "../apps/worker/src/worker-host.ts";
-import { NEW_WORKER_LINE } from "../packages/db/src/sessions/cut-off-input.ts";
+import {
+  NEW_WORKER_LINE,
+  WENT_ON_LINE,
+} from "../packages/db/src/sessions/cut-off-input.ts";
 import { flowHarness } from "./flow-harness.ts";
 
 /**
@@ -539,6 +542,9 @@ integration(
       // answers late finds the idle timeout already over, and the same
       // capture is then taken before the idle exit instead.
       let idleTimeoutMs = 60_000;
+      // The work ends only once the turn's own capture has been asked for:
+      // one asked for later would find the run quiet already.
+      const turnEndCapture = Promise.withResolvers<void>();
 
       // Turn 1 ends with a background task alive. Later the engine answers
       // on its own, outside any turn, and the task leaves its list last: no
@@ -549,7 +555,14 @@ integration(
         engineSession: "engine-bg",
         checkpoints: (gateway) => {
           ported = namingPort(gateway);
-          return ported.port;
+          const { port } = ported;
+          return {
+            ...port,
+            capture: (preparation, context) => {
+              turnEndCapture.resolve();
+              return port.capture(preparation, context);
+            },
+          };
         },
         idleTimeoutMs: () => idleTimeoutMs,
         logger: {
@@ -569,7 +582,7 @@ integration(
             },
           },
           { type: "emit", message: await resultOf(1) },
-          { type: "delay", delayMs: 150 },
+          { type: "wait", until: turnEndCapture.promise },
           {
             type: "emit",
             message: {
@@ -1214,7 +1227,7 @@ integration(
 
     // This pins today's path; whichever option a fix adopts flips the marked
     // expectations (retry: one more capture; hold: the 202; show: attention).
-    test("a completed turn whose publish failed leaves an unannounced gap that becomes CONTEXT_GAP once its worker is replaced", async () => {
+    test("a completed turn whose publish failed leaves an unannounced gap, and the next worker goes on from the save before it", async () => {
       const created = await post("/v1/sessions", {
         repository_id: "sample-app",
         message: "first",
@@ -1306,27 +1319,34 @@ integration(
         ).status,
       ).toBe(202);
 
-      // 3. The worker is gone before any later publish succeeds: the
-      // replacement could only restore revision 0, so the session goes to
-      // an operator with CONTEXT_GAP and nothing is launched for it.
+      // 3. The worker is gone before any later publish succeeds: the session
+      // goes on from revision 0, with the message that waits.
       await confirmExecutionGone(flow.db, second.executionId);
       expect(await detail(sessionId)).toMatchObject({
-        admission_state: "recovery_required",
-        status: "failed",
+        admission_state: "active",
+        status: "queued",
         queued_turn_count: 1,
-        attention: {
-          code: "CONTEXT_GAP",
-          last_ran_turn_id: "2",
-          checkpointed_turn_id: "1",
-        },
+        attention: null,
+        continues_from_save: { waits: false, unconfirmed_work: [] },
         durability: {
-          checkpoint_pending_reason: "publish_failed",
+          checkpoint_pending_reason: null,
           checkpoint_revision: 0,
         },
       });
-      await expect(launchSession(flow.db, { sessionId })).rejects.toThrow(
-        "not launchable",
-      );
+      const restored = checkpointPort(true, 1, () => "engine-4c1e");
+      const third = await runWorker({
+        sessionId,
+        turn: 3,
+        engineSession: "engine-4c1e",
+        checkpoints: restored.port,
+      });
+      expect(restored.restores.map((r) => r?.revision ?? null)).toEqual([0]);
+      expect(third.summary.turns).toEqual([
+        { turnId: "3", status: "completed", reason: null },
+      ]);
+      const [asked] = third.runtime.inputs.map((input) => input.message);
+      expect(asked).toStartWith(WENT_ON_LINE);
+      expect(asked).toEndWith("third");
     }, 60_000);
   },
 );

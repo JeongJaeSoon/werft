@@ -1,4 +1,5 @@
 import type { ConversationTurnId, TaskProposalId } from "@werft-ai/contracts";
+import { messageOf } from "@werft-ai/runtime-core";
 import type {
   ClosedTaskProposal,
   TaskProposalStore,
@@ -51,7 +52,7 @@ export async function expireTaskProposals(input: {
     await input.messages.closeExpired(proposal).catch((error: unknown) => {
       unclosed.push({
         proposal,
-        error: error instanceof Error ? error.message : String(error),
+        error: messageOf(error),
       });
     });
   }

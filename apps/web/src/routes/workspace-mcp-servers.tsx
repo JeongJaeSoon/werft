@@ -29,10 +29,13 @@ import {
   NativeSelectOption,
   Section,
   Skeleton,
+  type StatusDotStatus,
+  StatusText,
   Table,
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -48,7 +51,6 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
-import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { AgentNames } from "../components/using-agents.tsx";
 import {
   isMessageKey,
@@ -57,7 +59,11 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
-import { ConnectImported, uncheckedState } from "./workspace-mcp-connect.tsx";
+import {
+  ConnectImported,
+  PrivateAddressDialog,
+  uncheckedState,
+} from "./workspace-mcp-connect.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -174,7 +180,6 @@ export function WorkspaceMcpServers() {
       actions={
         <Button
           type="button"
-          variant="outline"
           onClick={(event) => {
             report(null);
             setOpener(event.currentTarget);
@@ -290,7 +295,11 @@ function ServersTable({
   );
 }
 
-const CELL = `${PHONE_LINE} whitespace-normal`;
+const STATE_DOT = {
+  none: "idle",
+  active: "done",
+  needs_reauth: "wait",
+} as const satisfies Record<keyof typeof MCP_STATE_BADGE, StatusDotStatus>;
 
 function ServerRow({
   server,
@@ -301,11 +310,39 @@ function ServerRow({
 }) {
   const { t } = useI18n();
   const { state } = server.connection;
+  const auth = authName(t, server.auth_kind);
+  const tools = server.unchecked
+    ? t("workspaceMcp.unchecked.toolsUnread")
+    : server.tools.length;
+  const layers =
+    server.auth_kind === "none" || !server.connection_layers
+      ? null
+      : layersText(t, server.connection_layers);
   return (
-    <TableRow className={PHONE_ROW}>
-      <TableCell className={`${CELL} py-2`}>
-        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
-          <TextLink asChild variant="table" className="wrap-anywhere">
+    <TableRow>
+      <TableCell
+        className="whitespace-normal md:py-2"
+        summary={
+          <TableFacts
+            facts={[
+              auth,
+              server.unchecked
+                ? tools
+                : `${t("workspaceMcp.column.tools")} ${tools}`,
+              server.agents?.length ? (
+                <AgentNames key="agents" agents={server.agents} />
+              ) : null,
+              layers === null ? null : `${t("workspaceMcp.layers")} ${layers}`,
+            ]}
+          />
+        }
+      >
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <TextLink
+            asChild
+            variant="table"
+            className="wrap-anywhere text-foreground"
+          >
             <Link
               to="/settings/workspace/mcp-servers/$serverId"
               params={{ serverId: server.id }}
@@ -316,57 +353,30 @@ function ServerRow({
           <Text as="span" variant="meta" className="wrap-anywhere">
             {new URL(server.url).host}
           </Text>
-        </div>
+        </span>
       </TableCell>
-      <TableCell keepOnPhone className={CELL}>
-        <span className="flex flex-wrap items-center gap-1">
+      <TableCell keepOnPhone className="whitespace-normal">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-md:flex-col max-md:items-end">
           {server.unchecked ? (
-            <Badge variant="amber">{t(uncheckedState(server))}</Badge>
+            <StatusText status="wait">{t(uncheckedState(server))}</StatusText>
           ) : (
-            <Badge variant={MCP_STATE_BADGE[state]}>
+            <StatusText status={STATE_DOT[state]}>
               {t(`workspaceMcp.state.${state}`)}
-            </Badge>
+            </StatusText>
           )}
           {server.session_left_out ? (
             <Badge variant="amber">{t("workspaceMcp.leftOut.short")}</Badge>
           ) : null}
         </span>
       </TableCell>
-      <TableCell
-        keepOnPhone
-        className={CELL}
-        data-label={t("workspaceMcp.column.auth")}
-      >
-        {authName(t, server.auth_kind)}
-      </TableCell>
-      <TableCell
-        keepOnPhone
-        variant="nowrap"
-        className={PHONE_LINE}
-        data-label={t("workspaceMcp.column.tools")}
-      >
-        {server.unchecked
-          ? t("workspaceMcp.unchecked.toolsUnread")
-          : server.tools.length}
-      </TableCell>
-      <TableCell
-        keepOnPhone
-        className={`${CELL} max-md:group-data-[stack]/table:flex`}
-        data-label={t("usingAgents.title")}
-      >
+      <TableCell className="whitespace-normal">{auth}</TableCell>
+      <TableCell variant="nowrap">{tools}</TableCell>
+      <TableCell className="whitespace-normal">
         <AgentNames agents={server.agents} />
       </TableCell>
-      <TableCell
-        keepOnPhone
-        className={CELL}
-        data-label={t("workspaceMcp.layers")}
-      >
-        {server.auth_kind === "none" || !server.connection_layers
-          ? "—"
-          : layersText(t, server.connection_layers)}
-      </TableCell>
+      <TableCell className="whitespace-normal">{layers ?? "—"}</TableCell>
       {connect === null ? null : (
-        <TableCell keepOnPhone variant="nowrap" className={PHONE_LINE}>
+        <TableCell keepOnPhone={server.unchecked === true} variant="nowrap">
           {server.unchecked ? (
             <ConnectImported server={server} onOutcome={connect} />
           ) : null}
@@ -736,6 +746,23 @@ export function SetClient({
   );
 }
 
+type RegisterBody = { name: string; url: string } & (
+  | {
+      auth_kind: "bearer";
+      token: string;
+      accepted_auth_kinds?: (typeof CONNECTION_KINDS)[number][];
+    }
+  | {
+      auth_kind: "oauth";
+      scope?: string;
+      accepted_auth_kinds?: (typeof CONNECTION_KINDS)[number][];
+    }
+  | { auth_kind: "none" }
+);
+
+const unacknowledged = (refusal: ApiError) =>
+  reasonCode(refusal) === "private_address_unacknowledged";
+
 function RegisterServer({
   open,
   onOpenChange,
@@ -761,9 +788,19 @@ function RegisterServer({
   const [alsoOauth, setAlsoOauth] = useState(true);
   const [alsoBearer, setAlsoBearer] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The private address the person said they run; another one is asked about.
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  // The request the server answered as private, sent again once confirmed.
+  const [held, setHeld] = useState<{
+    readonly url: string;
+    /** What to register; none while the address is only being checked. */
+    readonly body?: RegisterBody;
+  } | null>(null);
   const reset = () => {
     setUrl("");
     setFound(null);
+    setConfirmed(null);
+    setHeld(null);
     setError(null);
     setAlsoOauth(true);
     setAlsoBearer(false);
@@ -771,41 +808,29 @@ function RegisterServer({
   const discover = useMutation<
     DiscoverWorkspaceMcpServerResponse,
     ApiError,
-    string
+    { url: string; acknowledge_private?: true }
   >({
-    mutationFn: (target) =>
-      unwrap(
-        client.POST("/v1/workspace/mcp-servers/discover", {
-          body: { url: target },
-        }),
-      ),
-    onSuccess: (answer) => {
+    mutationFn: (body) =>
+      unwrap(client.POST("/v1/workspace/mcp-servers/discover", { body })),
+    onSuccess: (answer, asked) => {
+      setHeld(null);
+      setConfirmed(asked.acknowledge_private ? answer.url : null);
       setFound(answer);
       setUrl(answer.url);
       setKind(answer.oauth === null ? "bearer" : "oauth");
     },
-    onError: (failure) => setError(workspaceMcpRefusal(t, failure, role)),
+    onError: (failure, asked) => {
+      if (unacknowledged(failure)) {
+        setHeld({ url: asked.url });
+        return;
+      }
+      setHeld(null);
+      setError(workspaceMcpRefusal(t, failure, role));
+    },
   });
   const create = useServerWrite(
-    (
-      api,
-      body:
-        | {
-            name: string;
-            url: string;
-            auth_kind: "bearer";
-            token: string;
-            accepted_auth_kinds?: (typeof CONNECTION_KINDS)[number][];
-          }
-        | {
-            name: string;
-            url: string;
-            auth_kind: "oauth";
-            scope?: string;
-            accepted_auth_kinds?: (typeof CONNECTION_KINDS)[number][];
-          }
-        | { name: string; url: string; auth_kind: "none" },
-    ) => unwrap(api.POST("/v1/workspace/mcp-servers", { body })),
+    (api, body: RegisterBody & { acknowledge_private?: true }) =>
+      unwrap(api.POST("/v1/workspace/mcp-servers", { body })),
     {
       onDone: (server) => {
         reset();
@@ -824,9 +849,24 @@ function RegisterServer({
           ),
         });
       },
-      onRefused: setError,
+      onRefused: (text, refusal) => {
+        if (unacknowledged(refusal)) return;
+        setHeld(null);
+        setError(text);
+      },
     },
   );
+  const register = (body: RegisterBody, sure = confirmed === body.url) =>
+    create.mutate(
+      { ...body, ...(sure ? { acknowledge_private: true } : {}) },
+      {
+        onError: (refusal) => {
+          if (unacknowledged(refusal)) setHeld({ url: body.url, body });
+        },
+        // The settled write and its token leave the mutation cache.
+        onSettled: () => create.reset(),
+      },
+    );
   const oauth = found?.oauth ?? null;
   return (
     <FormDialog
@@ -853,7 +893,7 @@ function RegisterServer({
       onSubmit={(form) => {
         setError(null);
         if (found === null) {
-          discover.mutate(url.trim());
+          discover.mutate({ url: url.trim() });
           return;
         }
         const name = String(form.get("name")).trim();
@@ -862,26 +902,23 @@ function RegisterServer({
           return;
         }
         if (kind === "none") {
-          create.mutate({ name, url: found.url, auth_kind: "none" });
+          register({ name, url: found.url, auth_kind: "none" });
           return;
         }
         if (kind === "bearer") {
-          create.mutate(
-            {
-              name,
-              url: found.url,
-              auth_kind: "bearer",
-              token: String(form.get("token")),
-              ...(alsoOauth && found.oauth !== null
-                ? { accepted_auth_kinds: [...CONNECTION_KINDS] }
-                : {}),
-            },
-            { onSettled: () => create.reset() },
-          );
+          register({
+            name,
+            url: found.url,
+            auth_kind: "bearer",
+            token: String(form.get("token")),
+            ...(alsoOauth && found.oauth !== null
+              ? { accepted_auth_kinds: [...CONNECTION_KINDS] }
+              : {}),
+          });
           return;
         }
         const scope = String(form.get("scope") ?? "").trim();
-        create.mutate({
+        register({
           name,
           url: found.url,
           auth_kind: "oauth",
@@ -1035,6 +1072,18 @@ function RegisterServer({
           ) : null}
         </>
       )}
+      <PrivateAddressDialog
+        url={held?.url ?? null}
+        busy={discover.isPending || create.isPending}
+        onCancel={() => setHeld(null)}
+        onConfirm={() => {
+          if (held === null) return;
+          setError(null);
+          if (held.body === undefined)
+            discover.mutate({ url: held.url, acknowledge_private: true });
+          else register(held.body, true);
+        }}
+      />
     </FormDialog>
   );
 }

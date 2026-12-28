@@ -51,7 +51,7 @@ const USAGE = `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
                    it is for the primary owner alone, who signs in with one: name them first with
                    main.ts admin set-primary-owner --email <address>
 Environment: DATABASE_URL (required)
-Output: one line of JSON on stdout. reset-password's line carries the token: keep it out of logs.
+Output: one line of JSON on stdout. reset-password's line carries the token; keep it out of logs.
 Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usage;
             3 no such provider, or no live owner with that address;
             4 passwords are closed and that owner is not the primary owner`;

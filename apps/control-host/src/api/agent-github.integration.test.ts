@@ -693,7 +693,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         change: "settings",
         agent_settings_revision: 1,
         before: null,
-        after: { push_approval: false, start_repository_id: null },
+        after: { push_attached: "allow", start_repository_id: null },
       },
     });
     expect(receipt?.actor?.actor_user_id).toBe(adminId);

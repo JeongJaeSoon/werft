@@ -35,6 +35,7 @@ import {
   createPostgresAgentStore,
   createPostgresSessionReader,
 } from "../index.ts";
+import { sessionPackagesSwitch } from "../package-security/index.ts";
 import * as schema from "../schema.ts";
 import {
   agentActivationEvents,
@@ -60,7 +61,6 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { sessionPackagesSwitch } from "../sessions/package-holds.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import {
@@ -1040,7 +1040,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         agentId,
         workspaceId,
         repositories,
-        pushApproval: true,
         features: {
           workflows: false,
           actions: false,

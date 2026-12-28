@@ -23,12 +23,13 @@
 | `reactions` | 부탁한 글에 일의 상태를 이모지로 단다 | `reactions:write` | 이모지 없이 답한다 |
 | `direct_messages` | 웹에서 먼저 쓴 글을 Slack DM에 남기고, 한 사람에게 보내는 알림을 앱의 DM으로 보낸다 | `im:write` | 알림은 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남는다 |
 | `files` | 글에 붙인 파일을 읽는다 | `files:read` | 읽지 못한 파일의 이름과 까닭을 답에 적는다 |
+| `send_files` | 에이전트가 고른 파일을 답 바로 아래에 올린다 | `files:write` | 파일을 올리지 않고, 올릴 수 있다고 말하지 않는다 |
 | `quick_asks` | 다른 사람의 글에 붙인 이모지와 메시지의 ⋯ 메뉴로 부탁을 받는다 | `reactions:read`, `commands` | 멘션과 스레드의 글로만 부탁을 받는다 |
 | `code_channels` | 사람이 부탁하면 하던 일을 코드 채널로 옮긴다 | `code_channels:manage` | 스레드에서 그대로 일하고, 부탁한 사람에게 까닭을 말한다 |
 | `channel_search` | 에이전트가 들어가지 않은 공개 채널의 글도 찾는다 | `search:read.public` | 들어가 있는 채널만 읽는다 |
 <!-- features:end -->
 
-지금 `held`인 기능은 없습니다. `channel_search`의 `setting`은 워크스페이스와 에이전트의 "Slack 채널 검색"이 모두 켜져 있을 때 켜집니다. 꺼 둔 에이전트의 앱에는 이 권한을 묻지 않고, 나중에 켜면 그 앱을 한 번 더 승인합니다.
+지금 `held`인 기능은 없습니다. `channel_search`의 `setting`은 워크스페이스의 "공개 채널 검색"과 에이전트의 "Slack 채널 검색"이 모두 켜져 있을 때 켜집니다. 꺼 둔 에이전트의 앱에는 이 권한을 묻지 않고, 나중에 켜면 그 앱을 한 번 더 승인합니다.
 
 `code_channels:manage`를 묻는 앱의 설정에는 `features.code_channels.enabled`도 들어갑니다.
 
@@ -85,4 +86,4 @@ Slack 앱을 만드는 토큰을 쓸 수 없으면 앱 설정을 보내지 못�
 1. `SLACK_FEATURES`에 `held: true`로 더하고, 이름을 `SLACK_FEATURE_ID_VALUES`에도 더합니다. 둘이 다르면 타입 검사가 실패합니다. 이 문서의 표와 콘솔의 글(`apps/web/src/i18n/slack-approvals.ts`)에도 더합니다. 콘솔의 글은 한국어, 영어, 일본어 가운데 하나라도 빠지면 타입 검사가 실패합니다.
 2. 기능의 코드는 `slackAppCan`이나 `slackAppCanSql`로만 켜고 끕니다. 권한 이름을 다시 적지 않습니다.
 3. 여러 기능의 권한을 묻게 되면 `held`를 PR 하나에서 함께 풉니다. 그러면 사람이 앱마다 한 번만 승인합니다.
-4. 그 PR에는 변경 기록의 "운영자가 할 일"이 있어야 합니다. 새로 묻는 권한과 다시 승인하라는 말이 없으면 `tests/slack-reapproval-notice.test.ts`가 실패합니다.
+4. 그 PR에는 변경 기록의 "운영자가 꼭 할 일"이 있어야 합니다. 새로 묻는 권한과 다시 승인하라는 말이 없으면 `tests/slack-reapproval-notice.test.ts`가 실패합니다.

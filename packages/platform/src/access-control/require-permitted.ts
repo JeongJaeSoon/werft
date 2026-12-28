@@ -12,6 +12,7 @@ import type { ActingManager } from "./ports/identity-store.ts";
 import {
   AuthorizationUndecidedError,
   NOT_FOUND,
+  reasonCodeOf,
   SessionServiceError,
 } from "./service-errors.ts";
 
@@ -25,14 +26,15 @@ export function agentPrivateError(): SessionServiceError {
   );
 }
 
-export function isAgentPrivate(error: unknown): error is SessionServiceError {
-  return (
-    error instanceof SessionServiceError &&
-    error.code === "FORBIDDEN" &&
-    (error.details as { reason_code?: unknown } | undefined)?.reason_code ===
-      "agent_private"
-  );
-}
+export const isAgentPrivate = (error: unknown): error is SessionServiceError =>
+  refusalReasonOf(error) === "agent_private";
+
+/** Why the policy refused, by the FORBIDDEN it threw; null for anything else. */
+export const refusalReasonOf = (error: unknown): unknown =>
+  error instanceof SessionServiceError && error.code === "FORBIDDEN"
+    ? ((error.details as { reason_code?: unknown } | undefined)?.reason_code ??
+      "error")
+    : null;
 
 // Service entries authorize before store calls, except receipt reads that
 // must resolve their target before authorizing disclosure. Over HTTP the edge has
@@ -51,20 +53,60 @@ export async function requirePermitted(
 }
 
 /**
- * Whether the policy would allow the action, recording nothing: for a
- * service choosing which of two actions to require. A store it could not
- * read is passed on as for requirePermitted.
+ * What the policy would decide on the action, recording nothing; null where
+ * it could not. A store it could not read is passed on as for
+ * requirePermitted.
  */
-export async function wouldAllow(
+export async function wouldDecide(
   authorization: AuthorizationPolicy,
   caller: Caller,
   action: AuthorizationAction,
   resource: Omit<AuthorizationResource, "owner_scope">,
-): Promise<boolean> {
-  const decision = await authorization
+): Promise<AuthorizationDecision | null> {
+  return authorization
     .authorize(requestOf(caller, action, resource), { record: false })
     .catch(refusedUnlessUndecided);
-  return decision?.outcome === "allow";
+}
+
+/**
+ * Whether the policy would allow the action, as wouldDecide has it: for a
+ * service choosing which of two actions to require.
+ */
+export async function wouldAllow(
+  ...asked: Parameters<typeof wouldDecide>
+): Promise<boolean> {
+  return (await wouldDecide(...asked))?.outcome === "allow";
+}
+
+/**
+ * requirePermitted for an act that may first ask whether a private address is
+ * meant. `checks` is what the act settles before it sends or saves anything:
+ * a request that ends in that question did nothing, so its allow is not kept.
+ * However else they end, the decision is kept first.
+ */
+export async function requirePermittedOnceConfirmed<T>(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  action: AuthorizationAction,
+  resource: Omit<AuthorizationResource, "owner_scope">,
+  checks: () => Promise<T>,
+): Promise<T> {
+  const asked = [authorization, caller, action, resource] as const;
+  if (!(await wouldAllow(...asked))) {
+    await requirePermitted(...asked);
+    return checks();
+  }
+  const [checked] = await Promise.allSettled([checks()]);
+  if (
+    checked.status === "rejected" &&
+    checked.reason instanceof SessionServiceError &&
+    reasonCodeOf(checked.reason.details) === "private_address_unacknowledged"
+  ) {
+    throw checked.reason;
+  }
+  await requirePermitted(...asked);
+  if (checked.status === "rejected") throw checked.reason;
+  return checked.value;
 }
 
 const roleOf = ({ subject: { principal } }: Caller) =>

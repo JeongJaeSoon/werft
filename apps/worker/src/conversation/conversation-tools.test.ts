@@ -42,6 +42,7 @@ function tools(
       decisions.push({ turn, decision });
       return decide();
     },
+    followUpTool: async () => ({ outcome: "none_set" }),
     waitTool: async () => ({ outcome: "none_set" }),
     scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
     handoffTool: async () => ({ outcome: "turn_not_held" }),
@@ -851,6 +852,7 @@ describe("[보안] a decision that copies a post a search found", () => {
         decisions.push(decision);
         return { outcome: "accepted" };
       },
+      followUpTool: async () => ({ outcome: "none_set" }),
       waitTool: async () => ({ outcome: "none_set" }),
       scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
       handoffTool: async () => ({ outcome: "turn_not_held" }),
@@ -1003,6 +1005,7 @@ describe("[보안] a report of a channel that copies a post it read", () => {
         decisions.push(decision);
         return { outcome: "accepted" };
       },
+      followUpTool: async () => ({ outcome: "none_set" }),
       waitTool: async () => ({ outcome: "none_set" }),
       scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
       handoffTool: async () => ({ outcome: "turn_not_held" }),

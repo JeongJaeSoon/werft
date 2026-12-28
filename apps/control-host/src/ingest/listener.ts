@@ -1,32 +1,51 @@
 // The telemetry ingest listener's request handler: a fetch function with no
 // Bun or Postgres in it. `worker -> POST /v1/traces (OTLP/JSON, bearer session
-// credential) -> checks -> rewrite -> queue -> collector`. It answers from
-// local state only; the collector is behind the queue. The conversation
-// runtime sends one turn's spans per request the same way, under its own
-// bearer and that turn's lease. Each credential has a lane of its own
-// (attempt-lane.ts, conversation-lane.ts); this file picks one by the bearer
-// and runs the rest alike.
+// credential) -> checks -> rewrite -> queue -> monitoring tool`, and the log's
+// lines the same way at /v1/logs. It answers from local state only; the tool
+// is behind the queue. The conversation runtime sends one turn's spans per
+// request the same way, under its own bearer and that turn's lease. Each
+// credential has a lane of its own (attempt-lane.ts, conversation-lane.ts,
+// own-process-lane.ts); this file picks one by the bearer and runs the rest
+// alike.
 
-import type { ApiErrorCode } from "@werft-ai/contracts";
-import type { ContentMode, IngestSizes } from "@werft-ai/observability";
+import type { ApiErrorCode, MonitoringSignal } from "@werft-ai/contracts";
+import {
+  type IngestSizes,
+  logLinesOf,
+  withoutWords,
+} from "@werft-ai/observability";
+import { LOG_LINES_BYTES } from "@werft-ai/system/log-forward";
 import {
   type ListenerLogger,
   listenerProblem,
 } from "../api/listener-problem.ts";
 import { attemptLane } from "./attempt-lane.ts";
-import { conversationTurnLane, leaseOf } from "./conversation-lane.ts";
+import {
+  conversationTurnLane,
+  leaseOf,
+  runtimeLinesGrant,
+} from "./conversation-lane.ts";
+import { engineRecords } from "./engine-records.ts";
 import type { ForwardQueue } from "./forward-queue.ts";
-import { AttemptRateLimiter, TraceByteBudget } from "./limits.ts";
-import { decodeTraceRequest, OtlpDecodeError } from "./otlp-json.ts";
+import { AttemptRateLimiter } from "./limits.ts";
+import {
+  decodeLogsRequest,
+  decodeMetricsRequest,
+  decodeTraceRequest,
+  OtlpDecodeError,
+} from "./otlp-json.ts";
+import { ownProcessGrant } from "./own-process-lane.ts";
 import type {
   AttemptAuthenticator,
   Clock,
   ConversationRuntimeLane,
   DropCounter,
+  EngineSink,
   IngestGrant,
   IngestRefusal,
+  LineSink,
+  OwnProcessLane,
   TurnTraceDirectory,
-  ValueMasker,
 } from "./ports.ts";
 import { sanitizeSpan } from "./sanitize.ts";
 
@@ -41,12 +60,18 @@ export interface IngestLimits {
 const DEFAULT_BODY_TIMEOUT_MS = 10_000;
 // As long as the settings source waits before it reads them again.
 const SETTINGS_RETRY_AFTER_SEC = 30;
+// How long a sender keeps its lines or spans to itself while they go nowhere.
+const UNWANTED_RETRY_AFTER_SEC = 30;
 
 export interface IngestDeps {
   readonly authenticator: AttemptAuthenticator;
   readonly turns: TurnTraceDirectory;
   readonly queue: ForwardQueue;
-  readonly masker: ValueMasker;
+  readonly lines: LineSink;
+  /** Whether spans go anywhere now, as `lines.wanted` is for lines. */
+  readonly spansWanted: () => boolean;
+  /** Absent where no installed engine writes any. */
+  readonly engine?: EngineSink | undefined;
   readonly drops: DropCounter;
   readonly limits: IngestLimits;
   /**
@@ -54,16 +79,28 @@ export interface IngestDeps {
    * cannot be read is answered 503, to be sent again.
    */
   readonly sizes: () => Promise<IngestSizes>;
-  /**
-   * The installation's ceiling; a workspace's own mode is not plumbed yet.
-   * Read at each request; while it cannot be read, spans keep no content.
-   */
-  readonly contentMode: () => Promise<ContentMode>;
   readonly clock?: Clock;
+  /** Writes to stdout alone: what is said of a request here is not sent on. */
   readonly logger: ListenerLogger;
+  readonly ownProcesses: OwnProcessLane;
   /** Absent while the conversation runtime is off: its bearer is then unknown here. */
   readonly conversationRuntime?: ConversationRuntimeLane;
 }
+
+/** What is posted to each path; the last three are an engine's own. */
+const PATHS = {
+  "/v1/traces": { engine: false, signal: "traces" },
+  "/v1/logs": { engine: false, signal: "logs" },
+  "/v1/engine/traces": { engine: true, signal: "traces" },
+  "/v1/engine/logs": { engine: true, signal: "logs" },
+  "/v1/engine/metrics": { engine: true, signal: "metrics" },
+} as const satisfies Record<
+  string,
+  { engine: boolean; signal: MonitoringSignal }
+>;
+type IngestPath = keyof typeof PATHS;
+const isIngestPath = (path: string): path is IngestPath =>
+  Object.hasOwn(PATHS, path);
 
 const JSON_HEADERS = { "content-type": "application/json" } as const;
 
@@ -137,8 +174,11 @@ export function createIngestHandler(
   const clock = deps.clock ?? { now: () => Date.now() };
   const { limits } = deps;
   const rate = new AttemptRateLimiter(clock);
-  const budget = new TraceByteBudget(clock);
-  let inFlight = 0;
+  // Lines are many and spans few: neither takes the other's room, nor what
+  // engines send either's.
+  const inFlight = { lines: 0, spans: 0, engine: 0 };
+  const roomOf = (path: IngestPath) =>
+    PATHS[path].engine ? "engine" : path === "/v1/logs" ? "lines" : "spans";
   const problem = (
     status: number,
     code: ApiErrorCode,
@@ -162,7 +202,13 @@ export function createIngestHandler(
   // The lane is chosen once, by the bearer alone: a runtime's bearer never
   // reaches the credential lookup, and a refusal in either lane is the
   // answer, never a cue to ask the other.
-  async function handle(request: Request): Promise<Response> {
+  async function handle(request: Request, path: IngestPath): Promise<Response> {
+    const { engine, signal } = PATHS[path];
+    const take: typeof accept = engine
+      ? (asked, authorize) => acceptEngine(asked, authorize, signal)
+      : path === "/v1/logs"
+        ? acceptLines
+        : accept;
     const token = bearer(request);
     if (token === undefined) {
       return problem(
@@ -175,6 +221,10 @@ export function createIngestHandler(
       runtimeTurns === undefined || runtime === undefined
         ? null
         : await runtime.runtimeTokenOf(token);
+    if (runtimeToken !== null && path === "/v1/logs") {
+      // Its lines are the process's, of many turns or none.
+      return acceptLines(request, async () => runtimeLinesGrant(runtimeToken));
+    }
     if (runtimeTurns !== undefined && runtimeToken !== null) {
       const lease = leaseOf(request.headers);
       if (lease === undefined) {
@@ -197,19 +247,27 @@ export function createIngestHandler(
       // Of the lease, its turn alone is logged.
       return deps.logger.withContext(
         { conversation_turn_id: lease.turnId.toLowerCase() },
-        () => accept(request, () => runtimeTurns(lease, runtimeToken)),
+        () => take(request, () => runtimeTurns(lease, runtimeToken)),
       );
     }
-    return accept(request, () => attempts(token));
+    const service = await deps.ownProcesses.serviceOf(token);
+    if (service !== null) {
+      const grant = ownProcessGrant(service, request.headers);
+      return take(request, async () => grant);
+    }
+    return take(request, () => attempts(token));
   }
 
-  // The lane's answer as it stands now. Asked twice per request, of the
-  // same lane: a body can take seconds to arrive, and what was true before
-  // it is not what the spans are accepted under.
-  async function accept(
+  /**
+   * The body and what it may be accepted under, or the refusal. The lane is
+   * asked twice, before the body and after it: a body can take seconds to
+   * arrive, and what was true before it is not what it is accepted under.
+   */
+  async function admitted(
     request: Request,
     authorize: () => Promise<IngestGrant | IngestRefusal>,
-  ): Promise<Response> {
+    of: { wanted: () => boolean; rate: string; maxBytes?: number },
+  ): Promise<Response | { grant: IngestGrant; body: string }> {
     const granted = async () => {
       const answer = await authorize();
       return "status" in answer
@@ -218,6 +276,13 @@ export function createIngestHandler(
     };
     const first = await granted();
     if (first instanceof Response) return first;
+    if (!of.wanted()) {
+      void request.body?.cancel().catch(() => {});
+      return new Response(null, {
+        status: 204,
+        headers: { "retry-after": String(UNWANTED_RETRY_AFTER_SEC) },
+      });
+    }
     let sizes: IngestSizes;
     try {
       sizes = await deps.sizes();
@@ -232,7 +297,7 @@ export function createIngestHandler(
 
     const bytes = await readBounded(
       request,
-      sizes.maxRequestBytes,
+      of.maxBytes ?? sizes.maxRequestBytes,
       limits.bodyTimeoutMs ?? DEFAULT_BODY_TIMEOUT_MS,
     );
     if (bytes === "too_large") {
@@ -244,7 +309,7 @@ export function createIngestHandler(
     const grant = await granted();
     if (grant instanceof Response) return grant;
     const limited = rate.admit(
-      grant.rateKey,
+      `${of.rate}${grant.rateKey}`,
       bytes.byteLength,
       sizes.maxBytesPerMinute,
     );
@@ -258,49 +323,75 @@ export function createIngestHandler(
       );
     }
 
-    let spans: ReturnType<typeof decodeTraceRequest>;
-    try {
-      spans = decodeTraceRequest(new TextDecoder().decode(bytes));
-    } catch (error) {
-      if (error instanceof OtlpDecodeError) {
-        return problem(400, "BAD_REQUEST", error.message);
-      }
-      throw error;
-    }
+    return { grant, body: new TextDecoder().decode(bytes) };
+  }
 
-    const allowed: ReadonlySet<string> = await grant.traceIds();
-    // Content goes on only while the settings say it may.
-    const contentMode: ContentMode = grant.metadataOnly
-      ? "metadata"
-      : await deps.contentMode().catch((): ContentMode => "metadata");
-    const accepted = [];
-    let rejected = 0;
-    for (const span of spans) {
-      if (!allowed.has(span.traceId)) {
-        rejected += 1;
-        continue;
-      }
-      // UTF-8 bytes, as the limit is stated. The shared resource is left out:
-      // it and the scope repeat on every span of the request and are capped
-      // when decoded.
-      const size = Buffer.byteLength(
-        JSON.stringify({ ...span, resource: undefined, scope: undefined }),
-      );
-      const { overBudget } = budget.charge(
-        span.traceId,
-        size,
-        sizes.maxBytesPerTrace,
-      );
-      accepted.push(
-        sanitizeSpan(span, {
-          identity: grant.identity,
-          contentMode,
-          contentDropped: overBudget,
-          fenced: grant.fenced,
-          masker: deps.masker,
-        }),
+  /** The log's lines, each as another process wrote it to its own stdout. */
+  async function acceptLines(
+    request: Request,
+    authorize: () => Promise<IngestGrant | IngestRefusal>,
+  ): Promise<Response> {
+    const taken = await admitted(request, authorize, {
+      wanted: deps.lines.wanted,
+      rate: "lines:",
+      maxBytes: LOG_LINES_BYTES,
+    });
+    if (taken instanceof Response) return taken;
+    const { grant, body } = taken;
+    const { records, unread } = logLinesOf(body);
+    if (unread > 0) deps.drops.dropped("unread_line", unread);
+    const { span, resource } = grant.identity;
+    const {
+      "werft.workspace_id": workspaceId,
+      "werft.session_id": sessionId,
+      "werft.attempt_id": attemptId,
+    } = span;
+    for (const record of records) {
+      const {
+        workspace_id: _workspace,
+        session_id: _session,
+        attempt_id: _attempt,
+        ...worded
+      } = withoutWords(record);
+      const line = grant.ownProcess ? record : worded;
+      deps.lines.write(
+        {
+          ...line,
+          ...(workspaceId === undefined
+            ? {}
+            : { workspace_id: String(workspaceId) }),
+          ...(sessionId === undefined ? {} : { session_id: String(sessionId) }),
+          ...(attemptId === undefined ? {} : { attempt_id: String(attemptId) }),
+        },
+        {
+          "service.namespace": "werft",
+          ...(record.version === undefined
+            ? {}
+            : { "service.version": record.version }),
+          "service.name": String(resource["service.name"]),
+          "service.instance.id": String(resource["service.instance.id"]),
+        },
       );
     }
+    return new Response(null, { status: 204 });
+  }
+
+  async function accept(
+    request: Request,
+    authorize: () => Promise<IngestGrant | IngestRefusal>,
+  ): Promise<Response> {
+    const taken = await admitted(request, authorize, {
+      wanted: deps.spansWanted,
+      rate: "",
+    });
+    if (taken instanceof Response) return taken;
+    const { grant, body } = taken;
+    const spans = decodeTraceRequest(body);
+    const allowed: ReadonlySet<string> | null = await grant.traceIds();
+    const accepted = spans
+      .filter(({ traceId }) => allowed === null || allowed.has(traceId))
+      .map((span) => sanitizeSpan(span, grant));
+    let rejected = spans.length - accepted.length;
     if (rejected > 0) deps.drops.dropped("foreign_trace", rejected);
     const refused = deps.queue.enqueue(accepted);
     rejected += refused;
@@ -310,33 +401,89 @@ export function createIngestHandler(
     );
   }
 
+  /**
+   * What the engine of a session or a conversation wrote about itself. It
+   * goes to the connection made for the engine, never the server's.
+   */
+  async function acceptEngine(
+    request: Request,
+    authorize: () => Promise<IngestGrant | IngestRefusal>,
+    signal: MonitoringSignal,
+  ): Promise<Response> {
+    const { engine } = deps;
+    const taken = await admitted(
+      request,
+      async () => {
+        const grant = await authorize();
+        return "status" in grant || grant.engine !== null
+          ? grant
+          : {
+              status: 403,
+              code: "FORBIDDEN",
+              message: "This credential's process runs no engine",
+            };
+      },
+      { wanted: () => engine?.wanted(signal) ?? false, rate: "engine:" },
+    );
+    if (taken instanceof Response) return taken;
+    const { grant, body } = taken;
+    // None can be told from words while they cannot be read.
+    const models: ReadonlySet<string> =
+      (await engine?.models().catch(() => null)) ?? new Set();
+    // Asked again after the body: an admin's change holds at once.
+    if (!engine?.wanted(signal) || grant.engine === null)
+      return new Response(null, { status: 204 });
+    const rewritten = engineRecords(engine, models, grant.engine);
+    if (signal === "traces")
+      engine.spans(decodeTraceRequest(body).map(rewritten.span));
+    else if (signal === "logs")
+      for (const log of decodeLogsRequest(body)) engine.log(rewritten.log(log));
+    else {
+      const { metrics, unread } = decodeMetricsRequest(body);
+      if (unread > 0) deps.drops.dropped("unread_metric", unread);
+      for (const metric of metrics) engine.metric(rewritten.metric(metric));
+    }
+    return reply(200, {});
+  }
+
   return async (request) => {
-    const url = new URL(request.url);
-    if (url.pathname !== "/v1/traces") {
+    const path = new URL(request.url).pathname;
+    if (!isIngestPath(path)) {
       return problem(404, "NOT_FOUND", "Not found");
     }
     if (request.method !== "POST") {
       return problem(405, "BAD_REQUEST", "POST only", { allow: "POST" });
     }
     const type = request.headers.get("content-type") ?? "";
-    if (!/^application\/json\s*(;|$)/i.test(type)) {
+    if (path === "/v1/logs") {
+      if (!/^application\/x-ndjson\s*(;|$)/i.test(type)) {
+        return problem(
+          415,
+          "BAD_REQUEST",
+          "Send one JSON record per line as application/x-ndjson",
+        );
+      }
+    } else if (!/^application\/json\s*(;|$)/i.test(type)) {
       return problem(415, "BAD_REQUEST", "Send OTLP/JSON as application/json");
     }
     if (request.headers.get("content-encoding")) {
       return problem(415, "BAD_REQUEST", "Content-Encoding is not accepted");
     }
-    if (inFlight >= limits.maxConcurrent) {
+    const room = roomOf(path);
+    if (inFlight[room] >= limits.maxConcurrent) {
       return problem(503, "BACKEND_UNAVAILABLE", "Busy", {
         "retry-after": "1",
       });
     }
-    inFlight += 1;
+    inFlight[room] += 1;
     try {
-      return await handle(request);
-    } catch {
+      return await handle(request, path);
+    } catch (error) {
+      if (error instanceof OtlpDecodeError)
+        return problem(400, "BAD_REQUEST", error.message);
       return problem(500, "INTERNAL_ERROR", "Telemetry ingest failed");
     } finally {
-      inFlight -= 1;
+      inFlight[room] -= 1;
     }
   };
 }

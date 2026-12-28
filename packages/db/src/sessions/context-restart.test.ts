@@ -25,6 +25,7 @@ import {
   events,
   pendingRequests,
   queueMessages,
+  sessionStops,
   sessions,
   turnContinuations,
   turns,
@@ -32,6 +33,7 @@ import {
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
+import { markSession, SESSION_COLUMNS } from "../testing/session-marks.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { applyContextRestart } from "./context-restart.ts";
@@ -41,6 +43,7 @@ import {
   holdForLostCheckpoints,
 } from "./lost-checkpoints.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
+import { answerOf, SESSION_COLUMN_ITEM } from "./session-state.ts";
 import { writeTaskRequest } from "./task-open.ts";
 
 // A restart of a session's context: the mark a person's request writes, what
@@ -163,6 +166,14 @@ async function send(sessionId: string, ownerId: string, message: string) {
   expect(appended.outcome).toBe("accepted");
 }
 
+/** Its saves can no longer be trusted, so an operator decides once it goes. */
+async function mirrorFailed(worker: Worker) {
+  await db
+    .update(sessions)
+    .set({ checkpointPendingReason: "mirror_error" })
+    .where(eq(sessions.id, worker.sessionId));
+}
+
 async function gone(worker: Worker) {
   await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
     executionId: worker.executionId,
@@ -218,6 +229,11 @@ describe("asking for a restart", () => {
       runningTurnId: null,
       closed: false,
     });
+    // What came before it ends with the input it cancelled, which the claim's
+    // own mark, of the turns that ran, is short of.
+    expect(
+      await db.select({ through: sessionStops.throughTurn }).from(sessionStops),
+    ).toEqual([{ through: 2 }]);
     const marked = await sessionRow(before.id);
     expect(marked.contextRestartRequestedAt).not.toBeNull();
     expect(marked).toMatchObject({
@@ -492,18 +508,43 @@ describe("the claim's part of a restart", () => {
     expect(await applied(session.id)).toEqual(row);
   });
 
-  test("a worker gone with a turn uncovered leaves a restarted session taking work, and one nobody restarted to an operator", async () => {
+  test("leaves every column the definition says stays as it was", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    const stays = SESSION_COLUMNS.filter(
+      (name) => answerOf(SESSION_COLUMN_ITEM[name], "restart") === "same",
+    );
+    await markSession(db, worker.sessionId, stays);
+    const before = await sessionRow(worker.sessionId);
+
+    expect(await restart(before)).toMatchObject({ outcome: "cancelled" });
+    await applied(before.id);
+
+    const after = await sessionRow(before.id);
+    expect(after.contextResetTurnSequence).toBe(1);
+    expect(stays.map((name) => [name, after[name]])).toEqual(
+      stays.map((name) => [name, before[name]]),
+    );
+  });
+
+  test("a worker gone with a turn uncovered leaves a restarted session taking work, and one nobody restarted going on from its save", async () => {
     const { session } = await restartedWithInput();
-    expect((await sessionRow(session.id)).admissionState).toBe("active");
+    expect(await sessionRow(session.id)).toMatchObject({
+      admissionState: "active",
+      unsavedTurnSequence: null,
+    });
 
     const plain = await claimedSession(db, gateway, {
       ownerId: crypto.randomUUID(),
     });
     await ranFirstTurn(plain);
     await gone(plain);
-    expect((await sessionRow(plain.sessionId)).admissionState).toBe(
-      "recovery_required",
-    );
+    expect(await sessionRow(plain.sessionId)).toMatchObject({
+      admissionState: "active",
+      unsavedTurnSequence: 1,
+    });
   });
 
   test("leaves a session nobody restarted as it is", async () => {
@@ -898,6 +939,7 @@ describe("what collection keeps of a context given up", () => {
     await ranFirstTurn(worker);
     expect((await commit(worker, 1)).outcome).toBe("committed");
     expect((await commit(worker, 2)).outcome).toBe("committed");
+    await mirrorFailed(worker);
     await gone(worker);
     // Revision 2 no longer verified, and the last restore fell back to 1.
     await db
@@ -943,6 +985,7 @@ describe("what collection keeps of a context given up", () => {
       .set({ contextResetCheckpointRevision: 0 })
       .where(eq(sessions.id, worker.sessionId));
     expect(await retired(worker.sessionId)).toEqual([0]);
+    await mirrorFailed(worker);
     await gone(worker);
     const held = await sessionRow(worker.sessionId);
     expect(held.admissionState).toBe("recovery_required");

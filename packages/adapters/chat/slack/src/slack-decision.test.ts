@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
   type AuthorizationReason,
   authorizationDecisionSchema,
+  type SlackChannelSharing,
   type SlackEventAgent,
   type SlackNoticeMessage,
   type SlackSurfaceAction,
@@ -15,8 +16,9 @@ import {
   type DecisionLog,
   type IdentityReader,
   type LinkedSubject,
+  memoryAccessOfPlan,
+  memoryPlanOf,
   type SurfaceBindingRecord,
-  turnMemoryAccess,
 } from "@werft-ai/platform";
 import {
   agentForSlackEvent,
@@ -236,6 +238,8 @@ type Binding = Partial<
     | "agentId"
     | "status"
     | "sharingObservedAt"
+    | "externalShared"
+    | "sharedCalls"
   >
 >;
 
@@ -748,15 +752,56 @@ describe("guests and Slack Connect", () => {
 });
 
 describe("the channel's sharing, told before a session's MCP calls are judged on it", () => {
-  const observer = () => {
+  const observer = (sharing: SlackChannelSharing | null = "internal") => {
     const asked: string[] = [];
     return {
       asked,
       observeSharing: async (agentId: string) => {
         asked.push(agentId);
+        return sharing;
       },
     };
   };
+
+  test.each([["external" as const], [null]])(
+    "where agents may not be called in shared channels, one heard %p refuses new work and tells who asked alone",
+    async (sharing) => {
+      link("U0B", 1);
+      const { observeSharing } = observer(sharing);
+      const of = (sharedCalls: boolean) =>
+        input(slackUser("U0B"), { binding: { sharedCalls }, observeSharing });
+      expect(await judge(of(true))).toMatchObject({
+        decision: { outcome: "allow" },
+        notice: null,
+      });
+      expect(await judge(of(false))).toMatchObject({
+        decision: { outcome: "deny", reason_code: "shared_channel_off" },
+        actorUserId: null,
+        notice: { message: "sharedChannelOff" },
+      });
+      // One the agent is stopped in refuses first, whoever shares it.
+      const stopped = input(slackUser("U0B"), {
+        binding: { sharedCalls: true, mode: "off" },
+        observeSharing,
+      });
+      expect((await judge(stopped)).decision).toMatchObject({
+        outcome: "deny",
+        reason_code: "surface_ceiling",
+      });
+    },
+  );
+
+  test("a press goes by what was last heard, and one no other organization shares is not held", async () => {
+    link("U0B", 1);
+    const press = (externalShared: boolean) =>
+      judge(
+        input(slackUser("U0B"), {
+          binding: { sharedCalls: false, externalShared },
+        }),
+      );
+    expect((await press(true)).notice).toEqual({ message: "sharedChannelOff" });
+    expect((await press(false)).notice).toBeNull();
+  });
 
   test("an allowed input in a channel Slack never told about asks, for the agent", async () => {
     link("U0B", 1);
@@ -802,17 +847,21 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     expect(asked).toEqual([]);
   });
 
-  test("Slack not answering leaves the input decided as it was", async () => {
+  test("Slack not answering leaves the input decided as it was, save where shared channels take no calls", async () => {
     link("U0B", 1);
-    const decided = await judge(
-      input(slackUser("U0B"), {
-        binding: { sharingObservedAt: null },
-        observeSharing: async () => {
-          throw new Error("slack down");
-        },
-      }),
-    );
-    expect(decided.decision.outcome).toBe("allow");
+    const unanswered = async (sharedCalls: boolean) => {
+      const { decision } = await judge(
+        input(slackUser("U0B"), {
+          binding: { sharingObservedAt: null, sharedCalls },
+          observeSharing: async () => {
+            throw new Error("slack down");
+          },
+        }),
+      );
+      return decision.outcome;
+    };
+    expect(await unanswered(true)).toBe("allow");
+    expect(await unanswered(false)).toBe("deny");
   });
 
   test("the caller keeps who the person is to the workspace, for the turn's requester", async () => {
@@ -863,20 +912,20 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
     // Every other part of the place as open as it gets.
     const memoryOf = (authors: Parameters<typeof slackBatchCallerOf>[1]) =>
-      turnMemoryAccess({
-        agentAccess: "read_write",
-        ceiling: "read_write",
-        scope: "workspace",
-        requesterKind: "user",
-        slackUserKind:
-          slackBatchCallerOf(member, authors).actor?.slackUserKind ?? "unknown",
-        companyOnly: true,
-        askedInside: true,
-        turnOrigin: "other",
-        preview: false,
-        conversation: false,
-        earlierBelowReadWrite: false,
-      });
+      memoryAccessOfPlan(
+        memoryPlanOf({
+          agentAccess: "read_write",
+          ceiling: "read_write",
+          audiences: [{ kind: "workspace" }],
+          requesterKind: "user",
+          askerKind:
+            slackBatchCallerOf(member, authors).actor?.slackUserKind ??
+            "unknown",
+          preview: false,
+          conversation: false,
+          taken: [],
+        }),
+      );
     expect(memoryOf([])).toBe("read_write");
     expect(memoryOf(["member", "member"])).toBe("read_write");
     expect(memoryOf(["member", "guest"])).toBe("off");

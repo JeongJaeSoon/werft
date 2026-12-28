@@ -321,17 +321,27 @@ export const TIERED_ROUTE_CARDS = {
         base(5.5, 33, 0.55),
         gt(272_000, 11, 49.5, 1.1),
       ],
+    },
+  ),
+  ...cards(
+    {
+      source: [AZURE_GPT5],
+      boundarySource: AZURE_BOUNDARY,
+      checked: "2026-12-28",
+      note: `Azure Data Zone EU meters; ${OPENAI_BOUNDARY}; ${AZURE_VERSION}`,
+    },
+    {
       "azure/eu/gpt-5.6-luna": [
-        base(0.22, 1.32, 0.022, 0.275),
-        gt(272_000, 0.44, 1.98, 0.044, 0.55),
+        base(0.22, 1.32, 0.022, 0.275, 0.6),
+        gt(272_000, 0.44, 1.98, 0.044, 0.55, 1.2),
       ],
       "azure/eu/gpt-5.6-sol": [
-        base(4.4, 22, 0.44, 5.5),
-        gt(272_000, 8.8, 33, 0.88, 11),
+        base(4.4, 22, 0.44, 5.5, 12),
+        gt(272_000, 8.8, 33, 0.88, 11, 24),
       ],
       "azure/eu/gpt-5.6-terra": [
-        base(2.2, 13.2, 0.22, 2.75),
-        gt(272_000, 4.4, 19.8, 0.44, 5.5),
+        base(2.2, 13.2, 0.22, 2.75, 6),
+        gt(272_000, 4.4, 19.8, 0.44, 5.5, 12),
       ],
     },
   ),

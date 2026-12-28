@@ -14,18 +14,17 @@ import { AccountScreen } from "./routes/account.tsx";
 import { AchievementRulesScreen } from "./routes/achievement-rules.tsx";
 import { AchievementsScreen } from "./routes/achievements.tsx";
 import {
+  type AchievementsSearch,
+  achievementsSearch,
+} from "./routes/achievements-data.ts";
+import {
   type AgentSearch,
   agentSearch,
   movedTab,
 } from "./routes/agent-detail/navigation.ts";
 import { slackInstallSearch } from "./routes/agent-detail/slack-install-search.ts";
 import { AgentDetailScreen } from "./routes/agent-detail.tsx";
-import {
-  AgentsScreen,
-  type AgentsSearch,
-  agentsSearch,
-  NewAgentScreen,
-} from "./routes/agents.tsx";
+import { AgentsScreen, NewAgentScreen } from "./routes/agents.tsx";
 import {
   NewAgentKeyScreen,
   NewApiKeyScreen,
@@ -83,6 +82,7 @@ import {
   type ModelCallsSearch,
   modelCallsSearch,
 } from "./routes/model-calls-search.ts";
+import { MonitoringScreen } from "./routes/monitoring.tsx";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
 import {
@@ -117,6 +117,11 @@ import {
 import { RuntimePackagesScreen } from "./routes/runtime-packages.tsx";
 import { SecretsScreen, secretsSearch } from "./routes/secrets.tsx";
 import {
+  SessionCarryScreen,
+  type SessionCarrySearch,
+  sessionCarrySearch,
+} from "./routes/session-carry.tsx";
+import {
   SessionCleanupsScreen,
   type SessionCleanupsSearch,
   sessionCleanupsSearch,
@@ -124,11 +129,11 @@ import {
 import {
   SessionDetailScreen,
   type SessionSearch,
-  SessionsScreen,
   type SessionsSearch,
   sessionSearch,
   sessionsSearch,
 } from "./routes/sessions.tsx";
+import { SessionListScreen } from "./routes/sessions-picked.tsx";
 import { ConnectionsScreen } from "./routes/settings-connections.tsx";
 import { McpServerScreen } from "./routes/settings-mcp-server.tsx";
 import { McpServersScreen } from "./routes/settings-mcp-servers.tsx";
@@ -214,17 +219,13 @@ const invite = createRoute({
   component: InviteScreen,
 });
 
-// An invite link sent before the token moved to the fragment. Such a link
-// lives seven days at most: remove this in v0.7.0.
-const inviteByPath = createRoute({
+// No invite link has a path under it: the screen says to ask for a new one,
+// and what followed leaves the address.
+const inviteUnder = createRoute({
   getParentRoute: () => root,
-  path: "/invite/$token",
-  beforeLoad: ({ params }) => {
-    throw redirect({
-      to: "/invite",
-      hash: `token=${encodeURIComponent(params.token)}`,
-      replace: true,
-    });
+  path: "/invite/$rest",
+  beforeLoad: () => {
+    throw redirect({ to: "/invite", replace: true });
   },
 });
 
@@ -321,7 +322,7 @@ const sessions = createRoute({
   path: "/sessions",
   validateSearch: (search: Record<string, unknown>): SessionsSearch =>
     sessionsSearch(search),
-  component: SessionsScreen,
+  component: SessionListScreen,
 });
 
 const session = createRoute({
@@ -330,6 +331,14 @@ const session = createRoute({
   validateSearch: (search: Record<string, unknown>): SessionSearch =>
     sessionSearch(search),
   component: SessionDetailScreen,
+});
+
+const sessionCarry = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/$id/carry",
+  validateSearch: (search: Record<string, unknown>): SessionCarrySearch =>
+    sessionCarrySearch(search),
+  component: SessionCarryScreen,
 });
 
 const mySessions = createRoute({
@@ -560,6 +569,12 @@ const executionLimits = createRoute({
   component: ExecutionLimitsScreen,
 });
 
+const monitoring = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/monitoring",
+  component: MonitoringScreen,
+});
+
 const conversationRuntimes = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/conversation-runtimes",
@@ -745,14 +760,14 @@ const operationsLimits = createRoute({
 const achievements = createRoute({
   getParentRoute: () => authed,
   path: "/achievements",
+  validateSearch: (search: Record<string, unknown>): AchievementsSearch =>
+    achievementsSearch(search),
   component: AchievementsScreen,
 });
 
 const agents = createRoute({
   getParentRoute: () => authed,
   path: "/agents",
-  validateSearch: (search: Record<string, unknown>): AgentsSearch =>
-    agentsSearch(search),
   component: AgentsScreen,
 });
 
@@ -799,7 +814,7 @@ const routeTree = root.addChildren([
   providerCallback,
   workspaceMcpCallback,
   invite,
-  inviteByPath,
+  inviteUnder,
   authed.addChildren([
     home,
     inbox,
@@ -818,6 +833,7 @@ const routeTree = root.addChildren([
     agentRoutine,
     sessions,
     session,
+    sessionCarry,
     mySessions,
     dm,
     dmAgent,
@@ -849,6 +865,7 @@ const routeTree = root.addChildren([
     loginProviders,
     loginProvider,
     executionLimits,
+    monitoring,
     conversationRuntimes,
     runtimePackages,
     auditLog,

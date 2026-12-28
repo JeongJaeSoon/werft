@@ -1,6 +1,6 @@
 import { ENGINE_QUERY, PROVIDER_PATHS } from "./granted-request.ts";
-import { packagePathOf } from "./package-age.ts";
-import { AGED_REGISTRIES } from "./package-age-registries.ts";
+import { packagePathOf } from "./package-security/package-age.ts";
+import { AGED_REGISTRIES } from "./package-security/package-age-registries.ts";
 import type { EgressPurpose } from "./purposes.ts";
 
 export type CredentialRoute = {
@@ -113,7 +113,7 @@ export function routeOf(
     }
     const [, pathToken, raw = full] = PACKAGES_TOKEN_SEGMENT.exec(full) ?? [];
     if (pathToken !== undefined && raw.startsWith("/_token/")) return null;
-    // A registry whose releases wait is judged on the path as it reads it,
+    // A registry whose packages are judged is judged on the path as it reads it,
     // and is sent that same path, so no spelling is judged as one file and
     // served as another.
     const path = AGED_REGISTRIES.has(registry) ? packagePathOf(raw) : raw;

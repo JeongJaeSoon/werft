@@ -1,4 +1,5 @@
 import type { PullRequest } from "@werft-ai/contracts";
+import { inOneLimit } from "@werft-ai/system";
 import { maskSecrets } from "../../text-checks.ts";
 import type { PullRequestReadable } from "../ports/capabilities.ts";
 import {
@@ -43,10 +44,12 @@ export function readablePullRequestText(
   redact: (line: string) => string = (line) => line,
 ): string {
   const redactLine = lineRedactor(redact);
-  return maskSecrets(
-    raw
-      .split("\n")
-      .map((line) => redactLine(line))
-      .join("\n"),
+  return inOneLimit(() =>
+    maskSecrets(
+      raw
+        .split("\n")
+        .map((line) => redactLine(line))
+        .join("\n"),
+    ),
   );
 }

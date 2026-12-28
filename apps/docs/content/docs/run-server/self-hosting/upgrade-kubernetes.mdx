@@ -79,15 +79,6 @@ egress proxy가 바뀌는 순간 진행 중이던 요청은 **지금 떠 있는 
 - `v0.6.17` 이상에서 올릴 때: 내려가는 proxy는 새 요청을 받지 않고, 진행 중인 것을 모두 합해 최대 `120`초 기다린다. 모델 호출과 설정된 저장소의 git 호출을 먼저 기다리고, 그 뒤 CONNECT 터널(설정에 없는 host의 git, 패키지 내려받기, 워크스페이스가 허용한 주소)과 평문 HTTP 연결에는 남은 시간 안에서 `10`초까지 더 둔 뒤 끊는다. proxy는 끊은 수를 로그에 남긴다. 상한 안에 끝난 호출만 원장 기록과 사용량 보고까지 마친다. 상한에 끊긴 호출은 실제 사용량이 기록되지 않아 그 비용은 실제와 다를 수 있다. 예약한 금액이 남고, `300`초 뒤 끝을 모르는 예약으로 표시되며, 끝난 턴의 것은 `1`시간 뒤 추정 확정된다([끝을 모르는 예산 예약](/run-server/self-hosting/reference/storage)). 옛 Pod는 최대 `140`초 동안 `Terminating`으로 남는다.
 - `v0.6.17` 이상에서 올려도 실패하는 턴이 있을 수 있다. 위의 `120`초 안에 끝나지 않은 호출은 끊긴다. 지금 떠 있는 proxy가 `v0.6.19` 이하이고 모델 연결이 사설망 주소(사내 LiteLLM 등)면, proxy나 api의 Pod가 바뀌는 몇 초 동안 시작한 모델 호출도 실패할 수 있다. 멘션과 개인 대화는 저절로 다시 시도해 답하므로 그 답이 늦어지고, 다시 해 보겠다는 안내가 먼저 나갈 수 있다. `v0.6.19` 다음 판의 proxy는 이런 호출을 최대 `20`초 기다렸다가 보낸다. 어느 판이든, 어떤 모델 연결이든 api가 `20`초 넘게 답하지 못하면 기다리던 호출은 실패한다.
 
-`v0.7.0` 이하에서 그다음 판으로 올릴 때는 여기서 `api`, `slack`, `scheduler`를 내린다([역할의 이름과 팀 멤버의 권한이 바뀌는 릴리스](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)). 다른 판에서는 내리지 않는다. `slack.enabled: false`인 설치는 slack을 뺀다.
-
-```bash
-kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler --replicas=0
-kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler)'   # expect no pods
-```
-
-아래 `3`번의 `helm upgrade`가 셋을 values의 수로 다시 띄운다. `api.autoscaling.enabled: true`인 설치는 replica가 0인 api를 HorizontalPodAutoscaler가 늘리지 않으므로, `helm upgrade`가 끝나면 `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>`로 직접 띄운다.
-
 3. 제어 영역을 교체한다. 응답 서버는 내리지 않는다. 지금 이미지 그대로 계속 답하고, `2`단계에서 새 worker 이미지로 바뀔 때 Pod가 한 대씩 교체된다. `conversationRuntime.replicas`가 `2` 이상이면 교체 중에도 다른 런타임이 답하고, `1`이면 새 Pod가 Ready가 될 때까지 멘션·DM의 답이 늦어진다.
 
 ```bash
@@ -234,6 +225,16 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 세부 원리(지원 창·rolling update·checkpoint 복원 계약)는 [단일 서버 업그레이드의 업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), drain 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain), 비워진 bucket 기동 거부는 [저장 지점 버킷 준비](/run-server/self-hosting/prepare-storage#비워진-bucket) 및 [백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)을 본다.
 
+<NextRelease />
+
+### `v0.6.20` 다음 판의 migration [#v0620-migration]
+
+`v0.6.20` 다음 판의 migrate Job은 migration 16개를 돌린다. 올리기 전에 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#v0620-다음-판의-migration)에서 오래 걸리는 표와 지우는 것을 본다.
+
+### Slack 기능과 API가 바뀌는 릴리스
+
+`v0.6.20` 다음 판으로 올린 뒤에는 에이전트의 Slack 앱을 다시 승인한다. 새로 묻는 권한, 열 주소, 바뀐 API는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#slack-기능과-api가-바뀌는-릴리스)을 본다.
+
 ### 남은 Codex 기록을 먼저 지우는 릴리스
 
 `v0.6.20` 다음 판의 migrate Job은 없어진 Codex 엔진의 release와 활성화 기록이 남아 있으면 남은 수를 적으며 실패한다. 이때 이 판이 지울 표와 행은 아직 그대로 있다. 먼저 실행된 이 판의 다른 migration은 적용된 채 남을 수 있고, 되돌리지 않아도 된다. **올리기 전에** [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#남은-codex-기록을-먼저-지우는-릴리스)의 SQL로 남은 수를 확인하고, 있으면 그 절대로 지운다. 이 판이 지우는 표와 행은 [그다음 절](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-행을-지우는-릴리스)에서 본다.
@@ -245,6 +246,14 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 ### 삭제한 에이전트의 bot token을 잠시 남기는 릴리스
 
 **`v0.6.20` 다음 판에서 에이전트를 삭제했으면, 그 판의 서버를 켜 둔 채 10분이 지난 뒤에 `v0.6.20`으로 되돌린다.** 까닭과, 이미 되돌린 뒤 마스터 키 바꾸기가 멈췄을 때 할 일은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스)을 본다.
+
+### 저장하지 못한 채 끊긴 세션이 이어 가는 릴리스
+
+`v0.6.20` 다음 판부터 작업의 일부를 저장하지 못한 채 끊긴 세션이 마지막 checkpoint에서 이어 가고, 저장이 계속 실패하는 쉬는 worker가 저장하지 않고 내려간다. **업그레이드를 시작하기 전에 저장하지 못한 세션이 있는지 본다.** `werft_sessions_unsaved`가 0보다 크면 그런 세션이 있고, Slack에서 연 세션은 스레드에도 알림이 남는다. 남길 작업은 먼저 push하거나 저장되게 한다. 저장하지 못한 변경은 worker가 교체될 때 사라질 수 있다. 한 번도 저장되지 않은 세션은 이렇게 이어 가지 않는다. 화면에서 **새로 시작**을 눌러야 하고, 이전 대화 문맥은 빠진다. **`v0.6.20`을 거쳐 올리고, 이 판에서 되돌릴 때는 `v0.6.20`보다 앞으로 되돌리지 않는다.** 까닭과 되돌리면 달라지는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스)을 본다.
+
+### 가려지는 입력이 있는 워크플로 실행을 거절하는 릴리스
+
+`v0.6.20` 다음 판부터 사람에게 승인을 묻는 GitHub 워크플로 실행은 입력값이 하나라도 승인 카드에서 가려지면 거절된다. 비밀이 아닌 값도 이름에 `token`이나 `api_key`(`api-key`, `apiKey`처럼 써도 같다) 같은 말이 들어 있으면 가려진다. **에이전트에게 실행을 맡기는 워크플로가 있으면 올리기 전에 입력 이름을 확인한다.** 가려지는 이름과 할 일은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스)을 본다.
 
 ### worker 이미지에 개발 도구가 들어가는 릴리스
 
@@ -360,7 +369,7 @@ web은 api보다 앞서면 안 된다. 모든 `api` Pod가 새 판이 되기 전
 
 `v0.6.15`부터 권한 판정·도구 감사·막힌 주소를 보존 기간이 지나도 지우지 않는다(자세한 내용은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스)). migrate Job이 끝나면 앞선 판 reconciler는 막힌 주소 지우기에서 권한 오류(`42501`)로 그 pass를 실패로 끝내 unhealthy가 되고, 실패가 3번 이어지면 컨테이너가 종료해 다시 시작한다. 그동안 웹 세션 삭제, 세션 정리, exchange·budget 정산 같은 정리가 미뤄진다. 잃는 것은 없고 새 reconciler가 이어 한다. 그래서 migrate Job 뒤 제어 영역 rollout(reconciler 포함)을 곧바로 끝낸다. 감사 표를 지우지 않으므로 DB와 백업 크기도 지켜본다.
 
-api가 예고하고 멈추면(upgrade, Pod 교체), api가 없는 동안 새 모델 호출이 없는 턴(이미 받고 있는 모델 응답, 오래 도는 tool 실행)은 약 65초까지 이어진다. 그동안 새로 나가는 모델 호출은 egress 인가에서 503을 받는다. api는 멈추기 전 3초 동안 worker에게 75초짜리 lease를 주고, worker는 그보다 10초 앞서 스스로 놓는다. 갑자기 죽으면(SIGKILL, 메모리 부족) 평소 lease라 20초다. Kubernetes에서 api가 한 대면 멈추는 Pod가 Service에서 빠지므로 긴 lease가 worker에 닿는다는 보장이 없다.
+api가 예고하고 멈추면(upgrade, Pod 교체), 진행 중인 턴은 api가 없는 동안 약 65초까지 이어진다. 그동안 새로 나가는 요청은 egress proxy가 붙잡아 두었다가 api가 다시 답하면 인가를 새로 확인한 뒤 내보낸다([자세한 동작](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)). api는 멈추기 전 3초 동안 worker에게 75초짜리 lease를 주고, worker는 그보다 10초 앞서 스스로 놓는다. 갑자기 죽으면(SIGKILL, 메모리 부족) 평소 lease라 20초다. Kubernetes에서 api가 한 대면 멈추는 Pod가 Service에서 빠지므로 긴 lease가 worker에 닿는다는 보장이 없다.
 
 api 종료 대기는 이 3초만큼 늘었다(Compose `stop_grace_period` 50초, Helm `api.terminationGracePeriodSeconds` 55). 따로 정한 값이 있으면 그 아래로 내리지 않는다.
 

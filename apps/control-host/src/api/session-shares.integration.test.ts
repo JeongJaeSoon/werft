@@ -817,7 +817,8 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
           eq(authzDecisions.action, action),
           eq(authzDecisions.actorUserId, ids[who]),
         ),
-      );
+      )
+      .orderBy(authzDecisions.at);
   const shareOver = (who: Who, body: unknown, id = sessionId) =>
     send("POST", `/v1/sessions/${id}/share`, asCookie(cookies[who]), body);
 
@@ -1062,7 +1063,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     const item = raw.items.find((row) => row.session_id === sessionId);
     expect(Object.keys(item ?? {}).sort()).toEqual([
       "admission_state",
-      "agent_release_id",
       "agent_settings_id",
       "created_at",
       "created_by_api_key_id",

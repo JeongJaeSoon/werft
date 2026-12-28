@@ -11,7 +11,6 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import type { ReactNode } from "react";
 import { myTeamsQuery } from "../api/queries.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { LoadFailure } from "./load-failure.tsx";
@@ -22,15 +21,7 @@ import { SECTION_BODY } from "./section-body.ts";
  * The teams the viewer is in, each linking to its page: a team's members read
  * it, and only managers change it.
  */
-export function MyTeams({
-  showEmpty,
-  action,
-}: {
-  /** Off where an empty section would only be noise (home). */
-  readonly showEmpty: boolean;
-  /** Beside the title, e.g. home's link to the teams list. */
-  readonly action?: ReactNode;
-}) {
+export function MyTeams() {
   const { t } = useI18n();
   const { client } = useWerft();
   const teams = useQuery(myTeamsQuery(client));
@@ -38,10 +29,9 @@ export function MyTeams({
   // An API key session belongs to no team; that is not an error to show.
   if (isApiError(teams.error, "FORBIDDEN")) return null;
   const items = teams.data?.items ?? [];
-  if (!teams.error && items.length === 0 && !showEmpty) return null;
 
   return (
-    <Section title={t("teams.mine.title")} actions={action}>
+    <Section title={t("teams.mine.title")}>
       <div className={SECTION_BODY}>
         {teams.error ? (
           <LoadFailure

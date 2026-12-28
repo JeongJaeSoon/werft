@@ -203,6 +203,21 @@ export const apiErrorResponseSchema = z
   .strict();
 
 /**
+ * An error answer as a worker reads it. The server may be of a later release,
+ * so a code this one does not list is kept as sent, a field it does not know
+ * is dropped, and only `code` and `message` have to be there. Servers write
+ * the strict `apiErrorResponseSchema`.
+ */
+export const apiErrorResponseReadSchema = z.object({
+  error: z.object({
+    code: z.string().min(1),
+    message: z.string().min(1),
+    retryable: z.boolean().optional(),
+    details: z.unknown().optional(),
+  }),
+});
+
+/**
  * `details` of a 400 BAD_REQUEST for a body its schema refuses: each field
  * at fault, as a dotted path from the body's root (`""` for the body
  * itself, `items.0.id` inside an array), and why.

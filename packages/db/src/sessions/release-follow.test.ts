@@ -597,13 +597,15 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
    * The configs offered on the model the earlier release ran, tokens apart:
    * the one kept, once, with no server or tool of the claim that offers it.
    * It is also offered with the github tools of earlier versions, which are
-   * left out here: each of those lists has request_push.
+   * left out here: none of those lists has close_other_pull_request.
    */
   const earlierOf = (offered: RuntimeConfig[], ran: RuntimeConfig) =>
     offered
       .filter(
         ({ model, tools }) =>
-          model === ran.model && !tools.includes("mcp__github__request_push"),
+          model === ran.model &&
+          (tools.includes("mcp__github__close_other_pull_request") ||
+            !tools.some((tool) => tool.startsWith("mcp__github__"))),
       )
       .map(tokenless);
 

@@ -11,7 +11,6 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type ExecutionBackend,
-  messageOf,
   type ReclaimOptions,
   reclaimNetworks,
   reclaimWorkspaces,
@@ -68,7 +67,7 @@ export async function schedulerBackendFor(
       // a reason to hold a pass back.
       await removeOldDockerCheckPods(client, config).catch((error: unknown) =>
         context.logger.warn("Old Docker check Pods not removed", {
-          error: messageOf(error),
+          error,
         }),
       );
     },
@@ -122,12 +121,12 @@ async function dockerPreflight(
   } catch (error) {
     logger.error(
       "Network isolation preflight failed; reconciling worker networks before giving up",
-      { error: messageOf(error) },
+      { error },
     );
     await reclaimNetworks({ ...context, backend }).catch(
       (reconcileError: unknown) => {
         logger.error("Worker network reconcile failed", {
-          error: messageOf(reconcileError),
+          error: reconcileError,
         });
       },
     );
@@ -152,12 +151,12 @@ async function dockerPreflight(
         // afterwards, so this process refuses to admit work either way.
         logger.error(
           "Workspace quota preflight failed; reclaiming workspaces before giving up",
-          { error: messageOf(error) },
+          { error },
         );
         await reclaimWorkspaces({ ...context, backend }).catch(
           (reclaimError: unknown) => {
             logger.error("Workspace reclaim failed", {
-              error: messageOf(reclaimError),
+              error: reclaimError,
             });
           },
         );

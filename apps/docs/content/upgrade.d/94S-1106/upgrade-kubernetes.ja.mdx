@@ -1,0 +1,8 @@
+### モニタリング連携をコンソールへ移すリリース [#모니터링-연동을-콘솔로-옮기는-릴리스]
+
+NetworkPolicy を自分で作ったか、API の egress を自分で制限しているインストールだけが、上げる前に下の経路を開きます。ほかのインストールですることはありません。`vPREVIOUS` の次の版から、ログ・メトリクス・トレースの送信先はコンソールで決めます。環境変数でトレースを送っていたインストールに起きることと、戻すときに見ることは、[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스)にあります。chart では次が変わります。
+
+- API の受信ポート（`config.tracing.ingestPort`、既定 `4319`）は、API の内部 Service で常に開きます。公開 Service には、`api.extraEnv.TRACE_INGEST_URL` を書いたインストールにだけ残ります。
+- `TRACE_INGEST_URL` は chart がすべての役割に入れるので、書かなくてもかまいません。`api.extraEnv` に書くと、その値をすべての役割が使います。
+- slack、scheduler、reconciler から API のそのポートへの NetworkPolicy が加わります。自分で作ったポリシーを使う場合は、同じ経路を開きます。slack がコレクターへ出るための規則は消してかまいません。
+- コレクターへ出るのは API だけです。API の egress を自分で制限している場合は、コレクターのアドレスとポートを開きます。

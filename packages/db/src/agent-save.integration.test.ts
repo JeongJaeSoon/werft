@@ -580,7 +580,6 @@ integration("a card save releases on PostgreSQL", () => {
       agentId: made.agent.id,
       workspaceId: caller.ownerId,
       repositories: ["app"],
-      pushApproval: true,
       features: github.features,
       actionsAllow: [],
       updatedBy: caller.actor?.userId ?? null,

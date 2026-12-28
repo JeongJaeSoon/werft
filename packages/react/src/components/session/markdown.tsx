@@ -1,11 +1,4 @@
-import {
-  Button,
-  Code,
-  CodeBlock,
-  cn,
-  Link,
-  TableContainer,
-} from "@werft-ai/ui";
+import { Button, Code, CodeBox, cn, Link, TableContainer } from "@werft-ai/ui";
 import type {
   Definition,
   Nodes,
@@ -16,6 +9,7 @@ import type {
 } from "mdast";
 import { type JSX, type ReactNode, useId, useMemo, useState } from "react";
 
+import { CodeWords } from "./code-words.tsx";
 import {
   collectDefinitions,
   foldedBlocks,
@@ -34,10 +28,16 @@ export interface MarkdownProps {
   readonly tableLabel?: string | undefined;
   /** Appended to a link's text for screen readers: it opens a new tab. */
   readonly newTabLabel?: string | undefined;
+  /**
+   * Drawn in the margin of each heading, paragraph, list item and table row
+   * while it is pointed at or holds the focus, given its line of `text`.
+   */
+  readonly beside?: ((line: number) => ReactNode) | undefined;
   readonly className?: string | undefined;
 }
 
 interface Context {
+  readonly beside: MarkdownProps["beside"];
   readonly definitions: ReadonlyMap<string, Definition>;
   readonly tableLabel: string | undefined;
   readonly newTabLabel: string | undefined;
@@ -87,19 +87,46 @@ function anchor(
   );
 }
 
+/** What stands beside a line, and the classes of the element that holds it. */
+function margin(node: Nodes, ctx: Context) {
+  const line = node.position?.start.line;
+  if (ctx.beside === undefined || line === undefined) return null;
+  return {
+    className: "group/line relative",
+    drawn: (
+      <span
+        className={cn(
+          "absolute opacity-0 focus-within:opacity-100 group-hover/line:opacity-100",
+          // A table scrolls on its own, and would cut off what is outside it.
+          node.type === "tableRow" ? "top-2 right-0" : "top-0 right-full",
+          // Past the list's marker.
+          node.type === "listItem" && "mr-5",
+        )}
+      >
+        {ctx.beside(line)}
+      </span>
+    ),
+  };
+}
+
 function cells(row: TableRow, tag: "th" | "td", ctx: Context, align: Align[]) {
   const Cell = tag;
+  const side = tag === "td" ? margin(row, ctx) : null;
   return row.children.map((cell, index) => (
     <Cell
       // biome-ignore lint/suspicious/noArrayIndexKey: a parsed tree is never reordered
       key={index}
       style={{ textAlign: align[index] ?? undefined }}
       className={cn(
-        "border-b px-3 py-1.5 text-left align-top",
-        tag === "th" && "font-medium text-subtle-foreground",
+        "min-w-18 border-b py-2 pr-5 pl-0 text-left align-top first:whitespace-nowrap",
+        tag === "th"
+          ? "font-medium text-caption text-subtle-foreground"
+          : "first:font-medium",
+        index === 0 && side?.className,
       )}
     >
       {inline(cell, ctx)}
+      {index === 0 ? side?.drawn : null}
     </Cell>
   ));
 }
@@ -113,20 +140,34 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
     // Raw HTML is shown as the text the model wrote, never as markup.
     case "html":
       return htmlText(node.value);
-    case "paragraph":
+    case "paragraph": {
+      const side = margin(node, ctx);
       return (
-        <p key={key} className="m-0">
+        <p key={key} className={cn("m-0", side?.className)}>
           {inline(node, ctx)}
+          {side?.drawn}
         </p>
       );
-    case "heading":
+    }
+    case "heading": {
+      const side = margin(node, ctx);
       // Not a heading element: a reply's own "#" must not reshape the page's
       // outline.
       return (
-        <p key={key} className="m-0 font-semibold">
+        <p
+          key={key}
+          className={cn(
+            // 20px over it and 6px under, in the 12px between blocks.
+            "-mb-1.5 m-0 mt-2 font-semibold first:mt-0",
+            node.depth <= 2 && "text-part",
+            side?.className,
+          )}
+        >
           {inline(node, ctx)}
+          {side?.drawn}
         </p>
       );
+    }
     case "emphasis":
       return <em key={key}>{inline(node, ctx)}</em>;
     case "strong":
@@ -139,7 +180,10 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
       return <del key={key}>{inline(node, ctx)}</del>;
     case "inlineCode":
       return (
-        <Code key={key} className="rounded-sm bg-muted px-1">
+        <Code
+          key={key}
+          className="rounded-sm bg-current/7 px-1 py-0.5 text-description leading-none [font-weight:inherit]"
+        >
           {node.value}
         </Code>
       );
@@ -166,12 +210,12 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
     case "footnoteReference":
       return `[${node.label ?? node.identifier}]`;
     case "code":
-      return <CodeBlock key={key}>{node.value}</CodeBlock>;
+      return <CodeBox key={key} text={node.value} language={node.lang} />;
     case "blockquote":
       return (
         <blockquote
           key={key}
-          className="m-0 flex flex-col gap-2 border-l-2 pl-3 text-muted-foreground"
+          className="m-0 flex flex-col gap-3 rounded-row bg-current/7 px-3.5 py-2.5"
         >
           {inline(node, ctx)}
         </blockquote>
@@ -183,7 +227,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
           key={key}
           start={node.ordered && node.start != null ? node.start : undefined}
           className={cn(
-            "m-0 flex flex-col gap-1 pl-5",
+            "m-0 flex flex-col gap-1 pl-5.5",
             node.ordered ? "list-decimal" : "list-disc",
           )}
         >
@@ -191,7 +235,10 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
         </List>
       );
     }
-    case "listItem":
+    case "listItem": {
+      const side = margin(node, ctx);
+      // What an item holds is its own line, but for a list inside it.
+      const inside = { ...ctx, beside: undefined };
       return (
         // Not a flex container: that would drop the list marker.
         <li
@@ -199,6 +246,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
           className={cn(
             "pl-0.5 [&>*+*]:mt-1",
             typeof node.checked === "boolean" && "[&>p:first-of-type]:inline",
+            side?.className,
           )}
         >
           {typeof node.checked === "boolean" ? (
@@ -207,9 +255,13 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
               <span className="sr-only">{node.checked ? "[x]" : "[ ]"}</span>
             </span>
           ) : null}
-          {inline(node, ctx)}
+          {node.children.map((child, index) =>
+            render(child, child.type === "list" ? ctx : inside, index),
+          )}
+          {side?.drawn}
         </li>
       );
+    }
     case "thematicBreak":
       return <hr key={key} className="m-0 border-t" />;
     case "table": {
@@ -233,7 +285,11 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
           {table}
         </div>
       ) : (
-        <TableContainer key={key} label={ctx.tableLabel} framed={true}>
+        <TableContainer
+          key={key}
+          label={ctx.tableLabel}
+          className="mx-0 max-md:mx-0 max-md:px-0 md:mx-0"
+        >
           {table}
         </TableContainer>
       );
@@ -259,6 +315,7 @@ export function Markdown({
   fold,
   tableLabel,
   newTabLabel,
+  beside,
   className,
 }: MarkdownProps): JSX.Element {
   const root: Root = useMemo(() => parseMarkdown(text), [text]);
@@ -274,12 +331,14 @@ export function Markdown({
       data-slot="markdown"
       className={cn(
         // A chat bubble keeps line ends (pre-wrap); in Markdown they are spaces.
-        "flex min-w-0 flex-col gap-2 whitespace-normal text-control leading-[1.5] [overflow-wrap:anywhere]",
+        "flex min-w-0 flex-col gap-3 whitespace-normal text-control leading-(--werft-leading-bubble) [overflow-wrap:anywhere]",
         className,
       )}
     >
-      <div id={bodyId} className="flex min-w-0 flex-col gap-2">
-        {nodes(blocks, { definitions, tableLabel, newTabLabel })}
+      <div id={bodyId} className="flex min-w-0 flex-col gap-3">
+        <CodeWords>
+          {nodes(blocks, { beside, definitions, tableLabel, newTabLabel })}
+        </CodeWords>
       </div>
       {fold && hidden > 0 ? (
         <Button

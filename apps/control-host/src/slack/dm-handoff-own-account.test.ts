@@ -266,6 +266,19 @@ const read = async (
   return answer.text;
 };
 
+/** The turn's permit with the reads it keeps; `h.within` leaves none behind. */
+const keptReads = (turnId: string, tools: string[]) =>
+  sql(
+    `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+         connection_id, path, model, max_tokens, max_request_bytes, call_key,
+         expires_at, read_tools)
+       VALUES ($1::uuid, sha256(convert_to($1::text, 'UTF8')), 'none',
+         'conn-messages', '/v1/messages', 'claude-haiku-4-5', 256, 4096,
+         $1::text || ':m2', now() + interval '3 minutes', $2)`,
+    turnId,
+    tools,
+  );
+
 const REQUEST = `Look into these: ${ANSWER}`;
 
 describe("a DM's turn after a task that used the person's own account", () => {
@@ -347,6 +360,16 @@ describe("a DM's turn after a task that used the person's own account", () => {
         await h.handOff(held, receiver, { request: REQUEST }),
       ).toMatchObject({ isError: true });
     });
+    // The other topics it read count without the posts they are known by.
+    await sql("UPDATE slack_outbox SET slack_ts = '1.1'");
+    await keptReads(first, ["read_thread"]);
+    await keptReads(later, ["read_turns"]);
+    const store = schema.createPostgresHandoffStore(
+      w.db,
+      () => {},
+      () => {},
+    );
+    expect(await store.readOwnAccounts(other)).toBe(true);
   });
 
   test("what a topic read counts when it cannot be told whole, and when it cannot be read", async () => {
@@ -448,15 +471,7 @@ async function opensTask(
 ): Promise<SessionId> {
   const turnId = await nextTurn(ended.topicId);
   const runs = randomUUID();
-  await sql(
-    `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
-         connection_id, path, model, max_tokens, max_request_bytes, call_key,
-         expires_at)
-       VALUES ($1::uuid, sha256(convert_to($1::text, 'UTF8')), 'none',
-         'conn-messages', '/v1/messages', 'claude-haiku-4-5', 256, 4096,
-         $1::text || ':m2', now() + interval '3 minutes')`,
-    turnId,
-  );
+  await keptReads(turnId, []);
   const text = "Have the other agent look into those.";
   await schema.createPostgresConversationTurnQueue(w.db, w.secretKey).enqueue(
     {

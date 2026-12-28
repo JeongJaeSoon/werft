@@ -246,11 +246,12 @@ describe("each way to become an admin is told to the admins", () => {
       by_name: "Park",
       via: "role_change",
     };
+    const toKim: NewAdminFacts = { ...facts, via: "you_by_role_change" };
     expect(await inSlack()).toEqual([
-      ["Kim", "admin_added", facts],
+      ["Kim", "admin_added", toKim],
       ["Lee", "admin_added", facts],
     ]);
-    expect(await inConsole(kim)).toEqual([facts]);
+    expect(await inConsole(kim)).toEqual([toKim]);
     expect(await inConsole(lee)).toEqual([facts]);
     expect(await inConsole(park)).toEqual([]);
     expect(await inConsole(member)).toEqual([]);
@@ -383,7 +384,7 @@ describe("each way to become an admin is told to the admins", () => {
     const facts: NewAdminFacts = {
       owner_name: "Kim",
       by_name: null,
-      via: "operator",
+      via: "you_by_operator",
     };
     expect(await inSlack()).toEqual([["Kim", "admin_added", facts]]);
     expect(await inConsole(user)).toEqual([facts]);
@@ -419,7 +420,7 @@ describe("what makes nobody an admin is told to nobody", () => {
     const refused = await seedLoginProvider(db, {
       issuer: "https://keycloak.example.invalid",
       allowedDomains: ["example.invalid"],
-      jitRole: "admin" as "member",
+      jitRole: "owner" as "member",
     }).then(
       () => null,
       (error: unknown) => findPgError(error, "23514")?.constraint,
@@ -470,17 +471,73 @@ test("a person is told once, and of no admin made before they were one", async (
     by_name: "Park",
     via: "role_change",
   };
+  const toChoi: NewAdminFacts = { ...facts, via: "you_by_role_change" };
   expect(await inSlack()).toEqual([
-    ["Choi", "admin_added", facts],
+    ["Choi", "admin_added", toChoi],
     ["Kim", "admin_added", facts],
     ["Lee", "admin_added", facts],
   ]);
-  expect(await inConsole(choi)).toEqual([facts]);
+  expect(await inConsole(choi)).toEqual([toChoi]);
+  // Kim, an owner by now, is told of both: of themselves, and of Choi.
+  expect((await inConsole(kim)).map((one) => one.via)).toEqual([
+    "role_change",
+    "you_by_role_change",
+  ]);
   expect((await inConsole(lee)).map((one) => one.owner_name)).toEqual([
     "Choi",
     "Kim",
   ]);
   expect(await inConsole(lee, new Date(Date.now() + 60_000))).toEqual([]);
+});
+
+describe("a new admin's notice goes only to people who are admins when it is sent", () => {
+  test.each([
+    ["an admin still", {}, null],
+    ["a member by then", { role: "member" as const }, "not_an_admin"],
+    ["suspended by then", { disabledAt: new Date() }, "not_a_member"],
+  ])("%s", async (_label, change, errorCode) => {
+    await ownApp();
+    const park = await someone("Park", "owner");
+    const lee = await someone("Lee", "owner");
+    const kim = await someone("Kim", "member");
+    // An admin elsewhere, which counts for nothing here.
+    const elsewhere = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: elsewhere, slug: `ws-${elsewhere}`, name: "Globex" });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: elsewhere, userId: lee.id, role: "owner" });
+    expect(await changeRole(park, kim, "owner")).toBe("changed");
+    await createPostgresMemberNoticeStore(db).collect(50);
+    if (errorCode !== null) {
+      await db
+        .update(memberships)
+        .set(change)
+        .where(
+          and(
+            eq(memberships.workspaceId, workspaceId),
+            eq(memberships.userId, lee.id),
+          ),
+        );
+    }
+    expect((await inSlack()).map(([to]) => to)).toEqual(
+      errorCode === null ? ["Kim", "Lee"] : ["Kim"],
+    );
+    const [kept] = await db
+      .select({
+        status: slackMemberNotices.status,
+        errorCode: slackMemberNotices.errorCode,
+        facts: slackMemberNotices.facts,
+      })
+      .from(slackMemberNotices)
+      .where(eq(slackMemberNotices.userId, lee.id));
+    expect(kept).toEqual({
+      status: errorCode === null ? "sent" : "skipped",
+      errorCode,
+      facts: {},
+    });
+  });
 });
 
 test("another workspace's admins are told nothing", async () => {
@@ -556,7 +613,7 @@ test("a receipt from before the notice says nothing of a new admin", async () =>
     operation: "change_member_role",
     targetRef: { user_id: kim.id, workspace_id: workspaceId },
     status: "succeeded",
-    result: { from: "member", to: "admin" },
+    result: { from: "member", to: "owner" },
     actor: { actor_user_id: park.id, agent_id: null },
   });
   expect(await inSlack()).toEqual([]);

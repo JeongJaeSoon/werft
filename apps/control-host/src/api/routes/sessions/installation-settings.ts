@@ -13,6 +13,7 @@ import {
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
   settingsDocumentSchema,
+  settingsExportCountsSchema,
   settingsIdParamsSchema,
   settingsTodoSchema,
 } from "@werft-ai/contracts";
@@ -24,6 +25,7 @@ import { z } from "zod";
 import {
   type ApiRouter,
   apiRoute,
+  callerTakingCopy,
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
@@ -37,10 +39,22 @@ const settingsFileSchema = z.union([
 
 export function registerInstallationSettingsRoutes(
   router: ApiRouter,
-  settings: Pick<SettingsTransferService, "export" | "import" | "todo">,
+  settings: Pick<
+    SettingsTransferService,
+    "export" | "exportCounts" | "import" | "todo"
+  >,
 ) {
+  apiRoute(router, "countInstallationSettingsExport", async (context) => {
+    const counts = await mapped(() =>
+      settings.exportCounts(context.get("caller")),
+    );
+    return jsonWithSchema(context, settingsExportCountsSchema, counts);
+  });
+
   apiRoute(router, "exportInstallationSettings", async (context) => {
-    const exported = await mapped(() => settings.export(context.get("caller")));
+    const exported = await mapped(() =>
+      settings.export(callerTakingCopy(context)),
+    );
     return jsonWithSchema(context, exportSettingsResponseSchema, exported);
   });
 

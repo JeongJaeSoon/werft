@@ -219,9 +219,9 @@ integration("turning one repository on or off on PostgreSQL", () => {
   async function settingsRow(f: Fixture) {
     await pool.query(
       `INSERT INTO agent_github_settings (agent_id, workspace_id, repositories,
-         push_approval, features, actions_allow, start_repository_id, revision,
-         updated_by, push_attached)
-       VALUES ($1, $2, $3, false, $4, '[]', $5, 3, $6, 'ask')`,
+         features, actions_allow, start_repository_id, revision, updated_by,
+         push_attached)
+       VALUES ($1, $2, $3, $4, '[]', $5, 3, $6, 'ask')`,
       [
         f.agentId,
         f.workspaceId,
@@ -236,13 +236,12 @@ integration("turning one repository on or off on PostgreSQL", () => {
   const settingsOf = async (f: Fixture) =>
     (
       await pool.query(
-        "SELECT repositories, push_approval, start_repository_id, push_attached, revision, updated_by FROM agent_github_settings WHERE agent_id = $1",
+        "SELECT repositories, start_repository_id, push_attached, revision, updated_by FROM agent_github_settings WHERE agent_id = $1",
         [f.agentId],
       )
     ).rows[0] as
       | {
           repositories: string[];
-          push_approval: boolean;
           start_repository_id: string | null;
           push_attached: string | null;
           revision: number;
@@ -272,7 +271,6 @@ integration("turning one repository on or off on PostgreSQL", () => {
     });
     expect(await settingsOf(f)).toMatchObject({
       repositories: [f.sample, f.other],
-      push_approval: false,
       // Read by nothing: a write drops what an older save left.
       start_repository_id: null,
       // The retired `ask` refuses, so the toggle writes it as the deny it applies.
@@ -381,8 +379,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
     expect(await settingsOf(f)).toMatchObject({
       repositories: [f.sample, f.other],
       // The pin's retired approval switch refuses pushes: the row keeps that as
-      // deny and writes the switch off.
-      push_approval: false,
+      // deny.
       start_repository_id: null,
       push_attached: "deny",
       updated_by: f.userId,

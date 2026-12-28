@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type ConfigTokenSummary,
   lastFour,
-  type SecretKey,
+  type SecretBox,
   type SecretSlot,
   type SurfaceConfigTokenStore,
 } from "@werft-ai/platform";
@@ -13,9 +13,11 @@ import { slackConfigTokens, workspaces } from "../schema.ts";
 import {
   deleteSecretInTx,
   describeSecret,
+  needSecretsInTx,
   readSecretInTx,
   secretAuditRefusal,
   secretReceiptRow,
+  secretTransaction,
   writeSecretInTx,
 } from "../secrets/index.ts";
 import { insertReceipt } from "../sessions/index.ts";
@@ -99,12 +101,12 @@ async function markNeedsReentry(tx: Database, workspaceId: string) {
  */
 export function createPostgresSlackConfigTokenStore(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
 ): SurfaceConfigTokenStore {
   return {
     claim(named, clock) {
       const workspaceId = named.toLowerCase();
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const row = await lockedMeta(tx, workspaceId);
         if (!row) return { outcome: "not_set" as const };
         if (row.state === "needs_reentry") {
@@ -115,7 +117,7 @@ export function createPostgresSlackConfigTokenStore(
                 : ("needs_reentry" as const),
           };
         }
-        const value = await readSecretInTx(tx, key, slotOf(workspaceId));
+        const value = await readSecretInTx(tx, keys, slotOf(workspaceId));
         const pair = value === null ? null : decodePair(value);
         if (pair === null) return { outcome: "not_set" as const };
         if (
@@ -136,6 +138,12 @@ export function createPostgresSlackConfigTokenStore(
           await markNeedsReentry(tx, workspaceId);
           return { outcome: "needs_reentry" as const };
         }
+        // Slack takes the refresh token once: not claimed while the pair it
+        // gives back could not be sealed.
+        await needSecretsInTx(tx, keys, {
+          open: [],
+          seal: [slotOf(workspaceId)],
+        });
         const leaseId = randomUUID();
         await tx
           .update(slackConfigTokens)
@@ -187,7 +195,7 @@ export function createPostgresSlackConfigTokenStore(
 
     complete(named, leaseId, rotated, audit) {
       const workspaceId = named.toLowerCase();
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const row = await lockedMeta(tx, workspaceId);
         if (!row || row.leaseId !== leaseId) {
           return { outcome: "lease_lost" as const };
@@ -195,7 +203,7 @@ export function createPostgresSlackConfigTokenStore(
         const value = encodePair(rotated.accessToken, rotated.refreshToken);
         await writeSecretInTx(
           tx,
-          key,
+          keys,
           slotOf(workspaceId),
           value,
           audit ? (audit.principal.actor?.userId ?? null) : undefined,

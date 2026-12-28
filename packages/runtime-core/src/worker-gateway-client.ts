@@ -38,6 +38,8 @@ import type {
   RepositoryPinsResponse,
   RestorePlanRequest,
   RestorePlanResponse,
+  SentFilesRequest,
+  SentFilesResponse,
   SessionFileAnswer,
   SessionFileRequest,
   StartupReportRequest,
@@ -47,6 +49,8 @@ import type {
   WorkspaceStampRequest,
   WorkspaceStampResponse,
 } from "@werft-ai/contracts";
+import { ERROR_DEFINITIONS, isErrorCode } from "@werft-ai/contracts/errors";
+import { AppError } from "./app-error.ts";
 
 // The worker's only door to the control plane. The port stays transport-free
 // so gRPC can replace it without touching the loop.
@@ -162,6 +166,12 @@ export interface WorkerGatewayClient {
    */
   sessionFile?(request: SessionFileRequest): Promise<SessionFileAnswer>;
   /**
+   * The files a completed turn's agent picked to send, and, asked again with
+   * `found`, what the worker made of each. Optional, as `memoryFiles`: the
+   * files a worker without it leaves unchecked are not sent.
+   */
+  sentFiles?(request: SentFilesRequest): Promise<SentFilesResponse>;
+  /**
    * Hands in what a turn changed in the agent's memory folder, after that
    * turn's finalize was taken. Optional, as `memoryFiles`: without it a
    * worker keeps nothing a turn wrote there.
@@ -195,25 +205,30 @@ export interface WorkerGatewayClient {
 
 // What a response may carry, which is more: a rejected body, an oversized
 // one or a failing dependency is answered by the shared request pipeline, so
-// a client that decodes exhaustively has to accept every shared code.
-export type WorkerGatewayErrorCode = ApiErrorCode;
+// a client that decodes exhaustively has to accept every shared code. A later
+// server's code this release does not list is kept as sent, and means only
+// that the call was refused.
+export type WorkerGatewayErrorCode = ApiErrorCode | (string & {});
 
 /**
  * A call the gateway answered with something other than success. `code` is
  * null when the answer was not an API error body at all — a proxy page, an
  * unrouted path, or a socket that never produced one.
  */
-export class WorkerGatewayRequestError extends Error {
+export class WorkerGatewayRequestError extends AppError {
   constructor(
     readonly status: number,
     readonly code: WorkerGatewayErrorCode | null,
     message: string,
+    /** As the gateway answered, which read it from the error table. */
     readonly retryable: boolean,
     /** The error body's `details`, as the gateway sent it. */
     readonly details?: unknown,
   ) {
-    super(message);
-    this.name = "WorkerGatewayRequestError";
+    super(
+      isErrorCode(code) ? ERROR_DEFINITIONS[code].category : "outside",
+      message,
+    );
   }
 }
 

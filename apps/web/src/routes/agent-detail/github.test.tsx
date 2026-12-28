@@ -22,6 +22,8 @@ const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
 // against the test DOM.
 const { retryUnlessUnusable } = await import("../installed-repositories.tsx");
+// The tab loads on its first open: see slack.test.tsx.
+await import("./github.tsx");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=github`;
 const SESSION = "00000000-0000-4000-8000-0000000000c1";
@@ -620,7 +622,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(describedBy(switchNamed("acme/billing-api 사용"))).toMatch(
       /워크스페이스가 허용한 저장소 범위 밖/,
     );
-    expectLocked(WORKFLOWS, /워크스페이스 상한 밖입니다/);
+    expectLocked(WORKFLOWS, /워크스페이스에서 꺼져 있어/);
     expectLocked(ACTIONS, /GitHub Enterprise에 있어/);
     expectLocked("리뷰 승인", /리뷰용 App이 없습니다/);
     // No repository is pinned by the settings any more: those with no reason
@@ -1168,7 +1170,7 @@ describe("에이전트 GitHub 탭", () => {
 
     test.each([
       ["리뷰 승인", "review", /사람 대신 PR을 승인합니다/],
-      ["자기 PR 병합", "merge", /check나 리뷰를 기다리지 않고 병합합니다/],
+      ["PR 병합", "merge", /누가 연 PR이든 됩니다.*기다리지 않고 병합합니다/],
     ] as const)(
       "%s starts off and is turned on only once confirmed, and off at once",
       async (name, feature, says) => {
@@ -1199,22 +1201,59 @@ describe("에이전트 GitHub 탭", () => {
       },
     );
 
+    test("a switch that is off for the workspace is locked, and says why and where it is turned on", async () => {
+      const off = {
+        available: false,
+        reason: "over_workspace_ceiling",
+      } as const;
+      const { user, sent } = await open({
+        ...TAB,
+        github: {
+          ...SETTINGS,
+          features: { ...SETTINGS.features, actions: false },
+        },
+        options: {
+          ...TAB.options,
+          features: {
+            ...TAB.options.features,
+            review: off,
+            merge: off,
+            actions: off,
+          },
+        },
+      });
+      for (const name of ["리뷰 승인", "PR 병합", ACTIONS]) {
+        const locked = switchNamed(name);
+        expect(locked.disabled).toBe(true);
+        expect(describedBy(locked)).toContain(
+          "워크스페이스에서 꺼져 있어 이 에이전트는 쓸 수 없습니다. 어드민이 앱 연동 > GitHub에서 먼저 켜야 합니다.",
+        );
+        expect(
+          within(rowNamed(name))
+            .getByRole("link", { name: "앱 연동 > GitHub" })
+            .getAttribute("href"),
+        ).toBe("/settings/workspace/integrations/github");
+        await user.click(locked);
+        expect(isOn(name)).toBe(false);
+      }
+      expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+      expect(sent).toEqual([]);
+    });
+
     test("a refusal after confirming closes the dialog and leaves the reason on the row", async () => {
       const { user } = await open(TAB, {
         [`PUT ${PATH}/github/settings`]: () =>
           apiError(403, "FORBIDDEN", "not yours"),
       });
-      await user.click(switchNamed("자기 PR 병합"));
+      await user.click(switchNamed("PR 병합"));
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", {
           name: "켜기",
         }),
       );
-      await within(rowNamed("자기 PR 병합")).findByText(
-        /^저장하지 못했습니다: /,
-      );
+      await within(rowNamed("PR 병합")).findByText(/^저장하지 못했습니다: /);
       expect(screen.queryAllByRole("dialog")).toHaveLength(0);
-      expect(isOn("자기 PR 병합")).toBe(false);
+      expect(isOn("PR 병합")).toBe(false);
     });
 
     test("turning off running workflows says the list goes with it, and asks nothing once the list is empty", async () => {
@@ -1882,7 +1921,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     await screen.findByRole("heading", { name: ALLOWLIST });
-    const merge = switchNamed("자기 PR 병합");
+    const merge = switchNamed("PR 병합");
     expect(merge.getAttribute("aria-checked")).toBe("false");
     expect(merge.hasAttribute("disabled")).toBe(true);
     expect(switchNamed("리뷰 승인").hasAttribute("disabled")).toBe(false);

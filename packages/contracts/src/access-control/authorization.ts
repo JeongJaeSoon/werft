@@ -180,6 +180,8 @@ export const RESOURCE_KIND_VALUES = [
   "team",
   // Receipt targets only: a stored extension bundle.
   "extension_bundle",
+  // Receipt targets only: a skill of the workspace, by name.
+  "skill",
   // An agent's main conversation: a channel it is in, or a person's DM.
   "conversation",
   // A person whose audit targets were listed.

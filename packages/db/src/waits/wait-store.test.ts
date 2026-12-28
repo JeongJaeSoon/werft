@@ -676,7 +676,7 @@ describe("agent waits", () => {
       );
     });
 
-    // One case for each check; the first constraint a row breaks is named.
+    // The first constraint a row breaks is named.
     const refusals: [string, string, () => Record<string, unknown>][] = [
       [
         "agent_waits_state_check",
@@ -1023,11 +1023,14 @@ describe("agent waits", () => {
       ],
     ];
 
-    for (const [constraint, what, overrides] of refusals) {
-      test(`${constraint} refuses ${what}`, async () => {
-        expect(await insert(overrides())).toBe(constraint);
-      });
-    }
+    test("each of the values above is refused by its own check, and none leaves a row", async () => {
+      const met: [string, string][] = [];
+      for (const [, what, overrides] of refusals) {
+        met.push([what, await insert(overrides())]);
+      }
+      expect(met).toEqual(refusals.map(([check, what]) => [what, check]));
+      expect(await countRows()).toBe(0);
+    });
 
     test("every check of the table is refused in a case above", async () => {
       const { rows } = await client.query<{ conname: string }>(`

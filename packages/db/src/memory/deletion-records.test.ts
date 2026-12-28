@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import type { UserId, WorkspaceId } from "@werft-ai/contracts";
 import {
-  createMemoryService,
   type DeletionRecordStore,
   deletionRecord,
   type MemoryDeletionRecord,
@@ -14,11 +13,18 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
-import { createPostgresMemoryStore } from "../index.ts";
+import {
+  createPostgresAgentStore,
+  createPostgresMemoryStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deletionBucket as bucket } from "../testing/deletion-bucket.ts";
-import { agentOf, type MemorySceneHarness } from "../testing/memory-scenes.ts";
+import {
+  agentOf,
+  type MemorySceneHarness,
+  teamMemory,
+} from "../testing/memory-scenes.ts";
 import { eraseMemoryRevision } from "./memory-store.ts";
 
 const put = (
@@ -52,6 +58,11 @@ describe("deletions of agent memory and a database restored from an older backup
       "INSERT INTO users (id, email, display_name) VALUES ($1, 'person@example.invalid', 'person')",
       [userId],
     );
+    // A workspace admin is told of every team's files.
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+      [workspaceId, userId],
+    );
     migrated = await client.dumpDataDir("none");
     await client.close();
   }, 120_000);
@@ -64,7 +75,7 @@ describe("deletions of agent memory and a database restored from an older backup
     const client = await PGlite.create({ loadDataDir: from });
     open.push(client);
     const db = drizzle(client, { schema }) as unknown as Database;
-    const memory = createMemoryService(createPostgresMemoryStore(db, store));
+    const memory = teamMemory(db, createPostgresMemoryStore(db, store));
     const h: MemorySceneHarness = {
       memory,
       db,
@@ -85,6 +96,7 @@ describe("deletions of agent memory and a database restored from an older backup
         documentId,
         revision,
         erasedBy: userId,
+        viewer: { userId, apiKeyId: null, agentIds: [] },
       });
     /** What the API's start does; the keys it could not read. */
     const start = async () => {
@@ -287,6 +299,111 @@ describe("deletions of agent memory and a database restored from an older backup
         },
       ] as never);
     }
+  });
+
+  test("the memory of an agent deleted after the backup comes back with it, and the start deletes it whole with one line of how many files, and no other agent's; what the agent writes from then on stays", async () => {
+    const s3 = bucket();
+    const before = await database(migrated, s3.store);
+    const [agent, other] = [await agentOf(before.h), await agentOf(before.h)];
+    const session = await agent.session();
+    await before.memory.harvest(await session.turn(), [
+      put("one.md", "- one\n"),
+      put("two.md", "- two\n"),
+      put("refused.txt", "- three\n"),
+    ]);
+    await before.memory.harvest(await (await other.session()).turn(), [
+      put("kept.md", "- kept\n"),
+    ]);
+    const backup = await before.backup();
+    const deleted = await createPostgresAgentStore(
+      before.h.db,
+      s3.store,
+    ).archive({
+      principal: person,
+      workspaceId,
+      agentId: agent.agentId,
+      deletedBy: userId,
+    });
+    expect(deleted.outcome).toBe("archived");
+
+    const restored = await database(backup, s3.store);
+    expect(await restored.paths(agent.agentId)).toEqual(["one.md", "two.md"]);
+    expect(await restored.start()).toEqual({ applied: 1, unread: [] });
+    for (const table of [
+      "memory_harvest_refusals WHERE agent_id = $1",
+      "memory_documents WHERE agent_id = $1",
+      "memory_mounts m JOIN attempts a ON a.id = m.attempt_id JOIN sessions s ON s.id = a.session_id JOIN agent_releases r ON r.id = s.agent_release_id WHERE r.agent_id = $1",
+    ]) {
+      const { rows } = await restored.h.query(`SELECT 1 FROM ${table}`, [
+        agent.agentId,
+      ]);
+      expect([table, rows.length]).toEqual([table, 0]);
+    }
+    expect(await restored.paths(other.agentId)).toEqual(["kept.md"]);
+    const [record] = s3.records();
+    expect(await restored.audited()).toEqual([
+      {
+        owner_id: workspaceId,
+        request_id: null,
+        actor: null,
+        target_ref: {
+          resource: { kind: "agent", id: agent.agentId },
+          workspace_id: workspaceId,
+        },
+        status: "succeeded",
+        result: {
+          deletion: "agent_memory_purged",
+          deleted_at: record !== undefined && "at" in record && record.at,
+          memory_files: 2,
+        },
+      },
+    ] as never);
+    // The backup had the agent, so it is there and may learn again.
+    // Its turn is made in the first database, so it is copied over.
+    const anew = await session.turn();
+    await restored.h.query(
+      "INSERT INTO turns (session_id, sequence, message, status, memory_access, memory_folder_ids, memory_write_folder_id, attempt_id, requester_kind, requester_id) SELECT session_id, $2, message, status, memory_access, memory_folder_ids, memory_write_folder_id, attempt_id, requester_kind, requester_id FROM turns WHERE session_id = $1 AND sequence = 1",
+      [anew.sessionId, anew.turn],
+    );
+    await restored.memory.harvest(anew, [put("anew.md", "- anew\n")]);
+    expect(await restored.start()).toEqual({ applied: 0, unread: [] });
+    expect(await restored.paths(agent.agentId)).toEqual(["anew.md"]);
+  });
+
+  test("a record of a deleted agent's memory touches no file written after it, nor one of another workspace", async () => {
+    const s3 = bucket();
+    const live = await database(migrated, s3.store);
+    const agent = await agentOf(live.h);
+    const session = await agent.session();
+    await live.memory.harvest(await session.turn(), [
+      put("a.md", "- a\n"),
+      put("refused.txt", "- b\n"),
+    ]);
+    const rows = () =>
+      Promise.all([
+        live.paths(agent.agentId),
+        agent.refusals(),
+        live.h.query("SELECT * FROM memory_harvest_answers"),
+        live.h.query("SELECT * FROM memory_mounts"),
+      ]);
+    await session.turn();
+    const before = await rows();
+    for (const [workspace_id, at] of [
+      [workspaceId, new Date(1_000)],
+      [randomUUID(), new Date(Date.now() + 60_000)],
+    ] as const) {
+      await s3.store.write(
+        deletionRecord({
+          workspace_id,
+          kind: "agent_memory_purged",
+          at,
+          agent_id: agent.agentId,
+        }),
+      );
+    }
+    expect((await live.start()).applied).toBe(2);
+    expect(await rows()).toEqual(before);
+    expect(await live.audited()).toEqual([]);
   });
 
   test("a start that finds nothing left to delete says nothing in the audit log", async () => {

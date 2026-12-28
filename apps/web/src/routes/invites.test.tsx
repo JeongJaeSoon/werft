@@ -101,7 +101,7 @@ describe("초대 탭", () => {
     expect([waiting, adminWaiting].map(badge)).toEqual([undefined, "어드민"]);
     // On a phone the sender and the expiry are in the line under the address.
     const line = rowOf(waiting).querySelector("[data-slot=table-summary]");
-    expect(line?.textContent).toContain("초대 중·보낸 사람 Owner·만료 ");
+    expect(line?.textContent).toContain("초대 중 · 보낸 사람 Owner · 만료 ");
     expect(within(rowOf(expired)).queryByRole("button")).toBeNull();
     expect(screen.queryByRole("button", { name: /다시 보내기/ })).toBeNull();
     // The tab is current, and its count leaves the lapsed one out.

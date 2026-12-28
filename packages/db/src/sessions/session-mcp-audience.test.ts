@@ -10,7 +10,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
-import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import {
+  createPostgresSessionToolsStore,
+  createPostgresWorkspaceMcpEgressStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -360,7 +363,11 @@ describe("a session's channels", () => {
     expect((await state()).audience).toEqual(personal(true));
   });
 
-  test("only those it still answers in choose the account, from the next call on; one it left still says who read there", async () => {
+  test("only those it still answers in choose the account, from the next call on; one it left still decides on tools", async () => {
+    const tools = () =>
+      createPostgresSessionToolsStore(db).placeOf({
+        sessionId: world.sessionId,
+      });
     await setChannel({
       agentAccount: true,
       externalShared: false,
@@ -368,10 +375,8 @@ describe("a session's channels", () => {
     });
     expect(await switchOf()).toEqual(["on"]);
     await leaveSlack();
-    expect(await state()).toMatchObject({
-      audience: { kind: "team_web" },
-      place: "internal",
-    });
+    expect((await state()).audience).toEqual({ kind: "team_web" });
+    expect(await tools()).toBe("open");
     await db
       .update(sessionLinks)
       .set({ revokedAt: null })
@@ -379,10 +384,8 @@ describe("a session's channels", () => {
     expect(await switchOf()).toEqual(["on"]);
     await leaveSlack();
     await setChannel({ externalShared: true });
-    expect(await state()).toMatchObject({
-      audience: { kind: "team_web" },
-      place: "external",
-    });
+    expect((await state()).audience).toEqual({ kind: "team_web" });
+    expect(await tools()).toBe("workspace_off");
   });
 
   test("its parent conversation's is one of them until the session is shown to fewer people or left it", async () => {

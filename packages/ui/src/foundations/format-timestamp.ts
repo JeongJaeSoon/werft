@@ -209,6 +209,21 @@ export function formatTableDateTime(
   return `${date}${locale === "en" ? "," : ""} ${time}`;
 }
 
+/** The day alone, as a chat says it: "오늘", "어제", "12월 9일". */
+export function formatDay(
+  value: string | Date,
+  locale: TimestampLocale = "ko",
+  now: number | Date = Date.now(),
+): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value);
+  const timeZone = readerTimeZone();
+  const daysAgo = zonedDay(now, timeZone).day - zonedDay(parsed, timeZone).day;
+  if (daysAgo === 0) return TABLE_DAY_WORDS[locale].today;
+  if (daysAgo === 1) return TABLE_DAY_WORDS[locale].yesterday;
+  return formatTableDateTime(parsed, locale, { dateAlone: true });
+}
+
 // The server names a saved setting by its Seoul second, `-2` and on for a tie.
 const SETTING_LABEL = /^(\d{4}-\d{2}-\d{2})_(\d{2}:\d{2}:\d{2})(?:-(\d+))?$/;
 

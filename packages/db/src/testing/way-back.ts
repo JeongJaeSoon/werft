@@ -13,9 +13,9 @@ export const ROLE_MIGRATIONS = [
 
 /** The upgrade guide in each language it is written in. */
 export const UPGRADE_GUIDES = [
-  "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.mdx",
-  "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.en.mdx",
-  "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.ja.mdx",
+  "apps/docs/content/upgrade.d/94S-4026/upgrade-compose.mdx",
+  "apps/docs/content/upgrade.d/94S-4026/upgrade-compose.en.mdx",
+  "apps/docs/content/upgrade.d/94S-4026/upgrade-compose.ja.mdx",
 ] as const;
 
 /**

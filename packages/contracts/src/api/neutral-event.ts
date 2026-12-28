@@ -19,6 +19,8 @@ import type {
 // that attempt ended last: engine output between turns continues that turn.
 // Read merged into the event's data, like every neutral field.
 export const AFTER_TURN_FIELD = "after_turn";
+/** The `message` of an `error` event that says only that the engine's request failed. */
+export const ENGINE_REQUEST_FAILED = "Agent SDK assistant request failed";
 export const BACKGROUND_TASKS_STOPPED_SUBTYPE = "background_tasks_stopped";
 // The `reason` of a background_tasks_stopped event whose work was stopped
 // early to give the slot to a person waiting for one. Absent: the idle grace
@@ -205,6 +207,25 @@ export function unsavedWorkOf(
   return {
     savedAt: typeof record.saved_at === "string" ? record.saved_at : null,
   };
+}
+
+export const CONTINUED_FROM_SAVE_SUBTYPE = "continued_from_save";
+
+/**
+ * When the save a session went on from was made and the last turn it went on
+ * without, of a `continued_from_save` event. Null for anything else.
+ */
+export function continuedFromSaveOf(
+  data: unknown,
+): { savedAt: string; afterTurnId: string } | null {
+  const record = asRecord(data);
+  return record !== null &&
+    record.type === "system" &&
+    record.subtype === CONTINUED_FROM_SAVE_SUBTYPE &&
+    typeof record.saved_at === "string" &&
+    typeof record.after_turn_id === "string"
+    ? { savedAt: record.saved_at, afterTurnId: record.after_turn_id }
+    : null;
 }
 
 /**

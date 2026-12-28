@@ -13,6 +13,7 @@ import * as schema from "@werft-ai/db";
 import {
   agents,
   createPostgresSessionShareStore,
+  createPostgresSessionToolsStore,
   createPostgresWorkspaceMcpEgressStore,
   type Database,
   memberTeamMembers,
@@ -130,7 +131,10 @@ async function callOf(sessionId: SessionId, agentId: string) {
     server: "tracker",
   });
   if (state === null) throw new Error("the session calls no server");
-  return state;
+  const tools = await createPostgresSessionToolsStore(db).placeOf({
+    sessionId,
+  });
+  return { ...state, tools };
 }
 
 const teamOf = async (agentId: string): Promise<string> => {
@@ -173,9 +177,8 @@ describe("[보안] before whom the work's own accounts are used", () => {
     expect(await audience()).toBe("wide_web");
   });
 
-  test("the team's, where all of the giver's readers are inside it", async () => {
-    const colleague = await twoTeams();
-    await joinTeamOf(db, world, world.receiver.agentId, colleague);
+  /** All the giver's team joins the receiver's, but for `left`. */
+  async function joinReceiver(left?: string) {
     const members = await db
       .select({ userId: memberTeamMembers.userId })
       .from(memberTeamMembers)
@@ -191,7 +194,7 @@ describe("[보안] before whom the work's own accounts are used", () => {
       ).map(({ userId }) => userId),
     );
     for (const { userId } of members) {
-      if (inside.has(userId)) continue;
+      if (inside.has(userId) || userId === left) continue;
       await db.insert(memberTeamMembers).values({
         id: randomUUID(),
         workspaceId: world.workspaceId,
@@ -200,9 +203,36 @@ describe("[보안] before whom the work's own accounts are used", () => {
         userId,
       });
     }
+  }
+
+  test("the team's, where all of the giver's readers are inside it", async () => {
+    await twoTeams();
+    await joinReceiver();
     await share("workspace");
     expect(await audience()).toBe("team_web");
   });
+
+  test.each([
+    ["membership", schema.memberships, schema.memberships.userId],
+    ["account", schema.users, schema.users.id],
+  ] as const)(
+    "the team's while whoever is outside it has a disabled %s, and not once it is enabled again",
+    async (_, table, id) => {
+      const outside = idOf(await twoTeams());
+      await joinReceiver(outside);
+      await share("workspace");
+      const sessionId = await handedOn();
+      const set = (disabledAt: Date | null) =>
+        db.update(table).set({ disabledAt }).where(eq(id, outside));
+      const kind = async () =>
+        (await callOf(sessionId, world.receiver.agentId)).audience?.kind;
+      expect(await kind()).toBe("wide_web");
+      await set(new Date());
+      expect(await kind()).toBe("team_web");
+      await set(null);
+      expect(await kind()).toBe("wide_web");
+    },
+  );
 
   test("the person's, where the giver's session is theirs alone", async () => {
     await twoTeams();
@@ -260,8 +290,8 @@ describe.each(["session", "thread"] as const)(
         const sessionId = await handedInChannel(
           both ? [giver.agentId, receiver.agentId] : [giver.agentId],
         );
-        const { place } = await callOf(sessionId, receiver.agentId);
-        expect(place).toBe("internal");
+        const { tools } = await callOf(sessionId, receiver.agentId);
+        expect(tools).toBe("open");
       },
     );
 
@@ -294,9 +324,9 @@ describe.each(["session", "thread"] as const)(
       const { giver, receiver } = world;
       const sessionId = await handedInChannel([giver.agentId], true);
       const own = await callOf(world.giverSessionId, giver.agentId);
-      const { place } = await callOf(sessionId, receiver.agentId);
-      expect(place).toBe(own.place);
-      expect(place).not.toBe("internal");
+      const { tools } = await callOf(sessionId, receiver.agentId);
+      expect(tools).toBe(own.tools);
+      expect(tools).toBe("workspace_off");
     });
   },
 );

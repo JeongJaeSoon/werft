@@ -117,10 +117,10 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "이 세션이 이 브랜치를 push하지 않았습니다 — 먼저 git push로 올리세요.",
   PULL_REQUEST_MISSING:
     "이 세션이 연 PR 중에 그 번호가 없습니다 — PR을 먼저 여세요.",
-  PULL_REQUEST_MERGED: "머지된 PR은 닫거나 다시 열 수 없습니다.",
+  PULL_REQUEST_MERGED: "병합된 PR은 닫거나 다시 열 수 없습니다.",
   PULL_REQUEST_MERGE_BLOCKED:
-    "GitHub가 지금은 머지하지 않습니다 — 필수 check, 리뷰, 대화 해결을 확인하세요.",
-  PULL_REQUEST_CLOSED: "닫힌 PR은 머지할 수 없습니다 — 먼저 다시 여세요.",
+    "이 PR은 지금 병합할 수 없습니다 — 필요한 검사와 리뷰, 해결되지 않은 대화가 남아 있는지 GitHub에서 확인하세요.",
+  PULL_REQUEST_CLOSED: "닫힌 PR은 병합할 수 없습니다 — 먼저 다시 여세요.",
   GITHUB_REFUSED:
     "플랫폼이 이 GitHub 작업을 막았습니다 — 에이전트의 GitHub 설정을 확인하세요.",
   GITHUB_APP_CONFLICT:
@@ -284,7 +284,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "This session opened no PR with that number — open the PR first.",
   PULL_REQUEST_MERGED: "A merged PR can't be closed or reopened.",
   PULL_REQUEST_MERGE_BLOCKED:
-    "GitHub won't merge it now — check required checks, reviews and open conversations.",
+    "This PR can't be merged now — check on GitHub whether required checks, reviews or open conversations remain.",
   PULL_REQUEST_CLOSED: "A closed PR can't be merged — reopen it first.",
   GITHUB_REFUSED:
     "The platform blocked this GitHub action — check the agent's GitHub settings.",
@@ -463,7 +463,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "このセッションが開いた PR にその番号はありません — 先に PR を開いてください。",
   PULL_REQUEST_MERGED: "マージ済みの PR は閉じることも再オープンもできません。",
   PULL_REQUEST_MERGE_BLOCKED:
-    "GitHub は今はマージしません — 必須チェック、レビュー、未解決の会話を確認してください。",
+    "この PR は今はマージできません — 必須チェック、レビュー、未解決の会話が残っていないか、GitHub で確認してください。",
   PULL_REQUEST_CLOSED:
     "クローズ済みの PR はマージできません — 先に再オープンしてください。",
   GITHUB_REFUSED:

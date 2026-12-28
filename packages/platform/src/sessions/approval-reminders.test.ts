@@ -10,6 +10,10 @@ import {
   APPROVAL_REMINDER_FIRST_MS,
   APPROVAL_REMINDER_LAST_MS,
   type ApprovalReminderStage,
+  approvalCallDmKey,
+  approvalCallReach,
+  approvalKeptToChannels,
+  approvalThreadSays,
   approvalWaitDedupeKey,
   reminderRecipients,
   reminderStage,
@@ -164,6 +168,7 @@ describe("reminderRecipients, every place and stage", () => {
     "public_channel",
     "private_channel",
     "dm",
+    "private_session",
     "console",
     "api",
     "scheduled",
@@ -181,13 +186,27 @@ describe("reminderRecipients, every place and stage", () => {
     expect(table).toEqual({
       public_channel: { parked: [r], first: [a], day_3: both, last: both },
       private_channel: { parked: [r], first: [a], day_3: both, last: both },
-      // A DM names no admin: its requester takes their part.
-      dm: { parked: [r], first: [r], day_3: both, last: both },
+      // One person's own: nobody else, though the list holds an admin.
+      dm: { parked: [r], first: [r], day_3: [r], last: [r] },
+      private_session: { parked: [r], first: [r], day_3: [r], last: [r] },
       console: { parked: [r], first: [a], day_3: both, last: both },
       api: { parked: [r], first: [a], day_3: both, last: both },
       // A scheduled run names no requester: its admins take that part.
       scheduled: { parked: [a], first: [a], day_3: both, last: both },
     });
+  });
+
+  test("with no requester to tell, the park goes to the agent's admins, and in one person's own work to nobody", () => {
+    const without = (place: ApprovalPlace) =>
+      reminderRecipients("parked", {
+        place,
+        requesterUserId: null,
+        approvers: [person(ADMIN, true)],
+      }).map(({ as }) => as);
+    expect(without("public_channel")).toEqual(["agent_admin"]);
+    expect(without("console")).toEqual(["agent_admin"]);
+    expect(without("dm")).toEqual([]);
+    expect(without("private_session")).toEqual([]);
   });
 
   test("a requester who is also the agent's admin is told once, as the requester", () => {
@@ -264,7 +283,65 @@ describe("approversOf", () => {
   });
 });
 
+describe("where a stage is told", () => {
+  const requester = { as: "requester" as const };
+  const admin = { as: "agent_admin" as const };
+
+  test("the thread calls people by name, but for its one person and a requester its card already mentioned", () => {
+    expect(approvalThreadSays("public_channel", "parked", [requester])).toBe(
+      "line",
+    );
+    expect(approvalThreadSays("scheduled", "parked", [admin])).toBe("call");
+    expect(approvalThreadSays("private_channel", "first", [admin])).toBe(
+      "call",
+    );
+    expect(
+      approvalThreadSays("public_channel", "day_1", [requester, admin]),
+    ).toBe("call");
+    expect(approvalThreadSays("dm", "day_1", [requester])).toBe("line");
+    expect(approvalThreadSays("private_session", "last", [requester])).toBe(
+      "line",
+    );
+  });
+
+  test("someone surely outside the channel gets a DM, or an invitation where the channel is private; anyone else a mention", () => {
+    const reach = (closed: boolean) =>
+      (["member", "unconfirmed", "not_member"] as const).map((membership) =>
+        approvalCallReach(membership, closed),
+      );
+    expect(reach(false)).toEqual(["mention", "mention", "dm"]);
+    expect(reach(true)).toEqual(["mention", "mention", "invite"]);
+  });
+
+  test("a session in any private channel is kept to its people, whatever place its turn was asked at, but for one person's own", () => {
+    const channel = [{}];
+    expect(approvalKeptToChannels("private_channel", channel)).toBe(true);
+    expect(approvalKeptToChannels("scheduled", channel)).toBe(true);
+    expect(approvalKeptToChannels("scheduled", [])).toBe(false);
+    expect(approvalKeptToChannels("private_session", channel)).toBe(false);
+  });
+});
+
 describe("approvalWaitDedupeKey", () => {
+  test("a line that calls several is keyed by its thread, and the DM it leaves someone as one written without a thread", () => {
+    const sessionLinkId = "019a0000-0000-7000-8000-0000000000e1";
+    const line = approvalWaitDedupeKey({
+      turnRowId: 42,
+      stage: "first",
+      sessionLinkId,
+    });
+    expect(line).toBe(
+      `approval_wait:42:first:${sessionLinkId}:${sessionLinkId}`,
+    );
+    expect(approvalCallDmKey(line, ADMIN)).toBe(
+      approvalWaitDedupeKey({
+        turnRowId: 42,
+        stage: "first",
+        userId: parseUserId(ADMIN),
+      }),
+    );
+  });
+
   test("one key per group, stage and person, and per thread for a thread's line", () => {
     const userId = parseUserId(ADMIN);
     expect(

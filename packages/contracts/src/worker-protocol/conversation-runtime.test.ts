@@ -413,7 +413,10 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "instructions_bytes",
       "hide_ask",
       "beats_at_once",
+      "memory_folders",
       "telemetry",
+      "left_out_tools",
+      "engine_telemetry",
       "later_field",
     ]);
     for (const takes of ["reads_first", [""], [7]]) {
@@ -441,7 +444,7 @@ const turn = {
     endpoint: "https://api.anthropic.com",
     auth: {
       kind: "egress_token",
-      token: ["wec", "one-call-token"].join("_"),
+      token: `wec_${crypto.randomUUID()}`,
     },
   },
   call: { max_tokens: 2_048 },
@@ -633,7 +636,10 @@ describe("the repository read tools a conversation turn carries", () => {
       "instructions_bytes",
       "hide_ask",
       "beats_at_once",
+      "memory_folders",
       "telemetry",
+      "left_out_tools",
+      "engine_telemetry",
     ]);
   });
 });
@@ -702,6 +708,18 @@ describe("the follow-up tool", () => {
     for (const answer of [
       { outcome: "set", due_at: at, replaced_note: null },
       { outcome: "set", due_at: at, replaced_note: "look at the PR" },
+      {
+        outcome: "set",
+        due_at: at,
+        due_local: "2026-12-27 09:00 (Asia/Tokyo)",
+        now_local: "2026-12-26 08:00 (Asia/Tokyo)",
+        replaced_note: null,
+      },
+      {
+        outcome: "refused",
+        reason: "too_soon",
+        earliest_local: "2026-12-27 09:00 (Asia/Tokyo)",
+      },
       { outcome: "cancelled" },
       { outcome: "none_set" },
       { outcome: "refused", reason: "thread_quiet" },

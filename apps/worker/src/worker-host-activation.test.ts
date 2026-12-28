@@ -103,7 +103,10 @@ function harness(
       await overrides.duringPackageRelease?.();
       throw new Error("the volume is gone");
     },
-    packageManagers: async () => step("packageManagers"),
+    packageManagers: async () => {
+      step("packageManagers");
+      return {};
+    },
     repositoryRoutes: async () => {
       step("repositoryRoutes");
       await overrides.duringRepositoryRoutes?.();

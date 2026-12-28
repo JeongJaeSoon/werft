@@ -32,12 +32,14 @@ import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SESSION_TABLES_ON_PURGE } from "../sessions/cleanup-tables.ts";
+import { sessionHidingOf } from "../sessions/index.ts";
 import { EMPTIED_BY_DELETION } from "../sessions/receipt-writes.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { putWords, rowsHolding } from "../testing/conversation-words.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
   actIn,
+  carriedOn,
   copyOf,
   HIDING_CHANNEL,
   type HidingWorld,
@@ -47,6 +49,7 @@ import {
   openedSession,
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import {
@@ -191,6 +194,20 @@ describe("a deletion carried out", () => {
         body_sha256, reason, session_id)
       VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid, ${file},
         repeat('0', 64), 'size', ${mine.sessionId}::uuid)`);
+    // One for a folder that has no file of that path: only another place has.
+    await db.execute(sql`
+      WITH folder AS (
+        INSERT INTO memory_folders (workspace_id, agent_id, kind, key)
+        VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid,
+          'everyone', 'everyone')
+        RETURNING id)
+      INSERT INTO memory_harvest_refusals (workspace_id, agent_id, folder_id,
+        path, body_sha256, reason, session_id)
+      SELECT ${world.workspaceId}::uuid, ${world.agentId}::uuid, id, ${file},
+        repeat('1', 64), 'size', ${mine.sessionId}::uuid FROM folder`);
+    const refusals = () =>
+      count(sql`memory_harvest_refusals WHERE path = ${file}`);
+    expect(await refusals()).toBe(2);
     const before = await rowsHolding(db, kept);
     // Of what failed there: all but the two that are emptied, then those.
     const failures = async () =>
@@ -266,11 +283,60 @@ describe("a deletion carried out", () => {
     expect(
       await count(sql`routines WHERE agent_id = ${world.agentId}::uuid`),
     ).toBe(2);
-    expect(await count(sql`memory_harvest_refusals WHERE path = ${file}`)).toBe(
-      1,
-    );
+    expect(await refusals()).toBe(1);
     expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
   });
+
+  test.each([
+    ["forked", copyOf],
+    ["carried on", carriedOn],
+  ] as const)(
+    "a session goes with the conversation whose words it holds, though the one between them, %s, was cleaned up",
+    async (_, open) => {
+      const word = randomUUID();
+      const mine = await hidingThread(db, world, thread());
+      const middle = await open(db, world, mine.sessionId, world.admin);
+      const last = await carriedOn(
+        db,
+        world,
+        middle,
+        world.admin,
+        undefined,
+        word,
+      );
+      await db.execute(sql`UPDATE sessions SET admission_state = 'closed',
+        status = 'stopped' WHERE id = ${middle}::uuid`);
+      await db.execute(sql`
+        DELETE FROM queue_messages WHERE session_id = ${middle}::uuid`);
+      await db.execute(sql`UPDATE turns SET status = 'completed'
+        WHERE session_id = ${middle}::uuid`);
+      await seedSessionCleanup(db, {
+        sessionId: middle,
+        workspaceId: world.workspaceId,
+        state: "deleted",
+        purgeAfter: new Date(0),
+      });
+      await purgeSessions();
+      expect(
+        await count(sql`session_cleanups
+          WHERE session_id = ${middle}::uuid AND state = 'purged'`),
+      ).toBe(1);
+
+      const id = await hidden(mine.sessionId);
+      expect(await sessionHidingOf(db, last)).toBe(id);
+      await hidingOf().restore({
+        ...actIn(world, world.primaryOwner),
+        hiddenId: id,
+      });
+      expect(await sessionHidingOf(db, last)).toBeNull();
+
+      await bookDue(await hidden(mine.sessionId));
+      await pass();
+      await purgeSessions();
+      expect(await pass()).toEqual({ finished: 1, waiting: 0, failed: 0 });
+      expect(await rowsHolding(db, word)).toEqual({});
+    },
+  );
 
   test("[보안] every column a word could be put in is decided on, and none is that is gone", async () => {
     // Text of any kind, but for what a constraint keeps to a set of values.
@@ -547,6 +613,7 @@ describe("calling a deletion off", () => {
 
   test("within its days it stays hidden with every word, and can be restored", async () => {
     const mine = await hidingThread(db, world, thread());
+    const carried = await carriedOn(db, world, mine.sessionId, world.admin);
     const id = await hidden(mine.sessionId);
     expect(await cancel(id)).toEqual({
       outcome: "wrong_state",
@@ -567,7 +634,13 @@ describe("calling a deletion off", () => {
       await count(sql`conversation_turns
         WHERE id = ${mine.turnId}::uuid AND answer_text = 'an answer'`),
     ).toBe(1);
+    expect(await sessionHidingOf(db, carried)).toBe(id);
     expect(await restore(id)).toEqual({ outcome: "done" });
+    expect(await sessionHidingOf(db, carried)).toBeNull();
+    expect(
+      await count(sql`session_carried_turns
+        WHERE session_id = ${carried}::uuid AND asked IS NOT NULL`),
+    ).toBe(2);
   });
 
   test("once its days are over, begun or not, it is refused", async () => {

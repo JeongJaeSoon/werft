@@ -9,17 +9,14 @@ import {
   EmptyState,
   Field,
   FieldLabel,
-  formatTimestamp,
-  IconTile,
+  formatTableDateTime,
   Input,
   RowLines,
   RowList,
   SettingsSection,
   StatusText,
   Text,
-  type TileIcon,
 } from "@werft-ai/ui";
-import { Lock, Shield } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
@@ -106,14 +103,12 @@ const nameOf = (t: Translate, method: MyLoginMethod) =>
     : (method.provider?.display_name ?? t("loginMethods.providerGone"));
 
 function MethodRow({
-  icon,
   name,
   state,
   description,
   todo,
   action,
 }: {
-  readonly icon: TileIcon;
   readonly name: string;
   readonly state: { readonly label: string; readonly on: boolean };
   readonly description: ReactNode;
@@ -123,9 +118,8 @@ function MethodRow({
   return (
     <li
       data-slot="login-method"
-      className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
+      className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 max-sm:flex-col max-sm:items-start px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
     >
-      <IconTile icon={icon} size="two-line" />
       <RowLines>
         <span className="flex flex-wrap items-center gap-2">
           <Text
@@ -135,11 +129,12 @@ function MethodRow({
           >
             {name}
           </Text>
-          <Text as="span" variant="meta">
-            <StatusText status={state.on ? "done" : "idle"}>
-              {state.label}
-            </StatusText>
-          </Text>
+          <StatusText
+            status={state.on ? "done" : "idle"}
+            className="text-description"
+          >
+            {state.label}
+          </StatusText>
         </span>
         <Text
           as="span"
@@ -154,7 +149,7 @@ function MethodRow({
           </Text>
         ) : null}
       </RowLines>
-      {action ? <div className="ml-auto">{action}</div> : null}
+      {action ? <div className="sm:ml-auto">{action}</div> : null}
     </li>
   );
 }
@@ -332,7 +327,6 @@ export function LoginMethods() {
           return (
             <MethodRow
               key={method.id}
-              icon={isPassword ? Lock : Shield}
               name={nameOf(t, method)}
               state={{
                 on: method.usable,
@@ -354,7 +348,9 @@ export function LoginMethods() {
                   : [
                       method.email_at_link ?? method.issuer,
                       t("loginMethods.linkedAt", {
-                        at: formatTimestamp(method.created_at, locale),
+                        at: formatTableDateTime(method.created_at, locale, {
+                          dateAlone: true,
+                        }),
                       }),
                       method.confirmed === false &&
                         t("loginMethods.state.unconfirmed"),
@@ -388,7 +384,6 @@ export function LoginMethods() {
         {linkable.map((provider) => (
           <MethodRow
             key={provider.id}
-            icon={Shield}
             name={provider.display_name}
             state={{ on: false, label: t("loginMethods.state.notLinked") }}
             description={t("loginMethods.notLinkedHint")}

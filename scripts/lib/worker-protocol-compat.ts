@@ -3,12 +3,11 @@
  * worker of the baseline release.
  */
 import { createHash } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { type JsonSchema, subsetProblems } from "./schema-subset.ts";
 
 type Io = "input" | "output";
-// The zod namespace and contracts module of whichever tree is described: a
-// baseline made from a release tag reads that tag's own zod and schemas.
+// The zod namespace and contracts module of whichever tree is described: the
+// baseline is read with the release's own zod and schemas.
 type Schema = { _zod: { def: Record<string, unknown> } };
 type Zod = {
   toJSONSchema: (
@@ -36,6 +35,8 @@ export type ContractsModule = {
     response: Schema;
   };
   apiErrorResponseSchema: Schema;
+  // Absent from a release whose worker read errors with the schema above.
+  apiErrorResponseReadSchema?: Schema;
 };
 
 /** The workers' routes and the conversation runtime's, which share paths. */
@@ -54,8 +55,6 @@ function protocolRoutes(contracts: ContractsModule) {
 
 export type Message = { schema: JsonSchema; opaque: string[] };
 export type Protocol = {
-  release: string | null;
-  commit: string;
   routes: Record<string, { request: Message; response: Message }>;
   error: Message;
 };
@@ -108,11 +107,9 @@ function message(z: Zod, schema: Schema, io: Io): Message {
 export function describeProtocol(
   contracts: ContractsModule,
   z: Zod,
-  head: { release: string | null; commit: string },
   responseIo: Io = "input",
 ): Protocol {
   return {
-    ...head,
     routes: Object.fromEntries(
       protocolRoutes(contracts).map(([path, { request, response }]) => [
         path,
@@ -122,7 +119,12 @@ export function describeProtocol(
         },
       ]),
     ),
-    error: message(z, contracts.apiErrorResponseSchema, responseIo),
+    error: message(
+      z,
+      (responseIo === "input" && contracts.apiErrorResponseReadSchema) ||
+        contracts.apiErrorResponseSchema,
+      responseIo,
+    ),
   };
 }
 
@@ -258,8 +260,4 @@ export function compatibilityProblems(
     ...opaqueChanges("error", baseline.error.opaque, current.error.opaque),
   );
   return problems;
-}
-
-export function sameProtocol(left: Protocol, right: Protocol): boolean {
-  return isDeepStrictEqual(left, right);
 }

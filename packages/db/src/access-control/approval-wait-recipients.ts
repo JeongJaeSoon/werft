@@ -7,6 +7,7 @@ import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { users } from "../schema.ts";
 import { hasAgentRelation, someoneHolds } from "./relations.ts";
+import { behindPrivateChannel, shareScope } from "./session-shares.ts";
 
 /** A missing Slack link alone must never widen the audience. */
 export function repositoryNoticeFallback(
@@ -89,6 +90,17 @@ const narrowedShareReaches = (sessionId: SQL, userId: SQL) => sql`EXISTS (
       JOIN member_team_members mm ON mm.team_id = mt.id AND mm.removed_at IS NULL
       WHERE st.session_id = s.id AND mm.user_id = ${userId}))))`;
 
+// Work of a private channel is told in a direct message only where the row
+// names the channels its person has to be in (`member_of`), which the sender
+// asks Slack: read as it goes, so a channel made private since holds it too.
+// Work of one person's own is that person's wherever it was asked.
+const keptToChannel = (row: SQL) => sql`(${row}.body->'member_of' IS NOT NULL
+  OR NOT EXISTS (SELECT 1 FROM sessions
+    WHERE sessions.id = ${row}.session_id
+      AND sessions.handed_by_agent_id IS NULL
+      AND ${shareScope} <> 'private'
+      AND ${behindPrivateChannel}))`;
+
 /**
  * SQL: the outbox row `row` is an approval wait's direct message or an ended
  * session's (`approval_dm`), and its person (the fourth part of its key) may
@@ -100,7 +112,8 @@ const narrowedShareReaches = (sessionId: SQL, userId: SQL) => sql`EXISTS (
 export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
   approvalWaitRecipientHolds({
     additionalCheck: sql`AND (${row}.session_id IS NULL
-      OR ${narrowedShareReaches(sql`${row}.session_id`, sql`m.user_id`)})`,
+      OR (${narrowedShareReaches(sql`${row}.session_id`, sql`m.user_id`)}
+        AND ${keptToChannel(row)}))`,
     workspaceId: sql`${row}.workspace_id`,
     userId: sql`split_part(${row}.dedupe_key, ':', 4)::uuid`,
     slackUserId: sql`${row}.channel_id`,

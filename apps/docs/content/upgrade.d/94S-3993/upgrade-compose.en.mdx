@@ -1,0 +1,11 @@
+#### Release that checks the packages sessions fetch [#패키지를-검사해서-받는-릴리스]
+
+Only an installation with agents that used public package registries as allowed addresses, or one that narrows outbound addresses, has something to do: see below before the upgrade. Public packages that sessions fetch are checked against a list of packages known to be malicious, and installed versions are recorded. Rust (crates.io) and Java (Maven Central) packages now come through public package downloads too.
+
+- **If you used a public registry such as crates.io, Maven Central, npm or PyPI as one of the [allowed addresses](/agents/network-access), turn on "Package registries" in that agent's settings.** A public registry's address does not open directly even when it is an allowed address. Saved entries are not deleted; you may delete them. The npm, PyPI, Go, crates.io and Maven Central sets are gone from **Import a set**.
+- After the egress proxy is upgraded and until the worker is, sessions on a worker of the previous image are refused when they install with cargo, Maven, Gradle, uv, or yarn 2 or later. It works once the session moves to a worker of the new image. [Execution isolation](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem) lists the settings each tool uses and the tools that do not work.
+- uv works from `0.13.13`. If you use an older uv, upgrade it in the image or the project.
+- If you used yarn 1 with `registry.npmjs.org` or `registry.yarnpkg.com` as an allowed address, switch to `npm install` or `bun install`. Both take the versions `yarn.lock` names.
+- The api fetches the list from `raw.githubusercontent.com` on `443` every 6 hours. If your installation narrows outbound addresses, open this one. If you do not, Werft blocks by the list that came with the release. To use an internal address, set `PACKAGE_ADVISORIES_URL` on the api ([Configuration](/run-server/self-hosting/reference/configuration)).
+- Three tables are added (`package_advisory_list`, `package_versions`, `session_package_versions`). No existing row changes.
+- You can roll back to `vPREVIOUS`. Leave the tables. After a rollback these checks do not run, and crates.io and Maven Central are fetched through allowed addresses as before.

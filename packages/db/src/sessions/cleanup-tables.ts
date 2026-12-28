@@ -83,6 +83,8 @@ export const SESSION_TABLES_ON_PURGE = {
   // A routine's run history, no text; the sessions row it names stays.
   routine_runs: "keep",
   session_achievements: "keep",
+  // But for which session it carried on, on a row that stays emptied.
+  session_carried_turns: "purge",
   session_cleanups: "keep",
   session_commit_attributions: "keep",
   session_ending_notices: "purge",
@@ -93,6 +95,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_forks: "keep",
   session_links: "keep",
   session_model_usage: "keep",
+  session_opened_files: "purge",
   session_outcomes: "keep",
   session_pre_metering_cost: "keep",
   session_progress_notes: "purge",
@@ -100,8 +103,10 @@ export const SESSION_TABLES_ON_PURGE = {
   session_repository_attachments: "purge",
   session_repository_commands: "purge",
   session_repository_pins: "purge",
+  session_sent_files: "purge",
   session_share_targets: "purge",
   session_shares: "purge",
+  session_signal_windows: "purge",
   session_stops: "purge",
   session_unread_files: "purge",
   session_title_requests: "purge",

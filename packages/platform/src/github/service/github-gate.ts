@@ -45,6 +45,7 @@ import {
   type GitHubGateReceipt,
   type GitHubGateStore,
   type GitHubGrant,
+  type GitHubLockfileReadGate,
   GitHubPermissionError,
   type GitHubPermissions,
   type GitHubReleaseRead,
@@ -54,6 +55,7 @@ import {
   GitHubUnavailableError,
   type GitHubWork,
   githubRefusalMessage,
+  LOCKFILE_READ_PERMISSIONS,
   RELEASE_INSTRUCTIONS_PERMISSIONS,
 } from "../ports/github-gate.ts";
 import {
@@ -128,7 +130,8 @@ export function createGitHubGate(deps: {
 }): GitHubGate &
   GitHubReleaseReadGate &
   GitHubConversationReadGate &
-  GitHubConfigReadGate {
+  GitHubConfigReadGate &
+  GitHubLockfileReadGate {
   const { store, catalog, connections } = deps;
   const resolver =
     deps.resolver ??
@@ -139,10 +142,13 @@ export function createGitHubGate(deps: {
   const refuse = (reason: GitHubRefusal): never => {
     throw new GitHubGateError(reason, null);
   };
-  async function contentsRead(read: GitHubReleaseRead | GitHubConfigRead) {
+  async function contentsRead(
+    read: GitHubReleaseRead | GitHubConfigRead,
+    purpose: "release_instructions" | "config_read" | "lockfile_read",
+    permissions = RELEASE_INSTRUCTIONS_PERMISSIONS,
+  ) {
     const release = "ownerId" in read;
     const ownerId = release ? read.ownerId : read.workspaceId;
-    const purpose = release ? "release_instructions" : "config_read";
     const entry = Object.hasOwn(catalog.repositories, read.repositoryId)
       ? catalog.repositories[read.repositoryId]
       : undefined;
@@ -156,11 +162,7 @@ export function createGitHubGate(deps: {
       throw new GitHubUnavailableError(`No author App to read: ${choice.kind}`);
     }
     const { connection, connectionId } = choice;
-    const issued = await connection.credential(
-      repo,
-      RELEASE_INSTRUCTIONS_PERMISSIONS,
-      purpose,
-    );
+    const issued = await connection.credential(repo, permissions, purpose);
     if (issued.fresh) {
       await store.recordReceipt({
         ownerId,
@@ -177,7 +179,7 @@ export function createGitHubGate(deps: {
           connection_id: connectionId,
           ...(choice.pinnedBy === null ? {} : { pinned_by: choice.pinnedBy }),
           app_id: connection.appId,
-          permissions: RELEASE_INSTRUCTIONS_PERMISSIONS,
+          permissions,
           expires_at: issued.credential.expiresAt?.toISOString() ?? null,
         },
         error: null,
@@ -369,7 +371,7 @@ export function createGitHubGate(deps: {
       // Another repository is fetched, pushed to, given pull requests and has
       // its CI read; running its workflows and reviews stay with the
       // session's own. A merge there needs both switches on, judged switches
-      // first, then the repository lists, then the record of who opened it.
+      // first, then the repository lists.
       const attachedMerge = !own && work.purpose === "merge";
       if (attachedMerge) {
         // Before the switches, as for the session's own repository and the
@@ -506,15 +508,12 @@ export function createGitHubGate(deps: {
           return await refuse("github_host_unsupported");
         }
       }
-      // A merge or a close, in whichever repository.
-      if (work.purpose === "merge" || work.pullRequestUrl !== undefined) {
-        const recorded =
-          work.pullRequestUrl === undefined
-            ? null
-            : await store.ownPullRequest(
-                context.sessionId,
-                work.pullRequestUrl,
-              );
+      // A close of the session's own, in whichever repository.
+      if (work.pullRequestUrl !== undefined) {
+        const recorded = await store.ownPullRequest(
+          context.sessionId,
+          work.pullRequestUrl,
+        );
         if (
           recorded?.opened !== true ||
           recorded.repositoryId !== repositoryId
@@ -759,6 +758,9 @@ export function createGitHubGate(deps: {
                   : ("both" as const),
             }),
         ...(workflowsUngranted ? { workflowsUngranted: true as const } : {}),
+        ...(work.purpose === "push" && mergeOffIn(context) !== null
+          ? { mergeOff: true as const }
+          : {}),
         context: {
           ownerId: context.ownerId,
           sessionId: context.sessionId,
@@ -770,9 +772,17 @@ export function createGitHubGate(deps: {
       };
     },
 
-    releaseRead: contentsRead,
+    releaseRead: (read) => contentsRead(read, "release_instructions"),
     async configRead({ workspaceId, repositoryId }) {
-      const grant = await contentsRead({ workspaceId, repositoryId });
+      const read = { workspaceId, repositoryId };
+      return (await contentsRead(read, "config_read"))?.api ?? null;
+    },
+    async lockfileRead({ workspaceId, repositoryId }) {
+      const grant = await contentsRead(
+        { workspaceId, repositoryId },
+        "lockfile_read",
+        LOCKFILE_READ_PERMISSIONS,
+      );
       return grant?.api ?? null;
     },
 

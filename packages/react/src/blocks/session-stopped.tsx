@@ -107,7 +107,7 @@ export function ClosedComposer({
     <Text
       variant="meta"
       data-slot="session-closed"
-      className="rounded-card border border-input bg-surface-sunken px-3 py-3"
+      className="rounded-card border bg-card px-3 py-3"
     >
       {t(
         session.termination

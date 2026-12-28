@@ -79,6 +79,9 @@ function work(overrides: Partial<WorkerUnitOfWork>): WorkerUnitOfWork {
 // call; the attachment store writes the same list.
 function wired() {
   const attached: string[] = [];
+  // What the agent may work on now, and whether its channel lets it fetch.
+  const reach = { githubEnabled: true, repositories: ["docs", "tools"] };
+  const channel = { refused: null as "shared_tools_channel_off" | null };
   const receipts: GitHubGateReceipt[] = [];
   const connection: GitHubConnection = {
     kind: "app",
@@ -106,10 +109,14 @@ function wired() {
     attachedRepositoryIds: [...attached],
     repository: null,
     startedBy: null,
-    agent: { id: "agent-1", workspaceId: "owner-a", githubEnabled: true },
+    agent: {
+      id: "agent-1",
+      workspaceId: "owner-a",
+      githubEnabled: reach.githubEnabled,
+    },
     release: { id: "release-1" },
     policy: releasePolicy({
-      repositories: ["docs", "tools"],
+      repositories: [...reach.repositories],
       features: GITHUB_FEATURES_NONE,
       actions_allow: [],
     }),
@@ -225,17 +232,19 @@ function wired() {
     attachments: store,
     repositoryPins,
     checkpoints: acceptAllCheckpoints,
+    connectedToolsRefusal: async () => channel.refused,
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
     },
   });
-  const fetchDocs = () =>
+  const fetchFrom = (repositoryId: string) =>
     gateway.authorizeEgress({
       token: "tok",
       purpose: "repository",
-      repository_id: "docs",
+      repository_id: repositoryId,
     });
+  const fetchDocs = () => fetchFrom("docs");
   const attach = (repositoryId: string) =>
     attachments.attach({
       sessionId: SESSION,
@@ -250,12 +259,58 @@ function wired() {
     memory,
     attach,
     attachments,
+    fetchFrom,
     fetchDocs,
+    reach,
+    channel,
     pins,
     lost,
     owner,
   };
 }
+
+// The channel's switches do not count for an attempt that brings a session's
+// folder back (`connectedToolsRefusal` null); everything else does.
+describe("an attempt that brings a session's folder back", () => {
+  const refusedFor = (reasonCode: string) => ({
+    code: "GITHUB_REFUSED",
+    reasonCode,
+  });
+
+  test("fetches the repository the session has attached, and no other", async () => {
+    const w = wired();
+    await w.attach("docs");
+    expect((await w.fetchDocs()).upstream?.url).toBe(onGitHub("docs").url);
+    await expect(w.fetchFrom("tools")).rejects.toMatchObject(
+      refusedFor("repository_not_allowed"),
+    );
+  });
+
+  test("fetches it no longer once the agent has GitHub off, or lost the repository", async () => {
+    const w = wired();
+    await w.attach("docs");
+    w.reach.githubEnabled = false;
+    await expect(w.fetchDocs()).rejects.toMatchObject({
+      code: "GITHUB_REFUSED",
+    });
+    w.reach.githubEnabled = true;
+    await w.fetchDocs();
+    w.reach.repositories = ["tools"];
+    await expect(w.fetchDocs()).rejects.toMatchObject(
+      refusedFor("repository_not_allowed"),
+    );
+  });
+
+  test("is held to the channel's switches again once it has taken a turn", async () => {
+    const w = wired();
+    await w.attach("docs");
+    await w.fetchDocs();
+    w.channel.refused = "shared_tools_channel_off";
+    await expect(w.fetchDocs()).rejects.toMatchObject(
+      refusedFor("shared_tools_channel_off"),
+    );
+  });
+});
 
 describe("a repository attached mid-session", () => {
   test("its route is refused before the attachment and allowed right after, with no cache between", async () => {

@@ -5,6 +5,7 @@ import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { staleAgentApp } from "../testing/stale-agent-app.ts";
 import { memberNoticeWorld } from "./test-support/member-notices.ts";
 
 // What the workspace's own app tells its members, from the transfer or the
@@ -23,6 +24,28 @@ beforeAll(async () => {
 afterAll(async () => {
   slack.stop();
   await close();
+});
+
+// First: the permissions a version asks for are new to a database once.
+test("apps a new version needs approved are told to who may approve them, and a lost answer is not sent again", async () => {
+  const w = await world(db);
+  await staleAgentApp(db, w.workspaceId);
+  await staleAgentApp(db, w.workspaceId);
+  let lost = false;
+  await step(db, async (...sent) => {
+    const response = await fetch(...sent);
+    if (lost) return response;
+    lost = true;
+    throw new Error("the connection closed before the answer");
+  });
+  await step(db);
+  expect((await w.statuses()).sort()).toEqual(["sent", "uncertain"]);
+  for (const admin of [w.from, w.to]) {
+    expect(w.told(admin).map((message) => message.text)).toEqual([
+      expect.stringContaining("회원님이 승인할 앱은 2개입니다"),
+    ]);
+    expect(JSON.stringify(w.told(admin))).not.toContain("문서");
+  }
 });
 
 test("a transfer reaches both people, and a revoke the key's owner, once each", async () => {
@@ -66,7 +89,9 @@ test("a new admin is told to the admins, but not to the one who made them", asyn
   await step(db);
   await step(db);
   expect(w.told(w.to).map((message) => message.text)).toEqual([
-    expect.stringContaining("박하린 님이 김도현 님을 어드민으로 바꿨습니다"),
+    expect.stringContaining(
+      "어드민이 되었습니다\n박하린 님이 회원님을 어드민으로 바꿨습니다",
+    ),
   ]);
   expect(w.told(w.from)).toEqual([]);
 });

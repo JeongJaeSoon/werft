@@ -176,6 +176,9 @@ describe("in a session of very many turns", () => {
   beforeAll(async () => {
     const { sessionId } = world;
     await db.execute(sql`DELETE FROM turns WHERE session_id = ${sessionId}`);
+    // The rows alone: the triggers' counts of 20,000 turns are most of a minute
+    // on a busy runner, and no statement here reads them.
+    await client.exec("SET session_replication_role = replica");
     // The last goes on from the one before it, and that from the one before.
     await db.execute(sql`
       INSERT INTO turns (session_id, sequence, message, status, attempt_id, started_at,
@@ -190,6 +193,7 @@ describe("in a session of very many turns", () => {
             jsonb_build_object('turn', (n - 1)::text, 'reason', 'boundary_stop')) ELSE '{}' END,
         '[{"kind": "agent"}]'
       FROM generate_series(1, ${EARLIER}::int + 1) n`);
+    await client.exec("SET session_replication_role = DEFAULT");
   }, 60_000);
 
   for (const analyzed of [false, true]) {

@@ -20,6 +20,7 @@ import type {
   ListAnswerablePendingRequestsResponse,
   ListApiKeysResponse,
   ListAssignedAgentsResponse,
+  ListCarriedTurnsResponse,
   ListConnectionOptionsResponse,
   ListDepartedRequesterSessionsResponse,
   ListInvitesResponse,
@@ -40,6 +41,7 @@ import type {
   LoginMethodsResponse,
   SessionDetail,
   SessionRelation,
+  SessionShareAccess,
   SessionShareView,
   SessionUsageResponse,
   ShadowDayResults,
@@ -269,6 +271,13 @@ export function queryKeysOf(client: ApiClient) {
     sessionUsage: (id: string) => [s, "sessions", id, "usage"] as const,
     sessionOutcomes: (id: string) => [s, "sessions", id, "outcomes"] as const,
     sessionShare: (id: string) => [s, "sessions", id, "share"] as const,
+    sessionShareAccess: (
+      id: string,
+      named: { userIds: readonly string[]; teamIds: readonly string[] },
+    ) => [s, "sessions", id, "share", "access", named] as const,
+    sessionCarriedTurns: (id: string) =>
+      [s, "sessions", id, "carried-turns"] as const,
+    sessionCarry: (id: string) => [s, "sessions", id, "carry"] as const,
     pendingRequests: (id: string) =>
       [s, "sessions", id, "pending-requests"] as const,
     answerablePendingRequests: [s, "pending-requests"] as const,
@@ -1160,6 +1169,63 @@ export function sessionShareQuery(client: ApiClient, id: string) {
       unwrap(
         client.GET("/v1/sessions/{id}/share", { params: { path: { id } } }),
       ) as Promise<SessionShareView>,
+  );
+}
+
+/**
+ * Whether each named person and team could go on talking in the session, were
+ * it shared with them, or only view it.
+ */
+export function sessionShareAccessQuery(
+  client: ApiClient,
+  id: string,
+  named: { userIds: readonly string[]; teamIds: readonly string[] },
+) {
+  return queryOptions(
+    queryKeysOf(client).sessionShareAccess(id, {
+      userIds: [...named.userIds].sort(),
+      teamIds: [...named.teamIds].sort(),
+    }),
+    () =>
+      unwrap(
+        client.GET("/v1/sessions/{id}/share/access", {
+          params: {
+            path: { id },
+            query: {
+              ...(named.userIds.length > 0
+                ? { user_ids: named.userIds.join(",") }
+                : {}),
+              ...(named.teamIds.length > 0
+                ? { team_ids: named.teamIds.join(",") }
+                : {}),
+            },
+          },
+        }),
+      ) as Promise<SessionShareAccess>,
+  );
+}
+
+/** What the session carries on from another: a copy, so it never changes. */
+export function sessionCarriedTurnsQuery(client: ApiClient, id: string) {
+  return queryOptions(
+    queryKeysOf(client).sessionCarriedTurns(id),
+    () =>
+      unwrap(
+        client.GET("/v1/sessions/{id}/carried-turns", {
+          params: { path: { id } },
+        }),
+      ) as Promise<ListCarriedTurnsResponse>,
+  );
+}
+
+/** What carrying the session on would take along now. */
+export function sessionCarryQuery(client: ApiClient, id: string) {
+  return queryOptions(
+    queryKeysOf(client).sessionCarry(id),
+    () =>
+      unwrap(
+        client.GET("/v1/sessions/{id}/carry", { params: { path: { id } } }),
+      ) as Promise<ListCarriedTurnsResponse>,
   );
 }
 

@@ -202,6 +202,24 @@ export async function copyOf(
   return sessionId;
 }
 
+/** A session `by` that carries on what was said in another, as `copyOf` has it. */
+export async function carriedOn(
+  db: Database,
+  world: HidingWorld,
+  sourceId: string,
+  by: Caller,
+  closed?: ConversationId,
+  said = "What was said before.",
+): Promise<string> {
+  const sessionId = await openedSession(db, world, by, closed ?? null);
+  await db.execute(sql`
+    INSERT INTO session_carried_turns (session_id, position, from_session_id,
+      asked, answered, said_at)
+    VALUES (${sessionId}::uuid, 0, ${sourceId}::uuid, ${said}, ${said}, now()),
+      (${sessionId}::uuid, 1, ${sourceId}::uuid, ${said}, ${said}, now())`);
+  return sessionId;
+}
+
 /** What the policy says of the caller, where they are in no private channel. */
 export const viewerIn = (
   world: HidingWorld,

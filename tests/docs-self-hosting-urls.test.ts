@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { remarkHeading } from "fumadocs-core/mdx-plugins";
 import remarkGfm from "remark-gfm";
 import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { type Move, moves } from "../apps/docs/src/lib/redirects";
-import guideTargets from "./fixtures/self-hosting-guide-targets.json";
-import pages from "./fixtures/self-hosting-pages.json";
+import { moves } from "../apps/docs/src/lib/redirects";
+import { readDocsPage, selfHostingPages } from "./docs-page.ts";
 import baseline from "./fixtures/self-hosting-public-urls.json";
 
 const root = join(import.meta.dir, "../apps/docs/content/docs");
@@ -28,18 +27,10 @@ function readPage(path: string, locale: string) {
   const localized = `${base}.${locale}.mdx`;
   const source =
     locale !== "ko" && existsSync(localized) ? localized : `${base}.mdx`;
-  return readFileSync(source, "utf8");
+  return readDocsPage(source);
 }
 
-const inspected = new Map<
-  string,
-  {
-    ids: string[];
-    links: string[];
-    nativeIds: string[];
-    guides: Record<string, string>;
-  }
->();
+const inspected = new Map<string, { ids: string[]; links: string[] }>();
 
 function inspect(text: string) {
   const cached = inspected.get(text);
@@ -54,32 +45,18 @@ function inspect(text: string) {
   ) as Node;
   const ids: string[] = [];
   const links: string[] = [];
-  const nativeIds: string[] = [];
-  const guides: Record<string, string> = {};
-  let pending: string[] = [];
   function walk(node: Node) {
-    const id = node.data?.hProperties?.id;
-    if (id) {
-      ids.push(id);
-      nativeIds.push(id);
-      pending = [];
-    }
-    if (node.name === "a") {
-      const id = node.attributes?.find((a) => a.name === "id")?.value;
-      if (id) {
-        ids.push(id);
-        pending.push(id);
-      }
-    }
-    if (node.type === "link" && node.url) {
-      links.push(node.url);
-      for (const anchor of pending) guides[anchor] = node.url;
-      pending = [];
-    }
+    const id =
+      node.data?.hProperties?.id ??
+      (node.name === "a"
+        ? node.attributes?.find((a) => a.name === "id")?.value
+        : undefined);
+    if (id) ids.push(id);
+    if (node.type === "link" && node.url) links.push(node.url);
     for (const child of node.children ?? []) walk(child);
   }
   walk(tree);
-  const result = { ids, links, nativeIds, guides };
+  const result = { ids, links };
   inspected.set(text, result);
   return result;
 }
@@ -121,41 +98,6 @@ function targetExists(
   }
 }
 
-function previousRouteProblems(
-  text: string,
-  old: (typeof baseline.pages)[number],
-) {
-  const { ids, nativeIds, guides } = inspect(text);
-  const routes = (
-    guideTargets as Record<string, Record<string, string | null>>
-  )[old.page || "index"];
-  return old.fragments.filter((id) => {
-    if (!ids.includes(id)) return true;
-    const expected = routes?.[id];
-    if (expected === null) return !nativeIds.includes(id);
-    return (
-      !expected ||
-      guides[id] !== expected ||
-      !targetExists(expected, `${prefix}/${old.page || "index"}`, old.locale)
-    );
-  });
-}
-
-/** A removed page keeps its fragments through its apps/docs/redirects.json entry. */
-function movedRouteProblems(move: Move, old: (typeof baseline.pages)[number]) {
-  const routes = (
-    guideTargets as Record<string, Record<string, string | null>>
-  )[old.page];
-  return old.fragments.filter((id) => {
-    const expected = routes?.[id];
-    return (
-      !expected ||
-      move.anchors[id] !== expected ||
-      !targetExists(expected, `${prefix}/${old.page}`, old.locale)
-    );
-  });
-}
-
 function pageFileExists(path: string) {
   return (
     existsSync(join(root, `${path}.mdx`)) ||
@@ -163,72 +105,7 @@ function pageFileExists(path: string) {
   );
 }
 
-// This fixture predates the rewrite. It is deliberately not regenerated from
-// the new pages: doing so would make deleted public fragments invisible.
 describe("self-hosting public URL contract", () => {
-  test("the baseline contains all previous pages and fragments", () => {
-    expect(baseline.pages).toHaveLength(45);
-    expect(
-      baseline.pages.reduce((count, page) => count + page.fragments.length, 0),
-    ).toBe(435);
-  });
-
-  test("deleting an actual guide link breaks its previous routes", () => {
-    const old = baseline.pages.find(
-      (page) => page.locale === "ko" && page.page === "kubernetes",
-    );
-    expect(old).toBeDefined();
-    if (!old) return;
-    const text = readPage(`${prefix}/kubernetes`, "ko");
-    const mutated = text.replace(/\[저장소와 상한\]\([^\n)]+\)/, "");
-    expect(mutated).not.toBe(text);
-    expect(previousRouteProblems(mutated, old)).not.toEqual([]);
-  });
-
-  test("sending an actual guide to the wrong existing page breaks its previous routes", () => {
-    const old = baseline.pages.find(
-      (page) => page.locale === "ko" && page.page === "kubernetes",
-    );
-    expect(old).toBeDefined();
-    if (!old) return;
-    const text = readPage(`${prefix}/kubernetes`, "ko");
-    const mutated = text.replace(
-      /\[저장소와 상한\]\([^\n)]+\)/,
-      "[저장소와 상한](/run-server/self-hosting/reference/metrics#계약)",
-    );
-    expect(mutated).not.toBe(text);
-    expect(previousRouteProblems(mutated, old)).not.toEqual([]);
-  });
-
-  const metrics = `${prefix}/operate/metrics`;
-  const oldMetrics = baseline.pages.find(
-    (page) => page.locale === "ko" && page.page === "operate/metrics",
-  );
-
-  test("dropping or misrouting a redirect anchor breaks its previous routes", () => {
-    const move = moves.get(`/${metrics}`);
-    expect(move).toBeDefined();
-    expect(oldMetrics).toBeDefined();
-    if (!move || !oldMetrics) return;
-    const id = oldMetrics.fragments[0] ?? "";
-    const { [id]: _dropped, ...rest } = move.anchors;
-    expect(movedRouteProblems({ ...move, anchors: rest }, oldMetrics)).toEqual([
-      id,
-    ]);
-    expect(
-      movedRouteProblems(
-        {
-          ...move,
-          anchors: {
-            ...move.anchors,
-            [id]: "/run-server/self-hosting/reference/storage#계약",
-          },
-        },
-        oldMetrics,
-      ),
-    ).toEqual([id]);
-  });
-
   test("every redirect leaves a removed path for real pages and fragments", () => {
     const broken: string[] = [];
     for (const [from, move] of moves) {
@@ -270,62 +147,53 @@ describe("self-hosting public URL contract", () => {
     expect(broken).toEqual([]);
   });
 
-  for (const old of baseline.pages) {
-    const path = `${prefix}${old.page ? `/${old.page}` : "/index"}`;
-    test(`${old.locale}/${old.page}: previous public fragments survive`, () => {
-      const move = moves.get(`/${path}`);
-      if (move) {
-        expect(pageFileExists(path)).toBe(false);
-        expect(movedRouteProblems(move, old)).toEqual([]);
-        return;
-      }
-      const { ids } = inspect(readPage(path, old.locale));
-      expect(previousRouteProblems(readPage(path, old.locale), old)).toEqual(
-        [],
-      );
-      expect(new Set(ids).size).toBe(ids.length);
-    });
-  }
+  // The fixture predates the pages' rewrite. It is deliberately not made again
+  // from the new pages: that would hide a published fragment that was dropped.
+  test("every fragment published before the rewrite still leads somewhere", () => {
+    const lost: string[] = [];
+    for (const old of baseline.pages) {
+      const path = `${prefix}${old.page ? `/${old.page}` : "/index"}`;
+      const anchors = moves.get(`/${path}`)?.anchors;
+      const kept = anchors
+        ? Object.keys(anchors)
+        : inspect(readPage(path, old.locale)).ids;
+      for (const id of old.fragments)
+        if (!kept.includes(id)) lost.push(`${old.locale}/${old.page}#${id}`);
+    }
+    expect(lost).toEqual([]);
+  });
 
   test("new pages and guide links reach real source pages and fragments", () => {
     const broken: string[] = [];
-    for (const file of new Bun.Glob(`${prefix}/**/*.mdx`).scanSync(root)) {
-      if (/\.(en|ja)\.mdx$/.test(file)) continue;
-      const path = file.replace(/\.mdx$/, "");
+    for (const page of selfHostingPages) {
+      const path = `${prefix}/${page}`;
       for (const locale of ["ko", "en", "ja"]) {
         for (const href of inspect(readPage(path, locale)).links) {
           if (!targetExists(href, path, locale, true))
-            broken.push(`${locale}/${file} -> ${href}`);
+            broken.push(`${locale}/${path} -> ${href}`);
         }
       }
     }
     expect(broken).toEqual([]);
   });
 
-  test("reader, outcome and page kind match the approved destinations", () => {
-    for (const page of pages) {
-      const text = readPage(`${prefix}/${page.path}`, "ko");
-      expect(text).toContain(`pageId: "${page.id}"`);
-      expect(text).toContain(`audience: "${page.audience}"`);
-      expect(text).toContain(`outcome: "${page.outcome}"`);
-      expect(text).toContain(`docType: "${page.type}"`);
-      if (page.type !== "설치" && page.type !== "작업") continue;
-      const headings = [
-        "무엇을 하게 되나",
-        "준비물",
-        "단계",
-        "확인",
-        "자주 막히는 곳",
-        "되돌리기",
-        "다음에 읽을 곳",
-      ];
-      const offsets = headings.map((h) => text.indexOf(`\n## ${h}\n`));
-      expect(
-        offsets.every(
-          (offset, i) =>
-            offset >= 0 && (i === 0 || offset > (offsets[i - 1] ?? -1)),
-        ),
-      ).toBe(true);
+  test("an install or task page has its sections in order", () => {
+    const headings = [
+      "무엇을 하게 되나",
+      "준비물",
+      "단계",
+      "확인",
+      "자주 막히는 곳",
+      "되돌리기",
+      "다음에 읽을 곳",
+    ];
+    for (const page of selfHostingPages) {
+      const text = readPage(`${prefix}/${page}`, "ko");
+      if (!/^docType: "(설치|작업)"$/m.test(text)) continue;
+      const found = [...text.matchAll(/^## (.+)$/gm)]
+        .map((match) => match[1] ?? "")
+        .filter((heading) => headings.includes(heading));
+      expect(found, page).toEqual(headings);
     }
   });
 

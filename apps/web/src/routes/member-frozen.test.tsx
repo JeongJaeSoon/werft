@@ -413,6 +413,61 @@ describe("a disabled member's frozen sessions", () => {
     }
   });
 
+  test.each([
+    [
+      "ko",
+      "확인",
+      "PR을 닫는 동안 얼린 세션이 풀려서 나머지 PR은 닫지 않았습니다.",
+    ],
+    [
+      "en",
+      "OK",
+      "The frozen session was released while its PRs were being closed, so the rest were not closed.",
+    ],
+    [
+      "ja",
+      "OK",
+      "PR をクローズしている間にセッションの凍結が解除されたため、残りの PR はクローズしていません。",
+    ],
+  ] as const)(
+    "a session released on the way is said once, read out with the results, and leaves one button (%s)",
+    async (locale, ok, words) => {
+      const { user, dialog, names, sent } = await openClose(
+        [
+          () =>
+            answer(
+              { ...first, state: "closed" },
+              { ...second, state: "open", retryable: true },
+              { ...third, state: "open" },
+              { ...fourth, state: "open" },
+            ),
+        ],
+        locale,
+      );
+      const line = within(dialog).getByText(words);
+      expect(line.closest('[aria-live="polite"]')?.textContent).toContain("#9");
+      expect(names()).toEqual([ok]);
+      expect(within(dialog).queryByRole("textbox") === null).toBe(true);
+      await user.click(within(dialog).getByRole("button", { name: ok }));
+      expect(screen.queryByRole("alertdialog") === null).toBe(true);
+      expect(sent()).toHaveLength(1);
+    },
+  );
+
+  test("no release is spoken of when none was", async () => {
+    for (const pull of [
+      { ...first, state: "closed" },
+      { ...first, state: "open", retryable: false },
+      { ...first, state: "open", retryable: true },
+      // From a server older than the fields.
+      { number: 7, state: "open" },
+    ]) {
+      const { dialog } = await openClose([() => answer(pull)]);
+      expect(dialog.textContent).not.toContain(ko["members.frozen.released"]);
+      cleanup();
+    }
+  });
+
   test("an emergency stop leaves one button, whatever else may close", async () => {
     const { names, links } = await openClose([
       () =>

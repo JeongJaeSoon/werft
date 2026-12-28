@@ -6,12 +6,16 @@ import type {
   SessionShareView,
 } from "@werft-ai/contracts";
 import {
+  Avatar,
   Badge,
   Button,
+  cn,
   formatSettingLabel,
   formatTableDateTime,
+  Heading,
   type KeyValueItem,
   KeyValueList,
+  personInitials,
   TableTime,
   Text,
   type TimestampLocale,
@@ -31,6 +35,7 @@ import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
 import { LEVEL_NAME } from "./launch-records.tsx";
 import { focusLost } from "./session-actions.tsx";
+import { carriedRows } from "./session-carry.tsx";
 import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
 import { HandedOverBy, handedRows } from "./session-handoffs.tsx";
 import { SlackMark } from "./slack-mark.tsx";
@@ -63,7 +68,7 @@ export type RoutineScheduleText = (
 ) => string;
 
 /** The viewer started the session: a private one is theirs alone. */
-function startedBy(
+export function startedBy(
   session: SessionDetailData,
   viewerUserId: string | undefined,
 ): boolean {
@@ -111,17 +116,7 @@ export function SessionHeadLine({
   const channel = session.channel;
   const mine = startedBy(session, viewerUserId);
   const parts: { readonly key: string; readonly node: ReactNode }[] = [
-    {
-      key: "agent",
-      // With no agent its words already say "agent".
-      node: session.agent ? (
-        <>
-          {t("session.head.agent")} <AgentName session={session} />
-        </>
-      ) : (
-        <AgentName session={session} />
-      ),
-    },
+    { key: "agent", node: <AgentName session={session} /> },
   ];
   const routine = session.routine_source;
   if (routine) {
@@ -152,8 +147,26 @@ export function SessionHeadLine({
         }),
       },
     );
-  } else if (person)
-    parts.push({ key: "by", node: t("session.head.by", { person }) });
+  } else if (person) {
+    const [before, after] = t("session.head.by", { person: "\u0000" }).split(
+      "\u0000",
+    );
+    parts.push({
+      key: "by",
+      node: (
+        <>
+          {before}
+          <Avatar
+            initials={personInitials(person)}
+            photo={session.created_by?.photo_url ?? undefined}
+            className="size-4.5"
+          />
+          {person}
+          {after}
+        </>
+      ),
+    });
+  }
   if (channel && !routine) {
     parts.push({
       key: "from",
@@ -190,12 +203,25 @@ export function SessionHeadLine({
   return (
     <p
       data-slot="session-meta"
-      className="m-0 mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-control text-muted-foreground"
+      className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 text-description text-muted-foreground"
     >
       {parts.map((part, at) => (
         <Fragment key={part.key}>
-          {at > 0 ? <span aria-hidden="true">·</span> : null}
-          <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 [overflow-wrap:anywhere]">
+          {at > 0 ? (
+            <span
+              aria-hidden="true"
+              className={at === 1 ? "max-md:hidden" : undefined}
+            >
+              ·
+            </span>
+          ) : null}
+          {/* On a phone whose session it is takes the first line alone. */}
+          <span
+            className={cn(
+              "inline-flex min-w-0 flex-wrap items-center gap-x-1 wrap-anywhere",
+              at === 0 && "max-md:basis-full",
+            )}
+          >
             {part.node}
           </span>
         </Fragment>
@@ -323,6 +349,7 @@ export function SessionInfo({
         none
       ),
     },
+    ...carriedRows(t, renderLink, session.carried_from),
     ...(firstMessage === undefined
       ? []
       : [
@@ -418,6 +445,46 @@ export function SessionInfo({
   );
 }
 
+/** The details of a session that is to carry this one on, before it is made. */
+export function CarryingSessionInfo({
+  from,
+  visibility,
+}: {
+  readonly from: SessionDetailData;
+  readonly visibility: ReactNode;
+}) {
+  const { t } = useBlockText();
+  const { renderLink } = useWerft();
+  return (
+    <section className="flex flex-col gap-3 pt-3">
+      <Heading level={2} className="text-control">
+        {t("session.tabs.info")}
+      </Heading>
+      <KeyValueList
+        variant="grid"
+        items={[
+          {
+            id: "agent",
+            label: t("session.info.agent"),
+            value: <AgentName session={from} />,
+          },
+          ...carriedRows(t, renderLink, {
+            session_id: from.id,
+            title: from.title,
+            readable: true,
+          }),
+          {
+            id: "share",
+            label: t("session.info.share"),
+            value: visibility,
+          },
+        ]}
+        className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
+      />
+    </section>
+  );
+}
+
 /**
  * Until when a closed session's workspace is kept: a details row, none once
  * it is not kept or the time has passed.
@@ -477,7 +544,7 @@ function shareText(
  * an earlier answer, which may no longer be true, and keeps saying so while
  * it reads again, unless another session has failed since.
  */
-function SessionShare({
+export function SessionShare({
   share,
   failure,
   onRetry,
@@ -548,18 +615,25 @@ function SessionShare({
       }}
       tabIndex={-1}
       as="span"
-      variant="meta"
-      className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground"
+      variant={labelled ? "body" : "meta"}
+      // Named by its row it is one of the row's values, and looks like them.
+      className={
+        labelled
+          ? undefined
+          : "inline-flex min-w-0 items-center gap-1.5 text-muted-foreground"
+      }
     >
-      <UsersRound
-        className="size-3.5 shrink-0"
-        strokeWidth={1.5}
-        aria-hidden="true"
-      />
       {labelled ? null : (
-        <Text as="span" className="sr-only">
-          {t("session.share.title")}:{" "}
-        </Text>
+        <>
+          <UsersRound
+            className="size-3.5 shrink-0"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <Text as="span" className="sr-only">
+            {t("session.share.title")}:{" "}
+          </Text>
+        </>
       )}
       {text}
     </Text>

@@ -66,11 +66,9 @@ export function AgentAccountChannels({
         <SettingRow
           title={label}
           description={t("agentAccountChannels.hint")}
-          // The status column hides below sm; without the switch the value
-          // has to stay in the text column.
-          status={manages ? value : null}
           meta={
             <>
+              {/* The switch says it to whoever has one. */}
               {manages ? null : value}
               {save.error ? (
                 <FieldError>{agentRefusal(t, save.error, role)}</FieldError>

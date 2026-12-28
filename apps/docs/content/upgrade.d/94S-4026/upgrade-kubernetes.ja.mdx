@@ -1,0 +1,10 @@
+### ロールの名前とチームメンバーの権限が変わるリリース [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
+
+[手順 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)でコントロールプレーンの `helm upgrade` を実行する直前に、`api`、`slack`、`scheduler` を止めます。理由、変わること、戻し方は[単一サーバーアップグレードの同じ節](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)にあります。`slack.enabled: false` の環境では slack を除きます。
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler)'   # expect no pods
+```
+
+その `helm upgrade` が、三つを values の数で再び起動します。`api.autoscaling.enabled: true` の環境では、replica が 0 の api を HorizontalPodAutoscaler が増やさないため、`helm upgrade` が終わったら `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>` で起動します。

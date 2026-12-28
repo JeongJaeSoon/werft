@@ -3,6 +3,7 @@ import type {
   APPROVAL_PLACE_VALUES,
   ListAuditTargetsResponse,
   PendingRequestKind,
+  SessionShareAccess,
   SessionShareScope,
   SessionShareView,
   SessionStatus,
@@ -196,6 +197,22 @@ export interface SessionShareStore {
   frozen(ownerId: string, sessionId: string): Promise<boolean>;
   originOf(ownerId: string, sessionId: string): Promise<SessionOrigin | null>;
   /**
+   * What `viewer`, who sees the session, may do there, its starter included:
+   * `view` when anything about the session keeps them to reading it, whatever
+   * its share says, else `continue`. Read now, never cached. Every rule that
+   * makes a session view-only for someone belongs here, so the policy and the
+   * session's detail follow it alike.
+   *
+   * The policy is asked before a write opens. A store that answers `view` also
+   * owes that answer under the locks of the write (`lockSessionWriter`, a
+   * message, a rename) and to input that waits or runs (`submitterStands`).
+   */
+  shareAccess?(
+    ownerId: string,
+    sessionId: string,
+    viewer: SessionViewer,
+  ): Promise<"view" | "continue">;
+  /**
    * The private channels of the sessions behind one's door (a
    * `private_channel` share, or a parent conversation that is a private
    * channel, whatever the share): that session's, or with a null id every
@@ -273,6 +290,17 @@ export interface SessionShareStore {
     requesterUserId: string | null,
   ): AsyncIterable<ApproverCandidate[]>;
   get(ownerId: string, sessionId: string): Promise<SessionShare | null>;
+  /**
+   * What each person and team named could do in the session were it shared with
+   * them, as `shareAccess` and their use of the agent have it now: a team
+   * continues only when everyone in it would. One that a share cannot name is
+   * left out.
+   */
+  accessOf(
+    ownerId: string,
+    sessionId: string,
+    of: { userIds: readonly string[]; teamIds: readonly string[] },
+  ): Promise<SessionShareAccess>;
   /** Wakes the session's open streams so each re-checks what it may see. */
   set(input: SetSessionShareInput): Promise<SetSessionShareResult>;
   /** Newest first, whatever each session's share. */

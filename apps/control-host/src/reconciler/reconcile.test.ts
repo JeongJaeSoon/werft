@@ -91,7 +91,7 @@ describe("reconciler run", () => {
       },
       purgeSlackSourceMarks: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
-        return { deleted: 3, edited: 2 };
+        return { deleted: 3, edited: 2, texts: 5 };
       },
       sweepSlackPostAuthors: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
@@ -173,7 +173,11 @@ describe("reconciler run", () => {
       diskRead: true,
       batches: 3,
     });
-    expect(result.slackSourceMarksPurged).toEqual({ deleted: 3, edited: 2 });
+    expect(result.slackSourceMarksPurged).toEqual({
+      deleted: 3,
+      edited: 2,
+      texts: 5,
+    });
     expect(result.slackPostAuthorsPurged).toBe(7);
     expect(result.channelSummaryHistoryPruned).toEqual({
       channels: 2,
@@ -270,7 +274,12 @@ describe("reconciler run", () => {
       expect.objectContaining({
         level: "info",
         message: "Unknown Slack source marks purged",
-        fields: { dry_run: false, deleted_count: 3, edited_count: 2 },
+        fields: {
+          dry_run: false,
+          deleted_count: 3,
+          edited_count: 2,
+          edited_text_count: 5,
+        },
       }),
       expect.objectContaining({
         level: "info",
@@ -445,7 +454,7 @@ describe("reconciler run", () => {
       },
       purgeSlackSourceMarks: async ({ dryRun }) => {
         seen.push(dryRun);
-        return { deleted: 1, edited: 0 };
+        return { deleted: 1, edited: 0, texts: 0 };
       },
       sweepSlackPostAuthors: async ({ dryRun }) => {
         seen.push(dryRun);
@@ -558,7 +567,11 @@ describe("reconciler run", () => {
           diskRead,
           batches: 0,
         }),
-        purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
+        purgeSlackSourceMarks: async () => ({
+          deleted: 0,
+          edited: 0,
+          texts: 0,
+        }),
         sweepSlackPostAuthors: async () => 0,
         pruneChannelSummaryHistory: async () => ({
           channels: 0,
@@ -651,7 +664,7 @@ describe("reconciler run", () => {
         diskRead: true,
         batches: 0,
       }),
-      purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
+      purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0, texts: 0 }),
       sweepSlackPostAuthors: async () => 0,
       pruneChannelSummaryHistory: async () => ({
         channels: 0,
@@ -696,15 +709,15 @@ describe("reconciler run", () => {
     expect(sink.records.filter((record) => record.level === "warn")).toEqual([
       expect.objectContaining({
         message: "Unanswered requests not parked",
-        fields: { dry_run: false, error: "installation settings unreadable" },
+        error: { kind: "Error", message: "installation settings unreadable" },
       }),
       expect.objectContaining({
         message: "Parked approval waits not reminded",
-        fields: { dry_run: false, error: "approver table unreadable" },
+        error: { kind: "Error", message: "approver table unreadable" },
       }),
       expect.objectContaining({
         message: "Session statuses not settled",
-        fields: { dry_run: false, error: "sessions unreadable" },
+        error: { kind: "Error", message: "sessions unreadable" },
       }),
     ]);
   });

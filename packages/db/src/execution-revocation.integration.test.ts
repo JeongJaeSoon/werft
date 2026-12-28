@@ -16,6 +16,7 @@ import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  recordEgressDenial,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -28,10 +29,7 @@ import {
   workerCredentials,
 } from "./schema.ts";
 import { expireOverdueTerminations } from "./sessions/control-unit-of-work.ts";
-import {
-  egressDenialsOf,
-  recordEgressDenial,
-} from "./sessions/egress-denials.ts";
+import { egressDenialsOf } from "./sessions/egress-denials.ts";
 import {
   EXECUTION_RESTORED,
   EXECUTION_REVOKED,
@@ -242,7 +240,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
       authRevision: before.authRevision + 1,
       executionId: l.executionId,
       // The attempt's gateway credential, its four egress tokens and its
-      // refusal report token.
+      // egress trace ID.
       revokedCredentials: 6,
     });
     expect(await egressDenialsOf(db, claimed.attempt_id)).toMatchObject([

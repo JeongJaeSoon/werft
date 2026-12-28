@@ -37,7 +37,7 @@ import {
 } from "./egress-authorizer.ts";
 
 // Built here so no literal reads as a credential.
-const BEARER = ["conversation", "call", "authorizer", "bearer"].join("-");
+const BEARER = crypto.randomUUID();
 const WORKSPACE = "00000000-0000-4000-8000-0000000000c3";
 const MODEL = "claude-haiku-4-5";
 

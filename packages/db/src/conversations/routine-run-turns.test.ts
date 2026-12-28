@@ -9,6 +9,7 @@ import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { sessions } from "../schema.ts";
+import { clockOfConversationTurn } from "../surface/turn-clock.ts";
 import { routineInput, routineWorld } from "../testing/routines.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresRoutineRunTurns } from "./routine-run-turns.ts";
@@ -76,6 +77,9 @@ test("a run is queued only with the routine's instructions there are, and once",
   await turns.queue(run(next));
   const queued = await turns.latest(runId);
   expect(queued).toMatchObject({ attempt: 1, queued: true });
+  expect(await clockOfConversationTurn(db, queued?.turnId ?? "")).toEqual({
+    timeZone: routine.timeZone,
+  });
   await turns.queue(run(next));
   expect((await turns.latest(runId))?.turnId).toBe(queued?.turnId ?? "");
 });

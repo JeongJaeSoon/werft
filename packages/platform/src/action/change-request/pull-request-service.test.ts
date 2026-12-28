@@ -29,6 +29,7 @@ import {
   receiptId,
   refusalOf,
   SESSION,
+  SHOWN,
   UNTRACED_SESSIONS,
   WORKSPACE,
 } from "../../testing/pull-request-world.ts";
@@ -75,7 +76,7 @@ const comment = (
 ) => world.service.comment(by, SESSION, 7, { readBody: async () => asked });
 const merge = (world: PullRequestWorld, by: PushActor = actor) =>
   world.service.merge(by, SESSION, 7, {
-    readBody: async () => ({ commit_sha: PUSHED }),
+    readBody: async () => ({ ...SHOWN, commit_sha: PUSHED }),
   });
 const opened = (options: PullRequestWorldOptions = {}) => {
   const world = pullRequestWorld(options);
@@ -94,6 +95,15 @@ const WRITES: Record<
   update: (world, by) => update(world, { title: "Ready" }, by),
   close: (world, by) => update(world, { state: "closed" }, by),
   comment: (world, by) => comment(world, { body: "Ready" }, by),
+  closeOther: (world, by) => {
+    const pull = world.pulls.get(7);
+    if (pull !== undefined) pull.openedBy = "octocat";
+    return world.service.closeOther(by ?? actor, SESSION, {
+      number: 7,
+      title: "t",
+      opened_by: "octocat",
+    });
+  },
   merge,
 };
 
@@ -194,13 +204,12 @@ describe("a branch a pull request may be opened from", () => {
 });
 
 describe("a pull request that is open already", () => {
-  test("is not the session's for a commit it pushed there: it merges and closes nothing", async () => {
+  test("is not the session's for a commit it pushed there: it changes and closes nothing", async () => {
     const world = pullRequestWorld();
     // Someone else's, whose branch now ends at the session's commit.
     world.add({ number: 7 });
     expect(world.pulls.get(7)?.headSha).toBe(PUSHED);
     for (const write of [
-      merge(world),
       update(world, { state: "closed" }),
       update(world, { title: "Mine" }),
       comment(world, { body: "Mine" }),
@@ -564,7 +573,8 @@ describe("changing a pull request", () => {
     const world = pullRequestWorld();
     world.add({ number: 7 });
     for (const [name, write] of Object.entries(WRITES)) {
-      if (name === "open") continue;
+      // The last two are for one the session need have no record of.
+      if (["open", "closeOther", "merge"].includes(name)) continue;
       expect(await refusalOf(write(world))).toMatchObject({
         code: "PULL_REQUEST_MISSING",
         details: { refusal: "no_pull_request" },
@@ -575,7 +585,6 @@ describe("changing a pull request", () => {
       "update_pull_request",
       "update_pull_request",
       "comment_pull_request",
-      "merge_pull_request",
     ]);
   });
 
@@ -906,6 +915,15 @@ describe("the gate", () => {
     expect(await refusalOf(open(world))).toEqual({
       code: "BACKEND_UNAVAILABLE",
       details: { refusal: "forge_failed", receipt_id: receiptId(1) },
+    });
+  });
+
+  test("a failure of GitHub's is no request to send again", async () => {
+    const world = pullRequestWorld();
+    world.failing = true;
+    await expect(open(world)).rejects.toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      retryable: false,
     });
   });
 });
@@ -1441,5 +1459,42 @@ describe("an admin's close of a frozen session", () => {
     });
     expect(released.calls).toEqual(["read 7"]);
     expect(released.receipts).toEqual([]);
+  });
+
+  test("answers for every one it was asked to close when the session is released on the way", async () => {
+    const at = (number: number) => `https://github.com/acme/app/pull/${number}`;
+    const all = [7, 8, 9, 10];
+    for (const [urls, left] of [
+      [undefined, [8, 9, 10]],
+      [
+        [at(7), at(8), at(10)],
+        [8, 10],
+      ],
+    ] as const) {
+      // Frozen when asked, and as the first one is written.
+      let asked = 0;
+      const world = opened({ frozen: () => ++asked <= 2, authorization });
+      for (const number of all.slice(1)) world.opened({ number });
+      world.saved.splice(
+        0,
+        world.saved.length,
+        ...all.map((number) => ({ ...RECORDED, number, url: at(number) })),
+      );
+      expect(
+        await world.service.closeForAdmin(actor, SESSION, "left", urls),
+      ).toEqual({
+        pull_requests: [
+          { number: 7, state: "closed", url: at(7) },
+          ...left.map((number) => ({
+            number,
+            state: "open" as const,
+            url: at(number),
+          })),
+        ],
+      });
+      // GitHub is asked nothing of the ones after the release.
+      expect(world.calls).toEqual(["read 7", "update 7 closed", "read 8"]);
+      expect(world.receipts).toHaveLength(1);
+    }
   });
 });

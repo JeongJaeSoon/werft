@@ -171,7 +171,8 @@ type StopBy =
   | "source deletion"
   | "emergency stop"
   | "agent deletion"
-  | "hiding of its conversation";
+  | "hiding of its conversation"
+  | "the end of the work another agent handed on";
 
 /** The reason a queued turn is cancelled with, where it is not `terminated`. */
 const CANCELLED_REASONS: Partial<
@@ -652,6 +653,7 @@ export function createPostgresSessionControl(
         const write = {
           principal: input.principal,
           action: "session.control",
+          act: "stop",
           justified: input.adminReason !== undefined,
         } as const;
         const opened = await openControl(tx, attempt, scope, write, {

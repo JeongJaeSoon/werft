@@ -71,6 +71,8 @@ describe("the declared rules choose a pull request's integration domains when th
       );
       expect(missing).toEqual([]);
     },
+    // What ci.yml gives a test: walking a domain takes a busy Mac over 5 s.
+    15_000,
   );
 
   // The guard above holds the declaration to the package rule, so a file

@@ -71,6 +71,23 @@ describe("an added internal registry address", () => {
     ]);
   });
 
+  test("a crate or a Maven repository on the route is the route", () => {
+    const diff = [
+      diffOf("Cargo.lock", [
+        '+source = "sparse+http://127.0.0.1:49152/packages/crates/"',
+      ]),
+      diffOf("vendor.sh", [
+        "+curl http://127.0.0.1:49152/packages/crates-files/crates/demo/1.0.0/download",
+      ]),
+      diffOf("pom.xml", ["+<url>http://127.0.0.1:49152/packages/maven/</url>"]),
+    ].join("\n");
+    expect(filesAddingInternalRoute(diff, matcher)).toEqual([
+      "Cargo.lock",
+      "vendor.sh",
+      "pom.xml",
+    ]);
+  });
+
   test("the route's host written in capitals is the same route", () => {
     const diff = diffOf("package-lock.json", [
       '+      "resolved": "http://EGRESS-PROXY:3129/packages/npm/left-pad/-/left-pad-1.3.0.tgz",',

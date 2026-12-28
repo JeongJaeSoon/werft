@@ -528,9 +528,8 @@ export async function issueOperatorPasswordReset(
     const owned = await adminBySignIn(tx, user.id);
     if (!owned) return { outcome: "not_found" };
     const person = { userId: user.id, workspaceId: owned.workspaceId };
-    if (!(await passwordUsableBy(tx, settings, person))) {
+    if (!(await passwordUsableBy(tx, settings, person)))
       return { outcome: "not_primary_owner" };
-    }
     const expiresAt = await writeOperatorPasswordLink(tx, person, input);
     return { outcome: "issued", ...person, expiresAt };
   });
@@ -545,7 +544,6 @@ const passwordUsableBy = async (
   settings.passwordLogin === "on" ||
   (await isPrimaryOwner(tx, person.userId, person.workspaceId));
 
-/** The one-time link the operator CLI prints. */
 export type OperatorPasswordLink = {
   id: string;
   tokenHash: Uint8Array;
@@ -747,7 +745,6 @@ export async function consumePasswordReset(
             ON CONFLICT DO NOTHING`,
       );
     }
-    // With the password, in one transaction: an unused link moves nothing.
     const moved = await moveEmergencyLogin(tx, settings, reset.userId);
     await receiptWrites.insertRequestReceipt(tx, {
       id: input.receiptId,

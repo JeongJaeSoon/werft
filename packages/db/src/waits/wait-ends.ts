@@ -88,6 +88,19 @@ export const endWaitsOfRestart = (
 ) => endOpenWaits(tx, waitOfSession(sessionId), "restarted", now);
 
 /**
+ * Ends every open wait the session armed itself, as the work another agent
+ * handed it ends while it is cut off: none wakes it for work that is over.
+ * Under the session's lock, as `endWaitsOfRestart`.
+ */
+export const endWaitsOfHandedWork = async (tx: Database, sessionId: string) =>
+  endOpenWaits(
+    tx,
+    sql`w.session_id = ${sessionId}::uuid`,
+    "place_gone",
+    await dbNow(tx),
+  );
+
+/**
  * Ends the waits armed in a thread that rest on a post Slack deleted: the
  * mention, or a post their arming turn read. In the mark's transaction,
  * before it takes any outbox or buffer row, as its follow-ups are dropped.

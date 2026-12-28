@@ -14,13 +14,14 @@ import {
   credentialSourceOf,
   type ExistingSettings,
   type ExistingSettingsEntry,
+  type KeysAtHand,
   type ModelBilling,
   modelBillingOf,
   paidModelsZeroed,
   planSettingsImport,
   type RoleAction,
   receiptActorOf,
-  type SecretKey,
+  type SecretBox,
   type SettingsConsoleResult,
   type SettingsDocumentStore,
   type SettingsEntries,
@@ -58,7 +59,7 @@ import {
   providerConnections,
   settingsGeneration,
 } from "../schema.ts";
-import { writeSecretInTx } from "../secrets/index.ts";
+import { transactionWithKeys, writeSecretInTx } from "../secrets/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -68,6 +69,7 @@ import {
   rebindCarriedPushes,
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
+import { providerConnectionColumns } from "./live-columns.ts";
 import {
   insertReceipt,
   principalReceipt,
@@ -173,11 +175,11 @@ const auditOf = (add: SettingsImportAdd): Record<string, unknown> =>
 export function createPostgresSettingsDocumentStore(
   db: Database,
   /** Null when the secret store is off: no console write seals a value. */
-  key: SecretKey | null = null,
+  box: SecretBox | null = null,
 ): SettingsDocumentStore {
   return {
     ...listRowsIn(db),
-    ...consoleWrites(db, key),
+    ...consoleWrites(db, box),
     async connectionUse({ connectionId }) {
       const result = await db.execute<{
         agents: string;
@@ -399,7 +401,7 @@ async function heldRow(
   switch (kind) {
     case "connection": {
       const [row] = await tx
-        .select()
+        .select(providerConnectionColumns)
         .from(providerConnections)
         .where(eq(providerConnections.id, id))
         .for("update");
@@ -491,7 +493,7 @@ const TARGET: Record<SettingsKind, string> = {
 
 function consoleWrites(
   db: Database,
-  key: SecretKey | null,
+  box: SecretBox | null,
 ): Pick<
   SettingsDocumentStore,
   | "create"
@@ -504,11 +506,12 @@ function consoleWrites(
 > {
   const sealIn = async (
     tx: Database,
+    keys: KeysAtHand | null,
     owner: { kind: SettingsKind; id: string },
     value: string,
     actor: TeamActor,
   ): Promise<boolean> => {
-    if (key === null) {
+    if (keys === null) {
       throw new Error("the secret store is off: no value can be stored");
     }
     const workspaceId = await secretOwnerWorkspace(tx);
@@ -517,7 +520,7 @@ function consoleWrites(
     }
     const changed = await writeSecretInTx(
       tx,
-      key,
+      keys,
       {
         workspaceId,
         owner: { kind: owner.kind, id: owner.id },
@@ -536,9 +539,12 @@ function consoleWrites(
   const asWriter = (
     kind: SettingsKind,
     actor: TeamActor,
-    write: (tx: Database) => Promise<SettingsConsoleResult>,
+    write: (
+      tx: Database,
+      keys: KeysAtHand | null,
+    ) => Promise<SettingsConsoleResult>,
   ): Promise<SettingsConsoleResult> =>
-    db.transaction(async (tx) => {
+    transactionWithKeys(db, box, async (tx, keys) => {
       // The import's order: the repository writers' lock, the generation, rows.
       await lockCatalogWrites(tx);
       if (
@@ -551,12 +557,12 @@ function consoleWrites(
       ) {
         return { outcome: "actor_inactive" as const };
       }
-      return write(tx);
+      return write(tx, keys);
     });
 
   return {
     create(add, value, actor, registered) {
-      return asWriter(add.kind, actor, async (tx) => {
+      return asWriter(add.kind, actor, async (tx, keys) => {
         const plan = planSettingsImport(
           {
             connections:
@@ -581,7 +587,7 @@ function consoleWrites(
           "console",
           registered?.network ?? null,
         );
-        await sealIn(tx, add, value, actor);
+        await sealIn(tx, keys, add, value, actor);
         const receiptId = await consoleReceipt(tx, actor, CREATED[add.kind], {
           ...auditOf(add),
           source: "console",
@@ -607,7 +613,7 @@ function consoleWrites(
     },
 
     setValue(owner, value, actor) {
-      return asWriter(owner.kind, actor, async (tx) => {
+      return asWriter(owner.kind, actor, async (tx, keys) => {
         const held = await heldRow(tx, owner.kind, owner.id);
         if (held === null) return { outcome: "not_found" as const };
         if (owner.kind === "connection" && removedKind(held)) {
@@ -630,7 +636,7 @@ function consoleWrites(
         }
         // The value it already held: the generation stays, so no other
         // replica reads the settings again for it.
-        if (await sealIn(tx, owner, value, actor)) {
+        if (await sealIn(tx, keys, owner, value, actor)) {
           await raiseSettingsGeneration(tx);
         }
         if (owner.kind === "connection") {
@@ -820,7 +826,7 @@ function consoleWrites(
         // them is usable at the moment.
         const mine = canonicalJson(held.entry);
         for (const other of await tx
-          .select()
+          .select(providerConnectionColumns)
           .from(providerConnections)
           .where(
             and(
@@ -930,7 +936,7 @@ function listRowsIn(
               const refusals = await readProviderRefusals(tx);
               return (
                 await tx
-                  .select()
+                  .select(providerConnectionColumns)
                   .from(providerConnections)
                   .orderBy(asc(providerConnections.id))
               ).map((row) => ({

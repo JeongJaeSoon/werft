@@ -116,6 +116,9 @@ export const RECORDED: PullRequest = {
   receipt_id: receiptId(0),
 };
 
+/** What a merge of one the world made says of it. */
+export const SHOWN = { title: "t", opened_by: "werft[bot]" };
+
 export type ChangedFile = {
   filename: string;
   previousFilename?: string;
@@ -174,7 +177,11 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     /** GitHub's pull requests, by number. */
     pulls: new Map<
       number,
-      ForgePullRequest & { title: string; body: string }
+      ForgePullRequest & {
+        title: string;
+        body: string;
+        openedBy?: string | null;
+      }
     >(),
     /** The store's. */
     saved: [] as PullRequest[],
@@ -246,7 +253,13 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     world.pulls.set(number, { ...pull, ...to });
   };
   const add = (
-    pull: Partial<ForgePullRequest & { title: string; body: string }> & {
+    pull: Partial<
+      ForgePullRequest & {
+        title: string;
+        body: string;
+        openedBy: string | null;
+      }
+    > & {
       number: number;
     },
   ) => {
@@ -260,6 +273,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
       closedAt: null,
       title: "t",
       body: "",
+      openedBy: "werft[bot]",
       ...pull,
     };
     world.pulls.set(pull.number, made);
@@ -342,6 +356,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
   const repository = options.repository ?? fakeRepositoryReads({});
   const forge: GitHubApi = {
     maxBodyLength: options.maxBodyLength ?? 65_536,
+    history: {} as GitHubApi["history"],
     ...repository.reads,
     getRepository: async () => ({
       ...(await repository.reads.getRepository()),
@@ -378,6 +393,9 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
         (one) => one.head === branch && one.state === "open",
       );
       return open === undefined ? null : answered(open);
+    },
+    pullRequestsOpenedFrom: async () => {
+      throw new Error("not used");
     },
     createPullRequest: async (input) => {
       world.calls.push(`create ${input.head}`);

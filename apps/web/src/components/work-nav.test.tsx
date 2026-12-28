@@ -13,6 +13,7 @@ import {
   countFolded,
   isWorkPath,
   rowsShown,
+  startsConversations,
   workAgents,
   workSessions,
 } from "./work-nav.tsx";
@@ -32,6 +33,7 @@ describe("which side an address is on", () => {
     ["/dm/abc", true],
     ["/sessions/abc", true],
     ["/sessions/abc/", true],
+    ["/sessions/abc/carry", true],
     ["/sessions", false],
     ["/sessions/", false],
     ["/", false],
@@ -41,6 +43,24 @@ describe("which side an address is on", () => {
   ] as const) {
     test(`${path} → ${work ? "work" : "admin"}`, () => {
       expect(isWorkPath(path)).toBe(work);
+    });
+  }
+});
+
+describe("a phone's new-conversation button", () => {
+  for (const [path, shown] of [
+    ["/inbox", true],
+    ["/my-sessions", true],
+    ["/dm/abc", true],
+    ["/sessions/abc", true],
+    ["/account", false],
+    ["/settings/linked-accounts", false],
+    ["/teams", false],
+    ["/teams/abc", false],
+    ["/settings", false],
+  ] as const) {
+    test(`${path} → ${shown ? "shown" : "none"}`, () => {
+      expect(startsConversations(path)).toBe(shown);
     });
   }
 });

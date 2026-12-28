@@ -594,7 +594,6 @@ integration("caller limits on session create and input", () => {
         agentId,
         workspaceId: ws,
         repositories: [repoA.id, repoB.id],
-        pushApproval: false,
         features,
         actionsAllow: [],
       });
@@ -636,7 +635,6 @@ integration("caller limits on session create and input", () => {
         agentId,
         workspaceId: ws,
         repositories: [repoA.id, repoB.id],
-        pushApproval: false,
         features: {
           workflows: false,
           actions: false,

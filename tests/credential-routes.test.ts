@@ -27,7 +27,9 @@ import {
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { ClaudeSdkRuntime, runtimeEnvironment } from "@werft-ai/runtime-claude";
+import { mint } from "@werft-ai/system/wire-values";
 import {
   type FakeAnthropicServer,
   type RecordedRequest,
@@ -259,7 +261,8 @@ async function topology(
   });
   const repositoryUrl = `http://${REPOSITORY_HOST}:${repository.port}/app.git`;
 
-  const gitPushGrantKey = crypto.getRandomValues(new Uint8Array(32));
+  const grantKey = crypto.getRandomValues(new Uint8Array(32));
+  const gitPushGrantKey = async () => grantKey;
   const gateway = createWorkerGateway({
     work: createPostgresWorkerUnitOfWork(db),
     gitPushGrantKey,
@@ -666,7 +669,7 @@ describe("credential routes end to end", () => {
     // The catalog's credentials are not there to print at all.
     expect(printed).not.toContain(providerValue);
     expect(printed).not.toContain(repositoryPassword);
-    expect(printed).not.toContain(token);
+    expect(printed.includes(token)).toBe(false);
     // Nor is the engine's own token: it goes down a descriptor the engine
     // closes. Whatever else of the attempt's a tool finds, the
     // scrubber the worker puts in front of its events removes.
@@ -674,7 +677,7 @@ describe("credential routes end to end", () => {
     expect(printed).not.toContain(claim.runtime_config.provider.auth.token);
     const scrubbed = new SecretScrubber(held).scrub(printed);
     for (const value of held) {
-      if (value !== undefined) expect(scrubbed).not.toContain(value);
+      if (value !== undefined) expect(scrubbed.includes(value)).toBe(false);
     }
   }, 60_000);
 
@@ -1536,6 +1539,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       workspaceMcp: {
         store: createPostgresWorkspaceMcpEgressStore(db),
         credentialFor: async () => ({ kind: "bearer", token: SERVER_TOKEN }),
+        tools: openTools,
       },
       privateUpstream: { deny: async () => gates.deny ?? ["api", "postgres"] },
     });
@@ -2136,7 +2140,7 @@ describe("WebFetch on an address the proxy reads request by request", () => {
           settingSources: [],
           tools: ["WebFetch", "Bash"],
           // The proxy asks about an address only for a call with a trace ID.
-          egressTraceId: `egress-trace-${crypto.randomUUID()}`,
+          egressTraceId: mint("egressTraceId"),
           trustedCaBundle: authorities,
           combinedCaBundle: authorities,
           skipWebFetchPreflight: true,

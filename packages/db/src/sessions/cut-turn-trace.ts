@@ -1,6 +1,14 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { attempts, receipts, turns, workerCredentials } from "../schema.ts";
+import {
+  attempts,
+  receipts,
+  sessionPushes,
+  turns,
+  workerCredentials,
+} from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 
 /**
  * Which trace turn `turnSequence` of the session left of having reached
@@ -8,17 +16,19 @@ import { attempts, receipts, turns, workerCredentials } from "../schema.ts";
  * for none: the turn's mark of a call let out to an address the workspace
  * allows (forward-allowed-turn.ts); its attempt's mark of one, a turn open
  * or not, since a connection opened then may have carried the turn's calls
- * unmarked; or an accepted `call_mcp` receipt naming the turn (a GitHub tool
- * that writes at once, a workspace MCP server's tool). A refused call left
- * none. Null says the turn reached nothing only of a turn whose calls were
- * all answered by a release that writes the marks. A turn or attempt that is
- * not found is not known to have reached nothing: a trace.
+ * unmarked; a push it sent to GitHub, however that ended; or an accepted
+ * `call_mcp` receipt naming the turn (a GitHub tool that writes at once, a
+ * workspace MCP server's tool). A refused call left none. Null says the turn
+ * reached nothing only of a turn whose calls were all answered by a release
+ * that writes the marks. A turn or attempt that is not found is not known to
+ * have reached nothing: a trace.
  */
 export type CutTurnTrace =
   | "turn_unknown"
   | "turn_marked"
   | "attempt_unknown"
   | "attempt_marked"
+  | "pushed"
   | "call_mcp";
 
 export async function cutTurnTrace(
@@ -49,6 +59,17 @@ export async function cutTurnTrace(
   if (turn.forwardAllowedAt !== null) return "turn_marked";
   if (turn.attemptId === null) return "attempt_unknown";
   if (turn.attemptForwardAllowedAt !== null) return "attempt_marked";
+  const [push] = await tx
+    .select({ id: sessionPushes.id })
+    .from(sessionPushes)
+    .where(
+      and(
+        eq(sessionPushes.sessionId, sessionId),
+        eq(sessionPushes.turnSequence, turnSequence),
+      ),
+    )
+    .limit(1);
+  if (push !== undefined) return "pushed";
   // receipts has no index on its session; the owner's, from when the turn
   // was queued, keeps the read to the rows written since.
   const [call] = await tx
@@ -66,6 +87,85 @@ export async function cutTurnTrace(
     )
     .limit(1);
   return call === undefined ? null : "call_mcp";
+}
+
+type RequestAt = { sessionId: string; sequence: number };
+
+/**
+ * The runs of the request cut-off turn `sequence` ran, newest first: its own,
+ * and those of the cut-off turns it went on from, whose request it is. What
+ * may be done with a request is judged on all of them, never on the last run
+ * alone: an earlier one may be the one that reached outside.
+ */
+async function requestRuns(
+  tx: Database,
+  { sessionId, sequence }: RequestAt,
+): Promise<{ id: number; sequence: number; ownerId: string }[]> {
+  const runs = rowsOf<{ id: number; sequence: number; owner_id: string }>(
+    await tx.execute(sql`
+      WITH RECURSIVE ran AS (
+        SELECT id, sequence, prepended_turn, prepend_skip_reason FROM turns
+        WHERE session_id = ${sessionId}::uuid AND sequence = ${sequence}
+        UNION ALL
+        SELECT t.id, t.sequence, t.prepended_turn, t.prepend_skip_reason
+        FROM ran JOIN turns t ON t.session_id = ${sessionId}::uuid
+          AND t.sequence = ran.prepended_turn AND t.sequence < ran.sequence
+        WHERE ran.prepend_skip_reason IN ('continuation', 'retry')
+      )
+      SELECT ran.id, ran.sequence, s.owner_id FROM ran
+      JOIN sessions s ON s.id = ${sessionId}::uuid
+      ORDER BY ran.sequence DESC`),
+  );
+  return runs.map((run) => ({
+    id: Number(run.id),
+    sequence: run.sequence,
+    ownerId: run.owner_id,
+  }));
+}
+
+/** The first trace (cutTurnTrace) found of a run of that request, or null. */
+export async function cutRequestTrace(
+  tx: Database,
+  at: RequestAt,
+): Promise<CutTurnTrace | null> {
+  const runs = await requestRuns(tx, at);
+  if (runs.length === 0) return "turn_unknown";
+  for (const run of runs) {
+    const trace = await cutTurnTrace(tx, {
+      ownerId: run.ownerId,
+      sessionId: at.sessionId,
+      turnSequence: run.sequence,
+    });
+    if (trace !== null) return trace;
+  }
+  return null;
+}
+
+/** Whether every run of that request is one cutTurnAfterRetrySince takes. */
+export async function cutRequestAfterRetrySince(
+  tx: Database,
+  at: RequestAt,
+): Promise<boolean> {
+  const runs = await requestRuns(tx, at);
+  for (const { id } of runs) {
+    if (!(await cutTurnAfterRetrySince(tx, id))) return false;
+  }
+  return runs.length > 0;
+}
+
+/** Whether every run of that request is one cutTurnTokenHeld takes. */
+export async function cutRequestTokenHeld(
+  tx: Database,
+  at: RequestAt,
+): Promise<boolean> {
+  const runs = await requestRuns(tx, at);
+  for (const { id, ownerId } of runs) {
+    const { sessionId } = at;
+    if (!(await cutTurnTokenHeld(tx, { ownerId, sessionId, turnRowId: id }))) {
+      return false;
+    }
+  }
+  return runs.length > 0;
 }
 
 /**

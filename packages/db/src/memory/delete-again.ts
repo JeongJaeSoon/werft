@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { AgentId } from "@werft-ai/contracts";
-import { type MemoryDeletionRecord, memoryFileMove } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import {
+  type DeletionRecord,
+  type MemoryDeletionRecord,
+  memoryFileMove,
+} from "@werft-ai/platform";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { claimDeletionRecord } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryRevisions } from "../schema.ts";
@@ -38,7 +42,7 @@ async function deleteItem(
       and(
         eq(memoryDocuments.workspaceId, record.workspace_id),
         eq(memoryDocuments.id, item.document_id),
-        eq(memoryDocuments.scope, "agent"),
+        inArray(memoryDocuments.scope, ["agent", "folder"]),
       ),
     );
   if (owner?.agentId == null) return;
@@ -50,19 +54,34 @@ async function deleteItem(
   if (doc === undefined || !(await deleteFrom(tx, record.kind, item, doc))) {
     return;
   }
-  await insertSystemReceipt(tx, {
+  await tellMemoryDeleted(
+    tx,
+    { workspaceId: record.workspace_id, agentId },
+    { ...item, deletion: record.kind, deleted_at: record.at },
+  );
+}
+
+/** The receipt of a deletion of memory no person asked for just now. */
+export const tellMemoryDeleted = (
+  tx: Database,
+  { workspaceId, agentId }: { workspaceId: string; agentId: string },
+  result: Record<string, unknown> & {
+    deletion: DeletionRecord["kind"];
+    deleted_at: string;
+  },
+) =>
+  insertSystemReceipt(tx, {
     id: randomUUID(),
-    ownerId: record.workspace_id,
+    ownerId: workspaceId,
     requestId: null,
     operation: "delete_memory_again",
     targetRef: {
       resource: { kind: "agent", id: agentId },
-      workspace_id: record.workspace_id,
+      workspace_id: workspaceId,
     },
     status: "succeeded",
-    result: { ...item, deletion: record.kind, deleted_at: record.at },
+    result,
   });
-}
 
 /** Whether there was anything of the file's left to delete. */
 async function deleteFrom(

@@ -1,6 +1,5 @@
-import { isWireValue, WIRE_VALUES } from "@werft-ai/system/wire-values";
+import { WIRE_VALUES } from "@werft-ai/system/wire-values";
 import type { ProxyLogger } from "./logger.ts";
-import { messageOf } from "./message-of.ts";
 
 /**
  * Why a request to an address the workspace allows was refused all the same:
@@ -56,20 +55,19 @@ export function reportedMethodOf(method: string | undefined) {
 }
 
 const BASIC = /^basic +([A-Za-z0-9+/]+={0,2})$/i;
-const MAX_TOKEN_LENGTH = 512;
 // What the worker writes (runtime-core/src/egress-trace.ts).
-const TRACE_AS_USER = WIRE_VALUES.egressTraceId.prefix;
 const TRACE_PASSWORD = "none";
-// Whose password a trace id of the former shape is.
-const FORMER_USER = "werft";
+// The prefix and 32 random bytes in base64url, as `mint` writes them.
+const TRACE_ID = new RegExp(
+  `^${WIRE_VALUES.egressTraceId.prefix}[A-Za-z0-9_-]{43}$`,
+);
 
 /**
  * The egress trace ID in a request's `Proxy-Authorization`, whose Basic
  * credentials an HTTP client builds from the userinfo the worker put on its
  * proxy variable (runtime-core/src/egress-trace.ts): the user name beside the
- * word `none`, or the password of the user `werft`. Anything else, an
- * operator's own proxy credentials among them, is no trace id and is not
- * sent on.
+ * word `none`. Anything else, an operator's own proxy credentials among them,
+ * is no trace id and is not sent on.
  */
 export function egressTraceIdOf(field: string | undefined): string | undefined {
   if (field === undefined) return undefined;
@@ -85,14 +83,9 @@ export function egressTraceIdOf(field: string | undefined): string | undefined {
   if (colon < 0) return undefined;
   const user = decodeURIComponentOrNull(decoded.slice(0, colon));
   const password = decodeURIComponentOrNull(decoded.slice(colon + 1));
-  const token =
-    user === FORMER_USER
-      ? password
-      : user?.startsWith(TRACE_AS_USER) && password === TRACE_PASSWORD
-        ? user
-        : null;
-  if (token === null || token.length > MAX_TOKEN_LENGTH) return undefined;
-  return isWireValue("egressTraceId", token) ? token : undefined;
+  return user !== null && TRACE_ID.test(user) && password === TRACE_PASSWORD
+    ? user
+    : undefined;
 }
 
 function decodeURIComponentOrNull(value: string): string | null {
@@ -183,7 +176,7 @@ function createReporter<T>(
       .catch((error: unknown) => {
         options.logger.warn(`${name} report failed`, {
           ...fields,
-          error: messageOf(error),
+          error,
         });
       })
       .finally(() => {

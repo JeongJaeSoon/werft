@@ -13,14 +13,14 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
+  readsPresentTeamOnly,
   requirePermitted,
+  requirePermittedOnceConfirmed,
   SessionServiceError,
 } from "../access-control/index.ts";
-import {
-  installationHostsRetry,
-  installationHostsUnknown,
-} from "../extensions/index.ts";
+import { installationHostsRefusal } from "../extensions/index.ts";
 import { egressEntryRulesOf } from "./egress-entry-rules.ts";
+import { PUBLIC_PACKAGE_HOSTS } from "./package-registries.ts";
 
 export { egressHostsOpening } from "@werft-ai/system";
 
@@ -44,8 +44,8 @@ export type EgressDestinationServiceDeps = {
    * Which host:port pairs a credential is carried to for the workspace. An
    * allowed address for one is saved and listed with `notice`
    * `credential_route`: the credential route keeps serving it, and only a
-   * model connection's endpoint also opens for a session's own calls. Left
-   * out, none is marked.
+   * model connection's endpoint also opens for a session's own calls. A
+   * public package registry's is `packages_route`. Left out, none is marked.
    */
   routedHosts?: (
     workspaceId: string,
@@ -66,11 +66,11 @@ export type EgressDestinationServiceDeps = {
   /** A name's addresses as it answers now. */
   resolve: (host: string) => Promise<string[]>;
   /**
-   * The trace collector's host as a host key, null with tracing off.
-   * Workers send spans through the ingest listener; a direct route would
-   * hand a compromised worker the collector, on any port.
+   * The hosts monitoring data goes to, the server's own and an engine's, as
+   * host keys. Workers send it through the ingest listener; a direct route
+   * would hand a compromised worker the collector, on any port.
    */
-  collectorHost?: string | null;
+  collectorHosts?: () => Promise<readonly string[]>;
   newId?: () => string;
 };
 
@@ -112,7 +112,7 @@ export type EgressAddressRefusal =
 
 export type EgressAddressRules = Pick<
   EgressDestinationServiceDeps,
-  "redirectHosts" | "resolve" | "collectorHost"
+  "redirectHosts" | "resolve" | "collectorHosts"
 >;
 
 /**
@@ -149,7 +149,8 @@ export async function egressAddressRefusal(
   }
   const host = egressHostOf(text);
   if (host === null) return { refused: "host_invalid" };
-  if (host === rules.collectorHost) return { refused: "trace_collector_host" };
+  if ((await rules.collectorHosts?.())?.includes(host))
+    return { refused: "trace_collector_host" };
   if (
     redirectHostOverlaps(await rules.redirectHosts(), [{ host, port }]).length >
     0
@@ -269,8 +270,15 @@ const viewOf = (
           display_name: record.createdBy.displayName,
         },
   created_at: record.createdAt.toISOString(),
+  ...(record.lastUsedOn === undefined
+    ? {}
+    : { last_used_on: record.lastUsedOn }),
   ...(routed?.(record.host, record.port) === true
-    ? { notice: "credential_route" as const }
+    ? {
+        notice: PUBLIC_PACKAGE_HOSTS.includes(record.host)
+          ? ("packages_route" as const)
+          : ("credential_route" as const),
+      }
     : {}),
   ...(record.kind !== "block" && direct?.(record.host, record.port) === true
     ? { direct_calls: true as const }
@@ -329,13 +337,14 @@ export function createEgressDestinationService(
       kind: "workspace",
       id: caller.ownerId,
     });
-    const userId = consoleUser(caller);
-    return {
-      principal: caller,
-      actorUserId: userId,
-      workspaceId: caller.ownerId,
-    };
+    return changeBy(caller);
   }
+
+  const changeBy = (caller: Caller): EgressDestinationChange => ({
+    principal: caller,
+    actorUserId: consoleUser(caller),
+    workspaceId: caller.ownerId,
+  });
 
   /** What host:port resolves to; private only once acknowledged. */
   async function judged(
@@ -352,6 +361,7 @@ export function createEgressDestinationService(
           "The address's name did not resolve; nothing was saved",
           undefined,
           { reason_code: "unreachable" },
+          "address_unresolved",
         );
       }
       if (verdict.problem === "address_not_allowed") {
@@ -360,16 +370,10 @@ export function createEgressDestinationService(
           "No allowed address may resolve to a metadata, loopback, link-local or unspecified address, or to one of this installation's own; nothing was saved",
         );
       }
-      const unknown = installationHostsUnknown(
-        verdict.cause,
-        verdict.problem === "installation_hosts_pending",
-      );
-      const retry = installationHostsRetry(verdict.cause);
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
-        `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was saved${retry === undefined ? "" : ", try again"}`,
-        retry,
-        { reason_code: verdict.problem },
+      throw installationHostsRefusal(
+        { ...verdict, problem: verdict.problem },
+        (unknown) =>
+          `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was saved`,
       );
     }
     if (verdict.network === "private" && !acknowledged) {
@@ -443,7 +447,15 @@ export function createEgressDestinationService(
       });
       consoleUser(caller);
       // A manager is allowed whatever the id names.
-      const records = await store.listOfAgent(caller.ownerId, agentId);
+      const records = await store.listOfAgent({
+        workspaceId: caller.ownerId,
+        agentId,
+        presentTeamOnly: await readsPresentTeamOnly(
+          authorization,
+          caller,
+          "egress_access.read",
+        ),
+      });
       if (records === null) throw NOT_FOUND();
       return { items: records.map(await viewer(caller.ownerId)) };
     },
@@ -452,15 +464,25 @@ export function createEgressDestinationService(
       caller: Caller,
       body: CreateEgressDestinationRequest,
     ): Promise<{ destination: EgressDestination; created: boolean }> {
-      const change = await manager(caller);
       const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
       const block = body.kind === "block";
-      // Shutting an address is safe whatever it resolves to, so only its
-      // spelling is checked.
-      const rules = block ? blockRules(body) : egressEntryRulesOf(body);
-      const { host, network } = block
-        ? { host: blockHost(body.host), network: null }
-        : await judge(body.host, port, body.acknowledge_private === true);
+      const { change, rules, host, network } =
+        await requirePermittedOnceConfirmed(
+          authorization,
+          caller,
+          "workspace.manage",
+          { kind: "workspace", id: caller.ownerId },
+          async () => {
+            const change = changeBy(caller);
+            // Shutting an address is safe whatever it resolves to, so only
+            // its spelling is checked.
+            const rules = block ? blockRules(body) : egressEntryRulesOf(body);
+            const address = block
+              ? { host: blockHost(body.host), network: null }
+              : await judge(body.host, port, body.acknowledge_private === true);
+            return { change, rules, ...address };
+          },
+        );
       const id = parseEgressDestinationId(newId());
       if (id === null) throw new Error("a destination id is not a UUID");
       const added = await store.add({

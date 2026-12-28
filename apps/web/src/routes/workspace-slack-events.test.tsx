@@ -14,7 +14,7 @@ const APPS = `/v1/workspaces/${WORKSPACE_ID}/slack/apps`;
 const CONSOLE = "https://werft.example.test";
 const EVENTS = "https://events.example.test/in";
 const TEMPLATE = "/v1/slack/events/{agent_id}";
-const TITLE = "이벤트 입구 주소";
+const TITLE = "Slack 알림을 받는 주소";
 const INVALID =
   "https 주소여야 하고 ?·#·계정 정보는 넣을 수 없습니다. 경로(/werft 등)는 넣을 수 있습니다.";
 
@@ -48,20 +48,48 @@ const section = async () =>
   ) as HTMLElement;
 const field = (area: HTMLElement) =>
   within(area).getByRole("textbox", {
-    name: "입구의 https 주소 (선택)",
+    name: "https 주소",
   }) as HTMLInputElement;
+/** The section with its form open, in the place of the row's button. */
+const opened = async (user: Awaited<ReturnType<typeof setupUser>>) => {
+  const area = await section();
+  await user.click(await within(area).findByRole("button", { name: "변경" }));
+  return area;
+};
 
-describe("연동 › Slack의 이벤트 입구 주소", () => {
-  test("owner는 토큰이 없어도 본다: 비어 있으면 콘솔 주소로 보낼 URL을 미리 보여 준다", async () => {
+describe("연동 › Slack의 Slack 알림을 받는 주소", () => {
+  test("owner는 토큰이 없어도 본다: 비어 있으면 콘솔 주소를 쓴다고 하고, 열면 보낼 URL을 미리 보여 준다", async () => {
     renderAt(SLACK, routes(null));
+    const user = await setupUser();
     const area = await section();
-    await waitFor(() =>
-      expect(area.textContent).toContain(`비워 두면 쓰는 주소: ${CONSOLE}`),
-    );
+    await waitFor(() => expect(area.textContent).toContain("콘솔 주소 사용"));
+    expect(within(area).queryByRole("textbox")).toBeNull();
+    await opened(user);
     // The token's state settling around it does not replace the section.
     expect(area.isConnected).toBe(true);
+    expect(area.textContent).toContain(`비워 두면 쓰는 주소: ${CONSOLE}`);
     expect(field(area).value).toBe("");
     expect(area.textContent).toContain(`${CONSOLE}${TEMPLATE}`);
+  });
+
+  test("저장된 주소는 열지 않아도 보이고, 취소하면 적던 글을 버리고 포커스가 변경 버튼으로 돌아간다", async () => {
+    const { api } = renderAt(SLACK, routes(EVENTS));
+    const user = await setupUser();
+    const area = await section();
+    await waitFor(() => expect(area.textContent).toContain(EVENTS));
+    expect(area.textContent).not.toContain("콘솔 주소 사용");
+    await opened(user);
+    await waitFor(() =>
+      expect(document.activeElement === field(area)).toBe(true),
+    );
+    await user.type(field(area), "/other");
+    await user.click(within(area).getByRole("button", { name: "취소" }));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("변경"),
+    );
+    await opened(user);
+    expect(field(area).value).toBe(EVENTS);
+    expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
   });
 
   test("입력하면 저장 전에 보낼 URL이 바뀌고, 저장은 정리한 주소를 보내 주소 칸을 다시 읽는다", async () => {
@@ -79,7 +107,7 @@ describe("연동 › Slack의 이벤트 입구 주소", () => {
       },
     });
     const user = await setupUser();
-    const area = await section();
+    const area = await opened(user);
     await waitFor(() => expect(area.textContent).toContain(CONSOLE));
     await user.type(field(area), `${EVENTS}/`);
     expect(area.textContent).toContain(`${EVENTS}${TEMPLATE}`);
@@ -88,18 +116,20 @@ describe("연동 › Slack의 이벤트 입구 주소", () => {
         .length;
     const before = tokenReads();
     await user.click(within(area).getByRole("button", { name: "저장" }));
-    await screen.findByText("이벤트 입구 주소를 저장했습니다.");
+    await screen.findByText("Slack 알림을 받는 주소를 저장했습니다.");
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       events_public_url: EVENTS,
     });
     await waitFor(() => expect(tokenReads()).toBeGreaterThan(before));
-    expect(field(area).value).toBe(EVENTS);
+    // Closed again, with what is saved now in the row.
+    expect(within(area).queryByRole("textbox")).toBeNull();
+    expect(area.querySelector("code")?.textContent).toBe(EVENTS);
   });
 
   test("http, query, 계정 정보는 보내기 전에 막고 칸으로 돌아간다", async () => {
     const { api } = renderAt(SLACK, routes(null));
     const user = await setupUser();
-    const area = await section();
+    const area = await opened(user);
     await waitFor(() => expect(area.textContent).toContain(CONSOLE));
     for (const value of [
       "http://events.example.test",
@@ -131,16 +161,18 @@ describe("연동 › Slack의 이벤트 입구 주소", () => {
       },
     });
     const user = await setupUser();
-    const area = await section();
+    const area = await opened(user);
     await waitFor(() => expect(field(area).value).toBe(EVENTS));
     await user.click(within(area).getByRole("button", { name: "저장" }));
     expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
     await user.click(within(area).getByRole("button", { name: "비우기" }));
-    await screen.findByText("이벤트 입구 주소를 비웠습니다.");
+    await screen.findByText("Slack 알림을 받는 주소를 비웠습니다.");
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       events_public_url: null,
     });
-    await waitFor(() => expect(field(area).value).toBe(""));
+    await waitFor(() => expect(area.textContent).toContain("콘솔 주소 사용"));
+    await opened(user);
+    expect(field(area).value).toBe("");
     expect(
       within(area).queryByRole("button", { name: "비우기" }) === null,
     ).toBe(true);
@@ -183,12 +215,12 @@ describe("연동 › Slack의 이벤트 입구 주소", () => {
         }),
     });
     const user = await setupUser();
-    const area = await section();
+    const area = await opened(user);
     await waitFor(() => expect(area.textContent).toContain(CONSOLE));
     await user.type(field(area), EVENTS);
     await user.click(within(area).getByRole("button", { name: "저장" }));
     await screen.findByText(
-      "이벤트 입구 주소를 저장하고 앱 1개에 새 주소를 보냈습니다.",
+      "Slack 알림을 받는 주소를 저장하고 앱 1개에 새 주소를 보냈습니다.",
     );
     const list = within(area).getByRole("list", { name: "앱별 결과" });
     const rows = within(list).getAllByRole("listitem");
@@ -231,7 +263,7 @@ describe("연동 › Slack의 이벤트 입구 주소", () => {
         }),
     });
     const user = await setupUser();
-    const area = await section();
+    const area = await opened(user);
     await waitFor(() => expect(area.textContent).toContain(CONSOLE));
     await user.type(field(area), "https://events.example.test");
     await user.click(within(area).getByRole("button", { name: "저장" }));

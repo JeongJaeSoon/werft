@@ -8,11 +8,9 @@ import {
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type { ClaimTelemetrySource } from "./claim-telemetry.ts";
 import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
-import {
-  type ClaimTelemetrySource,
-  createWorkerGateway,
-} from "./worker-gateway.ts";
+import { createWorkerGateway } from "./worker-gateway.ts";
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const catalog = testCatalog();
@@ -145,6 +143,31 @@ describe("claim telemetry", () => {
 
   test("without a source the claim has no telemetry key, as before", async () => {
     expect("telemetry" in (await claim(undefined))).toBe(false);
+  });
+});
+
+describe("claim engine_telemetry", () => {
+  const sends = {
+    ingest_url: "http://api.internal:4319",
+    signals: ["logs" as const],
+    include_content: false,
+    metrics: null,
+  };
+
+  test("says what the session's engine is to send, and nothing while it is to send none", async () => {
+    const asked: (string | undefined)[] = [];
+    const from = (engine: ClaimTelemetrySource["engine"]) =>
+      claim({ ...source(undefined), ...(engine && { engine }) });
+    const response = await from((kind) => {
+      asked.push(kind);
+      return sends;
+    });
+    expect(asked).toEqual([binding.spec.runtime.kind]);
+    expect(
+      bootstrapClaimResponseSchema.parse(response).engine_telemetry,
+    ).toEqual(sends);
+    for (const without of [await from(() => undefined), await from(undefined)])
+      expect("engine_telemetry" in without).toBe(false);
   });
 });
 

@@ -8,7 +8,7 @@ export const loginProvidersKo = {
   "loginProviders.detailTitle": "공급자",
   "loginProviders.description":
     "워크스페이스에 로그인하는 방법을 정합니다. 회사 로그인(OIDC)과 비밀번호를 씁니다.",
-  "loginProviders.sections": "로그인 설정의 구역",
+  "loginProviders.sections": "이 쪽의 구역",
   "loginProviders.services": "로그인 서비스",
   "loginProviders.servicesHint":
     "로그인 서비스(OIDC 공급자)는 꺼진 채 만들어집니다. 테스트 로그인이 통과해야 켤 수 있습니다.",
@@ -120,7 +120,7 @@ export const loginProvidersKo = {
   "loginProviders.secret": "Client secret",
   "loginProviders.secretStored": "저장됨 ••••{last4}",
   "loginProviders.secretPending":
-    "새 값 ••••{last4}이 테스트를 기다립니다. 테스트 로그인이 이 값으로 통과하면 바뀌고, 그때까지 로그인은 지금 값을 씁니다.",
+    "새 값(••••{last4})이 테스트를 기다립니다. 테스트 로그인이 이 값으로 통과하면 바뀌고, 그때까지 로그인은 지금 값을 씁니다.",
   "loginProviders.secretSet": "값 넣기",
   "loginProviders.secretChange": "값 바꾸기",
   "loginProviders.secretTitle": "Client secret 넣기",
@@ -139,7 +139,7 @@ export const loginProvidersKo = {
   "loginProviders.domainsHint":
     "이메일 도메인이 여기 있는 계정만 로그인합니다. 쉼표나 공백으로 나눠 {max}개까지 적고, 비우면 제한하지 않습니다.",
   "loginProviders.domainInvalid":
-    "{domain}은(는) 도메인 이름이 아닙니다. @나 *, 경로 없이 example.com처럼 적으세요.",
+    "{domain} 값은 도메인 이름이 아닙니다. @나 *, 경로 없이 example.com처럼 적으세요.",
   "loginProviders.domainsTooMany":
     "허용 도메인은 {max}개까지 적을 수 있습니다.",
   "loginProviders.jit": "초대 없이 가입",
@@ -169,7 +169,7 @@ export const loginProvidersKo = {
     "공급자의 로그인 화면으로 갑니다. 계정도 세션도 만들지 않습니다.",
   "loginProviders.testedAt": "마지막으로 통과한 테스트",
   "loginProviders.testElsewhere":
-    "여기서 시작하면 공급자가 {origin}(으)로 돌려보내 실패합니다.",
+    "여기서 시작하면 공급자가 {origin} 주소로 돌려보내 실패합니다.",
   "loginProviders.testElsewhereLink": "그 주소에서 이 화면 열기",
   "loginProviders.enable": "켜기",
   "loginProviders.enabling": "켜는 중…",
@@ -309,7 +309,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.detailTitle": "Provider",
   "loginProviders.description":
     "How people sign in to this workspace: company login (OIDC) and passwords.",
-  "loginProviders.sections": "Sections of Login",
+  "loginProviders.sections": "On this page",
   "loginProviders.services": "Login services",
   "loginProviders.servicesHint":
     "A login service (OIDC provider) is added switched off and can be turned on once a test sign-in passes.",
@@ -615,7 +615,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.detailTitle": "プロバイダー",
   "loginProviders.description":
     "ワークスペースへのログイン方法を決めます。会社のログイン（OIDC）とパスワードを使います。",
-  "loginProviders.sections": "ログイン設定のセクション",
+  "loginProviders.sections": "このページの項目",
   "loginProviders.services": "ログインサービス",
   "loginProviders.servicesHint":
     "ログインサービス（OIDC プロバイダー）はオフの状態で追加されます。テストログインに成功するとオンにできます。",

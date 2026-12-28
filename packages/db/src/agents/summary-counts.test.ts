@@ -93,7 +93,6 @@ async function repositories(names: string[], switchOn: boolean) {
     agentId: world.agentId,
     workspaceId: world.workspaceId,
     repositories: names,
-    pushApproval: true,
     features: {
       workflows: false,
       actions: false,

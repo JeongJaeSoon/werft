@@ -93,8 +93,13 @@ function setup(
     { [ADMIN]: "Admin", [OWNER]: "Owner" },
     () => clock,
   );
+  const decided: string[] = [];
   const service = createWorkspaceMcpService({
-    authorization: createAuthorizationPolicy(),
+    authorization: createAuthorizationPolicy({
+      decisions: {
+        record: async ({ decision }) => void decided.push(decision.outcome),
+      },
+    }),
     store: memory.store,
     secretStoreOn: options.secretStoreOn ?? true,
     remote: {
@@ -134,6 +139,8 @@ function setup(
     remote,
     memory,
     addressAsked,
+    /** The outcomes the audit log keeps, one for each row. */
+    decided,
     advance(ms: number) {
       clock = new Date(clock.getTime() + ms);
     },
@@ -1673,17 +1680,22 @@ describe("a server on the internal network", () => {
       });
     }
     expect(context.remote.requests).toEqual([]);
+    // Only asked: the audit log has no allow to read as a change.
+    expect(context.decided).toEqual([]);
     expect((await context.service.list(admin)).items).toEqual([]);
   });
 
   test("an admin or the owner who acknowledges it registers it as private; a member never does", async () => {
     const context = setup({ network: "private" });
-    expect(
-      await refusal(
-        context.service.create(member, { ...none, acknowledge_private: true }),
-      ),
-    ).toMatchObject({ code: "FORBIDDEN" });
+    for (const body of [none, { ...none, acknowledge_private: true }]) {
+      expect(await refusal(context.service.create(member, body))).toMatchObject(
+        { code: "FORBIDDEN" },
+      );
+    }
+    expect(context.decided).toEqual(["deny", "deny"]);
+    expect(context.addressAsked).toEqual([]);
     await context.service.create(admin, { ...none, acknowledge_private: true });
+    expect(context.decided).toEqual(["deny", "deny", "allow"]);
     await context.service.create(owner, {
       ...none,
       name: "lan2",

@@ -148,7 +148,6 @@ export async function proposalPressStage(
     agentId,
     workspaceId,
     repositories: ["sandbox"],
-    pushApproval: false,
     features: GITHUB_FEATURES_NONE,
     actionsAllow: [],
   });
@@ -521,7 +520,7 @@ export function wiredProposalPresses(
       }),
       channelSharing: async () => {
         if (sharing === null) throw new Error("no answer");
-        return sharing;
+        return { sharing, organizations: [] };
       },
       botUserOf: async () => "U0BOT",
       postEphemeral: async (
@@ -625,6 +624,7 @@ export function wiredProposalPresses(
         channels: [],
         found: null,
       }),
+      codeChannels: { ofLink: async () => "yes" },
     },
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],

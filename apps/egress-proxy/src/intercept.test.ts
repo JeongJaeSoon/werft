@@ -9,6 +9,7 @@ import {
 import { createHash, X509Certificate } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
+import { mint } from "@werft-ai/system/wire-values";
 import type { AccessCounts, AccessKey } from "./access-report.ts";
 import { createConnectionRequests } from "./connection-request.ts";
 import {
@@ -59,8 +60,8 @@ const egress = testAuthority("test egress authority");
 const roots = testAuthority("test public root");
 const site = roots.server("api.example.com");
 
-const token = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
-const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
+const token = mint("egressTraceId");
+const basic = (user: string) => `Basic ${btoa(`${user}:none`)}`;
 
 const READ_ONLY = {
   kind: "allow",
@@ -94,6 +95,8 @@ type Served = { status: number; body?: unknown };
 const authority = {
   /** The entry rules of each narrowed host; a host without is allowed whole. */
   rules: {} as Record<string, unknown[]>,
+  /** Hosts no entry allows any more. */
+  denied: [] as string[],
   leaf: null as (() => Served) | null,
   leafAsked: [] as string[],
   ends: [] as Array<Record<string, unknown> & Record<string, number>>,
@@ -108,6 +111,8 @@ const authority = {
   features: [] as string[][],
   /** The asking attempt only reads. */
   readsOnly: false,
+  /** The network of every allowed row; a private one is judged again. */
+  network: "public" as "public" | "private",
 };
 
 /** The key the fake authorizer hands out; no service's shape. */
@@ -151,6 +156,7 @@ const startProxy = (
     policy: { allow: [], allowPrivate: [] },
     port: 0,
     resolve,
+    undecidedHold: { ms: 0 },
     connect: (options) => {
       dialled.push(options.hostname);
       dialledTls.push(options.tls);
@@ -234,14 +240,19 @@ beforeAll(async () => {
         return Response.json(served.body ?? {}, { status: served.status });
       }
       if (path !== "/forward") return new Response(null, { status: 404 });
-      if (!(host in names) || host === "unlisted.example.com") {
+      if (
+        !(host in names) ||
+        host === "unlisted.example.com" ||
+        authority.denied.includes(host)
+      ) {
         return Response.json({ decision: "deny", reason: "not_listed" });
       }
       const rules = authority.rules[host];
       authority.features.push(body?.features ?? []);
       return Response.json({
         decision: "allow",
-        network: "public",
+        network: authority.network,
+        ...(authority.network === "private" ? { recheck: true } : {}),
         deny: ["db.internal"],
         credential_hosts: [],
         ...(rules === undefined ? {} : { rules }),
@@ -313,7 +324,9 @@ beforeEach(() => {
     "other.example.com": [READ_ONLY],
   };
   authority.leaf = null;
+  authority.denied = [];
   authority.readsOnly = false;
+  authority.network = "public";
   authority.leafAsked.length = 0;
   authority.connections = {};
   authority.asksBeyondRules = false;
@@ -596,6 +609,95 @@ describe("a tunnel to an API connection's address", () => {
     expect(received).toEqual([]);
   });
 
+  test("[보안] a request the authorizer gives no answer about waits, nothing sent, and goes once or is refused by its answer", async () => {
+    const holding = await startProxy({
+      undecidedHold: { ms: 3_000, backoffMs: [20] },
+    });
+    try {
+      for (const [decided, status, sent] of [
+        [
+          {
+            decision: "allow",
+            headers: { authorization: `Bearer ${realKey}` },
+          },
+          200,
+          1,
+        ],
+        [{ decision: "deny", reason: "stale" }, 403, 0],
+      ] as const) {
+        received.length = 0;
+        let asked = 0;
+        const before: number[] = [];
+        authority.swap = () => {
+          asked += 1;
+          before.push(received.length);
+          return asked < 4 ? { status: 503 } : { status: 200, body: decided };
+        };
+        const { raw } = await tunnel("api.example.com:443", holding);
+        const socket = await secured(raw, "api.example.com");
+        const answer = await exchange(socket, withStandIn("/"));
+        socket.destroy();
+        expect(answer).toStartWith(`HTTP/1.1 ${status} `);
+        expect(before).toEqual([0, 0, 0, 0]);
+        expect(received).toHaveLength(sent);
+      }
+    } finally {
+      holding.stop();
+    }
+  });
+
+  test("[보안] a request that waited is judged again as its tunnel was, address and rules", async () => {
+    const holding = await startProxy({
+      undecidedHold: { ms: 3_000, backoffMs: [20] },
+    });
+    const allowed = authority.swap;
+    try {
+      for (const [then, asked] of [
+        [
+          () => {
+            authority.denied = ["api.example.com"];
+          },
+          1,
+        ],
+        [
+          () => {
+            authority.rules["api.example.com"] = [
+              { kind: "allow", methods: ["GET"], path_patterns: ["^/v1/"] },
+            ];
+          },
+          1,
+        ],
+        [
+          () => {
+            names["api.example.com"] = ["10.0.0.7"];
+          },
+          1,
+        ],
+      ] as const) {
+        authority.asked.length = 0;
+        authority.swap = () => {
+          authority.swap = allowed;
+          then();
+          return { status: 503 };
+        };
+        const { raw } = await tunnel("api.example.com:443", holding);
+        const socket = await secured(raw, "api.example.com");
+        const answer = await exchange(socket, withStandIn("/"));
+        socket.destroy();
+        expect(answer).toStartWith("HTTP/1.1 403 ");
+        expect(authority.asked).toHaveLength(asked);
+        authority.denied = [];
+        authority.rules = {};
+        names["api.example.com"] = ["93.184.216.34"];
+      }
+      expect(dialled).toEqual([]);
+      expect(received).toEqual([]);
+    } finally {
+      names["api.example.com"] = ["93.184.216.34"];
+      holding.stop();
+    }
+  });
+
   test("only a tunnel's question offers to read its requests", async () => {
     const raw = net.connect(proxy.port, "127.0.0.1");
     raw.on("error", () => undefined);
@@ -688,6 +790,44 @@ describe("a tunnel to an API connection's address", () => {
     }
   });
 
+  test("a request the proxy failed on is answered though its end cannot be told", async () => {
+    authority.swap = () => ({
+      status: 200,
+      body: { decision: "allow", request_id: "row-1", headers: {} },
+    });
+    const told: string[] = [];
+    const through = await startProxy({
+      logger: {
+        ...recording,
+        info(message, fields) {
+          if (message === "Egress allowed") throw new Error("no stdout");
+          recording.info(message, fields);
+        },
+      },
+      ends: {
+        open: () => ({
+          sent() {},
+          received() {},
+          answered() {},
+          end(reason) {
+            told.push(reason);
+            if (reason === "upstream_failed") throw new Error("no stdout");
+          },
+        }),
+      },
+    });
+    try {
+      const { raw } = await tunnel("api.example.com:443", through);
+      const socket = await secured(raw, "api.example.com");
+      const answer = await exchange(socket, get("/v1/items"));
+      expect(answer).toStartWith("HTTP/1.1 502 ");
+      expect(told[0]).toBe("upstream_failed");
+      socket.destroy();
+    } finally {
+      through.stop();
+    }
+  });
+
   test("[보안] a request cut off on either side is still told how it ended", async () => {
     let row = 0;
     let held: Promise<void> | null = null;
@@ -735,6 +875,25 @@ describe("a tunnel to an API connection's address", () => {
     const cut = await startProxy(to(headless.port));
     const closed = await startProxy(to(closeEnded.port));
     const turned = await startProxy({ ends, selfAddresses: () => own });
+    const failing = await startProxy({
+      ends,
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: closeEnded.port,
+          socket: {
+            ...options.socket,
+            data(socket) {
+              options.socket.error?.(socket, new Error("connection reset"));
+            },
+          },
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+    });
+    const rejudged = await startProxy({ ends });
+    const publicAddresses = names["api.example.com"] ?? [];
     const sent = async (proxied: EgressProxyServer) => {
       const { raw } = await tunnel("api.example.com:443", proxied);
       const socket = await secured(raw, "api.example.com");
@@ -774,13 +933,33 @@ describe("a tunnel to an API connection's address", () => {
       await until(() => authority.ends.length === 4);
       refused.socket.destroy();
 
+      // The connection fails once the upstream starts to answer.
+      authority.swap = answered;
+      const failed = await sent(failing);
+      await failed.answer;
+      await until(() => authority.ends.length === 5);
+      failed.socket.destroy();
+
+      // A private address the installation's hosts cannot be told for again.
+      authority.network = "private";
+      names["api.example.com"] = ["10.0.0.8"];
+      const unsettled = await sent(rejudged);
+      expect(await unsettled.answer).toStartWith("HTTP/1.1 503 ");
+      await until(() => authority.ends.length === 6);
+      unsettled.socket.destroy();
+
       expect(authority.ends).toMatchObject([
         { request_id: "row-1", status: null, end_reason: "upstream_failed" },
         { request_id: "row-2", status: 200, end_reason: "done" },
         { request_id: "row-3", status: null, end_reason: "client_closed" },
         { request_id: "row-4", status: null, end_reason: "upstream_failed" },
+        { request_id: "row-5", status: null, end_reason: "upstream_failed" },
+        { request_id: "row-6", status: null, end_reason: "upstream_failed" },
       ]);
     } finally {
+      names["api.example.com"] = publicAddresses;
+      failing.stop();
+      rejudged.stop();
       cut.stop();
       closed.stop();
       turned.stop();
@@ -1261,6 +1440,68 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       );
     } finally {
       fresh.stop();
+    }
+  });
+
+  test("a leaf that cannot be had for a moment is waited for", async () => {
+    const holding = await startProxy({
+      undecidedHold: { ms: 3_000, backoffMs: [20] },
+    });
+    try {
+      authority.leaf = () => {
+        if (authority.leafAsked.length === 3) authority.leaf = null;
+        return { status: 503 };
+      };
+      const opened = await tunnel("api.example.com:443", holding);
+      expect(opened.answer).toStartWith("HTTP/1.1 200 ");
+      expect(authority.leafAsked).toHaveLength(4);
+      opened.raw.destroy();
+    } finally {
+      holding.stop();
+    }
+  });
+
+  test("a tunnel that waited for its leaf is judged again from its start, and holds its room once", async () => {
+    // Room for one connection this proxy reads.
+    const holding = await startProxy({
+      undecidedHold: { ms: 3_000, backoffMs: [20] },
+      connectionRoomBytes: 2 * TUNNEL_BYTES,
+    });
+    try {
+      const inTurn = async (then: () => void) => {
+        authority.leafAsked.length = 0;
+        authority.leaf = () => {
+          if (authority.leafAsked.length === 3) {
+            authority.leaf = null;
+            then();
+          }
+          return { status: 503 };
+        };
+        return tunnel("api.example.com:443", holding);
+      };
+      const refused = await inTurn(() => {
+        authority.denied = ["api.example.com"];
+      });
+      expect(refused.answer).toStartWith("HTTP/1.1 403 ");
+      expect(authority.leafAsked).toHaveLength(3);
+      authority.denied = [];
+      const narrowed = await inTurn(() => {
+        authority.rules["api.example.com"] = [
+          { kind: "allow", methods: ["GET"], path_patterns: ["^/v1/"] },
+        ];
+      });
+      expect(narrowed.answer).toStartWith("HTTP/1.1 200 ");
+      const socket = await secured(narrowed.raw, "api.example.com");
+      const answer = await exchange(socket, get("/elsewhere"));
+      expect(answer).toStartWith("HTTP/1.1 403 ");
+      expect(dialled).toEqual([]);
+      socket.destroy();
+      // All the room came back: another is read once these are gone.
+      const next = await tunnel("api.example.com:443", holding);
+      expect(next.answer).toStartWith("HTTP/1.1 200 ");
+      next.raw.destroy();
+    } finally {
+      holding.stop();
     }
   });
 

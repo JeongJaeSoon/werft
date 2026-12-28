@@ -23,6 +23,7 @@ import {
   isAgentPrivate,
   NOT_FOUND,
   requirePermitted,
+  SESSION_VIEW_ONLY,
   SessionServiceError,
   wouldAllow,
 } from "../access-control/index.ts";
@@ -34,6 +35,7 @@ import type {
   SessionInputOrigin,
   WokenBy,
 } from "./ports/session-unit-of-work.ts";
+import { sessionCarry } from "./session-carry.ts";
 import { sessionDetails, sessionReads } from "./session-reads.ts";
 import {
   CLOSE_REJECTIONS,
@@ -96,8 +98,12 @@ export function createSessionService(deps: SessionServiceDeps) {
     }).response;
   }
 
+  const reads = sessionReads(deps, details);
+  const start = sessionStart(deps, kit, refusals);
+
   return {
-    ...sessionStart(deps, kit, refusals),
+    ...start,
+    ...sessionCarry(deps, reads, start),
 
     async appendMessage(
       actor: Caller,
@@ -241,6 +247,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         {
           kind: "session",
           id: sessionId,
+          session_act: "stop",
           ...(input.justification !== undefined && { admin_end: true }),
         },
         input.justification,
@@ -279,6 +286,7 @@ export function createSessionService(deps: SessionServiceDeps) {
       await requirePermitted(authorization, actor, "session.control", {
         kind: "session",
         id: sessionId,
+        session_act: "stop",
       });
       const result = await controls.pauseAtomic({
         principal: actor,
@@ -313,6 +321,7 @@ export function createSessionService(deps: SessionServiceDeps) {
       await requirePermitted(authorization, actor, "session.control", {
         kind: "session",
         id: sessionId,
+        session_act: "stop",
       });
       const result = await controls.closeAtomic({
         principal: actor,
@@ -362,6 +371,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         throw NOT_FOUND();
       }
       if (result.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      if (result.outcome === "view_only") throw SESSION_VIEW_ONLY();
       return detailOf(actor, sessionId);
     },
 
@@ -451,7 +461,7 @@ export function createSessionService(deps: SessionServiceDeps) {
       }).response;
     },
 
-    ...sessionReads(deps, details),
+    ...reads,
   };
 }
 

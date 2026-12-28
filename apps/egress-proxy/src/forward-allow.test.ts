@@ -34,10 +34,10 @@ function recordingLogger() {
   return { lines, logger };
 }
 
-const reportToken = () => `wed_${crypto.randomUUID()}`;
+const traceId = () => `egress-trace-${crypto.randomUUID()}`;
 
 const question = (over: Partial<ForwardQuestion> = {}): ForwardQuestion => ({
-  token: reportToken(),
+  token: traceId(),
   host: "api.example.com",
   port: 443,
   client: "172.30.4.7",
@@ -267,7 +267,7 @@ describe("asking the authorizer", () => {
     servers.push(authorizer.server);
     const { allow } = forwardAllowAt(authorizer.url, { now: () => 0 });
     const asked = question();
-    expect((await allow.ask(asked)).kind).toBe("unread");
+    expect((await allow.ask(asked)).kind).toBe("unanswered");
     answer = { status: 404 };
     expect((await allow.ask(asked)).kind).toBe("older");
     answer = { status: 200, body: ALLOW };
@@ -327,7 +327,7 @@ describe("asking the authorizer", () => {
     expect(authorizer.asked).toHaveLength(2);
   });
 
-  test("every failure is unread or older, and a bad bearer is an error line", async () => {
+  test("a failing API or none is unanswered, an answer that cannot be used unread, and a bad bearer is an error line", async () => {
     let answer: Served = { status: 401 };
     const authorizer = fakeAuthorizer(() => answer);
     servers.push(authorizer.server);
@@ -348,10 +348,10 @@ describe("asking the authorizer", () => {
     }
     expect(kinds).toEqual([
       "unread",
+      "unanswered",
       "unread",
       "unread",
-      "unread",
-      "unread",
+      "unanswered",
       "older",
     ]);
     expect(lines[0]?.[0]).toBe(
@@ -359,12 +359,12 @@ describe("asking the authorizer", () => {
     );
   });
 
-  test("an authorizer that cannot be reached is unread", async () => {
+  test("an authorizer that cannot be reached is unanswered", async () => {
     const { allow } = forwardAllowAt(`http://127.0.0.1:${REFUSING_PORT}`, {
       askTimeoutMs: 2_000,
     });
     const started = performance.now();
-    expect((await allow.ask(question())).kind).toBe("unread");
+    expect((await allow.ask(question())).kind).toBe("unanswered");
     // A refusal is at once; an ask that used up its timeout was not refused
     // (a host that drops the connection attempt).
     expect(performance.now() - started).toBeLessThan(1_000);
@@ -631,6 +631,60 @@ describe("asking again about an open connection", () => {
     const after = authorizer.asked.length;
     await Bun.sleep(60);
     expect(authorizer.asked.length).toBe(after);
+    allow.stop();
+  });
+
+  test("asking again that fails ends every connection of the key, and no other key's", async () => {
+    const authorizer = fakeAuthorizer(() => ({ status: 200, body: ALLOW }));
+    servers.push(authorizer.server);
+    const { lines, logger } = recordingLogger();
+    const asked = question();
+    let failing = true;
+    const { allow } = forwardAllowAt(authorizer.url, {
+      recheckIntervalMs: 20,
+      logger: {
+        ...logger,
+        info(message, fields) {
+          if (failing && fields?.host === "api.example.com") {
+            throw new TypeError(`could not write ${asked.token}`);
+          }
+          logger.info(message, fields);
+        },
+      },
+    });
+    const grant = forwardAnswerOf(ALLOW, denyOf);
+    if (grant?.kind !== "allow") throw new Error("no grant");
+    const ended: string[] = [];
+    const others: string[] = [];
+    allow.watch(asked, grant.grant, "93.184.216.34", () => {
+      ended.push("first");
+      throw new TypeError(`could not end ${asked.token}`);
+    });
+    allow.watch(asked, grant.grant, "93.184.216.35", (r) => ended.push(r));
+    allow.watch(
+      { ...asked, host: "other.example.com" },
+      grant.grant,
+      "93.184.216.36",
+      (r) => others.push(r),
+    );
+    const until = Date.now() + 2_000;
+    while (ended.length < 2 && Date.now() < until) await Bun.sleep(5);
+    expect(ended).toEqual(["first", "it could not be judged again"]);
+    failing = false;
+    const before = authorizer.asked.length;
+    while (authorizer.asked.length < before + 2 && Date.now() < until) {
+      await Bun.sleep(5);
+    }
+    expect(authorizer.asked.length).toBeGreaterThanOrEqual(before + 2);
+    expect(others).toEqual([]);
+    const failed = lines.filter(([message]) =>
+      message.startsWith("Work in the proxy failed"),
+    );
+    expect(failed.map(([, fields]) => fields.work).sort()).toEqual([
+      "recheck",
+      "recheck end",
+    ]);
+    expect(JSON.stringify(lines)).not.toContain(asked.token);
     allow.stop();
   });
 

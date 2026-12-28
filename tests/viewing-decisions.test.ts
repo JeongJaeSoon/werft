@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import spec from "../docs/openapi.json" with { type: "json" };
+
+// Read, not imported: tsc would infer a type for the whole document.
+const spec: {
+  components: { schemas: Record<string, unknown> };
+  paths: Record<string, { get?: { responses: unknown } }>;
+} = JSON.parse(
+  readFileSync(join(import.meta.dir, "../docs/openapi.json"), "utf8"),
+);
 
 // Every GET whose answer names a session or a conversation says here which
 // shared decision leaves out what the reader may not see, and where it is
@@ -133,6 +140,13 @@ const READS: Record<string, readonly Call[] | string> = {
     "audit_log.read: the record of who opened what, a turn by its number, no content",
   "/v1/workspace/frozen-sessions":
     "member.manage: a frozen private session waits for an admin, no title",
+  "/v1/agents/{id}/memory/files": [
+    [`${DB}/memory/file-rows.ts`, "memoryFileReadBy("],
+  ],
+  "/v1/agents/{id}/memory/files/{document_id}": [
+    [`${DB}/memory/file-rows.ts`, "memoryFileReadBy("],
+    [`${DB}/memory/memory-files.ts`, "sessionShownTo("],
+  ],
   "/v1/agents/{id}/memory/held": [
     [`${DB}/memory/refusal-list.ts`, "sessionShownTo("],
   ],
@@ -173,7 +187,7 @@ const NAMES = new Set([
   "open_sessions",
 ]);
 
-const schemas = spec.components.schemas as Record<string, unknown>;
+const { schemas } = spec.components;
 
 /** Whether a schema has a property of NAMES, at any depth. */
 function names(schema: unknown, seen: ReadonlySet<string>): boolean {
@@ -193,9 +207,7 @@ function names(schema: unknown, seen: ReadonlySet<string>): boolean {
 }
 
 test("every read that names a session or a conversation calls the shared decision, or says why not", () => {
-  const naming = Object.entries(
-    spec.paths as Record<string, { get?: { responses: unknown } }>,
-  )
+  const naming = Object.entries(spec.paths)
     .filter(
       ([path, { get }]) =>
         !path.startsWith("/v1/sessions/{id}") &&

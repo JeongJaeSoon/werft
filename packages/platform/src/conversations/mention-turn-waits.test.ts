@@ -35,8 +35,6 @@ function pass(
     waited?: ConversationTurnId[];
     /** The tries latePast() names. */
     late?: ConversationTurnId[];
-    /** The tries takenAfterLate() names. */
-    taken?: ConversationTurnId[];
     /** What a web turn's next try does. */
     retriedWeb?: WebInputTurnRetryStart["outcome"];
     /** What queuing again a web try its writer never queued does. */
@@ -165,7 +163,9 @@ function pass(
           lateAsked.push(waitMs);
           return options.late ?? [];
         },
-        takenAfterLate: async () => options.taken ?? [],
+        takeLinesDown: async (turnId) => {
+          calls.push(`takeLinesDown ${turnId}`);
+        },
       },
       answers: {
         ended: async (turnId, stale) => {
@@ -262,33 +262,49 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     });
   });
 
-  test("a mention's try still waiting past the late line's time gets the late line, and one a runtime took after it the resumed line, each once by the store's naming: nothing ended, tried again or set back", async () => {
+  test("a mention's try still waiting past the late line's time gets the late line: nothing ended, tried again, set back or taken down", async () => {
     const waiting = dueOf({ ageMs: MENTION_TURN_LATE_LINE_MS + 1 });
-    const taken = dueOf({ ageMs: MENTION_TURN_LATE_LINE_MS + 60_000 });
-    const { run, calls, lateAsked } = pass([waiting, taken], {
+    const { run, calls, lateAsked } = pass([waiting], {
       queued: "pending",
       late: [waiting.turnId],
-      taken: [taken.turnId],
     });
 
     const result = await run();
 
     expect(lateAsked).toEqual([MENTION_TURN_LATE_LINE_MS]);
-    expect(calls).toEqual([
-      "waitedPast 10000",
-      `tell late ${waiting.turnId}`,
-      `tell resumed ${taken.turnId}`,
-    ]);
+    expect(calls).toEqual(["waitedPast 10000", `tell late ${waiting.turnId}`]);
     expect(result).toMatchObject({
       waiting: 0,
       late: 1,
-      resumed: 1,
       ended: 0,
       retried: 0,
       reset: 0,
       gaveUp: 0,
     });
   });
+
+  test.each([
+    ["answered", { state: "decided", replied: "enqueued" }, true],
+    ["given up", { attempt: { waitedOut: true } }, true],
+    ["told nothing", { state: "voided_by_delete" }, true],
+    ["tried again", {}, false],
+    [
+      "about to be",
+      { attempt: { endedAt: new Date(), firstTriedAt: new Date() } },
+      false,
+    ],
+  ] as const)(
+    "a mention's line on its wait comes down once no try of it is to come: %s",
+    async (_how, options, down) => {
+      const turn = dueOf();
+      const { run, calls } = pass([turn], {
+        queued: { outcome: "failed", reason: "engine_failed" },
+        ...options,
+      });
+      await run();
+      expect(calls.includes(`takeLinesDown ${turn.turnId}`)).toBe(down);
+    },
+  );
 
   test("the late line comes two minutes after a mention came in", () => {
     expect(MENTION_TURN_LATE_LINE_MS).toBe(120_000);
@@ -739,6 +755,7 @@ describe("a try its writer never queued", () => {
       `spawn ${turn.turnId}`,
       `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
+      `takeLinesDown ${turn.turnId}`,
       `tell unfinished ${turn.turnId}`,
       `claimReset ${turn.turnId}`,
       `setStatus ${turn.thread.threadTs}`,

@@ -6,7 +6,7 @@ import {
   revokeConversationRuntimeTokenResponseSchema,
 } from "@werft-ai/contracts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "@werft-ai/react/components";
-import { formatTimestamp } from "@werft-ai/ui";
+import { formatTableDateTime } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   conversationRuntimesEn,
@@ -109,7 +109,7 @@ function tokenServer(
 const list = () => screen.findByRole("list", { name: "응답 서버 목록" });
 const rows = async () =>
   within(await list()).getAllByRole("listitem") as HTMLElement[];
-const at = (iso: string) => formatTimestamp(iso, "ko");
+const at = (iso: string) => formatTableDateTime(iso, "ko");
 const calls = (
   api: { calls: { method: string; path: string }[] },
   method: string,
@@ -140,7 +140,7 @@ describe("답하지 못하는 에이전트", () => {
   const TITLE = "응답 서버가 없어 답하지 못하는 에이전트";
   const since = () => new Date(Date.now() - 7.5 * 60_000).toISOString();
 
-  for (const path of [PAGE, "/", "/operations"]) {
+  for (const path of [PAGE, "/operations"]) {
     test(`${path}: 어드민은 에이전트 이름과 몇 분째인지를 본다`, async () => {
       renderAt(path, server({ since: since() }), "ko", "warn");
       expect(await screen.findByText(TITLE)).toBeDefined();
@@ -300,6 +300,8 @@ describe("응답 서버", () => {
     const revoked = reasons.map(([reason], index) =>
       tokenOf({
         seat: `seat-${index}`,
+        // Just now, so none of them is folded away.
+        reported_at: new Date().toISOString(),
         revoked_at: REVOKED,
         revoke_reason: reason,
         held_turns: 0,
@@ -351,6 +353,75 @@ describe("응답 서버", () => {
     ).toBeDefined();
   });
 
+  describe("마지막 요청이 하루가 넘은 응답 없음", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const seats = (list: HTMLElement) =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((row) => row.querySelector("bdi")?.textContent);
+    const silent = (seat: string, ms: number) =>
+      tokenOf({ seat, responding: false, reported_at: ago(ms), held_turns: 0 });
+
+    test("한 줄로 접혀 수가 보이고, 연결된 서버와 하루가 안 된 서버와 사람이 끊은 서버는 접지 않는다", async () => {
+      renderAt(
+        PAGE,
+        tokenServer([
+          tokenOf({ seat: "connected-long-ago", reported_at: ago(3 * DAY) }),
+          silent("just-under", DAY - 60_000),
+          silent("just-over", DAY + 60_000),
+          tokenOf({
+            seat: "never-asked",
+            responding: false,
+            created_at: ago(2 * DAY),
+            first_used_at: null,
+            reported_at: null,
+          }),
+          tokenOf({
+            seat: "taken-back",
+            reported_at: ago(3 * DAY),
+            revoked_at: REVOKED,
+            revoke_reason: "operator",
+          }),
+        ]).routes,
+      );
+      expect(seats(await list())).toEqual([
+        "connected-long-ago",
+        "just-under",
+        "taken-back",
+      ]);
+      const fold = document.querySelector("details") as HTMLDetailsElement;
+      expect(fold.open).toBe(false);
+      expect(fold.querySelector("summary")?.textContent).toBe(
+        "응답 없는 서버 2개",
+      );
+      expect(seats(fold)).toEqual(["just-over", "never-asked"]);
+    });
+
+    test("펴면 그 자리에서 서버마다 연결을 끊을 수 있고, 저절로 끊거나 지우지 않는다", async () => {
+      const user = await setupUser();
+      const quiet = silent("quiet-seat", 2 * DAY);
+      const { api } = renderAt(PAGE, tokenServer([quiet]).routes);
+      await user.click(await screen.findByText("응답 없는 서버 1개"));
+      expect(api.calls.filter(({ method }) => method !== "GET")).toEqual([]);
+      await user.click(
+        screen.getByRole("button", { name: "quiet-seat 연결 끊기" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await user.click(
+        within(dialog).getByRole("button", { name: "연결 끊기" }),
+      );
+      await toastSaid();
+      expect(calls(api, "POST", `${LIST}/${quiet.id}/revoke`)).toHaveLength(1);
+    });
+
+    test("그런 서버가 없으면 접는 줄이 없다", async () => {
+      renderAt(PAGE, tokenServer([silent("just-under", DAY - 60_000)]).routes);
+      await list();
+      expect(document.querySelector("details") === null).toBe(true);
+    });
+  });
+
   test("이 화면이 모르는 끊은 까닭은 모른다고 보인다", async () => {
     const odd = {
       ...tokenOf({ revoked_at: REVOKED, held_turns: 0 }),
@@ -397,7 +468,7 @@ describe("응답 서버", () => {
     expect(calls(api, "GET", LIST).length).toBeGreaterThanOrEqual(2);
   });
 
-  test("[지우기]는 끊긴 줄 가운데 처리 중인 턴이 없는 것에만 있고, 확인 뒤 DELETE하고 목록에서 뺀다", async () => {
+  test("[삭제]는 끊긴 줄 가운데 처리 중인 턴이 없는 것에만 있고, 확인 뒤 DELETE하고 목록에서 뺀다", async () => {
     const user = await setupUser();
     const live = tokenOf({ seat: "live-seat" });
     const dead = tokenOf({
@@ -416,33 +487,35 @@ describe("응답 서버", () => {
     const [liveRow, , holdingRow] = await rows();
     expect(
       within(liveRow as HTMLElement).queryByRole("button", {
-        name: /지우기/,
+        name: /삭제/,
       }) === null,
     ).toBe(true);
     expect(
       within(holdingRow as HTMLElement).queryByRole("button", {
-        name: /지우기/,
+        name: /삭제/,
       }) === null,
     ).toBe(true);
     expect(
       within(holdingRow as HTMLElement).getByText(
-        "처리 중인 턴이 끝나면 지울 수 있습니다.",
+        "처리 중인 턴이 끝나면 삭제할 수 있습니다.",
       ),
     ).toBeDefined();
     await user.click(
-      screen.getByRole("button", { name: "dead-node-seat 지우기" }),
+      screen.getByRole("button", { name: "dead-node-seat 삭제" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "이 응답 서버를 목록에서 지울까요?",
+      name: "이 응답 서버를 목록에서 삭제할까요?",
     });
-    await user.click(within(dialog).getByRole("button", { name: "지우기" }));
-    expect(await toastSaid()).toBe("dead-node-seat을(를) 목록에서 지웠습니다.");
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+    expect(await toastSaid()).toBe(
+      "dead-node-seat 서버를 목록에서 삭제했습니다.",
+    );
     expect(calls(api, "DELETE", `${LIST}/${dead.id}`)).toHaveLength(1);
     expect(calls(api, "DELETE", `${LIST}/${live.id}`)).toHaveLength(0);
     await waitFor(async () => expect(await rows()).toHaveLength(2));
   });
 
-  test("서버가 지우기를 거절하면 그 까닭을 알리고 목록을 다시 읽는다", async () => {
+  test("서버가 삭제를 거절하면 그 까닭을 알리고 목록을 다시 읽는다", async () => {
     const user = await setupUser();
     const dead = tokenOf({
       seat: "dead-node-seat",
@@ -458,12 +531,12 @@ describe("응답 서버", () => {
     );
     await list();
     await user.click(
-      screen.getByRole("button", { name: "dead-node-seat 지우기" }),
+      screen.getByRole("button", { name: "dead-node-seat 삭제" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "이 응답 서버를 목록에서 지울까요?",
+      name: "이 응답 서버를 목록에서 삭제할까요?",
     });
-    await user.click(within(dialog).getByRole("button", { name: "지우기" }));
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
     expect(await toastSaid()).toBe(ERROR_GUIDANCE_BY_LOCALE.ko.REQUEST_STALE);
     await waitFor(() =>
       expect(calls(api, "GET", LIST).length).toBeGreaterThanOrEqual(2),

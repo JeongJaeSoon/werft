@@ -21,6 +21,7 @@ const PEOPLE = {
   T: ["member", "019a0000-0000-7000-8000-0000000000c3"],
   O: ["member", "019a0000-0000-7000-8000-0000000000c4"],
 } as const satisfies Record<string, readonly [WorkspaceRole, string]>;
+const PRIMARY_OWNER = "019a0000-0000-7000-8000-0000000000c5";
 
 const base = {
   id: "4d6d1a3e-1f1c-4c3a-9f3e-2b1c1d1e1f10",
@@ -81,6 +82,7 @@ function service(
       reread: async (s) => ({
         status: "ok",
         principal: s.principal,
+        ...(s.principal.id === PRIMARY_OWNER ? { primaryOwner: true } : {}),
         ...(s.principal.kind === "api_key"
           ? { keyCreator: { userId: PEOPLE.W[1], role: PEOPLE.W[0] } }
           : {}),
@@ -133,6 +135,10 @@ function service(
         ),
         releaseIds: new Set<string>(),
       }),
+      memoryFileShown: async () => ({
+        file: false,
+        folderIds: new Set<string>(),
+      }),
     } as never,
   });
 }
@@ -174,7 +180,7 @@ test("a receipt on an agent's settings is read by those inside it", async () => 
   expect(await readers(onBinding)).toEqual(inside);
 });
 
-test("an admin's personal key reads no receipt on an agent's settings", async () => {
+test("an admin's personal key finds no receipt on an agent's settings", async () => {
   const caller = callerFor(
     {
       kind: "api_key",
@@ -190,10 +196,7 @@ test("an admin's personal key reads no receipt on an agent's settings", async ()
   for (const stored of [onAgent, onBinding]) {
     await expect(
       service(stored).getReceipt(caller, stored.id),
-    ).rejects.toMatchObject({
-      code: "FORBIDDEN",
-      details: { reason_code: "role" },
-    });
+    ).rejects.toMatchObject({ code: "NOT_FOUND", details: null });
   }
 });
 
@@ -225,6 +228,40 @@ test("a settings receipt of an agent the reader may not use is not found, not re
   expect(await readers(onAgent, true, true)).toEqual(hidden);
   expect(await readers(onBinding, true, true)).toEqual(hidden);
 });
+
+test.each(["delete_agent", "delete_memory_again"] as const)(
+  "%s: how many memory files went is told to the primary owner alone, and to anyone else it reads the same whether there were any",
+  async (operation) => {
+    const read = (id: string, role: WorkspaceRole, memory_files: number) =>
+      service({
+        ...onAgent,
+        operation,
+        result: { deleted: "as before", memory_files },
+      }).getReceipt(
+        callerFor(
+          {
+            kind: "user",
+            id,
+            workspace_id: WORKSPACE,
+            role,
+            scopes: [...scopesForRole(role)],
+          },
+          { kind: "web" },
+          "r",
+        ),
+        onAgent.id,
+      );
+    expect((await read(PRIMARY_OWNER, "owner", 7)).result).toEqual({
+      deleted: "as before",
+      memory_files: 7,
+    });
+    for (const [role, id] of [PEOPLE.W, PEOPLE.L]) {
+      const some = await read(id, role, 7);
+      expect(some.result).toEqual({ deleted: "as before" });
+      expect(some).toEqual(await read(id, role, 0));
+    }
+  },
+);
 
 test("a hidden receipt is refused exactly as a missing one is", async () => {
   const outcome = async (stored: Receipt | null, hide: boolean) => {

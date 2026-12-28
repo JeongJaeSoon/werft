@@ -3,7 +3,8 @@ import type {
   BudgetOwnerKind,
   BudgetZeroReader,
 } from "./budget.ts";
-import type { SlackNotice, SlackNoticeMessage } from "./slack-notices.ts";
+import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
+import type { SlackNotice } from "./slack-notices.ts";
 
 /**
  * The agent budget's part of `SLACK_NOTICE_MESSAGES`. `agentBudgetZero*`: the

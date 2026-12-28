@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../../access-control/index.ts";
 import type { GitHubToolCallRecord } from "../../github/ports/github-mcp.ts";
+import { openTools } from "../../testing/session-tools.ts";
 import type { GitHubMcpServices } from "../tools/handler.ts";
 import { sessionBoundAuthorization } from "../tools/session-bound.ts";
 import { createGitHubMcpServer } from "./github-mcp-server.ts";
@@ -99,8 +100,18 @@ function server(
         },
         receipt_id: RECEIPT,
       }),
+      closeOther: answer({
+        repository_id: "app",
+        number: 7,
+        url: "https://github.com/acme/app/pull/7",
+        state: "closed" as const,
+        changed: true,
+        receipt_id: RECEIPT,
+      }),
       merge: answer({
-        pull_request: pullRequest,
+        repository_id: "app",
+        number: 7,
+        url: "https://github.com/acme/app/pull/7",
         merged: true as const,
         changed: true,
         head_sha: "a".repeat(40),
@@ -173,6 +184,7 @@ function server(
       },
       spendApproval: async () => ({ kind: "not_needed" }),
     },
+    tools: openTools,
     authorization: sessionBoundAuthorization("unused"),
     services,
   });
@@ -182,7 +194,13 @@ const ARGUMENTS: Record<GitHubMcpTool, unknown> = {
   open_pull_request: { head: "topic", title: "Fix" },
   update_pull_request: { number: 7, title: "Fix" },
   comment_pull_request: { number: 7, body: "Note" },
-  merge_pull_request: { number: 7, commit_sha: "a".repeat(40) },
+  close_other_pull_request: { number: 7, title: "Fix", opened_by: "octocat" },
+  merge_pull_request: {
+    number: 7,
+    title: "Fix",
+    opened_by: "octocat",
+    commit_sha: "a".repeat(40),
+  },
   dispatch_workflow: { workflow: "ci.yml", ref: "main" },
   rerun_workflow: { run_id: 42 },
   submit_review: {
@@ -190,6 +208,7 @@ const ARGUMENTS: Record<GitHubMcpTool, unknown> = {
     commit_id: "a".repeat(40),
     event: "APPROVE",
   },
+  check_github_switches: {},
   list_repositories: {},
   attach_repository: { repository_id: "docs" },
 };
@@ -267,6 +286,9 @@ describe("tools/call", () => {
       ),
     );
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
+      // It answers from the settings the call already read, so no service of
+      // its own can fail.
+      if (tool === "check_github_switches") continue;
       const result = await callTool(handle, tool);
       expect(result.isError).toBeUndefined();
       expect(
@@ -279,6 +301,13 @@ describe("tools/call", () => {
           code: "backend_unavailable",
           by: "github",
           retryable: true,
+          // A merge says, in words of the server's own, what to tell of it.
+          ...(tool === "merge_pull_request"
+            ? {
+                by: "platform",
+                details: { hint: expect.stringContaining("its own storage") },
+              }
+            : {}),
         },
       });
       expect(result.content[0]?.text).not.toContain("instruction");
@@ -292,6 +321,7 @@ describe("the record a write leaves before GitHub is called", () => {
     "open_pull_request",
     "update_pull_request",
     "comment_pull_request",
+    "close_other_pull_request",
     "merge_pull_request",
     "dispatch_workflow",
     "rerun_workflow",

@@ -41,6 +41,8 @@ export type TaskReply = ChannelConversationKey & {
   topicId: ConversationTopicId;
   ts: string;
   body: string;
+  /** The edit `body` is the text of (ISO), one marked before it was taken. */
+  editedAt?: string;
   slackUserId: string;
   /** What the current path's rule says, kept beside M1's judgment. */
   rule: ThreadReplyRule;
@@ -155,6 +157,8 @@ export interface BoundReplyStore {
   ): Promise<RepliedQuestion | null>;
   /** The session's work when it is stopped or paused; null for any other. */
   stoppedWork(sessionId: string): Promise<StoppedWork | null>;
+  /** Whether the user may only view the session now: they carry its work on nowhere. */
+  viewsOnly(sessionId: string, userId: string): Promise<boolean>;
   /** The thread's work when the cleanup hides it; null for any other. */
   hiddenWork(
     installationId: string,
@@ -232,6 +236,13 @@ export interface BoundReplyStore {
   heldWorkSession(
     post: BoundReplyPost,
   ): Promise<{ sessionId: string | null; spokeUnanswered: boolean } | null>;
+  /**
+   * Has the post, which M1 spoke to, judged again now that its work is
+   * closed, as an answer that never started is, unless an unasked turn
+   * answered it since (`answeredUnasked`). False: its text is gone, or
+   * a stop or a hide gave it up, so nothing answers it.
+   */
+  answerAgain(post: BoundReplyPost): Promise<boolean>;
   /**
    * Holds the reply for its `m1_to_task` judgment the first time it is
    * asked, under the gate a judgment is written under, and answers what

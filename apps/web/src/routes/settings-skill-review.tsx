@@ -358,7 +358,7 @@ function FileView({
             {t(CHANGE_LABEL[file.change])}
           </Badge>
           {file.executable ? (
-            <Badge variant="violet">{t("skills.reviewPage.executable")}</Badge>
+            <Badge variant="gray">{t("skills.reviewPage.executable")}</Badge>
           ) : null}
           <Text as="span" variant="meta" numeric>
             {size}

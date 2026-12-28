@@ -181,7 +181,7 @@ describe("session achievements", () => {
     expect(merged?.textContent).toContain("집계됨머지된 PRpull_request");
     expect(merged?.textContent).toContain("정의에 맞을 확률 0.99 (문턱 0.9)");
     expect(merged?.textContent).toContain(
-      "규칙 v2 · Luna 판정 · 머지 뒤 다시 판정",
+      "규칙 v2 · Luna 판정 · 병합 뒤 다시 판정",
     );
     const pr = within(merged as HTMLElement).getByRole("link", {
       name: "acme/shop#412",
@@ -189,7 +189,7 @@ describe("session achievements", () => {
     expect(pr.getAttribute("href")).toBe(PR_URL);
     expect(pr.getAttribute("target")).toBe("_blank");
 
-    expect(document_?.textContent).toContain("확인 필요설계 문서 작성document");
+    expect(document_?.textContent).toContain("확인 대기설계 문서 작성document");
     expect(document_?.textContent).toContain(
       "근거 out/payment-retry.md (에이전트가 쓴 파일이라 확인 필요)",
     );
@@ -205,8 +205,8 @@ describe("session achievements", () => {
     // `always` has no probability.
     expect(review?.textContent).toContain("거절됨코드 리뷰 제출code_review");
     expect(review?.textContent).toContain("규칙 v1 · 바로 인정");
-    expect(review?.textContent).not.toContain("머지 뒤");
-    expect(document_?.textContent).not.toContain("머지 뒤");
+    expect(review?.textContent).not.toContain("병합 뒤");
+    expect(document_?.textContent).not.toContain("병합 뒤");
     expect(review?.textContent).not.toContain("확률");
     // The state is a dot and its name, as in the achievements list.
     expect(
@@ -216,13 +216,13 @@ describe("session achievements", () => {
       }),
     ).toEqual([
       ["done", "집계됨"],
-      ["wait", "확인 필요"],
+      ["wait", "확인 대기"],
       ["idle", "거절됨"],
     ]);
 
     expect(line?.textContent).toContain("마지막 판정");
     expect(line?.textContent).toContain(
-      " · 근거 바뀜(PR 머지) · 판정 2회 · 판정 비용 $0.0005 (세션 비용과 별도)",
+      " · 근거 바뀜(PR 병합) · 판정 2회 · 판정 비용 $0.0005 (세션 비용과 별도)",
     );
 
     // An owner rejects what is counted, confirms what needs review, and

@@ -1,3 +1,8 @@
+export {
+  purgeAgentMemory,
+  purgeAgentMemoryAgain,
+  purgeMemoryOfDeletedAgents,
+} from "./agent-purge.ts";
 export { memoryCeilingOf } from "./ceiling.ts";
 export { deleteMemoryAgain } from "./delete-again.ts";
 export { databaseSinceReplay, deletionsReplayed } from "./deletion-replay.ts";
@@ -8,4 +13,13 @@ export {
   handDroppedPaths,
   recordDroppedPaths,
 } from "./dropped-paths.ts";
+export { folderOfDocument, lockFolder } from "./folder.ts";
+export { memoryFolderKeys, memoryFoldersOf } from "./folder-rows.ts";
+export { putInFolder } from "./put-in-folder.ts";
+export type {
+  MemoryChannels,
+  MemoryReaders,
+  SlackAudience,
+  SlackChannelAt,
+} from "./readers.ts";
 export { forgetMountsOf, forgetUntakenOf } from "./session-purge.ts";

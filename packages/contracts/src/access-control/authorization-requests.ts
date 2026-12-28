@@ -252,6 +252,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // A Slack press whose value names a session or a link other than the
   // ones of the message pressed: judged before the policy, kept as its deny.
   "surface_mismatch",
+  // Asked for in a Slack channel another organization shares, where the
+  // workspace's admins let no agent be called. Kept as the policy's deny too.
+  "shared_channel_off",
   "agent_ceiling",
   // A private agent used by someone outside its teams, admins and managers.
   // A start is answered as a missing release instead.
@@ -287,6 +290,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // A session the cleanup of unused sessions hid or purged. Answered as
   // not_found; one who could have seen it is told when it was cleaned up.
   "cleaned_up",
+  // Input, control, recovery or a rename by someone the session's share lets
+  // only read it.
+  "share_view_only",
   // A session hidden with its conversation by an admin. Answered as
   // not_found; one who could have seen it is told that an admin hid it.
   "conversation_hidden",
@@ -400,6 +406,12 @@ export const authorizationSubjectSchema = z
     /** An audit read's kind of reason and its record kept outside Werft. */
     justification_category: z.enum(AUDIT_READ_CATEGORY_VALUES).optional(),
     justification_reference: z.string().min(1).max(200).optional(),
+    /**
+     * The request changes nothing (an HTTP GET or HEAD) and takes no copy out
+     * (an export). It decides nothing; it only tells the record apart from a
+     * change under the same action.
+     */
+    read_only: z.literal(true).optional(),
   })
   .strict();
 
@@ -451,7 +463,10 @@ export const authorizationResourceSchema = z
      * session, the channel's members decide a push whose requester left.
      */
     push_request_id: z.string().min(1).optional(),
-    /** The `session.submit` writes to GitHub, not only to the session. */
+    /**
+     * The `session.submit`, or the `session.approve` asked in its place,
+     * writes to GitHub, not only to the session.
+     */
     github_write: z.literal(true).optional(),
     /**
      * The `session.submit` on a channel's binding changes how the agent works
@@ -461,10 +476,11 @@ export const authorizationResourceSchema = z
     channel_change: z.literal(true).optional(),
     /**
      * What the act does to the session, where that is not its action's own: a
-     * `session.control` that only stops the running turn, or a
-     * `session.submit` that is no message, as a decision on a recovery.
+     * `session.control` that only stops the running turn, or pauses or ends
+     * the session (`stop`), or a `session.submit` that is no message, as a
+     * decision on a recovery.
      */
-    session_act: z.enum(["interrupt", "control"]).optional(),
+    session_act: z.enum(["interrupt", "stop", "control"]).optional(),
     /**
      * The `session.control` is an admin ending the session with a reason, and
      * not a pause, an interrupt or a resume.

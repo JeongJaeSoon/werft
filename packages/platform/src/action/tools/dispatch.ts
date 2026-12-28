@@ -1,24 +1,31 @@
 import {
   type ActionResult,
-  type AgentGitHub,
+  type AgentGitHubSettings,
   GITHUB_MCP_FIXED_TOOLS,
+  GITHUB_MCP_SERVER,
   GITHUB_MCP_TOOL_ARGUMENTS,
   GITHUB_MCP_TOOL_CLASSES,
   GITHUB_MCP_TOOL_DESCRIPTIONS,
   GITHUB_MCP_TOOL_FEATURES,
   GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
   GITHUB_MCP_TOOL_OUTPUTS,
+  GITHUB_MCP_TOOL_SWITCHES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
+  GITHUB_WORK_SWITCHES,
   type GitHubCeiling,
   type GitHubMcpTool,
   type GitHubPolicySource,
+  type GitHubSwitchesResponse,
   githubMcpTools,
+  MCP_TOOL_PREFIX,
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import {
   type AuthorizationPolicy,
   SessionServiceError,
+  SHARED_TOOLS_HINTS,
+  type SharedToolsRefusal,
 } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import {
@@ -33,56 +40,139 @@ import {
   type ToolContext,
   type ToolHandlers,
 } from "./handler.ts";
+import { withMergeHint } from "./merge-refusals.ts";
 import { actorFor } from "./session-bound.ts";
 
 /** The console's name of each switch a refusal names (apps/web agentGitHub.feature.*). */
 const SWITCH_LABELS = {
   actions: {
-    en: "Run workflows directly (run, rerun, cancel)",
-    ko: "workflow 직접 실행 (실행·재실행·취소)",
-    ja: "ワークフローの直接実行 (実行・再実行・キャンセル)",
+    en: "Run workflows",
+    ko: "workflow 실행",
+    ja: "ワークフローの実行",
   },
   workflows: {
-    en: "Edit workflow files and see CI results",
-    ko: "workflow 파일 수정과 CI 결과 보기",
-    ja: "ワークフローファイルの変更と CI 結果の確認",
+    en: "Edit workflow files and read CI results",
+    ko: "workflow 파일 고치고 CI 결과 보기",
+    ja: "ワークフローファイルの編集と CI 結果の確認",
   },
   review: {
     en: "Approve reviews",
     ko: "리뷰 승인",
-    ja: "レビュー承認",
+    ja: "レビューの承認",
   },
   merge: {
-    en: "Merge its own pull requests",
-    ko: "자기 PR 머지",
-    ja: "自分の PR のマージ",
+    en: "Merge PRs",
+    ko: "PR 병합",
+    ja: "PR のマージ",
   },
 } as const;
 type Switch = keyof typeof SWITCH_LABELS;
 const isSwitch = (feature: string | null): feature is Switch =>
   feature !== null && Object.hasOwn(SWITCH_LABELS, feature);
 
+/** What the agent cannot do while a switch is off, and what it does instead. */
+const CANNOT: Record<Switch, readonly [cannot: string, instead: string]> = {
+  actions: [
+    "run workflows",
+    "Do not start the workflow another way, and do not push a commit only to make it run. Pushes the work itself needs are fine.",
+  ],
+  workflows: [
+    "push workflow files or read CI results",
+    "Do not do it another way.",
+  ],
+  review: ["approve reviews", "Do not approve it another way."],
+  merge: [
+    "merge pull requests",
+    "Do not get it merged another way, such as with `git push` or `gh`.",
+  ],
+};
+
 /**
  * Where a switch is off, and who turns it on: the agent's GitHub settings
- * (an admin), the workspace ceiling (an admin only), or both, the
- * ceiling first.
+ * (an agent admin or a workspace admin), the workspace ceiling (a workspace
+ * admin only), or both, the ceiling first. A session on a release's settings
+ * keeps the agent's side it started with.
  */
 export function switchOffDetails(
   feature: Switch,
   offIn: "agent" | "ceiling" | "both",
+  source: GitHubPolicySource = "agent",
 ) {
-  const label = SWITCH_LABELS[feature].en;
+  const label = SWITCH_LABELS[feature];
+  const [cannot, instead] = CANNOT[feature];
+  const where =
+    offIn === "agent"
+      ? "Werft's settings stop it, not GitHub: it is off in this agent's GitHub settings, where an agent admin or a workspace admin turns it on."
+      : offIn === "ceiling"
+        ? "Werft's settings stop it, not GitHub: it is off for the whole workspace in App integrations > GitHub, where only a workspace admin turns it on."
+        : "Werft's settings stop it, not GitHub: it is off for the whole workspace in App integrations > GitHub and in this agent's GitHub settings. A workspace admin turns it on for the workspace first, then an agent admin or a workspace admin for the agent.";
+  const then =
+    source === "release" && offIn !== "ceiling"
+      ? "This session keeps the agent's settings it started with, so only a session started after the change can do it."
+      : "Once it is on, it works in this same conversation from the person's next message: tell them to ask again here.";
   return {
     reason_code: `${feature}_off` as const,
     off_in: offIn,
     switch_labels: SWITCH_LABELS[feature],
-    hint:
-      offIn === "agent"
-        ? `"${label}" is off in this agent's GitHub settings; a workspace admin turns it on there. This session takes the change at its next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.`
-        : offIn === "ceiling"
-          ? `"${label}" is off in the workspace GitHub ceiling; only a workspace admin turns it on. The ceiling is read on every call, so the next call takes the change.`
-          : `"${label}" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call, and the agent's settings from this session's next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.`,
+    hint: `This agent cannot ${cannot}: "${label.en}" ("${label.ko}" in Korean, "${label.ja}" in Japanese) is off for it. Tell the person that this agent cannot do it, and where it is turned on. ${instead} ${where} ${then}`,
   };
+}
+
+type SwitchState = {
+  github: AgentGitHubSettings;
+  source: GitHubPolicySource;
+  ceiling?: GitHubCeiling | undefined;
+};
+
+/** `switchOffDetails` of a switch that is off now; null while it is on. */
+function switchOff(feature: Switch, state: SwitchState) {
+  const agentOff = state.github.features[feature] !== true;
+  // A ceiling that was not read says nothing: the gate reads it again.
+  const ceilingOff = state.ceiling?.[feature] === false;
+  if (!agentOff && !ceilingOff) return null;
+  return switchOffDetails(
+    feature,
+    agentOff && ceilingOff ? "both" : agentOff ? "agent" : "ceiling",
+    state.source,
+  );
+}
+
+function switchesOf(state: SwitchState): GitHubSwitchesResponse {
+  const of = (feature: Switch) => {
+    const off = switchOff(feature, state);
+    return { on: off === null, hint: off?.hint ?? null };
+  };
+  return {
+    approve_reviews: of(GITHUB_WORK_SWITCHES.approve_reviews),
+    run_workflows: of(GITHUB_WORK_SWITCHES.run_workflows),
+    merge_pull_requests: of(GITHUB_WORK_SWITCHES.merge_pull_requests),
+  };
+}
+
+/** The switch each tool is refused without, by engine name. */
+const SWITCHED_TOOLS = new Map<string, Switch>(
+  Object.entries(GITHUB_MCP_TOOL_SWITCHES).flatMap(([tool, needs]) =>
+    isSwitch(needs)
+      ? [[`${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`, needs] as const]
+      : [],
+  ),
+);
+
+/**
+ * What a call of `tool`, an engine name, would be refused with because its
+ * switch is off, or null. Asked before a person is: nobody approves a call
+ * that is refused all the same.
+ */
+export async function switchedOff(
+  store: Pick<GitHubMcpStore, "sessionState">,
+  call: { sessionId: string; attemptId: string; tool: string },
+): Promise<string | null> {
+  const feature = SWITCHED_TOOLS.get(call.tool);
+  if (feature === undefined) return null;
+  const state = await store.sessionState(call.sessionId, call.attemptId);
+  if (state === null || state.github === null) return null;
+  const { github, source, ceiling } = state;
+  return switchOff(feature, { github, source, ceiling })?.hint ?? null;
 }
 
 /**
@@ -155,7 +245,7 @@ export type ToolCall = {
   requestId: string;
   /** `performance.now()` at the start of the whole call. */
   startedAt: number;
-  github: AgentGitHub;
+  github: AgentGitHubSettings;
   state: {
     ownerId: string;
     agentId: string;
@@ -168,6 +258,8 @@ export type ToolCall = {
     readsOnly: boolean;
     /** Why the tools are refused for who asked; null when they are not. */
     requesterRefusal: AttemptRequesterRefusal | null;
+    /** Why they are refused in the session's channel, `list_repositories` too. */
+    channelRefusal: SharedToolsRefusal | null;
     /** The turn `requesterRefusal` was judged on; null between turns. */
     turnId: string | null;
   };
@@ -187,6 +279,25 @@ export const REQUESTER_REFUSAL_HINTS: Record<AttemptRequesterRefusal, string> =
   };
 
 /**
+ * Why the GitHub tools and a push are refused now, and what the agent is told
+ * of it: for who asked (`requester`), or for the session's `channel`.
+ */
+export function gitHubCallRefusal(
+  requester: AttemptRequesterRefusal | null,
+  channel: SharedToolsRefusal | null,
+): {
+  reason: AttemptRequesterRefusal | SharedToolsRefusal;
+  message: string;
+} | null {
+  if (requester !== null) {
+    return { reason: requester, message: REQUESTER_REFUSAL_HINTS[requester] };
+  }
+  return channel === null
+    ? null
+    : { reason: channel, message: SHARED_TOOLS_HINTS[channel] };
+}
+
+/**
  * The pipeline every tool shares: the feature gate, argument validation, the
  * tool's handler, and the envelope. Authorization, credentials and receipts
  * stay with the services the handlers call.
@@ -197,7 +308,7 @@ export function createToolDispatcher(deps: {
     GitHubMcpStore,
     "recordToolCall" | "recordRequesterRefusal" | "spendApproval"
   >;
-  /** Told when the receipt of a `requesterRefusal` could not be written. */
+  /** Told when the receipt of a `gitHubCallRefusal` could not be written. */
   onRecordError?: (
     error: unknown,
     context: { tool: GitHubMcpTool; sessionId: string; requestId: string },
@@ -226,6 +337,7 @@ export function createToolDispatcher(deps: {
           ? switchOffDetails(
               feature,
               state.ceiling?.[feature] === false ? "both" : "agent",
+              state.source,
             )
           : undefined,
       );
@@ -265,11 +377,12 @@ export function createToolDispatcher(deps: {
         ),
       );
     }
-    if (
-      state.requesterRefusal !== null &&
-      !GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool]
-    ) {
-      const message = REQUESTER_REFUSAL_HINTS[state.requesterRefusal];
+    const lent = gitHubCallRefusal(
+      GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool] ? null : state.requesterRefusal,
+      state.channelRefusal,
+    );
+    if (lent !== null) {
+      const { reason, message } = lent;
       try {
         await deps.store.recordRequesterRefusal({
           ownerId: state.ownerId,
@@ -278,8 +391,8 @@ export function createToolDispatcher(deps: {
           tool,
           turnId: state.turnId,
           agentId: state.agentId,
-          actor: refusedCallActor(state.requesterRefusal, state.actor),
-          reason: state.requesterRefusal,
+          actor: refusedCallActor(reason, state.actor),
+          reason,
           message,
         });
       } catch (error) {
@@ -293,7 +406,7 @@ export function createToolDispatcher(deps: {
       return toolAnswer(
         refused(
           refusalOf(tool, "forbidden", {
-            reason_code: state.requesterRefusal,
+            reason_code: reason,
             hint: message,
           }),
         ),
@@ -315,13 +428,12 @@ export function createToolDispatcher(deps: {
     const unapproved = await callApproved(deps, {
       grant,
       tool,
-      args,
+      // An object: every tool's schema, which it just passed, is one.
+      args: (args ?? {}) as Record<string, unknown>,
       requestId,
     });
     if (unapproved !== null) {
-      return toolAnswer(
-        refused(refusalOf(tool, "forbidden", { reason_code: unapproved })),
-      );
+      return toolAnswer(refused(refusalOf(tool, "forbidden", unapproved)));
     }
     const actor = actorFor(state.ownerId, state.actor, requestId);
     const { sessionId } = grant;
@@ -331,6 +443,11 @@ export function createToolDispatcher(deps: {
       receiptActor: state.actor,
       sessionId,
       attemptId: grant.attemptId,
+      switches: switchesOf({
+        github,
+        source: state.source,
+        ceiling: state.ceiling,
+      }),
       // The state read and the validation above are inside the wait. No wait
       // asked for (omitted or 0) leaves the option out; a spent budget is
       // `waitMs: 0`, which the services treat as a deadline already passed.
@@ -374,17 +491,24 @@ export function createToolDispatcher(deps: {
         // The gate says where merging is off; the switch's name and who
         // turns it on are added here, as for the switches judged above.
         const offIn = refusal.details?.off_in;
+        if (
+          refusal.details?.reason_code === "merge_off" &&
+          (offIn === "agent" || offIn === "ceiling" || offIn === "both")
+        ) {
+          return toolAnswer(
+            refused({
+              ...refusal,
+              details: {
+                ...refusal.details,
+                ...switchOffDetails("merge", offIn, state.source),
+              },
+            }),
+          );
+        }
         return toolAnswer(
           refused(
-            refusal.details?.reason_code === "merge_off" &&
-              (offIn === "agent" || offIn === "ceiling" || offIn === "both")
-              ? {
-                  ...refusal,
-                  details: {
-                    ...refusal.details,
-                    ...switchOffDetails("merge", offIn),
-                  },
-                }
+            GITHUB_MCP_TOOL_SWITCHES[tool] === "merge"
+              ? withMergeHint(refusal)
               : refusal,
           ),
         );

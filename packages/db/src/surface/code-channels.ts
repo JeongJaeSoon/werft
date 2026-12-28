@@ -8,6 +8,7 @@ import {
   SLACK_FEATURES,
   slackClock,
   slackWerftWord,
+  TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -20,9 +21,9 @@ import {
   type CodeChannelToShut,
   type CodeChannelToTell,
   codeChannelKeys,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { originPrivateNow } from "../access-control/index.ts";
 import {
   createPostgresConversationStore,
   servedTitle,
@@ -30,10 +31,14 @@ import {
 import type { Database } from "../queries.ts";
 import {
   fromSessions,
+  fromToldSession,
   insertSystemReceipt,
   joinLatestPullRequest,
+  joinSession,
+  leftReason,
   linkedSessionNarrowed,
   sessionAdmission,
+  sessionAlias,
   sessionHiddenByAdmin,
   sessionHidingOf,
 } from "../sessions/index.ts";
@@ -47,10 +52,15 @@ import {
 } from "./code-channel-audience.ts";
 import { linkInCodeChannel } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
-import { closingReportMode } from "./link-posting.ts";
+import { stopHoldsWork } from "./emergency-stop-hold.ts";
+import { reportModeOf } from "./link-posting.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 
 const cc = sql.raw("cc");
+
+/** Why the work of closed link `l`, of session `s`, ended. */
+const endReason = () => sql`CASE WHEN l.closed_reason <> 'abandoned'
+  THEN l.closed_reason ELSE ${leftReason(sessionAlias("s"))} END`;
 
 // What every step reads of a row, with where its thread is. An install Slack
 // revoked is asked nothing more.
@@ -80,6 +90,8 @@ const END_TELL_MS = 24 * 60 * 60_000;
 // While an admin hid the work nothing is done with its channel, which stays as
 // it is: restored, the work goes on there.
 const shown = sql`NOT ${sessionHiddenByAdmin(sql`cc.session_id`)}`;
+// Nor while an emergency stop holds the work (markCodeChannelsTold).
+const goesOn = () => sql`(${shown} AND NOT ${stopHoldsWork(cc)})`;
 
 /** Whether the conversation the work was of is deleted for good. */
 const conversationDeleted = sql`EXISTS (SELECT 1 FROM hidden_sessions hs
@@ -159,7 +171,7 @@ async function relink(tx: Database, next: NextLink): Promise<boolean> {
   const [closed] = rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE session_links SET closed_at = now(), closed_reason = 'abandoned',
-        report_mode = ${closingReportMode(sql.raw('"session_links"'))}
+        report_mode = ${reportModeOf(sql.raw('"session_links"'))}
       WHERE id = ${next.from}::uuid AND closed_at IS NULL AND revoked_at IS NULL
       RETURNING id`),
   );
@@ -197,17 +209,20 @@ async function endProgressPost(
 ): Promise<void> {
   const said = slackWerftWord(locale, "moved");
   const key = `progress:${linkId}`;
-  const body = {
-    text: said,
-    locale,
-    foot: { text: `${said} · ${slackClock(Date.now() / 1000)}` },
-    progress: { stage: "ended", note: null },
-  };
+  const { kind, body } = surfaceOutboxSaid({
+    kind: "progress",
+    body: {
+      text: said,
+      locale,
+      foot: { text: `${said} · ${slackClock(Date.now() / 1000)}` },
+      progress: { stage: "ended", note: null },
+    },
+  });
   await tx.execute(sql`
     INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
       installation_id, kind, channel_id, thread_ts, body, dedupe_key, progress_key)
     SELECT ${randomUUID()}::uuid, p.workspace_id, p.agent_id, p.slack_app_id,
-      p.installation_id, 'progress', p.channel_id, p.thread_ts,
+      p.installation_id, ${kind}, p.channel_id, p.thread_ts,
       ${JSON.stringify(body)}::jsonb, ${`${key}:0:closed:0:abandoned`}, ${key}
     FROM slack_outbox p
     WHERE p.progress_key = ${key} AND p.status IN ('sent', 'sending')
@@ -296,7 +311,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
     async toOpen(limit, leaseMs) {
       const ids = await claimed(
         db,
-        sql`cc.state = 'asked' AND ${shown}`,
+        sql`cc.state = 'asked' AND ${goesOn()}`,
         limit,
         leaseMs,
       );
@@ -448,7 +463,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
               LIMIT 1) ELSE cc.link_id END AS "linkId"
           FROM code_channels cc ${installed}
           WHERE cc.told_at IS NULL AND cc.state IN ('open', 'refused', 'returned')
-            AND ${shown}
+            AND ${goesOn()}
           ORDER BY cc.created_at LIMIT ${limit}`),
       );
       return rows.map(
@@ -580,7 +595,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
     async toEnd(limit, leaseMs) {
       const ids = await claimed(
         db,
-        sql`cc.state = 'ended' AND ${shown}`,
+        sql`cc.state = 'ended' AND ${goesOn()}`,
         limit,
         leaseMs,
       );
@@ -588,9 +603,10 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
       return rowsOf<CodeChannelToEnd>(
         await db.execute(sql`
           SELECT ${place}, cc.channel_id AS "channelId",
-            cc.link_id AS "linkId", l.closed_reason AS reason, cc.attempts
+            cc.link_id AS "linkId", ${endReason()} AS reason, cc.attempts
           FROM code_channels cc ${installed}
           JOIN session_links l ON l.id = cc.link_id
+          ${joinSession("s", "l.session_id")}
           WHERE ${idsIn(ids)}`),
       );
     },
@@ -606,6 +622,9 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
               OR cc.ended_at < now() - ${secondsOf(END_TELL_MS)} AS over, (
             SELECT CASE
               WHEN bool_or(o.status = 'sent') THEN 'told'
+              -- An emergency stop met the end: nothing more is said of it.
+              WHEN bool_or(o.error_code = ${TURN_EMERGENCY_STOPPED_REASON}
+                AND o.status = 'failed') THEN 'told'
               WHEN bool_or(o.status IN ('pending', 'sending')) THEN 'waiting'
               -- Slack may hold it. Of a reply the thread is told that instead;
               -- of any other line, and of that notice, nothing more is said.
@@ -642,10 +661,13 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
             AND o.kind = 'reply' AND NOT starts_with(o.dedupe_key, ${key})
             AND o.status <> 'voided_by_delete' AND o.body ->> 'text' <> ''
           WHERE cc.id = ${id}::uuid AND cc.state = 'ended'
-            -- An answer the thread was given already is not given again.
+            -- An answer the thread was given already is not given again, nor one
+            -- an emergency stop ended, or an older one in its place.
             AND NOT EXISTS (SELECT 1 FROM slack_outbox g
               WHERE g.session_link_id = cc.link_id AND g.kind = 'reply'
-                AND g.channel_id = cc.origin_channel_id AND g.status = 'sent'
+                AND ((g.channel_id = cc.origin_channel_id AND g.status = 'sent')
+                  OR (g.status = 'failed'
+                    AND g.error_code = ${TURN_EMERGENCY_STOPPED_REASON}))
                 AND g.seq >= o.seq AND NOT starts_with(g.dedupe_key, ${key}))
           ORDER BY o.seq DESC LIMIT 1
           ON CONFLICT (dedupe_key) DO NOTHING
@@ -748,10 +770,15 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
       >(
         await db.execute(sql`
           SELECT ${place}, cc.channel_id AS "channelId", cc.link_id AS "linkId",
-            ${originPrivateNow(cc)} AS "originPrivate", pr.url, pr.state
+            pr.url, pr.state,
+            (SELECT json_build_object('workspaceId', cc.workspace_id,
+              'agentId', cc.agent_id, 'installationId', cc.installation_id,
+              'channelId', cc.channel_id, 'channels', ts.told_channel_ids,
+              'dm', false, 'personUserId', NULL)
+              ${fromToldSession("cc")}) AS told
           FROM code_channels cc ${installed}
           ${joinLatestPullRequest("cc.session_id")}
-          WHERE cc.state = 'open' AND cc.told_at IS NOT NULL AND ${shown}
+          WHERE cc.state = 'open' AND cc.told_at IS NOT NULL AND ${goesOn()}
             AND cc.next_attempt_at <= now()
             AND cc.pull_request_shown IS DISTINCT FROM pr.url || ' ' || pr.state
           ORDER BY cc.created_at LIMIT ${limit}`),
