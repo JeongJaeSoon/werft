@@ -1,9 +1,26 @@
 import { expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { ScriptedRun } from "./testing/scripted-run.ts";
 import {
   captureBudgetMs,
   END_REPORT_MS,
   INTERRUPT_CAPTURE_MS,
+  stopUncovered,
 } from "./yield-preflight.ts";
+
+test("a workspace that cannot be judged is worded as a log line is", async () => {
+  const name = `harbour-${crypto.randomUUID()}`;
+  const why = await stopUncovered(new ScriptedRun(), "resume", {
+    checkpoints: {
+      workspaceRefused: async () => {
+        await readFile(`/nowhere/${name}`);
+        return undefined;
+      },
+    },
+    timeouts: {},
+  });
+  expect(why).toBe("The workspace could not be judged: ENOENT: open");
+});
 
 /** The budget with `leftMs` of the drain to go. */
 const budget = (leftMs: number) =>
