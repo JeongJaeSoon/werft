@@ -784,13 +784,13 @@ describe("the new session's worker", () => {
   // Each unit takes another room in JSON; a pair may fall on either side of
   // the cut.
   test.each([
-    ["letters", "가"],
-    ["line ends", "\n"],
-    ["pairs", "🚀"],
+    ["letters", "가", ""],
+    ["line ends", "\n", ""],
+    ["pairs", "🚀", ""],
     ["pairs, one on", "🚀", "x"],
   ])(
     "is given the end of a last answer longer than all it may be given: %s",
-    async (_name, unit, odd = "") => {
+    async (_name, unit, odd) => {
       const long = `THE START${unit.repeat(130_000 / unit.length)}${odd}THE END`;
       await saidIn(source, "Write the report.", long);
       const { input } = await given(await carriedOn(await carry(outsider)));
@@ -801,7 +801,8 @@ describe("the new session's worker", () => {
       expect(long.endsWith(text)).toBe(true);
       expect(JSON.stringify(text).length).toBeGreaterThan(99_900);
       expect(JSON.stringify(text).length).toBeLessThanOrEqual(100_000);
-      expect(text.isWellFormed()).toBe(true);
+      // Throws on half of a pair.
+      expect(() => encodeURIComponent(text)).not.toThrow();
       expect(input.message).toContain(ONLY_THE_END);
       expect(input.message).toContain("Go on from here.");
     },

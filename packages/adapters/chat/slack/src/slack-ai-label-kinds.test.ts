@@ -354,7 +354,9 @@ describe("the AI line on outbox rows", () => {
                 -`\n\n${slackAiLabelText(locale)}`.length,
               );
               if (LONG.has(kind) && said !== slackOutboxText({ text })) {
-                expect(said).toEndWith(`…\n\n${slackCutLine({ locale })}`);
+                expect(said).toEndWith(
+                  `…\n\n${slackCutLine({ locale: locale ?? "en" })}`,
+                );
               }
               if (last?.blocks === undefined || last.blocks.length === 0) {
                 // Text alone only once Slack refused the blocks.
