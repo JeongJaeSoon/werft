@@ -17,7 +17,7 @@ describe("LoadFailure", () => {
     const en = draw(error, "en");
     expect(en).toContain("Could not load this");
     expect(en).toContain("The server is unavailable — try again shortly.");
-    expect(en).toContain("BACKEND_UNAVAILABLE");
+    expect(en).not.toContain("BACKEND_UNAVAILABLE");
     expect(en).not.toMatch(/[가-힣]/);
     expect(draw(error, "ja")).not.toMatch(/[가-힣]/);
   });

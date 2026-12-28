@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { scrollSideways } from "../foundations/scroll-sideways.ts";
 import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
 import { Link } from "../primitives/link.tsx";
 import { segmentTrackClassName } from "../primitives/segmented-control.tsx";
@@ -45,12 +46,13 @@ export function LinkTabs({
   const nav = useRef<HTMLElement>(null);
   const shown = useRef("");
   useEffect(() => {
-    const current = nav.current?.querySelector('[aria-current="page"]');
-    const now = `${current?.textContent} of ${nav.current?.textContent}`;
-    if (!current || shown.current === now) return;
+    const box = nav.current;
+    const current = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !current) return;
+    const now = `${current.textContent} of ${box.textContent}`;
+    if (shown.current === now) return;
     shown.current = now;
-    // Missing in a test's DOM.
-    current.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    scrollSideways(box, current, 16);
   });
   return (
     <nav
