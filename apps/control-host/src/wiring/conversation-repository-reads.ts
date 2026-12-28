@@ -1,4 +1,7 @@
-import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
+import {
+  type ConversationRuntimeTurn,
+  TALK_RECORD_TOOL,
+} from "@werft-ai/contracts";
 import {
   activeAgentCard,
   allowTurnRequestBytes,
@@ -24,7 +27,6 @@ import {
   createTalkRecordTool,
   createTopicSessionChecks,
   type FOLLOW_UP_WAKING,
-  TALK_RECORD_TOOL,
   type ThreadPostTexts,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
