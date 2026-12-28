@@ -1,10 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import { useSessions, useWerft } from "@werft-ai/react";
 import { useMinute } from "@werft-ai/react/components";
 import {
   Card,
-  MoreLink,
   Page,
   RowAction,
   Section,
@@ -17,16 +16,19 @@ import {
   agentCountsQuery,
   firstMembersQuery,
   invitesQuery,
-  myTeamsQuery,
 } from "../api/queries.ts";
-import { useHasPermission, useRole } from "../auth/guard.tsx";
-import { AdministeredAgents } from "../components/agent-admins.tsx";
+import { useHasPermission } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
-import { MyTeams } from "../components/my-teams.tsx";
-import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { HomeDayResult } from "./home-day-result.tsx";
-import { HomeCost, HomeNow } from "./home-figures.tsx";
+import { useInstallationLimits } from "./execution-now.tsx";
+import { HomeAgents } from "./home-agents.tsx";
+import { HomeCost } from "./home-cost.tsx";
+import {
+  overviewQuery,
+  useAgentMonths,
+  useOverviewReader,
+} from "./home-overview.ts";
 import {
   githubStep,
   type Step,
@@ -35,7 +37,7 @@ import {
   stateOf,
   useGitHubSkip,
 } from "./home-steps.ts";
-import { HomeTimeline } from "./home-timeline.tsx";
+import { HomeToday } from "./home-today.tsx";
 import { HomeTodos, useHomeTodos } from "./home-todos.tsx";
 import { settingsConnectionsQuery } from "./settings-entries.tsx";
 import { useGitHubSettings } from "./workspace-github-access.tsx";
@@ -49,18 +51,45 @@ const STEP_ACTION = {
 } as const satisfies Record<NonNullable<Step["to"]>, MessageKey>;
 
 /**
- * The bootstrap checklist until every step is done, then what runs now, what
- * waits on whoever looks after the workspace, the last 30 days' cost and what
- * changed since the reader last looked. Each checklist step is read from the
- * server: someone was invited once an invite exists or a second member
- * joined, an agent is ready once one has active settings, and a session
- * started once the viewer's own session list has one.
+ * The overview, for whoever looks after agents: a workspace admin all of them,
+ * an agent admin their own. Anyone else goes on to the inbox.
  */
 export function HomeScreen() {
   const { t } = useI18n();
+  const { reader, administered } = useOverviewReader();
+  if (reader === "none") return <Navigate to="/inbox" replace />;
+  return (
+    <Page title={t("nav.home")}>
+      {reader !== undefined ? (
+        <Overview admin={reader === "admin"} />
+      ) : administered.isError ? (
+        <LoadFailure
+          error={administered.error}
+          onRetry={() => void administered.refetch()}
+        />
+      ) : (
+        <HomeSkeleton />
+      )}
+    </Page>
+  );
+}
+
+/**
+ * What needs a person, today, the agents and the cost, under the bootstrap
+ * checklist until every step is done. Each step is read from the server:
+ * someone was invited once an invite exists or a second member joined, an
+ * agent is ready once one has active settings, and a session started once the
+ * viewer's own session list has one.
+ */
+function Overview({ admin }: { readonly admin: boolean }) {
   const { client } = useWerft();
-  const role = useRole();
   const now = useMinute(true);
+  const overview = useQuery(overviewQuery(client, now));
+  const limits = useInstallationLimits(admin);
+  const budgets = useAgentMonths(
+    admin,
+    (overview.data?.agents ?? []).map(({ agent }) => agent),
+  );
   // The server refuses these lists to anyone else; a member asks for none.
   const managesMembers = useHasPermission("member.manage");
   const managesAgents = useHasPermission("agent.manage");
@@ -180,58 +209,50 @@ export function HomeScreen() {
     (!installsGitHub || !githubApp.isPending) &&
     steps.some((step) => step.state !== "done");
 
-  const teams = useQuery(myTeamsQuery(client));
-  // The checklist and the to-dos sit above everything else and their height
+  // The to-dos and the checklist sit above everything else and their height
   // waits on these reads. Until they have answered the body is one
   // placeholder, so nothing drawn early is pushed down when they do. Once
   // shown it stays, through later reads and retries.
   const [settled, setSettled] = useState(false);
   if (
     !settled &&
-    todos.settled &&
-    [members, invites, agentCounts, sessions, teams].every(
-      (query) => !query.isLoading,
-    )
+    !todos.pending &&
+    [members, invites, agentCounts, sessions].every((query) => !query.isLoading)
   )
     setSettled(true);
 
+  if (!settled) return <HomeSkeleton />;
+  const shown = overview.data;
+  // Nothing has worked yet: the first steps are all there is to look at.
+  if (checklistShown && shown?.agents.length === 0)
+    return <Checklist steps={steps} failure={githubSkip.failure} />;
+  const scope = admin ? {} : { relation: "administered" as const };
   return (
-    <Page
-      title={t("nav.home")}
-      description={role === "admin" ? t("home.intro") : undefined}
-    >
-      {settled ? null : <HomeSkeleton />}
-      {/* Mounted from the start, so each section's own read is the one
-          already on its way rather than a second one asked when it shows. */}
-      <div hidden={!settled} className="contents">
-        <UnansweredAgentsNotice />
-        {checklistShown ? (
-          <Checklist steps={steps} failure={githubSkip.failure} />
-        ) : null}
-        <HomeDayResult />
-        <HomeNow now={now} />
-        <HomeTodos list={todos} />
-        <HomeCost />
-        <HomeTimeline />
-        {/* A workspace admin reaches every agent and team from the menu. */}
-        {role === "admin" ? null : (
-          <>
-            <AdministeredAgents showEmpty={false} />
-            {/* Without member.manage there is no 구성원 item in the sidebar;
-                this is the way to the teams list, so it stays even with no
-                team. */}
-            <MyTeams
-              showEmpty={!managesMembers}
-              action={
-                <MoreLink asChild size="control" arrow>
-                  <Link to="/members/teams">{t("home.teams.all")}</Link>
-                </MoreLink>
-              }
+    <>
+      {checklistShown ? (
+        <Checklist steps={steps} failure={githubSkip.failure} />
+      ) : null}
+      <HomeTodos list={todos} />
+      {shown ? (
+        <>
+          <HomeToday
+            day={shown.day}
+            limits={limits.isError ? undefined : limits.data}
+            scope={scope}
+          />
+          {shown.agents.length > 0 ? (
+            <HomeAgents
+              agents={shown.agents}
+              months={budgets.months}
+              admin={admin}
+              scope={scope}
+              now={now}
             />
-          </>
-        )}
-      </div>
-    </Page>
+          ) : null}
+        </>
+      ) : null}
+      {admin ? <HomeCost months={budgets.months} /> : null}
+    </>
   );
 }
 

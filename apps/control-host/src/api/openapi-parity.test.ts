@@ -65,6 +65,7 @@ import type {
   MemoryUnplacedService,
   MessageFileService,
   ModelCallService,
+  OverviewService,
   PendingRequestService,
   PullRequestService,
   RoutineService,
@@ -188,6 +189,7 @@ import {
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
 import { registerLaunchRecordRoutes } from "./routes/sessions/launch-records.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
+import { registerOverviewRoutes } from "./routes/sessions/overview.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
@@ -389,6 +391,7 @@ function apiApp() {
       registerMessageFileRoutes(router, {} as MessageFileService);
       registerTurnToolCallRoutes(router, {} as never);
       registerSessionHandoffRoutes(router, {} as never);
+      registerOverviewRoutes(router, {} as OverviewService);
       registerTimelineRoutes(router, {} as TimelineService);
       registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);

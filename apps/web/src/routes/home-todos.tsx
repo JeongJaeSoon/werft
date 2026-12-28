@@ -1,61 +1,67 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ApiError, unwrap } from "@werft-ai/client";
+import { unwrap } from "@werft-ai/client";
 import type {
-  AgentBudgetLimitResponse,
   AgentListItem,
   AgentSlackAction,
   ApiKeyView,
-  UsageBreakdownResponse,
 } from "@werft-ai/contracts";
 import {
   apiKeysQuery,
   linkedAccountsQuery,
-  pendingRequestsQuery,
-  queryKeysOf,
-  waitingSessionsQuery,
+  shadowDayResultsQuery,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
+  Button,
+  formatElapsed,
   formatRelativeTime,
+  ItemCount,
   MoreLink,
   Section,
+  StatusDot,
   Text,
-  Link as TextLink,
 } from "@werft-ai/ui";
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import { cloneElement, type ReactElement, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
-  administeredAgentsQuery,
   agentSlackActionsQuery,
   agentSummariesQuery,
   scopedKey,
 } from "../api/queries.ts";
-import { useHasPermission, useRole } from "../auth/guard.tsx";
+import { useHasPermission } from "../auth/guard.tsx";
+import {
+  ownerlessAgentsQuery,
+  useOwnerlessAttention,
+} from "../components/agent-ownerless.tsx";
 import { useInstallationStatusRead } from "../components/installation-notices.tsx";
-import { LoadFailure } from "../components/load-failure.tsx";
+import { failedRead, LoadFailure } from "../components/load-failure.tsx";
 import {
   SLACK_APPROVALS_PATH,
-  slackApprovalsTodo,
   useSlackApprovals,
 } from "../components/slack-approvals.tsx";
 import { useSlackOverduePurges } from "../components/slack-overdue-purges.tsx";
-import { useInboxCount } from "../components/work-nav.tsx";
-import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
+import { responseServersQuery } from "../components/unanswered-agents.tsx";
+import { knownCodeLabel, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { expiryState } from "./api-keys.tsx";
 import {
   openEgressRequestsQuery,
   useOpenEgressRequestCount,
 } from "./egress-allow-requests-data.ts";
-import { useInstallationLimits } from "./execution-now.tsx";
+import {
+  overviewQuery,
+  useAgentMonths,
+  useOverviewReader,
+} from "./home-overview.ts";
 import { settingsConnectionsQuery } from "./settings-entries.tsx";
 import { skillsQuery, usePendingSkillCount } from "./skills-data.ts";
-import { usagePeriod } from "./usage.tsx";
 
 // GET /v1/agents' cap on `ids` (contracts AGENT_IDS_MAX); this app imports
 // no contracts values.
 const NAMED_AGENTS_MAX = 100;
-const STALE_WAIT_MS = 30 * 60 * 1000;
+const NAMES_SHOWN = 3;
+const ROWS_SHOWN = 4;
 const LINK_SERVICE = {
   slack: { name: "Slack", use: "linked.use.slack" },
   github: { name: "GitHub", use: "linked.use.github" },
@@ -63,79 +69,11 @@ const LINK_SERVICE = {
 
 export interface Todo {
   readonly id: string;
+  /** Work has stopped over it, rather than waits. */
+  readonly stopped: boolean;
   readonly title: string;
-  readonly note: ReactNode;
-  readonly link: ReactElement;
-}
-
-/** The overview's 30 days, by agent: the cost card and the budget to-dos. */
-export function useAgentCosts() {
-  const { client } = useWerft();
-  const scope = useHasPermission("usage.installation_read")
-    ? "installation"
-    : "me";
-  const { since, until } = usagePeriod(30);
-  return useQuery({
-    queryKey: scopedKey(client, "home-usage-agents", scope, since, until),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/usage/breakdown", {
-          params: { query: { scope, since, until, by: "agent" } },
-        }),
-      ) as Promise<UsageBreakdownResponse>,
-    retry: false,
-  });
-}
-
-/**
- * The longest wait and how many sessions have waited long. Both stay unknown
- * unless one page holds every waiting session and every list answered: a
- * partial read would name the wrong request. With `agentId`, that agent's alone.
- */
-export function useWaits(now: number, live = true, agentId?: string) {
-  const { client } = useWerft();
-  const waiting = useQuery({
-    ...waitingSessionsQuery(client),
-    select: (page) =>
-      agentId === undefined
-        ? page
-        : {
-            ...page,
-            items: page.items.filter((item) => item.agent?.id === agentId),
-          },
-  });
-  // A failed refetch keeps the old page in data, so it must have succeeded.
-  const complete = waiting.isSuccess && waiting.data.next_cursor === null;
-  return useQueries({
-    queries: (waiting.data?.items ?? []).map((session) => ({
-      ...pendingRequestsQuery(client, session.id),
-      ...(live ? {} : { refetchInterval: false as const }),
-    })),
-    combine: (lists) => {
-      const settled =
-        !waiting.isLoading && lists.every((list) => !list.isLoading);
-      const reads = [waiting, ...lists];
-      // The page stopped short of every waiting session.
-      const partial = !!waiting.data?.next_cursor;
-      if (!complete || !lists.every((list) => list.isSuccess))
-        return { settled, reads, partial, known: false as const };
-      const staleBefore = new Date(now - STALE_WAIT_MS).toISOString();
-      const firsts = lists.flatMap((list) => {
-        const first = (list.data?.items ?? [])
-          .map((request) => request.created_at)
-          .sort()[0];
-        return first ? [first] : [];
-      });
-      return {
-        settled,
-        reads,
-        partial,
-        known: true as const,
-        oldest: firsts.sort()[0],
-        stale: firsts.filter((at) => at < staleBefore).length,
-      };
-    },
-  });
+  readonly note: string;
+  readonly link: ReactElement<{ className?: string }>;
 }
 
 /** What of a read says whether a to-do can be trusted to be absent. */
@@ -144,16 +82,6 @@ interface Read {
   readonly isError: boolean;
   readonly error: unknown;
   readonly refetch: () => unknown;
-}
-
-/**
- * A read that failed. One refused or not there is not: what it would list is
- * not the reader's to see.
- */
-export function failedRead(read: Read): boolean {
-  if (!read.isError) return false;
-  const code = read.error instanceof ApiError ? read.error.code : undefined;
-  return code !== "FORBIDDEN" && code !== "NOT_FOUND";
 }
 
 type SlackAsk = {
@@ -182,24 +110,32 @@ function slackAsks(agents: readonly AgentListItem[]): SlackAsk[][] {
   return [...kinds.values()];
 }
 
+function byAgent<T extends { readonly agent: { readonly id: string } }>(
+  items: readonly T[],
+): T[][] {
+  const agents = new Map<string, T[]>();
+  for (const item of items)
+    agents.set(item.agent.id, [...(agents.get(item.agent.id) ?? []), item]);
+  return [...agents.values()];
+}
+
 /**
- * What waits on whoever looks after the workspace, one row per kind. `live`
- * false reads each waiting session once, for a count that needs no beat.
+ * What waits on whoever looks after the workspace or some of its agents, one
+ * row per kind, what has stopped first.
  */
-export function useHomeTodos(now: number, live = true) {
+export function useHomeTodos(now: number) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
-  const format = OPERATIONS_MESSAGES[locale].format;
-  const role = useRole();
-  const operator = useHasPermission("usage.installation_read");
+  const { reader, administered } = useOverviewReader();
+  const admin = reader === "admin";
   const managesAgents = useHasPermission("agent.manage");
-  const administered = useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: role !== undefined && role !== "admin",
+  const overview = useQuery({
+    ...overviewQuery(client, now),
+    enabled: admin || reader === "agent_admin",
   });
   const slackActions = useQuery({
     ...agentSlackActionsQuery(client),
-    enabled: managesAgents || (administered.data?.items.length ?? 0) > 0,
+    enabled: managesAgents || reader === "agent_admin",
   });
   const slackApprovals = useSlackApprovals();
   const pendingSkills = usePendingSkillCount();
@@ -208,16 +144,21 @@ export function useHomeTodos(now: number, live = true) {
   const manages = useHasPermission("workspace.manage");
   const skills = useQuery(skillsQuery(client, manages));
   const egressRead = useQuery(openEgressRequestsQuery(client, manages));
-  const limits = useInstallationLimits(operator);
   const overdue = useSlackOverduePurges();
   const installation = useInstallationStatusRead();
-  const connections = useQuery(
-    settingsConnectionsQuery(
-      client,
-      useHasPermission("installation.settings.manage"),
-    ),
-  );
-  const waits = useWaits(now, live);
+  const installs = useHasPermission("installation.settings.manage");
+  const connections = useQuery(settingsConnectionsQuery(client, installs));
+  const servers = useQuery({
+    ...responseServersQuery(client),
+    enabled: installs,
+    retry: false,
+  });
+  const ownerless = useOwnerlessAttention().count;
+  const ownerlessAgents = useQuery({
+    ...ownerlessAgentsQuery(client),
+    enabled: ownerless > 0,
+  });
+  const dayResults = useQuery(shadowDayResultsQuery(client));
   const linked = useQuery(linkedAccountsQuery(client));
   const keys = useQuery(apiKeysQuery(client));
   // A key an admin gave an expiry shows from then, not only in its last week.
@@ -228,7 +169,13 @@ export function useHomeTodos(now: number, live = true) {
       (state === "soon" || (state === "later" && !!key.lifetime_applied_at))
     );
   });
-  const costs = useAgentCosts();
+  const named = [
+    ...new Set(expiring.flatMap((key) => (key.agent_id ? [key.agent_id] : []))),
+  ].slice(0, NAMED_AGENTS_MAX);
+  const agents = useQuery({
+    ...agentSummariesQuery(client, named),
+    enabled: managesAgents && named.length > 0,
+  });
   // Only this read tells of a call too large for what was left of a budget:
   // the use alone still shows room. The server lists the reader's own.
   const alerts = useQuery({
@@ -237,43 +184,25 @@ export function useHomeTodos(now: number, live = true) {
       (await unwrap(client.GET("/v1/agent-budget-alerts"))).items,
     retry: false,
   });
-  // A budget is read by workspace admins and the agent's admins alone.
-  const costAgents = costs.isError
-    ? []
-    : (costs.data?.rows.flatMap((row) =>
-        row.key !== null &&
-        (role === "admin" ||
-          administered.data?.items.some((agent) => agent.id === row.key))
-          ? [{ id: row.key, name: row.label ?? row.key }]
-          : [],
-      ) ?? []);
-  // The cost list may hold the reader's own use alone, and an agent reaches its
-  // lines on anyone's; whether it stands past one still is its budget's to say.
-  const budgetAgents = [
-    ...costAgents,
+  // The agents shown worked last; one past a line of its budget may not have.
+  const shown = overview.data?.agents.map(({ agent }) => agent) ?? [];
+  const budgets = useAgentMonths(admin, [
+    ...shown,
     ...(alerts.data ?? [])
-      .filter(({ agent_id }) => costAgents.every(({ id }) => id !== agent_id))
+      .filter(({ agent_id }) => shown.every(({ id }) => id !== agent_id))
       .map((alert) => ({ id: alert.agent_id, name: alert.agent_name })),
-  ];
-  const budgets = useQueries({
-    queries: budgetAgents.map((agent) => ({
-      queryKey: [...queryKeysOf(client).agent(agent.id), "budget-limit"],
-      queryFn: () =>
-        unwrap(
-          client.GET("/v1/agents/{id}/budget-limit", {
-            params: { path: { id: agent.id } },
-          }),
-        ) as Promise<AgentBudgetLimitResponse>,
-      retry: false,
-    })),
-  });
-  const named = [
-    ...new Set(expiring.flatMap((key) => (key.agent_id ? [key.agent_id] : []))),
-  ].slice(0, NAMED_AGENTS_MAX);
-  const agents = useQuery({
-    ...agentSummariesQuery(client, named),
-    enabled: managesAgents && named.length > 0,
-  });
+  ]);
+
+  const counted = (one: MessageKey, many: MessageKey, count: number) =>
+    t(count === 1 ? one : many, { count });
+  /** The first few names, then how many more there are. */
+  const namesOf = (names: readonly string[], total = names.length) =>
+    [
+      ...names.slice(0, NAMES_SHOWN),
+      ...(total > NAMES_SHOWN
+        ? [t("home.todo.moreNames", { count: total - NAMES_SHOWN })]
+        : []),
+    ].join(" · ");
 
   const todos: Todo[] = [];
 
@@ -281,13 +210,10 @@ export function useHomeTodos(now: number, live = true) {
   for (const line of overdue.lines)
     todos.push({
       id: `slack-overdue:${line.id}`,
+      stopped: true,
       title: line.title,
       note: line.note,
-      link: (
-        <Link to="/settings/workspace/integrations/slack">
-          {t("workspace.slackOverdue.open")}
-        </Link>
-      ),
+      link: <Link to="/settings/workspace/integrations/slack" />,
     });
 
   const keyTrouble =
@@ -297,17 +223,14 @@ export function useHomeTodos(now: number, live = true) {
   if (keyTrouble)
     todos.push({
       id: "key-service",
+      stopped: true,
       title: t("home.todo.keyService"),
       note: t("home.todo.keyServiceSince", {
         since: formatRelativeTime(keyTrouble.since, locale, now, {
           inSentence: true,
         }),
       }),
-      link: (
-        <Link to="/settings/workspace/model-connections">
-          {t("home.todo.toConnections")}
-        </Link>
-      ),
+      link: <Link to="/settings/workspace/model-connections" />,
     });
 
   for (const { id, state, refusals = [] } of connections.isError
@@ -320,148 +243,99 @@ export function useHomeTodos(now: number, live = true) {
     if (since === undefined || state === "disabled") continue;
     todos.push({
       id: `connection:${id}`,
-      title:
-        key === undefined
-          ? t("home.todo.modelsRefused", {
-              id,
-              models: said.map((refusal) => refusal.model).join(", "),
-            })
-          : t("home.todo.keyRefused", { id }),
-      note: t("settings.connections.refused.since", {
-        since: formatRelativeTime(since, locale, now, { inSentence: true }),
-      }),
-      link: (
-        <Link to="/settings/workspace/model-connections">
-          {t("home.todo.toConnections")}
-        </Link>
+      stopped: true,
+      title: t(
+        key === undefined ? "home.todo.modelsRefused" : "home.todo.keyRefused",
       ),
-    });
-  }
-
-  if (waits.known && waits.stale > 0 && waits.oldest)
-    todos.push({
-      id: "stale-wait",
-      title: t("home.todo.staleWait", { count: waits.stale }),
-      note: t("home.todo.staleWaitNote"),
-      link: (
-        <Link to="/sessions" search={{ status: "needs_input" }}>
-          {t("home.todo.toSessions")}
-        </Link>
-      ),
-    });
-
-  // A failed refetch keeps the old page, which may name fixed agents.
-  const slack =
-    slackActions.data && !slackActions.isError ? slackActions.data.items : [];
-  for (const asks of slackAsks(slack)) {
-    const [first] = asks;
-    if (!first) continue;
-    const { agent, action } = first;
-    const names = asks.map((ask) => ask.agent.name).join(", ");
-    const reason = knownCodeLabel(t, "agents.slackAction", action);
-    const cta = knownCodeLabel(t, "home.todo.cta", action);
-    const label = t("home.todo.ctaName", { action: cta, agent: agent.name });
-    todos.push({
-      id: `slack:${action}:${agent.id}`,
-      title:
-        asks.length === 1
-          ? t("home.todo.slack", { reason })
-          : t("home.todo.slackMany", { reason, count: asks.length }),
-      note: t("home.todo.note", {
-        agent: names,
-        effect: knownCodeLabel(t, "home.todo.effect", action, {
-          agent: agent.name,
+      note: [
+        id,
+        ...(key === undefined
+          ? [said.map((refusal) => refusal.model).join(", ")]
+          : []),
+        t("settings.connections.refused.since", {
+          since: formatRelativeTime(since, locale, now, { inSentence: true }),
         }),
-      }),
-      link:
-        asks.length > 1 ? (
-          <Link to="/agents">{t("home.todo.toAgents")}</Link>
-        ) : action === "managing_channel_unset" ? (
-          // The managing channel is the team's, so its fix is on the team's page.
-          <Link
-            to="/members/teams/$teamId"
-            params={{ teamId: agent.managing_team_id }}
-            aria-label={label}
-          >
-            {cta}
-          </Link>
-        ) : (
-          <Link
-            to="/agents/$id"
-            params={{ id: agent.id }}
-            search={{ tab: "slack" }}
-            aria-label={label}
-          >
-            {cta}
-          </Link>
-        ),
+      ].join(" · "),
+      link: <Link to="/settings/workspace/model-connections" />,
     });
   }
 
-  if (slackApprovals.approvals && slackApprovals.left > 0)
+  const unanswered = servers.isError ? undefined : servers.data?.unanswered;
+  if (unanswered)
     todos.push({
-      id: "slack-approvals",
-      ...slackApprovalsTodo(t, slackApprovals.approvals),
-      link: <Link to={SLACK_APPROVALS_PATH}>{t("slackApprovals.go")}</Link>,
+      id: "unanswered",
+      stopped: true,
+      title: t("conversationRuntimes.unanswered.title"),
+      note: namesOf(unanswered.agents.map((agent) => agent.name)),
+      link: <Link to="/settings/workspace/conversation-runtimes" />,
     });
 
-  const parked = slack.filter(
-    (agent) => (agent.summary?.parked_wait_count ?? 0) > 0,
-  );
-  if (parked.length > 0)
+  for (const routines of byAgent(
+    overview.isError ? [] : (overview.data?.stopped_routines ?? []),
+  )) {
+    const [first] = routines;
+    if (!first) continue;
+    const reasons = [...new Set(routines.map((one) => one.paused_reason))];
     todos.push({
-      id: "parked",
-      title: t("home.todo.parked", {
-        count: parked.reduce(
-          (sum, agent) => sum + (agent.summary?.parked_wait_count ?? 0),
-          0,
-        ),
-      }),
-      note: t("home.todo.note", {
-        agent: parked.map((agent) => agent.name).join(", "),
-        effect: t("home.todo.effect.parked"),
-      }),
+      id: `routines:${first.agent.id}`,
+      stopped: true,
+      title: counted(
+        "home.todo.routines.one",
+        "home.todo.routines",
+        routines.length,
+      ),
+      note: [
+        namesOf(routines.map((routine) => routine.name)),
+        first.agent.name,
+        // Several reasons are told on the tab, each at its routine.
+        ...(reasons.length === 1 && reasons[0]
+          ? [knownCodeLabel(t, "home.todo.routineStopped", reasons[0])]
+          : []),
+      ].join(" · "),
       link: (
-        <Link to="/sessions" search={{ status: "needs_input" }}>
-          {t("home.todo.cta.parked")}
-        </Link>
+        <Link
+          to="/agents/$id"
+          params={{ id: first.agent.id }}
+          search={{ tab: "routines" }}
+        />
       ),
     });
+  }
 
-  budgetAgents.forEach((agent, index) => {
-    const data = budgets[index]?.data;
-    if (!data) return;
-    const limit = data.limit.cost_usd;
-    const used = data.usage.cost_usd;
-    const alert = alerts.data?.find((alert) => alert.agent_id === agent.id);
+  for (const { id, name, limit, usage } of budgets.months) {
+    const used = usage.cost_usd;
+    const alert = alerts.data?.find((alert) => alert.agent_id === id);
     const stopped = used.stopped || alert?.percent === 100;
     // Refused for a call's size: the use, read since, may have reached the line.
     const short =
       alert?.short === true &&
       !(alert.percent === 100 ? used.stopped : used.agent_stopped);
     // An agent with a budget of 0 waits for one; it has not used one up.
-    if (limit === 0 || !(stopped || short || used.agent_stopped)) return;
+    if (limit.cost_usd === 0 || !(stopped || short || used.agent_stopped))
+      continue;
     const spent = used.spent + used.reserved;
-    const since = Date.parse(data.usage.period_start);
+    const since = Date.parse(usage.period_start);
     // The month's pace so far, carried to what is left of the limit.
-    const out = new Date(now + ((limit - spent) / spent) * (now - since));
+    const out = new Date(
+      now + ((limit.cost_usd - spent) / spent) * (now - since),
+    );
     todos.push({
-      id: `budget:${agent.id}`,
+      id: `budget:${id}`,
+      stopped,
       title: t(
         short
-          ? stopped
-            ? "home.todo.budgetShort"
-            : "home.todo.budgetStoppedShort"
+          ? "home.todo.budgetShort"
           : stopped
             ? "home.todo.budgetOut"
             : "home.todo.budgetStopped",
-        {
-          agent: agent.name,
-          percent: Math.floor((spent / limit) * 100),
-        },
+        { agent: name, percent: Math.floor((spent / limit.cost_usd) * 100) },
       ),
       note: short
-        ? t("home.todo.budgetShortNote")
+        ? t(
+            stopped
+              ? "home.todo.budgetShortNote"
+              : "home.todo.budgetStoppedShortNote",
+          )
         : stopped || spent <= 0
           ? t("home.todo.budgetOutNote")
           : t("home.todo.budgetPace", {
@@ -470,46 +344,179 @@ export function useHomeTodos(now: number, live = true) {
                 day: "numeric",
               }).format(out),
             }),
+      link: admin ? (
+        <Link to="/operations/limits" />
+      ) : (
+        <Link
+          to="/agents/$id"
+          params={{ id }}
+          search={{ tab: "settings" }}
+          hash="set-budget"
+        />
+      ),
+    });
+  }
+
+  const waits = overview.isError ? undefined : overview.data?.long_waits;
+  if (waits && waits.sessions > 0) {
+    const others = waits.people.length - NAMES_SHOWN;
+    todos.push({
+      id: "long-waits",
+      stopped: false,
+      title: counted(
+        "home.todo.longWaits.one",
+        "home.todo.longWaits",
+        waits.sessions,
+      ),
+      note: [
+        ...waits.people
+          .slice(0, NAMES_SHOWN)
+          .map(
+            (person) =>
+              `${person.display_name ?? t("home.overview.unknown")} ${person.sessions}`,
+          ),
+        ...(others > 0 ? [t("home.todo.morePeople", { count: others })] : []),
+        ...(waits.oldest_at
+          ? [
+              t("home.todo.longest", {
+                age: formatElapsed(waits.oldest_at, locale, now),
+              }),
+            ]
+          : []),
+      ].join(" · "),
+      link: (
+        <Link
+          to="/sessions"
+          search={{
+            pick: "waiting",
+            ...(admin ? {} : { relation: "administered" }),
+          }}
+        />
+      ),
+    });
+  }
+
+  // A failed refetch keeps the old page, which may name fixed agents.
+  const slack =
+    slackActions.data && !slackActions.isError ? slackActions.data.items : [];
+  for (const asks of slackAsks(slack)) {
+    const [first] = asks;
+    if (!first) continue;
+    const { agent, action } = first;
+    const names = namesOf(asks.map((ask) => ask.agent.name));
+    const reason = knownCodeLabel(t, "agents.slackAction", action);
+    todos.push({
+      id: `slack:${action}:${agent.id}`,
+      stopped: action === "events_failed" || action === "reinstall",
+      title:
+        action === "channel_pending"
+          ? counted(
+              "home.todo.channels.one",
+              "home.todo.channels",
+              asks.reduce(
+                (sum, ask) =>
+                  sum + (ask.agent.summary?.pending_channel_count || 1),
+                0,
+              ),
+            )
+          : asks.length === 1
+            ? t("home.todo.slack", { reason })
+            : t("home.todo.slackMany", { reason, count: asks.length }),
+      note: `${names} · ${knownCodeLabel(t, "home.todo.effect", action, {
+        agent: agent.name,
+      })}`,
+      link:
+        asks.length > 1 ? (
+          <Link to="/agents" />
+        ) : action === "managing_channel_unset" ? (
+          // The managing channel is the team's, so its fix is on the team's page.
+          <Link
+            to="/members/teams/$teamId"
+            params={{ teamId: agent.managing_team_id }}
+          />
+        ) : (
+          <Link
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            search={{ tab: "slack" }}
+          />
+        ),
+    });
+  }
+
+  if (slackApprovals.approvals && slackApprovals.left > 0)
+    todos.push({
+      id: "slack-approvals",
+      stopped: false,
+      title: counted(
+        "home.todo.approvals.one",
+        "home.todo.approvals",
+        slackApprovals.left,
+      ),
+      note: namesOf(
+        slackApprovals.approvals.items
+          .filter((app) => app.state !== "approved")
+          .map((app) => app.agent.name),
+        slackApprovals.left,
+      ),
+      link: <Link to={SLACK_APPROVALS_PATH} />,
+    });
+
+  for (const result of dayResults.isError ? [] : (dayResults.data?.items ?? []))
+    todos.push({
+      id: `day-result:${result.agent_id}`,
+      stopped: false,
+      title: t("home.todo.dayResult", { agent: result.name }),
+      note: t("home.todo.dayResultNote", {
+        judged: result.judged,
+        speak: result.would_speak,
+      }),
       link: (
         <Link
           to="/agents/$id"
-          params={{ id: agent.id }}
-          search={{ tab: "settings" }}
-        >
-          {t("home.todo.toBudget")}
-        </Link>
-      ),
-    });
-  });
-
-  if (pendingSkills > 0)
-    todos.push({
-      id: "skills",
-      title: t("skills.home.title", { count: pendingSkills }),
-      note: t("skills.home.note"),
-      link: (
-        <Link
-          to="/settings/workspace/skills"
-          aria-label={t("skills.home.ctaName")}
-        >
-          {t("skills.home.cta")}
-        </Link>
+          params={{ id: result.agent_id }}
+          search={{ tab: "slack" }}
+        />
       ),
     });
 
   if (egress > 0)
     todos.push({
       id: "egress",
-      title: t("networkAccess.requests.marker", { count: egress }),
+      stopped: false,
+      title: counted("home.todo.egress.one", "home.todo.egress", egress),
       note: t("home.todo.egressNote"),
       link: (
         <Link
           to="/settings/workspace/network-access"
           search={{ tab: "requests" }}
-        >
-          {t("home.todo.toNetwork")}
-        </Link>
+        />
       ),
+    });
+
+  if (ownerless > 0)
+    todos.push({
+      id: "ownerless",
+      stopped: false,
+      title: counted(
+        "home.todo.ownerless.one",
+        "home.todo.ownerless",
+        ownerless,
+      ),
+      note: namesOf(
+        (ownerlessAgents.data?.items ?? []).map(({ agent }) => agent.name),
+        ownerless,
+      ),
+      link: <Link to="/agents/ownerless" />,
+    });
+
+  if (pendingSkills > 0)
+    todos.push({
+      id: "skills",
+      stopped: false,
+      title: t("skills.home.title", { count: pendingSkills }),
+      note: t("skills.home.note"),
+      link: <Link to="/settings/workspace/skills" />,
     });
 
   if (expiring.length > 0) {
@@ -521,35 +528,33 @@ export function useHomeTodos(now: number, live = true) {
         : t("apiKeys.kind.personal"));
     todos.push({
       id: "keys",
+      stopped: false,
       title: t("home.todo.keys", { count: expiring.length }),
-      note: expiring.map((key, index) => (
-        <Fragment key={key.id}>
-          {index > 0 ? " · " : null}
-          <TextLink asChild>
-            <Link
-              to="/account"
-              hash={key.kind === "personal" ? "api-keys" : "agent-keys"}
-            >
-              {keyName(key)}
-            </Link>
-          </TextLink>{" "}
-          {t(
-            key.lifetime_applied_at
-              ? "home.todo.keyLifetimeApplied"
-              : "home.todo.keyExpires",
-            {
-              when: formatRelativeTime(key.expires_at ?? "", locale, now, {
-                future: true,
-                inSentence: true,
-              }),
-            },
-          )}
-        </Fragment>
-      )),
+      note: expiring
+        .map(
+          (key) =>
+            `${keyName(key)} ${t(
+              key.lifetime_applied_at
+                ? "home.todo.keyLifetimeApplied"
+                : "home.todo.keyExpires",
+              {
+                when: formatRelativeTime(key.expires_at ?? "", locale, now, {
+                  future: true,
+                  inSentence: true,
+                }),
+              },
+            )}`,
+        )
+        .join(" · "),
       link: (
-        <Link to="/account" hash="api-keys">
-          {t("home.todo.toKeys")}
-        </Link>
+        <Link
+          to="/account"
+          hash={
+            expiring.some((key) => key.kind === "personal")
+              ? "api-keys"
+              : "agent-keys"
+          }
+        />
       ),
     });
   }
@@ -564,6 +569,7 @@ export function useHomeTodos(now: number, live = true) {
   if (unlinked.length > 0)
     todos.push({
       id: "unlinked",
+      stopped: false,
       title: t("home.todo.unlinked", {
         services: unlinked
           .map((provider) => LINK_SERVICE[provider].name)
@@ -572,66 +578,39 @@ export function useHomeTodos(now: number, live = true) {
       note: unlinked
         .map((provider) => t(LINK_SERVICE[provider].use))
         .join(" · "),
-      link: (
-        <Link to="/account" hash="linked-accounts">
-          {t("home.todo.toLink")}
-        </Link>
-      ),
-    });
-
-  const mentions = limits.isError
-    ? undefined
-    : limits.data?.usage.mentions_waiting;
-  if (mentions && mentions.count > 0)
-    todos.push({
-      id: "mentions",
-      title: t("home.mentionsWaiting.title"),
-      note: t(
-        mentions.count === 1
-          ? "home.mentionsWaiting.body.one"
-          : "home.mentionsWaiting.body",
-        {
-          count: format.count(mentions.count),
-          since: mentions.oldest_received_at
-            ? formatRelativeTime(mentions.oldest_received_at, locale, now, {
-                inSentence: true,
-              })
-            : "",
-        },
-      ),
-      link: <Link to="/agents">{t("home.todo.toAgents")}</Link>,
+      link: <Link to="/account" hash="linked-accounts" />,
     });
 
   const reads: readonly Read[] = [
-    ...waits.reads,
     administered,
+    overview,
     slackActions,
     slackApprovals.read,
     skills,
     egressRead,
-    limits,
     keys,
     linked,
     overdue.read,
     installation,
     connections,
-    costs,
+    servers,
+    ownerlessAgents,
+    dayResults,
     alerts,
-    ...budgets,
+    ...budgets.reads,
   ];
 
   return {
-    todos,
+    todos: [
+      ...todos.filter((todo) => todo.stopped),
+      ...todos.filter((todo) => !todo.stopped),
+    ],
     /** Reads that failed, to say so and to ask again. */
     unread: reads.filter(failedRead),
     /** Some read has not answered yet. */
     pending: reads.some((read) => read.isLoading),
-    /** A list went on past the page read, so there may be more. */
-    morePages: {
-      sessions: waits.partial,
-      agents: !!slackActions.data?.more,
-    },
-    settled: waits.settled && !slackActions.isLoading && !keys.isLoading,
+    /** The agents went on past the page read, so there may be more. */
+    moreAgents: !!slackActions.data?.more,
   };
 }
 
@@ -645,63 +624,107 @@ export function todoCount({
   todos,
   unread,
   pending,
-  morePages,
+  moreAgents,
 }: HomeTodoList): number | string | undefined {
   if (pending || todos.length === 0) return undefined;
-  return unread.length > 0 || morePages.sessions || morePages.agents
-    ? `${todos.length}+`
-    : todos.length;
+  return unread.length > 0 || moreAgents ? `${todos.length}+` : todos.length;
 }
 
-/** The to-do list, and where the viewer's own requests are answered. */
 export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
   const { t } = useI18n();
-  const inbox = useInboxCount();
-  const { todos, unread, pending, morePages } = list;
-  const complete = !morePages.sessions && !morePages.agents;
+  const { todos, unread, pending, moreAgents } = list;
+  const [open, setOpen] = useState(false);
+  const rows = useRef<HTMLUListElement>(null);
+  // A button in the place of one row would hide no less than it takes.
+  const shown =
+    open || todos.length === ROWS_SHOWN + 1
+      ? todos
+      : todos.slice(0, ROWS_SHOWN);
+  const left = todos.length - shown.length;
+  const more = () => {
+    flushSync(() => setOpen(true));
+    rows.current?.querySelectorAll("a")[ROWS_SHOWN]?.focus();
+  };
   return (
-    <Section className="min-w-0" title={t("home.todo.title")}>
-      <ul aria-label={t("home.todo.title")} className="m-0 list-none p-0">
-        {todos.map((todo) => (
-          <li key={todo.id} className="grid min-w-0 gap-1 py-3">
-            <Text className="font-medium">{todo.title}</Text>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              <Text variant="meta" className="[overflow-wrap:anywhere]">
-                {todo.note}
-              </Text>
-              <MoreLink asChild size="control" arrow>
-                {todo.link}
-              </MoreLink>
-            </div>
-          </li>
-        ))}
-        {/* Nothing to do is said only once every list was read whole. */}
-        {todos.length === 0 && unread.length === 0 && complete ? (
-          <li className="py-3">
-            <Text variant="meta">
-              {t(pending ? "home.todo.checking" : "home.todo.empty")}
-            </Text>
-          </li>
-        ) : null}
-        {morePages.sessions ? (
-          <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-3">
-            <Text variant="meta">{t("home.todo.moreSessions")}</Text>
-            <MoreLink asChild size="control" arrow>
-              <Link to="/sessions" search={{ status: "needs_input" }}>
-                {t("home.todo.toSessions")}
-              </Link>
-            </MoreLink>
-          </li>
-        ) : null}
-        {morePages.agents ? (
-          <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-3">
-            <Text variant="meta">{t("home.todo.moreAgents")}</Text>
-            <MoreLink asChild size="control" arrow>
-              <Link to="/agents">{t("home.todo.toAgents")}</Link>
-            </MoreLink>
-          </li>
-        ) : null}
-      </ul>
+    <Section
+      className="min-w-0"
+      title={t("home.todo.title")}
+      badge={<ItemCount count={todoCount(list)} countLabel={undefined} />}
+    >
+      {todos.length > 0 ? (
+        <ul
+          ref={rows}
+          aria-label={t("home.todo.title")}
+          className="m-0 list-none border-t p-0"
+        >
+          {shown.map((todo) => (
+            <li key={todo.id} className="border-b">
+              {cloneElement(
+                todo.link,
+                {
+                  className:
+                    "grid min-h-(--werft-row-min-height) grid-cols-[minmax(0,1fr)_--spacing(4)] items-center gap-x-3 gap-y-0.5 py-3 text-inherit no-underline hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 md:grid-cols-[minmax(0,32fr)_minmax(0,68fr)_--spacing(4)] md:gap-x-6 md:py-2",
+                },
+                <span
+                  key="title"
+                  className="flex min-w-0 items-baseline gap-2 text-pretty break-keep font-medium [overflow-wrap:anywhere]"
+                >
+                  <StatusDot
+                    status={todo.stopped ? "failed" : "wait"}
+                    className="-translate-y-px"
+                  />
+                  <span className="min-w-0">
+                    <span className="sr-only">
+                      {t(
+                        todo.stopped ? "home.todo.stopped" : "home.todo.waits",
+                      )}{" "}
+                    </span>
+                    {todo.title}
+                  </span>
+                </span>,
+                <Text
+                  key="note"
+                  as="span"
+                  variant="sub"
+                  className="col-start-1 text-pretty break-keep pl-4 [overflow-wrap:anywhere] md:col-start-2 md:pl-0"
+                >
+                  {todo.note}
+                </Text>,
+                <ChevronRight
+                  key="go"
+                  aria-hidden="true"
+                  className="size-4 text-subtle-foreground max-md:col-start-2 max-md:row-span-2 max-md:row-start-1"
+                />,
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {left > 0 ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="mt-3 max-md:min-h-11 max-md:w-full"
+          onClick={more}
+        >
+          {t("home.todo.more", { count: left })}
+        </Button>
+      ) : null}
+      {/* Nothing to do is said only once every list was read whole. */}
+      {todos.length === 0 && unread.length === 0 && !moreAgents ? (
+        <Text variant="sub">
+          {t(pending ? "home.todo.checking" : "home.todo.empty")}
+        </Text>
+      ) : null}
+      {moreAgents ? (
+        <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <Text variant="meta">{t("home.todo.moreAgents")}</Text>
+          <MoreLink asChild size="control" arrow>
+            <Link to="/agents">{t("home.agents.all")}</Link>
+          </MoreLink>
+        </div>
+      ) : null}
       {unread[0] ? (
         <LoadFailure
           kept={true}
@@ -712,18 +735,6 @@ export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
           }}
         />
       ) : null}
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Text variant="meta">
-          {inbox === undefined
-            ? t("home.todo.mine")
-            : t("home.todo.mineCount", {
-                count: `${inbox.count}${inbox.more ? "+" : ""}`,
-              })}
-        </Text>
-        <MoreLink asChild size="control" arrow>
-          <Link to="/inbox">{t("home.todo.toInbox")}</Link>
-        </MoreLink>
-      </div>
     </Section>
   );
 }

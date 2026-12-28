@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type {
+  OverviewResponse,
   UsageBreakdownResponse,
   UsagePeopleResponse,
   UsageSeriesResponse,
@@ -250,6 +251,41 @@ describe("데모 픽스처", () => {
     });
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
       expect(within(table).getByText(name)).toBeDefined();
+  });
+
+  test("현황의 숫자는 눌러서 여는 목록의 수와 같다", async () => {
+    const { day, agents, long_waits } =
+      answer<OverviewResponse>("/v1/overview");
+    const demoFetch = createDemoFetch(demo);
+    const listed = async (path: string) =>
+      (
+        (await (
+          await demoFetch(`https://demo.example.test${path}`)
+        ).json()) as { items: unknown[] }
+      ).items.length;
+    const since = new Date().toISOString();
+    const lists = {
+      finished: `/v1/sessions?finished_since=${since}&limit=50`,
+      failed: `/v1/sessions?failed_since=${since}&limit=50`,
+      replies: `/v1/conversation-replies?since=${since}&limit=50`,
+      running: "/v1/sessions?status=running&limit=50",
+    };
+    for (const [figure, path] of Object.entries(lists))
+      expect([figure, await listed(path)]).toEqual([
+        figure,
+        day[figure as keyof typeof lists],
+      ]);
+    expect(await listed("/v1/sessions?long_wait=true&limit=50")).toBe(
+      long_waits.sessions,
+    );
+    for (const figure of ["finished", "failed", "replies", "running"] as const)
+      expect(total(agents, (agent) => agent[figure])).toBe(day[figure]);
+    for (const { agent, finished } of agents.filter((row) => row.finished > 0))
+      expect(
+        await listed(
+          `/v1/sessions?finished_since=${since}&agent_id=${agent.id}&limit=50`,
+        ),
+      ).toBe(finished);
   });
 
   // The inbox clock starts just before the fetch's, so a request recorded

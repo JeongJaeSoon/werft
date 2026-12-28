@@ -206,10 +206,16 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "routine.name",
     "routine_source.name",
     "routines.name",
+    "stopped_routines.name",
     "type.name",
     "type_name",
   ],
-  "a file": ["files.name", "getMemoryUnplacedFile.name", "unread_files.name"],
+  "a file": [
+    "files.name",
+    "getMemoryUnplacedFile.name",
+    "unread_files.name",
+    "uploadFile.name",
+  ],
   "a model, a figure or a choice": [
     "details.name",
     "env.name",

@@ -65,7 +65,6 @@ import {
   isNotNull,
   isNull,
   max,
-  not,
   sql,
 } from "drizzle-orm";
 import {
@@ -135,6 +134,7 @@ import { continuationCancelled, continuedTurn } from "./continued-turn.ts";
 import { answeredCreate } from "./create-session-replay.ts";
 import { cutOffInputEdited } from "./cut-off-input.ts";
 import { continuesFromSave, messageTakesOn } from "./cut-turn-wait.ts";
+import { askedPersonSince } from "./day-outcomes.ts";
 import { drainAttention } from "./drain.ts";
 import { unconfirmedWorkOf } from "./ending-rows.ts";
 import {
@@ -198,7 +198,7 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
-import { LAST_TURN_CUT_OFF, sessionFilter } from "./session-fleet.ts";
+import { lastTurnCutOff, sessionFilter } from "./session-fleet.ts";
 import {
   forkLinksOf,
   lockCopiedFork,
@@ -1227,6 +1227,8 @@ export function createPostgresSessionReader(
     rows: {
       session: SessionRow;
       awaiting: NonNullable<SessionRecord["awaiting"]>;
+      /** Of a list read with `finished_since` alone. */
+      askedPerson?: boolean | null;
       lastEventAt: Date | null;
     }[],
     // READ_AT of the statement that read awaiting.
@@ -1258,7 +1260,7 @@ export function createPostgresSessionReader(
         await executor
           .select({ id: sessions.id })
           .from(sessions)
-          .where(and(inArray(sessions.id, ids), LAST_TURN_CUT_OFF))
+          .where(and(inArray(sessions.id, ids), lastTurnCutOff("true")))
       ).map((row) => row.id),
     );
     const firstTurnOf = (session: SessionRow) =>
@@ -1324,7 +1326,7 @@ export function createPostgresSessionReader(
       ));
     const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
-    return rows.map(({ session: row, awaiting, lastEventAt }) => {
+    return rows.map(({ session: row, awaiting, askedPerson, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
         .filter((turn) => turn.status !== "queued")
@@ -1384,6 +1386,7 @@ export function createPostgresSessionReader(
         ...(costSeen?.has(row.id) === false
           ? {}
           : { cost_usd: row.costUsd.toFixed(6) }),
+        ...(typeof askedPerson === "boolean" && { asked_person: askedPerson }),
         last_event_at: lastEventAt?.toISOString() ?? null,
         created_at: row.createdAt.toISOString(),
         updated_at: row.updatedAt.toISOString(),
@@ -1430,6 +1433,7 @@ export function createPostgresSessionReader(
               session: sessions,
               cursorAt: CREATED_AT_TEXT,
               awaiting: awaitingOfSession(db),
+              askedPerson: askedPersonSince(query.finished_since),
               lastEventAt: LAST_EVENT_AT,
               readAt: READ_AT,
             })
@@ -1437,11 +1441,7 @@ export function createPostgresSessionReader(
             .where(
               and(
                 sessionFilter(db, sources, ownerId, query, viewer),
-                query.last_turn_cut_off === undefined
-                  ? undefined
-                  : query.last_turn_cut_off === "true"
-                    ? LAST_TURN_CUT_OFF
-                    : not(LAST_TURN_CUT_OFF),
+                lastTurnCutOff(query.last_turn_cut_off),
                 cursor
                   ? sql`(${sessions.createdAt}, ${sessions.id}) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
                   : undefined,

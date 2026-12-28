@@ -60,7 +60,6 @@ import {
   createPostgresSlackSettingsStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
-  createPostgresTimelineStore,
   createPostgresTurnInterrupts,
   createPostgresWebFetchPreflightSetting,
   createPostgresWorkerPendingStore,
@@ -132,7 +131,6 @@ import {
   createSettingsConsoleService,
   createSkillRepositoryService,
   createSkillService,
-  createTimelineService,
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
@@ -339,6 +337,7 @@ import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
+import { registerOverviewRoutesOn } from "./overview-wiring.ts";
 import {
   internalRouteOriginFromEnv,
   packagesMinReleaseAgeDaysOf,
@@ -425,7 +424,6 @@ import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerRestartRoutes } from "./routes/sessions/restart.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
-import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { createConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-approvals.ts";
@@ -2118,12 +2116,11 @@ const app = createApiApp({
       handoffs: handoffs.reader,
     });
     registerSessionShareRoutes(router, shares, sessions);
-    registerTimelineRoutes(
+    registerOverviewRoutesOn(
+      db,
       router,
-      createTimelineService({
-        authorization,
-        store: createPostgresTimelineStore(db),
-      }),
+      authorization,
+      slackLookups.startChannels,
     );
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);

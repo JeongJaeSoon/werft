@@ -45,7 +45,7 @@ import { GitHubTileMark, SlackMark } from "../../components/brand-marks.tsx";
 import { lookedUpText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { useWaits } from "../home-todos.tsx";
+import { useWaits } from "../now-figures.tsx";
 import { useSessionRowStatus, WaitWords } from "../session-overview.tsx";
 import { sessionCountsQuery } from "../sessions.tsx";
 import { usagePeriod, usageSummaryQuery } from "../usage.tsx";
@@ -89,7 +89,7 @@ function Figures({ agentId }: { readonly agentId: string }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const now = useMinute(true);
-  const waits = useWaits(now, true, agentId);
+  const waits = useWaits(agentId);
   const counts = useQuery(sessionCountsQuery(client, { agent_id: agentId }));
   const count = (status: "running" | "needs_input"): Reading =>
     counts.isError
@@ -114,7 +114,7 @@ function Figures({ agentId }: { readonly agentId: string }) {
         label={t("agent.glance.waiting")}
         value={count("needs_input")}
         note={
-          waits.known && waits.oldest ? (
+          waits.oldest ? (
             <span className="text-(color:--werft-tone-attention-fg)">
               {t("home.now.oldest", {
                 age: formatElapsed(waits.oldest, locale, now),

@@ -573,7 +573,10 @@ function outcomeNotes(
  * The channel by its name; that it is a private one to who is not in it; and
  * only that it was a channel where its name is not known or not to be told.
  */
-function placeText(t: Translate, row: Turn): string {
+export function placeText(
+  t: Translate,
+  row: Pick<Turn, "place" | "slack_channel">,
+): string {
   const channel = row.slack_channel;
   if (row.place !== "channel" || !channel) return t(PLACE_LABEL[row.place]);
   return channel.name === null
@@ -581,12 +584,12 @@ function placeText(t: Translate, row: Turn): string {
     : t("agent.conversations.place.named", { channel: channel.name });
 }
 
-function Requester({
+export function Requester({
   row,
   people,
   nameOf,
 }: {
-  readonly row: Turn;
+  readonly row: Pick<Turn, "requester">;
   readonly people: readonly NamedPerson[];
   readonly nameOf: ReadonlyMap<string, string>;
 }) {
@@ -608,7 +611,7 @@ function Requester({
 
 function requesterLabel(
   t: Translate,
-  row: Turn,
+  row: Pick<Turn, "requester">,
   nameOf: ReadonlyMap<string, string>,
 ): string {
   const { requester } = row;

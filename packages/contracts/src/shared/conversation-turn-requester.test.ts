@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { conversationTurnRequesterSchema } from "./conversation-turns.ts";
+import { conversationTurnRequesterSchema } from "./conversation-turn-requester.ts";
 
 describe("a conversation turn's requester as the list reads it", () => {
   test("the kinds it knows keep their own shape", () => {
