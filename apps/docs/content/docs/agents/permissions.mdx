@@ -190,7 +190,7 @@ PR 열기는 승인 자격과 별개다. 세션에 입력을 보낼 수 있으�
 - 활성 구성원이 없는 팀으로 담당 팀을 바꾸거나 새 에이전트를 만드는 경우(생성 시 `agent_ids`는 빈 배열)
 - 보관 팀이 담당하는 에이전트에서 마지막 관리자(사람·팀)를 해제하는 경우(일반 담당 팀은 개인·팀 관리자를 모두 해제 가능)
 
-팀 역할 변경은 막지 않는다. 담당 팀인 팀을 삭제하면 `409 TEAM_MANAGES_AGENTS`가 반환되므로 먼저 각 에이전트의 담당 팀을 옮기거나 보관한다. 구성원 비활성화는 막지 않으며, 그 결과 담당 팀에 활성 구성원이 남지 않은 에이전트는 응답의 `agents_left_without_admin`(`{id, name}`, 비활성화한 사람의 워크스페이스만)과 콘솔 알림에 표시된다. 이 상태에서 루틴의 일처럼 워크스페이스 어드민이 답할 수 없는 승인 요청이 생기면 `409 NO_APPROVER`로 거절된다.
+팀 역할 변경은 막지 않는다. 담당 팀인 팀을 삭제하면 `409 TEAM_MANAGES_AGENTS`가 반환되므로 먼저 각 에이전트의 담당 팀을 옮기거나 에이전트를 삭제한다(삭제는 되돌릴 수 없고 기억도 지워진다). 구성원 비활성화는 막지 않으며, 그 결과 담당 팀에 활성 구성원이 남지 않은 에이전트는 응답의 `agents_left_without_admin`(`{id, name}`, 비활성화한 사람의 워크스페이스만)과 콘솔 알림에 표시된다. 이 상태에서 루틴의 일처럼 워크스페이스 어드민이 답할 수 없는 승인 요청이 생기면 `409 NO_APPROVER`로 거절된다.
 
 ### 담당 팀을 바꾸면 [#change-team]
 
@@ -285,7 +285,7 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 ### 관리자 없는 에이전트
 
-활성 상태인 개인 관리자, 관리자 팀의 구성원, 담당 팀의 구성원(보관 팀은 `lead`)이 한 명도 남지 않으면 `ownerless: true`가 된다(워크스페이스 어드민과 보관된 에이전트는 제외). `ownerless_since`는 플랫폼이 몇 초 간격의 배치로 기록하며, 관리자가 다시 생기면 `ownerless`는 즉시 `false`, `ownerless_since`는 다음 갱신에서 `null`이 된다. `GET /v1/agents?ownerless=true`와 `GET /v1/agents/counts`의 `ownerless`로 조회할 수 있다.
+활성 상태인 개인 관리자, 관리자 팀의 구성원, 담당 팀의 구성원(보관 팀은 `lead`)이 한 명도 남지 않으면 `ownerless: true`가 된다(워크스페이스 어드민과 삭제된 에이전트는 제외). `ownerless_since`는 플랫폼이 몇 초 간격의 배치로 기록하며, 관리자가 다시 생기면 `ownerless`는 즉시 `false`, `ownerless_since`는 다음 갱신에서 `null`이 된다. `GET /v1/agents?ownerless=true`와 `GET /v1/agents/counts`의 `ownerless`로 조회할 수 있다.
 
 멈추지 않은 에이전트는 관리자가 없어도 웹·API·Slack·에이전트 키로 새 세션과 기존 세션을 계속 실행한다. 필요하면 멈추거나 키를 회수하고, 아래 순서로 관리자를 복구한다.
 
@@ -296,7 +296,7 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 | 상태 · 코드 (관리자 지정) | 원인 |
 | --- | --- |
 | `403` | API 키 호출 (웹 세션 어드민 전용) |
-| `404` | 보관된 에이전트(`deleted_at` 있음) 또는 워크스페이스에 없는 사람·팀 |
+| `404` | 삭제된 에이전트(`deleted_at` 있음) 또는 워크스페이스에 없는 사람·팀 |
 | `409 AGENT_NOT_OWNERLESS` | 이미 관리자가 있거나 `deleted_at` 없이 `status`만 `archived`인 에이전트 |
 | `409 ADMIN_SUBJECT_INACTIVE` | 비활성 사용자, 보관 팀, 활성 구성원 없는 팀 (동시 변경 `team_no_active_member` 시 재시도) |
 | `409 REVISION_CONFLICT` | 활성 구성원 20명 이상 팀에서 잠금 경합 3회 발생 (재시도) |

@@ -1,9 +1,9 @@
 ---
 title: "Create an agent and its change history"
-description: Create an agent in the web console, edit its card, use its saved settings, switch or go back to them from the change history, and archive the agent.
+description: Create an agent in the web console, edit its card, use its saved settings, switch or go back to them from the change history, and delete the agent.
 ---
 
-This guide shows workspace members and administrators how to create an agent in the web console, test its saved settings in a preview, use them as the current settings, and archive the agent.
+This guide shows workspace members and administrators how to create an agent in the web console, test its saved settings in a preview, use them as the current settings, and delete the agent.
 
 An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). A card saved together with a model connection (`connection_id`) makes up **saved settings**, and the ones the agent uses now are its **current settings**. When you change and save the settings of a published agent, they become the current settings at once, and sessions under way use them from their next turn. Settings used before stay in the console's **Change history**. In the API, `active_settings_id` is the ID of the current settings. Behavioral instructions live in the repository's `AGENTS.md` or `CLAUDE.md` and instruction settings ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
 
@@ -27,7 +27,7 @@ You can change the managing team or add and remove administrators later on the a
 
 ## Save settings and use them as the current settings
 
-Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and archiving are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active member; admins pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Permissions](/agents/permissions)).
+Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and deleting the agent are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active member; admins pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Permissions](/agents/permissions)).
 
 | Refused when | Cause |
 | --- | --- |
@@ -62,8 +62,8 @@ Check **`activation`**, not `status`, to determine whether people can talk to an
 | `activation` value | Meaning |
 | --- | --- |
 | `active` | Has current settings and accepts sessions |
-| `draft` | Not archived, but no current settings yet (unpublished draft) |
-| `inactive` | Paused or archived |
+| `draft` | No current settings yet (unpublished draft) |
+| `inactive` | Paused |
 
 Treat any unrecognized `activation` value as not switched on.
 
