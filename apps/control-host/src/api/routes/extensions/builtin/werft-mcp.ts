@@ -54,11 +54,14 @@ export type WerftMcpPartDeps = {
   waitArms: WaitArmStore;
   waitReader: Pick<WaitGitHubReader, "readToArm">;
   waitEndTextOf: WaitEndText;
+  waitReadErrorOf: Parameters<typeof waitPart>[0]["readErrorOf"];
   waits?: typeof WAITS;
   accountNeeds: AccountNeedStore;
   threadPosts: ThreadPostStore;
   /** What Slack says of a channel before a post goes there. */
   channels: ThreadPostChannels;
+  /** Where the screens an error names are; null when no console is known. */
+  consoleOrigin: string | null;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
 
@@ -114,6 +117,8 @@ export function werftMcpParts(
             store: deps.waitArms,
             reader: deps.waitReader,
             endTextOf: deps.waitEndTextOf,
+            readErrorOf: deps.waitReadErrorOf,
+            consoleOrigin: deps.consoleOrigin,
           }),
         ]),
 

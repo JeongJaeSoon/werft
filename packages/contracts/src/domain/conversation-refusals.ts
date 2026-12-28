@@ -2,9 +2,6 @@ import {
   CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
   type ConversationRepositoryReadRefusal,
 } from "../conversations/repository-reads.ts";
-import { CHANNEL_READ_TOOL_VALUES } from "../domain/channel-reads.ts";
-import type { ConversationWaitRefusal } from "../domain/conversation-waits.ts";
-import type { FollowUpSetRefusal } from "../domain/follow-ups.ts";
 import {
   type AgentError,
   type AgentPlace,
@@ -15,7 +12,10 @@ import type {
   ConversationReadToolRefusal,
   ConversationReadToolResponse,
   ScheduledWorkRefusal,
-} from "./conversation-runtime.ts";
+} from "../worker-protocol/conversation-runtime.ts";
+import { CHANNEL_READ_TOOL_VALUES } from "./channel-reads.ts";
+import type { ConversationWaitRefusal } from "./conversation-waits.ts";
+import type { FollowUpSetRefusal } from "./follow-ups.ts";
 
 type Facts = {
   /** The latest and the earliest time a reminder can be set for now. */

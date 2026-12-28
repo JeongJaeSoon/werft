@@ -3,6 +3,7 @@
 
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
+  errorResult,
   FIND_WORK_TOOL,
   type FindWorkPlace,
   type FoundWork,

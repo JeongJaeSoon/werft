@@ -11,7 +11,8 @@ export * from "./shared/index.ts";
 // Not through shared/index.ts: it loads agents/, which loads shared/index.ts.
 export * from "./shared/present-action.ts";
 export * from "./surface/index.ts";
-export * from "./worker-protocol/conversation-refusals.ts";
+// Not through domain/index.ts: it loads shared/, which loads that.
+export * from "./domain/conversation-refusals.ts";
 export * from "./worker-protocol/conversation-runtime.ts";
 export * from "./worker-protocol/index.ts";
 export * from "./waits/wait-words.ts";

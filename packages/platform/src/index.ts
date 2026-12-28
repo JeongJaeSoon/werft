@@ -293,6 +293,7 @@ export * from "./waits/session-restarts.ts";
 export * from "./waits/wait-end.ts";
 export * from "./waits/wait-github-read.ts";
 export * from "./waits/wait-pass.ts";
+export { waitReadError } from "./waits/wait-read-error.ts";
 export * from "./waits/wait-rules.ts";
 export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";

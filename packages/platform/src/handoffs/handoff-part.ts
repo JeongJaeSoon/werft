@@ -4,8 +4,10 @@ import {
   type HandoffState,
   type SessionId,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import {
+  errorResult,
   type WerftMcpCall,
   type WerftMcpPart,
   type WerftMcpTool,
@@ -20,7 +22,6 @@ import {
   givingTools,
   handoffWriting,
   noTurn,
-  refused,
   said,
   showsOthersWork,
   writingOf,
@@ -106,9 +107,7 @@ export function handoffPart(deps: {
       );
       return written.outcome === "written"
         ? said(told(written.state))
-        : refused(
-            "Not sent: you asked something already and its answer has not come, or this work is over. End the turn.",
-          );
+        : errorResult(agentError("HANDOFF_NOT_OPEN"));
     };
   const ask = writeBack("ask", (state) =>
     state === "held"

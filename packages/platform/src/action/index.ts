@@ -5,3 +5,4 @@ export { signBuiltinMcpGrant } from "./github/github-mcp-server.ts";
 export { judgeGiver, judgeGiverSafely } from "./tools/approval.ts";
 export { hiddenFields, maskedFieldsError } from "./tools/approval-fields.ts";
 export { switchedOff } from "./tools/dispatch.ts";
+export { switchOffError, toolErrorOf } from "./tools/tool-error.ts";

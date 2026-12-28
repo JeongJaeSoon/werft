@@ -19,6 +19,7 @@ import {
 } from "../../access-control/index.ts";
 import {
   GitHubCallError,
+  GitHubGateError,
   GitHubUnavailableError,
 } from "../../github/ports/github-gate.ts";
 import { MERGE_STATE_FACTS } from "../change-request/pull-request-service.ts";
@@ -239,6 +240,13 @@ export function toolErrorOf(
   error: unknown,
   place: AgentPlace,
 ): AgentError | null {
+  if (error instanceof GitHubGateError) {
+    const id = error.receiptId;
+    return agentError(plainCodeOf(error.reasonCode) ?? "FORBIDDEN", {
+      place,
+      id,
+    });
+  }
   if (!(error instanceof SessionServiceError)) {
     return outsideError(error, undefined, place);
   }

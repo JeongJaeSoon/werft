@@ -1,10 +1,12 @@
 import type { AuthorizationSubject } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
 } from "../../../access-control/index.ts";
 import {
+  errorResult,
   type WerftMcpCall,
   type WerftMcpPart,
   type WerftMcpPartContext,
@@ -349,15 +351,12 @@ export function statusPart(
         async call(_args, call) {
           const facts = await deps.store.factsOf(call);
           if (facts === null) {
-            return {
-              isError: true,
-              content: [
-                {
-                  type: "text",
-                  text: "This session runs no agent, so it has no status to read.",
-                },
-              ],
-            };
+            return errorResult(
+              agentError("NOT_FOUND", {
+                next: "stop",
+                fill: { what: "agent behind this session" },
+              }),
+            );
           }
           const status = await werftStatusOf(
             { authorization: deps.authorization, version: context.version },

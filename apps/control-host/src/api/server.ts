@@ -1594,7 +1594,7 @@ const work = wireWorkFinding({
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   werftMcpStores(
-    { ...slackReads, slack: slackBotApi, access },
+    { ...slackReads, slack: slackBotApi, access, consoleOrigin },
     installationConfig,
     github,
     tools,

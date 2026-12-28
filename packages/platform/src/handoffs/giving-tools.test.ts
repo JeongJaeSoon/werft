@@ -77,8 +77,8 @@ test("an answer goes by the person whose turn it is, and a turn of another's is 
     JSON.stringify(
       await answer.call({ handoff_id: randomUUID(), answer: "Net." }, null),
     );
-  expect(await answered()).toContain("Say here, once");
-  expect(await answered()).toContain("do not say it again");
+  expect(await answered()).not.toContain("said here before");
+  expect(await answered()).toContain("said here before");
   expect(asked.map(({ askerUserId }) => askerUserId)).toEqual([
     turn.asker?.userId ?? null,
     turn.asker?.userId ?? null,

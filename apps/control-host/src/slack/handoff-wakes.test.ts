@@ -218,7 +218,7 @@ describe("work handed on from a thread", () => {
     await w.runNext(REPLY);
     const other = { kind: "slack_user", id: "U0OTHER" } as const;
     const told: string[] = [];
-    for (const words of ["Say here, once", "do not say it again"]) {
+    for (const toldBefore of [false, true]) {
       const { turnId } = await w.askedTurn(thread.topicId, other);
       told.push(turnId);
       await h.within(turnId, async (held) => {
@@ -227,7 +227,8 @@ describe("work handed on from a thread", () => {
           answer: "Last year.",
         });
         expect(answer.isError).toBe(true);
-        expect(answer.text).toContain(words);
+        expect(answer.text).toContain('"code":"handoff_not_theirs"');
+        expect(answer.text.includes("was said here before")).toBe(toldBefore);
       });
       await w.answered(turnId);
     }
@@ -439,9 +440,9 @@ describe("a woken turn that decided nothing", () => {
 });
 
 describe("[보안] which turn of a conversation hands work on", () => {
-  const refusedWith = (answer: ToolAnswer, words: string) => {
+  const refusedWith = (answer: ToolAnswer, code: string) => {
     expect(answer.isError).toBe(true);
-    expect(answer.text).toContain(words);
+    expect(answer.text).toContain(`"code":"${code}"`);
   };
 
   test.each([
@@ -450,7 +451,7 @@ describe("[보안] which turn of a conversation hands work on", () => {
   ])("none in a channel %s", async (_name, sharing) => {
     h.now.sharing = sharing;
     const { answer } = await askedToHand(await w.newThread());
-    refusedWith(answer, "another organization may read the channel");
+    refusedWith(answer, "shared_channel");
     expect(await h.given()).toEqual([]);
   });
 
@@ -466,7 +467,7 @@ describe("[보안] which turn of a conversation hands work on", () => {
     );
     refusedWith(
       await h.within(turnId, (held) => h.handOff(held, receiver)),
-      "has not linked their Werft account",
+      "account_not_linked",
     );
     expect(await h.given()).toEqual([]);
   });
@@ -477,7 +478,7 @@ describe("[보안] which turn of a conversation hands work on", () => {
     await sql("DELETE FROM conversation_engagements");
     refusedWith(
       await h.within(turnId, (held) => h.handOff(held, receiver)),
-      "no person asked for this work",
+      "no_person_asked",
     );
   });
 
@@ -497,7 +498,7 @@ describe("[보안] which turn of a conversation hands work on", () => {
     await sql("UPDATE conversation_follow_ups SET woken_turn_id = $1", turnId);
     refusedWith(
       await h.within(turnId, (held) => h.handOff(held, receiver)),
-      "something you waited for started this turn",
+      "started_by_a_wait",
     );
     expect(await h.given()).toEqual([]);
   });
@@ -531,17 +532,14 @@ describe("[보안] which turn of a conversation hands work on", () => {
     );
     refusedWith(
       await h.within(turnId, (held) => h.handOff(held, receiver)),
-      "one-to-one conversation on the web",
+      "web_conversation",
     );
   });
 
   test("none that read another channel this thread may not be told of; one it may keeps guests out of the work", async () => {
     const thread = await w.newThread();
     h.now.reads = { open: false, elsewhere: true, channels: ["C0OTHER"] };
-    refusedWith(
-      (await askedToHand(thread)).answer,
-      "you read messages of another channel",
-    );
+    refusedWith((await askedToHand(thread)).answer, "read_elsewhere");
     expect(await h.given()).toEqual([]);
     h.now.reads = { open: true, elsewhere: true, channels: ["C0OTHER"] };
     const { turnId, answer } = await askedToHand(await w.newThread());

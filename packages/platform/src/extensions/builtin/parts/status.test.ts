@@ -533,7 +533,7 @@ describe("the status tool", () => {
       isError: true,
       content: [
         {
-          text: "The Werft server could not answer this call. Try it again.",
+          text: expect.stringContaining('"next":"retry_later"'),
         },
       ],
     });

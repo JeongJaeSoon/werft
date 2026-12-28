@@ -1,21 +1,18 @@
 import { randomUUID } from "node:crypto";
 import {
   ciReadRepositorySchema,
-  type GitHubRefusal,
   pullRequestNumberSchema,
   type SessionId,
   TASK_INTERPRETATION_TEXT_MAX,
   type WaitId,
 } from "@werft-ai/contracts";
-import { z } from "zod";
-import { SharedToolsError } from "../../../access-control/index.ts";
-import { ForgeCredentialError } from "../../../action/ports/forge.ts";
-import { dataBlock } from "../../../data-block.ts";
 import {
-  GitHubCallError,
-  GitHubGateError,
-  GitHubUnavailableError,
-} from "../../../github/ports/github-gate.ts";
+  type AgentError,
+  type AgentPlace,
+  agentError,
+} from "@werft-ai/contracts/agent-error";
+import { z } from "zod";
+import { dataBlock } from "../../../data-block.ts";
 import type { WaitGitHubReader, WaitSubject } from "../../../waits/index.ts";
 import type {
   WaitArmRefusal,
@@ -24,6 +21,7 @@ import type {
   WaitEndText,
 } from "../../../waits/ports/wait-arm-store.ts";
 import {
+  errorResult,
   type WerftMcpPart,
   type WerftMcpToolResult,
   werftTool,
@@ -108,63 +106,33 @@ const DESCRIPTION = [
   'For example: "fix CI until it passes", "address the review when it comes", "once this is merged, write the release note".',
 ].join(" ");
 
-const REFUSED: Record<WaitArmRefusal, string> = {
-  no_turn: "no turn of this session is running.",
-  no_person:
-    "no person asked for this turn, so there would be no one to tell how it ended. A wait starts only in a turn a person or a routine asked for.",
-  no_budget:
-    "this agent has no monthly budget, or a budget of 0, and work it goes on with by itself is paid from that budget. Tell the person: an admin can set the agent's budget in the Werft console, and then they can ask again.",
-  turned_off:
-    "a person turned off the wait that started this turn. Finish what you can now, and do not wait again unless a person asks.",
-  restarted:
-    "a person started this session over while this turn ran, so its work is no longer wanted. End the turn.",
-  past_end:
-    "the time to stop waiting has passed. Say in your reply how far the work got.",
-  outsider:
-    "a guest, or someone who could not be confirmed, took part in this work, so GitHub is not watched for it. Say in your reply what is left, and that a member of the workspace can ask for it again later or as new work.",
+const armError = (reason: WaitArmRefusal, place: AgentPlace): AgentError => {
+  switch (reason) {
+    case "no_turn":
+      return agentError("NO_TURN_YET");
+    case "no_person":
+      return agentError("NO_PERSON_ASKED");
+    case "no_budget":
+      return agentError("BUDGET_FOR_OWN_WORK", {
+        place,
+        fill: { why: "it has none, or one of 0" },
+      });
+    case "turned_off":
+      return agentError("PERSON_TURNED_OFF", { fill: { what: "wait" } });
+    case "restarted":
+      return agentError("WORK_NOT_WANTED");
+    case "past_end":
+      return agentError("TIME_NOT_TAKEN", {
+        next: "stop",
+        fill: { problem: "the time to stop waiting has passed." },
+      });
+    case "outsider":
+      return agentError("GUEST_TOOK_PART");
+  }
 };
-
-const GITHUB_REFUSED: Partial<Record<GitHubRefusal, string>> = {
-  github_disabled: "GitHub is off for this agent.",
-  repository_not_allowed:
-    "this session may not work on that repository. Only the session's own repository, or another its agent's GitHub settings allow, can be waited on.",
-  repository_none:
-    "this session has no repository of its own. Name one in `repository`.",
-  feature_off:
-    'reading CI is off for this agent. A workspace admin turns on "Edit workflow files and see CI results" in the agent\'s GitHub settings.',
-  over_workspace_ceiling:
-    "the workspace's GitHub settings do not allow this read for any agent. Only a workspace admin can change them.",
-};
-
-/** What a failed read is told as, or null for a fault of ours. */
-function readFailure(error: unknown): string | null {
-  if (error instanceof GitHubGateError) {
-    return `Refused: ${GITHUB_REFUSED[error.reasonCode] ?? `GitHub settings do not allow it (${error.reasonCode}).`}`;
-  }
-  if (error instanceof SharedToolsError) return `Refused: ${error.message}`;
-  // GitHub answers the checks of a commit it does not hold with 422.
-  if (
-    error instanceof GitHubCallError &&
-    (error.status === 404 || error.status === 422)
-  ) {
-    return "Refused: GitHub has no such commit or pull request in that repository.";
-  }
-  if (
-    error instanceof GitHubCallError ||
-    error instanceof GitHubUnavailableError ||
-    error instanceof ForgeCredentialError
-  ) {
-    return "Not waiting: GitHub could not be read just now. Try again later in this turn.";
-  }
-  return null;
-}
 
 const said = (text: string): WerftMcpToolResult => ({
   content: [{ type: "text", text }],
-});
-const refused = (text: string): WerftMcpToolResult => ({
-  isError: true,
-  ...said(text),
 });
 
 /**
@@ -175,7 +143,11 @@ export function waitPart(deps: {
   store: WaitArmStore;
   reader: Pick<WaitGitHubReader, "readToArm">;
   endTextOf: WaitEndText;
+  /** What a failed read is told as; null for a fault of the server's own. */
+  readErrorOf: (error: unknown) => AgentError | null;
+  consoleOrigin: string | null;
 }): WerftMcpPart {
+  const place = { consoleOrigin: deps.consoleOrigin };
   type Found = Pick<WaitArmRequest, "target" | "reading"> | WerftMcpToolResult;
 
   async function find(
@@ -226,7 +198,7 @@ export function waitPart(deps: {
             }
             const outsider = await deps.store.readRefused(call);
             if (outsider !== null) {
-              return refused(`Refused: ${REFUSED[outsider]}`);
+              return errorResult(armError(outsider, place));
             }
             let found: Found;
             try {
@@ -237,9 +209,9 @@ export function waitPart(deps: {
                 ...subject,
               });
             } catch (error) {
-              const why = readFailure(error);
+              const why = deps.readErrorOf(error);
               if (why === null) throw error;
-              return refused(why);
+              return errorResult(why);
             }
             if (!("target" in found)) return found;
             const outcome = await deps.store.arm(call, {
@@ -249,7 +221,7 @@ export function waitPart(deps: {
               until: args.until === undefined ? null : new Date(args.until),
             });
             if (outcome.outcome === "refused") {
-              return refused(`Refused: ${REFUSED[outcome.reason]}`);
+              return errorResult(armError(outcome.reason, place));
             }
             return said(
               [

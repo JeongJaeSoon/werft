@@ -215,6 +215,8 @@ beforeEach(async () => {
         },
       },
       waitEndTextOf: async (_asker, at) => at.toISOString(),
+      waitReadErrorOf: () => null,
+      consoleOrigin: null,
       logger: { warn() {} },
       channels: {
         sharing: { sharingOf: async () => null },

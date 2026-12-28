@@ -290,7 +290,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "Nothing was sent: this handoff waits for no message now. It may be over or answered already, or wait until the person who asked for the work writes.",
   ),
   HANDOFF_NOT_THEIRS: asksRequester(
-    "Nothing was sent: only the person who asked for this work can {act}, and this turn is not theirs. What was said here is not for that agent, later either.",
+    "Nothing was sent: only the person who asked for this work can {act}, and this turn is not theirs. What was said here is not for that agent, later either.{told}",
   ),
   READ_ELSEWHERE: asksRequester(
     "Nothing was sent: this turn read messages of another channel, which are not told on here, so nothing written after them goes out. The person can ask for this part on its own.",

@@ -1,11 +1,13 @@
 import { isRecord, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { maskSecretsIn } from "../../text-checks.ts";
 import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
-import type {
-  WerftMcpCall,
-  WerftMcpPart,
-  WerftMcpPrompt,
-  WerftMcpTool,
+import {
+  errorResult,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  type WerftMcpPrompt,
+  type WerftMcpTool,
 } from "./part.ts";
 
 /**
@@ -249,15 +251,13 @@ export function createWerftMcpServer(deps: {
           return answer(await tool.call(params.arguments, call));
         } catch (error) {
           fault(tool.name, error);
-          return answer({
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: "The Werft server could not answer this call. Try it again.",
-              },
-            ],
-          });
+          return answer(
+            errorResult(
+              agentError("INTERNAL_ERROR", {
+                next: tool.writes ? "check_first" : "retry_later",
+              }),
+            ),
+          );
         }
       }
       case "resources/list":

@@ -139,6 +139,7 @@ const FIGURES = "no words";
 
 const READER_WAYS: Record<string, string> = {
   "checkpoints/checkpoint-store.ts": ITSELF,
+  "conversations/find-work.ts": SEEN,
   "handoffs/handoff-withheld.ts": SEEN,
   "limits/exchange-budget.ts": ITSELF,
   "limits/workspace-limit.ts": ITSELF,

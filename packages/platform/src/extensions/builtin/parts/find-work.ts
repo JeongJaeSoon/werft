@@ -1,6 +1,8 @@
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import { maskSecretsIn } from "../../../text-checks.ts";
 import {
+  errorResult,
   toolInputSchema,
   type WerftMcpTool,
   type WerftMcpToolResult,
@@ -171,10 +173,6 @@ const answered = (value: Record<string, unknown>): WerftMcpToolResult => ({
   content: [{ type: "text", text: JSON.stringify(value) }],
   structuredContent: value,
 });
-const refused = (text: string): WerftMcpToolResult => ({
-  isError: true,
-  content: [{ type: "text", text }],
-});
 
 const shownWork = (work: FoundWork): Record<string, unknown> => ({
   id: work.id,
@@ -212,7 +210,7 @@ export function findWorkTool<Call, Place, Work extends FoundWork>(deps: {
    */
   keep(call: Call, place: Place, works: readonly Work[]): Promise<boolean>;
 }): WerftMcpTool<Call> {
-  const ended = () => refused("This turn has ended, so it reads no more.");
+  const ended = () => errorResult(agentError("TURN_OVER"));
   return werftTool({
     ...definition,
     async call(args, call: Call) {

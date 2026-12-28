@@ -1,7 +1,7 @@
 import type { ConversationReadTool } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { ownAccountsUsedIn } from "../sessions/index.ts";
+import { ownAccountsUsedIn, wordsFrom } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // What a DM's topic read of tasks that used its person's own MCP accounts, and
@@ -83,8 +83,10 @@ async function readBy(
 }
 
 /**
- * The sessions, and those they were copied from, however far back, with the
- * work each was told of in turn.
+ * The sessions, with the work each was told of in turn. A session tells on what
+ * it held of the ones its words came from, but only what they were told of
+ * before it took them; they are not named, since `ownAccountsUsedIn` goes back
+ * to them itself.
  */
 async function toldOf(
   db: Database,
@@ -92,18 +94,20 @@ async function toldOf(
 ): Promise<string[]> {
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`
-      WITH RECURSIVE held(id) AS (
-        SELECT unnest(${uuids(sessionIds)})
+      WITH RECURSIVE held(id, until, source) AS (
+        SELECT unnest(${uuids(sessionIds)}), 'infinity'::timestamptz, false
         UNION
-        SELECT next.id FROM held CROSS JOIN LATERAL (
-          SELECT s.forked_from_session_id AS id FROM sessions s
-          WHERE s.id = held.id AND s.forked_from_session_id IS NOT NULL
+        SELECT next.* FROM held CROSS JOIN LATERAL (
+          SELECT f.source_id, s.created_at, true
+          FROM ${wordsFrom} f JOIN sessions s ON s.id = f.session_id
+          WHERE f.session_id = held.id
           UNION ALL
-          SELECT w.work_id FROM agent_work_reads w
-          WHERE w.session_id = held.id
+          SELECT w.work_id, 'infinity'::timestamptz, false
+          FROM agent_work_reads w
+          WHERE w.session_id = held.id AND w.read_at <= held.until
         ) next
       )
-      SELECT id::text FROM held`),
+      SELECT DISTINCT id::text FROM held WHERE NOT source`),
   );
   return rows.map((row) => row.id);
 }

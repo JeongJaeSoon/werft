@@ -11,10 +11,15 @@ import {
   type ListUsableAgentsResponse,
   type UsableAgent,
 } from "@werft-ai/contracts";
+import {
+  agentError,
+  type PlainAgentErrorCode,
+} from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import { dataBlock } from "../data-block.ts";
 import {
+  errorResult,
   toolInputSchema,
   type WerftMcpTool,
   type WerftMcpToolResult,
@@ -118,42 +123,25 @@ export const givingToolDefinitions = (): ConversationHandoffTool[] =>
     input_schema: toolInputSchema(input),
   }));
 
-const REFUSED: Readonly<Record<HandOffRefusal, string>> = {
-  not_asked_by_person:
-    "no person asked for this work, and only what a person asked for can be handed to another agent. Do what you can yourself.",
-  account_not_linked:
-    "the person who asked has not linked their Werft account, so nobody can say which agents they may use. Say so, and that they can ask again once it is linked.",
-  not_a_person_turn:
-    "something you waited for started this turn, not a person. Do what you can yourself, and say in your reply what another agent could take on once a person asks for it.",
-  handed_work:
-    "another agent handed you this work, and it cannot be handed on again.",
-  shared_channel:
-    "another organization may read the channel your answers go to, or nobody could confirm that none does. Tell the person, who can ask for it in a channel of the company's own.",
-  web_conversation:
-    "work cannot be handed on from a one-to-one conversation on the web.",
-  read_elsewhere:
-    "you read messages of another channel in this turn, which may not be told where you answer, so nothing written after them can be handed on. Tell the person, who can ask for this part on its own.",
-  repeats:
-    "you and that agent said the same to each other too often without getting further. Tell the person what is missing; once they write, you can hand work to it again.",
-};
+const REFUSED = {
+  not_asked_by_person: "NO_PERSON_ASKED",
+  account_not_linked: "ACCOUNT_NOT_LINKED",
+  not_a_person_turn: "STARTED_BY_A_WAIT",
+  handed_work: "HANDED_WORK",
+  shared_channel: "SHARED_CHANNEL",
+  web_conversation: "WEB_CONVERSATION",
+  read_elsewhere: "READ_ELSEWHERE",
+  repeats: "HANDOFF_CIRCLES",
+} as const satisfies Record<HandOffRefusal, PlainAgentErrorCode>;
 
 export const said = (...lines: string[]): WerftMcpToolResult => ({
   content: [{ type: "text", text: lines.join("\n") }],
 });
-export const refused = (text: string): WerftMcpToolResult => ({
-  isError: true,
-  ...said(text),
-});
 const refusedFor = (reason: HandOffRefusal) =>
-  refused(`Refused: ${REFUSED[reason]}`);
+  errorResult(agentError(REFUSED[reason]));
 
-export const noTurn = () =>
-  refused(
-    "Refused: no turn is running here, or a person is stopping it. End the turn.",
-  );
-const UNUSABLE = `Refused: there is no agent with that id the person who asked can use. Take an id that \`${HANDOFF_AGENTS_TOOL}\` answers.`;
-const ASKER_REFUSED =
-  "Refused: the person who asked for this work may not start work here now, so none can be handed on for them. Tell them so.";
+/** None is running, or a person is stopping it. */
+export const noTurn = () => errorResult(agentError("TURN_OVER"));
 
 const STATE_WORDS: Readonly<Record<Exclude<HandoffState, "ended">, string>> = {
   opening: "It is about to start.",
@@ -162,9 +150,6 @@ const STATE_WORDS: Readonly<Record<Exclude<HandoffState, "ended">, string>> = {
     "The agent asked you something and waits for your answer, in a turn of the person who asked for the work.",
   held: "The agent asked you something. Your answer is taken only once the person who asked for the work writes here.",
 };
-
-const NOT_ASKER =
-  "Not sent: only the person who asked for this work can answer what the other agent asked, and this turn is not theirs. Do not send that agent what was said here, later either.";
 
 /** The text as it is kept and told on, and what names it. */
 export function writingOf(text: string, ...names: string[]): HandoffWriting {
@@ -221,7 +206,7 @@ function wordOf({ withheld, wordWithheld, word }: ShownHandoff): string {
   if (word === null) return "It wrote nothing yet.";
   if (withheld) return `What it wrote is left out: ${WITHHELD}.`;
   if (wordWithheld) {
-    return `What it wrote is left out: ${REFUSED.shared_channel}`;
+    return "What it wrote is left out: another organization may read the channel your answers go to, or nobody could confirm that none does.";
   }
   // What it was written from counts as read only in the turn that took it.
   if (!word.told) return "What it wrote comes to you in a message.";
@@ -320,7 +305,7 @@ export function givingTools<Call>(
         const forbidden =
           error instanceof SessionServiceError && error.code === "FORBIDDEN";
         if (!forbidden) throw error;
-        return refused(ASKER_REFUSED);
+        return errorResult(agentError("ASKER_MAY_NOT_START"));
       }
     } while (cursor !== undefined);
     return found.filter(({ id }) => id !== turn.agentId);
@@ -362,7 +347,10 @@ export function givingTools<Call>(
         const usable = await usableAgents(turn, call);
         if (!Array.isArray(usable)) return usable;
         const receiver = usable.find(({ id }) => id === args.agent_id);
-        if (receiver === undefined) return refused(UNUSABLE);
+        if (receiver === undefined) {
+          const what = `agent with that id among those \`${HANDOFF_AGENTS_TOOL}\` lists`;
+          return errorResult(agentError("NOT_FOUND", { fill: { what } }));
+        }
         const { again, ...written } = args;
         const held = await place.holds?.(call, {
           does: "handOff",
@@ -389,14 +377,16 @@ export function givingTools<Call>(
               `Handed to ${quotedAgent(receiver.name)} as handoff ${handed.id}. Hand on what else you mean to, then finish this turn: a new one starts here with what comes back.`,
             );
           case "handed_before":
-            return refused(
-              [
-                "Not handed on: this turn runs one again that was cut off, and that one had handed this agent work already, whose answer comes to you:",
-                ...handed.earlier.map(
-                  ({ id, title }) => `- ${id}: ${JSON.stringify(title ?? "")}`,
-                ),
-                `If you mean other work than that, call \`${HAND_OFF_TOOL}\` with \`again\` true.`,
-              ].join("\n"),
+            return errorResult(
+              agentError("HANDOFF_BEFORE", {
+                fill: {
+                  earlier: handed.earlier
+                    .map(({ id, title }) =>
+                      title === null ? id : `${id} "${title}"`,
+                    )
+                    .join(", "),
+                },
+              }),
             );
           case "repeats":
             return refusedFor("repeats");
@@ -456,17 +446,18 @@ export function givingTools<Call>(
           case "told_elsewhere":
             return refusedFor("read_elsewhere");
           case "not_asker":
-            return refused(
-              `${NOT_ASKER} ${
-                written.first
-                  ? "Say here, once and in their language, that you are waiting for the answer of the person who asked."
-                  : "You have said here already that you wait for that person: do not say it again."
-              }`,
+            return errorResult(
+              agentError("HANDOFF_NOT_THEIRS", {
+                fill: {
+                  act: "answer what the other agent asked",
+                  told: written.first
+                    ? ""
+                    : " It was said here before that this waits for that person, and is not said again.",
+                },
+              }),
             );
           case "not_open":
-            return refused(
-              "Not sent: that handoff waits for no answer of yours now. It may be over, have an answer already, or wait until the person who asked for the work writes here.",
-            );
+            return errorResult(agentError("HANDOFF_NOT_OPEN"));
         }
       },
     }),

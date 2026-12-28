@@ -1,7 +1,13 @@
 import { SENT_FILES_MAX, TURN_FILE_MAX_BYTES } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { workspacePathProblem } from "@werft-ai/runtime-core";
 import { z } from "zod";
-import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
+import {
+  errorResult,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  werftTool,
+} from "../part.ts";
 
 export const WERFT_SEND_FILES_TOOL = "send_files";
 
@@ -46,16 +52,6 @@ const TAKEN = {
   unconfirmed:
     "Noted, but Slack did not say whether another organization shares this channel. Once this turn ends, Werft asks again and puts the files under your answer, or a button that opens them in the session. In your answer, say what the files are, not that they were uploaded.",
 };
-const NO_TURN =
-  "Refused: no answer that takes files is being written for the Slack thread now. Do not say files were sent.";
-const tooMany = (room: number) =>
-  [
-    `Refused: an answer goes with up to ${SENT_FILES_MAX} files, and none of this call's were added.`,
-    room === 0
-      ? "It has that many already and takes no more."
-      : `It takes ${room} more: put these in one archive in \`out/\` and name that, or pick fewer.`,
-    TELL_LEFT_OUT,
-  ].join(" ");
 
 export function sendFilesPart(sender: FileSender): WerftMcpPart {
   return {
@@ -77,7 +73,7 @@ export function sendFilesPart(sender: FileSender): WerftMcpPart {
                     'must be a file in out/, such as "out/report.xlsx"',
                   ),
               )
-              // No max here: `tooMany` says more than a schema error would.
+              // No max here: the refusal says how many more the answer takes.
               .min(1),
           }),
           async call({ paths }, call) {
@@ -85,8 +81,13 @@ export function sendFilesPart(sender: FileSender): WerftMcpPart {
             if (typeof answer === "string" && answer !== "no_turn") {
               return { content: [{ type: "text", text: TAKEN[answer] }] };
             }
-            const text = answer === "no_turn" ? NO_TURN : tooMany(answer.room);
-            return { isError: true, content: [{ type: "text", text }] };
+            return errorResult(
+              answer === "no_turn"
+                ? agentError("NO_ANSWER_FOR_FILES")
+                : agentError("FILES_PAST_ONE_ANSWER", {
+                    fill: { most: SENT_FILES_MAX, room: answer.room || "no" },
+                  }),
+            );
           },
         }),
         writes: true,
