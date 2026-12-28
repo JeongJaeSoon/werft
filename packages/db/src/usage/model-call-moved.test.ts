@@ -812,7 +812,7 @@ describe("[보안] who sees a moved call", () => {
 });
 
 describe("a moved call by its number", () => {
-  test("only what its reader may see is looked for in the files", async () => {
+  test("the number of a session or conversation its reader cannot see answers empty", async () => {
     const it = await world();
     const { own, other, dm } = it.places;
     const topicId = randomUUID() as ConversationTopicId;
