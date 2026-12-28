@@ -298,7 +298,7 @@ function Detail({ row, conversation, names }: Shown) {
                 ),
               },
               {
-                label: t("hiddenConversations.column.by"),
+                label: t("hiddenConversations.column.byAt"),
                 value: `${hiddenByText(t, row, names)} · ${at(row.hidden_at)}`,
               },
               ...(conversation

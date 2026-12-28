@@ -490,7 +490,7 @@ describe("한 대화와 삭제", () => {
       [...document.querySelectorAll("dt")].map(
         ({ textContent }) => textContent,
       );
-    expect(labels()).toEqual(["세션 ID", "숨긴 사람"]);
+    expect(labels()).toEqual(["세션 ID", "숨긴 사람·시각"]);
     expect(
       screen.queryByRole("link", { name: "감사 보기에서 열람" }) === null,
     ).toBe(true);
