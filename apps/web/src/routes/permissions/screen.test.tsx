@@ -189,7 +189,8 @@ test("the page keeps its title while it loads and when it cannot", async () => {
   await act(async () =>
     answer(apiError(503, "DEPENDENCY_UNAVAILABLE", "down", true)),
   );
-  await screen.findByText(/DEPENDENCY_UNAVAILABLE/);
+  await screen.findByRole("button", { name: "다시 시도" });
+  expect(document.body.textContent).not.toContain("DEPENDENCY_UNAVAILABLE");
   screen.getByRole("heading", { name: "역할과 권한" });
 });
 

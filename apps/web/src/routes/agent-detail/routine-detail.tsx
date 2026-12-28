@@ -1178,6 +1178,9 @@ const unpostedText = (
     ["agent.routines.run.unread", made.unread ?? 0],
   ]);
 
+// On a phone the result, the cost and the session share the line under the time.
+const RUN_FACT = `${PHONE_LINE} max-md:group-data-[stack]/table:basis-auto max-md:group-data-[stack]/table:max-w-full max-md:self-start`;
+
 function RunTable({
   runs,
   agentId,
@@ -1243,7 +1246,7 @@ function RunTable({
                     <Text variant="meta">{t("agent.routines.run.manual")}</Text>
                   ) : null}
                 </TableCell>
-                <TableCell keepOnPhone className={PHONE_LINE}>
+                <TableCell keepOnPhone className={RUN_FACT}>
                   <RowLines>
                     <StatusText
                       status={ended?.dot ?? state.dot}
@@ -1322,7 +1325,10 @@ function RunTable({
                     ) : null}
                   </RowLines>
                 </TableCell>
-                <TableCell keepOnPhone className={PHONE_LINE}>
+                <TableCell
+                  keepOnPhone
+                  className={`${RUN_FACT} max-md:order-last`}
+                >
                   {run.session_id ? (
                     <Link asChild variant="table">
                       <RouterLink
@@ -1337,10 +1343,9 @@ function RunTable({
                 {/* None for a reader without the agent's usage, for work shared
                     with other runs, and from an API from before the field. */}
                 <TableCell
-                  keepOnPhone
+                  keepOnPhone={run.cost_usd != null}
                   variant="numeric"
-                  className={`${PHONE_LINE} max-md:text-left`}
-                  data-label={column.cost}
+                  className={RUN_FACT}
                 >
                   {run.cost_usd == null
                     ? "—"

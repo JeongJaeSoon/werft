@@ -127,7 +127,6 @@ const SECTION = {
 // Under the features section; not in the side nav.
 const ALLOWLIST_ID = "github-allowlist";
 type SectionKey = keyof typeof SECTION;
-const MANAGE_KEYS: readonly SectionKey[] = ["danger"];
 const FOCUS_TARGET = "scroll-mt-4 outline-none";
 // Workflow edits first, then the three that start off: running workflows,
 // approving reviews, merging. `checks` is saved with `workflows`; issues has
@@ -1156,13 +1155,7 @@ export default function GitHubTab({
     <>
       <SectionNavLayout
         label={t("integrations.sectionNav")}
-        groups={[
-          { items: keys.filter((k) => !MANAGE_KEYS.includes(k)).map(item) },
-          {
-            label: t("agentGitHub.manage"),
-            items: keys.filter((k) => MANAGE_KEYS.includes(k)).map(item),
-          },
-        ]}
+        groups={[{ items: keys.map(item) }]}
       >
         {github.error ? (
           <LoadFailure

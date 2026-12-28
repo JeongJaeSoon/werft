@@ -221,7 +221,7 @@ function TeamTable({
                       event.preventDefault();
                       onPick(row.id);
                     }}
-                    className="truncate font-medium text-foreground"
+                    className="truncate font-medium text-foreground max-md:text-link"
                   >
                     {row.name}
                   </RouterLink>

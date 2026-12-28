@@ -660,7 +660,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     },
   );
 
-  test("on a phone a row's lines say its state, then the first feature or who started it", async () => {
+  test("on a phone a row's lines say its state, then what is off or who started it", async () => {
     renderAt(
       PAGE,
       server([
@@ -676,7 +676,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       (await rowOf(name)).querySelector("[data-slot=table-summary]")
         ?.textContent;
     expect(await lines("배포 봇")).toBe(
-      "승인 필요부탁한 글에 상태 이모지 달기 외 1개결제팀",
+      "승인 필요부탁한 글에 상태 이모지 달기, 앱의 DM으로 글 보내기결제팀",
     );
     expect(await lines("리뷰 봇")).toBe(
       "승인 필요부탁한 글에 상태 이모지 달기결제팀",
