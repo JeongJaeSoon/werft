@@ -11,7 +11,6 @@ import {
   formatTableDateTime,
   KeyValueList,
   OpenRow,
-  RowAction,
   RowList,
   ServiceMark,
   SettingsSection,
@@ -644,9 +643,9 @@ function ServiceWindow({
       opener={opener}
       title={SERVICE_NAMES[service]}
       actions={
-        <RowAction variant="danger" onClick={onUnlink}>
+        <Button type="button" variant="danger" onClick={onUnlink}>
           {t("linked.unlink")}
-        </RowAction>
+        </Button>
       }
     >
       {account.status === "stale" ? (

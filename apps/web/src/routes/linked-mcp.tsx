@@ -7,7 +7,13 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type { PersonalMcpConnection } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { formatTimestamp, KeyValueList, RowAction, Text } from "@werft-ai/ui";
+import {
+  Button,
+  formatTimestamp,
+  KeyValueList,
+  RowAction,
+  Text,
+} from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { ChoiceWindow } from "../components/choice-window.tsx";
@@ -368,25 +374,37 @@ export function McpAccountWindow({
       actions={
         <>
           {again && waysInto(server).length > 0 ? (
-            <RowAction disabled={waiting} onClick={onConnect}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={waiting}
+              onClick={onConnect}
+            >
               {t(
                 waysInto(server)[0] === "paste"
                   ? "personalMcp.paste"
                   : "personalMcp.signInAgain",
               )}
-            </RowAction>
+            </Button>
           ) : null}
           {state === "active" && unusable === undefined ? (
-            <RowAction
+            <Button
+              type="button"
+              variant="outline"
               disabled={waiting}
               onClick={() => refresh.mutate(server)}
             >
               {t("personalMcp.refresh")}
-            </RowAction>
+            </Button>
           ) : null}
-          <RowAction variant="danger" disabled={waiting} onClick={onDisconnect}>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={waiting}
+            onClick={onDisconnect}
+          >
             {t("personalMcp.disconnect")}
-          </RowAction>
+          </Button>
         </>
       }
     >

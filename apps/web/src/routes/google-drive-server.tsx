@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import type { WorkspaceMcpToolDefault } from "@werft-ai/contracts";
 import {
+  Button,
   Code,
   DangerZone,
   DangerZoneRow,
@@ -318,8 +319,9 @@ export function GoogleDriveServer({
         actions={
           <>
             {account?.service_account && state === "active" ? (
-              <RowAction
-                size="sm"
+              <Button
+                type="button"
+                variant="outline"
                 disabled={busy}
                 onClick={() => {
                   setWindow(null);
@@ -327,9 +329,11 @@ export function GoogleDriveServer({
                 }}
               >
                 {t("drive.details.folders")}
-              </RowAction>
+              </Button>
             ) : null}
-            <RowAction
+            <Button
+              type="button"
+              variant="outline"
               disabled={busy}
               onClick={() => {
                 setWindow(null);
@@ -337,8 +341,9 @@ export function GoogleDriveServer({
               }}
             >
               {t("drive.details.again")}
-            </RowAction>
-            <RowAction
+            </Button>
+            <Button
+              type="button"
               variant="danger"
               disabled={busy}
               onClick={() => {
@@ -347,7 +352,7 @@ export function GoogleDriveServer({
               }}
             >
               {t("personalMcp.disconnect")}
-            </RowAction>
+            </Button>
           </>
         }
       >

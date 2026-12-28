@@ -143,7 +143,7 @@ export const googleDriveKo = {
     "준비된 서비스를 고르거나, 서버의 주소로 등록합니다.",
   "mcpRegister.taken": "이미 등록했습니다.",
   "mcpRegister.address": "서버 주소로 등록",
-  "mcpRegister.addressBody": "다른 MCP 서버의 주소를 입력합니다",
+  "mcpRegister.addressBody": "다른 MCP 서버의 주소를 입력합니다.",
   "mcpRegister.adding": "등록하는 중…",
 } as const;
 
@@ -295,7 +295,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
     "Pick a ready service, or register a server by its address.",
   "mcpRegister.taken": "Already registered.",
   "mcpRegister.address": "Register by address",
-  "mcpRegister.addressBody": "Enter another MCP server's address",
+  "mcpRegister.addressBody": "Enter another MCP server's address.",
   "mcpRegister.adding": "Registering…",
 };
 
@@ -453,6 +453,6 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
     "用意されたサービスを選ぶか、サーバーのアドレスで登録します。",
   "mcpRegister.taken": "登録済みです。",
   "mcpRegister.address": "サーバーのアドレスで登録",
-  "mcpRegister.addressBody": "ほかのMCPサーバーのアドレスを入力します",
+  "mcpRegister.addressBody": "ほかのMCPサーバーのアドレスを入力します。",
   "mcpRegister.adding": "登録しています…",
 };
