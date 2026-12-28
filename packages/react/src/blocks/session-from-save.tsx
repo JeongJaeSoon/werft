@@ -4,6 +4,7 @@ import {
   type SessionDetail,
   saveBlockOf,
   type UnconfirmedWork,
+  waitingMaySave,
 } from "@werft-ai/contracts";
 import {
   formatClockTime,
@@ -101,6 +102,12 @@ export function FromSaveNote({
   );
 }
 
+const blockOf = ({ durability }: SessionDetail) =>
+  saveBlockOf(
+    durability.checkpoint_pending_reason,
+    durability.checkpoint_pending_cause ?? null,
+  );
+
 /**
  * A running session whose workspace the worker could not checkpoint keeps
  * its worker until a checkpoint lands (the Slack thread is told once). While
@@ -113,14 +120,10 @@ export function CheckpointHeld({
   readonly session: SessionDetail;
 }) {
   const { t } = useBlockText();
-  const {
-    checkpoint_pending_reason: reason,
-    checkpoint_pending_cause: cause,
-    next_turn_waits_for_save: waited,
-  } = session.durability;
   const block =
-    session.admission_state === "active" && waited !== true
-      ? saveBlockOf(reason, cause ?? null)
+    session.admission_state === "active" &&
+    session.durability.next_turn_waits_for_save !== true
+      ? blockOf(session)
       : null;
   if (block === null) return null;
   const { kind, path } = block;
@@ -157,8 +160,26 @@ export function CheckpointHeld({
  * Over the composer while a message waits until the work before it is saved.
  * `restarts`: the viewer has the button that starts over without waiting.
  */
-export function WaitsForSaveNote({ restarts }: { readonly restarts: boolean }) {
+export function WaitsForSaveNote({
+  session,
+  restarts,
+}: {
+  readonly session: SessionDetail;
+  readonly restarts: boolean;
+}) {
   const { t, locale } = useBlockText();
+  const restart = { restart: t("session.control.restart") };
+  const lines = waitingMaySave(blockOf(session))
+    ? [
+        t("session.waitsForSave"),
+        ...(restarts ? [t("session.waitsForSave.restart", restart)] : []),
+      ]
+    : [
+        t("session.waitsForSave.stuck"),
+        restarts
+          ? t("session.waitsForSave.stuck.restart", restart)
+          : t("session.waitsForSave.stuck.reader"),
+      ];
   return (
     <Text
       as="div"
@@ -167,16 +188,32 @@ export function WaitsForSaveNote({ restarts }: { readonly restarts: boolean }) {
       data-slot="session-waits-for-save"
       className="px-1 pb-3 [overflow-wrap:anywhere]"
     >
-      {[
-        t("session.waitsForSave"),
-        ...(restarts
-          ? [
-              t("session.waitsForSave.restart", {
-                restart: t("session.control.restart"),
-              }),
-            ]
-          : []),
-      ].join(locale === "ja" ? "" : " ")}
+      {lines.join(locale === "ja" ? "" : " ")}
+    </Text>
+  );
+}
+
+/** Beside the button that starts over: that it gives up work not saved. */
+export function RestartLosesNote({
+  session,
+}: {
+  readonly session: SessionDetail;
+}) {
+  const { t } = useBlockText();
+  if (
+    blockOf(session) === null ||
+    session.available_actions?.includes("restart") !== true
+  ) {
+    return null;
+  }
+  return (
+    <Text
+      as="p"
+      variant="meta"
+      data-slot="session-restart-loses"
+      className="pb-3 [overflow-wrap:anywhere]"
+    >
+      {t("session.restartLoses")}
     </Text>
   );
 }

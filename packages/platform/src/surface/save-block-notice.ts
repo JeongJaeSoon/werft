@@ -26,6 +26,10 @@ const COPY: Record<UserLocale, Record<SaveBlockKind, Said>> = {
       why: "{it}의 원격이 답하지 않아서, 안의 커밋이 원격에도 있는지 확인하지 못했어요.",
       todo: "계속 이러면 워크스페이스 어드민에게 그 원격의 주소와 네트워크 접근을 확인해 달라고 해 주세요.",
     },
+    submodule_remote_barred: {
+      why: "{it}의 원격에 지금은 확인할 수 없어서, 안의 커밋이 원격에도 있는지 알 수 없어요.",
+      todo: "저를 멘션하고 `!restart`를 쓰면 새로 시작할 수 있어요. 그러면 마지막으로 저장한 뒤에 한 일은 사라질 수 있어요.",
+    },
     submodule_moved: {
       why: "{it}의 커밋이 이 저장소에 적힌 커밋과 달라요.",
       todo: "바뀐 커밋을 이 저장소에 반영하거나 원래 커밋으로 되돌려 달라고 말해 주세요.",
@@ -96,6 +100,10 @@ const COPY: Record<UserLocale, Record<SaveBlockKind, Said>> = {
       why: "{it} のリモートが応答せず、中のコミットがリモートにもあるか確認できませんでした。",
       todo: "続くようなら、ワークスペースの管理者にそのリモートのアドレスとネットワークアクセスを確認するよう頼んでください。",
     },
+    submodule_remote_barred: {
+      why: "{it} のリモートに今は確認できないため、中のコミットがリモートにもあるか分かりません。",
+      todo: "私をメンションして `!restart` と書くと、最初からやり直せます。その場合、最後に保存した後の作業は失われる可能性があります。",
+    },
     submodule_moved: {
       why: "{it} のコミットが、このリポジトリに記録されたコミットと違います。",
       todo: "変わったコミットをこのリポジトリに反映するか、元のコミットに戻すよう伝えてください。",
@@ -165,6 +173,10 @@ const COPY: Record<UserLocale, Record<SaveBlockKind, Said>> = {
     submodule_remote_silent: {
       why: "The remote of {it} did not answer, so I couldn't check whether it has the commits in it.",
       todo: "If this goes on, ask a workspace admin to check that remote's address and network access.",
+    },
+    submodule_remote_barred: {
+      why: "The remote of {it} can't be asked right now, so I can't tell whether it has the commits in it.",
+      todo: "Mention me with `!restart` to start over. What was done after the last save may then be lost.",
     },
     submodule_moved: {
       why: "The commit of {it} is not the one this repository has recorded.",

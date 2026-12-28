@@ -11,7 +11,7 @@ import {
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { fencedSession, type SessionRow } from "./fence.ts";
+import { type Fenced, fencedSession, type SessionRow } from "./fence.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
@@ -19,6 +19,8 @@ type Held = Pick<
   SessionRow,
   "checkpointPendingReason" | "checkpointPendingCause"
 >;
+
+type Refused = Pick<Extract<Fenced, { outcome: "ok" }>, "session" | "attempt">;
 
 type RefusedState = CheckpointStateInput &
   Required<Pick<CheckpointStateInput, "pendingReason">>;
@@ -50,17 +52,22 @@ export const saveCauseTold = (session: Held): boolean =>
 
 /**
  * The cause to record with a pending reason. One the thread was told of stays
- * told while the same is reported again.
+ * told while the same is reported again. A remote that gave a worker told to
+ * stop no answer was not asked (`egressStopped`), which waiting does not mend.
  */
 function recordedCause(
-  session: Held,
+  { session, attempt }: Refused,
   { pendingReason, preparation }: RefusedState,
 ): Held["checkpointPendingCause"] {
-  const block = saveBlockOf(
+  const reported = saveBlockOf(
     pendingReason,
     preparation?.status === "rejected" ? preparation.cause : undefined,
   );
-  if (block === null) return null;
+  if (reported === null) return null;
+  const block: SaveBlock =
+    attempt.stopAskedAt !== null && reported.kind === "submodule_remote_silent"
+      ? { ...reported, kind: "submodule_remote_barred" }
+      : reported;
   const before = saveBlockOfRow(session);
   return saveCauseTold(session) &&
     before?.kind === block.kind &&
@@ -77,9 +84,10 @@ function recordedCause(
 export async function recordPendingReason(
   tx: Database,
   notices: Pick<SessionThreadNotices, "enqueueCheckpointRefusalNotices">,
-  session: SessionRow,
+  fenced: Refused,
   input: RefusedState,
 ): Promise<{ id: string }[]> {
+  const { session } = fenced;
   const { fence, now, pendingReason } = input;
   if (session.checkpointPendingReason !== pendingReason) {
     if (
@@ -104,7 +112,7 @@ export async function recordPendingReason(
     .update(sessions)
     .set({
       checkpointPendingReason: pendingReason,
-      checkpointPendingCause: recordedCause(session, input),
+      checkpointPendingCause: recordedCause(fenced, input),
       checkpointPendingAttemptId: fence.attemptId,
       updatedAt: now,
     })

@@ -27,6 +27,7 @@ import {
 } from "../schema.ts";
 import {
   deliverTurn,
+  finalizeTurn,
   finishTurn,
   type TestWorker,
   testWorkerGateway,
@@ -378,6 +379,140 @@ describe("a session whose last worker ran in a warm seat", () => {
     const { claim } = await claimedOnItsOwnVolume(session);
 
     expect(told(claim)).toEqual({ restore: null, workspace: 2, stale: false });
+  });
+});
+
+describe("a session whose work could not be saved, restarted", () => {
+  /** Its last turn ran on its own volume, and the save after it failed. */
+  async function notSaved(
+    session: Session,
+    held: Partial<typeof sessions.$inferInsert>,
+  ) {
+    await send(session);
+    const { worker } = await claimedOnItsOwnVolume(session);
+    const turn = await deliverTurn(gateway, worker);
+    await finishTurn(gateway, worker, turn, false);
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: null, ...held })
+      .where(eq(sessions.id, session.id));
+    return worker;
+  }
+  /** Started over while `worker` is still there, which goes for the next. */
+  const again = async (session: Session, worker: TestWorker, key?: string) => {
+    await restart(session, key);
+    await send(session);
+    await gone(worker.executionId);
+    return claimedOnItsOwnVolume(session);
+  };
+
+  test.each([
+    ["is too large", { checkpointPendingReason: "workspace_too_large" }],
+    [
+      "holds what a save cannot",
+      {
+        checkpointPendingReason: "publish_failed",
+        checkpointPendingCause: { kind: "nested_repository", path: null },
+      },
+    ],
+    ["was left by a worker that went without it", { unsavedTurnSequence: 2 }],
+  ] as const)(
+    "starts from the last checkpoint, not the folder that %s, until a worker started",
+    async (_, held) => {
+      const session = await ranOnItsOwnVolume();
+      const worker = await notSaved(session, held);
+      // Nothing gives the folder up before a person chose to.
+      expect((await rowOf(session)).workspaceAwayAttemptId).toBeNull();
+
+      const first = await again(session, worker);
+      expect(told(first.claim)).toEqual({
+        restore: null,
+        workspace: 0,
+        stale: true,
+      });
+      // Gone before it asked for input: the next is told so again.
+      await gone(first.worker.executionId);
+      await db
+        .update(sessions)
+        .set({ restoreRetryAt: null })
+        .where(eq(sessions.id, session.id));
+      const second = await claimedOnItsOwnVolume(session);
+      expect(told(second.claim)).toMatchObject({ workspace: 0, stale: true });
+
+      // Its turn is saved, and the session goes on from there.
+      await finalizeTurn(
+        gateway,
+        second.worker,
+        await deliverTurn(gateway, second.worker),
+        1,
+      );
+      await gone(second.worker.executionId);
+      await send(session);
+      const third = await claimedOnItsOwnVolume(session);
+      expect(told(third.claim)).toEqual({
+        restore: 1,
+        workspace: null,
+        stale: false,
+      });
+      expect(await startedOver(session)).toEqual([]);
+    },
+  );
+
+  test("starts on an empty folder when nothing was ever saved, and says so once", async () => {
+    const ownerId = crypto.randomUUID();
+    const worker = await claimedSession(db, gateway, { ownerId });
+    const session = { id: worker.sessionId, ownerId };
+    const turn = await deliverTurn(gateway, worker);
+    await finishTurn(gateway, worker, turn, false);
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: "workspace_too_large" })
+      .where(eq(sessions.id, session.id));
+
+    const next = await again(session, worker);
+
+    expect(told(next.claim)).toEqual({
+      restore: null,
+      workspace: null,
+      stale: true,
+    });
+    await polls(next.worker);
+    expect(await startedOver(session)).toHaveLength(1);
+  });
+
+  test.each([
+    ["nothing kept from being saved", null],
+    [
+      "only its conversation kept from being saved",
+      "transcript_too_large" as const,
+    ],
+  ])("keeps the folder %s", async (_, checkpointPendingReason) => {
+    const session = await ranOnItsOwnVolume();
+    const worker = await notSaved(session, {});
+
+    await restart(session);
+    await send(session);
+    // Set last: no message is taken for a conversation that is full.
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason })
+      .where(eq(sessions.id, session.id));
+    await gone(worker.executionId);
+    const { claim } = await claimedOnItsOwnVolume(session);
+
+    expect(told(claim)).toEqual({ restore: null, workspace: 0, stale: false });
+  });
+
+  test("keeps the folder of the new context at a restart after it", async () => {
+    const session = await ranOnItsOwnVolume();
+    const left = await notSaved(session, { unsavedTurnSequence: 2 });
+    const { worker } = await again(session, left);
+    const turn = await deliverTurn(gateway, worker);
+    await finishTurn(gateway, worker, turn, false);
+
+    const { claim } = await again(session, worker, "second");
+
+    expect(told(claim)).toEqual({ restore: null, workspace: 0, stale: false });
   });
 });
 

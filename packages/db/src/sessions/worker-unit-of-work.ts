@@ -932,6 +932,13 @@ export function runsHere(
   return placementRefusal(placementOf(session), runnable) === null;
 }
 
+/** Whether the session's model left its connection's list. */
+const modelRemoved = (
+  session: RunnableFields,
+  runnable: ClaimCatalog,
+): boolean =>
+  placementRefusal(placementOf(session), runnable) === "model_removed";
+
 /**
  * Whether this host runs the session's runtime as its stored spec names it,
  * and, once a checkpoint named its engine, that engine.
@@ -2006,8 +2013,7 @@ export function createPostgresWorkerUnitOfWork(
         // next claim stops it with the reason, its queue kept.
         const modelGone =
           input.runnable !== undefined &&
-          placementRefusal(placementOf(fenced.session), input.runnable) ===
-            "model_removed";
+          modelRemoved(fenced.session, input.runnable);
 
         const head = await queueHead(tx, fence.sessionId);
         // Whoever held that row may have held it past this lease. Handing the
@@ -2915,7 +2921,7 @@ export function createPostgresWorkerUnitOfWork(
           pendingReason = input.pendingReason;
           const refused = { ...input, pendingReason };
           expectFenced(
-            await recordPendingReason(tx, notices, fenced.session, refused),
+            await recordPendingReason(tx, notices, fenced, refused),
             "session pending reason",
           );
         }
@@ -3043,7 +3049,7 @@ export function createPostgresWorkerUnitOfWork(
           const refused = await pauseRefusal(tx, fenced, pause);
           if (refused !== null) return refused;
         }
-        left = await leaveUnsaved(tx, notices, fenced, input);
+        left = await leaveUnsaved(tx, notices, fenced, input, modelRemoved);
         const [attempt] = await tx
           .update(attempts)
           .set({

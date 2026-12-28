@@ -397,6 +397,7 @@ describe("a message that waits for the work before it to be saved", () => {
   const waiting = (
     waits: boolean,
     actions: SessionDetail["available_actions"],
+    kind = "program_running",
   ) =>
     session({
       admission_state: "active",
@@ -409,16 +410,16 @@ describe("a message that waits for the work before it to be saved", () => {
       durability: {
         ...session().durability,
         checkpoint_pending_reason: "publish_failed",
-        checkpoint_pending_cause: {
-          kind: "submodule_unpushed",
-          path: "vendor/lib",
-        },
+        checkpoint_pending_cause: { kind, path: "vendor/lib" },
         next_turn_waits_for_save: waits,
       },
     });
   const note = () =>
     document.querySelector<HTMLElement>("[data-slot=session-waits-for-save]")
       ?.textContent ?? null;
+  const loses = () =>
+    document.querySelector<HTMLElement>("[data-slot=session-restart-loses]")
+      ?.textContent;
 
   test.each([
     [["message", "restart"], true],
@@ -440,8 +441,27 @@ describe("a message that waits for the work before it to be saved", () => {
     },
   );
 
+  test.each([
+    [["message", "restart"], "상세 탭의 [새로 시작]을 누르세요", true],
+    [["message"], "멈출 수 있는 사람이 새로 시작해야", false],
+  ] as const)(
+    "promises no start where waiting does not get it saved (%p)",
+    async (actions, does, restarts) => {
+      show(waiting(true, [...actions], "submodule_unpushed"));
+      await waitFor(() =>
+        expect(note()).toContain("기다려도 저장되지 않습니다."),
+      );
+      expect(note()).not.toContain("저장되면");
+      expect(note()).toContain(does);
+      // What starting over gives up stands by the button too.
+      expect(loses()?.includes("사라질 수 있습니다")).toBe(
+        restarts ? true : undefined,
+      );
+    },
+  );
+
   test("says nothing of it while none waits, and why it is not saved instead", async () => {
-    show(waiting(false, ["message", "restart"]));
+    show(waiting(false, ["message", "restart"], "submodule_unpushed"));
     await waitFor(() =>
       expect(document.body.textContent).toContain("vendor/lib"),
     );

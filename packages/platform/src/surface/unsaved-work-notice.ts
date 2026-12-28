@@ -2,13 +2,16 @@ import {
   CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
   SAVES_FAILING_OUTCOME,
+  SAVES_NEVER_MADE,
   type SaveBlock,
   type SaveBlockKind,
+  saveTriedAgain,
   slackDateTime,
   slackEscaped,
   type UnconfirmedWork,
   type UnsavedLeftFor,
   type UserLocale,
+  waitingMaySave,
 } from "@werft-ai/contracts";
 import { saveBlockSaid } from "./save-block-notice.ts";
 
@@ -53,6 +56,7 @@ const NOT_BY_PUSH: ReadonlySet<SaveBlockKind> = new Set([
   "submodule_changed",
   "submodule_unpushed",
   "submodule_remote_silent",
+  "submodule_remote_barred",
   "submodule_moved",
   "submodule_folder",
   "nested_repository",
@@ -123,13 +127,35 @@ export function turnWaitsForSaveDedupeKey(
   return `checkpoint-turn-waits:${workspaceId}:${sessionId}:${turnSequence}:${sessionLinkId}`;
 }
 
-const TURN_WAITS_COPY: Record<UserLocale, (why: string) => string> = {
-  ko: (why) =>
-    `말은 잘 받았어요. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작할게요. ${why} 기다리지 않으려면 저를 멘션하고 \`!restart\`를 써서 새로 시작할 수 있어요. 그러면 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않으니 할 일을 다시 보내 주세요. \`!restart\`는 이 작업을 멈출 수 있는 사람만 쓸 수 있어요.`,
-  ja: (why) =>
-    `メッセージは受け取りました。これまでの作業をまだ保存できていないため待っています。保存でき次第、すぐに始めます。${why}待たずに進めるには、私をメンションして \`!restart\` と書くと、最初からやり直せます。その場合、最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継がないため、やりたいことをもう一度送ってください。\`!restart\` を使えるのは、この作業を止められる人だけです。`,
-  en: (why) =>
-    `I got your message. It's waiting because the work before it isn't saved yet, and I'll start as soon as it is. ${why} If you don't want to wait, mention me with \`!restart\` to start over. What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over, so send what you want done again. Only someone who can stop this work can use \`!restart\`.`,
+/** `saves`: waiting may save it. Where it does not, no one is told to wait. */
+const TURN_WAITS_COPY: Record<
+  UserLocale,
+  Record<"saves" | "stuck", (why: string) => string>
+> = {
+  ko: {
+    saves: (why) =>
+      `말은 잘 받았어요. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작할게요. ${why} 기다리지 않으려면 저를 멘션하고 \`!restart\`를 써서 새로 시작할 수 있어요.`,
+    stuck: (why) =>
+      `말은 잘 받았지만, 앞서 한 작업을 저장하지 못해서 시작하지 못하고 있어요. ${why} 기다려도 저장되지 않으니, 계속하려면 저를 멘션하고 \`!restart\`를 써서 새로 시작해 주세요.`,
+  },
+  ja: {
+    saves: (why) =>
+      `メッセージは受け取りました。これまでの作業をまだ保存できていないため待っています。保存でき次第、すぐに始めます。${why}待たずに進めるには、私をメンションして \`!restart\` と書くと、最初からやり直せます。`,
+    stuck: (why) =>
+      `メッセージは受け取りましたが、これまでの作業を保存できないため、始められていません。${why}待っても保存されないため、続けるには、私をメンションして \`!restart\` と書いて、最初からやり直してください。`,
+  },
+  en: {
+    saves: (why) =>
+      `I got your message. It's waiting because the work before it isn't saved yet, and I'll start as soon as it is. ${why} If you don't want to wait, mention me with \`!restart\` to start over.`,
+    stuck: (why) =>
+      `I got your message, but I can't start on it because the work before it can't be saved. ${why} Waiting won't get it saved, so to go on, mention me with \`!restart\` to start over.`,
+  },
+};
+
+const RESTART_LOSES: Record<UserLocale, string> = {
+  ko: " 그러면 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않으니 할 일을 다시 보내 주세요. `!restart`는 이 작업을 멈출 수 있는 사람만 쓸 수 있어요.",
+  ja: "その場合、最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継がないため、やりたいことをもう一度送ってください。`!restart` を使えるのは、この作業を止められる人だけです。",
+  en: " What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over, so send what you want done again. Only someone who can stop this work can use `!restart`.",
 };
 
 /**
@@ -140,9 +166,11 @@ export function turnWaitsForSaveText(
   locale: UserLocale | null | undefined,
   block: SaveBlock | null,
 ): string {
-  return TURN_WAITS_COPY[locale ?? DEFAULT_USER_LOCALE](
-    saveBlockSaid(locale, block ?? { kind: "unknown", path: null }).why,
-  );
+  const lang = locale ?? DEFAULT_USER_LOCALE;
+  const { why } = saveBlockSaid(lang, block ?? { kind: "unknown", path: null });
+  const waits =
+    TURN_WAITS_COPY[lang][waitingMaySave(block) ? "saves" : "stuck"];
+  return `${waits(why)}${RESTART_LOSES[lang]}`;
 }
 
 /** One post per stretch of failing saves (`FailingSaves`). */
@@ -157,14 +185,14 @@ export function savesFailingDedupeKey(
 
 const FAILING_COPY: Record<
   UserLocale,
-  (pushable: boolean, cause: string) => string
+  (pushable: boolean, cause: string, outcome: string) => string
 > = {
-  ko: (pushable, cause) =>
-    `이 작업에서 바꾼 것을 저장하지 못하고 있어요.${cause} ${SAVES_FAILING_OUTCOME.ko} ${pushable ? "꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려" : "꼭 남겨야 하는 것이 있으면 지금 여기에 보내"} 달라고 말해 주세요.`,
-  ja: (pushable, cause) =>
-    `この作業で変更した内容を保存できていません。${cause}${SAVES_FAILING_OUTCOME.ja}${pushable ? "残しておきたい変更があれば、今のうちに GitHub へ push する" : "残しておきたいものがあれば、今のうちにここに投稿する"}よう伝えてください。`,
-  en: (pushable, cause) =>
-    `I can't save what changed in this work.${cause} ${SAVES_FAILING_OUTCOME.en} ${pushable ? "If there are changes you need to keep, ask me to push them to GitHub now." : "If there is anything you need to keep, ask me to post it here now."}`,
+  ko: (pushable, cause, outcome) =>
+    `이 작업에서 바꾼 것을 저장하지 못하고 있어요.${cause} ${outcome} ${pushable ? "꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려" : "꼭 남겨야 하는 것이 있으면 지금 여기에 보내"} 달라고 말해 주세요.`,
+  ja: (pushable, cause, outcome) =>
+    `この作業で変更した内容を保存できていません。${cause}${outcome}${pushable ? "残しておきたい変更があれば、今のうちに GitHub へ push する" : "残しておきたいものがあれば、今のうちにここに投稿する"}よう伝えてください。`,
+  en: (pushable, cause, outcome) =>
+    `I can't save what changed in this work.${cause} ${outcome} ${pushable ? "If there are changes you need to keep, ask me to push them to GitHub now." : "If there is anything you need to keep, ask me to post it here now."}`,
 };
 
 /**
@@ -176,9 +204,11 @@ export function savesFailingNoticeText(
   pushable: boolean,
   block: SaveBlock | null,
 ): string {
-  return FAILING_COPY[locale ?? DEFAULT_USER_LOCALE](
+  const lang = locale ?? DEFAULT_USER_LOCALE;
+  return FAILING_COPY[lang](
     pushHelps(pushable, block),
-    causeSaid(locale, block),
+    causeSaid(lang, block),
+    (saveTriedAgain(block) ? SAVES_FAILING_OUTCOME : SAVES_NEVER_MADE)[lang],
   );
 }
 
@@ -202,6 +232,8 @@ const DROPPED_COPY: Record<
       `저장이 계속 실패해서 이 작업을 멈춰 두었어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
     session_limit: (savedAt) =>
       `이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
+    model_removed: (savedAt) =>
+      `이 세션이 쓰던 모델이 모델 연결에서 빠져 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 워크스페이스 어드민이 그 모델을 다시 켜거나 에이전트의 모델을 바꾼 뒤 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
     worker_replaced: (savedAt) =>
       `서버를 교체하느라 이 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
     server_stopped: (savedAt) =>
@@ -212,6 +244,8 @@ const DROPPED_COPY: Record<
       `保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
     session_limit: (savedAt) =>
       `このセッションが費用またはトークンの上限に達したため、作業を止めました。最後に行った作業は保存できませんでした。ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
+    model_removed: (savedAt) =>
+      `このセッションが使っていたモデルがモデル接続から外れたため、作業を止めました。最後に行った作業は保存できませんでした。ワークスペースの管理者がそのモデルをもう一度オンにするか、エージェントのモデルを変えたあとに話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
     worker_replaced: (savedAt) =>
       `サーバーを入れ替えるため、この作業を止めました。最後に行った作業は保存できませんでした。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
     server_stopped: (savedAt) =>
@@ -222,6 +256,8 @@ const DROPPED_COPY: Record<
       `This work was stopped because it kept failing to save. Send a message and it goes on from the last save (${savedAt}).`,
     session_limit: (savedAt) =>
       `This work was stopped because the session reached its cost or token limit, and the last of it could not be saved. Once a workspace admin raises the limit it reached under Session rules, send a message and it goes on from the last save (${savedAt}).`,
+    model_removed: (savedAt) =>
+      `This work was stopped because the model this session used was taken off its model connection, and the last of it could not be saved. Once a workspace admin turns that model back on or the agent's model is changed, send a message and it goes on from the last save (${savedAt}).`,
     worker_replaced: (savedAt) =>
       `This work was stopped because its server was being replaced, and the last of it could not be saved. Send a message and it goes on from the last save (${savedAt}).`,
     server_stopped: (savedAt) =>
@@ -251,6 +287,8 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
       "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요.",
     session_limit:
       "이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었어요. 저장된 것이 없어서, 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 새로 시작해요.",
+    model_removed:
+      "이 세션이 쓰던 모델이 모델 연결에서 빠져 작업을 멈춰 두었어요. 저장된 것이 없어서, 워크스페이스 어드민이 그 모델을 다시 켜거나 에이전트의 모델을 바꾼 뒤 말을 걸면 새로 시작해요.",
     worker_replaced:
       "서버를 교체하느라 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요.",
     server_stopped:
@@ -261,6 +299,8 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
       "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。",
     session_limit:
       "このセッションが費用またはトークンの上限に達したため、作業を止めました。保存されたものがないため、ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、新しく始めます。",
+    model_removed:
+      "このセッションが使っていたモデルがモデル接続から外れたため、作業を止めました。保存されたものがないため、ワークスペースの管理者がそのモデルをもう一度オンにするか、エージェントのモデルを変えたあとに話しかけると、新しく始めます。",
     worker_replaced:
       "サーバーを入れ替えるため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。",
     server_stopped:
@@ -271,6 +311,8 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
       "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start.",
     session_limit:
       "This work was stopped because the session reached its cost or token limit. Nothing was saved, so once a workspace admin raises the limit it reached under Session rules, your next message makes a new start.",
+    model_removed:
+      "This work was stopped because the model this session used was taken off its model connection. Nothing was saved, so once a workspace admin turns that model back on or the agent's model is changed, your next message makes a new start.",
     worker_replaced:
       "This work was stopped because its server was being replaced. Nothing was saved, so your next message makes a new start.",
     server_stopped:

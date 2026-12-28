@@ -57,7 +57,12 @@ test("the agent is told of every cause but those it can do nothing about", () =>
     SAVE_BLOCK_KINDS.filter(
       (kind) => saveBlockLine({ kind, path: null }) === null,
     ),
-  ).toEqual(["submodule_remote_silent", "storage", "unknown"]);
+  ).toEqual([
+    "submodule_remote_silent",
+    "submodule_remote_barred",
+    "storage",
+    "unknown",
+  ]);
   expect(
     saveBlockLine({ kind: "submodule_unpushed", path: "vendor/lib" }),
   ).toStartWith(

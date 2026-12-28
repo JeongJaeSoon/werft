@@ -89,11 +89,18 @@ export const CHECK_ON_GITHUB: Record<UserLocale, string> = {
   ja: "GitHub で確認",
 };
 
+/** What comes of a save that is never made. */
+export const SAVES_NEVER_MADE: Record<UserLocale, string> = {
+  ko: "끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요.",
+  ja: "最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。",
+  en: "If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost.",
+};
+
 /** What comes of saves that keep failing. */
 export const SAVES_FAILING_OUTCOME: Record<UserLocale, string> = {
-  ko: "계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요.",
-  ja: "保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。",
-  en: "I'll keep trying. If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost.",
+  ko: `계속 다시 저장해 볼게요. ${SAVES_NEVER_MADE.ko}`,
+  ja: `保存は引き続き試します。${SAVES_NEVER_MADE.ja}`,
+  en: `I'll keep trying. ${SAVES_NEVER_MADE.en}`,
 };
 
 const COPY: Record<

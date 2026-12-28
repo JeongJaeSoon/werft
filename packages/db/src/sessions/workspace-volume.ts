@@ -3,12 +3,14 @@ import { isRestoreRefusedReason } from "@werft-ai/runtime-core";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { attempts, checkpoints, sessions, workerLaunches } from "../schema.ts";
+import { type ContextCoverage, contextGap } from "./context-gap.ts";
 import type { AttemptRow, SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import {
   RESTORE_FAILURE_LIMIT,
   RESTORE_SUCCEEDED,
 } from "./restore-failures.ts";
+import { saveBlockOfRow } from "./save-block-row.ts";
 import { recordEvent } from "./session-events.ts";
 
 /**
@@ -24,13 +26,63 @@ export async function volumeIsStale(
   session: Pick<SessionRow, "id" | "workspaceAwayAttemptId">,
 ): Promise<boolean> {
   if (session.workspaceAwayAttemptId === null) return false;
+  return (
+    (await lastAttemptId(tx, session.id)) === session.workspaceAwayAttemptId
+  );
+}
+
+async function lastAttemptId(
+  tx: Database,
+  sessionId: string,
+): Promise<string | null> {
   const [last] = await tx
     .select({ id: attempts.id })
     .from(attempts)
-    .where(eq(attempts.sessionId, session.id))
+    .where(eq(attempts.sessionId, sessionId))
     .orderBy(desc(attempts.leaseEpoch))
     .limit(1);
-  return last?.id === session.workspaceAwayAttemptId;
+  return last?.id ?? null;
+}
+
+/**
+ * Whether the session's own volume holds work that could not be saved: a save
+ * of it is refused now, or its worker went without one and no turn ran since.
+ */
+function volumeUnsaved(session: SessionRow, coverage: ContextCoverage) {
+  return (
+    saveBlockOfRow(session) !== null ||
+    (coverage.unsavedTurn !== null &&
+      coverage.unsavedTurn === coverage.lastRanTurn &&
+      contextGap(session, { ...coverage, unsavedTurn: null }))
+  );
+}
+
+/**
+ * What a restart takes for the workspace. Work that could not be saved would
+ * keep the next context from being saved too, so its volume is marked stale
+ * and the next worker writes the last checkpoint over it, once it has that
+ * checked. Any other volume is kept as it is; a stale one names a pointer
+ * only while its objects are there, and starts over without.
+ */
+export async function restartedWorkspace(
+  tx: Database,
+  session: SessionRow,
+  coverage: ContextCoverage,
+): Promise<
+  Pick<SessionRow, "workspaceAwayAttemptId" | "workspaceRestoreRevision">
+> {
+  const workspaceAwayAttemptId = volumeUnsaved(session, coverage)
+    ? await lastAttemptId(tx, session.id)
+    : session.workspaceAwayAttemptId;
+  return {
+    workspaceAwayAttemptId,
+    workspaceRestoreRevision: (await volumeIsStale(tx, {
+      id: session.id,
+      workspaceAwayAttemptId,
+    }))
+      ? await pointerWorkspace(tx, session)
+      : session.checkpointRevision,
+  };
 }
 
 /**

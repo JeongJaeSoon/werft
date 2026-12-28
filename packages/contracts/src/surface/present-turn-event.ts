@@ -118,6 +118,8 @@ export type TurnEventMessageKey =
   | "session.event.unsavedWorkDropped.neverSaved"
   | "session.event.unsavedWorkDropped.sessionLimit"
   | "session.event.unsavedWorkDropped.sessionLimit.neverSaved"
+  | "session.event.unsavedWorkDropped.modelRemoved"
+  | "session.event.unsavedWorkDropped.modelRemoved.neverSaved"
   | "session.event.unsavedWorkDropped.workerReplaced"
   | "session.event.unsavedWorkDropped.workerReplaced.neverSaved"
   | "session.event.unsavedWorkDropped.serverStopped"
@@ -261,6 +263,10 @@ const UNSAVED_WORK_KEYS = {
   session_limit: {
     saved: "session.event.unsavedWorkDropped.sessionLimit",
     neverSaved: "session.event.unsavedWorkDropped.sessionLimit.neverSaved",
+  },
+  model_removed: {
+    saved: "session.event.unsavedWorkDropped.modelRemoved",
+    neverSaved: "session.event.unsavedWorkDropped.modelRemoved.neverSaved",
   },
   worker_replaced: {
     saved: "session.event.unsavedWorkDropped.workerReplaced",

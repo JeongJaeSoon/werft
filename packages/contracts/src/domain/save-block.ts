@@ -10,6 +10,9 @@ export const SAVE_BLOCK_KINDS = [
   "submodule_changed",
   "submodule_unpushed",
   "submodule_remote_silent",
+  // The server's own word for the one above, never a worker's: a worker told
+  // to stop may not ask the remote.
+  "submodule_remote_barred",
   "submodule_moved",
   "submodule_folder",
   "nested_repository",
@@ -29,6 +32,27 @@ export type SaveBlockKind = (typeof SAVE_BLOCK_KINDS)[number];
 
 /** `path` is the submodule or file it is about, where its name may be shown. */
 export type SaveBlock = { kind: SaveBlockKind; path: string | null };
+
+const MAY_END_BY_ITSELF: ReadonlySet<SaveBlockKind> = new Set([
+  "submodule_remote_silent",
+  "changing",
+  "program_running",
+  "git_limit",
+  "storage",
+  "unknown",
+]);
+
+/**
+ * Whether the work may still be saved with nobody doing anything about it.
+ * The rest stays as it is in the workspace, so whoever waits is told that
+ * waiting does not help. Null is a cause nobody named.
+ */
+export const waitingMaySave = (block: SaveBlock | null): boolean =>
+  block === null || MAY_END_BY_ITSELF.has(block.kind);
+
+/** Whether the worker tries the save again by itself, before another turn. */
+export const saveTriedAgain = (block: SaveBlock | null): boolean =>
+  block?.kind !== "too_large";
 
 /**
  * The cause a worker names with `publish_failed`. The kind is not held to the
@@ -82,6 +106,7 @@ const AGENT_FIX: Record<SaveBlockKind, ((it: string) => string) | null> = {
   submodule_unpushed: (it) =>
     `the submodule ${it} has commits or stashes that its remote does not have. Push them to the submodule's remote, or remove them if they are not needed`,
   submodule_remote_silent: null,
+  submodule_remote_barred: null,
   submodule_moved: (it) =>
     `the submodule ${it} is checked out at another commit than the one this repository has added. Add the submodule at its new commit once its remote has that commit, or check out the added one`,
   submodule_folder: (it) =>

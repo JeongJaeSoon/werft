@@ -11,6 +11,10 @@ export const unsavedWorkKo = {
     "이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었습니다. 마지막에 한 일은 저장하지 못했습니다. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
   "session.event.unsavedWorkDropped.sessionLimit.neverSaved":
     "이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었습니다. 저장된 것이 없어서, 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
+  "session.event.unsavedWorkDropped.modelRemoved":
+    "이 세션이 쓰던 모델이 모델 연결에서 빠져 작업을 멈춰 두었습니다. 마지막에 한 일은 저장하지 못했습니다. 워크스페이스 어드민이 그 모델을 다시 켜거나 에이전트의 모델을 바꾼 뒤 말을 걸면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
+  "session.event.unsavedWorkDropped.modelRemoved.neverSaved":
+    "이 세션이 쓰던 모델이 모델 연결에서 빠져 작업을 멈춰 두었습니다. 저장된 것이 없어서, 워크스페이스 어드민이 그 모델을 다시 켜거나 에이전트의 모델을 바꾼 뒤 말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
   "session.event.unsavedWorkDropped.workerReplaced":
     "서버를 교체하느라 이 작업을 멈춰 두었습니다. 마지막에 한 일은 저장하지 못했습니다. 다시 말을 걸면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
   "session.event.unsavedWorkDropped.workerReplaced.neverSaved":
@@ -30,6 +34,10 @@ export const unsavedWorkEn = {
     "This work was stopped because the session reached its cost or token limit, and the last of it could not be saved. Once a workspace admin raises the limit it reached under Session rules, send a message and it goes on from the last save ({savedAt}). The agent no longer has the files and commits changed or the conversation held after that. Anything already pushed to GitHub is still there.",
   "session.event.unsavedWorkDropped.sessionLimit.neverSaved":
     "This work was stopped because the session reached its cost or token limit. Nothing was saved, so once a workspace admin raises the limit it reached under Session rules, your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. Anything already pushed to GitHub is still there.",
+  "session.event.unsavedWorkDropped.modelRemoved":
+    "This work was stopped because the model this session used was taken off its model connection, and the last of it could not be saved. Once a workspace admin turns that model back on or the agent's model is changed, send a message and it goes on from the last save ({savedAt}). The agent no longer has the files and commits changed or the conversation held after that. Anything already pushed to GitHub is still there.",
+  "session.event.unsavedWorkDropped.modelRemoved.neverSaved":
+    "This work was stopped because the model this session used was taken off its model connection. Nothing was saved, so once a workspace admin turns that model back on or the agent's model is changed, your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. Anything already pushed to GitHub is still there.",
   "session.event.unsavedWorkDropped.workerReplaced":
     "This work was stopped because its server was being replaced, and the last of it could not be saved. Send a message and it goes on from the last save ({savedAt}). The agent no longer has the files and commits changed or the conversation held after that. Anything already pushed to GitHub is still there.",
   "session.event.unsavedWorkDropped.workerReplaced.neverSaved":
@@ -49,6 +57,10 @@ export const unsavedWorkJa = {
     "このセッションが費用またはトークンの上限に達したため、作業を止めました。最後に行った作業は保存できませんでした。ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、最後に保存した時点（{savedAt}）から続けます。その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。GitHub に push 済みのものがあれば、そのまま残っています。",
   "session.event.unsavedWorkDropped.sessionLimit.neverSaved":
     "このセッションが費用またはトークンの上限に達したため、作業を止めました。保存されたものがないため、ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。GitHub に push 済みのものがあれば、そのまま残っています。",
+  "session.event.unsavedWorkDropped.modelRemoved":
+    "このセッションが使っていたモデルがモデル接続から外れたため、作業を止めました。最後に行った作業は保存できませんでした。ワークスペースの管理者がそのモデルをもう一度オンにするか、エージェントのモデルを変えたあとに話しかけると、最後に保存した時点（{savedAt}）から続けます。その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。GitHub に push 済みのものがあれば、そのまま残っています。",
+  "session.event.unsavedWorkDropped.modelRemoved.neverSaved":
+    "このセッションが使っていたモデルがモデル接続から外れたため、作業を止めました。保存されたものがないため、ワークスペースの管理者がそのモデルをもう一度オンにするか、エージェントのモデルを変えたあとに話しかけると、新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。GitHub に push 済みのものがあれば、そのまま残っています。",
   "session.event.unsavedWorkDropped.workerReplaced":
     "サーバーを入れ替えるため、この作業を止めました。最後に行った作業は保存できませんでした。もう一度話しかけると、最後に保存した時点（{savedAt}）から続けます。その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。GitHub に push 済みのものがあれば、そのまま残っています。",
   "session.event.unsavedWorkDropped.workerReplaced.neverSaved":

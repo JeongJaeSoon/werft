@@ -133,7 +133,11 @@ import {
   versionsOf,
 } from "./restore-plan-parts.ts";
 import { StageTimer } from "./stage-timer.ts";
-import { clearStaleVolume, workspaceToRestore } from "./stale-volume.ts";
+import {
+  besideTree,
+  clearStaleVolume,
+  workspaceToRestore,
+} from "./stale-volume.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
@@ -475,9 +479,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
    * workspace root, and the inherited transcript parts read and parsed.
    *
    * Then the old tree is cleared, to make room on the one disk the worker
-   * has, and every object the manifest names is downloaded there and held to
-   * its digest: the bundle fetched and its refs checked in a repository of
-   * the worker's own, the untracked files spooled.
+   * has (a stale one only once what follows is done), and every object the
+   * manifest names is downloaded there and held to its digest: the bundle
+   * fetched and its refs checked in a repository of the worker's own, the
+   * untracked files spooled.
    *
    * Only then is the checkout written, and the untracked files written
    * back without following a link the checkout brought. The signal is
@@ -571,10 +576,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     if (!workspaceOnly) await store.verifyInherited(signal);
 
     // On the workspace volume, the only disk a worker has, and so only once the
-    // tree it replaces is gone: the volume's quota must not have to hold both
-    // that tree and the checkpoint. The restore moves the spool into the new
-    // `.git`, where its staged repository outlives it: later captures take the
-    // instructions commit's objects from it.
+    // tree it replaces is gone (but a stale one, below): the volume's quota
+    // must not have to hold both that tree and the checkpoint. The restore
+    // moves the spool into the new `.git`, where its staged repository outlives
+    // it: later captures take the instructions commit's objects from it.
     signal.throwIfAborted();
     // What a light checkpoint takes from the remote comes before the tree goes:
     // one that refuses or does not answer leaves the workspace as it is.
@@ -627,10 +632,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       access === undefined || light === undefined || replaced
         ? undefined
         : await fetchBesideTree(access, inRoot(""), light.commits, signal);
-    if (replaced) await remote?.clone(claim.workspace, signal).catch(notCloned);
-    else await clearWorkspace(workspaceRoot, signal, fetched);
-    signal.throwIfAborted();
-    let spool = fetched ?? (await mkdtemp(inRoot(replaced ? ".git" : "")));
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -645,9 +646,41 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         return { name, ref: pinned(ref) };
       }),
     ];
+    const download = (into: string | null) =>
+      downloadAll(objects, artifacts, into, signal, damaged);
+    // What a stale volume holds goes only for a checkpoint found whole: once
+    // it is staged beside the tree, or, with no room for both, read through.
+    const stale = workspaceOnly && claim.workspace_stale === true;
+    const beside = <T>(
+      step: () => Promise<T>,
+      makeRoom: () => Promise<void>,
+    ): Promise<T> => (stale && !replaced ? besideTree(step, makeRoom) : step());
+    if (replaced) {
+      if (stale) await download(null);
+      await remote?.clone(claim.workspace, signal).catch(notCloned);
+    } else if (!stale) await clearWorkspace(workspaceRoot, signal, fetched);
+    signal.throwIfAborted();
+    let spool =
+      fetched ??
+      (await beside(
+        () => mkdtemp(inRoot(replaced ? ".git" : "")),
+        async () => {
+          await download(null);
+          await clearWorkspace(workspaceRoot, signal);
+        },
+      ));
     let restored = false;
     try {
-      await downloadAll(objects, artifacts, spool, signal, damaged);
+      await beside(
+        () => download(spool),
+        async () => {
+          for (const { name } of artifacts) {
+            await rm(join(spool, name), { force: true });
+          }
+          await download(null);
+          await clearWorkspace(workspaceRoot, signal, spool);
+        },
+      );
       signal.throwIfAborted();
       const { repository } = claim.workspace;
       const baseFiles = bases.map((_, index) =>
@@ -672,18 +705,22 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           signal,
         });
       } else {
-        const staged = await stageCheckpointBundle({
-          bases: baseFiles,
-          bundle: join(spool, "workspace.bundle"),
-          gitCommit: manifest.workspace.gitCommit,
-          repository: join(spool, "checkpoint.git"),
-          signal,
-          ...(access &&
-            fetched === undefined && {
-              prerequisites: (into: string) =>
-                fetchRemoteBase(access, into, light?.commits ?? [], signal),
+        const staged = await beside(
+          () =>
+            stageCheckpointBundle({
+              bases: baseFiles,
+              bundle: join(spool, "workspace.bundle"),
+              gitCommit: manifest.workspace.gitCommit,
+              repository: join(spool, "checkpoint.git"),
+              signal,
+              ...(access &&
+                fetched === undefined && {
+                  prerequisites: (into: string) =>
+                    fetchRemoteBase(access, into, light?.commits ?? [], signal),
+                }),
             }),
-        });
+          () => clearWorkspace(workspaceRoot, signal, spool),
+        );
         // Staged, so their disk is free before the workspace fetches a copy.
         await Promise.all(
           artifacts

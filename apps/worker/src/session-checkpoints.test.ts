@@ -4123,6 +4123,92 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
     expect(existsSync(join(workspace, "older.txt"))).toBe(false);
   });
 
+  test("saves the next turn once a workspace too large to save is written over", async () => {
+    const from = await published();
+    await writeFile(join(workspace, "big.bin"), randomBytes(200_000));
+    await git(workspace, "add", "big.bin");
+    await git(workspace, "commit", "--quiet", "-m", "too large to save");
+    const turnSaved = async (
+      said: Pick<
+        BootstrapClaimResponse,
+        "execution_generation" | "workspace_stale"
+      >,
+    ) => {
+      const { h, claim: restart } = await restarted(from);
+      const claim = {
+        ...restart,
+        ...said,
+        checkpoint_workspace_limit_bytes: 100_000,
+      };
+      await h.port.clearStale(claim, neverStopped());
+      const plan = await h.port.restorePlan(claim, neverStopped());
+      await (plan.sessionStore as TranscriptMirror).append(root, [
+        { type: "user", uuid: "u2", message: "go on" },
+      ]);
+      const refusals: string[] = [];
+      const ref = await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+        refused: ({ reason }) => refusals.push(reason),
+      });
+      return { saved: ref !== null, refusals };
+    };
+
+    // Kept as it is, it keeps the new context from being saved as well.
+    expect(await turnSaved({ execution_generation: 2 })).toEqual({
+      saved: false,
+      refusals: ["workspace_too_large"],
+    });
+    expect(existsSync(join(workspace, "big.bin"))).toBe(true);
+
+    expect(
+      await turnSaved({ execution_generation: 3, workspace_stale: true }),
+    ).toEqual({ saved: true, refusals: [] });
+    expect(existsSync(join(workspace, "big.bin"))).toBe(false);
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+  });
+
+  test.each([
+    ["with room for both", false],
+    ["with no room for both", true],
+  ])(
+    "gives up what a stale volume holds only for a checkpoint found whole, %s",
+    async (_, full) => {
+      const from = await published();
+      const { key } = from.manifest.workspace.bundle;
+      const kept = join(workspace, "later.txt");
+      await writeFile(kept, "never saved\n");
+      const stream = from.objects.stream.bind(from.objects);
+      const restore = async (whole: boolean) => {
+        let left = full ? 1 : 0;
+        from.objects.stream = async (...asked) => {
+          if (left > 0) {
+            left -= 1;
+            throw new Error("ENOSPC: no space left on device, write");
+          }
+          return asked[0] === key && !whole ? undefined : stream(...asked);
+        };
+        const { h, claim } = await restarted(from);
+        const stale = { ...claim, workspace_stale: true as const };
+        await h.port.clearStale(stale, neverStopped());
+        return h.port.restorePlan(stale, neverStopped());
+      };
+
+      await expect(restore(false)).rejects.toMatchObject({
+        code: "CHECKPOINT_DAMAGED",
+      });
+      expect(await readFile(kept, "utf8")).toBe("never saved\n");
+
+      expect(await restore(true)).toMatchObject({ mode: "new" });
+      expect(existsSync(kept)).toBe(false);
+      expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+        "edited\n",
+      );
+    },
+  );
+
   test("brings the checkpoint's tree back onto an empty volume, uncommitted edits included, and starts a new engine session with no transcript", async () => {
     const from = await published({ instructions: true });
     await workspaceGone();

@@ -8,6 +8,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   budgetExceeded,
+  type ClaimCatalog,
   LEAVES_UNSAVED,
   type ReleaseInput,
   type SessionBudget,
@@ -239,21 +240,27 @@ async function inInbox(tx: Database, session: SessionRow) {
 
 /**
  * Why the worker of an attempt went without its last save: its session is at
- * its cost or token limit, its launch was asked to drain, it was signalled to
- * stop (`drained`, which only the worker sees), or the thread was told that
- * saves fail `UNSAVED_RULES.toldMs` ago. Null for none of these. The first
- * three warn nobody ahead, so they count only where a turn is left uncovered.
+ * its cost or token limit, its model is no longer offered, its launch was
+ * asked to drain, it was signalled to stop (`drained`, which only the worker
+ * sees), or the thread was told that saves fail `UNSAVED_RULES.toldMs` ago.
+ * Null for none of these. All but the last warn nobody ahead, so they count
+ * only where a turn is left uncovered.
  */
 async function sentAwayFor(
   tx: Database,
   { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
-  { budget, drained }: { budget: SessionBudget | null; drained: boolean },
+  {
+    budget,
+    drained,
+    modelGone,
+  }: { budget: SessionBudget | null; drained: boolean; modelGone: boolean },
   coverage: ContextCoverage,
 ): Promise<UnsavedLeftFor | null> {
   if (contextGap(session, coverage)) {
     if (budget !== null && budgetExceeded(session, budget)) {
       return "session_limit";
     }
+    if (modelGone) return "model_removed";
     if ((await launchAsks(tx, attempt)).drain) return "worker_replaced";
     if (drained) return "server_stopped";
   }
@@ -279,6 +286,7 @@ export async function leaveUnsaved(
   notices: Pick<SessionThreadNotices, "enqueueUnsavedWorkNotice">,
   fenced: Fenced,
   { fence, unsaved, pauseControlId, drained = false, now }: ReleaseInput,
+  modelGone: (session: SessionRow, runnable: ClaimCatalog) => boolean,
 ): Promise<Partial<typeof sessions.$inferInsert> | null> {
   if (unsaved === undefined || pauseControlId !== undefined) return null;
   if (fenced.outcome !== "ok") return null;
@@ -304,7 +312,11 @@ export async function leaveUnsaved(
   const leftFor = await sentAwayFor(
     tx,
     fenced,
-    { budget: unsaved.budget, drained },
+    {
+      budget: unsaved.budget,
+      drained,
+      modelGone: modelGone(session, unsaved.runnable),
+    },
     coverage,
   );
   if (leftFor === null) return null;

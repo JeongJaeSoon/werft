@@ -102,6 +102,7 @@ import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
 import {
   CheckpointHeld,
   FromSaveNote,
+  RestartLosesNote,
   savesGoneOnFrom,
   WaitsForSaveNote,
 } from "./session-from-save.tsx";
@@ -958,6 +959,7 @@ export function SessionDetail({
           ) : null}
           {detail.durability.next_turn_waits_for_save && foot !== null ? (
             <WaitsForSaveNote
+              session={detail}
               restarts={
                 !onlyViews &&
                 detail.available_actions?.includes("restart") === true
@@ -1162,6 +1164,7 @@ export function SessionDetail({
             chat. */}
         {stopped || onlyViews ? null : (
           <div className="border-t pt-3">
+            <RestartLosesNote session={detail} />
             <SessionControls
               at="tab"
               beforeEnd={carryOn?.(detail, "tab")}

@@ -3321,6 +3321,7 @@ export function createWorkerGateway(
                 turnId: request.unsaved.turn_id,
                 reason: request.unsaved.reason,
                 budget: await budgetNow().catch(() => null),
+                runnable: claimCatalog().runnable,
               },
             }),
       });

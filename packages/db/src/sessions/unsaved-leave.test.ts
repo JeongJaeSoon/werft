@@ -58,25 +58,27 @@ import { unsavedAtPoll } from "./unsaved-leave.ts";
  * no thread has is told in the console's inbox instead.
  */
 
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: crypto.randomUUID(),
-      ref: { stored: "connection:test-connection" },
+const catalogOf = (model: string): SessionCatalog =>
+  testSessionCatalog({
+    provider: {
+      kind: "litellm",
+      endpoint: "https://litellm.invalid",
+      auth: {
+        kind: "api_key",
+        value: crypto.randomUUID(),
+        ref: { stored: "connection:test-connection" },
+      },
     },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
+    models: [model],
+    repositories: {
+      "sample-app": {
+        url: "https://example.invalid/app.git",
+        branch: "main",
+        auth: { kind: "github_app", registered: true },
+      },
     },
-  },
-});
+  });
+const CATALOG = catalogOf("claude-sonnet-5");
 const LIMITS = { storageLimitBytes: 1e15 };
 const DOCKER = "local_docker";
 const MINUTE = 60;
@@ -908,7 +910,10 @@ describe("the release of a worker that went without its last save", () => {
     const worker = await failing();
     await release(worker);
     await requestContextRestart(db, { id: worker.sessionId }, new Date());
-    const next = await nextWorker(worker, { workspace_restore: true });
+    const next = await nextWorker(worker, {
+      workspace_restore: true,
+      workspace_stale: true,
+    });
 
     expect(next.input?.message).toBe(`${NEW_WORKER_LINE}\n\ngo on`);
   });
@@ -943,6 +948,7 @@ describe("the release of a worker that went without its last save", () => {
 
   describe.each([
     ["session_limit", "whose session reached its limit"],
+    ["model_removed", "whose session's model is no longer offered"],
     ["worker_replaced", "asked to go for another"],
     ["server_stopped", "whose server shuts down"],
   ] as const)("%s: a worker %s", (leftFor, _whose) => {
@@ -962,8 +968,10 @@ describe("the release of a worker that went without its last save", () => {
       }
       return worker;
     }
+    const catalog =
+      leftFor === "model_removed" ? catalogOf("claude-haiku-5") : CATALOG;
     const goes = (worker: Worker, turnId: string) =>
-      testWorkerGateway(db, CATALOG, {
+      testWorkerGateway(db, catalog, {
         work: work(),
         options: {
           ...TEST_WORKER_OPTIONS,

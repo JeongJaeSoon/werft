@@ -19,6 +19,7 @@ const SAVED_AT = new Date("2026-12-27T03:00:00.000Z");
 const COPY = {
   ko: {
     limit: "세션 규칙",
+    model: "모델 연결에서 빠져",
     replaced: "서버를 교체하느라",
     stopped: "서버가 내려가면서",
     startsOver: "새로 시작",
@@ -26,6 +27,7 @@ const COPY = {
   },
   ja: {
     limit: "セッションルール",
+    model: "モデル接続から外れた",
     replaced: "サーバーを入れ替える",
     stopped: "サーバーの停止にともない",
     startsOver: "新しく始めます",
@@ -33,6 +35,7 @@ const COPY = {
   },
   en: {
     limit: "Session rules",
+    model: "taken off its model connection",
     replaced: "server was being replaced",
     stopped: "server shut down",
     startsOver: "new start",
@@ -68,6 +71,7 @@ const WHO = {
   submodule_changed: "agent",
   submodule_unpushed: "agent",
   submodule_remote_silent: "admin",
+  submodule_remote_barred: "restart",
   submodule_moved: "agent",
   submodule_folder: "agent",
   nested_repository: "agent",
@@ -82,12 +86,40 @@ const WHO = {
   git_limit: "agent",
   storage: "operator",
   unknown: "operator",
-} as const satisfies Record<SaveBlockKind, "agent" | "admin" | "operator">;
+} as const satisfies Record<
+  SaveBlockKind,
+  "agent" | "admin" | "operator" | "restart"
+>;
+const RESTART = "`!restart`";
 
 test.each([
-  ["ko", { agent: "말해 주세요", admin: "어드민", operator: "운영하는 분" }],
-  ["ja", { agent: "伝えてください", admin: "管理者", operator: "運用担当者" }],
-  ["en", { agent: "ask me", admin: "admin", operator: "people who run" }],
+  [
+    "ko",
+    {
+      agent: "말해 주세요",
+      admin: "어드민",
+      operator: "운영하는 분",
+      restart: RESTART,
+    },
+  ],
+  [
+    "ja",
+    {
+      agent: "伝えてください",
+      admin: "管理者",
+      operator: "運用担当者",
+      restart: RESTART,
+    },
+  ],
+  [
+    "en",
+    {
+      agent: "ask me",
+      admin: "admin",
+      operator: "people who run",
+      restart: RESTART,
+    },
+  ],
 ] as const)(
   "in %s, each cause says what it is and who can do what about it",
   (locale, words) => {
@@ -99,7 +131,8 @@ test.each([
       expect([kind, advised]).toEqual([kind, [WHO[kind]]]);
       expect(why + todo).not.toMatch(/[{}]/);
       expect(
-        saveBlockSaid(locale, { kind, path: null }).why + todo,
+        saveBlockSaid(locale, { kind, path: null }).why +
+          todo.replace(RESTART, ""),
       ).not.toMatch(/[{}`]/);
       for (const text of [
         notSavedNoticeText(locale, true, { kind, path: "vendor/lib" }),
@@ -122,16 +155,46 @@ test.each([
   },
 );
 
+/** What may still be saved with nobody doing anything about it. */
+const BY_ITSELF: readonly SaveBlockKind[] = [
+  "submodule_remote_silent",
+  "changing",
+  "program_running",
+  "git_limit",
+  "storage",
+  "unknown",
+];
+
 test.each([
-  ["ko", "사라질 수 있고", ["말해 주세요", "어드민"]],
-  ["ja", "失われる可能性", ["伝えてください", "管理者"]],
-  ["en", "may then be lost", ["ask me", "admin"]],
+  [
+    "ko",
+    ["저장되면 바로 시작", "기다려도 저장되지 않으니"],
+    "사라질 수 있고",
+    ["말해 주세요", "어드민"],
+  ],
+  [
+    "ja",
+    ["保存でき次第", "待っても保存されない"],
+    "失われる可能性",
+    ["伝えてください", "管理者"],
+  ],
+  [
+    "en",
+    ["as soon as it is", "Waiting won't get it saved"],
+    "may then be lost",
+    ["ask me", "admin"],
+  ],
 ] as const)(
-  "in %s, a turn that waits says why, what starting over loses, and asks for nothing the agent would have to do",
-  (locale, loses, asks) => {
+  "in %s, a turn that waits says why, whether waiting helps, what starting over loses, and asks for nothing the agent would have to do",
+  (locale, [helps, doesNot], loses, asks) => {
     for (const kind of SAVE_BLOCK_KINDS) {
       const block = { kind, path: "vendor/lib" };
       const text = turnWaitsForSaveText(locale, block);
+      expect([kind, text.includes(helps), text.includes(doesNot)]).toEqual([
+        kind,
+        BY_ITSELF.includes(kind),
+        !BY_ITSELF.includes(kind),
+      ]);
       const { why, todo } = saveBlockSaid(locale, block);
       expect(text).toContain(why);
       expect(text).not.toContain(todo);
@@ -140,6 +203,24 @@ test.each([
       for (const ask of asks) expect(text.toLowerCase()).not.toContain(ask);
       expect(text).not.toContain("  ");
     }
+  },
+);
+
+test.each([
+  ["ko", "계속 다시 저장해"],
+  ["ja", "引き続き試します"],
+  ["en", "I'll keep trying"],
+] as const)(
+  "in %s, no one is told the save is tried again where the worker does not",
+  (locale, again) => {
+    expect(
+      SAVE_BLOCK_KINDS.filter(
+        (kind) =>
+          !savesFailingNoticeText(locale, false, { kind, path: null }).includes(
+            again,
+          ),
+      ),
+    ).toEqual(["too_large"]);
   },
 );
 
@@ -154,6 +235,7 @@ test.each(["ko", "ja", "en"] as const)(
           unsavedWorkNoticeText(locale, savedAt, leftFor, false),
         ).not.toContain("GitHub");
         expect(text.includes(words.limit)).toBe(leftFor === "session_limit");
+        expect(text.includes(words.model)).toBe(leftFor === "model_removed");
         expect(text.includes(words.replaced)).toBe(
           leftFor === "worker_replaced",
         );

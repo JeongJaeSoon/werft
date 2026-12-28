@@ -186,7 +186,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admissio
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
 
-확인 창 없이 바로 시작한다. Slack 스레드에서는 에이전트를 멘션하고 [`!restart`](/integrations/slack-use)를 쓴다. 세션 화면이나 스레드에 작업을 저장하지 못했다고 나온 세션을 새로 시작하면, 마지막으로 저장한 뒤에 바꾼 파일은 사라질 수 있다.
+확인 창 없이 바로 시작한다. Slack 스레드에서는 에이전트를 멘션하고 [`!restart`](/integrations/slack-use)를 쓴다. 세션 화면이나 스레드에 작업을 저장하지 못했다고 나온 세션을 새로 시작하면, 새 worker는 남은 작업 폴더가 아니라 마지막으로 저장한 작업 폴더에서 시작한다. 그 뒤에 한 일은 사라질 수 있고, 저장한 적이 없으면 새 작업 폴더로 시작한다.
 
 - **그대로 남는 것**: 제목, 공개 범위, 붙인 저장소, 연결된 Slack 스레드, 화면의 대화. 새로 시작한 자리에는 줄이 생긴다.
 - **비우는 것**: 에이전트가 기억하는 앞 대화와 **이 세션 동안 허용**한 것. 작업으로 연 세션도 처음 요청을 다시 하지 않고, 다음 메시지에 적은 일부터 한다.

@@ -12,6 +12,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type {
   AgentUsageScope,
   NextInputResponse,
+  SaveCause,
   SessionShareScope,
 } from "@werft-ai/contracts";
 import { type Caller, callerFor, guestUse } from "@werft-ai/platform";
@@ -134,10 +135,15 @@ async function running(by: Caller) {
   const { worker } = await claimLaunch(db, gateway, sessionId);
   const { input } = await gateway.nextInput(worker.principal, worker.scope);
   expect(input).not.toBeNull();
-  saves.set(sessionId, (reason) =>
+  saves.set(sessionId, (reason, cause) =>
     gateway.requestCheckpoint(worker.principal, {
       ...worker.scope,
-      preparation: { status: "rejected", reason, detail: "refused" },
+      preparation: {
+        status: "rejected",
+        reason,
+        detail: "refused",
+        ...(cause === undefined ? {} : { cause }),
+      },
     }),
   );
   ends.set(sessionId, (reason, turn = 1) =>
@@ -169,7 +175,10 @@ const polls = new Map<string, () => Promise<NextInputResponse>>();
 /** And says why it could not save. */
 const saves = new Map<
   string,
-  (reason: "publish_failed" | "workspace_too_large") => Promise<unknown>
+  (
+    reason: "publish_failed" | "workspace_too_large",
+    cause?: SaveCause,
+  ) => Promise<unknown>
 >();
 
 /** Puts someone else in the place of whoever started the session. */
@@ -442,6 +451,32 @@ describe("a worker whose asker may not ask any more", () => {
       expect(await shownWaiting(sessionId)).toBe(false);
     },
   );
+
+  test("that hears nothing from a submodule's remote is said not to be able to ask it", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    const heldBy = async () => {
+      await saves.get(sessionId)?.("publish_failed", {
+        kind: "submodule_remote_silent",
+        path: "vendor/lib",
+      });
+      const [row] = await db
+        .select({ cause: sessions.checkpointPendingCause })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      return row?.cause;
+    };
+    expect(await heldBy()).toEqual({
+      kind: "submodule_remote_silent",
+      path: "vendor/lib",
+    });
+    await use("private");
+    expect(await poll(sessionId)).toMatchObject(STOP);
+    expect(await heldBy()).toEqual({
+      kind: "submodule_remote_barred",
+      path: "vendor/lib",
+    });
+  });
 
   test("whose asker may ask again hands over the turn that waited", async () => {
     const sessionId = await running(member);
