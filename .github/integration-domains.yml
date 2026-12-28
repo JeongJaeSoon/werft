@@ -752,7 +752,8 @@ domains:
     processes: 1
     shards: 2
     weights:
-      tests/module-load.test.ts: 75
+      tests/module-load.test.ts: 90
+      tests/module-load.part-2.test.ts: 90
       tests/architecture.test.ts: 71
     paths:
       - apps/control-host/src/api/openapi.test.ts
@@ -770,7 +771,7 @@ domains:
       - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
       - tests/docs-links.
-      - tests/docs-meta-pairs.
+      - tests/docs-menu.
       - tests/docs-not-found.
       - tests/docs-permission-tables.
       - tests/docs-reader-contract.

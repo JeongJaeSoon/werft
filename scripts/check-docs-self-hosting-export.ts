@@ -8,7 +8,8 @@ const failures: string[] = [];
 interface Page {
   ids: Set<string>;
   links: string[];
-  move: { to: string; anchors: Record<string, string> } | undefined;
+  // Without `to` the page stays and only the listed fragments leave it.
+  move: { to?: string; anchors: Record<string, string> } | undefined;
 }
 const cache = new Map<string, Page>();
 
@@ -17,8 +18,8 @@ function inspect(path: string): Page {
   const cached = cache.get(file);
   if (cached) return cached;
   const html = readFileSync(file, "utf8");
-  // A page apps/docs/redirects.json removed: its script carries where each old fragment goes.
-  const moved = html.match(/const \{ to, anchors \} = (\{.*?\});\n/)?.[1];
+  // A page apps/docs/redirects.json names: its script carries where each old fragment goes.
+  const moved = html.match(/const \{ (?:to, )?anchors \} = (\{.*?\});\n/)?.[1];
   const page: Page = {
     ids: new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1] ?? "")),
     links: [...html.matchAll(/\shref="([^"]*)"/g)].map((m) =>
@@ -26,17 +27,19 @@ function inspect(path: string): Page {
     ),
     move: moved ? JSON.parse(moved) : undefined,
   };
-  if (page.move)
-    page.links.push(page.move.to, ...Object.values(page.move.anchors));
+  if (page.move) {
+    page.links.push(...Object.values(page.move.anchors));
+    if (page.move.to) page.links.push(page.move.to);
+  }
   cache.set(file, page);
   return page;
 }
 
 /** Where a moved page sends `#id`: its own target, else `to` with the fragment kept. */
 function movedHref(move: NonNullable<Page["move"]>, id: string) {
-  return (
-    move.anchors[id] ?? (move.to.includes("#") ? move.to : `${move.to}#${id}`)
-  );
+  const own = Object.hasOwn(move.anchors, id) ? move.anchors[id] : undefined;
+  if (own !== undefined || !move.to) return own;
+  return move.to.includes("#") ? move.to : `${move.to}#${id}`;
 }
 
 let fragments = 0;
@@ -46,7 +49,8 @@ for (const old of baseline.pages) {
     const { ids, move } = inspect(path);
     for (const id of old.fragments) {
       fragments++;
-      if (!(move ? Object.hasOwn(move.anchors, id) : ids.has(id)))
+      const kept = !move?.to && ids.has(id);
+      if (!kept && !Object.hasOwn(move?.anchors ?? {}, id))
         failures.push(`${path}#${id}: missing fragment`);
     }
   } catch {
@@ -77,8 +81,9 @@ for (const [file, page] of cache) {
     if (!url.hash || !existsSync(html)) continue;
     const id = decodeURIComponent(url.hash.slice(1));
     const { ids, move } = inspect(pathname);
-    if (move) {
-      const next = new URL(movedHref(move, id), "https://docs.invalid");
+    const moved = move && movedHref(move, id);
+    if (moved) {
+      const next = new URL(moved, "https://docs.invalid");
       const nextPath = decodeURIComponent(next.pathname)
         .replace(/^\/werft\//, "")
         .replace(/\/$/, "");

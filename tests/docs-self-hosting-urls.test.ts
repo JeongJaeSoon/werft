@@ -6,7 +6,8 @@ import remarkGfm from "remark-gfm";
 import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { moves } from "../apps/docs/src/lib/redirects";
+import { AnchorRedirect } from "../apps/docs/src/components/moved-redirect";
+import { checkMoves, type Move, moves } from "../apps/docs/src/lib/redirects";
 import { readDocsPage, selfHostingPages } from "./docs-page.ts";
 import baseline from "./fixtures/self-hosting-public-urls.json";
 
@@ -76,16 +77,17 @@ function targetExists(
     .replace(/\/$/, "");
   if (path.startsWith("reference/http-api/")) return true;
   if (!path) path = "index";
-  if (followMove && !pageFileExists(path)) {
-    const move = moves.get(`/${path}`);
-    if (move) {
-      const id = decodeURIComponent(url.hash.slice(1));
-      const next = id
-        ? (move.anchors[id] ??
-          (move.to.includes("#") ? move.to : `${move.to}#${id}`))
-        : move.to;
+  const move = followMove ? moves.get(`/${path}`) : undefined;
+  if (move) {
+    const id = decodeURIComponent(url.hash.slice(1));
+    const next =
+      move.anchors[id] ??
+      (move.to === undefined || !id || move.to.includes("#")
+        ? move.to
+        : `${move.to}#${id}`);
+    // Without `to` the other fragments stay on this page.
+    if (next !== undefined)
       return targetExists(next, path, targetLocale, false);
-    }
   }
   const source = existsSync(join(root, `${path}.mdx`)) ? path : `${path}/index`;
   try {
@@ -98,23 +100,26 @@ function targetExists(
   }
 }
 
-function pageFileExists(path: string) {
-  return (
-    existsSync(join(root, `${path}.mdx`)) ||
-    existsSync(join(root, path, "index.mdx"))
-  );
-}
-
 describe("self-hosting public URL contract", () => {
-  test("every redirect leaves a removed path for real pages and fragments", () => {
+  test("every redirect leaves for real pages and fragments", () => {
     const broken: string[] = [];
     for (const [from, move] of moves) {
       const path = from.slice(1);
-      if (pageFileExists(path)) broken.push(`${from} is still a page`);
-      for (const target of [move.to, ...Object.values(move.anchors)]) {
+      // checkMoves fails the build on a kept or removed page that is not one.
+      const targets = Object.values(move.anchors);
+      if (move.to !== undefined) targets.push(move.to);
+      for (const target of targets) {
         for (const locale of ["ko", "en", "ja"]) {
           if (!target.startsWith("/") || !targetExists(target, path, locale))
             broken.push(`${locale}${from} -> ${target}`);
+        }
+      }
+      // The build sees headings only; an `<a id>` left on a kept page is seen here.
+      if (move.to !== undefined) continue;
+      for (const id of Object.keys(move.anchors)) {
+        for (const locale of ["ko", "en", "ja"]) {
+          if (targetExists(`#${id}`, path, locale))
+            broken.push(`${locale}${from} still has #${id}`);
         }
       }
     }
@@ -135,7 +140,7 @@ describe("self-hosting public URL contract", () => {
         broken.push(`${from} has no redirect`);
         continue;
       }
-      const path = (move.to.split("#")[0] ?? "").slice(1);
+      const path = (move.to?.split("#")[0] ?? "").slice(1);
       for (const suffix of ["", ".en", ".ja"]) {
         const found = [
           join(root, `${path}${suffix}.mdx`),
@@ -203,5 +208,53 @@ describe("self-hosting public URL contract", () => {
       targetExists("/run-server/self-hosting/missing", `${prefix}/index`, "ko"),
     ).toBe(false);
     expect(targetExists("#missing", `${prefix}/index`, "ko")).toBe(false);
+  });
+});
+
+describe("a kept page that gave sections away", () => {
+  const pages: Record<string, string[]> = {
+    "/kept": ["stays"],
+    "/new": ["moved"],
+  };
+  const check = (from: string, move: Move) =>
+    checkMoves(
+      (slugs) => pages[`/${slugs.join("/")}`],
+      new Map([[from, move]]),
+    );
+  const move = { anchors: { moved: "/new#moved" } };
+
+  test("the build takes it only for a page that no longer has the fragment", () => {
+    expect(() => check("/kept", move)).not.toThrow();
+    expect(() => check("/gone", move)).toThrow("is not a page");
+    expect(() => check("/kept", { anchors: {} })).toThrow("neither to nor");
+    expect(() => check("/kept", { anchors: { stays: "/new#moved" } })).toThrow(
+      "still has #stays",
+    );
+    expect(() => check("/kept", { anchors: { moved: "/gone" } })).toThrow(
+      "is not a page",
+    );
+  });
+
+  test("its script sends the listed fragments and no other", () => {
+    const element = AnchorRedirect({
+      move: { anchors: { "옮긴-절": "/new#moved" } },
+      lang: "en",
+    });
+    const script = (element.type as (props: object) => typeof element)(
+      element.props,
+    ).props as { dangerouslySetInnerHTML: { __html: string } };
+    const visit = (hash: string) => {
+      const sent: string[] = [];
+      new Function("location", script.dangerouslySetInnerHTML.__html)({
+        hash,
+        replace: (to: string) => sent.push(to),
+      });
+      return sent;
+    };
+    expect(visit(`#${encodeURIComponent("옮긴-절")}`)).toEqual([
+      expect.stringMatching(/\/en\/new\/#moved$/),
+    ]);
+    for (const hash of ["", "#stays", "#constructor"])
+      expect(visit(hash)).toEqual([]);
   });
 });
