@@ -248,6 +248,8 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 - The turn has ended when `status` is one of `completed`, `failed`, `interrupted`, `cancelled` or `outcome_unknown`.
 - `completed` only means the engine ended normally. Whether the work got done shows in the events of [section 5](#5-watching-progress-over-sse-and-reconnecting-with-last-event-id).
 
+When a message depends on the date, such as "today", put the person's time zone name (for example `Asia/Seoul`) in the `x-time-zone` header. Creating a session and sending a message both take it. Without it, or with an unknown name, the message is still taken and read in the time zone of the Slack profile or in UTC.
+
 Common errors:
 
 - `409 AGENT_NOT_RUNNABLE`: the agent cannot run right now. This includes a monthly budget of $0 (`details.reason_code: agent_budget_zero`). The message is not queued, so send it again after the budget is set.
@@ -538,3 +540,5 @@ scripts/local.sh down
 - Compare the file's `sha256` with the list to know you got all of it.
 - If a download breaks off, start it again from the beginning.
 - `409 CHECKPOINT_UNAVAILABLE`: there is no saved state to read.
+
+To get only the files the agent handed over with its answer, read `sent_files` on the [turn](/reference/http-api/messages-and-turns/getSessionTurn). For an item whose `state` is `ready`, call [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) with its `id`. Files a person attached to the message are in `files` on the same turn, and download the same way. To upload files, see [Send a message](/messages/send#attachments).

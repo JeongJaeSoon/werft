@@ -1,9 +1,9 @@
 ---
 title: "메시지 보내기"
-description: "실행 중이거나 대기 중인 세션에 후속 메시지를 보내고 턴 결과를 읽으며 현재 입력 제약을 확인합니다."
+description: "실행 중이거나 대기 중인 세션에 후속 메시지를 보내고 턴 결과를 읽으며, 파일을 붙이는 방법과 입력 제한을 확인합니다."
 ---
 
-HTTP API 개발자가 실행 중이거나 대기 중인 세션에 후속 turn을 보내고 결과를 읽는 방법과, 현재 입력 제약(첨부 파일 미지원)을 설명한다.
+HTTP API 개발자가 실행 중이거나 대기 중인 세션에 후속 turn을 보내고 결과를 읽는 방법, 메시지에 파일을 붙이는 방법, 입력 제한을 설명한다.
 
 메시지 하나가 turn 하나이며, 같은 세션의 메시지는 같은 worker·작업 트리·Claude Code 대화에서 차례로 돈다(`sessions:write` 스코프). 예제는 [API로 첫 세션까지](/getting-started/quickstart)의 `API`·`KEY`·`SID` 셸 변수를 쓴다. 예제의 `GATE-SPEC {…}` 본문은 개발용 서버의 `--fake-model`용 대본이다([세션 시작](/sessions/start)).
 
@@ -37,13 +37,31 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN" -H "Authorization: Bearer $KEY" | j
 
 turn 종료 여부는 다섯 종료 상태(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)로만 판단한다. `completed`는 엔진이 turn을 정상 종료했다는 뜻일 뿐 작업 목표 달성을 보장하지 않는다. 실제 결과는 [스트리밍 받기](/messages/streaming)의 `assistant`·`tool_result` 이벤트로 확인하고, 작업이 덜 끝났으면 같은 세션에 후속 메시지를 보낸다.
 
-## 첨부 파일과 입력 제한 [#attachments]
+## 파일 붙이기와 입력 제한 [#attachments]
 
-<Callout type="warn">
-메시지에 파일을 직접 첨부하는 기능은 아직 지원하지 않는다. 본문은 UTF-8 텍스트 `message` 필드 하나이며 최대 32,768바이트다.
-</Callout>
+웹 콘솔에서는 **새 대화**, 에이전트의 새 세션, 세션, [개인 대화](/agents/dm#files)의 입력 칸에서 파일을 붙인다. **+**(파일 붙이기)를 누르거나, 파일을 끌어다 놓거나, 붙여 넣는다. 글 없이 파일만 보내도 된다. 저장소는 없어도 된다.
 
-`message`가 UTF-8 32,768바이트를 넘으면 `413 PAYLOAD_TOO_LARGE`로 거절된다. 에이전트가 읽어야 할 파일은 세션 저장소에 커밋해 두고 메시지에서 파일 경로를 알려 준다. 저장소 없이 시작한 세션이라면 에이전트가 해당 저장소를 먼저 attach해야 파일을 읽을 수 있다([저장소 없는 세션](/sessions/start#without-repository)).
+- **받는 파일**: 종류를 가리지 않는다. 메시지 하나에 20개, 파일 하나에 64MB까지다.
+- **올리지 못한 파일**: 까닭과 **다시 시도**가 그 파일에 보인다. 빼거나 다시 올리기 전에는 메시지가 보내지지 않고, 글과 다른 파일은 그대로 남는다.
+- **만든 파일**: 에이전트가 건넨 파일은 답 바로 아래에 나오고, 눌러서 내려받는다. 만드는 동안 쓴 다른 파일은 나오지 않는다.
+- **볼 수 있는 사람**: 붙인 파일과 만든 파일은 그 세션을 볼 수 있는 사람만 받는다. 늘 내려받기로만 받고 브라우저에서 열리지 않는다.
+
+### API로 붙이기
+
+파일을 올리는 것은 콘솔에 로그인한 웹 세션으로만 된다. API 키로는 올릴 수 없다.
+
+1. [`POST /v1/files`](/reference/http-api/sessions/uploadFile)에 파일의 내용을 본문으로 보낸다. 이름은 퍼센트 인코딩해 `x-file-name` 헤더에 넣는다. 응답의 `id`를 받는다.
+2. 세션을 만들거나 메시지를 보낼 때 `file_ids`에 그 `id`를 넣는다. 파일이 있으면 `message`는 비워도 된다.
+
+올린 파일은 올린 사람이 메시지 하나에만 쓸 수 있다. 다른 사람의 파일, 다른 워크스페이스에 올린 파일, 이미 쓴 파일이 있으면 `409 REQUEST_STALE`(`details.reason_code: file_unavailable`)로 거절되고 아무것도 보내지지 않는다. 24시간이 지나도록 보내지 않은 파일은 다음 정리 작업이 지운다.
+
+API 키로 자료를 줄 때는 내용을 `message`에 붙여 넣는다. 저장소를 쓰는 세션이라면 파일을 저장소에 커밋해 두고 경로를 알려 줘도 된다.
+
+세션에 있는 파일은 API 키로도 받는다. 턴의 `files`(붙인 파일)와 `sent_files`(에이전트가 건넨 파일)에 있는 `id`로 [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile)를 부른다.
+
+### 글의 길이
+
+`message`는 UTF-8로 32,768바이트까지다. 붙인 파일의 이름이 글 아래에 한 줄로 들어가고, 이 줄도 길이에 든다. 넘으면 `413 PAYLOAD_TOO_LARGE`로 거절된다.
 
 ## 보낼 수 없을 때
 
@@ -54,7 +72,8 @@ turn 종료 여부는 다섯 종료 상태(`completed`·`failed`·`interrupted`�
 | `409 SESSION_CLOSING` · `SESSION_CLOSED` | 세션이 닫히는 중이거나 닫힘 |
 | `409 CHECKPOINT_UNAVAILABLE` | 저장 지점 문제(대화 상한 초과 등) — 새 세션 시작 |
 | `409 SOURCE_DELETED` | Slack에서 삭제된 글이 포함된 세션 — 새 세션 시작 |
-| `413 PAYLOAD_TOO_LARGE` | 메시지가 UTF-8 32,768바이트 초과 |
+| `409 REQUEST_STALE` | `file_ids`에 쓸 수 없는 파일이 있음 — 다시 올린 뒤 보낸다 |
+| `413 PAYLOAD_TOO_LARGE` | 메시지가 UTF-8 32,768바이트 초과, 또는 올리는 파일이 64MB 초과 |
 | `413 STORAGE_LIMIT_EXCEEDED` | 설치의 입력 저장 공간 가득 참 |
 
 ## 다음 단계

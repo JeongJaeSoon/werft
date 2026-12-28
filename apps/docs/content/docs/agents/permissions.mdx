@@ -309,6 +309,28 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 워크스페이스 어드민이 **설정 › 연결·도구 › MCP 서버**에 등록한 원격 MCP 서버는 웹·API·Slack을 포함해 모든 에이전트가 기본으로 쓴다. 에이전트 관리자는 에이전트 **연결** 탭에서 서버를 끌 수 있으며, 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켜거나 새로 등록한 서버는 새 세션에는 바로, 이미 시작한 세션에는 다음 턴부터 적용된다(돌고 있는 턴은 시작할 때의 서버 목록으로 끝난다). 호출자 제한에 MCP 서버 목록이 있으면 목록 밖 서버는 세션을 시작할 때와 턴마다 빠진다.
 
+### 업무 도구 붙이기 [#common-mcp-servers]
+
+자주 쓰는 업무 도구는 만든 회사가 MCP 서버를 운영한다. 아래 주소는 2026년 12월에 각 회사의 문서에서 확인한 것이다. 연결이 되지 않으면 그 문서에서 지금 주소를 본다.
+
+| 도구 | 서버 URL | client | 출처 |
+| --- | --- | --- | --- |
+| Notion | `https://mcp.notion.com/mcp` | 저절로 만들어진다 | [Notion](https://developers.notion.com/guides/mcp/get-started-with-mcp) |
+| Linear | `https://mcp.linear.app/mcp` | 저절로 만들어진다 | [Linear](https://linear.app/docs/mcp) |
+| Jira, Confluence | `https://mcp.atlassian.com/v2/mcp` | 저절로 만들어진다 | [Atlassian](https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/) |
+| Intercom | `https://mcp.intercom.com/mcp` (유럽은 `https://mcp.eu.intercom.com/mcp`) | 저절로 만들어진다 | [Intercom](https://developers.intercom.com/docs/guides/mcp) |
+| Asana | `https://mcp.asana.com/v2/mcp` | 직접 만든다 | [Asana](https://developers.asana.com/docs/using-asanas-mcp-server) |
+| HubSpot | `https://mcp.hubspot.com` | 직접 만든다 | [HubSpot](https://developers.hubspot.com/ai-tools/mcp) |
+
+어드민이 다음 순서로 붙인다.
+
+1. **설정 › 연결·도구 › MCP 서버**에서 **서버 등록**을 누른다. **서버 URL**에 주소를 넣고 **탐색**을 누르면 서버가 요구하는 인증이 나온다.
+2. **이름**을 적고 **등록**을 누른다.
+3. client를 직접 만들어야 하는 도구는 그 회사의 화면에서 OAuth client를 만들고, 서버의 **client 설정**에 client id와 secret을 넣는다. 그 창에 보이는 redirect URI를 그 회사의 client에 등록한다.
+4. **연결**을 누르고 에이전트가 쓸 계정으로 로그인한다. 모든 에이전트가 이 계정으로 읽고 쓰므로, 구성원 누구나 봐도 되는 것만 볼 수 있는 계정을 쓴다.
+5. 서버 화면의 **도구 권한**에서 메일 보내기나 일정 만들기처럼 **쓰는 도구를 허용**으로 바꾸고 **도구 권한 저장**을 누른다. 새로 등록한 서버는 읽는 도구만 쓸 수 있어, 이것을 하지 않으면 에이전트는 찾아보기만 하고 만들거나 보내지 못한다.
+6. 에이전트에게 "새 작업으로 시작해서 …"라고 시켜 본다.
+
 ### 작업 세션에만 실린다
 
 워크스페이스 MCP 서버, 내장 `werft`·`github` 서버, 스킬은 **작업 세션**에서만 로드된다. Slack에서 부르면 답하는 짧은 대화 턴과 웹 콘솔 [개인 대화](/agents/dm) 턴에는 실리지 않으므로, MCP 도구나 스킬이 필요하면 "새 작업으로 시작해 주세요"처럼 요청해 작업 세션을 연다.
