@@ -20,7 +20,7 @@ import {
   createPostgresWorkerPendingStore,
 } from "./index.ts";
 import * as schema from "./schema.ts";
-import { pendingRequests, receipts } from "./schema.ts";
+import { pendingRequests, receipts, sessions } from "./schema.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
 import { databasePolicy } from "./testing/policy.ts";
@@ -404,6 +404,27 @@ describe("what the session lists of its requests", () => {
       ).toBe(reason);
     },
   );
+
+  test("a session of no workspace has its decided ones listed too, by nobody it can name", async () => {
+    const { sessionId, requestId } = await askingSession(PERMISSION);
+    await answer(sessionId, {
+      request_id: requestId,
+      kind: "permission",
+      decision: "allow",
+    });
+    await db
+      .update(sessions)
+      .set({ workspaceId: null })
+      .where(eq(sessions.id, sessionId));
+    const settled = await createPostgresPendingRequests(db).listSettled(
+      owner.ownerId,
+      sessionId,
+    );
+    expect(settled).toMatchObject([
+      { request: { request_id: requestId }, outcome: "allowed" },
+    ]);
+    expect(settled?.[0]?.decided_by ?? null).toBeNull();
+  });
 
   test("an answered question says what was picked and never what was typed", async () => {
     const question = {
