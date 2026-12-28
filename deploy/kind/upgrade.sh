@@ -25,6 +25,10 @@
 #                        through, with as many session and checkpoint rows,
 #                        and run on. It ends with a helm rollback to the
 #                        release, which must answer on the upgraded database.
+#                        Where a migration the release lacks says the servers
+#                        stop first (tests/compat/upgrade-order.ts), they are
+#                        scaled to none before the control plane's upgrade, and
+#                        the guide's SQL runs before the rollback.
 #                        The other rollback and the list steps need one
 #                        release on both sides and run only without it.
 #                        Web DM turns are sent all through the upgrade and a
@@ -498,17 +502,34 @@ if [ -n "$FROM_RELEASE" ]; then
   cat "$work/target/files/release-images.json"
   # The values of the installation: what up.sh gave, never the release's own.
   installation=(-f "$work/release-values.json")
-  # release_upgrade <values file>: one helm upgrade of the package; its hook
-  # must say proceed with no session to approve.
+  # release_upgrade <values file> [helm flag]: one helm upgrade of the package;
+  # its hook must say proceed with no session to approve.
   release_upgrade() {
+    # shellcheck disable=SC2086
     helm upgrade "$RELEASE" "$work/target" --namespace "$NAMESPACE" "${installation[@]}" -f "$1" \
-      --set-json 'upgrade.approvedSessions=[]' --wait --timeout 10m
+      --set-json 'upgrade.approvedSessions=[]' --wait --timeout 10m ${2:-}
     rollout
     verdict="$(k logs "job/${fullname}-upgrade-check" | jq -c 'select(.verdict)')"
     echo "upgrade-check: ${verdict}"
     echo "$verdict" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
       fail "upgrade-check did not say proceed with nothing to approve"
   }
+  # stop_servers <component>...: scaled to none, and gone.
+  stop_servers() {
+    local component _
+    for component in "$@"; do k scale "deploy/${fullname}-${component}" --replicas=0; done
+    for _ in $(seq 1 120); do
+      [ -n "$(k get pods -l "app.kubernetes.io/component in ($(IFS=,; echo "$*"))" -o name)" ] || return 0
+      sleep 1
+    done
+    fail "still there after scaled to none: $*"
+  }
+  replicas() { k get deploy "${fullname}"-{api,slack,scheduler,reconciler} -o json | jq -c '[.items[].spec.replicas]'; }
+  # Helm 4 applies on the server, where a count scaled by hand is kubectl's
+  # field: helm sets it again only when told to. Helm 3 has no such flag.
+  take_back=""
+  helm upgrade --help >"$work/helm-help"
+  if grep -q -- --force-conflicts "$work/helm-help"; then take_back=--force-conflicts; fi
   # A forward to a Pod replaced since it was opened answers nothing.
   open_api
   turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atqc "$1" </dev/null; }
@@ -576,6 +597,11 @@ if [ -n "$FROM_RELEASE" ]; then
     trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true' EXIT
     trap 'exit 1' TERM
     while [ ! -e "$work/dm-stop" ]; do
+      if [ -e "$work/dm-hold" ]; then
+        touch "$work/dm-held"
+        sleep 1
+        continue
+      fi
       n=$((n + 1))
       body="$(jq -nc --arg n "$n" '{topic_id: null, client_message_id: "upgrade-\($n)", body: ("GATE-SPEC " + ({id: "upgrade-dm-\($n)", steps: [{delayMs: 8000, tool: "mcp__conversation__reply", input: {body: "answer \($n)", reason: "asked"}}], final: "done"} | tojson))}')"
       tries=0
@@ -626,8 +652,34 @@ if [ -n "$FROM_RELEASE" ]; then
     '.images.controlHost = {repository: ($repo + "-control-host"), digest: $ch}
       | .images.egressProxy = {repository: ($repo + "-egress-proxy"), digest: $ep}' \
     "$work/control-phase.json" >"$work/control-new.json"
+  # The migrations the release's servers cannot run on. With none, those serve
+  # on while the new ones roll in.
+  mkdir "$work/old-migrations"
+  k exec "deploy/${fullname}-api" -- ls packages/db/migrations >"$work/old-migrations.txt"
+  while read -r name; do : >"$work/old-migrations/${name}"; done <"$work/old-migrations.txt"
+  stops_first="$(bun "$root/tests/compat/upgrade-order.ts" stops-first "$work/old-migrations" "$root/packages/db/migrations")"
+  replicas_before="$(replicas)"
+  if [ -n "$stops_first" ]; then
+    printf 'the servers stop before the control phase, for:\n%s\n' "$stops_first"
+    # A turn under way when the api goes may be cut, so those sent finish
+    # first. One sent from the stop on waits for the new api and is judged as
+    # any other.
+    touch "$work/dm-hold"
+    open_turns=""
+    for _ in $(seq 1 180); do
+      if [ -e "$work/dm-held" ]; then
+        open_turns="$(turn_sql "SELECT count(*) FROM conversation_turns WHERE ended_at IS NULL")"
+        [ "$open_turns" != 0 ] || break
+      fi
+      sleep 1
+    done
+    [ "$open_turns" = 0 ] || fail "DM turns were still under way before the stop: ${open_turns:-the sender did not hold}"
+    stop_servers api slack scheduler
+    rm "$work/dm-hold"
+  fi
   control_from="$(date -u +%s)"
-  release_upgrade "$work/control-new.json"
+  release_upgrade "$work/control-new.json" "${stops_first:+$take_back}"
+  [ "$(replicas)" = "$replicas_before" ] || fail "the control phase left $(replicas) servers, not ${replicas_before}"
   for component in api scheduler reconciler; do
     [ "$(image_of "$component")" = "${image_repo}-control-host@${control_host_new}" ] ||
       fail "the ${component} runs $(image_of "$component") after the control phase"
@@ -896,7 +948,8 @@ if [ -n "$FROM_RELEASE" ]; then
   pass
 
   # The database stays as this checkout's migrate left it: a rollback runs no
-  # hook, so the release's roles must start on it as it is.
+  # hook, so the release's roles must start on it as it is, or, where they had
+  # to stop for a migration, as the guide's SQL leaves it.
   step "helm rollback to ${FROM_RELEASE}"
   checkpoint_rollback="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
   event_ids "$s2" >"$work/ids-s2-rollback"
@@ -913,8 +966,17 @@ if [ -n "$FROM_RELEASE" ]; then
     fail "the direct check from this checkout to ${FROM_RELEASE} did not say proceed"
   hook_uids() { k get "job/${fullname}-upgrade-check" "job/${fullname}-migrate" -o jsonpath='{.items[*].metadata.uid}'; }
   hooks_before="$(hook_uids)"
-  helm rollback "$RELEASE" "$base" --namespace "$NAMESPACE" --wait --timeout 10m
+  if [ -n "$stops_first" ]; then
+    # shellcheck disable=SC2086
+    bun "$root/packages/db/src/testing/way-back.ts" $stops_first >"$work/way-back.sql"
+    stop_servers api slack scheduler reconciler
+    k exec -i deploy/postgres -- psql -U postgres -d sessions -q -v ON_ERROR_STOP=1 <"$work/way-back.sql"
+    echo "the servers stopped and the guide's way back ran: $(wc -l <"$work/way-back.sql") lines of SQL"
+  fi
+  # shellcheck disable=SC2086
+  helm rollback "$RELEASE" "$base" --namespace "$NAMESPACE" --wait --timeout 10m ${stops_first:+$take_back}
   rollout
+  [ "$(replicas)" = "$replicas_before" ] || fail "the rollback left $(replicas) servers, not ${replicas_before}"
   k rollout status "deploy/${fullname}-conversation-runtime" --timeout=600s
   helm history "$RELEASE" --namespace "$NAMESPACE"
   [ "$(hook_uids)" = "$hooks_before" ] || fail "a hook Job was created by the rollback"

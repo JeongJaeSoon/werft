@@ -46,3 +46,12 @@ export function wayBackFromRoles(
   if (!found || blocks.length > 1) throw new Error("one way back is expected");
   return found;
 }
+
+// deploy/kind/upgrade.sh names the migrations it ran with the servers stopped:
+// prints the SQL when it undoes one of them, else nothing.
+if (import.meta.main) {
+  const undone = process.argv
+    .slice(2)
+    .some((ran) => ROLE_MIGRATIONS.some((name) => ran.endsWith(`${name}.sql`)));
+  if (undone) console.log(wayBackFromRoles());
+}
