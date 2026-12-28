@@ -9,50 +9,50 @@ Where the table says button, the agent puts up a button and nothing changes unti
 
 ## Connections and access
 
-| | What | Who |
-| --- | --- | --- |
-| Ask | Whether GitHub, Slack and MCP servers are connected | Anyone. Names are given only to admins in a direct message |
-| Ask | The addresses and packages blocked in this work, and why | Anyone |
-| Ask | All allowed addresses and the names of secrets (never their values) | Admins, in a direct message |
-| Do | [Ask to allow](/agents/network-access) a blocked address (button) | Admins. Only a workspace admin allows it |
+| What | Who |
+| --- | --- |
+| Ask: Whether GitHub, Slack and MCP servers are connected | Anyone. Names are given only to admins in a direct message |
+| Ask: The addresses and packages blocked in this work, and why | Anyone |
+| Ask: All allowed addresses and the names of secrets (never their values) | Admins, in a direct message |
+| Do: [Ask to allow](/agents/network-access) a blocked address (button) | Admins. Only a workspace admin allows it |
 
 ## Routines and waiting
 
-| | What | Who |
-| --- | --- | --- |
-| Ask | The [routines](/integrations/slack-use#routine), when each runs next, how the last run went and why one did not run | In a channel, routines of that channel and of public channels. In a direct message, those you can see |
-| Ask | What the agent is waiting for now | Anyone |
-| Do | Create a routine or turn one back on (button) | Admins |
-| Do | Pause a routine | Admins and the person who created it |
-| Do | [Wait for a PR, CI or an answer and carry on](/sessions/waiting-and-resume#waits), or stop waiting | Anyone |
+| What | Who |
+| --- | --- |
+| Ask: The [routines](/integrations/slack-use#routine), when each runs next, how the last run went and why one did not run | In a channel, routines of that channel and of public channels. In a direct message, those you can see |
+| Ask: What the agent is waiting for now | Anyone |
+| Do: Create a routine or turn one back on (button) | Admins |
+| Do: Pause a routine | Admins and the person who created it |
+| Do: [Wait for a PR, CI or an answer and carry on](/sessions/waiting-and-resume#waits), or stop waiting | Anyone |
 
 ## Work and records
 
-| | What | Who |
-| --- | --- | --- |
-| Ask | This agent's past and current work, and what it proposed on look-arounds | In a direct message, what you can see. In a channel, what everyone in it can see |
-| Do | Start a work session, or have one carry on | Anyone who can use this agent |
+| What | Who |
+| --- | --- |
+| Ask: This agent's past and current work, and what it proposed on look-arounds | In a direct message, what you can see. In a channel, what everyone in it can see |
+| Do: Start a work session, or have one carry on | Anyone who can use this agent |
 
 ## Handing work to other agents
 
-| | What | Who |
-| --- | --- | --- |
-| Ask | Which agents can be handed work, what they do, and how handed-over work is going | Only agents you can use are listed |
-| Do | [Hand work to another agent](/sessions/waiting-and-resume#handoffs) | Anyone who can also use the agent that takes it |
+| What | Who |
+| --- | --- |
+| Ask: Which agents can be handed work, what they do, and how handed-over work is going | Only agents you can use are listed |
+| Do: [Hand work to another agent](/sessions/waiting-and-resume#handoffs) | Anyone who can also use the agent that takes it |
 
 ## Approvals and budget
 
-| | What | Who |
-| --- | --- | --- |
-| Ask | Approvals that are waiting, and who can answer them | Anyone |
-| Ask | Whether the budget is fine, over 80% or used up (never the amount) | Admins, in a direct message |
+| What | Who |
+| --- | --- |
+| Ask: Approvals that are waiting, and who can answer them | Anyone |
+| Ask: Whether the budget is fine, over 80% or used up, and this month's amounts | Admins, in a direct message. Others are told only that the budget stopped the work, when it did |
 
 ## GitHub and help
 
-| | What | Who |
-| --- | --- | --- |
-| Do | [Push, pull requests and reviews](/integrations/github#agent-tools) | Anyone who can use this agent. What it can do follows its GitHub settings and approval rules |
-| Ask | How to use Werft | Anyone |
+| What | Who |
+| --- | --- |
+| Do: [Push, pull requests and reviews](/integrations/github#agent-tools) | Anyone who can use this agent. What it can do follows its GitHub settings and approval rules |
+| Ask: How to use Werft | Anyone |
 
 In a channel that guests or people from another organization can read, the agent says only whether things are connected and asks you to use a direct message for the rest.
 
