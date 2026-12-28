@@ -9,7 +9,7 @@ import { Pool } from "pg";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-integration("an agent is made with its first admin, on PostgreSQL", () => {
+integration("an agent is made with its first owner, on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let workspaceId: string;
@@ -54,7 +54,7 @@ integration("an agent is made with its first admin, on PostgreSQL", () => {
     expect(await exists(id)).toBe(0);
   });
 
-  test("the same insert passes with an admin row later in its transaction", async () => {
+  test("the same insert passes with a manager row later in its transaction", async () => {
     const id = randomUUID();
     const client = await pool.connect();
     try {

@@ -129,7 +129,7 @@ export function memberRefusal(
 }
 
 /**
- * The 구성원 page: its head and the 구성원 · 팀 · 초대 tabs, each an address of its
+ * The 멤버 page: its head and the 멤버 · 팀 · 초대 tabs, each an address of its
  * own. A tab the viewer may not manage is not offered; 팀 always is, since
  * anyone sees the teams they are in there.
  */
@@ -212,7 +212,7 @@ function MembersPage() {
 
 export type RoleFilter = "all" | WorkspaceRole;
 
-/** The search box and the role choice over the 구성원 and 초대 lists. */
+/** The search box and the role choice over the 멤버 and 초대 lists. */
 export function PeopleToolbar({
   searchLabel,
   query,
@@ -307,7 +307,7 @@ export function NoPeople({
 }
 
 /**
- * The 구성원 tab: the first page, more on request, searched on the server.
+ * The 멤버 tab: the first page, more on request, searched on the server.
  * Without member.manage the page head already says why.
  */
 export function MembersScreen() {
@@ -398,7 +398,7 @@ export function MembersScreen() {
 }
 
 /**
- * The head button of the 구성원 and 초대 tabs. It waits on the first member page
+ * The head button of the 멤버 and 초대 tabs. It waits on the first member page
  * for the roles it may offer.
  */
 function InviteButton() {
@@ -520,7 +520,7 @@ function MemberTable({
       const name = result.member.display_name;
       const agents = result.agents_left_without_manager;
       // Never refused: the person is cut off, and these agents wait for a new
-      // admin. The notice over the list stays until the next change.
+      // owner. The notice over the list stays until the next change.
       setLeft(!enable && agents.length > 0 ? { name, agents } : null);
       if (enable || agents.length === 0)
         notify(t(enable ? "members.enabled" : "members.disabled", { name }));

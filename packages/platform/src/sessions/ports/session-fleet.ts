@@ -65,7 +65,7 @@ export interface SessionFleetReader {
   /**
    * The one read that is not the viewer's: per status, the owner's sessions
    * `viewer` does not see that `query` keeps, counted as GET
-   * /v1/sessions/counts counts. Numbers only, for an admin; never with a
+   * /v1/sessions/counts counts. Numbers only, for an owner; never with a
    * search, which would tell what their titles hold.
    */
   outOfViewCounts(

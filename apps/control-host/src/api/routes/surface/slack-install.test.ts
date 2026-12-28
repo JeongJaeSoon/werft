@@ -232,7 +232,7 @@ async function start(agentId: string, cookie: string) {
   return authorize_url;
 }
 
-/** The admin approves in Slack; the redirect carries back this. */
+/** The owner approves in Slack; the redirect carries back this. */
 function approve(authorizeUrl: string) {
   const answer = slack.authorize(authorizeUrl);
   handled.push(answer.code, answer.state);

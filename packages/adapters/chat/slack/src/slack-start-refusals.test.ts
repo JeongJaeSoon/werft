@@ -22,7 +22,7 @@ const AGENT = {
 };
 const READER = {
   role: "member",
-  owners: ["Admin One", "Admin Two"],
+  owners: ["Owner One", "Owner Two"],
   more_owners: 1,
 } as const;
 
@@ -59,7 +59,7 @@ function told(
 
 const WITH_REASON = {
   message: "agentBudgetZeroMember",
-  admins: { owners: ["Admin One", "Admin Two"], more_owners: 1 },
+  admins: { owners: ["Owner One", "Owner Two"], more_owners: 1 },
 } as const;
 const WITHOUT_REASON = { message: "agentUnavailable" } as const;
 

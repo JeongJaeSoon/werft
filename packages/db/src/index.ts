@@ -14,6 +14,7 @@ import {
   createPostgresSessionShareStore as createSessionShareStore,
   sessionAudienceCount,
 } from "./access-control/session-shares.ts";
+import { createPostgresPushLooks as createPushLooksWith } from "./action/push-looks.ts";
 import { createPostgresPushTargets as createPushTargetsWith } from "./action/push-targets.ts";
 import {
   createPostgresAgentBudgetStore as createAgentBudgetStoreWith,
@@ -21,7 +22,10 @@ import {
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
-import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
+import {
+  conversationTurnEnded,
+  recordTurnMemoryFolders,
+} from "./conversations/conversation-turns.ts";
 import {
   dropFollowUpsOfRestart,
   forgetFollowUpNotes,
@@ -44,6 +48,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
+import { createWebTasksWith } from "./conversations/web-tasks.ts";
 import { storePendingRecords } from "./deletion-records.ts";
 import {
   agentOwnConnections,
@@ -124,6 +129,7 @@ import {
 } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
+import { withMessageFiles } from "./sessions/message-files.ts";
 import { createOverviewStoreWith } from "./sessions/overview-reads.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
@@ -178,6 +184,7 @@ import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
 import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
+import { tellPullRequestFound } from "./surface/pull-request-found.ts";
 import { returnsUnconfirmedNotices } from "./surface/returns-unconfirmed-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
@@ -188,7 +195,7 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
-import { withUnsentFiles } from "./surface/slack-sent-files.ts";
+import { withSentFiles, withUnsentFiles } from "./surface/slack-sent-files.ts";
 import { withStoppedThreadPosts } from "./surface/stopped-thread-posts.ts";
 import { threadPostsParticipation } from "./surface/thread-post-words.ts";
 import {
@@ -312,11 +319,13 @@ export * from "./conversations/session-parents.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
+export { createPostgresTopicSessionLedger } from "./conversations/topic-session-ledger.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";
 export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
+export { createPostgresWebTaskDrafts } from "./conversations/web-task-drafts.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
 export {
   deletionRecordNotWritten,
@@ -475,6 +484,7 @@ export * from "./sessions/judgment-exchanges.ts";
 export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.ts";
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
+export { createPostgresMessageFiles } from "./sessions/message-files.ts";
 export * from "./sessions/neutral-fields.ts";
 export { openTurnsSince } from "./sessions/open-turns-since.ts";
 export * from "./sessions/pending-control.ts";
@@ -607,7 +617,7 @@ export const createPostgresWorkerPendingStore = (
   logger?: SignalTelling["logger"],
 ) => createWorkerPendingStoreWith(db, slackSessionThreadNotices, logger);
 
-/** Keeps a refusal the forward proxy reported, and tells the agent's admins when they come often. */
+/** Keeps a refusal the forward proxy reported, and tells the agent's managers when they come often. */
 export const recordEgressDenial = (
   db: Database,
   report: EgressDenialReport,
@@ -620,6 +630,9 @@ export const recordEgressDenial = (
 
 export const createPostgresPushTargets = (db: Database) =>
   createPushTargetsWith(db, sessionHeld);
+
+export const createPostgresPushLooks = (db: Database) =>
+  createPushLooksWith(db, tellPullRequestFound);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
   createGitHubGateStoreWith(db, sessionHeld, emergencyStopHolds);
@@ -678,12 +691,14 @@ export const createPostgresSessionReader = (
     readBy: ReadBy | undefined,
   ): Promise<T[]> => {
     let found = await withTurnWords(db, sessionId, turns);
-    // What Slack gave them, and what of them it did not take.
+    // What Slack gave them, what of them it did not take, and their files.
     for (const read of [
       withLateAnswers,
       withStoppedThreadPosts,
       withUnreadFiles,
       withUnsentFiles,
+      withMessageFiles,
+      withSentFiles,
     ]) {
       found = await read(db, sessionId, found);
     }
@@ -954,9 +969,19 @@ export const createPostgresApiConnectionRequests = (
 export const createPostgresMemoryStore = (
   db: Database,
   deletions: DeletionRecords,
-  merge?: Parameters<typeof createMemoryStoreWith>[3],
+  merge?: Parameters<typeof createMemoryStoreWith>[4],
 ) =>
-  createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
+  createMemoryStoreWith(
+    db,
+    slackSessionPlaceParticipation,
+    deletions,
+    recordTurnMemoryFolders,
+    merge,
+  );
+
+/** A web message's tasks, judging the DM's readers by the same. */
+export const createPostgresWebTasks = (db: Database) =>
+  createWebTasksWith(db, slackSessionPlaceParticipation);
 
 /** The agents' memory files a person reads and changes, by the same channels. */
 export const createPostgresMemoryFileStore = (
@@ -1111,7 +1136,7 @@ export const createPostgresSessionCleanup = (db: Database) =>
     slackSessionCleanupNotices,
   );
 
-/** The admin's list and restore of the sessions the cleanup told or hid. */
+/** The owner's list and restore of the sessions the cleanup told or hid. */
 export const createPostgresSessionCleanupAdmin = (db: Database) =>
   createSessionCleanupAdminWith(db, sessionSources);
 
@@ -1129,7 +1154,7 @@ export const createPostgresSessionPurge = (
 
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
-  createPendingRequestsWith(db, continuationSources);
+  createPendingRequestsWith(db, { ...continuationSources, ...stopsHandedOn });
 
 /** The achievement judgments: a session with a deleted source is not judged. */
 export const createPostgresAchievementJudgments = (db: Database) =>
@@ -1217,6 +1242,7 @@ export {
   repositoriesSection,
 } from "./github/setting-section.ts";
 export { archiveModelCalls } from "./limits/model-call-archives.ts";
+export { movedCallsUnread } from "./limits/moved-call-readers.ts";
 export { memoryCeilingSection } from "./memory/setting-section.ts";
 export type {
   ArchivedObjectSource,

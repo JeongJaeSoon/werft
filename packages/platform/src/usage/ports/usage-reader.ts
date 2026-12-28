@@ -248,6 +248,8 @@ export type UsageOutcomeFiguresRecord = {
 export type UsageOutcomesRecord = UsageOutcomeFiguresRecord & {
   readAt: Date;
   until: Date;
+  /** Whether any session ever opened a pull request, whatever the filter. */
+  pullRequestsEver: boolean;
   /** Largest cost first; a null id is the sessions without an agent. */
   groups: (UsageOutcomeFiguresRecord & {
     id: string | null;

@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { scopesForRole } from "@werft-ai/contracts";
-import { callerFor } from "../access-control/policy.ts";
+import { type Caller, callerFor } from "../access-control/policy.ts";
 import type { StartChannelQuestion } from "./ports/session-start-channels.ts";
-import { channelNameGate } from "./session-start-channel-reads.ts";
+import type { TurnRecord } from "./ports/session-unit-of-work.ts";
+import {
+  channelNameGate,
+  startChannelReads,
+} from "./session-start-channel-reads.ts";
 
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
@@ -65,5 +69,97 @@ describe("whose channel names a caller is told", () => {
     );
     await names(key, AGENT, ["CTOLD"]);
     expect(asked.map(({ viewerUserId }) => viewerUserId)).toEqual([null]);
+  });
+});
+
+describe("what a person wrote in Slack, as the reader of a turn sees it", () => {
+  const { shownTurnsOf } = startChannelReads({
+    // As Slack's namer answers: a private channel's name for its member alone.
+    async named({ channelId, viewerUserId }) {
+      if (channelId === "C0OPEN") return { name: "general", is_private: false };
+      return viewerUserId === PERSON
+        ? { name: "hiring", is_private: true }
+        : { name: null, is_private: true };
+    },
+    botName: async () => null,
+    personName: async ({ userId }) => (userId === "U0KNOWN" ? "Mina" : null),
+  });
+  const RAW =
+    "<@U0KNOWN> and <@U0GONE>: <#C0OPEN|> then <#C0PRIVATE|hiring>, <https://example.com/a|the plan>";
+  const personOf = (id: string) =>
+    callerFor(
+      { kind: "user", id, workspace_id: WORKSPACE, role: "owner", scopes },
+      { kind: "web" },
+      "r",
+    );
+  const read = async (caller: Caller, turn: Partial<TurnRecord>) => {
+    const [shown] = await shownTurnsOf(caller, [
+      {
+        message: RAW,
+        person_message: "<#C0PRIVATE|hiring>",
+        brief: { goal: "Read <#C0PRIVATE|hiring>", done_when: null },
+        agentId: AGENT,
+        ...turn,
+      } as TurnRecord,
+    ]);
+    return shown;
+  };
+  const place = {
+    channel: "slack",
+    slackPlace: { agentId: AGENT, channelId: "C0OPEN" },
+  } as const;
+  // A Slack message run again: its turn names no message of its own there.
+  const runAgain = { channel: "slack", slackPlace: null } as const;
+  // Any other turn, which may quote what was written in Slack.
+  const quoting = { channel: "web", slackPlace: null } as const;
+
+  test("names people, channels and links; its private channel's member reads its name", async () => {
+    for (const turn of [place, runAgain]) {
+      const shown = await read(personOf(PERSON), turn);
+      expect(shown).toMatchObject({
+        message:
+          "@Mina and <@U0GONE>: #general then #hiring, the plan (https://example.com/a)",
+        person_message: "#hiring",
+        brief: { goal: "Read #hiring", done_when: null },
+      });
+      expect(shown).not.toHaveProperty("agentId");
+    }
+  });
+
+  const key = callerFor(
+    {
+      kind: "api_key",
+      id: crypto.randomUUID(),
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes,
+    },
+    { kind: "api" },
+    "r",
+    { creatorId: PERSON },
+  );
+  test.each([
+    ["someone outside the channel", personOf(crypto.randomUUID())],
+    ["a key, whoever made it", key],
+  ])(
+    "[보안] a private channel's name is told to its members alone, in whatever turn it stands: %s",
+    async (_, caller) => {
+      for (const turn of [place, runAgain, quoting, { agentId: null }]) {
+        const shown = await read(caller, turn);
+        expect(shown).toMatchObject({
+          message: expect.stringContaining("<#C0PRIVATE>"),
+          person_message: "<#C0PRIVATE>",
+          brief: { goal: "Read <#C0PRIVATE>" },
+        });
+        expect(JSON.stringify(shown)).not.toContain("hiring");
+      }
+    },
+  );
+
+  test("leaves all else of what was not written in Slack as it is", async () => {
+    expect(await read(personOf(PERSON), quoting)).toMatchObject({
+      message:
+        "<@U0KNOWN> and <@U0GONE>: <#C0OPEN> then <#C0PRIVATE>, <https://example.com/a|the plan>",
+    });
   });
 });

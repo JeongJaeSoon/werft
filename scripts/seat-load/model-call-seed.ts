@@ -24,7 +24,7 @@ const OPEN_CALLS = 2_000;
  * Fills an empty migrated database; run with foreign keys and triggers off.
  * Ten sessions in eleven are the workspace's, the rest shared with named people
  * alone. Every agent has a managing team of its own, so a session is seen by
- * that team and the workspace's admins. A fifth of the calls are of
+ * that team and the workspace's owners. A fifth of the calls are of
  * conversations: channels, a quarter of them private, and direct messages.
  */
 export async function seedModelCalls(
@@ -244,7 +244,7 @@ export async function seedModelCalls(
   const usable = agents
     .filter((agent) => agent.workspace === workspace)
     .map((agent) => agent.id);
-  // An admin reads every agent's usage, a member that of those they manage.
+  // An owner reads every agent's usage, a member that of those they manage.
   const reader = (
     userId: string,
     usableIds: string[],
@@ -257,10 +257,10 @@ export async function seedModelCalls(
   });
   return {
     readers: {
-      어드민: reader(admin, usable, null),
+      오너: reader(admin, usable, null),
       // In every private channel, and with a DM of each agent: a fifth of all
       // conversations' calls, which most of the workspace does not see.
-      "비공개 대화가 많은 어드민": {
+      "비공개 대화가 많은 오너": {
         ...reader(talker, usable, null),
         viewer: {
           userId: talker,
@@ -269,9 +269,9 @@ export async function seedModelCalls(
           privateChannels,
         },
       },
-      "한 에이전트를 맡은 구성원": reader(member, [own.id], [own.id]),
+      "한 에이전트를 맡은 멤버": reader(member, [own.id], [own.id]),
       // A session a day, and what conversations asked for them.
-      "자기 것만 보는 구성원": { ...reader(member, usable, []), own: true },
+      "자기 것만 보는 멤버": { ...reader(member, usable, []), own: true },
       // More than any screen asks: every call read, and every one hidden.
       "모두 가려지는 사람": reader(stranger, [], null),
     },

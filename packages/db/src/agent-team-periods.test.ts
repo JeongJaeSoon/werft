@@ -78,7 +78,7 @@ beforeAll(async () => {
       [id, workspaceId, name, name === "holding"],
     );
   }
-  // An agent's admins are not what is under test.
+  // An agent's managers are not what is under test.
   await client.exec(
     "ALTER TABLE agents DISABLE TRIGGER agents_managing_team_keep_one; ALTER TABLE agents DISABLE TRIGGER agents_start_with_admin",
   );

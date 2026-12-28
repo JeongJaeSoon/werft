@@ -13,7 +13,12 @@ import type {
 } from "@werft-ai/contracts";
 import type { RepositoryReadKind } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
-import type { GitCredential, RepoRef } from "../../action/ports/forge.ts";
+import {
+  ForgeCredentialError,
+  type GitCredential,
+  type RepoRef,
+  unansweredStatus,
+} from "../../action/ports/forge.ts";
 import type {
   GitHubApi,
   GitHubRateLimit,
@@ -48,8 +53,8 @@ export type GitHubWork = {
    */
   pullRequestUrl?: string;
   /**
-   * A workspace admin closes the pull request from the console, with a
-   * reason: an admin's end of the session does not refuse it. A stop does.
+   * A workspace owner closes the pull request from the console, with a
+   * reason: an owner's end of the session does not refuse it. A stop does.
    */
   adminClose?: true;
   /** review only: what a refusal's receipt names. */
@@ -94,6 +99,14 @@ export class GitHubCallError extends OutsideError {
     );
   }
 }
+
+/** Whether a write that failed with `error` may still have been done. */
+export const leftUnanswered = (error: unknown): boolean =>
+  error instanceof ForgeCredentialError
+    ? error.unanswered
+    : error instanceof GitHubCallError &&
+      !error.unsent &&
+      unansweredStatus(error.status);
 
 /**
  * What a granted piece of work may call: one repository, one connection,
@@ -260,7 +273,7 @@ export type GitHubSessionContext = {
   /** What stops the writes is an emergency stop that holds now. */
   emergencyStopped?: boolean;
   /**
-   * An admin ended the session: nothing of it is written but what
+   * An owner ended the session: nothing of it is written but what
    * `GitHubWork.adminClose` lets through.
    */
   adminEnded?: boolean;

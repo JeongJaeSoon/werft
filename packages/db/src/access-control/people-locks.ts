@@ -195,7 +195,7 @@ export async function holdPrimaryOwner(
   );
 }
 
-/** Names `userId` the workspace's primary owner; the receipt that made them admin is the record. */
+/** Names `userId` the workspace's primary owner; the receipt that made them owner is the record. */
 export async function namePrimaryOwner(
   tx: Database,
   workspaceId: string,
@@ -207,7 +207,7 @@ export async function namePrimaryOwner(
     .where(eq(workspaces.id, workspaceId));
 }
 
-// The constraint triggers that keep every workspace a live admin.
+// The constraint triggers that keep every workspace a live owner.
 const KEEP_ADMIN = [
   "memberships_keep_admin_update",
   "memberships_keep_admin_delete",
@@ -215,7 +215,7 @@ const KEEP_ADMIN = [
   "users_keep_admin_insert",
 ];
 
-/** The commit was refused because a workspace would be left with no live admin. */
+/** The commit was refused because a workspace would be left with no live owner. */
 export function leftWithoutAdmin(error: unknown): boolean {
   return KEEP_ADMIN.includes(String(findPgError(error, "23514")?.constraint));
 }

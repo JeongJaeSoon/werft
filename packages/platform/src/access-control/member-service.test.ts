@@ -184,7 +184,7 @@ describe("member access", () => {
     });
   });
 
-  test("the store is asked as the acting admin, in the caller's workspace, with the reason", async () => {
+  test("the store is asked as the acting owner, in the caller's workspace, with the reason", async () => {
     const { service, calls } = serviceAnswering({
       outcome: "unchanged",
       member,
@@ -302,7 +302,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
       { outcome: "last_owner" },
       error(
         "LAST_OWNER",
-        "The workspace must keep at least one live admin",
+        "The workspace must keep at least one live owner",
         409,
       ),
     ],

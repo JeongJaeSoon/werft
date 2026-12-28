@@ -45,7 +45,7 @@ export type OperatorPrimaryOwnerResult =
        */
       passwordLinkExpiresAt: Date | null;
     }
-  /** No live admin has this address. */
+  /** No live owner has this address. */
   | { outcome: "not_found" };
 
 /** The workspace's primary owner, held against every other write of it. */
@@ -274,7 +274,7 @@ export async function loginMethodChanges(
 }
 
 /**
- * `admin set-primary-owner`: names the live admin of this address, for when
+ * `admin set-primary-owner`: names the live owner of this address, for when
  * the primary owner is gone or cannot sign in. While passwords are closed they
  * become the one who signs in with one, at once if they have a password and
  * else as they use `link`, which is made only then.
@@ -295,7 +295,7 @@ export async function setPrimaryOwnerAsOperator(
     if (!landing) return { outcome: "not_found" };
     const { workspaceId } = landing;
     // People before the workspace row, as every write by a person locks. The
-    // database refuses the name if they stopped being a live admin meanwhile.
+    // database refuses the name if they stopped being a live owner meanwhile.
     await lockPeople(tx, workspaceId, [user.id]);
     const previousUserId = await lockOwnerName(tx, workspaceId);
     const person = { userId: user.id, workspaceId };

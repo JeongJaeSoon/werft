@@ -98,7 +98,7 @@ const NEEDS_SESSION_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
 
 /**
  * Why nothing of the session is written to GitHub now, whoever asks. An
- * admin's own close of a pull request goes through after an admin's end.
+ * owner's own close of a pull request goes through after an owner's end.
  */
 const writeStopOf = (
   context: GitHubSessionContext,
@@ -607,7 +607,12 @@ export function createGitHubGate(deps: {
         // The author's work keeps the not-installed answer it had with one
         // App (forge_failed, push_failed); a review has its own.
         if (work.purpose !== "review") {
-          throw new ForgeCredentialError(message, receiptId, choice.retryable);
+          throw new ForgeCredentialError(
+            message,
+            receiptId,
+            choice.retryable,
+            choice.pinState === "none_unreachable",
+          );
         }
         throw new GitHubUnavailableError(message, receiptId);
       }
@@ -677,6 +682,7 @@ export function createGitHubGate(deps: {
               error.message,
               receiptId,
               error.retryable,
+              error.noAccess,
             );
           }
           throw new GitHubUnavailableError(error.message, receiptId);

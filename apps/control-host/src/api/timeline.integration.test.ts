@@ -228,7 +228,7 @@ integration("the home timeline on PostgreSQL", () => {
   const shown = (items: TimelineItem[]) =>
     items.map((item) => [item.kind, item.id]);
 
-  test("an admin reads the public channel's events and none of a private channel's or a DM's", async () => {
+  test("an owner reads the public channel's events and none of a private channel's or a DM's", async () => {
     const page = await timeline.read(user("admin", "owner"), ids.admin, {
       since,
       limit: 50,
@@ -241,7 +241,7 @@ integration("the home timeline on PostgreSQL", () => {
     expect(page.next_cursor).toBeNull();
   });
 
-  test("a reply shows to the agent's admin and not to another member", async () => {
+  test("a reply shows to the agent's manager and not to another member", async () => {
     const replies = async (who: keyof typeof ids) =>
       shown(
         (

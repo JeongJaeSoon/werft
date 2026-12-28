@@ -55,9 +55,9 @@ const SCOPES: SessionScope[] = [
   "sessions:approve",
 ];
 
-// A private agent is used only by its teams, workspace owners and
-// admins, its admins and its managers; the write judges that again over
-// locked rows, in the order a usage edit and a team archive take theirs.
+// A private agent is used only by its teams, workspace owners and its
+// managers; the write judges that again over locked rows, in the order a
+// usage edit and a team archive take theirs.
 // A start also needs someone inside the agent, so a usage team alone no
 // longer starts it.
 integration("private agents on PostgreSQL", () => {
@@ -308,7 +308,7 @@ integration("private agents on PostgreSQL", () => {
     return row;
   }
 
-  // An owner, a workspace admin, a member of the usage team, a member
+  // An owner, a workspace owner, a member of the usage team, a member
   // outside it, and a private agent that lists the team, managed by a team of
   // one other person.
   async function world() {
@@ -379,7 +379,7 @@ integration("private agents on PostgreSQL", () => {
       expect(await sessionRow(sessionId)).toEqual(expected);
     });
 
-    test("a workspace owner or admin, an agent admin and a managing-team member each pass", async () => {
+    test("a workspace owner, an agent manager and a managing-team member each pass", async () => {
       const w = await world();
       const direct = await person(w.ws);
       expect(

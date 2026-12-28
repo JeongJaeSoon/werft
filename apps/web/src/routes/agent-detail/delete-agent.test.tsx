@@ -312,7 +312,7 @@ describe("에이전트 삭제", () => {
     });
   });
 
-  test("이 에이전트를 관리하지 않는 구성원에게는 보이지 않는다", async () => {
+  test("이 에이전트를 관리하지 않는 멤버에게는 보이지 않는다", async () => {
     const { container } = renderAt(SETTINGS, {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/assigned-agents": () => json(200, { items: [] }),

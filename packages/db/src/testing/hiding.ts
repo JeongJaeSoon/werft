@@ -1,4 +1,4 @@
-// Test fixtures only: conversations an admin hides, with what was opened from
+// Test fixtures only: conversations an owner hides, with what was opened from
 // them, written through the stores where one makes the row.
 import { randomUUID } from "node:crypto";
 import type { ConversationId } from "@werft-ai/contracts";
@@ -232,7 +232,7 @@ export const viewerIn = (
   privateChannels: [],
 });
 
-/** One act of an admin of the world: the primary owner's reaches all. */
+/** One act of an owner of the world: the primary owner's reaches all. */
 export const actIn = (
   world: HidingWorld,
   caller: Caller,
@@ -244,3 +244,21 @@ export const actIn = (
   principal: caller,
   receiptId: randomUUID(),
 });
+
+/** A message its person wrote in the console, in the DM's topic. */
+export async function webMessage(
+  db: Database,
+  world: HidingWorld,
+  dm: HidingTopic,
+): Promise<string> {
+  const inputId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq,
+      requester_kind, requester_id, client_message_id, body, slack_mirror)
+    VALUES (${inputId}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${dm.topicId}::uuid,
+      (SELECT count(*) + 1 FROM conversation_inputs
+        WHERE topic_id = ${dm.topicId}::uuid),
+      'user', ${idOf(world.member)}, ${inputId}, 'read it', 'not_target')`);
+  return inputId;
+}

@@ -23,9 +23,9 @@ import { startFreshOffered } from "./recovery-control.ts";
 import { RESTORE_FAILURE_LIMIT } from "./restore-failures.ts";
 
 // A terminate closes the session. One an older image ended is still `stopped`
-// or `recovery_required`, and there an admin's stop (POST
+// or `recovery_required`, and there an owner's stop (POST
 // /v1/workspace/sessions/{id}/terminate) differs from a requester's own: only
-// the admin's keeps resume and start_fresh refused.
+// the owner's keeps resume and start_fresh refused.
 
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
@@ -267,7 +267,7 @@ describe("resume after a terminate", () => {
     expect((await row(session.sessionId)).admissionState).toBe("active");
   });
 
-  test("an admin's terminate refuses resume, and says when and why", async () => {
+  test("an owner's terminate refuses resume, and says when and why", async () => {
     const session = await stopped({ checkpoint: true, adminReason: REASON });
     const stop = (await row(session.sessionId)).adminStop;
     expect(stop?.reason).toBe(REASON);
@@ -279,7 +279,7 @@ describe("resume after a terminate", () => {
     expect((await row(session.sessionId)).admissionState).toBe("stopped");
   });
 
-  test("an admin's terminate of a session its requester already stopped closes it, and says why", async () => {
+  test("an owner's terminate of a session its requester already stopped closes it, and says why", async () => {
     const session = await stopped({ checkpoint: true });
     expect((await terminate(session, REASON)).outcome).toBe("accepted");
     const after = await row(session.sessionId);
@@ -297,7 +297,7 @@ describe("start_fresh after a terminate", () => {
     expect((await startFresh(session)).outcome).toBe("accepted");
   });
 
-  test("an admin's terminate refuses start_fresh and stops offering it", async () => {
+  test("an owner's terminate refuses start_fresh and stops offering it", async () => {
     const session = await stopped({ checkpoint: false, adminReason: REASON });
     expect((await detail(session)).start_fresh_available).toBe(false);
     expect((await startFresh(session)).outcome).toBe("terminated");
@@ -311,7 +311,7 @@ describe("start_fresh after a terminate", () => {
     expect((await startFresh(session)).outcome).toBe("accepted");
   });
 
-  test("an admin's terminate of a running turn leaves its unknown turn no start_fresh", async () => {
+  test("an owner's terminate of a running turn leaves its unknown turn no start_fresh", async () => {
     const session = await lostMidTurn({
       checkpoint: false,
       adminReason: REASON,
@@ -334,7 +334,7 @@ describe("what a recovery decision reports as resumable", () => {
     expect(await receiptResumable(abandoned.response.receipt_id)).toBe(true);
   });
 
-  test("abandon on an admin's terminate stops the session without a way back", async () => {
+  test("abandon on an owner's terminate stops the session without a way back", async () => {
     const session = await lostMidTurn({
       checkpoint: true,
       adminReason: REASON,
@@ -348,7 +348,7 @@ describe("what a recovery decision reports as resumable", () => {
 
 describe("retry_restore after a terminate", () => {
   // The state is written by hand: a session its restores failed is never one
-  // an admin's terminate can reach, so the refusal is a guard, not a path.
+  // an owner's terminate can reach, so the refusal is a guard, not a path.
   async function restoreFailed(adminReason?: string) {
     const session = await stopped({ checkpoint: true });
     await db
@@ -367,12 +367,12 @@ describe("retry_restore after a terminate", () => {
     return session;
   }
 
-  test("a restore its failures stopped can be retried when no admin stopped it", async () => {
+  test("a restore its failures stopped can be retried when no owner stopped it", async () => {
     const session = await restoreFailed();
     expect((await retryRestore(session)).outcome).toBe("accepted");
   });
 
-  test("a restore its failures stopped cannot be retried once an admin stopped it", async () => {
+  test("a restore its failures stopped cannot be retried once an owner stopped it", async () => {
     const session = await restoreFailed(REASON);
     expect((await retryRestore(session)).outcome).toBe("terminated");
     expect((await row(session.sessionId)).admissionState).toBe(

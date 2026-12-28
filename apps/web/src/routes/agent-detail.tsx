@@ -23,7 +23,7 @@ import {
   TabsTrigger,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import {
   AgentActionsProvider,
@@ -196,8 +196,8 @@ function AgentView({
     },
   };
   // The history it opens is where the keyboard goes next, not this link.
-  const toHistory = (label: ReactNode, inWords = true) => (
-    <TextLink asChild underline={inWords ? "always" : "hover"}>
+  const historyLink = (
+    <TextLink asChild underline="always">
       <Link
         to="/agents/$id"
         params={{ id: agent.id }}
@@ -218,11 +218,10 @@ function AgentView({
           open("settings", historySection);
         }}
       >
-        {label}
+        {t("agent.tabs.toHistory")}
       </Link>
     </TextLink>
   );
-  const historyLink = toHistory(t("agent.tabs.toHistory"));
 
   const body = (
     <Tabs
@@ -389,7 +388,7 @@ function AgentView({
 }
 
 /**
- * An agent with no active settings is seen only by its admins: the way to
+ * An agent with no active settings is seen only by its managers: the way to
  * try the settings it saved, and to publish it to its team.
  */
 function UnpublishedAlert({

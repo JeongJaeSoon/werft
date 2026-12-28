@@ -97,9 +97,9 @@ MID=$(ap_web GET /v1/members | head -1 | jq -r '.items[] | select(.email=="membe
 printf 'MID=%s\n' "$MID"
 ```
 
-기대: invite 201 `invite_id`·`expires_at`(token은 helper가 저장). 브라우저 수락 `/`. member me의 역할 `member`, member 목록 API 403, owner 목록 200 `items`, API `/v1/invites`에는 수락한 초대도 `status:"accepted"`·`accepted_at`과 함께 남는다. 구성원의 “초대” 탭(`/members/invites`)은 pending과 만료된 초대만 “초대 중”·“만료” 행으로 보인다. `MID`가 비어 있으면 다음으로 가지 말고 실제 목록 키를 보고 실패로 보고한다.
+기대: invite 201 `invite_id`·`expires_at`(token은 helper가 저장). 브라우저 수락 `/`. member me의 역할 `member`, member 목록 API 403, owner 목록 200 `items`, API `/v1/invites`에는 수락한 초대도 `status:"accepted"`·`accepted_at`과 함께 남는다. 멤버의 “초대” 탭(`/members/invites`)은 pending과 만료된 초대만 “초대 중”·“만료” 행으로 보인다. `MID`가 비어 있으면 다음으로 가지 말고 실제 목록 키를 보고 실패로 보고한다.
 
-## P-WEB-MEMBERS — 구성원·팀 화면
+## P-WEB-MEMBERS — 멤버·팀 화면
 
 전제: member가 수락했고 owner로 브라우저 재로그인한다.
 
@@ -114,7 +114,7 @@ node "$B" "$RUN" open /members
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" shot members
 node "$B" "$RUN" eval '({table:document.querySelector("main table")?.getAttribute("aria-label"),headers:[...document.querySelectorAll("main th")].map(x=>x.innerText),tr:document.querySelectorAll("main tr").length})'
-node "$B" "$RUN" click '구성원 초대'
+node "$B" "$RUN" click '멤버 초대'
 node "$B" "$RUN" eval '({search:location.search,fields:[...document.querySelectorAll("[role=dialog] input,[role=dialog] select")].map(x=>({type:x.type,name:x.name})),buttons:[...document.querySelectorAll("[role=dialog] button")].map(x=>x.innerText)})'
 node "$B" "$RUN" type '[role=dialog] input[type=email]' invitee@example.test
 node "$B" "$RUN" click '[role=dialog] form button[type=submit]'
@@ -126,9 +126,9 @@ node "$B" "$RUN" open /members/teams
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 구성원·팀·초대 LinkTabs이고 건수는 초대 탭에만 붙으며 탭 아래 구역 제목은 없다. 머리의 버튼은 구성원·초대 탭에서 “구성원 초대”, 팀 탭에서 “팀 만들기”다. 표 위 select “역할”은 전체와 역할마다 하나이고 검색과 함께 거른다. 구성원 표는 이름이 “구성원 표”인 `table`이다. 행 메뉴에서 역할 바꾸기와 비활성화를 한다. “구성원 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 초대 탭(`/members/invites`)에 invitee가 상태 “초대 중” 행으로 있고, 그 행에 “거두기”가 있다. `/teams`는 없는 화면이다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
+기대: 멤버·팀·초대 LinkTabs이고 건수는 초대 탭에만 붙으며 탭 아래 구역 제목은 없다. 머리의 버튼은 멤버·초대 탭에서 “멤버 초대”, 팀 탭에서 “팀 만들기”다. 표 위 select “역할”은 전체와 역할마다 하나이고 검색과 함께 거른다. 멤버 표는 이름이 “멤버 표”인 `table`이다. 행 메뉴에서 역할 바꾸기와 비활성화를 한다. “멤버 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 초대 탭(`/members/invites`)에 invitee가 상태 “초대 중” 행으로 있고, 그 행에 “거두기”가 있다. `/teams`는 없는 화면이다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
 
-역할·비활성은 수락한 member에만 수행한다. 첫 admin(`owner`)을 비활성화하지 않는다.
+역할·비활성은 수락한 member에만 수행한다. 첫 오너(`owner`)을 비활성화하지 않는다.
 
 ```sh
 # Actor: owner.
@@ -162,7 +162,7 @@ ap_web GET /v1/my-teams
 ap_as owner
 ```
 
-기대: create 201, add·get·rename·list 200. team 이름 Verify renamed와 member가 보인다. my-teams에도 그 팀이 있다. 브라우저 `/members/teams/$TID`에서 이름과 “팀 구성원 N명” 표(구성원·역할·추가한 날·관리 열, 640px 이하에서 추가한 날이 빠진다), “구성원 추가” 버튼, 목록 검색 칸, 위험 영역의 “팀 삭제”를 확인한다. “구성원 추가”가 여는 대화상자의 검색 combobox “추가할 사람”은 이름·이메일로 찾고 고르면 칩으로 쌓인다(제출 버튼은 두 명부터 “N명 추가”). native select가 아니므로 `select`가 아니라 `type 'input[role=combobox]' '<이름>'` → `key ArrowDown` → `key Enter`로 고른다. 팀 구성원(member)에게는 역할·관리 열과 “구성원 추가”·위험 영역이 없고 `/v1/members`를 부르지 않는다. 삭제는 아래 마지막 정리에서 한다.
+기대: create 201, add·get·rename·list 200. team 이름 Verify renamed와 member가 보인다. my-teams에도 그 팀이 있다. 브라우저 `/members/teams/$TID`에서 이름과 “팀에 있는 사람 N명” 표(멤버·역할·추가한 날·관리 열, 640px 이하에서 추가한 날이 빠진다), “멤버 추가” 버튼, 목록 검색 칸, 위험 영역의 “팀 삭제”를 확인한다. “멤버 추가”가 여는 대화상자의 검색 combobox “추가할 사람”은 이름·이메일로 찾고 고르면 칩으로 쌓인다(제출 버튼은 두 명부터 “N명 추가”). native select가 아니므로 `select`가 아니라 `type 'input[role=combobox]' '<이름>'` → `key ArrowDown` → `key Enter`로 고른다. 팀의 사람(member)에게는 역할·관리 열과 “멤버 추가”·위험 영역이 없고 `/v1/members`를 부르지 않는다. 삭제는 아래 마지막 정리에서 한다.
 
 ## P-API-AGENTS — 카드·release·활성화·관리자
 
@@ -327,7 +327,7 @@ ap_web GET /v1/workspace/sessions
 ap_web POST "/v1/sessions/$SID/audit-read" '{"justification_category":"other","justification":"verify audit read","justification_reference":"verify"}'
 ```
 
-기대: rename 200 title 변경, share GET 200 `scope:"workspace"`, share 변경 200 `share`·`receipt_id`. private 뒤 member detail 404, shared 목록 items 빈 배열. people 뒤 shared 목록 SID 한 개와 counts total 1. team·workspace 변경 200. admin 목록 200 `items[].session_id`(내용 없는 메타데이터), audit-read 200 `session`·`turns`. source: `packages/contracts/src/access-control/session-shares.ts`, `session-share-requests.ts`, `apps/control-host/src/api/routes/access-control/session-shares.ts`.
+기대: rename 200 title 변경, share GET 200 `scope:"workspace"`, share 변경 200 `share`·`receipt_id`. private 뒤 member detail 404, shared 목록 items 빈 배열. people 뒤 shared 목록 SID 한 개와 counts total 1. team·workspace 변경 200. owner 목록 200 `items[].session_id`(내용 없는 메타데이터), audit-read 200 `session`·`turns`. source: `packages/contracts/src/access-control/session-shares.ts`, `session-share-requests.ts`, `apps/control-host/src/api/routes/access-control/session-shares.ts`.
 
 ## P-API-USAGE — 내 합계·설치 합계·한도
 
@@ -373,7 +373,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 `key Tab 1`로 키보드 입력 모드(focus-visible)를 활성화해야 focus 시 tooltip이 열린다.
 
-기대: sidebar는 "업무 | 관리" 전환과 그 쪽의 줄이다. `/`는 관리 쪽이라 owner sidebar 링크는 홈·에이전트·세션·사용량·성과·구성원·워크스페이스 설정이다(업무 쪽의 "대화"는 전환을 눌러야 보인다). member에는 홈·구성원·워크스페이스 설정이 없으며 /usage와 팀 단독 sidebar 링크는 없다. 감사 기록 줄은 그 기록을 볼 수 있는 사람에게 보인다. 내 계정 연결·개인 API 키·언어·테마는 sidebar 아래 사용자 줄이 여는 내 계정에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
+기대: sidebar는 "업무 | 관리" 전환과 그 쪽의 줄이다. `/`는 관리 쪽이라 owner sidebar 링크는 홈·에이전트·세션·사용량·성과·멤버·워크스페이스 설정이다(업무 쪽의 "대화"는 전환을 눌러야 보인다). member에는 홈·멤버·워크스페이스 설정이 없으며 /usage와 팀 단독 sidebar 링크는 없다. 감사 기록 줄은 그 기록을 볼 수 있는 사람에게 보인다. 내 계정 연결·개인 API 키·언어·테마는 sidebar 아래 사용자 줄이 여는 내 계정에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
 
 ## P-API-PENDING — 권한 요청·응답·SSE
 
@@ -491,7 +491,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" eval '({switches:document.querySelectorAll("main [role=switch]").length,links:[...document.querySelectorAll("[data-slot=app-sidebar] nav a")].map(x=>x.innerText)})'
 ```
 
-기대: 연동 목록 Slack “연결 안 됨”, GitHub “어드민이 사용자 연결을 켜야 합니다”(“연결” 비활성), Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 담당 팀의 팀 관리자(팀 관리자가 없는 팀에 처음 들어간 사람)이므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. admin은 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
+기대: 연동 목록 Slack “연결 안 됨”, GitHub “오너가 사용자 연결을 켜야 합니다”(“연결” 비활성), Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 담당 팀의 팀 관리자(팀 관리자가 없는 팀에 처음 들어간 사람)이므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. owner는 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
 
 언어·테마 구역에서 한국어·日本語·English와 테마를 고른다. member가 `/settings/workspace`를 열면 권한 없음 안내만 보인다. owner로 다시 로그인한다.
 
@@ -635,7 +635,7 @@ node "$B" "$RUN" slowshot /sessions sessions-loading 6000
 node "$B" "$RUN" open /sessions
 ```
 
-기대: 390px에서 sidebar가 “메뉴 열기” 뒤에 숨고 내용이 viewport보다 넓어지지 않는다. 구성원 320px은 표 내부만 스크롤된다. blockshot은 오류 안내·재시도, slowshot은 로딩 상태이며 빈 목록 성공으로 보이지 않는다. 마지막 open 뒤 실제 목록이 돌아온다. source: `apps/web/src/routes/layout.tsx`, `members.tsx`, `scripts/verify/browser.mjs`.
+기대: 390px에서 sidebar가 “메뉴 열기” 뒤에 숨고 내용이 viewport보다 넓어지지 않는다. 멤버 320px은 표 내부만 스크롤된다. blockshot은 오류 안내·재시도, slowshot은 로딩 상태이며 빈 목록 성공으로 보이지 않는다. 마지막 open 뒤 실제 목록이 돌아온다. source: `apps/web/src/routes/layout.tsx`, `members.tsx`, `scripts/verify/browser.mjs`.
 
 ## P-API-CLEANUP — 에이전트·key·팀·로그아웃
 
@@ -926,6 +926,26 @@ ap_web POST "/v1/agents/$AID/dm/messages/<2의 id>/mirror" '{}'
 ```
 
 기대: 4의 쓰기는 201 `not_started` null이고, 끄기 전 턴은 `waiting`(`reason` `queued`)이다. 끈 뒤 턴은 `ended`·`end_reason` `dm_turned_off`이고 줄은 `ended`(`{"outcome":"failed","reason":"dm_turned_off"}`)다. 멈춘 직후(45초 전)에 쓰면 멈추던 런타임의 열린 요청이 턴을 가져가 줄이 `leased`로 남고, 끄기가 그 턴을 끝내지 않는다. 5의 쓰기는 201 `not_started` `rollout_not_on`·턴 없음이고, 끈 뒤 읽기는 `not_started` `dm_off`다. 6의 key는 403 `FORBIDDEN`(`This principal does not hold conversation.post`)이고, 쓸 수 있는 개인 key라 `reason_code`는 `role`이다(폐기했거나 DB에 없는 key는 `disabled`). 그리고 `authz_decisions`에 `conversation.post` deny 한 줄이 는다. 거울이 `not_target`인 글의 다시 보내기는 409 `REVISION_CONFLICT`(`reason_code` `not_unconfirmed`)다. 소스: `apps/control-host/src/api/routes/surface/direct-message-writes.ts`, `packages/platform/src/conversations/direct-message-writes.ts`, `web-inputs.ts`.
+
+## P-WEB-FILES — 웹에서 파일 주고받기
+
+전제: P-SETUP, P-API-AGENTS의 팀·에이전트·활성화. `ids.sh`에 `AID`. 화면으로 볼 때는 새 대화, 새 세션, 세션, 개인 대화의 입력칸에서 + 버튼, 끌어다 놓기, 붙여 넣기를 각각 한다. 개인 대화는 P-WEBDM-WRITE의 전제도 필요하고, 답은 카드를 눌러 연 세션에서 본다.
+
+```sh
+# Actor: owner. 올리고, 붙여 보내고, 둘을 만들어 하나만 건네받는다.
+ap_as owner
+printf 'name,sum\nseoul,3\n' > "$VERIFY_RUN/in.csv"
+FID=$(ap_curl cookie -X POST "$API/v1/files" -H 'content-type: application/octet-stream' -H 'x-file-name: %EB%A7%A4%EC%B6%9C.csv' --data-binary "@$VERIFY_RUN/in.csv" | jq -r .id)
+SPEC='GATE-SPEC {"id":"web-files","steps":[{"tool":"Bash","input":{"command":"ls /home/worker/attachments/*; mkdir -p out; echo a > out/report.html; echo b > out/working.txt","description":"make"}},{"tool":"mcp__werft__send_files","input":{"paths":["out/report.html"]}}],"final":"done"}'
+SID=$(ap_web POST /v1/sessions "$(jq -nc --arg a "$AID" --arg m "$SPEC" --arg f "$FID" '{agent_id:$a,message:$m,file_ids:[$f]}')" | head -1 | jq -r .session_id)
+# 턴이 끝난 뒤
+T=$(ap_web GET "/v1/sessions/$SID/turns" | head -1); jq -c '.items[0] | {status, files, sent_files}' <<<"$T"
+for f in "$FID" "$(jq -r '.items[0].sent_files[0].id' <<<"$T")"; do ap_web GET "/v1/sessions/$SID/files/$f" | tail -1; grep -i '^content-\|^x-content\|^cache-control' "$VERIFY_RUN/headers"; done
+# 이미 보낸 파일을 다른 말에 다시 붙인다.
+ap_web POST /v1/sessions "$(jq -nc --arg a "$AID" --arg f "$FID" '{agent_id:$a,message:"again",file_ids:[$f]}')" | head -1 | jq -c '.error | {code, details}'
+```
+
+기대: 턴은 `completed`, `files`는 `매출.csv` 하나, `sent_files`는 `out/report.html` 하나(`state` `ready`)이고 `out/working.txt`는 없다. 두 내려받기는 200이고 `Content-Type: application/octet-stream`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`다. 마지막은 `REQUEST_STALE`(`reason_code` `file_unavailable`). 세션을 볼 수 없는 사람의 내려받기는 404다. 소스: `apps/control-host/src/api/routes/sessions/files.ts`, `packages/platform/src/sessions/message-file-service.ts`.
 
 ## P-GITHUB-SANDBOX — 실제 GitHub 별도 run
 

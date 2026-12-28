@@ -34,7 +34,7 @@ export type CurrentPasswordCheck = {
 
 export type BootstrapOutcome =
   | ({ outcome: "done" } & BootstrapResult)
-  /** The loser of two requests with one link: the winner made the admin. */
+  /** The loser of two requests with one link: the winner made the owner. */
   | { outcome: "already_done" }
   /** Expired, or replaced by a newer link, since it was checked. */
   | { outcome: "link_invalid" }

@@ -16,9 +16,8 @@ import {
   TEAM_NOT_FOUND,
 } from "./service-errors.ts";
 
-// Who may use an agent: its scope and teams, edited by owners,
-// admins and the agent's admins (`agent.usage.manage`), who are also the only
-// ones to read it: a plain member of the managing team reads settings but not
+// Who may use an agent: its scope and teams, edited by the workspace's owners
+// and the agent's managers (`agent.usage.manage`), who are also the only ones to read it: a plain member of the managing team reads settings but not
 // who else may use the agent. The setting decides nothing here; a session
 // create or input reads it elsewhere.
 

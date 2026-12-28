@@ -138,7 +138,7 @@ export type ModelConnectionState =
 
 /**
  * GET /v1/usage/model-calls/connections: how each connection did, by every
- * call the caller may see; no filter narrows it. A workspace's admin is told
+ * call the caller may see; no filter narrows it. A workspace's owner is told
  * its connections with no call too, and anyone else none of a connection
  * whose calls they may not see.
  */
@@ -267,7 +267,7 @@ export const modelCallDetailResponseSchema = z
     provider_request_id: z.string().nullable(),
     attempt_id: z.string().nullable(),
     conversation_turn_id: z.uuid().nullable(),
-    // For a workspace's admin alone, of a session's call.
+    // For a workspace's owner alone, of a session's call.
     execution_id: z.string().nullable(),
     trace_id: z.string().nullable(),
     // null while the call is not settled, or when nothing prices its model.

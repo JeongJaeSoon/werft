@@ -6,7 +6,7 @@ export const linkedKo = {
   "linked.notLinked": "연결 안 됨",
   "linked.soon": "준비 중",
   "linked.use.github": "commit에 공동 작성자로 표시, 개인 세션도 같음",
-  "linked.github.unset": "어드민이 사용자 연결을 켜야 합니다",
+  "linked.github.unset": "오너가 사용자 연결을 켜야 합니다",
   "linked.github.connect": "GitHub 계정 연결",
   "linked.github.starting": "GitHub로 이동하는 중…",
   "linked.github.coAuthor": "commit에 들어가는 줄: Co-authored-by: {line}",
@@ -51,7 +51,7 @@ export const linkedEn: Record<keyof typeof linkedKo, string> = {
   "linked.notLinked": "Not linked",
   "linked.soon": "Coming soon",
   "linked.use.github": "Co-author on commits, private sessions too",
-  "linked.github.unset": "An admin must turn on user linking first",
+  "linked.github.unset": "An owner must turn on user linking first",
   "linked.github.connect": "Link GitHub account",
   "linked.github.starting": "Going to GitHub…",
   "linked.github.coAuthor": "Line in commits: Co-authored-by: {line}",
@@ -97,7 +97,7 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.notLinked": "未連携",
   "linked.soon": "準備中",
   "linked.use.github": "コミットに共同作成者として表示、個人セッションも同じ",
-  "linked.github.unset": "管理者が有効にすると連携できます",
+  "linked.github.unset": "オーナーが有効にすると連携できます",
   "linked.github.connect": "GitHub アカウントを連携",
   "linked.github.starting": "GitHub に移動しています…",
   "linked.github.coAuthor": "コミットに入る行: Co-authored-by: {line}",
@@ -130,7 +130,7 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.github.unlinkHint":
     "あなたが依頼したターンの commit に共同作成者として入らなくなります。再び使うには、GitHub の同意画面から連携し直してください。",
   "linked.unavailable":
-    "この環境では Slack アカウント連携を利用できません。運用担当者にお問い合わせください。",
+    "この環境では Slack アカウント連携を利用できません。運用者にお問い合わせください。",
   "linked.cancelled":
     "Slack 連携が完了しませんでした。もう一度お試しください。",
   "linked.back": "連携アカウントへ戻る",

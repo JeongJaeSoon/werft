@@ -32,7 +32,7 @@ export const PLACE = {
   channelId: "G0PRIVATE",
 };
 
-// Everyone but the primary owner and the admin is a member. `agent_admin` is
+// Everyone but the primary owner is a member. `agent_admin` is
 // the agent's manager, by managing one of its teams, `team_member` is in that
 // team, and `team` in the one that keeps the agents no team was named for;
 // `outside` only uses the agent.

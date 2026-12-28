@@ -26,14 +26,14 @@ const rows = (region: HTMLElement) =>
       return [row.textContent, link?.getAttribute("href") ?? null];
     });
 
-// The admin rows of the prototype, each with what it holds under its name.
+// The owner rows of the prototype, each with what it holds under its name.
 const ADMIN_ROWS = [
   ["현황볼 일과 오늘 한 일", "/"],
   ["에이전트 관리설정, 권한, 루틴, Slack, GitHub", "/agents"],
   ["세션 관리볼 수 있는 세션과 전체 수", "/sessions"],
   ["사용량비용, 지금 도는 것, 도구, 에이전트 예산", "/operations/usage"],
   ["성과세션이 낸 결과와 그 비용", "/achievements"],
-  ["구성원·팀사람, 팀, 초대", "/members"],
+  ["멤버·팀사람, 팀, 초대", "/members"],
   ["감사 기록누가 무엇을 바꿨는지", "/audit-log"],
   ["워크스페이스 설정조직, 연결·도구, 시스템", "/more/settings"],
 ];
@@ -41,19 +41,19 @@ const ADMIN_ROWS = [
 const ACCOUNT_NOTE = "언어·테마, 계정 연결, 로그인한 기기, API 키";
 
 describe("More", () => {
-  test("an admin sees every admin row, then the account: who (leading to it), their teams, logout", async () => {
+  test("an owner sees every owner row, then the account: who (leading to it), their teams, logout", async () => {
     setViewport({ width: 390, height: 844 });
     renderAt("/more", { "GET /v1/auth/me": () => json(200, me()) });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() => expect(rows(section("관리"))).toEqual(ADMIN_ROWS));
     expect(rows(section("내 계정"))).toEqual([
-      [`OWOwnerowner@example.com${ACCOUNT_NOTE}어드민`, "/account"],
+      [`OWOwnerowner@example.com${ACCOUNT_NOTE}오너`, "/account"],
       ["내 팀", "/teams"],
       ["로그아웃", null],
     ]);
   });
 
-  test("the primary owner's own row says so, not admin", async () => {
+  test("the primary owner's own row says so, not owner", async () => {
     const who = me();
     renderAt("/more", {
       "GET /v1/auth/me": () =>
@@ -66,7 +66,7 @@ describe("More", () => {
     ]);
   });
 
-  // The same rows as the sidebar gives them: the overview is the admins',
+  // The same rows as the sidebar gives them: the overview is the owners',
   // members, the audit log and settings the managers'.
   test("a member sees no admin-only row, and their account in its place", async () => {
     renderAt("/more", { "GET /v1/auth/me": () => json(200, memberMe()) });
@@ -75,8 +75,8 @@ describe("More", () => {
       expect(rows(section("관리"))).toEqual(ADMIN_ROWS.slice(1, 5)),
     );
     const account = within(section("내 계정"));
-    expect(account.getAllByText("구성원")).toHaveLength(1);
-    expect(account.getByText("구성원").closest("a")?.getAttribute("href")).toBe(
+    expect(account.getAllByText("멤버")).toHaveLength(1);
+    expect(account.getByText("멤버").closest("a")?.getAttribute("href")).toBe(
       "/account",
     );
   });

@@ -660,6 +660,56 @@ describe("the unasked turn of a judgment that spoke", () => {
     expect((await issue(at, judgmentId).issued).outcome).toBe("issued");
   });
 
+  test.each([
+    ["whoever asked for it in Slack", "slack_user", "U0POSTER", null, true],
+    [
+      "whoever asked for it, by their linked account",
+      "user",
+      null,
+      "U0POSTER",
+      true,
+    ],
+    ["another person in Slack", "slack_user", "U0OTHER", null, false],
+    ["another person, linked", "user", null, "U0OTHER", false],
+  ] as const)(
+    "a reply of work going on is told of as its giver's when by %s",
+    async (_, kind, requester, linked, byGiver) => {
+      const at = await place();
+      const work = await threadWork(at, "active");
+      const userId = randomUUID();
+      await client.query(
+        `UPDATE turns SET requester_kind = $2, requester_id = $3, actor_id = $4
+         WHERE session_id = $1 AND sequence = 1`,
+        [work, kind, requester ?? userId, requester === null ? userId : null],
+      );
+      if (linked !== null) {
+        await client.query(
+          `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+            external_tenant, external_user_id, status, verified_via, verified_at)
+           VALUES ($1, $2, $3, 'slack', $4, $5, 'active', 'slack_oidc', now())`,
+          [randomUUID(), WORKSPACE, userId, TEAM, linked],
+        );
+      }
+      await heldReply("100.000002");
+      const judgmentId = await spoke(
+        at,
+        "100.000002",
+        ["100.000002"],
+        "m1_to_task",
+      );
+      await client.query(
+        `UPDATE conversation_judgments SET work_session_id = $2, outcome = NULL,
+          decision = NULL, reason = NULL, judged_at = NULL, target_ts = NULL,
+          input_id = (SELECT id FROM conversation_inputs WHERE slack_ts = '100.000002')
+         WHERE id = $1`,
+        [judgmentId, work],
+      );
+      const [claimed] = await createPostgresM1JudgmentStore(db).claimReplies();
+      expect(claimed?.id).toBe(judgmentId);
+      expect(claimed?.subject.byGiver ?? false).toBe(byGiver);
+    },
+  );
+
   test("a reply held for its work (m1_to_task), that work gone on without the thread: read as closed, one unasked turn", async () => {
     const at = await place();
     const held = await threadWork(at, "active");
@@ -1154,7 +1204,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     ).rows;
 
   const AGENT_LIMIT_LINE = toldNow(
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
   );
 
   test("a person's reply (m1_engaged) is told the agent's budget line once, in the post's thread", async () => {
@@ -1185,7 +1235,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
+        text: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
         thread_ts: "100.000001",
       },
     ]);
@@ -1242,7 +1292,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: `The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin`,
+        text: `The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner`,
         thread_ts: "100.000001",
       },
     ]);
@@ -1271,7 +1321,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await lines()).toEqual([
       {
         text: toldNow(
-          "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+          "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
         ),
         thread_ts: "100.000001",
       },

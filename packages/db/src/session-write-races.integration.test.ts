@@ -230,7 +230,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       name: "agent",
       createdBy: createdBy ? idOf(createdBy) : null,
     });
-    // Every agent keeps an admin row; this one gives no one authority.
+    // Every agent keeps a manager row; this one gives no one authority.
     await emptyAdminTeam(db, workspaceId, agentId);
     const versionId = randomUUID();
     await db.insert(agentVersions).values({
@@ -744,7 +744,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       expect(await answeredAt(requestId)).toBeNull();
     });
 
-    test("an agent admin removed after the decision answers nothing", async () => {
+    test("an agent manager removed after the decision answers nothing", async () => {
       const { ws, owner, agentId, sessionId, requestId } = await answerable();
       const helper = await person(ws);
       // Someone else manages it still: the last one is not taken off.
@@ -758,7 +758,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       expect(await answeredAt(requestId)).toBeNull();
     });
 
-    test("an admin through a team answers until they leave it, or it leaves the agent", async () => {
+    test("an owner through a team answers until they leave it, or it leaves the agent", async () => {
       const { ws, owner, agentId, sessionId } = await answerable();
       const helper = await person(ws);
       const keeper = await person(ws);
@@ -866,7 +866,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       expect(await answeredAt(refused)).toBeNull();
     });
 
-    test("a workspace admin demoted after the decision answers nothing", async () => {
+    test("a workspace owner demoted after the decision answers nothing", async () => {
       const { ws, owner, sessionId, requestId } = await answerable();
       const manager = await person(ws, "owner");
       expect(await setRole(owner, manager, "member")).toMatchObject({
@@ -1058,7 +1058,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       );
     }, 30_000);
 
-    test("an admin's removal, a demotion and a disable wait for an answer", async () => {
+    test("an owner's removal, a demotion and a disable wait for an answer", async () => {
       const ws = await workspace();
       const owner = await person(ws, "owner");
       const creator = await person(ws);

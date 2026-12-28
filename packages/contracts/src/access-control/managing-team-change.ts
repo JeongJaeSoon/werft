@@ -12,7 +12,7 @@ const methodsSchema = z.array(z.string()).nullable();
 
 // What moving an agent to another managing team cuts, and what the new team
 // looks through afterwards. An agent's own connections, repositories, named
-// admins and API keys do not go over by themselves: each is cut unless the
+// owners and API keys do not go over by themselves: each is cut unless the
 // change names it.
 
 const hostSchema = z

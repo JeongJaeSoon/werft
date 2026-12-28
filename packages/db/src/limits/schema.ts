@@ -161,7 +161,7 @@ export const providerThrottles = pgTable(
 // A connection whose key its provider refused (401, `model` empty: every
 // model), or one model of it the key may not use (403). While a row stands no
 // call nobody asked for goes out there; a person's still does. The row goes
-// when the key is replaced, an admin asks to try again, or a call works.
+// when the key is replaced, an owner asks to try again, or a call works.
 export const providerRefusals = pgTable(
   "provider_refusals",
   {
@@ -545,7 +545,7 @@ const budgetCostOk = (column: AnyPgColumn) =>
 const budgetTokensOk = (column: AnyPgColumn) =>
   sql`${column} BETWEEN 0 AND ${sql.raw(String(Number.MAX_SAFE_INTEGER))}`;
 
-// The monthly budget an admin sets on an agent; an agent with no row has 0.
+// The monthly budget an owner sets on an agent; an agent with no row has 0.
 // The other subjects' rows are left from before agents had budgets, and
 // nothing reads or writes them.
 export const budgetLimits = pgTable(
@@ -777,7 +777,7 @@ export const budgetAdjustments = pgTable(
 // written once by the reserve that reached it, under the account row's
 // lock, and kept. `short`: a call was refused before the line, for costing
 // more than is left; the reserve that reaches the line then ends that. The
-// agent's admins read it; the Slack role tells the agent's home channel of it.
+// agent's managers read it; the Slack role tells the agent's home channel of it.
 export const agentBudgetAlerts = pgTable(
   "agent_budget_alerts",
   {
@@ -877,7 +877,7 @@ export const conversationCalls = pgTable(
     attempt: integer(),
     // Its 429 kept from the engine and asked again: not in its turn's count.
     askedAgain: boolean("asked_again"),
-    // An m2 call's turn, of which a turn has many. Emptied when an admin
+    // An m2 call's turn, of which a turn has many. Emptied when an owner
     // deletes the turn; the call stays.
     conversationTurnId: uuid(
       "conversation_turn_id",

@@ -18,7 +18,7 @@ import {
   workSessions,
 } from "./work-nav.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
 
 const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
 
@@ -342,7 +342,7 @@ describe("the work side's rows", () => {
     expect(sessionRows()).toHaveLength(6);
   });
 
-  test("a session an admin stopped, with its agent or on its own, reads as stopped and not as resting", async () => {
+  test("a session an owner stopped, with its agent or on its own, reads as stopped and not as resting", async () => {
     const held = {
       ...workSession("긴급 정지", "idle"),
       admission_state: "paused",
@@ -418,9 +418,15 @@ describe("the work side's rows", () => {
       });
       const option = await screen.findByRole("button", { name: "main" });
       expect(option.isConnected).toBe(true);
-      expect(screen.queryAllByRole("button", { name: /^허용/ })).toHaveLength(
-        awaiting.length - 1,
-      );
+      // Several are gone through one at a time.
+      const next = screen.queryByRole("button", { name: "다음 요청" });
+      expect(next !== null).toBe(awaiting.length > 1);
+      if (next !== null) {
+        fireEvent.click(next);
+        expect(
+          (await screen.findByRole("button", { name: /^허용/ })).isConnected,
+        ).toBe(true);
+      }
       expect(
         document.querySelector("main header [data-axis=session]")?.textContent,
       ).toBe(`작업 상태: ${words}`);

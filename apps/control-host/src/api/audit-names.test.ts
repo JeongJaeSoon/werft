@@ -38,7 +38,7 @@ const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
 const ROUTINE = randomUUID();
 const people = {
-  /** The workspace's admin. */
+  /** The workspace's owner. */
   admin: randomUUID(),
   /** A member who administers the agent. */
   inside: randomUUID(),
@@ -54,7 +54,7 @@ const receipt = {
   revoked: randomUUID(),
 };
 const keyReceipts = {
-  "an admin's revoke": receipt.revoked,
+  "an owner's revoke": receipt.revoked,
   "the owner's create": randomUUID(),
   "the owner's revoke": randomUUID(),
 };

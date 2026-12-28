@@ -70,7 +70,7 @@ type Services = ReturnType<typeof services>;
 type Actor = Parameters<Services["work"]["dispatch"]>[0];
 type Call = (services: Services, actor: Actor) => Promise<unknown>;
 /**
- * `admin` is a workspace admin's act on a session they cannot speak to, so it
+ * `admin` is a workspace owner's act on a session they cannot speak to, so it
  * is judged by its own action and not as a session write.
  */
 type Method = { write: Call } | { read: Call } | { admin: Call };
@@ -153,7 +153,9 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   maxBodyLength: "read",
   getRepository: "read",
   getBranchHead: "read",
+  getTagTarget: "read",
   hasBranch: "read",
+  hasCommit: "read",
   history: "read",
   readTree: "read",
   readBlob: "read",
@@ -415,7 +417,7 @@ describe("what a caller writes to GitHub", () => {
     }
   });
 
-  test("an admin's write is refused to anyone who is not an admin", async () => {
+  test("an owner's write is refused to anyone who is not an owner", async () => {
     for (const by of ["web", "key", "agent key"] as const) {
       const { actor, services: made } = person(by, {
         kind: "member",
@@ -430,7 +432,7 @@ describe("what a caller writes to GitHub", () => {
     }
   });
 
-  test("an admin's write asks of the admin what any write to GitHub asks", async () => {
+  test("an owner's write asks of the owner what any write to GitHub asks", async () => {
     const outside = { external: false, alone: false };
     for (const [who, expected] of [
       [{ ...outside, kind: "member" }, "went on"],
@@ -484,10 +486,11 @@ describe("what a caller writes to GitHub", () => {
       // Reads whether a push an earlier version sent got to GitHub.
       `${ACTION}/change-request/retired-pushes.ts`,
       `${ACTION}/github/github-work-service.ts`,
+      // Reads what became of the work a session's end cut, and of the pushes
+      // and pull requests whose answer never came.
+      "packages/platform/src/sessions/github-asks.ts",
       // Reads what became of a pull request, and clones.
       "packages/platform/src/sessions/outcome-refresher.ts",
-      // Reads what became of the work a session's end cut.
-      "packages/platform/src/sessions/session-ending-reads.ts",
       // Reads what a wait on a pull request waits for.
       "packages/platform/src/waits/wait-github-read.ts",
       "packages/platform/src/workers/worker-gateway.ts",

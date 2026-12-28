@@ -703,7 +703,7 @@ test("an approval wait's direct message follows the share's own people and teams
     await line("approval_dm", key, work, body);
     return (await sends()).includes(key);
   };
-  // Another session names the admin, and is shown to a team of theirs.
+  // Another session names the owner, and is shown to a team of theirs.
   const elsewhere = randomUUID();
   await client.query(
     "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'else')",

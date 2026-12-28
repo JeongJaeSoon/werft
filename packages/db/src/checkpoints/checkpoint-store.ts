@@ -194,7 +194,7 @@ export function forgetLostCheckpoints(
 /**
  * forgetLostCheckpoints for a start that gives the checkpoints up on its own
  * (CHECKPOINT_OBJECTS_LOST=forget), with the row that keeps the loss in
- * /readyz and on the console until an administrator closes it.
+ * /readyz and on the console until an owner closes it.
  *
  * Other APIs may be running or starting beside this one, so two things are
  * closed here that the operator command leaves to "run it while the API is
@@ -228,7 +228,7 @@ export function forgetLostCheckpointsAtStart(
 }
 
 /**
- * How many sessions the starts no administrator has closed yet gave up
+ * How many sessions the starts no owner has closed yet gave up
  * checkpoints for: one row, `n`.
  */
 export const OPEN_LOST_CHECKPOINT_SESSIONS_SQL =
@@ -241,7 +241,7 @@ export interface OpenLostCheckpointNotice {
   readonly sessions: number;
 }
 
-/** The starts no administrator has closed yet, oldest first. */
+/** The starts no owner has closed yet, oldest first. */
 export async function openLostCheckpointNotices(
   db: Database,
 ): Promise<OpenLostCheckpointNotice[]> {
@@ -684,7 +684,8 @@ export function createPostgresCheckpointStore(
           SELECT commit FROM (
             SELECT DISTINCT ON (repository_id, ref, state) commit, sent_at
             FROM session_pushes
-            WHERE session_id = ${sessionId} AND state <> 'refused'
+            WHERE session_id = ${sessionId}
+              AND coalesce(nullif(later_answer, 'unconfirmed'), state) <> 'refused'
               AND commit IS NOT NULL AND ref LIKE 'refs/heads/%'
             ORDER BY repository_id, ref, state, sent_at DESC
           ) AS newest

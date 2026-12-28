@@ -288,7 +288,7 @@ describe("링크로 숨기기", () => {
 });
 
 describe("숨긴 대화 목록", () => {
-  test("[보안] 어드민에게 볼 수 없는 대화는 ID와 시각만 나오고, 되살리기와 삭제 취소가 없다", async () => {
+  test("[보안] 오너에게 볼 수 없는 대화는 ID와 시각만 나오고, 되살리기와 삭제 취소가 없다", async () => {
     const unseen = rowOf({ conversation: null });
     const booked = rowOf({
       state: "delete_scheduled",
@@ -472,7 +472,7 @@ describe("한 대화와 삭제", () => {
     expect(history.location.pathname).toBe(one);
   };
 
-  test("[보안] 어드민에게는 한 대화 화면도 삭제 화면도 없다", async () => {
+  test("[보안] 오너에게는 한 대화 화면도 삭제 화면도 없다", async () => {
     for (const path of [one, `${one}/delete`]) {
       const { api } = renderAt(
         path,

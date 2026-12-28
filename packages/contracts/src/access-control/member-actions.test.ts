@@ -15,7 +15,7 @@ const actions = (admin?: unknown) => ({
   enable: open,
 });
 
-describe("the removed admin role in member actions", () => {
+describe("the removed owner role in member actions", () => {
   test("has no verdict, not even a refused one", () => {
     const parses = (admin?: unknown) =>
       memberActionsSchema.safeParse(actions(admin)).success;

@@ -35,7 +35,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 
 // Who reads the addresses the sessions reached, over the real policy and
-// store: the workspace's admins all of them, an agent's admins that agent's
+// store: the workspace's owners all of them, an agent's managers that agent's
 // alone, anyone else nothing, and no one another workspace's.
 
 let pool: PGlite;
@@ -356,7 +356,7 @@ describe("the requests to API connections' addresses", () => {
     });
   });
 
-  test("[보안] an admin reads every agent's, an agent's admin its own agent's alone, and no one another workspace's", async () => {
+  test("[보안] an owner reads every agent's, an agent's manager its own agent's alone, and no one another workspace's", async () => {
     const all = await accesses.listWorkspaceEgressRequests(admin(), {
       limit: 2,
     });
@@ -406,7 +406,7 @@ describe("the requests to API connections' addresses", () => {
     expect(elsewhere.unseen).toEqual([]);
   });
 
-  test("[보안] an agent's admin reads no line and no total of before its present managing team came to it", async () => {
+  test("[보안] an agent's manager reads no line and no total of before its present managing team came to it", async () => {
     await sharedAs(sessionsOf.a1Second, "private");
     const read = async (reader: Caller) => {
       const page = await accesses.listAgentEgressRequests(reader, agentsOf.a1, {
@@ -551,7 +551,7 @@ describe("the requests to API connections' addresses", () => {
          now() + interval '27 days')`,
       [sessionId, ws.a, crypto.randomUUID()],
     );
-  /** The session as an admin's hiding of its conversation left it. */
+  /** The session as an owner's hiding of its conversation left it. */
   const hiddenByAdmin = (sessionId: string) =>
     pool.query(
       "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, $2, $3)",
@@ -617,9 +617,9 @@ describe("the requests to API connections' addresses", () => {
     ["a private session", () => sharedAs(sessionsOf.a1First, "private")],
     ["a private channel", () => privateChannelOf(sessionsOf.a1First)],
     ["a cleaned-up session", () => cleanedUp(sessionsOf.a1First)],
-    ["a session an admin hid", () => hiddenByAdmin(sessionsOf.a1First)],
+    ["a session an owner hid", () => hiddenByAdmin(sessionsOf.a1First)],
   ])(
-    "[보안] a request of %s is no line to an admin or an agent's admin, only a total",
+    "[보안] a request of %s is no line to an owner or an agent's manager, only a total",
     async (_name, hide) => {
       await hide();
       for (const reader of [admin(), agentAdmin()]) {
@@ -847,7 +847,7 @@ describe("the requests to API connections' addresses", () => {
     expect(await ids()).toEqual([people.admin]);
   });
 
-  test("[보안] of before its present managing team came to it, an agent's admin gets no line in a file and no person to pick", async () => {
+  test("[보안] of before its present managing team came to it, an agent's manager gets no line in a file and no person to pick", async () => {
     await pool.query("UPDATE egress_requests SET requester_id = $1", [
       people.member,
     ]);
@@ -898,7 +898,7 @@ describe("the requests to API connections' addresses", () => {
 });
 
 describe("the workspace's reached addresses", () => {
-  test("an admin reads one line per agent, route, address and network, summed, by the date last reached and then by name, none of another workspace", async () => {
+  test("an owner reads one line per agent, route, address and network, summed, by the date last reached and then by name, none of another workspace", async () => {
     const page = await accesses.listWorkspaceEgressAccesses(admin(), {
       limit: 50,
     });
@@ -1043,7 +1043,7 @@ describe("the workspace's reached addresses", () => {
     }
   });
 
-  test("a member is refused, an agent's admin among them, and so is an API key", async () => {
+  test("a member is refused, an agent's manager among them, and so is an API key", async () => {
     for (const reader of [member(), agentAdmin(), adminKey()]) {
       expect(
         await refusal(
@@ -1053,7 +1053,7 @@ describe("the workspace's reached addresses", () => {
     }
   });
 
-  test("another workspace's admin reads only their own", async () => {
+  test("another workspace's owner reads only their own", async () => {
     const page = await accesses.listWorkspaceEgressAccesses(adminB(), {
       limit: 50,
     });
@@ -1064,7 +1064,7 @@ describe("the workspace's reached addresses", () => {
 });
 
 describe("one agent's reached addresses", () => {
-  test("the agent's admin reads that agent's lines alone, and the route filter narrows them", async () => {
+  test("the agent's manager reads that agent's lines alone, and the route filter narrows them", async () => {
     const page = await accesses.listAgentEgressAccesses(
       agentAdmin(),
       agentsOf.a1,
@@ -1085,7 +1085,7 @@ describe("one agent's reached addresses", () => {
     ]);
   });
 
-  test("[보안] the agent's admin reads those of its present managing team's time, a workspace admin all", async () => {
+  test("[보안] the agent's manager reads those of its present managing team's time, a workspace owner all", async () => {
     // Within the second turn, which went on after it.
     const changed = new Date(Date.parse(at(5)) + 30_000);
     await cameToItsTeam(db, agentsOf.a1, changed);
@@ -1115,7 +1115,7 @@ describe("one agent's reached addresses", () => {
     ]);
   });
 
-  test("the agent's admin may not read another agent's, nor a member any", async () => {
+  test("the agent's manager may not read another agent's, nor a member any", async () => {
     expect(
       await refusal(
         accesses.listAgentEgressAccesses(agentAdmin(), agentsOf.a2, {
@@ -1130,7 +1130,7 @@ describe("one agent's reached addresses", () => {
     ).toBe("FORBIDDEN");
   });
 
-  test("another workspace's agent is no agent of this one, even to an admin, and a deleted agent is none either", async () => {
+  test("another workspace's agent is no agent of this one, even to an owner, and a deleted agent is none either", async () => {
     expect(
       await refusal(
         accesses.listAgentEgressAccesses(admin(), agentsOf.b1, { limit: 50 }),
@@ -1153,7 +1153,7 @@ describe("one agent's reached addresses", () => {
 });
 
 describe("one session's reached addresses", () => {
-  test("an admin reads its lines oldest first, a clone outside a turn with no turn, the route filter and pages narrowing them", async () => {
+  test("an owner reads its lines oldest first, a clone outside a turn with no turn, the route filter and pages narrowing them", async () => {
     const first = sessionsOf.a1First;
     const all = await accesses.listSessionEgressAccesses(admin(), first, {
       limit: 50,
@@ -1255,7 +1255,7 @@ describe("one session's reached addresses", () => {
     expect(page.items[0]?.connections).toBe(1);
   });
 
-  test("a session without an agent is read by the workspace's admin", async () => {
+  test("a session without an agent is read by the workspace's owner", async () => {
     expect(
       (
         await accesses.listSessionEgressAccesses(admin(), sessionsOf.loose, {

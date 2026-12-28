@@ -120,7 +120,7 @@ export const bootstrapResponseSchema = z
   .object({
     user_id: userIdSchema,
     workspace: workspaceSchema,
-    /** Bootstrap makes the first admin; a workspace nobody can manage or
+    /** Bootstrap makes the first owner; a workspace nobody can manage or
      * recover is not a workspace this operation is allowed to leave behind. */
     role: z.literal("owner"),
   })
@@ -387,7 +387,7 @@ export const authMeResponseSchema = z
         /** Null until the person picks one; the console then sets it. */
         locale: userLocaleSchema.nullable(),
         /**
-         * Whether they are the workspace's primary owner: an admin, and the
+         * Whether they are the workspace's primary owner: an owner, and the
          * only one who may audit read others' sessions and conversations.
          * Absent from a server that has no such role.
          */
@@ -422,7 +422,7 @@ export const authMeResponseSchema = z
           .strict()
           .exactOptional(),
         /**
-         * The personal keys of theirs another admin revoked in the last 14
+         * The personal keys of theirs another owner revoked in the last 14
          * days, newest first. The console shows a notice from it.
          */
         api_keys_revoked: z
@@ -485,12 +485,12 @@ export const authMeResponseSchema = z
          */
         team_managers_made_at: z.iso.datetime().exactOptional(),
         /**
-         * For an admin: the admins added in the last 14 days, newest first,
+         * For an owner: the owners added in the last 14 days, newest first,
          * but a role they changed, their own joining by an invite and those
-         * from before they were an admin. The console shows a notice from it.
+         * from before they were an owner. The console shows a notice from it.
          * `by_name` is who changed the role or sent the invite, null for the
          * server's operator. `own_invite` is an invite they sent; `you_by_…`
-         * is of themselves made an admin.
+         * is of themselves made an owner.
          */
         owners_added: z
           .array(
@@ -522,18 +522,18 @@ export const authMeResponseSchema = z
     workspace: workspaceSchema.nullable(),
     workspace_primary_owner: personSchema.nullable().exactOptional().meta({
       description:
-        "The workspace's primary owner, for its admins; null while nobody is. Absent for anyone else, and from a server before the field.",
+        "The workspace's primary owner, for its owners; null while nobody is. Absent for anyone else, and from a server before the field.",
     }),
     /** The effective ceiling; it can narrow the principal's, never widen it. */
     scopes: z.array(sessionScopeSchema),
     /**
      * The management actions the principal's role holds on its workspace
-     * now, so a screen can hide a menu it could never use. An agent's admin
+     * now, so a screen can hide a menu it could never use. An agent's manager
      * holds more on that agent than this says; an API key holds none.
      */
     permissions: z.array(authorizationActionSchema),
     /**
-     * The actions a workspace admin denied this person in the permission
+     * The actions a workspace owner denied this person in the permission
      * policy, so a screen can say that in place of a missing role. Absent
      * when there are none.
      */

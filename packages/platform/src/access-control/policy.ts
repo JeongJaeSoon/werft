@@ -375,7 +375,7 @@ export function createAuthorizationPolicy(
   }
   // A person's session is theirs alone to share, and one they do not see is
   // behind a door they no longer pass; a key's session is the workspace's
-  // admins' and its agent's team's.
+  // owners' and its agent's team's.
   async function mayShare(
     principal: AuthenticatedPrincipal,
     workspaceId: string,
@@ -396,7 +396,7 @@ export function createAuthorizationPolicy(
   }
   // Seeing a session through its share is not answering for it,
   // nor renaming it. Its creator answers, as do its agent's team, the
-  // workspace's admins and its agent's keys, which the agent ceiling holds
+  // workspace's owners and its agent's keys, which the agent ceiling holds
   // to that agent.
   async function mayAnswer(
     reading: Extract<IdentityReading, { status: "ok" }>,
@@ -429,7 +429,7 @@ export function createAuthorizationPolicy(
   }
   // An approval runs what it allows with the rights of the turn's own people,
   // so ahead of every right to approve: someone held to the guest setting or
-  // of another organization, an admin too, approves only where all of the work
+  // of another organization, an owner too, approves only where all of the work
   // was asked for by guests, and never past the one call. A store that cannot
   // say is a member's work.
   async function onlyForMembers(
@@ -780,7 +780,7 @@ export function createAuthorizationPolicy(
     if (action === "binding.reenable") {
       return [await reenableReason(reading, resource), []];
     }
-    // A manager who is not the primary owner is refused before the share is
+    // An owner who is not the primary owner is refused before the share is
     // read; a member and a key meet the role table further down as before.
     if (
       needs?.workspace === "primary_owner" &&
@@ -835,7 +835,7 @@ export function createAuthorizationPolicy(
     }
     // The share comes next: a session outside it does not exist for this
     // subject, save for what a manager does with a reason. A tool permission
-    // or question card is the approver table's instead: an agent's admin
+    // or question card is the approver table's instead: an agent's manager
     // answers it without the session being shared with them.
     const approvalCard =
       action === "session.approve" && resource.pending_request_id !== undefined;
@@ -871,7 +871,7 @@ export function createAuthorizationPolicy(
         principal.kind === "api_key" && places.length > 0
           ? "private_channel_key"
           : "not_found";
-      // A frozen session's two admin acts, ending it and closing its pull
+      // A frozen session's two owner acts, ending it and closing its pull
       // requests, pass a private channel's door; nothing else does.
       const closes = manager && action === "session.close_pull_requests";
       const ends = manager && resource.admin_end === true && places.length > 0;
@@ -880,14 +880,14 @@ export function createAuthorizationPolicy(
       // Pull requests are closed this way for a frozen session alone, and any
       // other answers as one that is not there.
       if (closes && !frozen) return [hidden, []];
-      // An admin hides one from every action but the audit read, which a
+      // An owner hides one from every action but the audit read, which a
       // reason opens whatever the cleanup did to it.
       const byAdmin = await sessions.hiddenByAdmin(id);
       if (byAdmin && action !== "session.audit_read") {
         return [visible ? "conversation_hidden" : hidden, []];
       }
       // The cleanup of unused sessions hides one from every action, a
-      // manager's outside its share too: an admin brings it back from the
+      // manager's outside its share too: an owner brings it back from the
       // cleanup's own list. Only one who could have seen it hears when.
       const cleanedUpAt = byAdmin
         ? null
@@ -901,7 +901,7 @@ export function createAuthorizationPolicy(
         manager &&
         OUT_OF_SHARE_ACTIONS.has(action) &&
         // A private channel's policy leaves a manager its audit read, and a
-        // frozen session's two admin acts.
+        // frozen session's two owner acts.
         (places.length === 0 || action === "session.audit_read" || frozen);
       if (action === "session.share") {
         // Behind a private channel's door its share is changed only by
@@ -920,7 +920,7 @@ export function createAuthorizationPolicy(
       } else if (outOfShare) {
         // Audit reads are a management screen only, so asking for the reason
         // there reveals nothing; a control without one is as blind as
-        // anyone's (an admin sees not_found on the ordinary screens too).
+        // anyone's (an owner sees not_found on the ordinary screens too).
         if (!justified && (action === "session.audit_read" || !visible)) {
           return action === "session.audit_read"
             ? ["justification_required", []]
@@ -1069,7 +1069,7 @@ export function createAuthorizationPolicy(
         return [told && unseen !== null ? unseen : answer, scopes];
       }
     } else if (
-      // Whatever is written to GitHub, too, an admin's close included: a
+      // Whatever is written to GitHub, too, an owner's close included: a
       // personal key does no more than its person does signed in.
       (action === "session.approve" ||
         action === "session.close_pull_requests" ||

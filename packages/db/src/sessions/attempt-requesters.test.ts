@@ -33,6 +33,7 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import {
   attemptRequestersOf,
   carryingOnNeedsPerson,
+  outsiderBefore,
   routineTurnClosed,
   turnAskedFromOutside,
 } from "./attempt-requesters.ts";
@@ -330,7 +331,7 @@ describe("a turn asked for on the console or with a personal key", () => {
     expect((await read()).attemptRequesters).toBe("outside");
   });
 
-  test("an admin's counts by what their linked account is known to be", async () => {
+  test("an owner's counts by what their linked account is known to be", async () => {
     for (const [told, asRead, together] of [
       ["guest", "guest", "outside"],
       ["external", "external", "outside"],
@@ -348,7 +349,7 @@ describe("a turn asked for on the console or with a personal key", () => {
     }
   });
 
-  test("an admin's counts the same once the agent goes on by itself, and for whether it may", async () => {
+  test("an owner's counts the same once the agent goes on by itself, and for whether it may", async () => {
     for (const [told, outsider] of [
       ["guest", true],
       ["external", true],
@@ -885,6 +886,45 @@ describe("a turn given an earlier turn's input before its own", () => {
     await turn(2, { attemptId: earlier, ...person("member"), ...given(1) });
     await turn(3, { status: "running", ...agentsOwn() });
     expect((await read()).attemptRequesters).toBe("outside");
+  });
+});
+
+describe("a turn that took along what a rest had set aside", () => {
+  const setAside = (takenAlongBy: number | null) => ({
+    status: "cancelled",
+    terminalReason: "taken_along",
+    attemptId: null,
+    startedAt: null,
+    takenAlongBy,
+  });
+
+  test.each([
+    ["before the turn", 1, "guest", "outside"],
+    ["behind the turn", 3, "guest", "outside"],
+    ["behind the turn", 3, "member", "inside"],
+  ] as const)(
+    "come %s, counts who sent it in the turn, after it and in what goes on from it: %d %s",
+    async (_, place, kind, expected) => {
+      await turn(1, person("member"));
+      await turn(3, person("member"));
+      await turn(place, { ...person(kind), ...setAside(2) });
+      await turn(2, { ...person("member"), status: "running" });
+      expect((await read()).attemptRequesters).toBe(expected);
+      await turn(2, person("member"));
+      expect((await read()).attemptRequesters).toBe(expected);
+      await turn(4, { ...agentsOwn(), status: "running" });
+      expect((await read()).attemptRequesters).toBe(expected);
+      const heard = expected === "outside";
+      expect(await outsiderBefore(db, world.sessionId, null)).toBe(heard);
+      expect(await outsiderBefore(db, world.sessionId, 2)).toBe(false);
+    },
+  );
+
+  test("counts nobody of one no turn took yet", async () => {
+    await turn(1, person("member"));
+    await turn(2, { ...person("guest"), ...setAside(null) });
+    await turn(3, { ...person("member"), status: "running" });
+    expect((await read()).attemptRequesters).toBe("inside");
   });
 });
 

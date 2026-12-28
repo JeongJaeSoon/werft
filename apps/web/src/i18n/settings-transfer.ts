@@ -31,7 +31,7 @@ export const settingsTransferKo = {
     "가져온 설치에서 서버를 연결할 때 넣습니다.",
   "settingsTransfer.out.inactive": "꺼 둔 연결과 뺀 저장소",
   "settingsTransfer.out.rest":
-    "에이전트, 팀, 구성원, 스킬, 이 설치의 주소와 앱 연결",
+    "에이전트, 팀, 멤버, 스킬, 이 설치의 주소와 앱 연결",
   "settingsTransfer.import": "가져오기",
   "settingsTransfer.pick.title": "다른 설치에서 받은 설정 파일",
   "settingsTransfer.pick.hint":
@@ -107,7 +107,7 @@ export const settingsTransferKo = {
   "settingsTransfer.why.bad_address": "이 설치에서 쓸 수 없는 주소",
   "settingsTransfer.why.bad_name": "Werft나 도구가 따로 쓰는 이름",
   "settingsTransfer.why.object_store_disabled":
-    "이 설치에 파일 저장소가 없어 가져오지 않았습니다. 설치 관리자가 저장소를 연결한 뒤 설정에서 켜세요.",
+    "이 설치에 파일 저장소가 없어 가져오지 않았습니다. 서버 운영자가 저장소를 연결한 뒤 설정에서 켜세요.",
   "settingsTransfer.why.unknown_time_zone":
     "이 설치가 그 시간대를 몰라 가져오지 않았습니다. 설정에서 시간대를 골라 주세요.",
   "settingsTransfer.why.unknown": "이 버전에 없거나 옮기지 않는 설정",
@@ -313,7 +313,7 @@ export const settingsTransferEn: Record<
     "This installation cannot use the address",
   "settingsTransfer.why.bad_name": "Werft or a tool keeps this name for itself",
   "settingsTransfer.why.object_store_disabled":
-    "Not imported, because this installation has no file storage. Turn it on in settings after an installation administrator connects one.",
+    "Not imported, because this installation has no file storage. Turn it on in settings after the server's operator connects one.",
   "settingsTransfer.why.unknown_time_zone":
     "Not imported, because this installation does not know that time zone. Choose a time zone in settings.",
   "settingsTransfer.why.unknown": "Not a setting this version moves",
@@ -521,7 +521,7 @@ export const settingsTransferJa: Record<
     "このインストール環境では使えないアドレス",
   "settingsTransfer.why.bad_name": "Werft またはツールが予約している名前",
   "settingsTransfer.why.object_store_disabled":
-    "このインストール環境にファイル保存先がないため、取り込みませんでした。インストール環境の管理者が保存先を接続したあと、設定でオンにしてください。",
+    "このインストール環境にファイル保存先がないため、取り込みませんでした。サーバーの運用者が保存先を接続したあと、設定でオンにしてください。",
   "settingsTransfer.why.unknown_time_zone":
     "このインストール環境がそのタイムゾーンを知らないため、取り込みませんでした。設定でタイムゾーンを選んでください。",
   "settingsTransfer.why.unknown": "このバージョンにないか、移せない設定",

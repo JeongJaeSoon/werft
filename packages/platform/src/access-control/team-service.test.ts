@@ -73,7 +73,7 @@ const ROLE: Record<Who, WorkspaceRole> = {
   team_manager: "member",
 };
 
-// TEAM manages AGENT, which the agent admin manages directly.
+// TEAM manages AGENT, which the agent manager manages directly.
 const agents: AgentAuthority = {
   async agentOf(_workspaceId, resource) {
     return resource.kind === "agent" ? resource.id : null;
@@ -174,7 +174,7 @@ const LISTED_ROW: TeamListItem = {
   managers: [{ userId: USERS.team_member, displayName: "Lead" }],
 };
 
-// The team lead is active; the other's workspace membership is off.
+// The team manager is active; the other's workspace membership is off.
 const PEOPLE: TeamMember[] = [
   {
     userId: USERS.team_member,
@@ -248,7 +248,7 @@ function recordingStore() {
     },
     async workspaceAdmins(workspaceId) {
       calls.push(`admins:${workspaceId}`);
-      return [{ displayName: "Admin", primaryOwner: true }];
+      return [{ displayName: "Owner", primaryOwner: true }];
     },
     async isMember(workspaceId, teamId, userId) {
       return (
@@ -353,7 +353,7 @@ describe("changing a team by role", () => {
       });
     }
     // Reading teams is every member's; no key reads or changes one, an
-    // admin's personal key included.
+    // owner's personal key included.
     test(`an API key may not ${name} a team`, async () => {
       for (const key of [
         keyCaller(),
@@ -438,7 +438,7 @@ describe("changing a team by role", () => {
   });
 });
 
-test("the agent's last admin's removal is LAST_AGENT_MANAGER", async () => {
+test("the agent's last owner's removal is LAST_AGENT_MANAGER", async () => {
   const service = createAgentAdminService({
     authorization: createAuthorizationPolicy({ agents }),
     store: {
@@ -511,7 +511,7 @@ describe("agent.managers.manage by role", () => {
   }
 
   for (const who of ["admin"] as const) {
-    test(`${who} may name a team the agent's admin`, async () => {
+    test(`${who} may name a team the agent's manager`, async () => {
       const { service, changed } = agentAdmins();
       const result = await service.addAgentAdditionalTeam(
         caller(who),
@@ -524,7 +524,7 @@ describe("agent.managers.manage by role", () => {
   }
 
   // A team lends every member to the agent, so naming one is for the people who
-  // manage teams. The agent's admin only takes one off.
+  // manage teams. The agent's manager only takes one off.
   for (const who of ["agent_admin", "team_manager"] as const) {
     test(`${who} is refused naming a team, and may still take one off or name a person`, async () => {
       const { service, changed } = agentAdmins();
@@ -571,7 +571,7 @@ describe("agent.managers.manage by role", () => {
     });
   });
 
-  test("a plain member may not, and an agent's admin only on that agent", async () => {
+  test("a plain member may not, and an agent's manager only on that agent", async () => {
     const { service, changed } = agentAdmins();
     expect(
       await refusal(
@@ -855,7 +855,7 @@ describe("one's own teams", () => {
     expect(await s.teams.listMyTeams(caller("member"), PAGE)).toEqual({
       items: [{ id: TEAM_ROW.id, name: TEAM_ROW.name, role: "manager" }],
       next_cursor: null,
-      owners: [{ display_name: "Admin", primary_owner: true }],
+      owners: [{ display_name: "Owner", primary_owner: true }],
     });
     expect(s.calls).toEqual([
       `joined:${WORKSPACE}:${USERS.member}:${JSON.stringify(PAGE)}`,
@@ -874,7 +874,7 @@ describe("one's own teams", () => {
   });
 });
 
-describe("agent.without_manager.assign: the workspace's admins only", () => {
+describe("agent.without_manager.assign: the workspace's owners only", () => {
   function ownerlessService(
     assigned: Awaited<ReturnType<AgentAdminStore["assignOwnerless"]>> = {
       outcome: "assigned",
@@ -916,7 +916,7 @@ describe("agent.without_manager.assign: the workspace's admins only", () => {
   }
 
   for (const who of ["owner", "admin"] as const) {
-    test(`${who} lists them and names an admin, with a receipt`, async () => {
+    test(`${who} lists them and names an owner, with a receipt`, async () => {
       const { service, calls, listed } = ownerlessService();
       expect(await service.listAgentsWithoutManager(caller(who))).toEqual({
         items: [],
@@ -932,7 +932,7 @@ describe("agent.without_manager.assign: the workspace's admins only", () => {
     });
   }
 
-  test("a member, an agent's own admin and an API key are 403 and reach no store", async () => {
+  test("a member, an agent's own manager and an API key are 403 and reach no store", async () => {
     const { service, calls, listed } = ownerlessService();
     for (const who of ["member", "agent_admin", "team_member"] as const) {
       expect(
@@ -1005,7 +1005,7 @@ describe("naming the channel a team's agents announce themselves in", () => {
   const name = (s: ReturnType<typeof services>, c: Caller) =>
     s.teams.setManagingChannel(c, TEAM, { channel_id: "C0123ABCD" });
 
-  test("an admin may", async () => {
+  test("an owner may", async () => {
     const s = services();
     expect(await refusal(name(s, caller("admin")))).toBe("allowed");
     expect(s.calls).toEqual([`channel:${USERS.admin}:C0123ABCD`]);
@@ -1040,7 +1040,7 @@ describe("naming the channel a team's agents announce themselves in", () => {
     }
   });
 
-  test("no API key may, an admin's personal key included", async () => {
+  test("no API key may, an owner's personal key included", async () => {
     for (const key of [
       keyCaller(),
       storedKeyCaller(),
@@ -1098,7 +1098,7 @@ describe("who may search the channels to pick a team's managing channel from", (
     );
   }
 
-  test("an admin and a member of the team may", async () => {
+  test("an owner and a member of the team may", async () => {
     for (const who of ["admin", "team_member"] as const) {
       const { teams, calls } = guard();
       expect(await refusal(teams.requireChannelSearch(caller(who), TEAM))).toBe(
@@ -1125,7 +1125,7 @@ describe("who may search the channels to pick a team's managing channel from", (
     }
   });
 
-  test("a team that is not there, or is another workspace's, is not found even for an admin", async () => {
+  test("a team that is not there, or is another workspace's, is not found even for an owner", async () => {
     expect(
       await refusal(
         guard(false).teams.requireChannelSearch(caller("admin"), TEAM),
@@ -1199,7 +1199,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   );
   const NOT_TEAM_MEMBER = error(
     "FORBIDDEN",
-    "The caller is no longer a team member or an admin",
+    "The caller is no longer a team member or an owner",
     403,
     { reason_code: "role" },
   );

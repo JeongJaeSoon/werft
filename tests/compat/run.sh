@@ -12,6 +12,11 @@
 # stage writes the part it brought up to $COMPAT_OUT/applied, and the run
 # fails unless that is the told order.
 #
+# Where a migration the old release lacks says the servers stop first
+# (upgrade-order.ts stops-first), 2 drives the old release before its api,
+# slack and scheduler stop, migrates with them down, and no old server meets
+# the new schema; 3 is then driven once the new api is up.
+#
 # and with COMPAT_RESUME=1, the scene a release's restorableRuntimes rests on:
 #
 #   5  a turn that thinks and runs a tool, checkpointed on the old worker
@@ -52,10 +57,9 @@
 # A release that read keys from Secrets Manager gets the fake GitHub App's
 # key handed into its secrets service after stage 1 comes up, and the keys
 # of its connections and repositories are stored as the first owner before
-# the migrate: the migrate makes every owner an admin, whom a release with
-# the owner role no longer lets write installation settings. The migrate
-# retires its catalog MCP servers with their stored values, so none is stored
-# for them.
+# the migrate, after which such a release finds no owner and lets nobody
+# write installation settings. The migrate retires its catalog MCP servers
+# with their stored values, so none is stored for them.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -330,27 +334,47 @@ built=()
 [ -n "$new_egress_proxy" ] || built+=("${proxies[@]}")
 [ "${#built[@]}" = 0 ] || dc build "${built[@]}" >"$out/build.log" 2>&1 ||
   { tail -50 "$out/build.log" >&2; exit 1; }
-dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
-  { tail -50 "$out/migrate.log" >&2; exit 1; }
-echo migrate >>"$out/applied"
-# A release that still has the owner role reads the first owner as an admin
-# now and refuses its owner-only settings writes until stage 4 replaces it: a
-# connection's key, not a repository's, which it lets an admin write. A
-# release from after owner merged into admin takes the write; the value is the
-# placeholder the seed stored, so the connection's key stays as it was. The
-# cookie goes on stdin, not in a process listing.
-expected=403
-[ ! -f "$old/packages/db/migrations/0417_merge_owner_into_admin.sql" ] || expected=200
-answered="$(compat_owner_cookie | sed 's/^/cookie: /' |
-  curl -sS -o /dev/null -w '%{http_code}' -X POST -H @- \
-    -H 'content-type: application/json' -H 'x-requested-with: werft-web' \
-    -H "idempotency-key: compat-after-migrate-$project" \
-    --data '{"value":"compat-placeholder-key"}' \
-    "$E2E_API_URL/v1/installation/settings/connections/fake-messages/credential")"
-[ "$answered" = "$expected" ] ||
-  { echo "compat: the old release answered $answered, not $expected, to the first admin's settings write after the migrate" >&2; exit 1; }
-drive 2
+migrate() {
+  dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
+    { tail -50 "$out/migrate.log" >&2; exit 1; }
+  echo migrate >>"$out/applied"
+}
+servers_down=""
+stops_first="$(bun tests/compat/upgrade-order.ts stops-first \
+  "$old/packages/db/migrations" packages/db/migrations)"
+if [ -n "$stops_first" ]; then
+  echo "== api, slack and scheduler stop before the migrate:" $stops_first >&2
+  export COMPAT_STOPS_FIRST=1
+  drive 2
+  dc stop api slack scheduler >"$out/stop-old.log" 2>&1 ||
+    { tail -50 "$out/stop-old.log" >&2; exit 1; }
+  for service in api slack scheduler; do
+    [ -z "$(container "$service")" ] ||
+      { echo "compat: the old ${service} still runs before the migrate" >&2; exit 1; }
+  done
+  servers_down=1
+  migrate
+else
+  migrate
+  # A release from before 0417, whose owner role had writes of its own (a
+  # connection's key, not a repository's), finds no owner now and refuses
+  # them until stage 4 replaces it. A later one takes the write; the value is
+  # the placeholder the seed stored, so the connection's key stays as it was.
+  # The cookie goes on stdin, not in a process listing.
+  expected=403
+  [ ! -f "$old/packages/db/migrations/0417_merge_owner_into_admin.sql" ] || expected=200
+  answered="$(compat_owner_cookie | sed 's/^/cookie: /' |
+    curl -sS -o /dev/null -w '%{http_code}' -X POST -H @- \
+      -H 'content-type: application/json' -H 'x-requested-with: werft-web' \
+      -H "idempotency-key: compat-after-migrate-$project" \
+      --data '{"value":"compat-placeholder-key"}' \
+      "$E2E_API_URL/v1/installation/settings/connections/fake-messages/credential")"
+  [ "$answered" = "$expected" ] ||
+    { echo "compat: the old release answered $answered, not $expected, to the first owner's settings write after the migrate" >&2; exit 1; }
+  drive 2
+fi
 
+proxy_undriven=""
 upgrade_proxy() {
   begin 3 "the proxy of ${new_egress_proxy:-this checkout}"
   # An upgrade applies the release's deployment config as a whole, so the
@@ -358,7 +382,7 @@ upgrade_proxy() {
   dc up -d --no-deps --wait "${proxies[@]}" >"$out/up-proxy.log" 2>&1 ||
     { tail -50 "$out/up-proxy.log" >&2; exit 1; }
   echo egress-proxy >>"$out/applied"
-  drive 3
+  if [ -n "$servers_down" ]; then proxy_undriven=1; else drive 3; fi
 }
 
 upgrade_control_host() {
@@ -368,6 +392,8 @@ upgrade_control_host() {
   echo control-host >>"$out/applied"
   # The recreated api has a new ephemeral port.
   export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
+  servers_down=""
+  [ -z "$proxy_undriven" ] || drive 3
   drive 4
 }
 

@@ -234,7 +234,7 @@ describe("the agent workspace MCP servers API", () => {
     expect(read.text).not.toContain("url");
   });
 
-  test("an admin saves the whole set; the same set again writes no receipt", async () => {
+  test("an owner saves the whole set; the same set again writes no receipt", async () => {
     const { call, puts } = appWith();
     const admin = cookieFor("owner");
     const saved = await call("PUT", serversPath(), {
@@ -264,7 +264,7 @@ describe("the agent workspace MCP servers API", () => {
     expect(puts.at(-1)).toEqual([]);
   });
 
-  test("an admin turns on a ninth server: servers are not counted, all nine are saved and listed on", async () => {
+  test("an owner turns on a ninth server: servers are not counted, all nine are saved and listed on", async () => {
     const more = Array.from({ length: 7 }, () => crypto.randomUUID());
     const { call, puts } = appWith(more);
     const nine = [TRACKER, WIKI, ...more];

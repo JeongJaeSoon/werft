@@ -82,7 +82,7 @@ test("the first save of conversation_cells names the conversation_slots value it
 const namePrimaryOwner = () =>
   db.update(workspaces).set({ primaryOwnerUserId: userId });
 
-test("an admin who is not the primary owner saves other settings but not the cleanup period", async () => {
+test("an owner who is not the primary owner saves other settings but not the cleanup period", async () => {
   const store = createPostgresInstallationConfigStore(db);
   await expect(
     store.setValues({
@@ -128,7 +128,7 @@ test("turning the cleanup of unused sessions on, changing its period and turning
   ]);
 });
 
-test("turning trace content off and on again leaves a receipt naming the admin, the value and the one before, as any installation setting", async () => {
+test("turning trace content off and on again leaves a receipt naming the owner, the value and the one before, as any installation setting", async () => {
   const store = createPostgresInstallationConfigStore(db);
   const written: unknown[] = [];
   for (const mode of ["metadata", "full"]) {

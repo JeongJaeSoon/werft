@@ -10,22 +10,18 @@ import {
   watchReaderOf,
   watchViewerOf,
 } from "../access-control/index.ts";
-import { ForgeCredentialError } from "../action/ports/forge.ts";
 import {
   GitHubCallError,
-  type GitHubGate,
-  GitHubGateError,
   type GitHubGrant,
-  GitHubUnavailableError,
 } from "../github/ports/github-gate.ts";
 import { type Polling, startPolling } from "../polling.ts";
+import { createGitHubAsks, type GitHubAskDeps } from "./github-asks.ts";
 import type {
   EndingAnswer,
   EndingLook,
   EndingNoticeStore,
   SessionEndingReadStore,
 } from "./ports/session-endings.ts";
-import type { SessionOutcomeStore } from "./ports/session-outcomes.ts";
 
 // An ended session's work outside goes through two passes, as a wait does.
 // This one, beside the API, asks GitHub what became of the pushes, and of the
@@ -49,13 +45,11 @@ type Logger = {
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
 };
 
-export function createSessionEndingReads(deps: {
-  store: SessionEndingReadStore;
-  gate: Pick<GitHubGate, "grant">;
-  quota: Pick<SessionOutcomeStore, "spend" | "noteRateLimit">;
-  logger: Logger;
-}) {
-  const { store, gate, quota, logger } = deps;
+export function createSessionEndingReads(
+  deps: GitHubAskDeps & { store: SessionEndingReadStore; logger: Logger },
+) {
+  const { store, logger } = deps;
+  const asked = createGitHubAsks(deps);
 
   /**
    * Whether the push took effect, by the branch as it is now: the commit is
@@ -106,7 +100,8 @@ export function createSessionEndingReads(deps: {
       );
       if (opened === null) outcome = null;
       else if (opened === "unknown") outcome &&= "unknown";
-      else if (opened.some((at) => at >= calledAt)) return "done";
+      else if (opened.some(({ openedAt }) => openedAt >= calledAt))
+        return "done";
       else if (opened.length > 0) outcome &&= "unknown";
     }
     return outcome;
@@ -129,52 +124,6 @@ export function createSessionEndingReads(deps: {
       (grant) => pushed(grant, look),
     );
     return typeof found !== "boolean" ? found : found ? "done" : "not_done";
-  }
-
-  /**
-   * What GitHub answers; "unknown" when the session may not ask it, null when
-   * it could not be asked now.
-   */
-  async function asked<T>(
-    {
-      requests,
-      ...work
-    }: {
-      sessionId: string;
-      repositoryId: string;
-      purpose: "clone" | "pull_request_read";
-      requests: number;
-    },
-    ask: (grant: GitHubGrant) => Promise<T>,
-  ): Promise<T | "unknown" | null> {
-    let unit: string | null = null;
-    try {
-      // Judged as the session's own work on the repository is.
-      const grant = await gate.grant({ ...work, actor: null });
-      if (grant === null) return "unknown";
-      unit = await grant.unit();
-      if (!(await quota.spend(unit, requests))) return null;
-      return await ask(grant);
-    } catch (error) {
-      // The session may not see the repository now: nothing to ask again.
-      if (error instanceof GitHubGateError) return "unknown";
-      if (error instanceof GitHubCallError) {
-        if (unit !== null && error.retryAt !== null) {
-          await quota.noteRateLimit(unit, {
-            limit: error.rateLimit?.limit ?? null,
-            pausedUntil: error.retryAt,
-          });
-        }
-        return null;
-      }
-      if (
-        error instanceof ForgeCredentialError ||
-        error instanceof GitHubUnavailableError
-      ) {
-        return null;
-      }
-      throw error;
-    }
   }
 
   async function runOnce(stopped: () => boolean = () => false): Promise<void> {
@@ -252,6 +201,9 @@ export function createEndingNoticeService({
         cause: row.cause,
         ended_at: row.endedAt.toISOString(),
         work_kinds: row.workKinds,
+        ...(row.cause === "saves_failing" && row.session !== null
+          ? { pushable: row.pushable }
+          : {}),
         told_at: row.toldAt.toISOString(),
       }));
     },

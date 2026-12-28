@@ -225,7 +225,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     return {
       ws,
       owner: await member(ws, "owner"),
-      admin: await member(ws, "owner", "Admin Kim"),
+      admin: await member(ws, "owner", "Owner Kim"),
       plain: await member(ws, "member"),
     };
   }
@@ -344,17 +344,17 @@ integration("workspace MCP servers on PostgreSQL", () => {
     return done.record;
   }
 
-  test("a static token connects as the admin who gave it, and only the cipher is stored", async () => {
+  test("a static token connects as the owner who gave it, and only the cipher is stored", async () => {
     const { ws, admin } = await team();
     const record = await created(ws, admin);
     expect(record.connection).toMatchObject({
       state: "active",
       generation: 1,
-      connectedBy: { userId: admin, displayName: "Admin Kim" },
+      connectedBy: { userId: admin, displayName: "Owner Kim" },
     });
     expect(record.createdBy).toEqual({
       userId: admin,
-      displayName: "Admin Kim",
+      displayName: "Owner Kim",
     });
     expect(record.bearerLast4).toBe("real");
     expect(await store.credentialOf(ws, record.id, WORKSPACE_SUBJECT)).toEqual({
@@ -451,7 +451,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
         result: row.result as Record<string, unknown>,
       }));
 
-    test("a private server an admin acknowledged keeps its network, with one receipt naming it", async () => {
+    test("a private server an owner acknowledged keeps its network, with one receipt naming it", async () => {
       const { ws, admin } = await team();
       const record = await created(ws, admin, {
         url: "http://mcp.lan:8080/mcp",
@@ -596,7 +596,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     }
   });
 
-  test("a member, or an admin no longer one, writes nothing", async () => {
+  test("a member, or an owner no longer one, writes nothing", async () => {
     const { ws, admin, plain } = await team();
     expect((await create(ws, plain)).outcome).toBe("actor_inactive");
     await db
@@ -1693,7 +1693,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       bearerToken: null,
     });
     const ownerServer = await connectedOAuth(ws, owner);
-    // A sign-in the admin only started, on a server the owner connected.
+    // A sign-in the owner only started, on a server the owner connected.
     await startedFlow(ws, admin, ownerServer.id, new Date(Date.now() + HOUR));
     const offboarded = await createPostgresMemberStore(db).setAccess({
       decision: memberManageAllow({ workspaceId: ws, actorUserId: owner }),

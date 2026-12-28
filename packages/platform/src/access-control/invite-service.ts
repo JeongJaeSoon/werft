@@ -73,7 +73,7 @@ const REFUSALS = {
   last_owner: () =>
     new SessionServiceError(
       "LAST_OWNER",
-      "The workspace must keep at least one live admin",
+      "The workspace must keep at least one live owner",
     ),
   emergency_login: EMERGENCY_LOGIN,
   primary_owner: PRIMARY_OWNER,
@@ -108,7 +108,7 @@ function passed<R extends { outcome: string }>(
 /**
  * Invites and roles. Every entry point asks the policy for
  * `member.manage` first, so which roles may manage members is the policy's
- * table, not this file's. The member rules (yourself, the last admin, the
+ * table, not this file's. The member rules (yourself, the last owner, the
  * primary owner) are the store's to say: it reads both roles inside the
  * change's transaction, and keeps a write's decision there.
  */

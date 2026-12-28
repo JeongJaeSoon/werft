@@ -113,12 +113,12 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.status.on": "On",
   "agents.status.paused": "Paused",
   "agents.status.archived": "Archived",
-  "agents.ownerless.alert": "{count} agents have no admin",
+  "agents.ownerless.alert": "{count} agents have no manager",
   "agents.ownerless.alertText":
-    "Having no admin does not block their runs. Name an admin for each one.",
+    "Having no manager does not block their runs. Name a manager for each one.",
   "agents.ownerless.show": "Show them",
-  "agents.ownerless.assign": "Name admins",
-  "agents.tabs.ownerless": "No admin",
+  "agents.ownerless.assign": "Name managers",
+  "agents.tabs.ownerless": "No manager",
 };
 
 export const agentListJa: Record<keyof typeof agentListKo, string> = {

@@ -413,10 +413,14 @@ export const attempts = pgTable(
     // stays open across turns, so a later turn of the attempt may use it
     // unmarked. Null when none was let out, and on attempts from before it.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
-    // The queued turn this attempt's worker was last asked to leave to a new
-    // one (worker-change.ts): asked again about it, the worker stayed, and is
-    // handed it. Null when none was, and on attempts from before it.
+    // The turn this attempt's worker was last asked to go over
+    // (worker-change.ts): the queued one a new worker was to take, or, with
+    // none in line, the last it ran. Null when none was, once the worker
+    // stayed and was handed it, and on attempts from before it.
     stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
+    // When it was first asked over that turn. Null with none, and on an ask
+    // from before it, which counts as heard.
+    stopAskedAt: timestamp("stop_asked_at", { withTimezone: true }),
     // When this attempt's engine was first found to hold what it read at its
     // start past its use (attempt-relaunch.ts): the attempt ends the turn it
     // holds and is handed no next one, which the next claim's engine runs.
@@ -868,7 +872,7 @@ export const egressDenials = pgTable(
       text("connection_reason").$type<EgressConnectionDenialReason>(),
     // The method refused, of a request the proxy read; never its path.
     method: text(),
-    // What the refused request's path said that an admin can act on.
+    // What the refused request's path said that an owner can act on.
     hint: text().$type<EgressDenialHint>(),
     // How often the proxy reported this same refusal, and when first and
     // last. A row from before these reads 1, and its two times, null, read
@@ -880,7 +884,7 @@ export const egressDenials = pgTable(
     // is kept cut to 253. Not a reason, so a reader that knows only the
     // reasons reads the row as before.
     hostTruncated: boolean("host_truncated").notNull().default(false),
-    // A credential is carried to the address, so no admin opens it.
+    // A credential is carried to the address, so no owner opens it.
     credentialRoute: boolean("credential_route").notNull().default(false),
   },
   (table) => [
@@ -1431,7 +1435,7 @@ export const noApproverNotices = pgTable(
 );
 
 /**
- * What the agent's admins are told of when it comes often in one session, as
+ * What the agent's managers are told of when it comes often in one session, as
  * counted since the session's window opened (signal-windows.ts). One row a
  * session, started over by the first signal after the window ends. Counts
  * alone: what was refused or masked is never here.

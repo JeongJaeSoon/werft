@@ -362,7 +362,7 @@ describe("[보안] a conversation turn searching the public channels", () => {
 });
 
 describe("a conversation turn reading another channel", () => {
-  test("reads the period and the number of posts the admin set, and keeps what it read without a word of it", async () => {
+  test("reads the period and the number of posts the owner set, and keeps what it read without a word of it", async () => {
     const s = setup();
     s.state.page.withheld = 1;
     expect(await s.read({ channel: "support" })).toMatchObject({

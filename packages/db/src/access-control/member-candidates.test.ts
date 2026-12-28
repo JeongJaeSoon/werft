@@ -66,10 +66,9 @@ async function world() {
   });
   const named = async (displayName: string | null) => {
     const who = idOf(await person(db, workspaceId, "member"));
-    // No name of their own: the email they signed up with stands in for it.
     await db
       .update(users)
-      .set({ displayName: displayName ?? `${who}@example.invalid` })
+      .set({ displayName: displayName ?? " " })
       .where(eq(users.id, who));
     return who;
   };

@@ -41,7 +41,7 @@ const viewOf = (record: LoginSettingsRecord): LoginSettingsView => ({
 
 /**
  * The password switch, and how long a sign-in and each kind of API key may
- * live, put on the keys that have no expiry when an admin applies it. Every
+ * live, put on the keys that have no expiry when an owner applies it. Every
  * method re-checks the caller; the store refuses a change that would leave
  * nobody a way in.
  */

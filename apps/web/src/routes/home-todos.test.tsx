@@ -51,7 +51,7 @@ const routes = (): Routes => ({
   ...settledAdmin,
   ...answering(),
 });
-/** Signed in as the admin of one agent, not of the workspace. */
+/** Signed in as the manager of one agent, not of the workspace. */
 const agentAdmin = (): Routes => ({
   ...routes(),
   "GET /v1/auth/me": () => json(200, memberMe()),
@@ -358,7 +358,7 @@ describe("what waits on a person", () => {
   });
 });
 
-// One line per install past its deadline, for admins alone, at both places.
+// One line per install past its deadline, for owners alone, at both places.
 describe("an overdue Slack deletion", () => {
   const OVERDUE = `GET /v1/workspaces/${WORKSPACE_ID}/slack/overdue-purges`;
   const overdue = () =>
@@ -407,7 +407,7 @@ describe("an overdue Slack deletion", () => {
     expect(within(lines).queryAllByRole("button")).toEqual([]);
   });
 
-  test("is not told to an agent admin, who does not ask either", async () => {
+  test("is not told to an agent manager, who does not ask either", async () => {
     const { api } = renderAt("/", { ...agentAdmin(), [OVERDUE]: overdue });
     await nothing();
     expect((await region()).textContent).not.toContain("T0GONE");
@@ -515,7 +515,7 @@ describe("a budget", () => {
     ["shown", true],
     ["not among those shown", false],
   ])(
-    "is told to the admin of an agent %s, and read once",
+    "is told to the manager of an agent %s, and read once",
     async (_what, shown) => {
       const { api } = renderAt("/", {
         ...agentAdmin(),
@@ -646,7 +646,7 @@ describe("a model connection", () => {
     },
   );
 
-  test("[보안] an admin who becomes a member is no longer told of the key service", async () => {
+  test("[보안] an owner who becomes a member is no longer told of the key service", async () => {
     let signedIn = me(undefined, "owner");
     const { services } = renderAt("/", {
       ...routes(),
@@ -661,7 +661,7 @@ describe("a model connection", () => {
     await waitFor(() => expect(document.body.textContent).not.toContain("KMS"));
   });
 
-  test("[보안] an agent admin is not told of the key service, and the status is not asked for", async () => {
+  test("[보안] an agent manager is not told of the key service, and the status is not asked for", async () => {
     const { api } = renderAt("/", { ...agentAdmin(), ...keyTrouble() });
     await nothing();
     expect(document.body.textContent).not.toContain("KMS");
@@ -725,7 +725,7 @@ describe("the reader's own accounts and keys", () => {
   test.each([
     ["a key far from expiry", { ...expiringKey, expires_at: inDays(60) }, null],
     [
-      "a far expiry an admin applied",
+      "a far expiry an owner applied",
       {
         ...expiringKey,
         expires_at: inDays(60),
@@ -770,7 +770,7 @@ describe("the reader's own accounts and keys", () => {
     expect(row?.[2]).toBe("/account#api-keys");
   });
 
-  test("an agent admin looks no key's agent up by id", async () => {
+  test("an agent manager looks no key's agent up by id", async () => {
     const { api } = renderAt("/", {
       ...agentAdmin(),
       ...apiKeys({ ...expiringKey, name: null }),

@@ -78,7 +78,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
     );
   }
 
-  // The workspace admin's own personal key, every scope it can hold.
+  // The workspace owner's own personal key, every scope it can hold.
   const adminKey = (): Caller =>
     callerFor(
       {
@@ -221,7 +221,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
       });
     }
     const managingTeamId = await fixtureTeam(db, workspaceId);
-    // Each agent's admin is a team, and its one member is that agent's admin.
+    // Each agent's manager is a team, and its one member is that agent's manager.
     for (const [slug, agentId, memberId] of [
       ["agent-a", agents.a, ids.teamOfA],
       ["agent-b", agents.b, ids.teamOfB],
@@ -229,7 +229,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
       const teamId = randomUUID();
       await db
         .insert(memberTeams)
-        .values({ id: teamId, workspaceId, name: `admins of ${slug}` });
+        .values({ id: teamId, workspaceId, name: `owners of ${slug}` });
       await db.insert(memberTeamMembers).values({
         id: randomUUID(),
         workspaceId,
@@ -282,7 +282,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
     await pool?.close();
   });
 
-  test("a workspace admin and a member of the agent's admin team erase an earlier revision; a member, another agent's admin team and the admin's own key are refused and change nothing", async () => {
+  test("a workspace owner and a member of the agent's additional team erase an earlier revision; a member, another agent's additional team and the owner's own key are refused and change nothing", async () => {
     const allowed = [
       [user("admin", "owner"), 1, "admin"],
       [user("teamOfA", "member"), 2, "teamOfA"],

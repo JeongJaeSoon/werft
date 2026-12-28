@@ -301,7 +301,7 @@ export function slackAgentStage(settings: SettingsHelpers) {
           .stop({ ...actor, actorUserId: adminId });
         expect(outcome).toBe("stopped");
       },
-      /** Leaves the agent to its admins and its managing team. */
+      /** Leaves the agent to its owners and its managing team. */
       narrow: () =>
         client.query(
           `INSERT INTO agent_usage (agent_id, workspace_id, scope)

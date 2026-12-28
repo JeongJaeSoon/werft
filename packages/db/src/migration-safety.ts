@@ -93,6 +93,7 @@ export const GROWING_TABLES: readonly string[] = [
   "memory_promotions",
   "memory_revisions",
   "memory_tombstones",
+  "message_files",
   "model_call_added_days",
   "model_call_archives",
   "model_call_day_hours",
@@ -160,6 +161,7 @@ export const GROWING_TABLES: readonly string[] = [
   "turn_continuations",
   "turns",
   "web_sessions",
+  "web_task_drafts",
   "worker_credentials",
   "worker_launches",
 ];
@@ -201,6 +203,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   "rows go once their work is done, or within about a day": [
     "achievement_judgment_exchanges",
     "auth_attempt_windows",
+    "conversation_topic_sessions",
     "execution_queue_samples",
     "github_app_manifest_states",
     "github_installation_states",
@@ -232,7 +235,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "users",
     "view_marks",
   ],
-  "one per agent, and what an admin sets on it": [
+  "one per agent, and what an owner sets on it": [
     "agent_admin_teams",
     "agent_admins",
     "agent_api_connections",
@@ -268,7 +271,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "slack_uninstall_purges",
     "surface_bindings",
   ],
-  "what admins registered or decided": [
+  "what owners registered or decided": [
     "achievement_categories",
     "achievement_rules",
     "achievement_types",

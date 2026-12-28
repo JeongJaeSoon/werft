@@ -123,7 +123,7 @@ integration("the member list offers what the writes accept", () => {
   });
 
   /**
-   * The actor, a second live admin (so an admin target is never the last
+   * The actor, a second live owner (so an owner target is never the last
    * one by count), filler rows that push the target off the first page, and
    * the target, oldest first.
    */

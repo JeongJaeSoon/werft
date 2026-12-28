@@ -178,8 +178,8 @@ async function setAccess(
       .orderBy(asc(users.id))
       .for(scope === "account" ? "update" : "share");
     // In user_id order, as a role change and an invite take them, so two
-    // admins turning each other off queue and the second sees the first.
-    // The membership scope takes every admin row of the workspace to count
+    // owners turning each other off queue and the second sees the first.
+    // The membership scope takes every owner row of the workspace to count
     // them; the account scope takes both people's rows in every workspace.
     const locked = await tx
       .select({
@@ -271,11 +271,11 @@ async function setAccess(
       if (disabled && userId === actor.userId) {
         return { outcome: "self_protected" };
       }
-      // Only a live admin of a workspace changes an admin's access there,
+      // Only a live owner of a workspace changes an owner's access there,
       // whichever workspace the change starts from. Disabled memberships
-      // count too: an admin whose membership is off is still an admin.
+      // count too: an owner whose membership is off is still an owner.
       // Otherwise the actor manages every workspace the account is live in
-      // and stays a live admin there, so none loses its last admin this way.
+      // and stays a live owner there, so none loses its last owner this way.
       const touched = locked.filter((row) => row.userId === userId);
       const reached = touched.filter(
         (row) => row.membershipDisabledAt === null || managesMembers(row.role),
@@ -288,7 +288,7 @@ async function setAccess(
       return { outcome: "unchanged", member: memberRecord(target) };
     }
     // No membership comes back on that the sign-in of whoever alone has a
-    // password's would land on in place of the admin's one.
+    // password's would land on in place of the owner's one.
     if (
       !disabled &&
       scope === "membership" &&
@@ -330,7 +330,7 @@ async function setAccess(
         .set({ disabledAt: disabled ? DB_NOW : null })
         .where(eq(users.id, userId));
     }
-    // A disable is never refused for the agents it leaves with no admin; it
+    // A disable is never refused for the agents it leaves with no manager; it
     // names them instead, those of this workspace.
     const effects = disabled
       ? {
@@ -399,7 +399,7 @@ export function createPostgresMemberStore(
   onAccessCut: AccessCut,
 ): MemberStore {
   return {
-    // The locked count above refuses the last admin first; the trigger at
+    // The locked count above refuses the last owner first; the trigger at
     // commit is the same rule for any write that got past it.
     setAccess: (input) =>
       setAccess(db, input, surface, onAccessCut).catch((error: unknown) => {

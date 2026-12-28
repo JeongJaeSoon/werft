@@ -1,5 +1,5 @@
 import type { WaitAskerOfAgent } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { parseTurnSequence } from "../control-shared.ts";
 import { wokenTurns } from "../conversations/index.ts";
@@ -30,8 +30,9 @@ function personOf(
 
 /**
  * A session's turn is on the clock of the input that caused it: the agent's
- * own turn after a routine's run is still that routine's. `turnId` is the
- * turn's public id, its sequence in the session.
+ * own turn after a routine's run is still that routine's. One sent from a
+ * browser is on that browser's zone. `turnId` is the turn's public id, its
+ * sequence in the session.
  */
 export async function clockOfSessionTurn(
   db: Database,
@@ -58,6 +59,26 @@ export async function clockOfSessionTurn(
       .limit(1);
     return routine ?? null;
   }
+  const { kind, id } = cause;
+  if (kind !== null && id !== null) {
+    // The zone sent with their word, which the cause itself is unless it only
+    // carries it on. None beside it: they wrote elsewhere, or none was sent.
+    const [word] = await db
+      .select({ timeZone: turns.timeZone })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, sessionId),
+          lte(turns.sequence, cause.sequence),
+          eq(turns.requesterKind, kind),
+          eq(turns.requesterId, id),
+          or(isNull(turns.askedSequence), isNotNull(turns.timeZone)),
+        ),
+      )
+      .orderBy(desc(turns.sequence))
+      .limit(1);
+    if (word?.timeZone) return { timeZone: word.timeZone };
+  }
   const [agent] = await db
     .select({ workspaceId: agents.workspaceId, agentId: agents.id })
     .from(sessions)
@@ -69,7 +90,8 @@ export async function clockOfSessionTurn(
 /**
  * A conversation turn a routine's run opened is on the routine's clock. Any
  * other is on that of whoever it answers, or was woken for, and one nobody
- * called for goes by the last person its topic answered.
+ * called for goes by the last person its topic answered. What they wrote in a
+ * browser brings that browser's zone; what they wrote in Slack brings none.
  */
 export async function clockOfConversationTurn(
   db: Database,
@@ -84,20 +106,34 @@ export async function clockOfConversationTurn(
   }>(
     await db.execute(sql`
       SELECT t.workspace_id::text AS workspace_id, t.agent_id::text AS agent_id,
-        (SELECT r.time_zone FROM routines r
+        coalesce((SELECT r.time_zone FROM routines r
           WHERE r.id = CASE WHEN t.requester_kind = 'routine'
             THEN t.requester_id::uuid
             -- The turn that reads a channel for a run is the agent's own.
             ELSE (SELECT run.routine_id FROM look_around_channels c
               JOIN routine_runs run ON run.id = c.run_id
-              WHERE c.turn_id = t.id) END) AS time_zone,
+              WHERE c.turn_id = t.id) END),
+          CASE WHEN woke.turn_id IS NULL THEN (
+            SELECT i.time_zone FROM conversation_turn_queue q
+            JOIN conversation_inputs i ON i.id = q.input_id
+            WHERE q.turn_id =
+              CASE WHEN own.id IS NULL THEN before.turn_id ELSE t.id END)
+          -- Asked for in the web DM: no Slack post is behind it.
+          WHEN woke.source_ts IS NULL THEN (
+            SELECT i.time_zone FROM conversation_inputs i
+            WHERE i.topic_id = t.topic_id AND i.client_message_id IS NOT NULL
+              AND i.requester_kind = woke.asked_by_kind
+              AND i.requester_id = woke.asked_by_id
+              AND i.received_at <= t.created_at
+            ORDER BY i.seq DESC LIMIT 1)
+          END) AS time_zone,
         coalesce(woke.asked_by_kind, own.kind, before.kind) AS kind,
         coalesce(woke.asked_by_id, own.id, before.id) AS id
       FROM conversation_turns t
       LEFT JOIN ${wokenTurns} woke ON woke.turn_id = t.id
       LEFT JOIN LATERAL (${askerOf(sql`t`)}) own ON true
       LEFT JOIN LATERAL (
-        SELECT asked.kind, asked.id
+        SELECT asked.kind, asked.id, earlier.id AS turn_id
         FROM conversation_turns earlier, LATERAL (${askerOf(sql`earlier`)}) asked
         WHERE earlier.topic_id = t.topic_id
           AND earlier.created_at <= t.created_at

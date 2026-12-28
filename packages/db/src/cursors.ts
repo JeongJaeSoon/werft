@@ -135,7 +135,7 @@ export function decodeAuditTargetCursor(value: string): AuditTargetCursor {
   );
 }
 
-// The cleanup's admin list pages on (at, session id), `at` as the audit
+// The cleanup's owner list pages on (at, session id), `at` as the audit
 // cursor writes it, or `infinity` for a notice whose time is not set yet.
 // The list it was minted for comes with it.
 export type SessionCleanupCursor = { list: string; at: string; id: string };

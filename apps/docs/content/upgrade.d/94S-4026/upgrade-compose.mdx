@@ -1,6 +1,6 @@
 #### 역할의 이름과 팀 멤버의 권한이 바뀌는 릴리스
 
-**`api`, `slack`, `scheduler`를 모두 내린 뒤에 migrate를 돌린다.** worker 이미지가 바뀌는 `upgrade`는 옛 서버를 멈춘 뒤에 migrate를 돌리므로, [2단계](#2-control-host--egress-proxy--worker-순서)의 중간 release를 쓰지 않고 최종 release로 한 번만 실행하면 된다. 순서를 어겨 옛 서버가 남으면 워크스페이스 오너가 하는 일을 옛 서버가 거절한다. 옛 서버가 누구에게도 올리기 전보다 많은 일을 허락하지는 않는다. Kubernetes에서는 제어 영역을 바꾸기 바로 앞에서 셋을 0으로 줄인다([제어 영역 교체](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
+**`api`, `slack`, `scheduler`를 모두 내린 뒤에 migrate를 돌린다.** worker 이미지가 바뀌는 `upgrade`는 옛 서버를 멈춘 뒤에 migrate를 돌리므로, [2단계](#2-control-host--egress-proxy--worker-순서)의 중간 release를 쓰지 않고 최종 release로 한 번만 실행하면 된다. 순서를 어겨 옛 서버가 남으면 옛 서버에서는 워크스페이스 오너의 로그인이 500으로 실패한다. 옛 서버가 누구에게도 올리기 전보다 많은 일을 허락하지는 않는다. Kubernetes에서는 제어 영역을 바꾸기 바로 앞에서 셋을 0으로 줄인다([제어 영역 교체](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
 
 이 릴리스는 역할을 이렇게 옮긴다.
 
@@ -9,13 +9,15 @@
 - **팀에 넣은 사람에게는 그 팀의 것이 열린다.** 팀이 맡은 에이전트와 그 팀에 공유한 세션을 보고 쓴다. 팀 관리자에게도 이 점을 알린다.
 - **역할이나 예외를 받은 팀의 사람은 워크스페이스 오너만 넣고 뺀다.** 앞선 판에서 팀에 준 권한 그룹도 여기에 든다. 자세한 것은 [역할이나 예외를 받은 팀](/roles-and-permissions#assigned-teams)에서 본다.
 - **이메일은 워크스페이스 오너에게만 보인다.** 자기 팀의 사람과 에이전트 관리자의 목록에서도 오너가 아니면 이름만 나온다.
+- **이름에 적힌 이메일은 `@` 앞부분만 남는다.** 이름 칸에 이메일을 적은 사람은 `@` 앞부분이 이름이 되고, 앞으로 저장하는 이름도 같다. 다른 이름을 쓰려면 본인이 **내 계정**에서 바꾼다. 앞선 판으로 되돌려도 바뀐 이름은 돌아오지 않는다.
 - **올린 뒤에 팀에 넣는 사람은 팀 멤버다.** 팀 멤버는 에이전트를 쓰고, 기록을 보고, 승인을 묻는 것에 답하고, 긴급 정지하고, 루틴을 멈춘다. 설정, 연결, 채널, API 키, 쓸 수 있는 사람은 팀 관리자가 정한다. 자세한 것은 [권한](/agents/permissions)에서 본다. 올린 뒤에 팀마다 관리자로 남을 사람을 고르고 나머지를 팀 멤버로 낮춘다.
 - **권한 설정의 권한 그룹은 역할이 된다.** 모든 사람이 할 수 있는 일은 그대로다. 역할에 담겨 있던 그룹은 그 역할에 합치고, 팀이나 사람에게 바로 준 그룹은 같은 이름의 역할로 바꿔 그대로 준다. 이름이 겹치면 뒤에 번호를 붙이고, 쓰지 않던 그룹은 아무에게도 주지 않은 역할로 남긴다. 앞선 판에서 내보낸 권한 문서도 그대로 가져올 수 있다.
 - **다 쓰지 않은 첫 설정 링크는 지운다.** 필요하면 다시 만든다.
 - **비밀번호 로그인을 닫아 둔 설치에서는 프라이머리 오너만 비밀번호로 로그인한다.** 프라이머리 오너에게 비밀번호가 없으면 앞에서 정한 사람이 그대로 남고, 프라이머리 오너가 비밀번호를 만들면 바뀐다. 프라이머리 오너로 바뀌면 앞 사람이 비밀번호로 연 로그인은 끊긴다([비상 로그인](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)).
+- **비밀번호가 없는 사람이 처음 비밀번호를 만드는 것은 프라이머리 오너와 워크스페이스 오너만 할 수 있다.** 이미 있는 비밀번호를 바꾸는 일과 초대 링크, 재설정 링크로 만드는 일은 그대로다. 회사 로그인만 쓰게 하려면 비밀번호 로그인을 닫고, 나간 사람은 Werft에서도 끈다([비밀번호 로그인 닫기](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)).
 - **API를 부르는 프로그램을 고친다.** 역할의 값, 경로와 칸의 이름, 오류 코드가 바뀐다. 옛 이름으로 요청하면 거절하며 `reason_code: renamed`와 새 이름을 알려 준다. 응답에는 새 이름만 온다. 바뀐 이름은 [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)에 있다.
 
-migrate는 올린 뒤에 에이전트를 관리하지 못하게 되는 사람이 하나라도 있으면 그 수를 적고 실패하며, 이 migration은 아무것도 바꾸지 않는다. `users`, `memberships`, `invites`, `agents`와 팀의 표를 잠그고, 30초 안에 잠금을 얻지 못하면 실패한다. 이때는 다시 실행한다.
+migrate는 올린 뒤에 에이전트를 관리하지 못하게 되는 사람이 하나라도 있으면 그 수를 적고 실패하며, 이 migration은 아무것도 바꾸지 않는다. `users`, `memberships`, `invites`, `agents`와 팀의 표를 잠그고, 30초 안에 잠금을 얻지 못하면 실패한다. 이때는 다시 실행한다. 도중에 멈춘 채로 앞선 판으로 되돌리지 않는다. 업그레이드를 끝낸 뒤에 아래 되돌리는 SQL을 돌린다.
 
 **앞선 판으로 되돌리려면 아래 SQL을 먼저 돌린다.** 이미지만 되돌리면 서버는 뜨지만, 앞선 판이 오너라는 역할을 몰라 아무도 워크스페이스를 관리할 수 없다. 서버를 모두 내리고, 백업을 받고, 아래를 한 번에 실행한 뒤 앞선 판을 띄운다.
 
@@ -40,6 +42,8 @@ DROP TRIGGER memberships_keep_primary_owner_update ON memberships;
 DROP TRIGGER memberships_keep_primary_owner_delete ON memberships;
 DROP TRIGGER team_managers_keep_one ON member_team_members;
 DROP FUNCTION team_managers_keep_one();
+DROP TRIGGER users_name_without_email ON users;
+DROP FUNCTION users_name_without_email();
 ALTER TABLE memberships DROP CONSTRAINT memberships_role_check;
 ALTER TABLE invites DROP CONSTRAINT invites_role_check;
 ALTER TABLE member_team_members DROP CONSTRAINT member_team_members_role_check;
@@ -283,6 +287,6 @@ CREATE INDEX "grants_lookup_idx" ON "grants"
   WHERE "revoked_at" IS NULL;
 
 DELETE FROM drizzle.__drizzle_migrations
-  WHERE created_at IN (1798441201000, 1798441202000, 1798441203000, 1798441204000);
+  WHERE created_at IN (1798473601000, 1798473602000, 1798473603000, 1798473604000, 1798473605000);
 COMMIT;
 ```

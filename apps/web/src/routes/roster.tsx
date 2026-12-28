@@ -499,10 +499,12 @@ function AgentPanel({
           {
             label: t("roster.connections"),
             value: counts
-              ? t("roster.connectionsValue", {
-                  channels: counts.slack_channels,
-                  repositories: counts.github_repositories,
-                })
+              ? counts.github_repositories === 0
+                ? t("roster.channelsValue", { channels: counts.slack_channels })
+                : t("roster.connectionsValue", {
+                    channels: counts.slack_channels,
+                    repositories: counts.github_repositories,
+                  })
               : dash,
           },
           {

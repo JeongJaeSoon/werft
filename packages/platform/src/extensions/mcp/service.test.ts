@@ -90,7 +90,7 @@ function setup(
   const remote = fakeRemote(options.remote);
   const addressAsked: string[] = [];
   const memory = memoryWorkspaceMcpStore(
-    { [ADMIN]: "Admin", [OWNER]: "Owner" },
+    { [ADMIN]: "Owner", [OWNER]: "Owner" },
     () => clock,
   );
   const decided: string[] = [];
@@ -343,7 +343,7 @@ describe("OAuth", () => {
     const { server, url } = await connected(context);
     expect(server.connection).toMatchObject({
       state: "active",
-      connected_by: { user_id: ADMIN, display_name: "Admin" },
+      connected_by: { user_id: ADMIN, display_name: "Owner" },
       granted_scope: "read:issues",
     });
     expect(server.tools).toEqual([
@@ -423,7 +423,7 @@ describe("OAuth", () => {
             access_token: "fake-wide",
             token_type: "Bearer",
             refresh_token: "fake-wide-refresh",
-            scope: "read:issues admin",
+            scope: "read:issues owner",
           },
         }),
       },
@@ -1685,7 +1685,7 @@ describe("a server on the internal network", () => {
     expect((await context.service.list(admin)).items).toEqual([]);
   });
 
-  test("an admin or the owner who acknowledges it registers it as private; a member never does", async () => {
+  test("an owner who acknowledges it registers it as private; a member never does", async () => {
     const context = setup({ network: "private" });
     for (const body of [none, { ...none, acknowledge_private: true }]) {
       expect(await refusal(context.service.create(member, body))).toMatchObject(
@@ -1907,13 +1907,13 @@ describe("tool rules", () => {
     },
   };
 
-  /** What a client reads of a server no admin set rules for. */
+  /** What a client reads of a server no owner set rules for. */
   const asRegistered = {
     expected_tool_default: "read_only" as const,
     expected_tool_choices: {},
   };
 
-  test("a new server lets its read tools only; an admin's word wins and is saved with a receipt", async () => {
+  test("a new server lets its read tools only; an owner's word wins and is saved with a receipt", async () => {
     const context = setup(listing);
     const { server } = await connected(context);
     expect(server.tool_default).toBe("read_only");
@@ -1944,7 +1944,7 @@ describe("tool rules", () => {
     expect(again.receipt_id).toBe(null);
   });
 
-  test("allow_all lets every tool no admin chose for", async () => {
+  test("allow_all lets every tool no owner chose for", async () => {
     const context = setup(listing);
     const { server } = await connected(context);
     const saved = await context.service.putTools(admin, server.id, {

@@ -151,7 +151,7 @@ function AdminList({
     name: string;
   } | null>(null);
   const me = useMe();
-  // Admins manage every agent whatever this list says.
+  // Owners manage every agent whatever this list says.
   const everywhere = useHasPermission("agent.managers.manage");
   const losesAccess =
     !everywhere && removing?.kind === "users" && removing.id === me?.user?.id;
@@ -196,7 +196,7 @@ function AdminList({
     onSuccess: async (_, { add, name }) => {
       notify(t(add ? "agentAdmins.added" : "agentAdmins.removed", { name }));
       // Naming or dropping the caller (or their team) changes what they
-      // administer; the list's summaries name the admins, and the agent's
+      // administer; the list's summaries name the owners, and the agent's
       // own row says whether anyone administers it.
       await Promise.all([
         queryClient.invalidateQueries({
@@ -213,7 +213,7 @@ function AdminList({
         kind: "error",
         text: refusalText(t, error, "agent.managers.manage", role),
       });
-      // Another admin left meanwhile: show the list as it stands now.
+      // Another owner left meanwhile: show the list as it stands now.
       if (isApiError(error, "LAST_AGENT_MANAGER")) {
         void queryClient.invalidateQueries({
           queryKey: queryKeysOf(client).agent(agentId),

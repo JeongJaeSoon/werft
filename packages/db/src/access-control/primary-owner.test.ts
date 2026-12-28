@@ -97,7 +97,7 @@ describe("the primary owner column", () => {
     await client.close();
   });
 
-  test("primary owner stays a live admin of its workspace", async () => {
+  test("primary owner stays a live owner of its workspace", async () => {
     const writes = [
       "UPDATE memberships SET role = 'member' WHERE user_id = $1",
       "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
@@ -190,7 +190,7 @@ describe("member writes on the primary owner", () => {
     await client.close();
   });
 
-  test("an admin's reset link for the primary owner is refused, and one issued before is withdrawn", async () => {
+  test("an owner's reset link for the primary owner is refused, and one issued before is withdrawn", async () => {
     const client = await migratedPGlite();
     const db = drizzle(client, { schema }) as unknown as Database;
     const workspaceId = randomUUID();
@@ -313,7 +313,7 @@ describe("set-primary-owner", () => {
         .from(workspaces)
     )[0]?.userId;
 
-  test("set-primary-owner names a live admin", async () => {
+  test("set-primary-owner names a live owner", async () => {
     const next = await newPerson(client, workspaceId);
     expect(await set(next)).toEqual({
       outcome: "set",
@@ -390,7 +390,7 @@ describe("transfer", () => {
     transferWith(toUserId, { kind: "password", passwordHash });
   const since = () => new Date(Date.now() - 60_000);
 
-  test("transfer moves the primary owner and leaves the previous one an admin", async () => {
+  test("transfer moves the primary owner and leaves the previous one an owner", async () => {
     expect(await transfer(next)).toEqual({ outcome: "transferred" });
     expect(await isPrimaryOwner(db, next, workspaceId)).toBe(true);
     const roles = await client.query<{ role: string }>(
@@ -432,7 +432,7 @@ describe("transfer", () => {
     ]);
   });
 
-  test("a changed password or a recipient who is no live admin moves nothing", async () => {
+  test("a changed password or a recipient who is no live owner moves nothing", async () => {
     expect(await transfer(next, randomUUID())).toEqual({
       outcome: "sender_changed",
     });
@@ -616,7 +616,7 @@ describe("proving yourself with a provider", () => {
 });
 
 describe("audit retention", () => {
-  test("only the primary owner of the admins changes it", async () => {
+  test("only the primary owner of the owners changes it", async () => {
     const client = await migratedPGlite();
     const db = drizzle(client, { schema }) as unknown as Database;
     const workspaceId = await newWorkspace(client);
@@ -676,8 +676,8 @@ describe("reset link verdict", () => {
   });
 });
 
-describe("workspace admin names", () => {
-  test("a workspace's admin names are its live admins alone", async () => {
+describe("workspace owner names", () => {
+  test("a workspace's owner names are its live owners alone", async () => {
     const client = await migratedPGlite();
     const db = drizzle(client, { schema }) as unknown as Database;
     const workspaceId = await newWorkspace(client);
@@ -747,7 +747,7 @@ describe("bootstrap", () => {
       user_id: first.user.id,
     });
 
-    // Recovery runs only with no live admin, which the database now keeps from
+    // Recovery runs only with no live owner, which the database now keeps from
     // happening: the triggers are off while the workspace is broken.
     await client.exec("SET session_replication_role = replica");
     await client.exec("UPDATE memberships SET disabled_at = now()");

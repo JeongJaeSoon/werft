@@ -61,7 +61,7 @@ export const loginSettingsKey = (client: ApiClient) =>
 export const credentialLifetimesKey = (client: ApiClient) =>
   scopedKey(client, "credential-lifetimes");
 
-/** The installation's maximum lifetimes; only an admin may read them. */
+/** The installation's maximum lifetimes; only an owner may read them. */
 export function credentialLifetimesQuery(client: ApiClient, enabled = true) {
   return queryOptions({
     queryKey: credentialLifetimesKey(client),
@@ -313,7 +313,7 @@ const ALWAYS_ENDS: LifetimeKind = "workspace_key_max_days";
 
 /**
  * How long a sign-in and each kind of API key may live at most, and the
- * apply that gives the keys with no expiry one. Shown to an admin, next to
+ * apply that gives the keys with no expiry one. Shown to an owner, next to
  * the password switch.
  */
 export function CredentialLifetimeSettings() {

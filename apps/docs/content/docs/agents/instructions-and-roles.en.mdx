@@ -3,7 +3,7 @@ title: "Instructions and description"
 description: Write an agent's role and tone in its agent instructions, a repository's working rules in AGENTS.md, and save changes to the card.
 ---
 
-What you tell an agent goes in two places. Who the agent is and what it takes on go in the **Agent instructions** (`agents_md`) in the console. The rules for working in a repository go in that repository's `AGENTS.md` or `CLAUDE.md`.
+Who the agent is and what it takes on go in the **Agent instructions** (`agents_md`) in the console. An agent that works without a repository needs nothing else. If the agent works in a repository, the rules for that repository go in its `AGENTS.md` or `CLAUDE.md`.
 
 | What you change | When it applies | Does the model read it? |
 | --- | --- | --- |
@@ -12,25 +12,30 @@ What you tell an agent goes in two places. Who the agent is and what it takes on
 | The repository's `AGENTS.md` or `CLAUDE.md` | On commit, for new sessions. No need to save the settings | Yes |
 | Name and description | At once | No |
 
-## Write how to work in the repository file
+## Start with the agent instructions
 
-Put what differs by repository, such as build, test and coding rules, in `AGENTS.md` (or `CLAUDE.md` if there is none) at the root of the repository, and commit it. Every agent that works in the repository reads the same file. A session without a repository reads only the agent instructions.
+Fill in **Agent instructions** when you create the agent, or [edit them in the console](#edit-the-agents-instructions-in-the-console) later. Every session and conversation reads them.
+
+Werft does not make up a role or a personality for the agent. State what it takes on in one line, and write what it may and may not do with concrete verbs and reasons. Leave out inflated titles such as "a top expert with 30 years of experience".
+
+```text
+Sort customer inquiries.
+For each one, note its type and how urgent it is, and draft a reply.
+Do not promise refunds, because the person in charge decides them.
+If the order number is missing, ask for it instead of guessing.
+```
+
+## If the agent uses a repository, put its rules in the repository file
+
+Skip this section if the agent does not use a repository.
+
+Put what differs by repository, such as build, test and coding rules, in `AGENTS.md` (or `CLAUDE.md` if there is none) at the root of the repository, and commit it. Every agent that works in the repository reads the same file.
 
 A new session reads the whole committed file when it starts. A file over 256 KiB is not handed over in part: the session does not start. A session restored from a checkpoint reads the file again from the last commit of its session branch, and uses the checkpoint's copy if that fails.
 
 The file goes to the model on every run, so a longer one costs more. If the file read when you save the settings is over 40,000 characters or has lines that look like a secret, the change history shows a warning. The secret warning gives only the file name and line numbers. A warning blocks neither the save nor sessions. Take secrets out of the file and put them in the connection settings.
 
-When the agent judges whether to join a Slack channel conversation, it does not read the repository. It uses the first 4 KB of the file, as written, that was read when the settings were saved. To bring a changed file into these judgments, change the agent's settings and save. Saving without a change does not read the file again.
-
-### How to write it
-
-Werft does not make up a role or a personality for the agent. State what it takes on in one line, and write what it may and may not do with concrete verbs and reasons. Leave out inflated titles such as "a top expert with 30 years of experience".
-
-```text
-Analyze payment incidents.
-Read logs and summarize the cause.
-Do not change code, because the owning team reviews every change.
-```
+When the agent judges whether to join a Slack channel conversation, it reads the agent instructions first, then the start of the repository file, as written, in the room that is left, 4 KB in all. It does not read the repository again for this. It uses the file that was read when the settings were saved. To bring a changed file into these judgments, change the agent's settings and save. Saving without a change does not read the file again.
 
 ## Card fields
 
@@ -49,7 +54,7 @@ The **reply language** is the one chosen on the card, then the one named in the 
 
 You do not pick **tools**. Saved settings include every built-in tool ([Permissions](/agents/permissions)). Set MCP servers and tool permissions under [workspace MCP servers](/agents/permissions#workspace-mcp-servers), and turn them off for an agent on its **Connections** tab.
 
-The **agent instructions** say who the agent is, its role and tone, the work it takes on and what it must not do. Over 256 KiB of UTF-8 is refused with `400`. The request body may be up to 320 KiB for a workspace admin and 64 KiB for a member; past that it is `413`. Only a signed-in console session can save them: an API key is refused with `403 web_session_required`.
+The **agent instructions** say who the agent is, its role and tone, the work it takes on and what it must not do. Over 256 KiB of UTF-8 is refused with `400`. The request body may be up to 320 KiB for a workspace owner and 64 KiB for a member; past that it is `413`. Only a signed-in console session can save them: an API key is refused with `403 web_session_required`.
 
 When a save goes through but something needs a look, it is in the response's `warnings`.
 
@@ -88,7 +93,7 @@ You edit cards only in the console, in the agent's settings. API keys and script
 Edit them in the **Agent instructions** section of the agent's **Settings** tab. Add `?tab=instructions` to the address to open it directly. Only people who manage the agent can edit; everyone else can read.
 
 1. Click **Edit**. It starts from instructions that were saved but are not in use yet, or from the current ones if there are none.
-2. Change the text. Below the field you see its size and how much you can save, in bytes. A workspace admin can save 262,144 bytes. For an agent admin who is a member, the whole request has to fit in 65,536 bytes, so the card's other fields take up part of it. Past the limit you cannot save, and you see how many bytes to remove.
+2. Change the text. Below the field you see its size and how much you can save, in bytes. A workspace owner can save 262,144 bytes. For an agent manager who is a member, the whole request has to fit in 65,536 bytes, so the card's other fields take up part of it. Past the limit you cannot save, and you see how many bytes to remove.
 3. Click **Save**. A published agent uses the new instructions right away. Before publishing, they are only saved.
 
 You get a warning when the instructions are long or have lines that look like a secret. They are saved even with a secret in them, so take it out, put it in the connection settings and save again. The instructions can come out to anyone the agent talks with, and they stay in the session record. That can include people who cannot see them in the console, Slack members who have not linked a Werft account, and people from outside in a shared channel.
@@ -98,4 +103,4 @@ Earlier instructions are in **Change history**, where the **Agent instructions**
 ## Next steps
 
 - [Configure model connections](/run-server/self-hosting/model-connections): Connections and model lists agents choose from
-- [Permissions](/agents/permissions): Tool permission modes, workspace MCP servers, and agent administrators
+- [Permissions](/agents/permissions): Tool permission modes, workspace MCP servers, and agent managers

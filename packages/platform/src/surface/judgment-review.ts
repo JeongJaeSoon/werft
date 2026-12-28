@@ -83,7 +83,7 @@ export type JudgmentsSeen = {
   viewer: ConversationViewer;
 };
 
-/** M1's judgment records as an agent's admins read them; codes only. */
+/** M1's judgment records as an agent's managers read them; codes only. */
 export interface JudgmentReviewStore {
   /** The database's clock. */
   now(): Promise<Date>;
@@ -134,7 +134,7 @@ const channelKey = (teamId: string, channelId: string) =>
   `${teamId}:${channelId}`;
 
 /**
- * Who sees M1's shadow records: owners, admins and the agent's admins, those
+ * Who sees M1's shadow records: owners and the agent's managers, those
  * of the conversations they may view. The rest are in no row and no count.
  * Codes and links only; no message text is stored here to show.
  */

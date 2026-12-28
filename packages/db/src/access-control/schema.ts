@@ -58,8 +58,8 @@ export const workspaces = pgTable("workspaces", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-  // The one admin who may read others' conversations for audit. Constraint
-  // triggers hold them a live admin of this workspace.
+  // The one owner who may read others' conversations for audit. Constraint
+  // triggers hold them a live owner of this workspace.
   primaryOwnerUserId: uuid("primary_owner_user_id").references(() => users.id),
 });
 
@@ -756,7 +756,7 @@ export const apiKeys = pgTable(
     // Unindexed so the throttled touch stays a HOT update (touchApiKey).
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     /**
-     * When an admin applied the kind's lifetime to this key, which had no
+     * When an owner applied the kind's lifetime to this key, which had no
      * expiry, and gave it one. Its owner is told from this.
      */
     lifetimeAppliedAt: timestamp("lifetime_applied_at", {
@@ -811,8 +811,8 @@ export const apiKeys = pgTable(
 // Mirrors contracts' CREDENTIAL_REF_PATTERN; schema.test.ts asserts they agree.
 export const CREDENTIAL_REF_PATTERN = "^[a-z0-9][a-z0-9._:/-]{0,127}$";
 
-// An agent's admins: a member gains that agent's management actions. Whoever
-// creates an agent is its first. A team as admin comes later.
+// An agent's managers: a member gains that agent's management actions. Whoever
+// creates an agent is its first. A team as manager comes later.
 export const agentAdmins = pgTable(
   "agent_admins",
   {
@@ -831,7 +831,7 @@ export const agentAdmins = pgTable(
       columns: [table.workspaceId, table.agentId],
       foreignColumns: [agents.workspaceId, agents.id],
     }),
-    // An admin is a member of the agent's workspace, never someone else's.
+    // An owner is a member of the agent's workspace, never someone else's.
     foreignKey({
       name: "agent_admins_member_fk",
       columns: [table.workspaceId, table.userId],
@@ -924,7 +924,7 @@ export const memberTeamMembers = pgTable(
   ],
 );
 
-// A team as an agent's admin: every live member of it administers the agent.
+// A team as an agent's manager: every live member of it administers the agent.
 export const agentAdminTeams = pgTable(
   "agent_admin_teams",
   {

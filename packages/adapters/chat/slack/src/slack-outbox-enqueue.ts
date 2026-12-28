@@ -866,7 +866,7 @@ export async function enqueueSlackTurnAnswers(deps: {
             turn.outsideRoutine,
           )
         : null;
-    // A workspace admin reading a budget line no one else does is given the
+    // A workspace owner reading a budget line no one else does is given the
     // page that sets the budget, in place of the session's link.
     const budgetUrl =
       refusal != null &&

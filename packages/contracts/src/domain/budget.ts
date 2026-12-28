@@ -67,7 +67,7 @@ export type BudgetZeroReader = NamedAdmins & {
   role: "owner" | "agent_manager" | "member";
 };
 
-/** The admins to ask, as one phrase; "" when there is none to name. */
+/** The owners to ask, as one phrase; "" when there is none to name. */
 export function namedAdminsText(
   locale: UserLocale,
   named: NamedAdmins | null | undefined,

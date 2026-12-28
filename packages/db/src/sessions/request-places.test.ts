@@ -215,7 +215,7 @@ describe("approvalPlaceOf", () => {
     }
   });
 
-  test("a routine's run, and a push follow-up of one, is asked where only the agent's admins answer, wherever it runs", () => {
+  test("a routine's run, and a push follow-up of one, is asked where only the agent's managers answer, wherever it runs", () => {
     const followUp = {
       method: "push_decision",
       root: { requester_kind: "routine", requester_id: ROUTINE },
@@ -235,7 +235,7 @@ describe("approvalPlaceOf", () => {
     }
   });
 
-  test("a turn a wait woke is asked where the turn that armed it would be: a routine's where only admins answer, a person's where it runs", () => {
+  test("a turn a wait woke is asked where the turn that armed it would be: a routine's where only owners answer, a person's where it runs", () => {
     const wait = (root: unknown) => ({
       method: "wait",
       wait_id: randomUUID(),
@@ -261,7 +261,7 @@ describe("approvalPlaceOf", () => {
     ).toEqual(["public_channel", "private_channel", "dm", "console"]);
   });
 
-  test("the agent's own turn that carries a routine's run on is asked where only the agent's admins answer; one that carries a person's word on, where the session is", () => {
+  test("the agent's own turn that carries a routine's run on is asked where only the agent's managers answer; one that carries a person's word on, where the session is", () => {
     for (const session of SESSIONS) {
       const place = approvalPlaceOf({
         ...session,

@@ -48,6 +48,7 @@ import {
   type ConversationTurnRequesterKind,
   type ConversationTurnState,
   DM_NOT_STARTED_REASON_VALUES,
+  type DmTaskRefused,
   ENGAGEMENT_KIND_VALUES,
   type EngagementKind,
   type SessionId,
@@ -153,7 +154,7 @@ export const conversations = pgTable(
     channelName: text("channel_name"),
     channelNameUs: bigint("channel_name_us", { mode: "number" }),
     /**
-     * The last admin delete of the conversation's records: when, and who.
+     * The last owner delete of the conversation's records: when, and who.
      * Null for who when it was carried out again after a restore from an
      * older backup: not known.
      */
@@ -346,6 +347,9 @@ export const conversationTurns = pgTable(
     // A woken turn's: the channels a search found posts in for the turn that
     // armed it. Never what a post said.
     foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
+    // The memory folders whose files the turn was last handed. Null where that
+    // was not kept: before the column, or the folders could not be read.
+    memoryFolderIds: uuid("memory_folder_ids").array(),
     // A spawn_task decision's goal, end and repository: the model's reading
     // of the request, never the request; or a propose_task decision's, of
     // the task it proposes. Set with those decisions alone.
@@ -370,6 +374,9 @@ export const conversationTurns = pgTable(
     // past a few, over a while, it is given up as `failed`.
     taskFailures: integer("task_failures").notNull().default(0),
     taskFailedAt: timestamp("task_failed_at", { withTimezone: true }),
+    // Why a web turn's task did not open: its DM says so, where a mention's
+    // thread is told.
+    taskRefused: text("task_refused").$type<DmTaskRefused>(),
     // The open task a route_to_task decision named, as its tool checked it;
     // set with that decision alone, and checked again by its effect.
     routedSessionId: uuid("routed_session_id"),
@@ -868,6 +875,8 @@ export const conversationInputs = pgTable(
     slackMirror: text("slack_mirror").$type<ConversationInputSlackMirror>(),
     // Why a web input's latest turn start refused it; null: none was kept.
     notStartedReason: text("not_started_reason"),
+    /** As on turns, of a web input. */
+    timeZone: text("time_zone"),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

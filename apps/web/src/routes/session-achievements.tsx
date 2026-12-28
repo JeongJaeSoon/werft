@@ -83,8 +83,8 @@ export function useSessionAchievements(session: SessionDetail) {
 }
 
 /**
- * Who may confirm or reject: admins on every agent, an agent's
- * admins on its achievements. The server decides; this only hides buttons.
+ * Who may confirm or reject: managers on every agent, an agent's
+ * managers on its achievements. The server decides; this only hides buttons.
  */
 function useReviewable(): (agentId: string | null) => boolean {
   const person = useMe()?.principal.kind === "user";

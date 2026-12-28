@@ -35,7 +35,7 @@ import {
 } from "./service-errors.ts";
 import { candidatesView } from "./team-service.ts";
 
-// What each refusal a store of an agent's admins or managing team answers
+// What each refusal a store of an agent's managers or managing team answers
 // becomes, whichever write answered it.
 const REFUSALS = {
   not_found: NOT_FOUND,
@@ -60,7 +60,7 @@ const REFUSALS = {
   subject_changing: () =>
     new SessionServiceError(
       "REVISION_CONFLICT",
-      "The team's members kept changing while it was being named; try again",
+      "The people in the team kept changing while it was being named; try again",
     ),
 };
 type Refusal = keyof typeof REFUSALS;

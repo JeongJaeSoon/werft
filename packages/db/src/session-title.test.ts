@@ -42,7 +42,7 @@ import { createPostgresUsageReader } from "./usage/usage-reader.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
 const OTHER = testCaller("00000000-0000-4000-8000-00000000000b");
-// Renaming is a person's act: each is an admin of the workspace the key of
+// Renaming is a person's act: each is an owner of the workspace the key of
 // the same name is the owner scope of.
 let OWNER_PERSON: ReturnType<typeof callerFor>;
 let OTHER_PERSON: ReturnType<typeof callerFor>;
@@ -494,6 +494,23 @@ describe("generated titles (94S-1005)", () => {
       });
       expect(issued.outcome).toBe(outcome);
     }
+  });
+
+  test("a title whose Slack names were put in words is replaced as well", async () => {
+    const { sessionId, attemptId } = await firstTurnDone({
+      message: "Ask <@U0MINA> about it",
+    });
+    await db
+      .update(sessions)
+      .set({ title: "Ask @Mina about it" })
+      .where(eq(sessions.id, sessionId));
+    const issued = await titles().issueAtomic({
+      sessionId,
+      attemptId,
+      tokenHash: hash("words"),
+      ttlMs: 60_000,
+    });
+    expect(issued.outcome).toBe("issued");
   });
 
   test("a title the user gave is never asked about", async () => {

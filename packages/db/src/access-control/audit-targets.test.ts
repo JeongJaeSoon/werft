@@ -203,7 +203,7 @@ async function workspace() {
 
 const ids = (items: AuditTarget[]) => items.map((item) => item.id);
 
-test("a conversation has a row for each thread or topic the person asked in, which says when an admin hid that one", async () => {
+test("a conversation has a row for each thread or topic the person asked in, which says when an owner hid that one", async () => {
   const world = await hidingWorld(db, "private_channel");
   const threads = [
     await hidingThread(db, world, "1710000001.0"),

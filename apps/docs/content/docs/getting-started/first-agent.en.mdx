@@ -1,0 +1,63 @@
+---
+title: "Create your first agent and ask it in Slack"
+description: "Create an agent in the web console, test it, and give it its first job in Slack."
+---
+
+Create one agent in the web console and give it its first job in a Slack channel. You need no code and no repository. The example is an agent that sorts customer inquiries.
+
+## Prerequisites
+
+- A workspace owner signed in to the web console. If you are not an owner, ask one to set the monthly budget and connect Slack.
+- One registered [model connection](/run-server/self-hosting/model-connections) and one [team](/members) with a member in it.
+- A Slack workspace where you can install an app.
+
+If you have no Werft server yet, follow [From first install to a Slack reply](/run-server/self-hosting/first-install).
+
+## 1. Create the agent
+
+1. At the top of the sidebar click **Admin**, then **Manage agents** → **New agent**.
+2. In **Name**, enter a name, choose a **Responsible team**, and click **Next**. In Slack you call the agent by the slug shown here.
+3. In **What it does**, write its work under **Agent instructions (optional)**.
+
+   ```text
+   Sort customer inquiries.
+   For each one, note its type and how urgent it is, and draft a reply.
+   Do not promise refunds, because the person in charge decides them.
+   ```
+
+4. Choose a model connection and a model, and enter a **Monthly budget (USD)**. An agent with a budget of $0 does not run.
+5. Click **Save and test**.
+
+## 2. Test and publish
+
+1. In **Test**, paste one inquiry and send it. Only you can see this conversation.
+2. If the answer is not what you want, go back with **Change settings**, change the instructions, and save again.
+3. Click **Publish**. If the responsible team has no managing channel, you are asked for the Slack channel that gets the publish notice.
+
+## 3. Connect Slack
+
+1. Save a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. You do this once per workspace.
+2. On the agent's **Slack** tab, click **Create and install Slack app** and finish the consent screen in Slack.
+3. In **Pick home channel**, choose the channel where you will call the agent. The app joins a public channel by itself.
+4. [Link your Slack account](/integrations/slack#link-a-slack-account) to your Werft account.
+
+For private channels and other settings, see [Connect and configure Slack](/integrations/slack).
+
+## 4. Ask for the first time in Slack
+
+Mention the agent in the channel you connected. What follows `@` is the slug from step 1.
+
+```text
+@support-desk Sort the inquiries below by type and draft replies, most urgent first.
+```
+
+The answer comes in that message's thread. Ask for more in the same thread. Attach an Excel or PDF file to your message and the agent reads it, and files it makes come back in the thread. You can also send the same agent messages and files in the web console.
+
+If no answer comes, check that **Use** is on for the channel, that the budget is not $0, and that your Slack account is linked.
+
+## Next steps
+
+- [Instructions and description](/agents/instructions-and-roles): How to write good instructions
+- [Use agents in Slack](/integrations/slack-use): Threads, DMs, files, and stopping work
+- [Workspace MCP servers](/agents/permissions#workspace-mcp-servers): Add mail, calendar, and document tools
+- [Your first session with the API](/getting-started/quickstart): Call an agent from code

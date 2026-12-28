@@ -88,7 +88,7 @@ test("the personal connection review is off until a stored true says otherwise",
   expect(await setting.reviewAll(crypto.randomUUID())).toBe(false);
 });
 
-test("only an active admin sets how Slack channels are read, beside the other settings, with the values before and after", async () => {
+test("only an active owner sets how Slack channels are read, beside the other settings, with the values before and after", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const set = (actorUserId: string, days: number, posts: number) =>
     createPostgresChannelReadingSetting(db).setChannelReading({
@@ -148,7 +148,7 @@ test("only an active admin sets how Slack channels are read, beside the other se
   ]);
 });
 
-test("only an active admin sets what channels shared with another organization may do, with the values before and after", async () => {
+test("only an active owner sets what channels shared with another organization may do, with the values before and after", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const set = (actorUserId: string) =>
     createPostgresSharedChannelsSetting(db).setSharedChannels({
@@ -208,7 +208,7 @@ test("only an active admin sets what channels shared with another organization m
   ]);
 });
 
-test("only an active admin turns the review on and off, beside the other settings, with a receipt naming them", async () => {
+test("only an active owner turns the review on and off, beside the other settings, with a receipt naming them", async () => {
   const setting = createPostgresPersonalMcpReviewSetting(db);
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const set = (actorUserId: string, enabled: boolean, id = workspaceId) =>
@@ -278,12 +278,12 @@ test("only an active admin turns the review on and off, beside the other setting
     actor: expect.objectContaining({ actor_user_id: admin }),
     result: { personal_mcp_review_all: false },
   });
-  // An admin of one workspace is no one in another, and nothing is recorded.
+  // An owner of one workspace is no one in another, and nothing is recorded.
   expect(await set(admin, true, await workspace())).toBeNull();
   expect((await db.select().from(receipts)).length).toBe(2);
 });
 
-test("only an active admin renames the workspace, from the name they read, and only the name changes", async () => {
+test("only an active owner renames the workspace, from the name they read, and only the name changes", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const admin = await joined(workspaceId, "owner");
   const rename = (

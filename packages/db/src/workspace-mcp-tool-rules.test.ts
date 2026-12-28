@@ -267,7 +267,7 @@ test("a tool list read again without its read-only marks counts every tool as on
   expect((await start()).fresh).toEqual(["mcp__fresh__find"]);
 });
 
-test("an admin's word wins over the default, a tool added later takes the server's default, and the receipt holds before and after", async () => {
+test("an owner's word wins over the default, a tool added later takes the server's default, and the receipt holds before and after", async () => {
   const saved = await servers().setToolRules({
     ...asAdmin(),
     workspaceId,
@@ -436,7 +436,7 @@ test("deleting a server or an agent takes the agent's tool blocks with it", asyn
     [other, workspaceId, fresh, admin],
   );
   expect(await blocks()).toEqual([{ agent_id: other, server_id: fresh }]);
-  // The fixture's admin team row holds the agent; the blocks must not.
+  // The fixture's additional team row holds the agent; the blocks must not.
   await client.query("DELETE FROM agent_admin_teams WHERE agent_id = $1", [
     other,
   ]);

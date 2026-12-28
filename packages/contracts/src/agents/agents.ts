@@ -124,8 +124,8 @@ export const agentSchema = z
         "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
     }),
     /**
-     * The team whose members administer the agent (in the holding team that
-     * took agents which had none, only its managers). Every agent has one.
+     * The team whose managers manage the agent; its other members use it.
+     * Every agent has one.
      */
     managing_team_id: z.uuid(),
     /** The managing team's name, for whoever reads the row, team member or not. */
@@ -217,9 +217,9 @@ export const agentSchema = z
       .strict()
       .nullable(),
     /**
-     * No one live administers the agent now: no admin of its own, no live
-     * member of an admin team or of its managing team (of the holding team,
-     * no live manager). Workspace admins do not count.
+     * No one live administers the agent now: no manager of its own, no live
+     * member of an additional team or of its managing team (of the holding team,
+     * no live manager). Workspace owners do not count.
      */
     without_manager: z.boolean(),
     /**
@@ -546,7 +546,7 @@ export const agentSummarySchema = z
     /**
      * The agent's private channels waiting for approval while its Slack app
      * is installed, counted only for a caller who may approve them (one of
-     * the agent's admins, `binding.approve`) and 0 for anyone else. Apart
+     * the agent's managers, `binding.approve`) and 0 for anyone else. Apart
      * from `slack_action`, so a setup step left does not hide them.
      */
     pending_channel_count: z.number().int().nonnegative(),
@@ -694,7 +694,7 @@ export const countAgentsResponseSchema = z.object({
 
 const saveActivateSchema = z.boolean().optional().meta({
   description:
-    "Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`settings_save.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
+    "Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its managers and the workspace's owners see: the settings are made but not activated (`settings_save.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
 });
 
 /** Creates the agent and its first version; nothing is released. */
@@ -709,7 +709,7 @@ export const createAgentRequestSchema = z
       description:
         "Left out, the agent gets a kind the workspace's other agents use least.",
     }),
-    /** Admins name any live team; anyone else only a team they are in. */
+    /** Owners name any live team; anyone else only a team they are in. */
     managing_team_id: z.uuid({
       error: (issue) =>
         issue.input === undefined ? "managing_team_id is required" : undefined,
@@ -728,7 +728,7 @@ export const createAgentRequestSchema = z
       .optional()
       .meta({
         description:
-          "USD a month, to six decimals. Only a workspace admin may send it. Left out, it is 0.",
+          "USD a month, to six decimals. Only a workspace owner may send it. Left out, it is 0.",
       }),
   })
   .strict();

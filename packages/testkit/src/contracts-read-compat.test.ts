@@ -246,7 +246,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
       connection: {
         state: "active",
         reauth_reason: null,
-        connected_by: { user_id: USER, display_name: "Admin" },
+        connected_by: { user_id: USER, display_name: "Owner" },
         connected_at: AT,
         granted_scope: null,
         access_expires_at: null,

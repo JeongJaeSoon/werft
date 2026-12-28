@@ -14,7 +14,7 @@ import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups
 import { registerSlackOverduePurgeRoutes } from "./routes/surface/slack-overdue-purges.ts";
 
 /**
- * The admin's routes that need only the database and the policy: the
+ * The owner's routes that need only the database and the policy: the
  * unused-session cleanup's list and restore, the revocation of a session's
  * execution Grant, and the removed Slack installs overdue for deletion.
  */

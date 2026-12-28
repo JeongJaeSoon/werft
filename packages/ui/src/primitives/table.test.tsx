@@ -28,7 +28,7 @@ const TOKENS = await Bun.file(
 
 function MembersTable() {
   return (
-    <TableContainer label="구성원">
+    <TableContainer label="멤버">
       <Table>
         <TableHeader>
           <TableRow>
@@ -383,7 +383,7 @@ describe("Table 맞추기", () => {
 describe("Table 칸", () => {
   test("틀은 이름 있는 region이고 키보드로 닿으며, 테두리 상자가 없다", () => {
     const { getByRole } = render(<MembersTable />);
-    const frame = getByRole("region", { name: "구성원" });
+    const frame = getByRole("region", { name: "멤버" });
     expect(frame.tagName).toBe("SECTION");
     expect(frame.getAttribute("tabindex")).toBe("0");
     expect(frame.className).toContain("overflow-x-auto");

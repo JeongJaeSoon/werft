@@ -166,7 +166,7 @@ function completed(
 
 const backFromSlack = (one: SlackAppApproval) =>
   `/agents/${one.agent.id}/slack/callback?state=state1&code=code1`;
-/** An agent's admin with no workspace role: their agents are read by name. */
+/** An agent's manager with no workspace role: their agents are read by name. */
 const agentAdmin: Routes = {
   "GET /v1/auth/me": () => json(200, memberMe()),
   "GET /v1/assigned-agents": () => assignedAgents([base]),
@@ -183,7 +183,7 @@ const count = (role: string, name?: string | RegExp) =>
   screen.queryAllByRole(role, name === undefined ? {} : { name }).length;
 
 describe("에이전트 관리 › Slack 앱 승인", () => {
-  test("an admin and an agent's admin have the tab with the apps left; someone who manages no agent has neither the tab nor the screen", async () => {
+  test("an owner and an agent's manager have the tab with the apps left; someone who manages no agent has neither the tab nor the screen", async () => {
     const apps = [app("배포 봇"), approved("분류 봇")];
     renderAt(PAGE, server(apps));
     await screen.findByRole("link", { name: "배포 봇" });
@@ -205,7 +205,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     expect(document.body.textContent).toContain(
       "내가 관리하는 에이전트의 앱만 보입니다.",
     );
-    // Naming an admin for agents without one stays the workspace's.
+    // Naming an owner for agents without one stays the workspace's.
     expect(count("link", /관리자 지정 필요/)).toBe(0);
     document.body.replaceChildren();
 
@@ -719,10 +719,10 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     ["needs_reentry", "Slack 앱을 만드는 토큰이 끊겨 승인할 수 없습니다."],
     ["unset", "Slack 앱을 만드는 토큰이 없어 승인할 수 없습니다."],
   ] as const)
-    test(`with the token ${token} no approval starts: an admin is led to it, an agent's admin is told whom to ask`, async () => {
+    test(`with the token ${token} no approval starts: an owner is led to it, an agent's manager is told whom to ask`, async () => {
       const apps = [app("배포 봇")];
       const ASK =
-        "워크스페이스 어드민에게 앱 연동에서 토큰을 넣어 달라고 부탁하세요.";
+        "워크스페이스 오너에게 앱 연동에서 토큰을 넣어 달라고 부탁하세요.";
       renderAt(PAGE, server(apps, token));
       await screen.findByText(reason);
       expect(

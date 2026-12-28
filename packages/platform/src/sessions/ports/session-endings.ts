@@ -57,7 +57,7 @@ export type EndingAnswer = (
 /** An ended session's notice as the inbox of the person it is for lists it. */
 export type UnseenEndingNotice = {
   id: string;
-  /** Null for an admin who cannot see the session now. */
+  /** Null for an owner who cannot see the session now. */
   sessionId: SessionId | null;
   as: EndingAskedAs;
   cause: EndingCause;
@@ -66,8 +66,10 @@ export type UnseenEndingNotice = {
   /** Null when they cannot see the session now. */
   session: { title: string | null } | null;
   endedAt: Date;
-  /** For an admin who cannot see the session; else empty. */
+  /** For an owner who cannot see the session; else empty. */
   workKinds: UnconfirmedWorkKind[];
+  /** Whether a push to GitHub can keep what the session cannot save. */
+  pushable: boolean;
   toldAt: Date;
 };
 

@@ -1,8 +1,5 @@
-import {
-  type UserId,
-  type UserLocale,
-  WORKSPACE_MANAGER_ROLES,
-} from "@werft-ai/contracts";
+import type { UserId, UserLocale } from "@werft-ai/contracts";
+import { rolesHolding } from "@werft-ai/platform";
 import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { users } from "../schema.ts";
@@ -16,17 +13,17 @@ export function repositoryNoticeFallback(
   agentId: string | SQLWrapper,
   role: SQLWrapper,
 ) {
-  return sql`(${inArray(role, WORKSPACE_MANAGER_ROLES)} AND NOT ${someoneHolds(db, workspaceId, agentId, "manager")})`;
+  return sql`(${inArray(role, rolesHolding("agent.manage"))} AND NOT ${someoneHolds(db, workspaceId, agentId, "manager")})`;
 }
 
 /**
  * SQL: the active member `m` is still what they are told as (`as`): the
- * requester needs nothing more, a workspace admin that role, and anyone else
+ * requester needs nothing more, a workspace owner that role, and anyone else
  * to administer the agent.
  */
 const standsAs = (db: Database, as: SQL, agentId: SQL): SQL => sql`CASE ${as}
   WHEN 'requester' THEN true
-  WHEN 'workspace_admin' THEN ${inArray(sql`m.role`, WORKSPACE_MANAGER_ROLES)}
+  WHEN 'workspace_admin' THEN ${inArray(sql`m.role`, rolesHolding("agent.manage"))}
   ELSE ${hasAgentRelation(db, sql`m.workspace_id`, sql`m.user_id`, agentId, "team_member")} END`;
 
 /**
@@ -125,9 +122,9 @@ export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
   });
 
 /**
- * SQL: the outbox row `row`, a line to an agent's admin (`agent_admin_dm`),
- * may still go. Only a repository notice can fall back to workspace managers,
- * and only while no live agent administrator exists. One telling that what a
+ * SQL: the outbox row `row`, a line to an agent's manager (`agent_admin_dm`),
+ * may still go. Only a repository notice can fall back to workspace owners,
+ * and only while no live agent manager exists. One telling that what a
  * person asked for was cancelled goes to them as the asker.
  */
 export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>

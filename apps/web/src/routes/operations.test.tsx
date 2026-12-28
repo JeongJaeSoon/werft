@@ -471,7 +471,7 @@ describe("사용량", () => {
     ).toEqual(["지금 도는 것"]);
   });
 
-  test("에이전트 예산 탭은 어드민이 아니면 없다", async () => {
+  test("에이전트 예산 탭은 오너가 아니면 없다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -1182,7 +1182,7 @@ describe("사용량", () => {
     ]);
   });
 
-  test("쿼리 키: 구성원의 비용 탭은 자기 한도를 limits와 me로 담는다", async () => {
+  test("쿼리 키: 멤버의 비용 탭은 자기 한도를 limits와 me로 담는다", async () => {
     setSystemTime(NOW);
     const { services } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -2569,7 +2569,7 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
   };
   const review = () => waitFor(() => cardOf("review"));
 
-  test("어드민은 비용에 빠진 호출과 자리 시간을 보고, 줄에서 AI 모델 설정으로 간다", async () => {
+  test("오너는 비용에 빠진 호출과 자리 시간을 보고, 줄에서 AI 모델 설정으로 간다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -2578,7 +2578,7 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
     });
     const card = await review();
     expect(
-      await within(card).findByText("어드민이 $0으로 바꾼 모델 호출 3건"),
+      await within(card).findByText("오너가 $0으로 바꾼 모델 호출 3건"),
     ).toBeTruthy();
     expect(card.textContent).toContain(
       "claude-sonnet-5 2건 · claude-opus-5 1건",
@@ -2588,14 +2588,14 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
     ).toBe("/settings/workspace/model-connections");
     expect(await within(cardOf("seatTime")).findByText("플랫폼")).toBeTruthy();
     expect(within(cardOf("seatTime")).getByText("10시간")).toBeTruthy();
-    // An admin's page asks for no own limits.
+    // An owner's page asks for no own limits.
     expect(
       api.calls.filter((call) => call.path === "/v1/usage/seat-time"),
     ).toHaveLength(1);
     expect(document.querySelector('[data-card="sessionLimits"]')).toBeNull();
   });
 
-  test("구성원은 세션 하나의 최대치를 보고, 자리 시간은 읽지도 않는다", async () => {
+  test("멤버는 세션 하나의 최대치를 보고, 자리 시간은 읽지도 않는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -2645,7 +2645,7 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
     expect([query.get("scope"), query.get("limit")]).toEqual(["me", "6"]);
   });
 
-  test("구성원의 최대치를 읽지 못하면 '없음'이 아니라 다시 시도할 수 있는 실패가 나온다", async () => {
+  test("멤버의 최대치를 읽지 못하면 '없음'이 아니라 다시 시도할 수 있는 실패가 나온다", async () => {
     setSystemTime(NOW);
     let reads = 0;
     renderAt("/operations/usage", {
@@ -2667,7 +2667,7 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
     expect(reads).toBe(2);
   });
 
-  test("세션이 없던 기간에도 구성원은 최대치를, 어드민은 자리 시간을 본다", async () => {
+  test("세션이 없던 기간에도 멤버는 최대치를, 오너는 자리 시간을 본다", async () => {
     setSystemTime(NOW);
     const none = {
       ...usageRoutes,
@@ -2755,7 +2755,7 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
       await within(card).findByRole("button", { name: /다시 시도/ }),
     );
     expect(
-      await within(card).findByText("어드민이 $0으로 바꾼 모델 호출 3건"),
+      await within(card).findByText("오너가 $0으로 바꾼 모델 호출 3건"),
     ).toBeTruthy();
     expect(reads).toBe(2);
   });

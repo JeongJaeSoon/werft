@@ -584,6 +584,24 @@ describe("a press of a proposal's [Start]", () => {
     expect(opened[1]?.opening.message).toBe(draftText());
   });
 
+  test.each([true, false])(
+    "with no repository to work in, it is told where its files are got and nothing of a pull request (changes: %p)",
+    async (changes) => {
+      const [only] = usable.splice(0);
+      try {
+        proposal.draft.changes = changes;
+        expect(await run()).toBe("started");
+      } finally {
+        if (only) usable.push(only);
+      }
+      const message = opened[0]?.opening.message ?? "";
+      expect(message.split("\n\n")[1]).toBe(
+        "This work has no repository. Put every file people should get in `out/`: they can download it from this session's page in the web console. Name those files in your answer.",
+      );
+      expect(message).not.toMatch(/pull request|branch|push/i);
+    },
+  );
+
   test("one that would change an open pull request is sent to that one's branch, and to a new one only where it cannot be", async () => {
     proposal.draft.changes = true;
     proposal.draft.goal = "mend the failing checks of pull request #12";

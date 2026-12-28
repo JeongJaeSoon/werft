@@ -207,7 +207,7 @@ switch (cmd) {
       });
       break;
     }
-    // Scopes the build does not ask for yet, as an admin who allowed them.
+    // Scopes the build does not ask for yet, as an owner who allowed them.
     const asked = new URL(start.json.authorize_url);
     if (rest[1])
       asked.searchParams.set(

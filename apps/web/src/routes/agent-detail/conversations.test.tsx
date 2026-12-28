@@ -297,7 +297,7 @@ describe("에이전트 상세의 대화 목록", () => {
     test.each([
       ["a member", "member", false],
       ["one of the team the agent belongs to", "member", true],
-      ["an admin", "owner", false],
+      ["an owner", "owner", false],
     ] as const)(
       "%s sees each requester's name as the list gives it, and the member list is not read",
       async (_, role, ofTeam) => {
@@ -339,7 +339,7 @@ describe("에이전트 상세의 대화 목록", () => {
           "Owner",
           "Kim",
           "Lee (비활성)",
-          "이름 없는 구성원",
+          "이름 없는 멤버",
           `사용자 ${UNKNOWN.slice(0, 8)}`,
         ]);
         expect(api.calls.some((c) => c.path === "/v1/members")).toBe(false);
@@ -595,7 +595,7 @@ describe("에이전트 상세의 대화 목록", () => {
     });
     expect(
       await screen.findByText(
-        "대화 기록은 워크스페이스 어드민, 이 에이전트의 관리자와 담당 팀 구성원만 봅니다.",
+        "대화 기록은 워크스페이스 오너, 이 에이전트의 관리자와 담당 팀의 사람만 봅니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByRole("table", { name: "최근 대화" })).toBeNull();
@@ -1616,7 +1616,7 @@ describe("설정 탭의 개인 대화 설정", () => {
     );
     expect(
       await within(row).findByText(
-        "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 어드민.",
+        "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 오너.",
       ),
     ).toBeDefined();
     expect(

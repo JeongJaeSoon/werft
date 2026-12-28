@@ -35,7 +35,7 @@ const principal = (role: "owner" | "member"): Principal => ({
 });
 const signedIn = (role: "owner" | "member" = "owner") =>
   callerFor(principal(role), { kind: "web" }, crypto.randomUUID());
-// The admin's own key, with every scope the admin has.
+// The owner's own key, with every scope the owner has.
 const apiKey = () =>
   callerFor(
     {
@@ -201,7 +201,7 @@ describe("the agents nobody can answer for", () => {
   });
 });
 
-describe("the admins' runtime tokens", () => {
+describe("the owners' runtime tokens", () => {
   test("are listed with the turns each holds, never a token's text or hash", async () => {
     const h = harness();
     const runtime = await h.enrolled("werft-conversation-runtime-0");
@@ -270,7 +270,7 @@ describe("the admins' runtime tokens", () => {
     expect(token.revoke_reason).toBe("operator");
   });
 
-  test("are a signed-in admin's alone: a member and an admin's API key are refused, and nothing changes", async () => {
+  test("are a signed-in owner's alone: a member and an owner's API key are refused, and nothing changes", async () => {
     const h = harness();
     const runtime = await h.enrolled("werft-conversation-runtime-0");
     await h.tokens.revoke({ id: runtime.tokenId, reason: "left", now: NOW });
@@ -292,7 +292,7 @@ describe("the admins' runtime tokens", () => {
     expect(h.audits).toEqual([]);
   });
 
-  test("revoking one ends its turns and leaves a receipt in the admin's name, under the workspace they signed in to", async () => {
+  test("revoking one ends its turns and leaves a receipt in the owner's name, under the workspace they signed in to", async () => {
     const h = harness();
     const runtime = await h.enrolled("werft-conversation-runtime-0");
     const other = await h.enrolled("werft-conversation-runtime-1");

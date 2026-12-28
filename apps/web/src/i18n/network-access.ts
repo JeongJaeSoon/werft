@@ -18,8 +18,8 @@ export const networkAccessKo = {
   "networkAccess.notice.directCalls":
     "세션이 이 주소를 직접 부를 수 있습니다. 설치의 키는 붙지 않고, 이 호출은 사용량과 비용에 잡히지 않습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
-  "networkAccess.preset.open": "묶음 가져오기",
-  "networkAccess.preset.title": "묶음 가져오기",
+  "networkAccess.preset.open": "개발 패키지 묶음 가져오기",
+  "networkAccess.preset.title": "개발 패키지 묶음 가져오기",
   "networkAccess.preset.body":
     '고른 묶음의 주소가 "저장 전" 줄로 표에 들어옵니다. 줄을 고치거나 뺀 뒤 [저장]을 눌러야 열립니다. 저장한 줄은 손으로 넣은 줄과 같고, 묶음이 다음 판에서 바뀌어도 따라 바뀌지 않습니다.',
   "networkAccess.preset.sets": "묶음",
@@ -85,7 +85,7 @@ export const networkAccessKo = {
   "networkAccess.block.kind.allow": "허용",
   "networkAccess.block.kind.block": "차단",
   "networkAccess.block.noRequest":
-    "어드민이 차단한 주소라 허용을 요청할 수 없습니다.",
+    "오너가 차단한 주소라 허용을 요청할 수 없습니다.",
   "networkAccess.error.address_blocked":
     "차단 줄이 있는 주소입니다. 차단을 먼저 지우세요.",
   "publicWebRead.title": "공개 웹 읽기",
@@ -99,7 +99,7 @@ export const networkAccessKo = {
   "publicWebRead.agent.label": "이 에이전트의 공개 웹 읽기",
   "publicWebRead.agent.workspaceOn":
     "워크스페이스에서 켜져 있어 이 에이전트도 켜져 있습니다.",
-  "publicWebRead.agent.adminOnly": "워크스페이스 어드민만 바꿀 수 있습니다.",
+  "publicWebRead.agent.adminOnly": "워크스페이스 오너만 바꿀 수 있습니다.",
   "publicWebRead.agent.savedOn": "이 에이전트의 공개 웹 읽기를 켰습니다.",
   "publicWebRead.agent.savedOff": "이 에이전트의 공개 웹 읽기를 껐습니다.",
   "publicWebRead.confirm.title": "공개 웹 읽기를 켤까요?",
@@ -223,7 +223,7 @@ export const networkAccessKo = {
   "networkAccess.denied.noAgent": "에이전트 없는 세션",
   "networkAccess.denied.reasons": "까닭: {reasons}",
   "networkAccess.denied.reason.not_listed": "허용한 주소가 아님",
-  "networkAccess.denied.reason.blocked": "어드민이 차단한 주소",
+  "networkAccess.denied.reason.blocked": "오너가 차단한 주소",
   "networkAccess.denied.reason.method": "허용한 메서드가 아님",
   "networkAccess.denied.reason.path": "허용한 경로가 아님",
   "networkAccess.denied.reason.traversal": "다르게 읽힐 수 있는 경로",
@@ -261,19 +261,19 @@ export const networkAccessKo = {
   "networkAccess.denied.fix.traversal":
     '경로를 정해 둔 주소에서는 "..", "//"나 바꿔 적은 "/"(%2F)가 든 요청을 막습니다. 에이전트에게 경로를 풀어서 보내게 하세요.',
   "networkAccess.denied.fix.websocket":
-    'Werft가 내용을 검사하는 주소라 websocket을 쓸 수 없습니다. 어드민이 허용 주소를 경로 없는 "모든 요청"으로 바꾸면 됩니다. 비밀 값이 붙는 주소는 바꿔도 안 됩니다.',
+    'Werft가 내용을 검사하는 주소라 websocket을 쓸 수 없습니다. 오너가 허용 주소를 경로 없는 "모든 요청"으로 바꾸면 됩니다. 비밀 값이 붙는 주소는 바꿔도 안 됩니다.',
   "networkAccess.denied.fix.tls_handshake_failed":
-    '도구가 Werft 인증서를 믿게 설정하세요. 그럴 수 없으면 어드민이 허용 주소를 경로 없는 "모든 요청"으로 바꾸면 됩니다. 비밀 값이 붙는 주소는 바꿔도 안 됩니다.',
+    '도구가 Werft 인증서를 믿게 설정하세요. 그럴 수 없으면 오너가 허용 주소를 경로 없는 "모든 요청"으로 바꾸면 됩니다. 비밀 값이 붙는 주소는 바꿔도 안 됩니다.',
   "networkAccess.denied.fix.web_search_off":
-    "주소가 아니라 웹 검색이 꺼져 있어 막혔습니다. 어드민이 웹 검색을 켜야 합니다.",
+    "주소가 아니라 웹 검색이 꺼져 있어 막혔습니다. 오너가 웹 검색을 켜야 합니다.",
   "networkAccess.denied.fix.look_around":
     "둘러보기에서는 읽기만 하고 비밀 값을 쓰지 않습니다. 필요한 일이면 에이전트에게 직접 시키세요.",
   "networkAccess.denied.fix.two_connections":
     "한 요청에는 비밀 값을 하나만 쓸 수 있습니다. 에이전트에게 요청을 나누어 보내게 하세요.",
   "networkAccess.denied.fix.place":
-    "게스트와 외부 조직이 없는 채널이나 웹에서 구성원이 새로 시켜야 합니다.",
+    "게스트와 외부 조직이 없는 채널이나 웹에서 멤버가 새로 시켜야 합니다.",
   "networkAccess.denied.fix.no_key":
-    "비밀 값의 [변경]에서 값을 다시 넣으세요. 워크스페이스 비밀 값은 어드민만 바꿀 수 있습니다.",
+    "비밀 값의 [변경]에서 값을 다시 넣으세요. 워크스페이스 비밀 값은 오너만 바꿀 수 있습니다.",
   "networkAccess.denied.fix.foreign_key":
     "에이전트에게 비밀 값의 환경 변수를 그대로 쓰게 하세요. 다른 키를 쓰려면 비밀 값으로 추가하세요.",
   "networkAccess.denied.fix.github_read_only":
@@ -281,13 +281,13 @@ export const networkAccessKo = {
   "networkAccess.denied.fix.github_api_only":
     "이 GitHub 서버에는 Werft가 세션에 준 토큰으로 API에 보내는 요청만 나갑니다. 에이전트에게 gh 명령을 쓰게 하세요.",
   "networkAccess.denied.fix.github_unavailable":
-    "어드민이 설정 > 연결·도구 > 앱 연동 > GitHub에서 GitHub App의 설치와 저장소를 확인해야 합니다.",
+    "오너가 설정 > 연결·도구 > 앱 연동 > GitHub에서 GitHub App의 설치와 저장소를 확인해야 합니다.",
   "networkAccess.denied.fix.access_lost":
     "이 세션을 쓸 수 있는 사람이 다시 시켜야 합니다.",
   "networkAccess.denied.fix.budget_spent":
-    "어드민이 이 에이전트의 월 예산을 올려야 합니다.",
+    "오너가 이 에이전트의 월 예산을 올려야 합니다.",
   "networkAccess.denied.fix.key_rules.workspace":
-    '이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 어드민이 워크스페이스 비밀 값의 [변경]에서 "모든 요청"을 골라야 합니다.',
+    '이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 오너가 워크스페이스 비밀 값의 [변경]에서 "모든 요청"을 골라야 합니다.',
   "networkAccess.denied.fix.key_rules.agent":
     "이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 이 에이전트의 비밀 값을 삭제하고 다시 추가하세요.",
   "networkAccess.denied.fix.key_rules.unknown":
@@ -400,8 +400,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.directCalls":
     "A session can call this address directly. The installation's key is not attached, and these calls are not counted in usage or cost.",
   "networkAccess.wildcard": "Every name under it",
-  "networkAccess.preset.open": "Import a set",
-  "networkAccess.preset.title": "Import a set",
+  "networkAccess.preset.open": "Import a developer package set",
+  "networkAccess.preset.title": "Import a developer package set",
   "networkAccess.preset.body":
     "The addresses of the sets you pick come into the table as unsaved rows. Fix or drop rows, then select Save to open them. A saved row is the same as one you typed in, and it does not change when a later release changes the set.",
   "networkAccess.preset.sets": "Sets",
@@ -468,7 +468,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.kind.allow": "Allow",
   "networkAccess.block.kind.block": "Block",
   "networkAccess.block.noRequest":
-    "An admin blocked this address, so it cannot be requested.",
+    "An owner blocked this address, so it cannot be requested.",
   "networkAccess.error.address_blocked":
     "A block row covers this address. Remove the block first.",
   "publicWebRead.title": "Public web reading",
@@ -482,7 +482,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.agent.label": "Public web reading for this agent",
   "publicWebRead.agent.workspaceOn":
     "The workspace has it on, so this agent has it too.",
-  "publicWebRead.agent.adminOnly": "Only workspace admins can change this.",
+  "publicWebRead.agent.adminOnly": "Only workspace owners can change this.",
   "publicWebRead.agent.savedOn": "This agent now has public web reading.",
   "publicWebRead.agent.savedOff":
     "This agent no longer has public web reading of its own.",
@@ -606,7 +606,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.noAgent": "Session without an agent",
   "networkAccess.denied.reasons": "Why: {reasons}",
   "networkAccess.denied.reason.not_listed": "not an allowed address",
-  "networkAccess.denied.reason.blocked": "blocked by an admin",
+  "networkAccess.denied.reason.blocked": "blocked by an owner",
   "networkAccess.denied.reason.method": "method not allowed",
   "networkAccess.denied.reason.path": "path not allowed",
   "networkAccess.denied.reason.traversal":
@@ -647,11 +647,11 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.fix.traversal":
     'Where paths are set for an address, requests with "..", "//" or an encoded "/" (%2F) are blocked. Have the agent send the plain path.',
   "networkAccess.denied.fix.websocket":
-    'Websockets do not work here because Werft inspects this address. An admin can change the allowed address to "All requests" with no paths. That does not help if a secret is attached to it.',
+    'Websockets do not work here because Werft inspects this address. An owner can change the allowed address to "All requests" with no paths. That does not help if a secret is attached to it.',
   "networkAccess.denied.fix.tls_handshake_failed":
-    'Set the tool to trust the Werft certificate. If it cannot, an admin can change the allowed address to "All requests" with no paths. That does not help if a secret is attached to it.',
+    'Set the tool to trust the Werft certificate. If it cannot, an owner can change the allowed address to "All requests" with no paths. That does not help if a secret is attached to it.',
   "networkAccess.denied.fix.web_search_off":
-    "This was blocked because web search is off, not because of the address. An admin needs to turn on web search.",
+    "This was blocked because web search is off, not because of the address. An owner needs to turn on web search.",
   "networkAccess.denied.fix.look_around":
     "A look-around run only reads and uses no secrets. If you need this done, ask the agent directly.",
   "networkAccess.denied.fix.two_connections":
@@ -659,7 +659,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.fix.place":
     "A member needs to ask again, in a new session on the web or in a channel without guests or outside organizations.",
   "networkAccess.denied.fix.no_key":
-    "Enter the value again under Change for the secret. Only an admin can change a workspace secret.",
+    "Enter the value again under Change for the secret. Only an owner can change a workspace secret.",
   "networkAccess.denied.fix.foreign_key":
     "Have the agent use the secret's environment variable as it is. To use another key, add it as a secret.",
   "networkAccess.denied.fix.github_read_only":
@@ -667,13 +667,13 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.fix.github_api_only":
     "Only API requests with the token Werft gave the session go out to this GitHub server. Have the agent use the gh command.",
   "networkAccess.denied.fix.github_unavailable":
-    "An admin needs to check the GitHub App's installation and repositories under Settings > Connections & tools > App integrations > GitHub.",
+    "An owner needs to check the GitHub App's installation and repositories under Settings > Connections & tools > App integrations > GitHub.",
   "networkAccess.denied.fix.access_lost":
     "Someone who can use this session needs to ask again.",
   "networkAccess.denied.fix.budget_spent":
-    "An admin needs to raise this agent's monthly budget.",
+    "An owner needs to raise this agent's monthly budget.",
   "networkAccess.denied.fix.key_rules.workspace":
-    'The secret is not attached to this request, so allowing the address does not help. An admin needs to choose "All requests" under Change for the workspace secret.',
+    'The secret is not attached to this request, so allowing the address does not help. An owner needs to choose "All requests" under Change for the workspace secret.',
   "networkAccess.denied.fix.key_rules.agent":
     "The secret is not attached to this request, so allowing the address does not help. Delete this agent's secret and add it again.",
   "networkAccess.denied.fix.key_rules.unknown":
@@ -787,8 +787,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.directCalls":
     "セッションはこのアドレスを直接呼び出せます。インストールのキーは付かず、この呼び出しは使用量と費用に含まれません。",
   "networkAccess.wildcard": "下のすべての名前",
-  "networkAccess.preset.open": "セットを取り込む",
-  "networkAccess.preset.title": "セットを取り込む",
+  "networkAccess.preset.open": "開発パッケージのセットを取り込む",
+  "networkAccess.preset.title": "開発パッケージのセットを取り込む",
   "networkAccess.preset.body":
     "選んだセットのアドレスが「未保存」の行として表に入ります。行を直すか外してから［保存］を押すと開きます。保存した行は手で入れた行と同じで、次のリリースでセットが変わっても変わりません。",
   "networkAccess.preset.sets": "セット",
@@ -855,7 +855,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.kind.allow": "許可",
   "networkAccess.block.kind.block": "遮断",
   "networkAccess.block.noRequest":
-    "管理者が遮断したアドレスのため、許可を申請できません。",
+    "オーナーが遮断したアドレスのため、許可を申請できません。",
   "networkAccess.error.address_blocked":
     "遮断の行があるアドレスです。先に遮断を削除してください。",
   "publicWebRead.title": "公開 Web の読み取り",
@@ -870,7 +870,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.agent.workspaceOn":
     "ワークスペースでオンのため、このエージェントもオンです。",
   "publicWebRead.agent.adminOnly":
-    "変更できるのはワークスペースの管理者だけです。",
+    "変更できるのはワークスペースオーナーだけです。",
   "publicWebRead.agent.savedOn":
     "このエージェントの公開 Web の読み取りをオンにしました。",
   "publicWebRead.agent.savedOff":
@@ -996,7 +996,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.noAgent": "エージェントのないセッション",
   "networkAccess.denied.reasons": "理由: {reasons}",
   "networkAccess.denied.reason.not_listed": "許可したアドレスではない",
-  "networkAccess.denied.reason.blocked": "管理者が遮断したアドレス",
+  "networkAccess.denied.reason.blocked": "オーナーが遮断したアドレス",
   "networkAccess.denied.reason.method": "許可したメソッドではない",
   "networkAccess.denied.reason.path": "許可したパスではない",
   "networkAccess.denied.reason.traversal": "別の読み方ができるパス",
@@ -1035,11 +1035,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.fix.traversal":
     "パスを決めたアドレスでは、「..」「//」やエンコードした「/」（%2F）を含むリクエストをブロックします。エージェントに、そのままのパスで送らせてください。",
   "networkAccess.denied.fix.websocket":
-    "Werft が内容を検査するアドレスのため、websocket は使えません。管理者が許可アドレスをパスなしの「すべてのリクエスト」に変えると使えます。シークレットが付くアドレスでは、変えても使えません。",
+    "Werft が内容を検査するアドレスのため、websocket は使えません。オーナーが許可アドレスをパスなしの「すべてのリクエスト」に変えると使えます。シークレットが付くアドレスでは、変えても使えません。",
   "networkAccess.denied.fix.tls_handshake_failed":
-    "ツールが Werft の証明書を信頼するように設定してください。できない場合は、管理者が許可アドレスをパスなしの「すべてのリクエスト」に変えると使えます。シークレットが付くアドレスでは、変えても使えません。",
+    "ツールが Werft の証明書を信頼するように設定してください。できない場合は、オーナーが許可アドレスをパスなしの「すべてのリクエスト」に変えると使えます。シークレットが付くアドレスでは、変えても使えません。",
   "networkAccess.denied.fix.web_search_off":
-    "アドレスではなく、Web 検索がオフのためブロックされました。管理者が Web 検索をオンにする必要があります。",
+    "アドレスではなく、Web 検索がオフのためブロックされました。オーナーが Web 検索をオンにする必要があります。",
   "networkAccess.denied.fix.look_around":
     "見回りでは読み取りだけを行い、シークレットを使いません。必要な作業なら、エージェントに直接依頼してください。",
   "networkAccess.denied.fix.two_connections":
@@ -1047,7 +1047,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.fix.place":
     "ウェブか、ゲストや外部組織のいないチャンネルで、メンバーが新しく依頼する必要があります。",
   "networkAccess.denied.fix.no_key":
-    "シークレットの「変更」で値を入れ直してください。ワークスペースのシークレットを変更できるのは管理者だけです。",
+    "シークレットの「変更」で値を入れ直してください。ワークスペースのシークレットを変更できるのはオーナーだけです。",
   "networkAccess.denied.fix.foreign_key":
     "エージェントに、シークレットの環境変数をそのまま使わせてください。別のキーを使うには、シークレットとして追加してください。",
   "networkAccess.denied.fix.github_read_only":
@@ -1055,13 +1055,13 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.fix.github_api_only":
     "この GitHub サーバーへは、Werft がセッションに渡したトークンを使う API リクエストだけを送れます。エージェントに gh コマンドを使わせてください。",
   "networkAccess.denied.fix.github_unavailable":
-    "管理者が、設定 > 連携・ツール > アプリ連携 > GitHub で GitHub App のインストールとリポジトリを確認する必要があります。",
+    "オーナーが、設定 > 連携・ツール > アプリ連携 > GitHub で GitHub App のインストールとリポジトリを確認する必要があります。",
   "networkAccess.denied.fix.access_lost":
     "このセッションを使える人が、もう一度依頼する必要があります。",
   "networkAccess.denied.fix.budget_spent":
-    "管理者がこのエージェントの月間予算を上げる必要があります。",
+    "オーナーがこのエージェントの月間予算を上げる必要があります。",
   "networkAccess.denied.fix.key_rules.workspace":
-    "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。管理者がワークスペースのシークレットの「変更」で「すべてのリクエスト」を選ぶ必要があります。",
+    "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。オーナーがワークスペースのシークレットの「変更」で「すべてのリクエスト」を選ぶ必要があります。",
   "networkAccess.denied.fix.key_rules.agent":
     "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。このエージェントのシークレットを削除して、追加し直してください。",
   "networkAccess.denied.fix.key_rules.unknown":

@@ -251,7 +251,7 @@ function defaultReportOf(rollout: string | undefined): ReportMode | null {
   return rollout === "on" ? "progress" : "per_step";
 }
 
-/** What an agent's admin answers to a private channel that waits. */
+/** What an agent's manager answers to a private channel that waits. */
 const DECISIONS = [
   {
     decision: "approve",

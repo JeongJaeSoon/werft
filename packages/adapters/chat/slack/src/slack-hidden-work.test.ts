@@ -12,7 +12,7 @@ import {
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { createSlackSessionHandler } from "./slack-session-handler.ts";
 
-describe("a post in a thread an admin hid", () => {
+describe("a post in a thread an owner hid", () => {
   const hiding = randomUUID();
   const BOT = "U0BOT";
 

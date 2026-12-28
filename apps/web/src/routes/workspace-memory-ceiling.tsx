@@ -76,7 +76,7 @@ export function MemoryCeilingSetting() {
         }),
       ),
     onSuccess: (saved) => queryClient.setQueryData(query.queryKey, saved),
-    // Another admin may have moved it, or taken the permission away.
+    // Another owner may have moved it, or taken the permission away.
     onError: () => queryClient.invalidateQueries({ queryKey: query.queryKey }),
   });
 

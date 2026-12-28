@@ -8,3 +8,16 @@ kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,schedule
 ```
 
 그 `helm upgrade`가 셋을 values의 수로 다시 띄운다. `api.autoscaling.enabled: true`인 설치는 replica가 0인 api를 HorizontalPodAutoscaler가 늘리지 않으므로, `helm upgrade`가 끝나면 `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>`로 직접 띄운다.
+
+- **내린 채로 두지 않는다.** 그동안 웹과 Slack은 답하지 않는다. 제어 영역의 values 파일까지 만들어 둔 뒤에 내리고 바로 올린다. api가 1분 넘게 없으면 돌던 세션의 worker가 끝나 그 턴이 끊긴다. 하던 대화의 답은 그 전에도 끊길 수 있으므로 쓰는 사람이 적을 때 한다.
+- **옛 api를 남긴 채 올리지 않는다.** 새 api로 바뀌는 동안 옛 api로 간 요청은 거절되고, 웹에서 보낸 말의 첫 시도가 실패할 수 있다.
+- **Helm 4에서 `.spec.replicas`의 충돌(`conflict occurred while applying object`)로 멈추면** 같은 명령에 `--force-conflicts`를 붙여 바로 다시 돌린다. 손으로 바꾼 수를 Helm이 되찾게 한다. 아래의 `helm rollback`도 같다.
+
+앞선 판으로 되돌릴 때는 [업그레이드 전 검사](#3-검사-결과와-예외)의 `upgrade-check.ts`를 먼저 돌린 뒤 서버를 모두 내리고, [같은 절의 되돌리는 SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)을 `way-back.sql`로 저장해 DB 소유자 role로 돌리고 나서 [되돌린다](#되돌리기). SQL을 빼고 `helm rollback`만 하면 아무도 워크스페이스를 관리할 수 없다.
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler deploy/werft-reconciler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler,reconciler)'   # expect no pods
+psql "<DATABASE_URL>" -v ON_ERROR_STOP=1 -f way-back.sql
+helm -n werft rollback werft <revision> --wait --timeout 10m
+```

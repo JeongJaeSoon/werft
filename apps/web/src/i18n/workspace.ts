@@ -288,7 +288,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackOverdue.agent": "{agent} app · Slack workspace {team}",
   "workspace.slackOverdue.team": "Slack workspace {team}",
   "workspace.slackOverdue.note":
-    "{install} · due {date}. Werft retries on its own. If this stays, tell whoever runs the server.",
+    "{install} · due {date}. Werft retries on its own. If this stays, tell the server's operator.",
   "workspace.slackEmpty": "No token registered yet",
   "workspace.slackEmptyHint":
     "Make an App Configuration Token in Slack and register it here. Then each agent's Slack tab can make and install that agent's app.",
@@ -345,7 +345,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenIssuerChanged":
     "The issuer changed, so apps made from now on get a new collaborator.",
   "workspace.tokenStoreUnavailable":
-    "The secret store is unavailable. Ask an administrator to check its configuration.",
+    "The secret store is unavailable. Ask the server's operator to check its configuration.",
   "workspace.tokenDeleted": "Deleted the App Configuration Token.",
   "workspace.addressesTitle": "Addresses for a Slack app",
   "workspace.addressesHint": "Addresses for a Slack app you made yourself.",
@@ -509,7 +509,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "{agent} アプリ · Slack ワークスペース {team}",
   "workspace.slackOverdue.team": "Slack ワークスペース {team}",
   "workspace.slackOverdue.note":
-    "{install} · 期限 {date}。Werft が自動で再試行します。表示が残り続ける場合は、サーバーの運用担当者に知らせてください。",
+    "{install} · 期限 {date}。Werft が自動で再試行します。表示が残り続ける場合は、サーバーの運用者に知らせてください。",
   "workspace.slackEmpty": "登録されたトークンはまだありません",
   "workspace.slackEmptyHint":
     "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack タブでそのエージェントのアプリを作成してインストールできます。",
@@ -567,7 +567,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenIssuerChanged":
     "発行者が変わったため、今後作成するアプリのコラボレーターも変わります。",
   "workspace.tokenStoreUnavailable":
-    "秘密情報ストアを利用できません。管理者に設定の確認を依頼してください。",
+    "秘密情報ストアを利用できません。サーバーの運用者に設定の確認を依頼してください。",
   "workspace.tokenDeleted": "App Configuration Token を削除しました。",
   "workspace.addressesTitle": "Slack アプリに入れるアドレス",
   "workspace.addressesHint": "自分で作った Slack アプリに入れるアドレスです。",

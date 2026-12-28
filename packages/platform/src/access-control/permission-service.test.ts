@@ -58,7 +58,7 @@ const service = createPermissionService({
   store,
 });
 
-test("only a signed-in workspace manager can read, import, export or change the directory", async () => {
+test("only a signed-in workspace owner can read, import, export or change the directory", async () => {
   if (!manager.actor) throw Error("Missing fixture actor");
   const restricted = createPermissionService({
     authorization: createAuthorizationPolicy(),

@@ -721,7 +721,7 @@ describe("GitHub settings service", () => {
     );
   });
 
-  test("any admin signed in to the console can PUT, and each write names who made it", async () => {
+  test("any owner signed in to the console can PUT, and each write names who made it", async () => {
     const { service, puts } = harness();
     const first = user("owner");
     const stored = await service.put(first, WORKSPACE, async () => ({
@@ -747,7 +747,7 @@ describe("GitHub settings service", () => {
     ]);
   });
 
-  test("turning merge on is a manager's: a member is FORBIDDEN, an admin stores it", async () => {
+  test("turning merge on is a manager's: a member is FORBIDDEN, an owner stores it", async () => {
     const MERGE_ON: GitHubCeiling = { ...GITHUB_CEILING_NONE, merge: true };
     const denied = harness();
     expect(
@@ -786,7 +786,7 @@ describe("GitHub settings service", () => {
     expect(puts).toEqual([]);
   });
 
-  test("an API key, or an admin off the web surface, is FORBIDDEN", async () => {
+  test("an API key, or an owner off the web surface, is FORBIDDEN", async () => {
     const { service, puts } = harness();
     const body = async () => ({ ceiling: ACTIONS_ON, revision: 0 });
     expect((await refusal(service.put(apiKey(), WORKSPACE, body))).code).toBe(
@@ -823,7 +823,7 @@ describe("GitHub settings service", () => {
 });
 
 describe("storing the OAuth client secret", () => {
-  test("an admin stores it for the App shown; only that it is set comes back", async () => {
+  test("an owner stores it for the App shown; only that it is set comes back", async () => {
     const { service, secrets } = harness();
     const typed = fakeGitHubClientSecret();
     const stored = await service.putOAuthClientSecret(
@@ -855,7 +855,7 @@ describe("refusing the OAuth client secret", () => {
     throw new Error("the body was read");
   };
 
-  test("a member, an API key, an admin off the web or another workspace", async () => {
+  test("a member, an API key, an owner off the web or another workspace", async () => {
     const { service, secrets } = harness();
     for (const [caller, workspaceId, code] of [
       [user("member"), WORKSPACE, "FORBIDDEN"],

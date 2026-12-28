@@ -255,7 +255,7 @@ describe("the waits a scope lists", () => {
       expect(ids(await page({ viewer, agentId: null }))).toEqual([id]);
     });
 
-    test("a DM's are told to its person alone: no row or count to the agent's team, an admin or a member", async () => {
+    test("a DM's are told to its person alone: no row or count to the agent's team, an owner or a member", async () => {
       const { open, ended } = await twoIn("private");
       expect(await told(viewerOf(world.asker))).toEqual({
         open: [open],
@@ -267,7 +267,7 @@ describe("the waits a scope lists", () => {
       }
     });
 
-    test("a private channel's are told to its members of now alone: not to one who asked and left, nor to the agent's team or an admin", async () => {
+    test("a private channel's are told to its members of now alone: not to one who asked and left, nor to the agent's team or an owner", async () => {
       const { open, ended } = await twoIn("private_channel");
       const channel = randomUUID();
       const { workspaceId, agentId } = world;

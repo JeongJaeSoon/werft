@@ -192,7 +192,7 @@ export function MemoryTab({
   readonly agentId: string;
   /** The team that manages the agent now. */
   readonly teamId: string | null;
-  /** Admin or the agent's admin: who the server answers. */
+  /** Owner or the agent's manager: who the server answers. */
   readonly manages: boolean;
   /** Read once the tab has been opened. */
   readonly mounted: boolean;

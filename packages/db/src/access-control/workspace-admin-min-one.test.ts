@@ -31,7 +31,7 @@ async function newWorkspace(client: PGlite): Promise<string> {
   return id;
 }
 
-describe("every workspace keeps a live admin", () => {
+describe("every workspace keeps a live owner", () => {
   let client: PGlite;
 
   beforeAll(async () => {
@@ -47,7 +47,7 @@ describe("every workspace keeps a live admin", () => {
     state: { membershipOff?: boolean; suspended?: boolean } = {},
   ): Promise<string> {
     const userId = await newPerson(client);
-    // Suspended before joining, so the suspension takes nobody's admin away.
+    // Suspended before joining, so the suspension takes nobody's owner away.
     if (state.suspended) {
       await client.query("UPDATE users SET disabled_at = now() WHERE id = $1", [
         userId,
@@ -103,7 +103,7 @@ describe("every workspace keeps a live admin", () => {
   ];
 
   for (const [what, write, constraint] of takeAway) {
-    test(`${what} of the last live admin is refused at commit, and ${what} of one of two is not`, async () => {
+    test(`${what} of the last live owner is refused at commit, and ${what} of one of two is not`, async () => {
       const ws = await newWorkspace(client);
       const last = await person(ws, "owner");
       await person(ws, "member");
@@ -124,7 +124,7 @@ describe("every workspace keeps a live admin", () => {
     });
   }
 
-  test("one transaction may hand the last admin's place to another", async () => {
+  test("one transaction may hand the last owner's place to another", async () => {
     const ws = await newWorkspace(client);
     const last = await person(ws, "owner");
     const next = await person(ws, "member");
@@ -141,7 +141,7 @@ describe("every workspace keeps a live admin", () => {
     expect(await liveAdmins(ws)).toEqual([next]);
   });
 
-  test("a write that brings a workspace from no live admin to one is never refused", async () => {
+  test("a write that brings a workspace from no live owner to one is never refused", async () => {
     const ws = await newWorkspace(client);
     const member = await person(ws, "member");
     const off = await person(ws, "owner", { membershipOff: true });
@@ -167,14 +167,14 @@ describe("every workspace keeps a live admin", () => {
     expect((await liveAdmins(ws)).sort()).toEqual(
       [member, off, suspended].sort(),
     );
-    // Bootstrap inserts the first admin of a new workspace.
+    // Bootstrap inserts the first owner of a new workspace.
     const fresh = await newWorkspace(client);
     expect(await liveAdmins(fresh)).toEqual([]);
     const first = await person(fresh, "owner");
     expect(await liveAdmins(fresh)).toEqual([first]);
   });
 
-  test("a suspension counts every workspace the account is a live admin of", async () => {
+  test("a suspension counts every workspace the account is a live owner of", async () => {
     const kept = await newWorkspace(client);
     const alone = await newWorkspace(client);
     const both = await person(kept, "owner");
@@ -195,12 +195,12 @@ describe("every workspace keeps a live admin", () => {
     expect(await liveAdmins(alone)).not.toContain(both);
   });
 
-  test("a suspension is not stopped where the account is no admin, even if nobody is", async () => {
+  test("a suspension is not stopped where the account is no owner, even if nobody is", async () => {
     const kept = await newWorkspace(client);
     const empty = await newWorkspace(client);
     await person(kept, "owner");
     const member = await person(kept, "member");
-    // Its only admin was suspended before the trigger could refuse that.
+    // Its only owner was suspended before the trigger could refuse that.
     await person(empty, "owner", { suspended: true });
     await client.query(
       "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
@@ -212,7 +212,7 @@ describe("every workspace keeps a live admin", () => {
     expect(await liveAdmins(empty)).toEqual([]);
   });
 
-  test("a write that can take a live admin away is refused outside READ COMMITTED", async () => {
+  test("a write that can take a live owner away is refused outside READ COMMITTED", async () => {
     // There the count would read the transaction's snapshot, not what the
     // writer it waited for committed.
     for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) {
@@ -231,7 +231,7 @@ describe("every workspace keeps a live admin", () => {
       expect({ level, code: refused?.code }).toEqual({ level, code: "25000" });
       expect(await liveAdmins(ws)).toContain(one);
     }
-    // An account in no workspace takes no admin away, whatever the isolation.
+    // An account in no workspace takes no owner away, whatever the isolation.
     const loner = await newPerson(client);
     await client.transaction(async (tx) => {
       await tx.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");

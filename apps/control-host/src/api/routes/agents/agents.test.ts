@@ -360,7 +360,7 @@ async function codeOf(response: Response) {
 }
 
 const oversized = JSON.stringify({ name: "x".repeat(65 * 1024) });
-// Past what a console admin may send an agent save.
+// Past what a console owner may send an agent save.
 const oversizedSave = JSON.stringify({
   name: "x".repeat(AGENT_SAVE_BODY_MAX_BYTES + 1),
 });
@@ -1584,7 +1584,7 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
   };
   const path = `/v1/agents/${AGENT}`;
 
-  test("a console admin stores Korean instructions past 64 KiB and is warned", async () => {
+  test("a console owner stores Korean instructions past 64 KiB and is warned", async () => {
     expect(new TextEncoder().encode(korean).length).toBeGreaterThan(
       REQUEST_BODY_MAX_BYTES,
     );

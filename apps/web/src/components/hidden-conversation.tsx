@@ -165,7 +165,7 @@ const REASON = {
   asked: "hiddenConversations.reason.asked",
 } as const satisfies Record<HiddenConversationView["reason"], MessageKey>;
 
-/** The reason an admin picks; `asked` is never picked. */
+/** The reason an owner picks; `asked` is never picked. */
 export const HIDE_REASONS = ["sensitive", "mistake", "other"] as const;
 export type HideReason = (typeof HIDE_REASONS)[number];
 

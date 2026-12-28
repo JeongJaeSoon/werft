@@ -91,7 +91,7 @@ const passwordOf = async (userId: string) =>
   )[0]?.passwordHash;
 
 describe("while password sign-in is closed", () => {
-  test("no admin issues a reset link, whoever it is for", async () => {
+  test("no owner issues a reset link, whoever it is for", async () => {
     await passwordLogin("emergency_only");
     for (const userId of targets) {
       expect((await issue(userId)).outcome).toBe("password_closed");
@@ -114,7 +114,7 @@ describe("while password sign-in is closed", () => {
     ).toEqual([{ status: "failed", result: { reason_code: "primary_owner" } }]);
   });
 
-  test("a link an admin issued before sets no password, and does once it is open again", async () => {
+  test("a link an owner issued before sets no password, and does once it is open again", async () => {
     const links: { userId: string; tokenHash: Uint8Array }[] = [];
     for (const userId of targets) {
       const { outcome, tokenHash } = await issue(userId);

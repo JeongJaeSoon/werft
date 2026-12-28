@@ -59,8 +59,8 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const LIMITS = { storageLimitBytes: 1e15 };
 
-// An agent with no active release is unpublished: only its admins and the
-// workspace's owners and admins reach it, on every path that judges it.
+// An agent with no active release is unpublished: only its managers and the
+// workspace's owners reach it, on every path that judges it.
 integration("unpublished agents and preview sessions on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
@@ -308,13 +308,13 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     locked: value,
   });
 
-  test("every path hides an unpublished agent from its usage teams and the rest; its managing team's members administer it", async () => {
+  test("every path hides an unpublished agent from its usage teams and the rest; the people in its managing team administer it", async () => {
     const w = await world();
     // Open to the workspace: the scope does not reach past publishing.
     const table: [string, Caller, boolean][] = [
       ["workspace owner", w.owner, true],
-      ["workspace admin", w.wsAdmin, true],
-      ["direct agent admin", w.directAdmin, true],
+      ["workspace owner", w.wsAdmin, true],
+      ["direct agent manager", w.directAdmin, true],
       ["lead of the managing team", w.lead, true],
       ["member of the managing team", w.managingMember, true],
       ["member outside every team", w.outsider, false],
@@ -450,7 +450,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     return { visible, locked: locked === "ok" };
   }
 
-  test("a workspace-wide session of an unpublished agent reaches its admins alone; a people share reaches whom it names", async () => {
+  test("a workspace-wide session of an unpublished agent reaches its owners alone; a people share reaches whom it names", async () => {
     const w = await world();
     const wide = await sessionOf(w, "workspace");
     const sees = { visible: true, locked: true };
@@ -535,9 +535,9 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     // Past the preview judgement, the request itself is not there.
     expect((await answer()).outcome).toBe("not_found");
 
-    // No longer an admin: no new turn, no answer, no resume, though the
+    // No longer an owner: no new turn, no answer, no resume, though the
     // session is theirs.
-    // The agent keeps an admin row, one no live person stands behind.
+    // The agent keeps a manager row, one no live person stands behind.
     await emptyAdminTeam(db, w.ws, w.agentId);
     expect(
       await admins().remove({
@@ -560,7 +560,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     expect(resumed.outcome).toBe("preview_refused");
   });
 
-  test("before publishing too, an admin removed from the agent is refused as a preview's feeder, not as an outsider", async () => {
+  test("before publishing too, an owner removed from the agent is refused as a preview's feeder, not as an outsider", async () => {
     const w = await world();
     const started = await startPreview(w.directAdmin, w.releaseId);
     if (started.outcome !== "accepted") throw new Error(started.outcome);
@@ -569,7 +569,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       await createPostgresPullRequests(db).previewAgent(w.ws, sessionId),
     ).toBe(w.agentId);
 
-    // The agent keeps an admin row, one no live person stands behind.
+    // The agent keeps a manager row, one no live person stands behind.
     await emptyAdminTeam(db, w.ws, w.agentId);
     expect(
       await admins().remove({
@@ -590,7 +590,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     expect(sent.outcome).toBe("preview_refused");
   });
 
-  test("a preview's admin rows stay held until the write commits: the lead's demotion waits", async () => {
+  test("a preview's manager rows stay held until the write commits: the lead's demotion waits", async () => {
     const w = await world();
     let release = () => {};
     const held = new Promise<void>((resolve) => {
@@ -648,7 +648,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       receiptId: randomUUID(),
     });
     expect(widen.outcome).toBe("preview_fixed");
-    // Nobody else on the team sees the preview, its admins included.
+    // Nobody else on the team sees the preview, its owners included.
     const visibleTo = (who: Caller) =>
       createPostgresSessionShareStore(db).visibleTo(w.ws, sessionId, {
         userId: idOf(who),

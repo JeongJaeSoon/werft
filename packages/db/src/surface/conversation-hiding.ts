@@ -96,9 +96,9 @@ import {
 } from "./hiding-places.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 
-// Hiding a conversation, bringing it back, and what its owner asks of the
-// admins. Nothing of the conversation is written or deleted here but what
-// was still to run.
+// Hiding a conversation, bringing it back, and what the person who started it
+// asks of the workspace's owners. Nothing of the conversation is written or
+// deleted here but what was still to run.
 
 /** What became of a hiding, and the record of it still to be written. */
 type Changed = { change: HiddenChange; record: DeletionRecord | null };
@@ -485,7 +485,7 @@ export function createPostgresConversationHiding(
       },
       async () => {
         const all = await sessionsOfPlace(tx, place, act.viewer);
-        // A copy left out that the admin may not see goes with the rest, and
+        // A copy left out that the owner may not see goes with the rest, and
         // nothing says so.
         const goes = new Set(
           all
@@ -836,7 +836,7 @@ export function createPostgresConversationHiding(
           { userId: act.userId, at: await dbNow(tx) },
         );
         if (refused === undefined) return false;
-        // By the request alone: the admin may not know which conversation.
+        // By the request alone: the owner may not know which conversation.
         await leaveReceipt(tx, act, "refuse_hide_request", null, {
           hide_request_id: requestId,
           requested_by: refused.requestedByUserId,
@@ -1064,7 +1064,7 @@ export type WithdrawalUnkept =
   | "hidden_since";
 
 /**
- * Hides again, in a restored database, what an admin had hidden: by no one,
+ * Hides again, in a restored database, what an owner had hidden: by no one,
  * as its record names no one. False when it was already.
  */
 export function hideConversationAgain(
@@ -1209,7 +1209,7 @@ export async function withdrawAgain(
 }
 
 /**
- * Brings back, in a restored database, what an admin had, or calls off the
+ * Brings back, in a restored database, what an owner had, or calls off the
  * deletion the primary owner had.
  */
 export function restoreConversationAgain(

@@ -687,7 +687,7 @@ describe("a registered repository's version at a new session's start", () => {
     gateAutoApproved: true,
   };
 
-  test("a pin made before managers approved keeps its version after another is approved", async () => {
+  test("a pin made before owners approved keeps its version after another is approved", async () => {
     expect(await start(ofRepository(earlier, true))).toMatchObject({
       ok: true,
       extensions: [{ bundleId: earlier.id, name: "pdf" }],
@@ -701,7 +701,7 @@ describe("a registered repository's version at a new session's start", () => {
     );
   });
 
-  test("a version a manager approved after the gate passed it runs; one still waiting does not", async () => {
+  test("a version an owner approved after the gate passed it runs; one still waiting does not", async () => {
     const approved = { ...bundle(6, "pdf"), gate };
     expect(await start(ofRepository(approved))).toMatchObject({
       ok: true,
@@ -714,7 +714,7 @@ describe("a registered repository's version at a new session's start", () => {
     );
   });
 
-  test("upstream going back to the pinned content puts it up for approval again; the pin made before managers approved keeps it until a manager rejects it", async () => {
+  test("upstream going back to the pinned content puts it up for approval again; the pin made before owners approved keeps it until an owner rejects it", async () => {
     const again = {
       ...earlier,
       review: "pending" as const,

@@ -36,7 +36,7 @@ type Rule = {
     | "reenable"
     | "agent_read"
     | "conversation";
-  /** What an admin may do on a session outside its share, given a reason. */
+  /** What an owner may do on a session outside its share, given a reason. */
   outOfShare?: true;
   /** Refused to one whom the session's share lets only read it. */
   viewOnlyRefused?: true;
@@ -91,7 +91,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "agent.budget.manage": { needs: { workspace: "owner" } },
   "api_connection.manage": { needs: { workspace: "owner" } },
   "binding.manage": { needs: { workspace: "owner", agent: "manager" } },
-  // The workspace's admins approve only where they manage the agent.
+  // The workspace's owners approve only where they manage the agent.
   "binding.approve": { needs: { agent: "manager" } },
   "binding.reenable": { judged: "reenable", recordAllowed: true },
   // Making a routine is judged as a start in its channel, which also pauses
@@ -197,7 +197,7 @@ export const needsOf = (action: AuthorizationAction): Needs | undefined =>
   ACTION_RULES[action].needs;
 
 /**
- * Who a member of a role is to the workspace. The primary owner is an admin
+ * Who a member of a role is to the workspace. The primary owner is an owner
  * named on the workspace itself, never someone the role alone makes.
  */
 export const workspaceRelation = (role: string, primaryOwner: boolean) =>

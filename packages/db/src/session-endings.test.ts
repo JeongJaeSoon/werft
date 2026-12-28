@@ -174,7 +174,7 @@ type World = {
   team: string;
 };
 
-/** An agent in Slack with an admin of its own, and the person who asks it. */
+/** An agent in Slack with a manager of its own, and the person who asks it. */
 async function world(): Promise<World> {
   const workspaceId = randomUUID();
   await db.execute(
@@ -617,14 +617,20 @@ async function called(
 const GITHUB = { name: "github", id: null };
 
 /** A receipt the service writes under a call's request. */
-const wrote = (s: Working, operation: ReceiptOperation, requestId: string) =>
+const wrote = (
+  s: Working,
+  operation: ReceiptOperation,
+  requestId: string,
+  failed?: Record<string, unknown>,
+) =>
   db.insert(receipts).values({
     id: randomUUID(),
     ownerId: s.workspaceId,
     operation,
     targetRef: { session_id: s.sessionId, request_id: requestId },
     requestId,
-    status: "succeeded",
+    status: failed === undefined ? "succeeded" : "failed",
+    result: failed ?? null,
   });
 
 /** What the stream's projection leaves of a call that came back, or did not. */
@@ -1025,6 +1031,28 @@ describe("what is left unconfirmed", () => {
       });
 
       test.each([
+        ["refused it", { status: 422 }, []],
+        [
+          "did not answer it",
+          { status: null, unanswered: true },
+          [{ kind: "tool", server: "GitHub", tool }],
+        ],
+      ])(
+        "is told once GitHub %s only where it may have been done",
+        async (_, failed, left) => {
+          const s = await working(await world());
+          const requestId = randomUUID();
+          await called(s, GITHUB, tool, requestId);
+          await wrote(s, ends, requestId, failed);
+          await end(s, "terminate");
+          await pass();
+          expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual(
+            left as never,
+          );
+        },
+      );
+
+      test.each([
         ["the token it was made with", ["mint_github_token"]],
         ["nothing", []],
         [
@@ -1149,9 +1177,9 @@ describe("who is told", () => {
       limit: 100,
     });
 
-  test("the agent's admins, for what a routine of it was doing", async () => {
+  test("the agent's managers, for what a routine of it was doing", async () => {
     const w = await world();
-    // A workspace's admin who does not administer the agent is not told.
+    // A workspace's owner who does not administer the agent is not told.
     const manager = await person(db, w.workspaceId, "owner");
     for (const one of [w.requester, w.admin, manager]) await linkSlack(w, one);
     const s = await working(w);
@@ -1170,7 +1198,7 @@ describe("who is told", () => {
     ]);
   });
 
-  test("the agent's admins once, when who asked is no longer a member; one who cannot see the session gets the agent, the time and the kinds of work alone", async () => {
+  test("the agent's managers once, when who asked is no longer a member; one who cannot see the session gets the agent, the time and the kinds of work alone", async () => {
     for (const hide of [narrow, (s: Working) => inPrivateChannel(s, [])]) {
       const w = await world();
       await linkSlack(w, w.admin);
@@ -1229,7 +1257,7 @@ describe("who is told", () => {
     }
   });
 
-  test("the workspace's admins in the inbox alone, when the agent has no admin either", async () => {
+  test("the workspace's owners in the inbox alone, when the agent has no owner either", async () => {
     const w = await world();
     const manager = await person(db, w.workspaceId, "owner");
     await linkSlack(w, manager);
@@ -1252,7 +1280,7 @@ describe("who is told", () => {
         workKinds: ["tool"],
       },
     ]);
-    // A workspace keeps an admin: another, so this one can stop being one.
+    // A workspace keeps an owner: another, so this one can stop being one.
     await person(db, w.workspaceId, "owner");
     await db
       .update(memberships)
@@ -1333,7 +1361,7 @@ describe("who is told", () => {
     },
   );
 
-  test("an admin of the agent who can see the session gets its title, for a person no longer a member", async () => {
+  test("a manager of the agent who can see the session gets its title, for a person no longer a member", async () => {
     const w = await world();
     await linkSlack(w, w.admin);
     const s = await working(w);
@@ -1394,7 +1422,7 @@ describe("who is told", () => {
     },
   );
 
-  test("the agent's admin only while they still are, in the message and in the inbox alike", async () => {
+  test("the agent's manager only while they still are, in the message and in the inbox alike", async () => {
     const w = await world();
     await linkSlack(w, w.admin);
     const s = await working(w);
@@ -1481,7 +1509,7 @@ describe("who is told", () => {
     expect(await inbox(w, w.requester)).toEqual([]);
   });
 
-  test("nobody, of a session an admin hid", async () => {
+  test("nobody, of a session an owner hid", async () => {
     const w = await world();
     await linkSlack(w, w.requester);
     const s = await working(w);
@@ -1802,7 +1830,7 @@ describe("a turn its worker ended on a request that expired", () => {
       (s: Working) => askedWithKey(s, s.requester),
     ],
     [
-      "the agent's admin, for a routine's",
+      "the agent's manager, for a routine's",
       "agent_admin",
       (s: Working) =>
         db
@@ -1811,12 +1839,12 @@ describe("a turn its worker ended on a request that expired", () => {
           .where(eq(turns.id, s.turnId)),
     ],
     [
-      "the agent's admin, once who asked is no longer a member",
+      "the agent's manager, once who asked is no longer a member",
       "agent_admin",
       (s: Working) => leaves(s, s.requester),
     ],
     [
-      "the workspace's admin, with neither left",
+      "the workspace's owner, with neither left",
       "workspace_admin",
       async (s: Working) => {
         await leaves(s, s.requester);
@@ -1865,8 +1893,14 @@ describe("a turn its worker ended on a request that expired", () => {
           as: "requester",
           session: { title: "Fix the build" },
           workKinds: [],
+          pushable: true,
         },
       ]);
+      await db
+        .update(sessions)
+        .set({ checkpointPendingReason: "workspace_too_large" })
+        .where(eq(sessions.id, s.sessionId));
+      expect(await inbox(w, w.requester)).toMatchObject([{ pushable: false }]);
       // It says nothing was cut off, so the session lists no such work.
       expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
       await db.update(sessions).set(ends).where(eq(sessions.id, s.sessionId));
@@ -2075,7 +2109,7 @@ describe("a turn its worker ended on a request that expired", () => {
     ]);
   });
 
-  test("a person no longer a member is told nowhere, and the thread calls the agent's admin instead", async () => {
+  test("a person no longer a member is told nowhere, and the thread calls the agent's manager instead", async () => {
     const w = await world();
     await linkSlack(w, w.requester);
     await linkSlack(w, w.admin);
@@ -2150,7 +2184,7 @@ describe("a turn its worker ended on a request that expired", () => {
     expect(await inbox(w, w.requester)).toEqual([]);
   });
 
-  test("the agent's admins are told once each, by the expired request's line, when who asked is no longer a member", async () => {
+  test("the agent's managers are told once each, by the expired request's line, when who asked is no longer a member", async () => {
     const w = await world();
     await linkSlack(w, w.admin);
     const s = await working(w);
@@ -2162,7 +2196,7 @@ describe("a turn its worker ended on a request that expired", () => {
     ]);
   });
 
-  test("the workspace's admins are told in the inbox alone when the agent has no admin either", async () => {
+  test("the workspace's owners are told in the inbox alone when the agent has no owner either", async () => {
     const w = await world();
     const manager = await person(db, w.workspaceId, "owner");
     await linkSlack(w, manager);
@@ -2923,7 +2957,7 @@ describe("a session cut off after its last save", () => {
       ...(
         [
           [
-            "once an admin stopped it",
+            "once an owner stopped it",
             { adminStop: { at: new Date().toISOString(), reason: "test" } },
           ],
           [

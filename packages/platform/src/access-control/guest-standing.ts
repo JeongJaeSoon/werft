@@ -38,7 +38,7 @@ const REASONS = {
 /**
  * Whether someone their linked accounts say is `kind` is held to the guest
  * setting: a guest whatever their role, and one of another organization or
- * one that cannot be told save an admin, who may be the one to put the
+ * one that cannot be told save an owner, who may be the one to put the
  * connection right. Null when they are not. `role` is null for one who is no
  * member now.
  */
@@ -57,7 +57,7 @@ export type OutsiderStanding = {
   guest?: GuestStanding;
   /** The user of another organization's person who is no guest. */
   externalUserId?: string;
-  /** What they are cannot be told now, an admin the setting lets by too. */
+  /** What they are cannot be told now, an owner the setting lets by too. */
   untold?: true;
 };
 

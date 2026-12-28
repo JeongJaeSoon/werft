@@ -4,7 +4,7 @@ import type { Database } from "../queries.ts";
 import { installationConfig } from "../schema.ts";
 
 /**
- * Written by the `slack` role, never by an admin: every bot scope a build that
+ * Written by the `slack` role, never by an owner: every bot scope a build that
  * ran here asked agent apps for. A scope that is not in it is new with this
  * build.
  */

@@ -98,7 +98,7 @@ export type EndingNotice = {
   workspaceId: string;
   agentId: string;
   userId: UserId;
-  /** A workspace's admins are told in the console alone. */
+  /** A workspace's owners are told in the console alone. */
   as: Exclude<EndingAskedAs, "workspace_admin">;
   subject: { installationId: string; slackUserId: string };
   /** As `ApprovalWaitNotices.dm` has it; absent for work of no private channel. */
@@ -975,7 +975,7 @@ type Told = { as: EndingAskedAs; userId: UserId };
 
 /**
  * Who asked for the turn's work while they are a member; else the agent's
- * admins: it was the agent's own, or nobody who asked is left to tell; else,
+ * managers: it was the agent's own, or nobody who asked is left to tell; else,
  * for an agent with none, the workspace's.
  */
 export async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
@@ -997,7 +997,7 @@ export async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
     for (const candidate of page) {
       const userId = parseUserId(candidate.userId.toLowerCase());
       if (userId === requester) return [{ as: "requester", userId }];
-      // The pages name no one else but the workspace's admins.
+      // The pages name no one else but the workspace's owners.
       if (relationHolds("agent", candidate.agentRelation, "team_member"))
         admins.push({ as: "agent_admin", userId });
       else workspaceAdmins.push({ as: "workspace_admin", userId });

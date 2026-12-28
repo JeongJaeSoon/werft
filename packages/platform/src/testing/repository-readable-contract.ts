@@ -50,6 +50,14 @@ export function describeRepositoryReadableContract(make: MakeForgeSubject) {
       expect(absent).toMatchObject({ status: 404 });
     });
 
+    test("says whether it has a commit, on a branch or not, and answers null for a tag it does not have", async () => {
+      const { api, newBranch, headOf } = await make();
+      const commit = await headOf(await newBranch());
+      expect(await api.hasCommit(commit)).toBe(true);
+      expect(await api.hasCommit("9".repeat(40))).toBe(false);
+      expect(await api.getTagTarget("no-such-tag")).toBeNull();
+    });
+
     test("a failed read names the status and not what the forge said", async () => {
       for (const read of [
         (s: ForgeContractSubject) => s.api.getRepository(),
@@ -57,6 +65,8 @@ export function describeRepositoryReadableContract(make: MakeForgeSubject) {
           s.api.getBranchHead(s.repository.defaultBranch),
         (s: ForgeContractSubject) =>
           s.api.hasBranch(s.repository.defaultBranch),
+        (s: ForgeContractSubject) => s.api.hasCommit("1".repeat(40)),
+        (s: ForgeContractSubject) => s.api.getTagTarget("v1"),
         (s: ForgeContractSubject) => s.api.readTree("1".repeat(40)),
         (s: ForgeContractSubject) => s.api.readBlob("1".repeat(40)),
       ]) {

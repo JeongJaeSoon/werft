@@ -1,5 +1,12 @@
 import { z } from "zod";
 import {
+  FILE_IDS_DESCRIPTION,
+  MESSAGE_BLANK,
+  messageFileIdsSchema,
+  messageWithFilesInputSchema,
+  saysSomething,
+} from "../domain/message-files-input.ts";
+import {
   agentIdSchema,
   agentReleaseIdSchema,
   paginationQuerySchema,
@@ -17,10 +24,8 @@ import {
   sessionRelationSchema,
   sessionTitleSchema,
 } from "./session.ts";
-import { windowEdgeSchema } from "./timeline.ts";
-
-/** How long an answer is waited for before the overview tells of it. */
-export const LONG_WAIT_MINUTES = 30;
+import { LONG_WAIT_MINUTES, windowEdgeSchema } from "./timeline.ts";
+import { sessionMessageSchema } from "./turn.ts";
 
 // What a client sends about sessions. Apart from session.ts so a browser that
 // only reads answers does not download these.
@@ -81,7 +86,10 @@ const createSessionFieldsSchema = z.strictObject(
         description:
           "Accepted and ignored: a skill is on or off for the agent, and every session of the agent, from the web, Slack or the API, gets the same skills. The session runs with the bundles its workspace and agent require, unless one is forbidden; a required one that cannot be given refuses the create with `UNSUPPORTED_CAPABILITY`, `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create. The resolved list is fixed at create and returned as `extensions`.",
       }),
-    message: messageInputSchema,
+    message: messageWithFilesInputSchema,
+    file_ids: messageFileIdsSchema.optional().meta({
+      description: FILE_IDS_DESCRIPTION,
+    }),
     agent_id: agentIdSchema.optional().meta({
       description:
         "The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Required, but for a preview, which sends `settings_id` instead. An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as settings that are not there do.",
@@ -96,7 +104,7 @@ const createSessionFieldsSchema = z.strictObject(
     }),
     preview: z.boolean().optional().meta({
       description:
-        "Starts a preview: the agent's admin tries the settings `settings_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the settings' agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for settings that are not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
+        "Starts a preview: the agent's manager tries the settings `settings_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the settings' agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for settings that are not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
     }),
     share_scope: newSessionShareScopeSchema.optional().meta({
       description:
@@ -121,6 +129,7 @@ const createSessionFieldsSchema = z.strictObject(
 );
 
 export const createSessionRequestSchema = createSessionFieldsSchema
+  .refine(saysSomething, MESSAGE_BLANK)
   .refine((body) => body.preview === true || body.agent_id !== undefined, {
     message: "Send agent_id",
     path: ["agent_id"],
@@ -149,6 +158,15 @@ export type CarrySessionRequest = z.infer<typeof carrySessionRequestSchema>;
 export const updateSessionRequestSchema = z
   .object({ title: sessionTitleSchema })
   .strict();
+export const postSessionMessageRequestSchema = sessionMessageSchema
+  .extend({
+    message: messageWithFilesInputSchema,
+    file_ids: messageFileIdsSchema
+      .optional()
+      .meta({ description: FILE_IDS_DESCRIPTION }),
+    mode: z.literal("enqueue").default("enqueue"),
+  })
+  .refine(saysSomething, MESSAGE_BLANK);
 export const SESSION_SEARCH_MAX_CHARS = 200;
 function commaSeparatedValues(values: readonly string[]) {
   const value = `(?:${values.join("|")})`;
@@ -214,5 +232,8 @@ export const countSessionsQuerySchema = sessionFilterQuerySchema.extend({
 export type PermissionWaitRequest = z.infer<typeof permissionWaitRequestSchema>;
 export type CreateSessionRequest = z.infer<typeof createSessionRequestSchema>;
 export type UpdateSessionRequest = z.infer<typeof updateSessionRequestSchema>;
+export type PostSessionMessageRequest = z.infer<
+  typeof postSessionMessageRequestSchema
+>;
 export type ListSessionsQuery = z.infer<typeof listSessionsQuerySchema>;
 export type CountSessionsQuery = z.infer<typeof countSessionsQuerySchema>;

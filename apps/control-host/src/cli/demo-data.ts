@@ -16,7 +16,7 @@ import {
 
 // Agents, sessions and their outputs for the demo accounts to look at
 // (docs/quickstart.md "웹 콘솔 데모 계정"). Everything goes through the
-// public API as the demo admin and member would, against the fake model.
+// public API as the demo owner and member would, against the fake model.
 
 // compose.local.yml's fake-messages service: the only provider a demo
 // session may call.

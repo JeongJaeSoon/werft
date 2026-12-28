@@ -44,7 +44,7 @@ export type BootstrapInput = {
   workspaceId: string;
   workspaceSlug: string;
   workspaceName: string;
-  /** sha256 of the setup link's token; the link is deleted with the admin. */
+  /** sha256 of the setup link's token; the link is deleted with the owner. */
   setupTokenHash: Uint8Array;
   /**
    * The receipt's id: `recover_owner` when an owner is recovered, else
@@ -53,7 +53,7 @@ export type BootstrapInput = {
   receiptId: string;
   /** The HTTP request that spent the link; null for the demo accounts. */
   requestId: string | null;
-  /** The admin's kind=password login method, unless it already has one. */
+  /** The owner's kind=password login method, unless it already has one. */
   loginMethodId: string;
 };
 
@@ -96,9 +96,9 @@ export type IssuePasswordResetInput = {
 /**
  * `not_found`: the target is not a live member of the workspace, or has no
  * password to reset.
- * `issuer_changed`: the issuer stopped being a live admin, or their password
+ * `issuer_changed`: the issuer stopped being a live owner, or their password
  * changed, after it was checked. `admin_elsewhere`: the target administers
- * another workspace, which this workspace's admins have no say over.
+ * another workspace, which this workspace's owners have no say over.
  */
 export type IssuePasswordResetResult =
   | { outcome: "issued"; expiresAt: Date }
@@ -121,8 +121,8 @@ export type TransferPrimaryOwnerInput = {
 
 /**
  * `not_primary_owner`: the sender no longer is one. `not_live_admin`: the
- * recipient is not a live admin of this workspace. `no_password`: passwords
- * are closed, so only an admin who has one can take the role on.
+ * recipient is not a live owner of this workspace. `no_password`: passwords
+ * are closed, so only an owner who has one can take the role on.
  */
 export type TransferPrimaryOwnerResult = {
   outcome:
@@ -261,9 +261,9 @@ export type PrimaryOwnerGiven = {
 /** `byName` is null when nobody here did it: Slack ended the app's token. */
 export type NoticesEnded = { at: Date; byName: string | null };
 /**
- * Who became an admin, and by whom: a person who changed their role or
+ * Who became an owner, and by whom: a person who changed their role or
  * invited them, or with null the server's operator. `own_invite`: by an invite
- * of the person who is told. `you_by_…`: the new admin is the person who is
+ * of the person who is told. `you_by_…`: the new owner is the person who is
  * told.
  */
 export type NewAdminFacts = {
@@ -311,7 +311,7 @@ export interface IdentityStore {
    */
   teamManagersMadeAt(workspaceId: string, since: Date): Promise<Date | null>;
   /**
-   * This person's personal keys that another admin revoked after `since`,
+   * This person's personal keys that another owner revoked after `since`,
    * newest first. A key they revoked themselves is not among them.
    */
   keysRevokedByAdmin(
@@ -335,7 +335,7 @@ export interface IdentityStore {
     since: Date,
   ): Promise<NoticesEnded | null>;
   /**
-   * The admins made after `since` that this person, an admin, is told of,
+   * The owners made after `since` that this person, an owner, is told of,
    * newest first: neither a role they changed, nor their own joining, nor
    * those from before they were one.
    */
@@ -475,9 +475,9 @@ export type RevokeInviteResult =
 export type ChangeRoleResult =
   | { outcome: "changed" | "unchanged"; member: MemberRecord }
   | { outcome: "not_found" | "last_owner" | "actor_inactive" }
-  /** Whoever alone signs in with a password while that is closed stays an admin. */
+  /** Whoever alone signs in with a password while that is closed stays an owner. */
   | { outcome: "emergency_login" }
-  /** The primary owner stays a live admin; the role moves off them first. */
+  /** The primary owner stays a live owner; the role moves off them first. */
   | { outcome: "primary_owner" }
   // What `memberVerdict` refuses.
   | {

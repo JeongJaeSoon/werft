@@ -14,8 +14,13 @@ import {
   sessionsQuery,
   waitingSessionsQuery,
 } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
-import { guidanceFor } from "@werft-ai/react/components";
+import { useAttachments, useWerft } from "@werft-ai/react";
+import {
+  AttachTextarea,
+  filesUnavailable,
+  guidanceFor,
+  useAttaching,
+} from "@werft-ai/react/components";
 import {
   Button,
   buttonVariants,
@@ -37,7 +42,6 @@ import {
   RadioGroup,
   RadioGroupItem,
   Text,
-  Textarea,
 } from "@werft-ai/ui";
 import { SquarePen } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
@@ -206,6 +210,7 @@ type CreateBody = {
   agent_id: string;
   message: string;
   share_scope: NewSessionShareScope;
+  file_ids?: string[];
 };
 
 // The order the choice reads in; the record keeps a new value from going
@@ -347,7 +352,8 @@ export function NewSessionButton({
 }) {
   const { agentId, reason, line } = start;
   const { t, locale } = useI18n();
-  const { client } = useWerft();
+  const { client, messages } = useWerft();
+  const attaching = useAttaching(useAttachments());
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const fieldId = useId();
@@ -400,11 +406,15 @@ export function NewSessionButton({
       if (refusedByServer(error)) unanswered.current = null;
     },
   });
-  const refusal = (error: ApiError) => newSessionRefusal(error, t, locale);
+  const refusal = (error: ApiError) =>
+    filesUnavailable(error)
+      ? messages["attach.lost"]
+      : newSessionRefusal(error, t, locale);
   // A changed choice is another request, under a key of its own.
-  const sameAsUnanswered = () => {
+  const sameAsUnanswered = (files = attaching.ids) => {
     const sent = unanswered.current;
     return sent?.body.message === message &&
+      (sent.body.file_ids ?? []).join() === files.join() &&
       sent.body.share_scope === shareScope
       ? sent
       : null;
@@ -421,26 +431,29 @@ export function NewSessionButton({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (create.isPending) return;
-    if (message.trim() === "") {
+    if (message.trim() === "" && attaching.now.files.length === 0) {
       setBlank(true);
       return;
     }
-    if (tooLong) return;
-    const next =
-      sameAsUnanswered() ??
-      (agentId === null
-        ? null
-        : {
-            key: crypto.randomUUID(),
-            body: {
-              agent_id: agentId,
-              message,
-              share_scope: shareScope,
-            },
-          });
-    if (next === null) return;
-    unanswered.current = next;
-    create.mutate(next);
+    if (tooLong || nothingToSend) return;
+    if (attaching.wait !== undefined) return attaching.say();
+    void attaching
+      .send((ids) => {
+        const next = sameAsUnanswered(ids) ?? {
+          key: crypto.randomUUID(),
+          body: {
+            // `nothingToSend` holds a new request without one back.
+            agent_id: agentId as string,
+            message,
+            share_scope: shareScope,
+            ...(ids.length > 0 ? { file_ids: ids } : {}),
+          },
+        };
+        unanswered.current = next;
+        return create.mutateAsync(next);
+      })
+      // The dialog says why through `create.error`.
+      .catch(() => {});
   };
   return (
     <Dialog
@@ -480,7 +493,8 @@ export function NewSessionButton({
             <FieldLabel htmlFor={fieldId}>
               {t("agent.newSession.message")}
             </FieldLabel>
-            <Textarea
+            <AttachTextarea
+              attaching={attaching}
               id={fieldId}
               rows={5}
               value={message}

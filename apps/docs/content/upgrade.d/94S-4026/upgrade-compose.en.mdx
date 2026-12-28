@@ -1,6 +1,6 @@
 #### The release that renames the roles and changes what team members may do [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
 
-**Stop every `api`, `slack` and `scheduler` before migrate runs.** An `upgrade` that changes the worker image stops the old servers before it runs migrate, so skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run it once with the final release. If an old server is left running, it refuses what a workspace owner does. It lets nobody do more than before the upgrade. On Kubernetes, scale the three to 0 right before you upgrade the control plane ([upgrade the control plane](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
+**Stop every `api`, `slack` and `scheduler` before migrate runs.** An `upgrade` that changes the worker image stops the old servers before it runs migrate, so skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run it once with the final release. If an old server is left running, a workspace owner's sign-in fails on it with a 500. It lets nobody do more than before the upgrade. On Kubernetes, scale the three to 0 right before you upgrade the control plane ([upgrade the control plane](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
 
 This release moves the roles as follows.
 
@@ -9,13 +9,15 @@ This release moves the roles as follows.
 - **Whoever is added to a team gets what the team has.** They see and use the agents the team is responsible for and the sessions shared with the team. Tell your team managers.
 - **Only workspace owners add and remove the people of a team that has a role or an exception.** A permission group given to a team in an earlier release counts. See [teams with a role or an exception](/roles-and-permissions#assigned-teams).
 - **Emails are shown to workspace owners alone.** Anyone else sees names only, in their own team and in an agent's list of managers too.
+- **An email written as a name keeps only the part before `@`.** Whoever has an email in their name is called by that part, and so is every name saved from now on. Each person can choose another name in **My account**. Going back to an earlier release does not bring the previous names back.
 - **Whoever you add to a team after the upgrade is a team member.** A team member uses the agent, reads its records, answers its approval requests, stops it in an emergency and pauses its routines. Team managers decide its settings, connections, channels, API keys and who may use it. See [permissions](/agents/permissions). After the upgrade, pick who stays a manager in each team and make the others team members.
 - **Permission groups in the permission settings become roles.** Everyone can do what they could before. A group inside a role is merged into that role. A group given directly to a team or a person becomes a role of the same name, given to the same team or person. If the name is taken, a number is added, and a group nothing used stays as a role given to no one. You can still import permission documents exported from earlier releases.
 - **Unused setup links are deleted.** Make a new one if you need it.
 - **Where password login is closed, only the primary owner logs in with a password.** If the primary owner has no password, the person chosen earlier stays until the primary owner makes one ([emergency login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)). When it moves to the primary owner, the earlier person is logged out wherever they logged in with a password.
+- **Only the primary owner and workspace owners create a first password for an account that has none.** Changing a password you have, and making one with an invite link or a reset link, stay as they were. To allow company login alone, close password login, and disable people who left in Werft too ([close password login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)).
 - **Change programs that call the API.** Role values, paths, field names and error codes change. A request under an earlier name is refused with `reason_code: renamed` and the new name. Responses carry only the new names. The changed names are in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
 
-If anyone would no longer manage an agent they manage now, migrate fails with the number of them and this migration changes nothing. It locks `users`, `memberships`, `invites`, `agents` and the team tables, and fails if a lock is not granted within 30 seconds. Run it again in that case.
+If anyone would no longer manage an agent they manage now, migrate fails with the number of them and this migration changes nothing. It locks `users`, `memberships`, `invites`, `agents` and the team tables, and fails if a lock is not granted within 30 seconds. Run it again in that case. Do not go back to an earlier release from an upgrade that stopped partway: finish the upgrade first, then run the SQL below.
 
 **To go back to an earlier release, run the SQL below first.** With the images alone rolled back the servers start, but the earlier release does not know the owner role, so nobody can manage the workspace. Stop every server, take a backup, run all of the following at once, then start the earlier release.
 
@@ -40,6 +42,8 @@ DROP TRIGGER memberships_keep_primary_owner_update ON memberships;
 DROP TRIGGER memberships_keep_primary_owner_delete ON memberships;
 DROP TRIGGER team_managers_keep_one ON member_team_members;
 DROP FUNCTION team_managers_keep_one();
+DROP TRIGGER users_name_without_email ON users;
+DROP FUNCTION users_name_without_email();
 ALTER TABLE memberships DROP CONSTRAINT memberships_role_check;
 ALTER TABLE invites DROP CONSTRAINT invites_role_check;
 ALTER TABLE member_team_members DROP CONSTRAINT member_team_members_role_check;
@@ -283,6 +287,6 @@ CREATE INDEX "grants_lookup_idx" ON "grants"
   WHERE "revoked_at" IS NULL;
 
 DELETE FROM drizzle.__drizzle_migrations
-  WHERE created_at IN (1798441201000, 1798441202000, 1798441203000, 1798441204000);
+  WHERE created_at IN (1798473601000, 1798473602000, 1798473603000, 1798473604000, 1798473605000);
 COMMIT;
 ```

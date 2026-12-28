@@ -71,16 +71,27 @@ export type ForgeComment = {
 export class ForgeCredentialError extends OutsideError {
   override readonly name = "ForgeCredentialError";
 
-  /** The gate's failed receipt, when the gate left one. */
   constructor(
     message: string,
+    /** The gate's failed receipt, when the gate left one. */
     readonly receiptId: string | null = null,
     /** Asking again may mend it: no answer, a 5xx or a rate limit. */
     readonly retryable = false,
+    /** GitHub answered that no App may read the repository: asking again
+     * changes nothing until a person gives the access back. */
+    readonly noAccess = false,
+    /** A write GitHub did not answer (`unansweredStatus`): it may have been
+     * done. */
+    readonly unanswered = false,
   ) {
     super("github", message);
   }
 }
+
+/** Whether a failed write's status leaves open that the forge did it: none
+ * came, it was only accepted, or the forge failed after it took it. */
+export const unansweredStatus = (status: number | null | undefined): boolean =>
+  status == null || status === 202 || status === 408 || status >= 500;
 
 /** GitHub names are case-insensitive, so a map over repositories keys on this. */
 export const repoKeyOf = (repo: RepoRef): string =>

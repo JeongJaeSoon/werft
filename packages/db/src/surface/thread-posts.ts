@@ -353,7 +353,7 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           },
           requestId: parseRequestId(input.requestId),
         };
-        // Who posted and where; never the text, which an administrator
+        // Who posted and where; never the text, which an owner
         // reading receipts is not shown.
         const result = {
           attempt_id: attemptId,

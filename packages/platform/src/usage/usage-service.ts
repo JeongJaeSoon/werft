@@ -627,6 +627,7 @@ export function createUsageService(deps: {
         },
         refreshed_at: outcomes.readAt.toISOString(),
         ...figures(outcomes),
+        pull_requests_ever: outcomes.pullRequestsEver,
         ...(query.group_by === "agent"
           ? {
               groups: outcomes.groups.map((group) => ({
@@ -899,7 +900,7 @@ export function createUsageService(deps: {
     },
 
     // Each person's own conversation calls, the workspace's or one agent's:
-    // for the workspace's managers alone, never an agent's admins. Another
+    // for the workspace's owners alone, never an agent's managers. Another
     // workspace's agent is not found, whoever asks.
     async getUsagePeople(
       actor: Caller,
@@ -945,7 +946,7 @@ export function createUsageService(deps: {
       };
     },
 
-    // Every team's figures side by side, so for the workspace's admins alone,
+    // Every team's figures side by side, so for the workspace's owners alone,
     // with a team or an agent named too.
     async getUsageSeatTime(
       actor: Caller,
@@ -975,7 +976,7 @@ export function createUsageService(deps: {
     },
 
     // The scope decides whose sessions count, the reader which of them this
-    // caller may see: an admin is not shown a session that is not open to them.
+    // caller may see: an owner is not shown a session that is not open to them.
     async getUsageSessions(
       actor: Caller,
       query: UsageSessionsQuery,

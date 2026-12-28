@@ -1,9 +1,0 @@
-{
-  "title": "Reference",
-  "pages": [
-    "index",
-    "api-guide",
-    "http-api",
-    "external:[HTTP API (Scalar)](/api/)"
-  ]
-}

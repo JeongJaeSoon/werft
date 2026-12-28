@@ -50,13 +50,13 @@ describe("principal and scopes", () => {
     ).toBe(false);
   });
 
-  test("an admin gets every scope; a member everything but recovery", () => {
+  test("an owner gets every scope; a member everything but recovery", () => {
     expect(scopesForRole("owner")).toEqual(SESSION_SCOPE_VALUES);
     expect(scopesForRole("member")).not.toContain("sessions:recover");
     expect(scopesForRole("member")).toContain("sessions:approve");
   });
 
-  test("only an admin can hold recovery", () => {
+  test("only an owner can hold recovery", () => {
     for (const [role, holds] of [
       ["owner", true],
       ["member", false],
@@ -147,7 +147,7 @@ describe("principal and scopes", () => {
 });
 
 describe("isWorkspaceManager", () => {
-  test("an admin manages the workspace; a member, no role and an unknown role do not", () => {
+  test("an owner manages the workspace; a member, no role and an unknown role do not", () => {
     expect(isWorkspaceManager("owner")).toBe(true);
     expect(isWorkspaceManager("member")).toBe(false);
     expect(isWorkspaceManager(null)).toBe(false);

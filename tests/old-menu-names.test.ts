@@ -15,8 +15,6 @@ const DEFINITIONS = [
 // The only lines that may match. The test expects exactly these, so an entry
 // whose line changes or moves has to be updated or removed.
 const ALLOWED_LINES = [
-  // The docs sidebar group for the GitHub and Slack pages, not a settings menu.
-  "apps/docs/content/docs/integrations/meta.en.json:2",
   // Still says "작업 중" until the open pull requests that rewrite the ui
   // gallery merge.
   "packages/ui/src/__fixtures__/app-nav-examples.tsx:139",

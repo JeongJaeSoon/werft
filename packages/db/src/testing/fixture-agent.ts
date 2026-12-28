@@ -1,4 +1,4 @@
-// Test fixtures only. Every agent is made with an admin row, checked at
+// Test fixtures only. Every agent is made with a manager row, checked at
 // commit, so a fixture agent comes with one in the same transaction: by
 // default a team with no members, which gives no one authority.
 import { randomUUID } from "node:crypto";
@@ -9,7 +9,7 @@ import { rowsOf } from "../statement-rows.ts";
 
 export type FixtureAdmin = { userId: string } | { teamId: string };
 
-/** Inserts the agent and its admin row in one transaction; returns its id. */
+/** Inserts the agent and its manager row in one transaction; returns its id. */
 export async function fixtureAgent(
   db: Database,
   values: typeof agents.$inferInsert,
@@ -78,8 +78,8 @@ export async function fixtureAgent(
 /**
  * Turns one raw `INSERT INTO agents …` statement (optionally after a WITH list,
  * without RETURNING) into a single statement that also gives each inserted
- * agent a new team with no members as its admin, so it holds in autocommit.
- * A row an upsert only updated (xmax <> 0) already had its admin and gets none.
+ * agent a new team with no members as its owner, so it holds in autocommit.
+ * A row an upsert only updated (xmax <> 0) already had its owner and gets none.
  */
 export function withAdminTeam(insert: string): string {
   const text = insert.trim().replace(/;$/, "");

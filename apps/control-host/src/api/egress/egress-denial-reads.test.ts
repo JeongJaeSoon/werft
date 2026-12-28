@@ -36,7 +36,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 // Who reads the refused destinations folded by agent, and the allowed
 // addresses of one agent, over the real policy and stores: the workspace's
-// admins all of them, an agent's admins that agent's alone, anyone else
+// owners all of them, an agent's managers that agent's alone, anyone else
 // nothing, and no one another workspace's.
 
 let pool: PGlite;
@@ -231,7 +231,7 @@ const OFF_THE_LISTS = {
 };
 
 describe("the workspace's refused destinations", () => {
-  test("an admin reads one line per agent, host and port, the latest first, none of another workspace", async () => {
+  test("an owner reads one line per agent, host and port, the latest first, none of another workspace", async () => {
     expect(
       await denials.listWorkspaceEgressDenials(admin(), { limit: 50 }),
     ).toEqual({
@@ -312,7 +312,7 @@ describe("the workspace's refused destinations", () => {
     ).rejects.toBeInstanceOf(InvalidCursorError);
   });
 
-  test("a member is refused, an agent's admin among them, and so is an API key", async () => {
+  test("a member is refused, an agent's manager among them, and so is an API key", async () => {
     for (const reader of [member(), agentAdmin(), adminKey()]) {
       expect(
         (
@@ -324,7 +324,7 @@ describe("the workspace's refused destinations", () => {
     }
   });
 
-  test("another workspace's admin reads only their own", async () => {
+  test("another workspace's owner reads only their own", async () => {
     const page = await denials.listWorkspaceEgressDenials(adminB(), {
       limit: 50,
     });
@@ -335,7 +335,7 @@ describe("the workspace's refused destinations", () => {
 });
 
 describe("one agent's refused destinations", () => {
-  test("the agent's admin reads that agent's lines alone", async () => {
+  test("the agent's manager reads that agent's lines alone", async () => {
     const page = await denials.listAgentEgressDenials(
       agentAdmin(),
       agentsOf.a1,
@@ -354,7 +354,7 @@ describe("one agent's refused destinations", () => {
     ]);
   });
 
-  test("[보안] the agent's admin reads those of its present managing team's time, a workspace admin all", async () => {
+  test("[보안] the agent's manager reads those of its present managing team's time, a workspace owner all", async () => {
     // A turn that went on through the change, refused before it and after.
     await pool.query(
       "UPDATE egress_denials SET first_at = $1, last_at = $2 WHERE created_at = $3",
@@ -379,7 +379,7 @@ describe("one agent's refused destinations", () => {
     ]);
   });
 
-  test("the agent's admin may not read another agent's, nor a member any", async () => {
+  test("the agent's manager may not read another agent's, nor a member any", async () => {
     expect(
       (
         await refusal(
@@ -398,7 +398,7 @@ describe("one agent's refused destinations", () => {
     ).toBe("FORBIDDEN");
   });
 
-  test("another workspace's agent is no agent of this one, even to an admin", async () => {
+  test("another workspace's agent is no agent of this one, even to an owner", async () => {
     expect(
       (
         await refusal(
@@ -447,7 +447,7 @@ describe("one agent's allowed addresses, read only", () => {
     }
   });
 
-  test("the agent's admin reads the whole workspace's and the agent's own, not another agent's", async () => {
+  test("the agent's manager reads the whole workspace's and the agent's own, not another agent's", async () => {
     const listed = await destinations.listOfAgent(agentAdmin(), agentsOf.a1);
     expect(listed.items.map((item) => [item.agent_id, item.host])).toEqual([
       [null, "api.example.com"],
@@ -455,7 +455,7 @@ describe("one agent's allowed addresses, read only", () => {
     ]);
   });
 
-  test("a member is refused, and so is the agent's admin on another agent", async () => {
+  test("a member is refused, and so is the agent's manager on another agent", async () => {
     expect(
       (await refusal(destinations.listOfAgent(member(), agentsOf.a1))).code,
     ).toBe("FORBIDDEN");
@@ -618,7 +618,7 @@ describe("one agent's allowed addresses, read only", () => {
     ).toBe(false);
   });
 
-  test("[보안] an agent's admin reads no use of before its present managing team came to it, a workspace admin does", async () => {
+  test("[보안] an agent's manager reads no use of before its present managing team came to it, a workspace owner does", async () => {
     await reached("api.example.com", "2026-12-08");
     await cameToItsTeam(db, agentsOf.a1, new Date("2026-12-09T00:00:00.000Z"));
     expect((await lastUses(agentAdmin()))[0]).toEqual([
@@ -631,7 +631,7 @@ describe("one agent's allowed addresses, read only", () => {
     ]);
   });
 
-  test("another workspace's agent is 404, even to an admin", async () => {
+  test("another workspace's agent is 404, even to an owner", async () => {
     expect(
       (await refusal(destinations.listOfAgent(admin(), agentsOf.b1))).code,
     ).toBe("NOT_FOUND");

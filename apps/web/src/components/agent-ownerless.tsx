@@ -34,7 +34,7 @@ export const ownerlessAgentsQuery = (client: ApiClient) => ({
   retry: false as const,
 });
 
-/** For those who may name an admin only: the agents without one. */
+/** For those who may name a manager only: the agents without one. */
 export function useOwnerlessAttention(): Attention {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -59,7 +59,7 @@ export function OwnerlessBadge({
 
 /**
  * The detail page's warning on an agent no one administers, which keeps
- * running: the way to the admins tab where someone is named.
+ * running: the way to the owners tab where someone is named.
  */
 export function OwnerlessAlert({
   agent,
@@ -88,7 +88,7 @@ export function OwnerlessAlert({
 }
 
 /**
- * For the agent's admins: how many of its open sessions have a requester who
+ * For the agent's managers: how many of its open sessions have a requester who
  * left, linking to the session list filtered to them.
  */
 export function DepartedRequesterSessions({

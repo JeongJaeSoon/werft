@@ -267,7 +267,7 @@ describe("which client a workspace links with", () => {
 });
 
 describe("making the link app on purpose", () => {
-  test("an admin makes it once; asking again returns it", async () => {
+  test("an owner makes it once; asking again returns it", async () => {
     const { service, creates } = await setup();
     const first = await service.createLinkApp(user("owner"), {
       replace_uncertain: false,
@@ -316,7 +316,7 @@ describe("making the link app on purpose", () => {
     expect(creates()).toBe(0);
   });
 
-  test("an admin with no config token is told it is the token", async () => {
+  test("an owner with no config token is told it is the token", async () => {
     const { service } = await setup({ register: false });
     expect(
       (

@@ -3,7 +3,7 @@ title: "Choose an installation method and pre-flight checklist"
 description: "Choose an installation path for your environment and verify console settings after setup"
 pageId: "P01"
 docType: "Explanation"
-audience: "First-time installation operators"
+audience: "First-time installers"
 outcome: "Choose an installation path for your operating environment"
 ---
 
@@ -23,11 +23,11 @@ To upgrade an existing installation, follow [Upgrade Compose](/run-server/self-h
 
 ## Post-install configuration checklist [#설치-뒤-설정-점검]
 
-For remote users, complete [access](/run-server/self-hosting/access), [the first admin and keys](/run-server/self-hosting/users-and-keys), and [model connections](/run-server/self-hosting/model-connections) in order. The workspace is created alongside the first admin; there is no separate console screen to create a workspace. Readiness checks verify database, schema, and configuration only, so walk through these console settings after installation.
+For remote users, complete [access](/run-server/self-hosting/access), [the first owner and keys](/run-server/self-hosting/users-and-keys), and [model connections](/run-server/self-hosting/model-connections) in order. The workspace is created alongside the first owner; there is no separate console screen to create a workspace. Readiness checks verify database, schema, and configuration only, so walk through these console settings after installation.
 
 | Step | Setting to verify | Console path | Reference |
 | --- | --- | --- | --- |
-| 1 | First admin sign-in | `/login` | [Create the first admin](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
+| 1 | First owner sign-in | `/login` | [Create the first owner](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | Model connection and default model | `/settings/workspace/model-connections` | [Console connections and models](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
 | 3 | Teams, member invites, and roles | `/members/teams`, `/members` | [Members](/members), [Permissions](/agents/permissions) |
 | 4 | Agent creation, card edits, and publish | `/agents/new`, `/agents/<agent-id>?tab=settings` | [Create an agent](/agents/create), [Instructions and roles](/agents/instructions-and-roles) |
@@ -39,11 +39,11 @@ For remote users, complete [access](/run-server/self-hosting/access), [the first
 
 Use date-stamped names (such as `setup-test-1205`) for test teams, agents, and connections so they stay separate from production data. After connecting Slack, link your account at `/settings/linked-accounts/slack` and test both thread approval cards and channel emergency stop ([Use agents in Slack](/integrations/slack-use)).
 
-A workspace admin stops all of the workspace's work at once with **Emergency-stop every agent** under **Settings > Organization > General** (`POST /v1/workspaces/{id}/emergency-stop`), and turns it back on with **Turn on** in the same place (`POST /v1/workspaces/{id}/reenable`). Both need a reason, must come from a signed-in admin, and refuse API keys. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`. While it holds, new sessions, session input and egress calls are refused with `reason_code: workspace_stopped` ([Session lifecycle](/sessions/lifecycle)). The stop blocks everything only once every api pod runs the new version. During a rollout, an old-version api pod can still accept a new session, session input or egress call of a stopped workspace, so if you must stop a workspace mid-upgrade, check again after the rollout finishes that the stop is holding.
+A workspace owner stops all of the workspace's work at once with **Emergency-stop every agent** under **Settings > Organization > General** (`POST /v1/workspaces/{id}/emergency-stop`), and turns it back on with **Turn on** in the same place (`POST /v1/workspaces/{id}/reenable`). Both need a reason, must come from a signed-in owner, and refuse API keys. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`. While it holds, new sessions, session input and egress calls are refused with `reason_code: workspace_stopped` ([Session lifecycle](/sessions/lifecycle)). The stop blocks everything only once every api pod runs the new version. During a rollout, an old-version api pod can still accept a new session, session input or egress call of a stopped workspace, so if you must stop a workspace mid-upgrade, check again after the rollout finishes that the stop is holding.
 
 ### Agent monthly budget [#팀-월-예산-한도]
 
-The monthly budget in an agent's settings (`/agents/<agent-id>?tab=settings`) applies to that agent's model calls. It is $0 until an admin sets it, and an agent with a budget of $0 does not run for anyone. Work the agent starts itself (routines, watched items, first introductions in a channel, and judging messages that do not mention it) does not start once 80% of the budget is used.
+The monthly budget in an agent's settings (`/agents/<agent-id>?tab=settings`) applies to that agent's model calls. It is $0 until an owner sets it, and an agent with a budget of $0 does not run for anyone. Work the agent starts itself (routines, watched items, first introductions in a channel, and judging messages that do not mention it) does not start once 80% of the budget is used.
 
 Work a person starts on the web, via a linked Slack account, or with an API key, and mentions from other bots, count against the same agent budget and stop at 100%. When a budget account rejects a model call, Slack posts a single notice line and does not retry automatically.
 
@@ -59,10 +59,18 @@ Before you put company data in, check the following on a validation install. The
 | The WebFetch domain pre-check is off | For each workspace, read **Check the domain with Anthropic before WebFetch** on the **Web search & reading** tab of **Settings > System > Website access**, or `workspace.settings.web_fetch_preflight` in `GET /v1/auth/me` | Off (`false`, the default) |
 | No GitHub App for personal connections (role `personal`) is registered | The App list at `/settings/workspace/integrations/github` ([GitHub](/integrations/github)) | No App for personal connections. The App roles in this version are only `author` (**Author** on screen) and `reviewer` (**Reviewer**). Whether **Member GitHub accounts** is on does not matter for this row |
 | Pushes and GitHub API writes from inside a session also go out under the GitHub App's name, and each request is recorded | On a test repository, have an agent push a branch and open a PR. Check the commit and PR author on GitHub, then open **Audit log** (`/audit-log`) and set **Kind** to **Commands run** ([`gh` and `git push` inside a session](/integrations/github#session-github)) | The commit and PR author is the author App (`<App slug>[bot]`), and each request has its own **push** or **Open PR** row |
+| The person reviews a result from their personal account before it is posted to a channel thread ([Personal account connections](#personal-mcp-accounts)) | **Review of personal account MCP results** under **Settings > Connections & tools > MCP servers**, or `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me` ([Review switch](/agents/permissions#personal-mcp-review)) | **Review every personal account result before posting** is on (`true`). It is off by default |
 | Verdict of the worker isolation check Job | Read `kubectl -n werft-workers logs job/werft-isolation-check`. Use `-n werft` when workers run in the release namespace. An install with `worker.vm.runtimeClassName` set also reads `job/werft-isolation-check-vm` ([Verify](/run-server/self-hosting/kubernetes#확인), [Read the node port lines](/run-server/self-hosting/kubernetes#node-ports)) | The last line of each Job is `isolated` and no `node port` line says `WARNING` or `UNKNOWN`. If one does, record it as differing and write why, even when the Job says `isolated` |
 | Worker node check | [Worker node check](/run-server/self-hosting/worker-nodes#node-check) and step 4 of [Verify](/run-server/self-hosting/kubernetes#확인) | IMDS `HttpTokens` is `required` and the hop limit is `1` (EC2), the dedicated worker node pool has a taint and only worker and DaemonSet Pods run on its nodes, there is no node-local-dns on worker nodes, and the kubelet `podPidsLimit` is set |
 
 The app does not block an LLM service address that is added to the allowed addresses. Those calls do not go through the in-house LiteLLM and do not show up in usage or cost, so this checklist checks that none is there.
+
+### Personal account connections [#personal-mcp-accounts]
+
+Leave personal account connections to MCP servers on (**Personal** under **Connection levels** on the server screen) on a validation install too. There are two things to know when they are on.
+
+- What is received with a personal account stays in a session on this Werft server that only that person can see. Work asked for in a channel thread is also [done in such a session](/agents/permissions#slack-account-card).
+- With the review switch in the checklist on, an answer from work asked for in a channel thread and done with your account is always shown to you first, and is posted only when you choose to post it. With the switch off, an answer of someone who chose **Allow** can be posted without asking if it does not look sensitive.
 
 ### Achievement judge connection [#decisions-connection]
 

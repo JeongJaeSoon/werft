@@ -1,7 +1,9 @@
 import {
   createPostgresAgentPushedBranches,
+  createPostgresPushLooks,
   createPostgresPushTargets,
   createPostgresRetiredPushes,
+  createPostgresSessionOutcomes,
   createPostgresSessionPushes,
   type Database,
   sessionPushLendRefusal,
@@ -9,6 +11,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  createPushLooks,
   createPushSender,
   createRetiredPushes,
   createSessionPush,
@@ -75,13 +78,24 @@ export function wirePushes(
     gate,
     logger,
   }).start();
+  const looks = createPostgresPushLooks(db);
+  const looking = createPushLooks({
+    store: looks,
+    gate,
+    quota: createPostgresSessionOutcomes(db),
+    logger,
+  }).start();
   const grantKey = gitPushGrantKeyOf(deps.secretKey);
   return {
     grantKey,
     records,
+    looks,
     /** The authorizer's listener with a session's `git push` in front. */
     route: (rest: (request: Request) => Promise<Response>) =>
       routeGitPush({ push, grantKey, logger }, rest),
-    loops: [{ name: "retired-pushes", close: () => retired.stop() }],
+    loops: [
+      { name: "retired-pushes", close: () => retired.stop() },
+      { name: "push-looks", close: () => looking.stop() },
+    ],
   };
 }

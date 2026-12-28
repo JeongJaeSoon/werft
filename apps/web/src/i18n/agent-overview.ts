@@ -60,7 +60,7 @@ export const agentOverviewKo = {
   "agent.glance.waiting": "답변 대기",
   "agent.glance.running": "진행 중",
   "agent.glance.costWithheld":
-    "워크스페이스 어드민과 에이전트 관리자만 볼 수 있음",
+    "워크스페이스 오너와 에이전트 관리자만 볼 수 있음",
   "agent.glance.costPartial": "일부 미집계",
   "agent.people.title": "사람",
   "agent.people.more": "외 {count}명",
@@ -132,7 +132,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.share.privateHint":
     "Only you can see it. MCP servers you connected are called with your own account. To carry on with your team later, open a new team session.",
   "agent.newSession.share.teamHint":
-    "This agent's responsible team and admins can see it. MCP servers are called with the agent's account while everyone who had a say is on that team or an admin.",
+    "This agent's responsible team and managers can see it. MCP servers are called with the agent's account while everyone who had a say is on that team or a manager.",
   "agent.newSession.share.teamsHint":
     "The people of these teams can see it: {teams}. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
   "agent.newSession.share.workspaceHint":
@@ -154,7 +154,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.glance.waiting": "Waiting for an answer",
   "agent.glance.running": "In progress",
   "agent.glance.costWithheld":
-    "Only workspace admins and the agent's admins can see this",
+    "Only workspace owners and the agent's managers can see this",
   "agent.glance.costPartial": "Partial",
   "agent.people.title": "People",
   "agent.people.more": "+{count}",
@@ -228,7 +228,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.glance.waiting": "回答待ち",
   "agent.glance.running": "進行中",
   "agent.glance.costWithheld":
-    "ワークスペース管理者とエージェント管理者のみ表示できます",
+    "ワークスペースオーナーとエージェント管理者のみ表示できます",
   "agent.glance.costPartial": "一部未集計",
   "agent.people.title": "人",
   "agent.people.more": "ほか{count}人",

@@ -104,7 +104,7 @@ const candidate = (who: Who): ApproverCandidate => ({
 describe("who answers a tool permission or question, by where it was asked", () => {
   // The owner's table: a public channel's other people only look; a private
   // channel's approvers must be in it; a DM is its requester's alone; a
-  // scheduled run has no requester, so its agent's admins answer.
+  // scheduled run has no requester, so its agent's managers answer.
   const TABLE: Record<ApprovalPlace, Record<Who, boolean>> = {
     private_session: {
       requester: true,
@@ -191,13 +191,13 @@ describe("who answers a tool permission or question, by where it was asked", () 
     }
   });
 
-  test("the console tells the requester and a scheduled run its agent's admins", () => {
+  test("the console tells the requester and a scheduled run its agent's managers", () => {
     expect(approverRule("console").notify).toBe("requester");
     expect(approverRule("scheduled").notify).toBe("agent_admins");
     expect(approverRule("public_channel").notify).toBeNull();
   });
 
-  test("an agent's admin is asked about only where the table names them", async () => {
+  test("an agent's manager is asked about only where the table names them", async () => {
     let asked = 0;
     const person = {
       userId: PEOPLE.other,

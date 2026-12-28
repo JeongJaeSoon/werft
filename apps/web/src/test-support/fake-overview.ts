@@ -45,7 +45,7 @@ const member = (user_id: string) => ({
   created_at: "2026-10-01T00:00:00.000Z",
 });
 
-/** A workspace admin whose first steps are all done, so none are listed. */
+/** A workspace owner whose first steps are all done, so none are listed. */
 export const settledAdmin = {
   "GET /v1/auth/me": () => json(200, me()),
   "GET /v1/members": () =>
@@ -169,7 +169,7 @@ export const monthOf = (
     unpriced_model: null,
   }) as AgentBudgetLimitResponse;
 
-/** The list a workspace admin reads every agent's month from. */
+/** The list a workspace owner reads every agent's month from. */
 export const budgetList =
   (
     ...rows: readonly (readonly [

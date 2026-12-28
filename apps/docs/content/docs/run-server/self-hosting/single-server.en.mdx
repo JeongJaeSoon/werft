@@ -3,7 +3,7 @@ title: "Install a production single server"
 description: "Check readiness on a server using persistent S3"
 pageId: "P02"
 docType: "Installation"
-audience: "Linux installation operators"
+audience: "Linux installers"
 outcome: "Check readiness on a server using persistent S3"
 ---
 
@@ -221,13 +221,13 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh deploy "$DEPLOYMENT_DIR/release.jso
 
 During `deploy` the scheduler checks the quota once more, and it finishes when every service is healthy. The object store type cannot be changed after the first `deploy`.
 
-2. Write a one-time setup link for the first admin to a file. Pick a file name in `DEPLOYMENT_DIR` that does not exist yet; the bundle directory is refused because of `SHA256SUMS` verification. The file is created with mode `0600`, and the terminal prints only its path and expiry time.
+2. Write a one-time setup link for the first owner to a file. Pick a file name in `DEPLOYMENT_DIR` that does not exist yet; the bundle directory is refused because of `SHA256SUMS` verification. The file is created with mode `0600`, and the terminal prints only its path and expiry time.
 
 ```bash
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-Open `accept_url` from the file (if absent, the console address followed by `accept_path`) and create the admin with the given email. For hosts without a browser and the file format, see [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys). A link works once and expires after 24 hours. If it is lost or expired, issue a new one under a new file name, which invalidates the old link. Once an admin exists, the command makes no link and exits with code 1.
+Open `accept_url` from the file (if absent, the console address followed by `accept_path`) and create the owner with the given email. For hosts without a browser and the file format, see [Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys). A link works once and expires after 24 hours. If it is lost or expired, issue a new one under a new file name, which invalidates the old link. Once an owner exists, the command makes no link and exits with code 1.
 
 3. The response server starts along with the rest. It is the process that answers Slack mentions and direct messages right away, and settings and commands call it the conversation runtime. To leave it out, add `--no-conversation-runtime` to `deploy`, `upgrade` or `start`; to turn it back on, add `--conversation-runtime` to `upgrade` or `start`. The choice also applies to later `start` and `upgrade` runs. If an `upgrade` stopped because of the runtime, run the `upgrade` with the same manifest again with `--no-conversation-runtime` to finish it.
 
@@ -274,7 +274,7 @@ Manage a healthy installation with [Stop, restart, and remove Compose](/run-serv
 
 ## Next steps [#다음에-읽을-곳]
 
-[Access](/run-server/self-hosting/access) → [First admin and keys](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). Configure [backup and restore](/run-server/self-hosting/backup-and-restore) before starting operations.
+[Access](/run-server/self-hosting/access) → [First owner and keys](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). Configure [backup and restore](/run-server/self-hosting/backup-and-restore) before starting operations.
 
 ## Previous URLs [#이전-주소-안내]
 
@@ -329,7 +329,7 @@ Manage a healthy installation with [Stop, restart, and remove Compose](/run-serv
 <a id="7-最初の-owner-と-api-key" />
 <a id="7-첫-owner와-api-key" />
 
-[Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
+[Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
 
 <a id="8-enter-the-model-key" />
 <a id="alternative-put-the-model-key-in-an-environment-variable" />

@@ -219,7 +219,7 @@ test("a thread's line links its session only where the line asks for it", async 
 
 // The row has no session of its own (an image from before the kind would
 // close it); the link to the session it tells of is in its body.
-describe("a line to an agent's admin", () => {
+describe("a line to an agent's manager", () => {
   test("goes to the app's DM with them, with the link of the session named in its body", async () => {
     const sessionId = crypto.randomUUID();
     const sent = await deliver(

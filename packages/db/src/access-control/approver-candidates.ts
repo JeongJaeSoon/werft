@@ -1,8 +1,5 @@
-import {
-  WORKSPACE_MANAGER_ROLES,
-  type WorkspaceRole,
-} from "@werft-ai/contracts";
-import type { ApproverCandidate } from "@werft-ai/platform";
+import type { WorkspaceRole } from "@werft-ai/contracts";
+import { type ApproverCandidate, rolesHolding } from "@werft-ai/platform";
 import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -57,7 +54,7 @@ export async function* approverCandidatePages(
           eq(memberships.workspaceId, workspaceId),
           isNull(memberships.disabledAt),
           or(
-            inArray(memberships.role, [...WORKSPACE_MANAGER_ROLES]),
+            inArray(memberships.role, rolesHolding("agent.manage")),
             requester === null ? undefined : eq(memberships.userId, requester),
             agent === null
               ? undefined

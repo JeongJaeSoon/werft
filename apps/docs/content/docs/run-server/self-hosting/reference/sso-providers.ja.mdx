@@ -3,7 +3,7 @@ title: "SSO プロバイダーごとの値と理由コード"
 description: "プロバイダーごとの入力値と画面の理由コードを調べます"
 pageId: "P36"
 docType: "レファレンス"
-audience: "設置の管理者"
+audience: "プライマリーオーナー"
 outcome: "プロバイダーごとの入力値と画面の理由コードを調べます"
 ---
 
@@ -247,7 +247,7 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `test_login_provider` | テストログインの合格 |
 | `enable_login_provider`, `disable_login_provider` | オン、オフ（切ったセッション数） |
 | `set_password_login` | パスワードログインを開く・閉じる |
-| `set_emergency_admin` | 緊急管理者の変更。今は記録されず、以前のバージョンの記録にだけあります |
+| `set_emergency_admin` | 緊急ログイン担当（以前の設定）の変更。今は記録されず、以前のバージョンの記録にだけあります |
 | `set_credential_lifetimes` | ログインと API key の最大有効期間の変更 |
 | `apply_credential_lifetimes` | 有効期限のない API key に 30 日後の期限を付ける |
 | `link_login_method`, `unlink_login_method` | アカウントの接続、解除。画面から接続した場合、`result` の `confirmed_with` は本人確認に使ったもの（`password`、`provider`）で、確認できなかった場合は `null` です。パスワードと証拠の値は残しません |

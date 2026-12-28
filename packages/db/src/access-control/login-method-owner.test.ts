@@ -35,7 +35,7 @@ async function admin(workspaceId: string) {
   return id;
 }
 
-test("every login-method write is refused to an admin who is no longer the primary owner", async () => {
+test("every login-method write is refused to an owner who is no longer the primary owner", async () => {
   const workspaceId = randomUUID();
   await db
     .insert(schema.workspaces)
