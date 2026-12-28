@@ -6,8 +6,6 @@ import type {
   SessionUsageResponse,
 } from "@werft-ai/contracts";
 import {
-  BUDGET_ACCOUNT_EVENT_MESSAGES,
-  BUDGET_SHORT_EVENT_MESSAGES,
   CLOSING_ADMISSION_STATES,
   ENDED_ADMISSION_STATES,
   isCutOffTurnReason,
@@ -82,10 +80,10 @@ import {
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
 import { LaunchRecords } from "./launch-records.tsx";
+import { focusLost } from "./request-focus.ts";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
 import {
-  focusLost,
   PendingAnswers,
   RecoveryDecisions,
   type SessionActionProps,
@@ -114,6 +112,7 @@ import {
   SessionHeadLine,
   SessionInfo,
 } from "./session-info.tsx";
+import { BudgetExceeded, CheckpointHeld } from "./session-limits.tsx";
 import {
   blockedReason,
   SessionBlocked,
@@ -130,6 +129,8 @@ import {
   startsOver,
 } from "./session-stopped.tsx";
 import type { SessionWatching } from "./session-watching.ts";
+import { WorkSteps } from "./talk-steps.tsx";
+import type { ThreadTalk } from "./talk-threads.tsx";
 import { useBlockText } from "./text.ts";
 import { instructionOf, SessionBriefs } from "./turn-words.tsx";
 
@@ -240,6 +241,19 @@ export interface SessionDetailProps extends SessionActionProps {
    * its creator's.
    */
   readonly viewerUserId?: string | undefined;
+  /**
+   * The session as a thread beside the conversation its work came from: the
+   * chat and the composer alone, under a head that is the host's.
+   */
+  readonly thread?:
+    | {
+        readonly talk: ThreadTalk;
+        /** Scrolls with the chat, first in it. */
+        readonly lead?: ReactNode;
+        /** Takes the reader's words once the session has ended. */
+        readonly foot: ReactNode;
+      }
+    | undefined;
 }
 
 /** The side panel's tabs; the conversation is always in the middle. */
@@ -302,6 +316,7 @@ export function SessionDetail({
   budgetZeroSaid = false,
   longAway = false,
   viewerUserId,
+  thread,
   unavailable,
   refusal,
 }: SessionDetailProps) {
@@ -432,14 +447,12 @@ export function SessionDetail({
     ) : (
       renderError(session.error, () => void session.refetch())
     );
-    return (
-      <PageFrame>
-        {hidden &&
-        notFoundDetails(session.error)?.reason_code === "conversation_hidden"
-          ? hidden(words)
-          : words}
-      </PageFrame>
-    );
+    const page =
+      hidden &&
+      notFoundDetails(session.error)?.reason_code === "conversation_hidden"
+        ? hidden(words)
+        : words;
+    return thread ? page : <PageFrame>{page}</PageFrame>;
   }
   const working =
     detail.status === "running" ||
@@ -768,28 +781,31 @@ export function SessionDetail({
           className="relative min-h-0 flex-1 overflow-y-auto pb-2 [overflow-anchor:none] md:pt-6"
           onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         >
-          {phone ? head : null}
-          <SessionProgress
-            session={said}
-            steps={steps}
-            now={now}
-            usage={
-              // Nothing spent is not worth a figure.
-              usage.data &&
-              (hasCost(usage.data) || handedCost(given) !== null) ? (
-                <span>
-                  <UsageFigures usage={usage.data} />
-                  <HandedCost given={given} />
-                </span>
-              ) : null
-            }
-          />
+          {thread ? thread.lead : phone ? head : null}
+          {thread ? null : (
+            <SessionProgress
+              session={said}
+              steps={steps}
+              now={now}
+              usage={
+                // Nothing spent is not worth a figure.
+                usage.data &&
+                (hasCost(usage.data) || handedCost(given) !== null) ? (
+                  <span>
+                    <UsageFigures usage={usage.data} />
+                    <HandedCost given={given} />
+                  </span>
+                ) : null
+              }
+            />
+          )}
           <SessionCarried
             key={`carried:${detail.id}`}
             session={detail}
             renderError={renderError}
           />
           <SessionChat
+            sessionId={id}
             events={events.events}
             state={events.state}
             failedAttempts={events.failedAttempts}
@@ -852,6 +868,7 @@ export function SessionDetail({
             watching={watched}
             settled={pending.data?.settled}
             handoffs={handoffs}
+            talk={thread?.talk}
             ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
               <>
@@ -956,10 +973,11 @@ export function SessionDetail({
           ) : foot === "viewer" ? (
             viewer?.(detail, "foot")
           ) : foot === "closed" ? (
-            <ClosedComposer session={detail} />
+            (thread?.foot ?? <ClosedComposer session={detail} />)
           ) : (
             <SessionComposer
               question={asked}
+              placeholder={thread ? t("talk.composer.thread") : undefined}
               joined={joined}
               // A stop on its way is this session's; the draft is kept here.
               key={detail.id}
@@ -980,6 +998,35 @@ export function SessionDetail({
       )}
     </div>
   );
+
+  if (thread) {
+    const withheld = new Set(
+      turns.data?.items.flatMap(({ turn_id, source_deleted_at }) =>
+        source_deleted_at ? [turn_id] : [],
+      ),
+    );
+    return (
+      <>
+        <div className="flex min-w-0 flex-none flex-col gap-2 py-2 empty:hidden">
+          {notice?.(detail)}
+        </div>
+        <WorkSteps
+          key={detail.id}
+          steps={events.workSteps.filter(
+            ({ turnId }) => turnId === null || !withheld.has(turnId),
+          )}
+          going={
+            state === "needs_input"
+              ? "waiting"
+              : state === "running" || state === "queued"
+                ? "working"
+                : "resting"
+          }
+        />
+        {chat}
+      </>
+    );
+  }
 
   // Every tab stays mounted, so the outputs' own reads, a rename being typed
   // and a command in flight survive a switch; Radix leaves a force-mounted
@@ -1397,103 +1444,5 @@ function Cost({
         </span>
       )}
     </span>
-  );
-}
-
-/**
- * A running session whose workspace the worker could not checkpoint keeps
- * its worker until a checkpoint lands (the Slack thread is told once).
- */
-function CheckpointHeld({ session }: { readonly session: SessionDetailData }) {
-  const { t } = useBlockText();
-  const reason = session.durability.checkpoint_pending_reason;
-  const text =
-    session.admission_state !== "active"
-      ? null
-      : reason === "workspace_too_large"
-        ? t("session.checkpointHeld.tooLarge")
-        : reason === "publish_failed"
-          ? t("session.checkpointHeld.failed")
-          : null;
-  return text === null ? null : (
-    <output
-      data-slot="session-checkpoint-held"
-      className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body"
-    >
-      {text}
-    </output>
-  );
-}
-
-/**
- * The session's own limit, as its usage reads it, else the budget account
- * that refused its last calls (attention.budget_owner), else the session's
- * limit that refused one at its open (attention.session_limit): one only.
- */
-function BudgetExceeded({
-  usage,
-  attention,
-  budgetLink,
-  setsBudget,
-  budgetZeroSaid,
-}: {
-  readonly usage: SessionUsageResponse | undefined;
-  readonly attention: SessionDetailData["attention"];
-  readonly budgetLink: ReactNode;
-  readonly setsBudget: boolean;
-  readonly budgetZeroSaid: boolean;
-}) {
-  const { t, locale } = useBlockText();
-  const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
-  const owner = refused?.budget_owner;
-  const reserve = refused?.budget_reserve_cost_usd;
-  const left = refused?.budget_left_usd;
-  const { usd } = OPERATIONS_MESSAGES[locale].format;
-  const held = refused?.budget_held === true;
-  // An older API answers the cost alone, without budget_short.
-  const short =
-    !usage?.budget_exceeded &&
-    !held &&
-    (refused?.budget_short === true || reserve !== undefined);
-  // UTC, or none as an older API answers, keeps the UTC words.
-  const zone =
-    refused?.budget_time_zone === "UTC" ? undefined : refused?.budget_time_zone;
-  const date = refused?.budget_lifts_on;
-  const words = short
-    ? BUDGET_SHORT_EVENT_MESSAGES
-    : owner !== undefined && Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
-      ? BUDGET_ACCOUNT_EVENT_MESSAGES[owner]
-      : undefined;
-  const text = usage?.budget_exceeded
-    ? t("session.usage.budgetExceeded")
-    : refused?.budget_zero
-      ? budgetZeroSaid
-        ? null
-        : t("session.event.error.agentBudgetZero")
-      : held
-        ? t("session.event.error.budgetHeld")
-        : short && reserve !== undefined && left !== undefined
-          ? t(
-              setsBudget
-                ? "session.event.error.budgetReserve"
-                : "session.usage.budgetReserveAsk",
-              { cost: usd(reserve), left: usd(left) },
-            )
-          : words !== undefined
-            ? date !== undefined
-              ? t(words.dated, { date, zone: zone ?? "UTC" })
-              : zone === undefined
-                ? t(words.plain)
-                : t(words.zoned, { zone })
-            : refused?.session_limit === "spend"
-              ? t("session.event.error.sessionSpend")
-              : refused?.session_limit === "unknown_price_tokens"
-                ? t("session.event.error.sessionUnknownPriceTokens")
-                : null;
-  return text === null ? null : (
-    <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
-      {text}
-      {short && reserve !== undefined && budgetLink ? <> {budgetLink}</> : null}
-    </output>
   );
 }

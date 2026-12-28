@@ -1,6 +1,7 @@
 import {
   type AdmissionState,
   type ApiErrorCode,
+  MESSAGE_MAX_BYTES,
   TURN_AGENT_DELETED_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -128,6 +129,14 @@ const storageExhausted = (): SessionServiceError =>
   new SessionServiceError(
     "STORAGE_LIMIT_EXCEEDED",
     "The installation has no storage left for this message",
+  );
+
+export const fileUnavailable = (): SessionServiceError =>
+  new SessionServiceError(
+    "REQUEST_STALE",
+    "A file of this message is no longer there to send, or went with another message; attach it again",
+    undefined,
+    { reason_code: "file_unavailable" },
   );
 
 export function callerLimitedError(
@@ -280,6 +289,12 @@ export function sessionRefusals(
         "This session has no runtime spec pinned on its own model, so it cannot run again; create a new session",
       ),
     storage_exhausted: storageExhausted,
+    file_unavailable: fileUnavailable,
+    message_too_large: () =>
+      new SessionServiceError(
+        "PAYLOAD_TOO_LARGE",
+        `Message with its files' names exceeds ${MESSAGE_MAX_BYTES} UTF-8 bytes`,
+      ),
     unsupported: () =>
       new SessionServiceError(
         "UNSUPPORTED_CAPABILITY",

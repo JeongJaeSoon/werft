@@ -35,10 +35,14 @@ export async function talkStretches(
   }));
 }
 
-/** Where each message of a stretch and its answer stand in Slack. */
+/**
+ * Where a message of a stretch and its answer stand in Slack, and the posts
+ * that answer was made from.
+ */
 const placesOf = (message: TalkMessage) => [
   ...(message.post === null ? [] : [message.post]),
   ...(message.answer?.posts ?? []),
+  ...(message.answer?.sources ?? []).flatMap(({ place }) => place ?? []),
 ];
 
 /** The talk's row, held against its hiding and against a merge; false when it is none now. */

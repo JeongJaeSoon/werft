@@ -825,6 +825,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
             sources: { keys: [], overflow: false },
             instructionsLeftOut: false,
             internal: true,
+            dm: null,
           };
         },
         recordsDeletedAt: async () => null,

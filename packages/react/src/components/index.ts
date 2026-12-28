@@ -232,6 +232,16 @@ export {
   type ApprovalRowMessages,
   type ApprovalRowProps,
 } from "./session/approval-row.tsx";
+export {
+  AttachBox,
+  type Attaching,
+  AttachTextarea,
+  filesUnavailable,
+  HandedFileCards,
+  MessageFileCards,
+  useAttaching,
+  withoutFileNames,
+} from "./session/attaching.tsx";
 export type { ClassifierNoteMessages } from "./session/classifier-note.tsx";
 export {
   Composer,

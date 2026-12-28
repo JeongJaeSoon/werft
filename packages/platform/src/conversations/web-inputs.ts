@@ -14,6 +14,7 @@ import {
   conversationDecisionTools,
   storesAsSent,
   type UserId,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type {
@@ -201,11 +202,16 @@ export type ReceiveWebInput = {
   agentId: string;
   /** The signed-in person; the server's record, never the client's word. */
   requesterUserId: UserId;
+  /** The sign-in it was written in; null when the caller names none. */
+  webSessionId: WebSessionId | null;
   place: WebInputPlace;
   /** Null opens a new topic. */
   topicId: ConversationTopicId | null;
   clientMessageId: string;
+  /** Names the files too. */
   body: string;
+  fileIds?: readonly string[];
+  timeZone?: string;
 };
 
 export type ReceiveWebInputResult =
@@ -229,6 +235,7 @@ export type ReceiveWebInputResult =
         // A channel input needs a Slack account in the channel's team.
         | "unlinked"
         | "topic_not_found"
+        | "file_unavailable"
         // A DM to an agent whose one-to-one conversations are off: not kept,
         // so turning them on again answers nothing written meanwhile.
         | "dm_off";
@@ -315,10 +322,13 @@ export function createWebInputService(deps: {
       workspaceId: input.workspaceId,
       agentId: input.agentId,
       requesterUserId: input.requesterUserId,
+      webSessionId: input.webSessionId,
       conversationId: conversation.id,
       topicId: input.topicId,
       clientMessageId: clientMessageIdSchema.parse(input.clientMessageId),
       body: input.body,
+      ...(input.fileIds === undefined ? {} : { fileIds: input.fileIds }),
+      ...(input.timeZone && { timeZone: input.timeZone }),
     });
     switch (taken.outcome) {
       case "taken":
@@ -340,6 +350,7 @@ export function createWebInputService(deps: {
       case "not_member":
       case "unlinked":
       case "topic_not_found":
+      case "file_unavailable":
         return { outcome: "refused", reason: taken.outcome };
     }
   }

@@ -242,6 +242,10 @@ const PLACES: Readonly<Record<string, Place>> = {
     1,
     "asks Slack again what a channel heard to be private is",
   ),
+  "apps/control-host/src/wiring/person-routine-runs.ts": at(
+    1,
+    "a routine's result to its person's direct message",
+  ),
   "apps/control-host/src/wiring/sent-files.ts": at(
     0,
     "posts the files an agent sends",

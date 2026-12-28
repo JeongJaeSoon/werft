@@ -7,15 +7,12 @@ import {
 import { dataBlock } from "../data-block.ts";
 import type { TalkMessage } from "./ports/talk-fold-store.ts";
 import {
-  EMPTY_SOURCE_SET,
   mergeSources,
   type SourceKey,
   type StoredSourceSet,
-  sourceSetOf,
-  storedSourceSet,
-  unionSourceSets,
 } from "./source-sets.ts";
 import { talkMessageSources, talkMessageText } from "./talk-memory.ts";
+import { restingOn } from "./talk-told.ts";
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 
@@ -86,12 +83,9 @@ export async function toldTalkBefore(
   const asIs = { message, sources: ask.sources };
   const talk = (await deps.talkBefore?.(ask, ask.turnId)) ?? null;
   if (talk === null) return asIs;
-  const sources = unionSourceSets(
-    ask.sources === null ? EMPTY_SOURCE_SET : sourceSetOf(ask.sources),
-    { ...EMPTY_SOURCE_SET, inherited: talk.sources },
-  );
+  const sources = restingOn(ask.sources, talk.sources);
   const whole = `${message}\n\n${talk.text}`;
   return sources === null || bytesOf(whole) > MESSAGE_MAX_BYTES
     ? asIs
-    : { message: whole, sources: storedSourceSet(sources) };
+    : { message: whole, sources };
 }

@@ -1,6 +1,6 @@
 // Test fixtures only: a person's DM with an agent, written from the web and
 // from Slack, over the real stores.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationTopicId,
@@ -11,6 +11,8 @@ import {
   parseUserId,
   TASK_PROPOSAL_OPEN_FOR_MS,
   type UserId,
+  type WebSessionId,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
@@ -19,11 +21,13 @@ import {
   type WebInputReceipt,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { createPostgresConversationInputStore } from "../conversations/conversation-inputs.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import { createPostgresMentionTurnStatuses } from "../conversations/mention-turn-statuses.ts";
+import { createPostgresTalkToldStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -32,6 +36,7 @@ import {
   slackApps,
   slackInstallations,
   users,
+  webSessions,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresConversationProposals } from "../surface/conversation-proposals.ts";
@@ -232,11 +237,67 @@ export async function dmTalkWorld(
         },
       );
       if (outcome !== "queued") throw new Error(`turn ${outcome}`);
+      // As one of an agent that has no memory is handed out.
+      await db.execute(sql`
+        UPDATE conversation_turns SET memory_folder_ids = '{}'
+        WHERE id = ${turnId}::uuid`);
       return turnId;
     }
+    /** Handed out to a run that starts anew, which keeps what it was told. */
+    async function handedOut(turnId: ConversationTurnId) {
+      const [turn] = rowsOf<{ topic_id: ConversationTopicId }>(
+        await db.execute(sql`
+          SELECT topic_id FROM conversation_turns WHERE id = ${turnId}::uuid`),
+      );
+      if (turn === undefined) throw new Error("no turn");
+      const context = await createPostgresTopicTurnContexts(
+        db,
+        async () => "internal",
+      ).assemble(
+        {
+          workspaceId,
+          agentId,
+          conversationId: person.conversationId,
+          topicId: turn.topic_id,
+        },
+        {
+          instructions: "",
+          turnId,
+          current: {
+            inputId: null,
+            body: "the message to answer",
+            sources: [],
+            receivedAt: new Date(),
+          },
+        },
+      );
+      if (context.outcome !== "assembled") throw new Error(context.outcome);
+      const { keys, overflow } = context.sources;
+      await createPostgresTalkToldStore(db).keepTold(turnId, {
+        sources: { direct: [], inherited: keys, overflow },
+        notes: context.dm?.notes === true,
+      });
+    }
+    let webSessionId: WebSessionId | null = null;
     return {
       ...person,
       place,
+
+      /** Signs in on the web; what is sent from now on is written in it. */
+      async signIn(endsInMs = 3_600_000): Promise<WebSessionId> {
+        webSessionId = webSessionIdSchema.parse(randomUUID());
+        await db.insert(webSessions).values({
+          id: webSessionId,
+          userId: person.userId,
+          tokenHash: randomBytes(32),
+          expiresAt: new Date(Date.now() + endsInMs),
+        });
+        return webSessionId;
+      },
+      /** What is sent from now on names this sign-in, whoever's it is. */
+      writesIn(signIn: WebSessionId) {
+        webSessionId = signIn;
+      },
 
       send(
         text: string,
@@ -247,6 +308,7 @@ export async function dmTalkWorld(
           workspaceId,
           agentId,
           requesterUserId: person.userId,
+          webSessionId,
           conversationId: person.conversationId,
           topicId,
           clientMessageId: clientMessageIdSchema.parse(clientMessageId),
@@ -361,6 +423,7 @@ export async function dmTalkWorld(
       /** The turn asked for work: new, or `sessionId`'s to go on with. */
       async askedForWork(turnId: ConversationTurnId, sessionId?: string) {
         const draft = { goal: "look", doneWhen: "looked", repository: null };
+        await handedOut(turnId);
         await db.execute(sql`
           UPDATE conversation_turns SET state = 'decided',
             decision = ${sessionId === undefined ? "spawn_task" : "route_to_task"},

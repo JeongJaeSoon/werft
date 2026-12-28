@@ -125,6 +125,7 @@ async function refusalOf(
   if (!said) return "nothing_said";
   if (!by.team) return null;
   if (at.scope !== "private") return "not_private";
+  if (source.staysPrivate) return "stays_private";
   if (source.agentReleaseId === null) return "no_team";
   const [team] = await tx
     .select({

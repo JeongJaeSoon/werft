@@ -8,10 +8,12 @@ export {
   InboxRowAnswer,
   RequestTitle,
 } from "./inbox-request.tsx";
-export type {
-  ApprovalLayout,
-  SessionAction,
-  SessionActionProps,
+export { requestKeys } from "./request-keys.ts";
+export {
+  type ApprovalLayout,
+  PendingAnswers,
+  type SessionAction,
+  type SessionActionProps,
 } from "./session-actions.tsx";
 export {
   CarriedConversation,
@@ -66,4 +68,5 @@ export {
   ThreadList,
   ThreadsButton,
   ThreadsHead,
+  type ThreadTalk,
 } from "./talk-threads.tsx";

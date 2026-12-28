@@ -43,6 +43,11 @@ import type {
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
+import {
+  type TalkReading,
+  type TalkToldStore,
+  talkReading,
+} from "./talk-told.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
@@ -65,6 +70,8 @@ export type ConversationTaskDraft = {
    * the model says: its card tells whoever may start it. Absent when unsaid.
    */
   changes?: boolean | undefined;
+  /** The message that asked does not itself say what to do. */
+  unclear?: true;
 };
 
 /**
@@ -197,8 +204,15 @@ export type SettledConversationTask =
   | { effect: "opened"; sessionId: SessionId }
   | { effect: Exclude<ConversationTaskEffect, "opened"> };
 
-/** What a turn's spawn_task decision did, or `none` when it holds none. */
-export type ConversationTaskOutcome = "none" | ConversationTaskEffect;
+/**
+ * What a turn's spawn_task decision did, or `none` when it holds none.
+ * `offered`, of a web message's alone: its person has the draft before them,
+ * and nothing has started.
+ */
+export type ConversationTaskOutcome =
+  | "none"
+  | "offered"
+  | ConversationTaskEffect;
 
 // What a refused requester is told, by the policy's reason: never which right
 // was missing.
@@ -255,6 +269,7 @@ export async function spawnConversationTask(
     channelReads: Pick<ChannelReadGate, "standing">;
     /** What a thread of a DM's talk starts knowing of it. */
     talkBefore?: TalkBefore;
+    talk: TalkToldStore;
     carriedAuthors: CarriedAuthors;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
@@ -433,16 +448,24 @@ async function openPendingTask(
   if (request === null) {
     return told("failed", "taskFailed", "request_gone");
   }
+  const known: TalkReading =
+    task.dm && task.wokenBy === null
+      ? await talkReading(deps, task)
+      : {
+          reads: await deps.channelReads.standing(turnId),
+          sources: task.sources,
+          staysPrivate: false,
+        };
   const opening = await taskOpening(deps, task, {
     request,
-    reads: await deps.channelReads.standing(turnId),
+    reads: known.reads,
     readingLeftOut: () =>
       deps.logger.info("Conversation task's reading left out: too long", ids),
   });
   if (opening === null) return told("failed", "taskFailed", "nothing_to_ask");
   const { message, sources } = await toldTalkBefore(
-    task.floor && task.wokenBy === null ? deps : {},
-    task,
+    task.floor && task.wokenBy === null && known.reads.open ? deps : {},
+    { ...task, sources: known.sources },
     opening.message,
   );
   const standings = await deps.carriedAuthors(task, sources);
@@ -470,6 +493,7 @@ async function openPendingTask(
     message,
     ...(task.wokenBy && { wokenBy: task.wokenBy }),
     shareScope: task.shareScope ?? undefined,
+    ...(known.staysPrivate && { staysPrivate: true }),
     parent: { conversationId: task.conversationId },
     origin: messageOrigin(
       {
@@ -643,7 +667,7 @@ const wokenTaskMessage = (draft: ConversationTaskDraft) =>
  * channels. The reading is left out when it would take the message past a
  * session message's size, so the task still opens.
  */
-function withReading(
+export function withReading(
   requestText: string,
   draft: ConversationTaskDraft,
   found: AnswerChannelsRead | null,

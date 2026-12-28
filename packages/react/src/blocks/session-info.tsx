@@ -34,7 +34,7 @@ import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
 import { LEVEL_NAME } from "./launch-records.tsx";
-import { focusLost } from "./session-actions.tsx";
+import { focusLost } from "./request-focus.ts";
 import { carriedRows } from "./session-carry.tsx";
 import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
 import { HandedOverBy, handedRows } from "./session-handoffs.tsx";

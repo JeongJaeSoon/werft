@@ -54,7 +54,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { AgentFace, Markdown, turnSummaryText } from "../components/index.ts";
+import {
+  AgentFace,
+  HandedFileCards,
+  Markdown,
+  turnSummaryText,
+} from "../components/index.ts";
 import type {
   EventStreamRest,
   EventStreamState,
@@ -91,6 +96,7 @@ import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import { ToolCalls } from "./session-tool-calls.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SettledRequestLine } from "./settled-request.tsx";
+import { FromTalk, type ThreadTalk } from "./talk-threads.tsx";
 import { useBlockText } from "./text.ts";
 import { UnsentFiles } from "./turn-words.tsx";
 
@@ -241,6 +247,13 @@ export type ChatItem =
       readonly at: string;
       readonly files: NonNullable<TurnSummary["unsent_files"]>;
     }
+  | {
+      /** Under an answer that came with files to download (`sent_files`). */
+      readonly kind: "handedFiles";
+      readonly id: string;
+      readonly at: string;
+      readonly files: NonNullable<TurnSummary["sent_files"]>;
+    }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
       readonly kind: "reminded";
@@ -327,8 +340,11 @@ export function chatItems(
     (turns ?? []).flatMap((turn) => turn.slack_late_answers ?? []),
   );
   // Taken by the first result of its turn, the answer they go under.
-  const unsentFiles = new Map(
-    (turns ?? []).map((turn) => [turn.turn_id, turn.unsent_files]),
+  const answerFiles = new Map(
+    (turns ?? []).map((turn) => [
+      turn.turn_id,
+      { handed: turn.sent_files, unsent: turn.unsent_files },
+    ]),
   );
   const heldReplies = new Set<string>();
   const personStopped = new Set(
@@ -615,12 +631,22 @@ export function chatItems(
       continue;
     }
     if (payload.event === "result" && frame.turnId !== null && !withheld) {
-      const files = unsentFiles.get(frame.turnId);
-      unsentFiles.delete(frame.turnId);
-      if (files !== undefined) {
-        const id = `unsent:${frame.id}`;
-        items.push({ kind: "unsentFiles", id, at: frame.occurredAt, files });
-      }
+      const files = answerFiles.get(frame.turnId);
+      answerFiles.delete(frame.turnId);
+      if (files?.handed !== undefined)
+        items.push({
+          kind: "handedFiles",
+          id: `handed:${frame.id}`,
+          at: frame.occurredAt,
+          files: files.handed,
+        });
+      if (files?.unsent !== undefined)
+        items.push({
+          kind: "unsentFiles",
+          id: `unsent:${frame.id}`,
+          at: frame.occurredAt,
+          files: files.unsent,
+        });
       continue;
     }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;
@@ -764,6 +790,8 @@ export function destinationOf(denial: {
 }
 
 export interface SessionChatProps {
+  /** Where its files are downloaded from; without it none are. */
+  readonly sessionId?: string | undefined;
   readonly events: readonly SessionEventFrame[];
   readonly state: EventStreamState;
   readonly turns?: readonly TurnSummary[] | undefined;
@@ -818,6 +846,8 @@ export interface SessionChatProps {
    * failed on it says only that it failed.
    */
   readonly budgetZeroSaid?: boolean;
+  /** The conversation this session's work was given from, for a thread of one. */
+  readonly talk?: ThreadTalk | undefined;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -982,7 +1012,7 @@ function RemindedLine({
 /** What the agent did, drawn from where its words start. */
 const BESIDE_WORDS: ReadonlySet<string> = new Set<
   ReturnType<typeof withRestarts>[number]["kind"]
->(["tools", "unsentFiles", "reminded", "settled"]);
+>(["tools", "handedFiles", "unsentFiles", "reminded", "settled"]);
 
 /** One line drawn, as `chatLooks` has to know it. */
 function spokenLine(
@@ -1013,6 +1043,8 @@ function spokenLine(
       own: isOwn(item.turn, reader),
       at: item.at,
     };
+  if (item.kind === "handedFiles")
+    return { id, speaker: "agent", words: false, at: item.at };
   if (item.kind === "reply" && !isTurnFailure(item))
     return { id, speaker: "agent", words: true, at: item.at };
   if (item.kind === "exchanged")
@@ -1040,6 +1072,7 @@ const isTurnFailure = (item: Extract<ChatItem, { kind: "reply" }>): boolean =>
 
 /** The session's conversation: the reader on the right, everybody else on the left. */
 export function SessionChat({
+  sessionId,
   events,
   state,
   turns,
@@ -1066,6 +1099,7 @@ export function SessionChat({
   onTurnOff,
   budgetZeroSaid = false,
   cutTold,
+  talk,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const root = useRef<HTMLDivElement>(null);
@@ -1169,11 +1203,14 @@ export function SessionChat({
   );
   const looks = chatLooks(
     drawn.map((item) =>
-      spokenLine(
-        item,
-        viewerUserId,
-        (turn) => routine !== undefined && turn.turn_id === opening?.turn_id,
-      ),
+      item.kind === "user" && talk?.undoing.has(item.turn.turn_id)
+        ? { id: item.id, speaker: null, at: item.at }
+        : spokenLine(
+            item,
+            viewerUserId,
+            (turn) =>
+              routine !== undefined && turn.turn_id === opening?.turn_id,
+          ),
     ),
   );
   /** A line of the chat, the day over it where that turned. */
@@ -1275,6 +1312,8 @@ export function SessionChat({
               <Text variant="meta" className="text-center">
                 {t("session.record.lateForSlack")}
               </Text>
+            ) : item.kind === "handedFiles" ? (
+              <HandedFileCards files={item.files} sessionId={sessionId} />
             ) : item.kind === "unsentFiles" ? (
               <UnsentFiles files={item.files} />
             ) : item.kind === "reminded" ? (
@@ -1283,16 +1322,25 @@ export function SessionChat({
               <SettledRequestLine settled={item.settled} when={when(item.at)} />
             ) : item.kind === "reminder" ? (
               <ReminderLine item={item} onTurnOff={onTurnOff} />
+            ) : item.kind === "user" && talk?.undoing.has(item.turn.turn_id) ? (
+              <NoticeLine time={time(item.at)} text={t("talk.undoing")} />
             ) : item.kind === "user" ? (
-              <Instruction
-                turn={item.turn}
-                opening={opening}
-                routine={routine}
-                continued={watching?.continued.get(item.turn.turn_id)}
+              <FromTalk
+                talk={talk}
+                turnId={item.turn.turn_id}
                 own={isOwn(item.turn, viewerUserId)}
-                named={named(item.id)}
-                time={time(item.at)}
-              />
+              >
+                <Instruction
+                  sessionId={sessionId}
+                  turn={item.turn}
+                  opening={opening}
+                  routine={routine}
+                  continued={watching?.continued.get(item.turn.turn_id)}
+                  own={isOwn(item.turn, viewerUserId)}
+                  named={named(item.id)}
+                  time={time(item.at)}
+                />
+              </FromTalk>
             ) : isTurnFailure(item) ? (
               <Text
                 variant="meta"

@@ -1,4 +1,5 @@
 export { cn } from "./cn.ts";
+export { formatBytes } from "./format-bytes.ts";
 export {
   formatElapsed,
   formatExactTime,

@@ -12,6 +12,7 @@ import {
   type DmHiddenTopic,
   type DmMessage,
   type DmNotStartedReason,
+  type DmTaskRefused,
   type DmTopicItem,
   type DmTurn,
   type DmTurnEndReason,
@@ -35,6 +36,7 @@ import {
 import type { Database } from "../queries.ts";
 import { openedByPersonRoutine } from "../routines/index.ts";
 import {
+  filesOfInputs,
   fromSessions,
   sessionAlias,
   sessionCleanedUp,
@@ -200,6 +202,22 @@ function turnOf(
     answer:
       row.decision === "reply" ? (answers.get(row.id)?.text ?? null) : null,
     channels_read: reads.get(row.id) ?? null,
+    ...(row.task_refused === null ? {} : { task_refused: row.task_refused }),
+    ...draftOf(row),
+  };
+}
+
+function draftOf(
+  row: TopicTurnRow,
+): Pick<DmTurn, "task_refused" | "task_draft"> {
+  if (row.draft_text === null) return {};
+  if (row.draft_source_deleted === true) return { task_refused: "unclear" };
+  return {
+    task_draft: {
+      text: row.draft_text,
+      repository: row.draft_repository,
+      state: row.draft_accepted ? "accepted" : "open",
+    },
   };
 }
 
@@ -290,6 +308,11 @@ type TopicTurnRow = TurnRow & {
   refusal_reserve_cost_usd: string | null;
   budget_left_usd: string | null;
   budget_held: boolean | null;
+  task_refused: DmTaskRefused | null;
+  draft_text: string | null;
+  draft_repository: string | null;
+  draft_accepted: boolean;
+  draft_source_deleted: boolean | null;
   topic_id: ConversationTopicId;
   us: string;
   engaged_channel_id: string | null;
@@ -329,6 +352,48 @@ export const shownTopic = (input: {
   AND tp.conversation_id = ${input.conversationId}::uuid
   AND NOT ${topicHidden("tp")}`;
 
+/** The web turn `ct` asked for a session, with no word yet of what came of it. */
+const TASK_UNSETTLED = sql`(ct.state = 'decided' AND ct.decision = 'spawn_task'
+  AND ct.slack_installation_id IS NULL AND ct.requester_kind = 'user'
+  AND ct.task_effect IS NULL
+  -- A draft waits on its person, however long.
+  AND NOT EXISTS (SELECT 1 FROM web_task_drafts wd
+    WHERE wd.turn_id = ct.id AND wd.accepted_body IS NULL))`;
+
+/**
+ * The turn `ct` has something still to come: its answer, or the session a web
+ * message's decision asked for, or why there is none.
+ */
+const TURN_OPEN = sql`(ct.origin = 'm2' AND (ct.state = 'running'
+  OR (${TASK_UNSETTLED} AND ct.slack_status_reset_at IS NULL)))`;
+
+/**
+ * Why there is no session. An older image's Slack role ends a turn without
+ * opening its task, and no pass looks at an ended turn again.
+ */
+const TASK_REFUSED = sql`CASE
+  WHEN ${TASK_UNSETTLED} AND ct.slack_status_reset_at IS NOT NULL THEN 'failed'
+  ELSE ct.task_refused END AS task_refused`;
+
+/**
+ * The draft `wd` of turn `ct` that its person may still start, or whose
+ * session is about to open. One made of a message deleted since is not told:
+ * what stands in its place is that there is none.
+ */
+const DRAFT_COLUMNS = sql`COALESCE(wd.accepted_body, wd.body) AS draft_text,
+  wd.repository AS draft_repository,
+  wd.accepted_body IS NOT NULL AS draft_accepted,
+  wd.accepted_body IS NULL AND EXISTS (
+    SELECT 1 FROM jsonb_path_query(wd.sources, '$.*[*]') k
+    LEFT JOIN conversation_inputs ki ON ki.id = (k ->> 'input_id')::uuid
+    JOIN deleted_sources ds ON ds.workspace_id = ct.workspace_id
+      AND ds.team_id = COALESCE(k ->> 'team_id', ki.slack_team_id)
+      AND ds.channel_id = COALESCE(k ->> 'channel_id', ki.slack_channel_id)
+      AND ds.ts = COALESCE(k ->> 'ts', ki.slack_ts)) AS draft_source_deleted`;
+const DRAFT_FROM = sql`LEFT JOIN web_task_drafts wd
+  ON wd.turn_id = ct.id AND ct.task_effect IS NULL
+    AND (wd.accepted_body IS NULL OR ct.slack_status_reset_at IS NULL)`;
+
 /** Those of `topicIds` that are the conversation's. */
 export async function topicHeads(
   db: Database,
@@ -346,8 +411,7 @@ export async function topicHeads(
         ${SLACK_ROOT_ONLY} AS slack_root,
         ${taskSession(db, person)} AS task_session_id,
         EXISTS (SELECT 1 FROM conversation_turns ct
-          WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-            AND ct.state = 'running') AS open
+          WHERE ct.topic_id = tp.id AND ${TURN_OPEN}) AS open
       FROM conversation_topics tp
       ${OWN_TOPIC}
       WHERE tp.id = ANY(${`{${topicIds.join(",")}}`}::uuid[])
@@ -422,7 +486,7 @@ export async function placedMessages(
   );
   const turnRows = rowsOf<TopicTurnRow>(
     await db.execute(sql`
-      SELECT ${TURN_COLUMNS}, ct.topic_id,
+      SELECT ${TURN_COLUMNS}, ct.topic_id, ${TASK_REFUSED}, ${DRAFT_COLUMNS},
         (SELECT p.refused_reserve_cost_usd::text
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id AND p.refusal = 'budget'
@@ -438,6 +502,7 @@ export async function placedMessages(
         ${microsOf(sql`ct.created_at`)}::text AS us,
         engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
       FROM ${TURN_FROM}
+      ${DRAFT_FROM}
       ${ENGAGED}
       WHERE ct.topic_id = ANY(${topicIds}::uuid[]) AND ct.origin = 'm2'
         AND ${shownSlackMessage}
@@ -552,23 +617,25 @@ export async function placedMessages(
   return placed.sort(compare);
 }
 
-/** The page's messages, each web one with its text. */
+/** The page's messages, each web one with its text and files. */
 export async function withBodies(
   db: Database,
   page: readonly Placed[],
 ): Promise<DmMessage[]> {
-  const texts = await inputTexts(
-    db,
-    page.flatMap(({ message }) =>
-      message.source === "web" && message.id !== null ? [message.id] : [],
-    ),
+  const web = page.flatMap(({ message }) =>
+    message.source === "web" && message.id !== null ? [message.id] : [],
   );
+  const texts = await inputTexts(db, web);
+  const sent = await filesOfInputs(db, web);
   return page.map(({ message }) => {
     if (message.source !== "web" || message.id === null) return message;
     const body = texts.get(message.id);
-    return body === undefined
-      ? { ...message, body_state: "unavailable" }
-      : { ...message, body };
+    const files = sent.get(message.id);
+    return {
+      ...message,
+      ...(body === undefined ? { body_state: "unavailable" } : { body }),
+      ...(files && { files }),
+    };
   });
 }
 
@@ -612,7 +679,7 @@ export async function hiddenTopics(
   }));
 }
 
-/** Whether a turn of the conversation waits or runs. */
+/** Whether a turn of the conversation has something still to come. */
 export async function turnOpen(
   db: Database,
   input: { workspaceId: string; conversationId: ConversationId },
@@ -622,7 +689,7 @@ export async function turnOpen(
       SELECT EXISTS (SELECT 1 FROM conversation_turns ct
         WHERE ct.workspace_id = ${input.workspaceId}::uuid
           AND ct.conversation_id = ${input.conversationId}::uuid
-          AND ct.origin = 'm2' AND ct.state = 'running') AS open`),
+          AND ${TURN_OPEN}) AS open`),
   );
   return row?.open ?? false;
 }
@@ -702,8 +769,7 @@ export function createPostgresDirectMessageReadStore(
               ) AS first_other_at,
               ${taskSession(db, person)} AS task_session_id,
               EXISTS (SELECT 1 FROM conversation_turns ct
-                WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-                  AND ct.state = 'running') AS open,
+                WHERE ct.topic_id = tp.id AND ${TURN_OPEN}) AS open,
               lt.id AS last_id, lt.created_at AS last_created_at,
               lt.ended_at AS last_ended_at, lt.state AS last_state,
               lt.decision AS last_decision, lt.end_reason AS last_end_reason,

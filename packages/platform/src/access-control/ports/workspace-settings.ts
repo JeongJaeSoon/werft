@@ -117,6 +117,21 @@ export interface NewAgentPackagesSettingStore {
   }): Promise<string | null>;
 }
 
+export interface GitHubSetupSkipSettingStore {
+  /**
+   * Saves whether the workspace's first steps leave GitHub out, with its
+   * `set_github_setup_skipped` receipt, and returns the receipt's id. Null
+   * when the workspace does not exist or `actorUserId` is no longer an active
+   * admin of it when the write commits.
+   */
+  setGitHubSetupSkipped(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    skipped: boolean;
+  }): Promise<string | null>;
+}
+
 export interface ChannelReadingSettingStore {
   /**
    * Saves how the workspace's agents read Slack channels with its

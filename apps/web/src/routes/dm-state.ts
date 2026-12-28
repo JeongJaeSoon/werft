@@ -2,6 +2,7 @@ import { ApiError } from "@werft-ai/client";
 import type {
   DmMessage,
   DmNotStartedReason,
+  DmTaskRefused,
   DmTopicItem,
   DmTurn,
   DmTurnEndReason,
@@ -118,6 +119,20 @@ export const NOT_STARTED: Readonly<Record<DmNotStartedReason, MessageKey>> = {
   can_start: "dm.notStarted.canStart",
 };
 
+export const TASK_REFUSED: Readonly<Record<DmTaskRefused, MessageKey>> = {
+  no_right: "dm.taskRefused.noRight",
+  budget: "dm.taskRefused.budget",
+  stopped: "dm.taskRefused.stopped",
+  unclear: "dm.taskRefused.unclear",
+  failed: "dm.taskRefused.failed",
+};
+
+export function taskRefusedKey(reason: string): MessageKey {
+  return Object.hasOwn(TASK_REFUSED, reason)
+    ? TASK_REFUSED[reason as DmTaskRefused]
+    : "dm.taskRefused.failed";
+}
+
 // A newer server may send a reason this page does not know yet.
 export function endedKey(reason: string): MessageKey {
   return Object.hasOwn(END_REASON, reason)
@@ -143,6 +158,14 @@ export type Outcome =
   | { readonly kind: "reply"; readonly answer: string | null }
   | { readonly kind: "noReply" }
   | { readonly kind: "handedToTask" }
+  /** The work it asked for did not start; its text and files stay. */
+  | { readonly kind: "taskRefused"; readonly reason: DmTaskRefused }
+  /** The work it asked for, as the agent took it: its person starts it. */
+  | {
+      readonly kind: "draft";
+      readonly turnId: string;
+      readonly draft: NonNullable<DmTurn["task_draft"]>;
+    }
   | {
       readonly kind: "ended";
       readonly reason: Exclude<DmTurnEndReason, "decided">;
@@ -185,6 +208,10 @@ export function outcomeOf(
     if (turn.decision === "reply")
       return { kind: "reply", answer: turn.answer };
     if (turn.decision === "no_reply") return { kind: "noReply" };
+    if (turn.task_refused !== undefined)
+      return { kind: "taskRefused", reason: turn.task_refused };
+    if (turn.task_draft !== undefined)
+      return { kind: "draft", turnId: turn.id, draft: turn.task_draft };
     if (turn.decision !== null) return { kind: "handedToTask" };
     return { kind: "ended", reason: "failed" };
   }
@@ -265,12 +292,12 @@ export function mirrorPending(
   );
 }
 
-/** A topic's first line in the list. */
+/** What a thread began with, for one whose work has no name. */
 export function topicTitle(
   first: DmTopicItem["first_message"],
 ): { readonly text: string } | { readonly key: MessageKey } {
-  if (first === null) return { key: "dm.topic.noMessage" };
-  if (first.source === "slack") return { key: "dm.topic.fromSlack" };
-  if (first.preview === null) return { key: "dm.topic.webUnavailable" };
+  if (first === null) return { key: "dm.talk.thread.noMessage" };
+  if (first.source === "slack") return { key: "dm.talk.thread.fromSlack" };
+  if (first.preview === null) return { key: "dm.talk.thread.notKept" };
   return { text: first.preview };
 }

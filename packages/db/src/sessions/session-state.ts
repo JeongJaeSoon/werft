@@ -258,6 +258,7 @@ export const SESSION_COLUMN_ITEM = {
   closedToGuests: "sources",
   toldChannelIds: "sources",
   foundBySearch: "sources",
+  staysPrivate: "sources",
   runtimeSpec: "agent_settings",
   specSource: "agent_settings",
   specSourceDigest: "agent_settings",
@@ -355,6 +356,7 @@ export const TURN_COLUMN_ITEM = {
   fromPersonMessage: "requester",
   forwardAllowedAt: "audit",
   signInAgain: "asks",
+  timeZone: "requester",
 } as const satisfies Record<keyof typeof turns.$inferSelect, Items>;
 
 export const CHECKPOINT_PART_ITEM = {
@@ -425,6 +427,8 @@ export const SESSION_TABLE_ITEM = {
   memory_mounts: "folders_read",
   memory_promotions: "agent_memory",
   memory_revisions: "agent_memory",
+  // Shown with their message, and put in the workspace for its turn.
+  message_files: ["conversation", "workspace"],
   model_call_day_places: "usage",
   model_calls: "usage",
   no_approver_notices: "asks",

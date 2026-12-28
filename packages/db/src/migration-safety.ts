@@ -96,6 +96,7 @@ export const GROWING_TABLES: readonly string[] = [
   "memory_promotions",
   "memory_revisions",
   "memory_tombstones",
+  "message_files",
   "model_call_added_days",
   "model_call_archives",
   "model_call_day_hours",
@@ -165,6 +166,7 @@ export const GROWING_TABLES: readonly string[] = [
   "turns",
   "web_addresses",
   "web_sessions",
+  "web_task_drafts",
   "worker_credentials",
   "worker_launches",
 ];

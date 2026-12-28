@@ -996,6 +996,33 @@ describe("UsageCostTable", () => {
     ).toBeTruthy();
     expect(none.queryByRole("table")).toBeNull();
     none.unmount();
+    // Never a pull request at all: the figure is not this team's.
+    const never = withPlatform(
+      <UsageOutcomes
+        data={{
+          ...outcomes,
+          merged_pr_count: 0,
+          cost_per_merged_pr_usd: null,
+          pull_requests_ever: false,
+        }}
+      />,
+    );
+    expect(never.queryByText("병합된 PR당 비용") === null).toBe(true);
+    never.unmount();
+    const once = withPlatform(
+      <UsageOutcomes
+        data={{
+          ...outcomes,
+          merged_pr_count: 0,
+          cost_per_merged_pr_usd: null,
+          pull_requests_ever: true,
+        }}
+      />,
+    );
+    expect(
+      once.getByText("이 기간에 시작한 세션이 병합한 PR이 없습니다."),
+    ).toBeTruthy();
+    once.unmount();
     const loading = withPlatform(<UsageOutcomes data={undefined} />);
     expect(
       loading

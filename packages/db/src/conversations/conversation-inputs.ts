@@ -17,6 +17,11 @@ import type {
 import { type SQL, sql } from "drizzle-orm";
 import { dmTopicLinkedSince } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
+import {
+  attachMessageFiles,
+  filesOfInputs,
+  lockMessageFiles,
+} from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -349,6 +354,7 @@ export function createPostgresConversationInputStore(
   ): Promise<TakeWebInputResult> {
     const agentId = request.agentId.toLowerCase();
     const userId = request.requesterUserId.toLowerCase();
+    const fileIds = request.fileIds ?? [];
     return db.transaction(async (tx) => {
       // Retries of one key wait here for each other, so a new topic is
       // opened once; the unique index backs this up.
@@ -394,7 +400,13 @@ export function createPostgresConversationInputStore(
             AND i.client_message_id = ${request.clientMessageId}`),
       );
       if (earlier !== undefined) {
-        if (!earlier.same_body) return { outcome: "body_mismatch" };
+        const sent = (await filesOfInputs(tx, [earlier.id])).get(earlier.id);
+        if (
+          !earlier.same_body ||
+          (sent ?? []).map(({ id }) => id).join() !== fileIds.join()
+        ) {
+          return { outcome: "body_mismatch" };
+        }
         const sameTopic =
           request.topicId === null
             ? earlier.opened_topic || earlier.floor
@@ -454,6 +466,11 @@ export function createPostgresConversationInputStore(
       const slackMirror: ConversationInputSlackMirror = installed
         ? "pending"
         : "not_target";
+      // Before the first write, as a refusal commits.
+      const owner = { workspaceId: request.workspaceId, userId };
+      if ((await lockMessageFiles(tx, owner, fileIds)) === null) {
+        return { outcome: "file_unavailable" };
+      }
       let topicId: string;
       const named =
         request.topicId ??
@@ -501,7 +518,7 @@ export function createPostgresConversationInputStore(
             id, workspace_id, agent_id, topic_id, seq,
             requester_kind, requester_id,
             client_message_id, body, body_sha256, conversation_turn_id,
-            slack_mirror
+            slack_mirror, time_zone, web_session_id
           )
           SELECT ${randomUUID()}::uuid, ${request.workspaceId}::uuid,
             ${agentId}::uuid, ${topicId}::uuid,
@@ -509,12 +526,14 @@ export function createPostgresConversationInputStore(
             'user', ${userId},
             ${request.clientMessageId}, ${request.body}, ${bodyHash},
             ${turnId}::uuid,
-            ${slackMirror}
+            ${slackMirror}, ${request.timeZone ?? null},
+            ${request.webSessionId ?? null}::uuid
           FROM conversation_inputs i WHERE i.topic_id = ${topicId}::uuid
           RETURNING id, topic_id, seq, requester_id, slack_mirror`),
       );
       if (row === undefined)
         throw new Error("input row is missing after its insert");
+      await attachMessageFiles(tx, fileIds, { inputId: row.id });
       await noteProposalReply(tx, { topicId, ts: null });
       // The Slack role mirrors it into the topic's thread.
       if (row.slack_mirror === "pending") await wakeSlack(tx, "outbox");

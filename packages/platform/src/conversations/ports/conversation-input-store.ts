@@ -5,6 +5,7 @@ import type {
   ConversationInputSlackMirror,
   ConversationTopicId,
   DmNotStartedReason,
+  WebSessionId,
 } from "@werft-ai/contracts";
 
 /** A web input as the server took it. */
@@ -22,18 +23,24 @@ export type TakeWebInputRequest = {
   agentId: string;
   /** The signed-in person, a Werft user id. */
   requesterUserId: string;
+  /** The sign-in it was written in; null when the caller names none. */
+  webSessionId?: WebSessionId | null;
   conversationId: ConversationId;
   /** Null is no thread: a DM's own talk, or a new topic in a channel. */
   topicId: ConversationTopicId | null;
   clientMessageId: ClientMessageId;
   body: string;
+  /** The person's uploads that go with it, named in `body`. */
+  fileIds?: readonly string[];
+  /** As `AppendMessageInput.timeZone`. A retry leaves the first one's. */
+  timeZone?: string;
 };
 
 export type TakeWebInputResult =
   | { outcome: "taken"; receipt: WebInputReceipt }
-  // The key was taken before with the same text and topic: that receipt
-  // again. Null and a topic id differ, even the topic the null one opened;
-  // a DM's own talk is named either way.
+  // The key was taken before with the same text, files and topic: that receipt
+  // again. Null and a topic id differ, even the topic the null one opened; a
+  // DM's own talk is named either way.
   | { outcome: "replayed"; receipt: WebInputReceipt }
   | { outcome: "body_mismatch" }
   | { outcome: "topic_mismatch" }
@@ -41,7 +48,9 @@ export type TakeWebInputResult =
   // A channel input from a person with no live Slack link in its team.
   | { outcome: "unlinked" }
   // No topic of that id in the conversation.
-  | { outcome: "topic_not_found" };
+  | { outcome: "topic_not_found" }
+  // A file is not the person's own, or another message has it.
+  | { outcome: "file_unavailable" };
 
 export interface ConversationInputStore {
   /** Whether the user and their membership of the workspace are enabled. */

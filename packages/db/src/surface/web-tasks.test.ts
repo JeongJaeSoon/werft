@@ -1,11 +1,26 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnId, SessionId } from "@werft-ai/contracts";
-import { EMPTY_SOURCE_SET, storedSourceSet } from "@werft-ai/platform";
+import type {
+  ConversationTopicId,
+  ConversationTurnId,
+  SessionId,
+  WebSessionId,
+} from "@werft-ai/contracts";
+import {
+  EMPTY_SOURCE_SET,
+  SOURCE_SET_LIMIT,
+  sourceSetOf,
+  storedSourceSet,
+  turnBegunBy,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { revokeLoginSession } from "../access-control/login-sessions.ts";
+import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
+import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { ownAccountHolder } from "../sessions/session-mcp-audience.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { createPostgresConversationTasks } from "./conversation-tasks.ts";
@@ -143,6 +158,61 @@ describe("work a web message of the talk asks for", () => {
       expect(first?.sources).toContain(before.inputId);
     });
 
+    test("and how the request was read, after months of a talk that read more posts than one session lists", async () => {
+      const dm = await world.person({ linked: false });
+      const reads = createPostgresConversationReadToolStore(db);
+      const post = (ts: string) => ({
+        inputId: null,
+        place: { teamId: world.teamId, channelId: "C0NEWS", ts },
+      });
+      const readPosts: string[] = [];
+      let topicId = "" as ConversationTopicId;
+      for (let day = 0; day < 140; day += 1) {
+        const { receipt, turnId } = await dm.writeOnWeb(
+          `day ${day}, any news?`,
+        );
+        ({ topicId } = receipt);
+        const read = [world.nextTs(), world.nextTs()];
+        expect(await reads.addDirectSources(turnId, read.map(post), [])).toBe(
+          true,
+        );
+        readPosts.push(...read);
+        await dm.decided(turnId, `news of day ${day}`);
+      }
+      const folds = createPostgresTalkFoldStore(db);
+      for (let stretch = 0; stretch < 2; stretch += 1) {
+        const { messages, readAt } = await folds.read(topicId, 50);
+        const text = `notes of stretch ${stretch}`;
+        expect(await folds.add(topicId, { text, messages, readAt })).toBe(true);
+      }
+      expect(readPosts.length).toBeGreaterThan(SOURCE_SET_LIMIT);
+
+      const { receipt, turnId } = await dm.writeOnWeb("그럼 그대로 진행해 줘");
+      await dm.askedForWork(turnId);
+      expect(await effects(dm).spawn(turnId)).toBe("opened");
+      const { rows } = await client.query<{
+        message: string;
+        stays_private: boolean;
+        sources: unknown;
+      }>(
+        `SELECT t.message, s.stays_private, t.sources
+         FROM conversation_turn_sessions l
+         JOIN turns t ON t.session_id = l.session_id
+         JOIN sessions s ON s.id = l.session_id
+         WHERE l.turn_id = $1`,
+        [turnId],
+      );
+      const first = rows[0];
+      expect(first?.message).toContain("Goal: look");
+      expect(first?.stays_private).toBe(true);
+      const { direct, inherited, overflow } = sourceSetOf(first?.sources);
+      expect(overflow).toBe(false);
+      expect(direct.map(({ inputId }) => inputId)).toEqual([receipt.inputId]);
+      // The answers it was told of are named by every post they came from.
+      const named = inherited.map(({ place }) => place?.ts);
+      expect(named).toEqual(expect.arrayContaining(readPosts.slice(-40)));
+    });
+
     test("[보안] but not an answer made from another channel", async () => {
       const dm = await world.person();
       const { turnId: asked } = await said(dm, "what is new?", "the merger");
@@ -204,6 +274,137 @@ describe("work a web message of the talk asks for", () => {
       { sequence: 2, message: "and the logs" },
     ]);
   });
+});
+
+describe("[보안] work a web message starts is its person's own", () => {
+  type Turn = {
+    requester_auth: Record<string, unknown> | null;
+    requester_kind: string;
+    from_person_message: boolean | null;
+  };
+  /** The turns of the work, and whose own accounts it may use now. */
+  const standing = async (sessionId: string) => {
+    const { rows } = await client.query<Turn>(
+      `SELECT requester_auth, requester_kind, from_person_message
+       FROM turns WHERE session_id = $1 ORDER BY sequence`,
+      [sessionId],
+    );
+    return {
+      turns: rows,
+      holder: await ownAccountHolder(db, world.workspaceId, sessionId, {
+        own: [],
+        counted: [],
+      }),
+    };
+  };
+  /** What the console starts for them in that sign-in. */
+  const inConsole = async (dm: Dm, signIn?: WebSessionId) => {
+    const { caller } = effects(dm, signIn === undefined ? {} : { signIn });
+    const made = await createSession(caller, {
+      idempotencyKey: crypto.randomUUID(),
+      body: { message: "look" },
+      shareScope: "private",
+    });
+    return made.session_id;
+  };
+  const threadOf = async (dm: Dm) =>
+    (await threadsOf(dm)).at(-1)?.session_id as string;
+
+  const ends = {
+    "still on": async () => {},
+    "signed out of": (dm: Dm, signIn: WebSessionId) =>
+      revokeLoginSession(db, dm.userId, signIn),
+    "run out": (_: Dm, signIn: WebSessionId) =>
+      client.query(
+        "UPDATE web_sessions SET expires_at = now() - interval '1 hour' WHERE id = $1",
+        [signIn],
+      ),
+  };
+  test.each(Object.keys(ends) as (keyof typeof ends)[])(
+    "uses their accounts as what the console started does, the sign-in %s",
+    async (state) => {
+      const dm = await world.person({ linked: false });
+      const signIn = await dm.signIn();
+      const console = await inConsole(dm, signIn);
+      const { turnId } = await dm.writeOnWeb("look into it");
+      await dm.askedForWork(turnId);
+      await ends[state](dm, signIn);
+      expect(await effects(dm).spawn(turnId)).toBe("opened");
+      const work = await threadOf(dm);
+
+      const started = await standing(work);
+      const direct = await standing(console);
+      expect(started.holder).toBe(dm.userId);
+      expect(direct.holder).toBe(dm.userId);
+      expect(started.turns).toMatchObject([
+        {
+          requester_auth: { method: "web_session", web_session_id: signIn },
+          // A turn a person waits on, handed on from their message.
+          from_person_message: true,
+        },
+      ]);
+      expect(direct.turns[0]?.requester_auth).toEqual(
+        started.turns[0]?.requester_auth as never,
+      );
+
+      const more = await dm.writeOnWeb("and the logs");
+      await dm.askedForWork(more.turnId, work);
+      expect(await effects(dm).route(more.turnId)).toBe("routed");
+      const { turns, holder } = await standing(work);
+      expect(holder).toBe(dm.userId);
+      expect(turns[1]).toMatchObject({
+        requester_auth: { method: "web_session", web_session_id: signIn },
+        from_person_message: true,
+      });
+      // Handed on to another agent, it is work a person began.
+      for (const { requester_auth, requester_kind } of turns) {
+        expect(
+          turnBegunBy({
+            kind: requester_kind,
+            auth: requester_auth as never,
+          }).begunByPerson,
+        ).toBe(true);
+      }
+    },
+  );
+
+  test("lends nothing, and starts nothing more, once they are no member", async () => {
+    const dm = await world.person({ linked: false });
+    const console = await inConsole(dm, await dm.signIn());
+    const first = await dm.writeOnWeb("look into it");
+    await dm.askedForWork(first.turnId);
+    await effects(dm).spawn(first.turnId);
+    const work = await threadOf(dm);
+    const second = await dm.writeOnWeb("and the logs");
+    await dm.askedForWork(second.turnId);
+    await client.query(
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      [dm.userId],
+    );
+    expect((await standing(work)).holder).toBeNull();
+    expect((await standing(console)).holder).toBeNull();
+    expect(await effects(dm).spawn(second.turnId)).toBe("refused");
+  });
+
+  test.each(["another person's", "no"] as const)(
+    "lends nobody's accounts for a message that names %s sign-in",
+    async (named) => {
+      const [dm, other] = [
+        await world.person({ linked: false }),
+        await world.person({ linked: false }),
+      ];
+      const theirs = await other.signIn();
+      if (named === "another person's") dm.writesIn(theirs);
+      const { turnId } = await dm.writeOnWeb("look into it");
+      await dm.askedForWork(turnId);
+      expect(await effects(dm).spawn(turnId)).toBe("opened");
+      const { turns, holder } = await standing(await threadOf(dm));
+      expect(holder).toBeNull();
+      expect(turns).toMatchObject([
+        { requester_auth: null, from_person_message: false },
+      ]);
+    },
+  );
 });
 
 describe("what the work of a thread says", () => {

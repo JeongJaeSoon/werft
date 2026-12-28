@@ -927,6 +927,26 @@ ap_web POST "/v1/agents/$AID/dm/messages/<2의 id>/mirror" '{}'
 
 기대: 4의 쓰기는 201 `not_started` null이고, 끄기 전 턴은 `waiting`(`reason` `queued`)이다. 끈 뒤 턴은 `ended`·`end_reason` `dm_turned_off`이고 줄은 `ended`(`{"outcome":"failed","reason":"dm_turned_off"}`)다. 멈춘 직후(45초 전)에 쓰면 멈추던 런타임의 열린 요청이 턴을 가져가 줄이 `leased`로 남고, 끄기가 그 턴을 끝내지 않는다. 5의 쓰기는 201 `not_started` `rollout_not_on`·턴 없음이고, 끈 뒤 읽기는 `not_started` `dm_off`다. 6의 key는 403 `FORBIDDEN`(`This principal does not hold conversation.post`)이고, 쓸 수 있는 개인 key라 `reason_code`는 `role`이다(폐기했거나 DB에 없는 key는 `disabled`). 그리고 `authz_decisions`에 `conversation.post` deny 한 줄이 는다. 거울이 `not_target`인 글의 다시 보내기는 409 `REVISION_CONFLICT`(`reason_code` `not_unconfirmed`)다. 소스: `apps/control-host/src/api/routes/surface/direct-message-writes.ts`, `packages/platform/src/conversations/direct-message-writes.ts`, `web-inputs.ts`.
 
+## P-WEB-FILES — 웹에서 파일 주고받기
+
+전제: P-SETUP, P-API-AGENTS의 팀·에이전트·활성화. `ids.sh`에 `AID`. 화면으로 볼 때는 새 대화, 새 세션, 세션, 개인 대화의 입력칸에서 + 버튼, 끌어다 놓기, 붙여 넣기를 각각 한다. 개인 대화는 P-WEBDM-WRITE의 전제도 필요하고, 답은 카드를 눌러 연 세션에서 본다.
+
+```sh
+# Actor: owner. 올리고, 붙여 보내고, 둘을 만들어 하나만 건네받는다.
+ap_as owner
+printf 'name,sum\nseoul,3\n' > "$VERIFY_RUN/in.csv"
+FID=$(ap_curl cookie -X POST "$API/v1/files" -H 'content-type: application/octet-stream' -H 'x-file-name: %EB%A7%A4%EC%B6%9C.csv' --data-binary "@$VERIFY_RUN/in.csv" | jq -r .id)
+SPEC='GATE-SPEC {"id":"web-files","steps":[{"tool":"Bash","input":{"command":"ls /home/worker/attachments/*; mkdir -p out; echo a > out/report.html; echo b > out/working.txt","description":"make"}},{"tool":"mcp__werft__send_files","input":{"paths":["out/report.html"]}}],"final":"done"}'
+SID=$(ap_web POST /v1/sessions "$(jq -nc --arg a "$AID" --arg m "$SPEC" --arg f "$FID" '{agent_id:$a,message:$m,file_ids:[$f]}')" | head -1 | jq -r .session_id)
+# 턴이 끝난 뒤
+T=$(ap_web GET "/v1/sessions/$SID/turns" | head -1); jq -c '.items[0] | {status, files, sent_files}' <<<"$T"
+for f in "$FID" "$(jq -r '.items[0].sent_files[0].id' <<<"$T")"; do ap_web GET "/v1/sessions/$SID/files/$f" | tail -1; grep -i '^content-\|^x-content\|^cache-control' "$VERIFY_RUN/headers"; done
+# 이미 보낸 파일을 다른 말에 다시 붙인다.
+ap_web POST /v1/sessions "$(jq -nc --arg a "$AID" --arg f "$FID" '{agent_id:$a,message:"again",file_ids:[$f]}')" | head -1 | jq -c '.error | {code, details}'
+```
+
+기대: 턴은 `completed`, `files`는 `매출.csv` 하나, `sent_files`는 `out/report.html` 하나(`state` `ready`)이고 `out/working.txt`는 없다. 두 내려받기는 200이고 `Content-Type: application/octet-stream`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`다. 마지막은 `REQUEST_STALE`(`reason_code` `file_unavailable`). 세션을 볼 수 없는 사람의 내려받기는 404다. 소스: `apps/control-host/src/api/routes/sessions/files.ts`, `packages/platform/src/sessions/message-file-service.ts`.
+
 ## P-GITHUB-SANDBOX — 실제 GitHub 별도 run
 
 전제: 새 run. 기본 run·Slack run과 같이 띄우지 않는다. `up.sh scripts/verify/github-sandbox/overlay.yml`과 버리는 master key로 띄우고, [github-sandbox.md](github-sandbox.md)의 1–7을 순서대로 실행한다(App 등록 → 상한 → 에이전트 설정 → 세션 clone·commit → push·PR → dispatch·rerun 거절과 receipt → 자기 PR 닫기·[SKILL.md Cleanup](../SKILL.md#cleanup)). 실제 GitHub에 브랜치와 PR이 생기므로 7의 정리까지가 한 절차다.

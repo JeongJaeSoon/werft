@@ -13,7 +13,11 @@ import {
   ThreadLines,
   ThreadList,
 } from "@werft-ai/react/blocks";
-import { AgentFace, Markdown } from "@werft-ai/react/components";
+import {
+  AgentFace,
+  HandedFileCards,
+  Markdown,
+} from "@werft-ai/react/components";
 import {
   Button,
   CHAT_INDENT,
@@ -38,11 +42,14 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { missingBody, outcomeOf, topicTitle } from "./dm-state.ts";
+import { talkLineId } from "./dm-scroll.tsx";
+import { outcomeOf, topicTitle } from "./dm-state.ts";
 import { useDmThread, useDmThreads, useMoveDmMessage } from "./dm-talk-data.ts";
+import { TaskDraft } from "./dm-task-draft.tsx";
 import {
   ChannelsReadLine,
   MirrorLine,
+  messageWords,
   OutcomeNote,
   Time,
   useNowFor,
@@ -58,11 +65,7 @@ export function threadTitle(
 ): string {
   if (thread.session?.title) return thread.session.title;
   const title = topicTitle(thread.first_message);
-  if ("text" in title) return title.text;
-  if (title.key === "dm.topic.noMessage") return t("dm.talk.thread.noMessage");
-  return title.key === "dm.topic.fromSlack"
-    ? t("dm.talk.thread.fromSlack")
-    : t(title.key);
+  return "text" in title ? title.text : t(title.key);
 }
 
 const latestFirst = (a: DmThread, b: DmThread) =>
@@ -194,7 +197,10 @@ const threadsIn = (item: DmTalkItem) =>
 /** Said nothing, and nothing went wrong: the thread's own line has it all. */
 const silent = (item: DmTalkItem) =>
   item.kind === "request" ||
-  (item.kind === "answer" && item.text === null && item.status === "completed");
+  (item.kind === "answer" &&
+    item.text === null &&
+    item.sent_files === undefined &&
+    item.status === "completed");
 
 /**
  * The talk itself, oldest first: what the reader and the agent said to each
@@ -274,7 +280,9 @@ export function TalkFeed({
           </li>
         ) : null}
         <li
-          id={`talk-${id}`}
+          id={talkLineId(id)}
+          // Takes the focus when a thread leads back to it.
+          tabIndex={-1}
           data-gap={look?.gap}
           className={beside ? CHAT_INDENT : undefined}
         >
@@ -379,13 +387,8 @@ export function TalkFeed({
               )}
             </>
           }
-        >
-          {message.body === null ? (
-            <span className="italic">{t(missingBody(message))}</span>
-          ) : (
-            <div dir="auto">{message.body}</div>
-          )}
-        </ChatMessage>,
+          {...messageWords(message, t)}
+        />,
       ),
     ];
     if (outcome.kind === "reply")
@@ -423,7 +426,11 @@ export function TalkFeed({
       drawn.push(
         line(
           `n-${key}`,
-          <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />,
+          outcome.kind === "draft" ? (
+            <TaskDraft agentId={agent.id} outcome={outcome} />
+          ) : (
+            <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
+          ),
           true,
         ),
       );
@@ -433,7 +440,7 @@ export function TalkFeed({
   const drawAnswer = (answer: TalkAnswer) =>
     line(
       answer.id,
-      answer.text === null ? (
+      answer.text === null && answer.sent_files === undefined ? (
         // It ended with nothing said: how is the thread's state to say.
         threadLine(answer.topic_id, answer)
       ) : (
@@ -444,11 +451,19 @@ export function TalkFeed({
           face={<AgentFace agent={agent} size="lg" />}
           time={<Time at={answer.sent_at} />}
           place={threadLine(answer.topic_id, answer)}
+          files={
+            answer.sent_files ? (
+              <HandedFileCards
+                files={answer.sent_files}
+                sessionId={answer.session_id}
+              />
+            ) : null
+          }
         >
-          {words(answer.text)}
+          {answer.text === null ? null : words(answer.text)}
         </ChatMessage>
       ),
-      answer.text === null,
+      answer.text === null && answer.sent_files === undefined,
     );
 
   /** The hidden threads that began after one line and before another. */

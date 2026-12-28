@@ -114,11 +114,11 @@ const calledAnother = sql`EXISTS (
 
 /**
  * Whether the conversation's turn `t`, of the topic `tp` of `oc`, was itself
- * given what not every admin may open. Which folders of memory it was handed
- * is not kept, so its channel's having one counts; so does a delete of the
- * channel's records since its topic began, which may have taken a turn it goes
- * on from, and work its topic handed on, whose answers it was told. A turn with
- * no permit called no model.
+ * given what not every admin may open. Its channel's having a folder of memory
+ * counts, whether the turn was handed it (`memory_folder_ids`) or not; so does
+ * a delete of the channel's records since its topic began, which may have taken
+ * a turn it goes on from, and work its topic handed on, whose answers it was
+ * told. A turn with no permit called no model.
  */
 const turnGivenClosed = sql`(
   ${calledAnother}

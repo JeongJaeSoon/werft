@@ -44,6 +44,7 @@ import type {
 import {
   type CallerLimit,
   callerLimitDigest,
+  deriveSessionTitle,
   InvalidCursorError,
   projectDurability,
   receiptActorOf,
@@ -159,6 +160,7 @@ import {
 } from "./input-participation.ts";
 import { runningLaunchOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
+import { messageWithFiles } from "./message-files.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
@@ -173,7 +175,7 @@ import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
 import { memoryFileShownOn } from "./receipt-memory.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
-import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
+import { recordInputAcceptance } from "./receipt-writes.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
@@ -258,31 +260,6 @@ export function lockConversationTurnInput(
   });
 }
 export const SESSIONS_RESOURCE = "sessions";
-
-async function recordAcceptance(
-  tx: Database,
-  scope: IdempotencyScope,
-  payloadHash: string,
-  receipt: {
-    id: string;
-    targetRef: { session_id: string; turn_id: string; request_id: null };
-    result: unknown;
-  },
-) {
-  const { principal, operation, resource, key } = scope;
-  await insertAcceptance(
-    tx,
-    principalReceipt(scope, {
-      id: receipt.id,
-      ownerId: scope.principal,
-      actor: scope.actor,
-      operation: scope.operation,
-      targetRef: receipt.targetRef,
-      result: receipt.result,
-    }),
-    { principal, operation, resource, key, payloadHash },
-  );
-}
 
 /**
  * The acceptance of a session's input. `participation` is the part the
@@ -394,11 +371,14 @@ export function createPostgresSessionUnitOfWork(
         } else if (input.preview) {
           return { outcome: "preview_refused" };
         }
-        // As a fork that never was, to someone who no longer sees its source.
+        // As a fork that never was, to someone who no longer sees its source,
+        // or who would show others one that stays its person's.
         if (
           forkSource !== undefined &&
-          // A fork runs its source's agent, whose use is held above.
-          (await lockSessionWriting(tx, requester, forkSource, usage)) !== "ok"
+          ((forkSource.staysPrivate && input.shareScope !== "private") ||
+            // A fork runs its source's agent, whose use is held above.
+            (await lockSessionWriting(tx, requester, forkSource, usage)) !==
+              "ok")
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -479,8 +459,10 @@ export function createPostgresSessionUnitOfWork(
           readBefore,
         });
         if (surfaceRefusal !== null) return { outcome: surfaceRefusal };
+        const sent = await messageWithFiles(tx, input);
+        if ("outcome" in sent) return sent;
         const refused = await admitInput(tx, {
-          message: input.message,
+          message: sent.message,
           limits: input.limits,
         });
         if (refused) return refused;
@@ -510,7 +492,12 @@ export function createPostgresSessionUnitOfWork(
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
-          title: input.title ?? null,
+          // One of files alone is called by them.
+          title:
+            input.title ??
+            (sent.message === input.message
+              ? null
+              : deriveSessionTitle(sent.message)),
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
           parentConversationId: input.parentConversationId ?? null,
@@ -550,10 +537,11 @@ export function createPostgresSessionUnitOfWork(
         await insertQueuedTurn(tx, {
           sessionId,
           sequence: 1,
-          message: input.message,
+          message: sent.message,
           channel: input.channel ?? null,
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
+          timeZone: input.timeZone ?? null,
           ...(await turnRequesterRecord(tx, input, {
             usage,
             requester,
@@ -571,6 +559,7 @@ export function createPostgresSessionUnitOfWork(
           ),
           handedOn: input.task !== undefined,
         });
+        await sent.attach({ sessionId, turnSequence: 1 });
         if (input.handoffId !== undefined) {
           await handedWork.opened(tx, {
             handoffId: input.handoffId,
@@ -617,7 +606,7 @@ export function createPostgresSessionUnitOfWork(
             ? { extensions: input.extensions }
             : {}),
         };
-        await recordAcceptance(tx, scope, input.payloadHash, {
+        await recordInputAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
           // A replay answers through the response schema, which drops
@@ -916,7 +905,12 @@ export function createPostgresSessionUnitOfWork(
                 onWeb: input.channel === "web",
               });
         if ("outcome" in lost) return lost;
-        const { message } = lost;
+        const sent = await messageWithFiles(tx, {
+          ...input,
+          message: lost.message,
+        });
+        if ("outcome" in sent) return sent;
+        const { message } = sent;
         const answer = await agentsWords(tx, handedWork, sessionId, input);
         if (answer === null) return { outcome: "handoff_ended" };
         // The sources the turn would carry, its own and those of the turns
@@ -956,6 +950,7 @@ export function createPostgresSessionUnitOfWork(
           sequence,
           message,
           traceContext: input.traceContext ?? null,
+          timeZone: input.timeZone ?? null,
           given: withAuthors(carried.given, passedOn?.textAuthors),
           handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined
@@ -970,6 +965,7 @@ export function createPostgresSessionUnitOfWork(
           }),
           ...callerRecord(senderLimit, input.callerSubject),
         });
+        await sent.attach({ sessionId, turnSequence: sequence });
         await answer?.taken();
         const releaseId = session.agentReleaseId;
         await participation.takeInput(tx, {
@@ -996,7 +992,7 @@ export function createPostgresSessionUnitOfWork(
           receipt_status: "accepted",
           ...woken,
         };
-        await recordAcceptance(tx, scope, input.payloadHash, {
+        await recordInputAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: {
             session_id: sessionId,

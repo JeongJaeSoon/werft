@@ -97,6 +97,7 @@ export const PURGED_BY = {
   session_opened_files: "session_id",
   session_package_versions: "session_id",
   session_sent_files: "session_id",
+  message_files: "session_id",
   unassigned_sessions: "session_id",
   web_addresses: "session_id",
   web_read_grants: "session_id",

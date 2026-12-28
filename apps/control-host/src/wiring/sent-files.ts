@@ -48,7 +48,7 @@ const LEASE_MS = 10 * 60_000;
 export function wireSentFiles(
   deps: Parameters<typeof slackThreadFiles>[0],
   outputs: Pick<SessionOutputSource, "readOutputs">,
-  objects: SentFileObjects | undefined,
+  objects: Parameters<typeof createWorkerSentFiles>[0]["objects"] | undefined,
 ): {
   tool: { fileSender?: FileSender };
   gateway: { sentFiles?: WorkerSentFiles };
@@ -57,15 +57,19 @@ export function wireSentFiles(
   const store = createPostgresSentFiles(deps.db);
   const sharingOf = slackThreadFiles(deps);
   const pick: FileSender["pick"] = async (call, paths) => {
-    const linkId = await store.linkOf(call);
+    const linkOf = async () => (await store.goesTo(call))?.linkId ?? null;
+    const linkId = await linkOf();
     const sharing = linkId === null ? "internal" : await sharingOf(linkId);
     const answer = await store.pick(call, paths);
-    if (answer !== "picked" || sharing === "internal") return answer;
+    if (answer !== "picked") return answer;
+    // What Slack just said of its sharing may have ended the thread's part.
+    if (linkId === null || (await linkOf()) === null) return "console";
+    if (sharing === "internal") return answer;
     return sharing === "external" ? "shared" : "unconfirmed";
   };
   return {
     tool: { fileSender: { availableTo: store.availableTo, pick } },
-    gateway: { sentFiles: createWorkerSentFiles({ store, outputs }) },
+    gateway: { sentFiles: createWorkerSentFiles({ store, outputs, objects }) },
   };
 }
 

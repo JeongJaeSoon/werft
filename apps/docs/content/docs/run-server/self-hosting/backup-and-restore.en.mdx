@@ -55,7 +55,7 @@ scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timest
 
 This command restores PostgreSQL and the object store into a throwaway project and compares every checkpoint pointer by version (it does not start the API).
 
-The migration list recorded in the backup must match the current checkout exactly. An older backup, or one with migrations the checkout does not know, exits with code 3. To restore a pre-upgrade backup, check out the `source_commit` of the release that created it, then restore and verify there. Run migrations afterwards as a separate step.
+The migration list recorded in the backup must match the current checkout exactly. An older backup, or one with migrations the checkout does not know, exits with code 3. To restore a pre-upgrade backup, check out the `source_commit` of the release that created it, then restore and verify there. Run migrations afterwards as a separate step. A backup taken after you upgraded and went back to the earlier release is restored with the `source_commit` of the newer release, because going back leaves its migrations in the DB.
 
 <a id="백업-뒤에-지운-내용" />
 #### Content deleted since the backup

@@ -11,8 +11,10 @@ import {
   createPostgresDmTalkReadStore,
   createPostgresFollowUpStore,
   createPostgresJudgmentReviewStore,
+  createPostgresMessageFiles,
   createPostgresSessionRestartStore,
   createPostgresWaitListStore,
+  createPostgresWebTaskDrafts,
   releasedDeletions,
   rolloutOf,
 } from "@werft-ai/db";
@@ -168,8 +170,10 @@ export function conversationConsoleRoutes(deps: {
     conversations: createPostgresConversationStore(db),
     dms,
     inputs: createPostgresConversationInputStore(db),
+    files: createPostgresMessageFiles(db),
     turns: webTurns,
     moves: deps.moves,
+    drafts: createPostgresWebTaskDrafts(db),
   });
   return {
     scheduleDeletion: hiding.scheduleDeletion,

@@ -114,6 +114,7 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
+export { handedFilesOf } from "./handed-files.ts";
 export type {
   HandedInput,
   HandedSessionParticipation,
@@ -163,6 +164,14 @@ export {
   memoryTurnOf,
   wroteOther,
 } from "./memory-turns.ts";
+export {
+  attachMessageFiles,
+  filesOfInputs,
+  forgetFilesOfInputs,
+  lockMessageFiles,
+  messageTurnIs,
+  untakenFilesOf,
+} from "./message-files.ts";
 export type {
   OutsideStop,
   OutsideStopParticipation,

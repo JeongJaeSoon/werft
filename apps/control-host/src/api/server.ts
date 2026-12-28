@@ -172,6 +172,7 @@ import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
+import { registerFileRoutes } from "../wiring/message-files.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePackageSecurity } from "../wiring/package-security.ts";
@@ -418,7 +419,6 @@ import {
   registerSettingsConsoleRoutes,
 } from "./routes/sessions/installation-settings.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
-import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
@@ -684,6 +684,8 @@ const checkpoints = createApiCheckpoints(
   checkpointGitMemoryBytes,
   () => installationConfig.get("checkpoint_workspace_limit_bytes"),
 );
+// Kept in the checkpoint bucket; without one the routes are absent.
+const skillObjects = extensionBundleObjects(checkpointStorage);
 const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
@@ -811,6 +813,8 @@ const conversationConsole = conversationConsoleRoutes({
     authorization,
     sessions,
     slack: slackBotApi,
+    channelReads,
+    objects: skillObjects,
     ...slackLookups.postTexts,
   }),
 });
@@ -1584,8 +1588,6 @@ const githubMcpGrantKey =
 // The built-in `werft` MCP server every session has: what it serves is its
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
-// Kept in the checkpoint bucket; without one the routes are absent.
-const skillObjects = extensionBundleObjects(checkpointStorage);
 const slackFiles = wireSlackTurns(
   { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
   checkpoints.outputs,
@@ -2098,7 +2100,7 @@ const app = createApiApp({
     registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
-    registerSessionOutputRoutes(router, sessionOutputs);
+    registerFileRoutes(router, sessionOutputs, db, sessions, skillObjects);
     registerTurnToolCallRoutes(router, {
       authorization,
       reader: sessionReader,

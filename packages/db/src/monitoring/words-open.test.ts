@@ -942,7 +942,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         ..."decision_tools repository_read_tools follow_up_tools".split(" "),
         ..."wait_tools scheduled_work_tools handoff_tools".split(" "),
         ..."channel_read_tools left_out_tools reads_first".split(" "),
-        "tasks_read_files",
+        ..."tasks_read_files draft_unclear_tasks".split(" "),
       ].sort(),
     );
   });
@@ -954,10 +954,9 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
       engagement: "ids and times",
       conversation_turn: "an earlier turn of its topic, gone on from",
       open_proposal: "an earlier turn of its topic, gone on from",
-      // A direct message's own talk alone holds these, and no such place opens.
-      talk_summary: "a direct message",
-      talk_thread: "a direct message",
-      talk_message: "a direct message",
+      talk_summary: "a DM's talk: none of a DM is open",
+      talk_message: "a DM's talk: none of a DM is open",
+      talk_thread: "a DM's talk: none of a DM is open",
     };
     expect(Object.keys(from)).toHaveLength(8);
   });
@@ -998,6 +997,8 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "control_intents.target_turn_id",
         "conversation_calls.conversation_turn_id",
         "conversation_engagements.conversation_turn_id",
+        // A sign-in, no work session.
+        "conversation_inputs.web_session_id",
         "conversation_judgments.work_session_id",
         "handoff_lines.giver_session_id",
         "handoff_lines.giver_turn_id",

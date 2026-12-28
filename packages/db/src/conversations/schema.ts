@@ -48,19 +48,17 @@ import {
   type ConversationTurnRequesterKind,
   type ConversationTurnState,
   DM_NOT_STARTED_REASON_VALUES,
+  type DmTaskRefused,
   ENGAGEMENT_KIND_VALUES,
   type EngagementKind,
   type SessionId,
   SLACK_CHANNEL_NAME_MAX,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import {
-  CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
-  type ConversationRepositoryReadTool,
   REPOSITORY_PATH_CHARS,
   REPOSITORY_READ_KIND_VALUES,
-  REPOSITORY_READ_OUTCOME_VALUES,
   type RepositoryReadKind,
-  type RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
 import type {
   ConversationRoutineDraft,
@@ -370,6 +368,9 @@ export const conversationTurns = pgTable(
     answerText: text("answer_text"),
     // Slack places and input ids (`StoredSourceSet`), never text.
     sources: jsonb().$type<StoredSourceSet>(),
+    // `TalkTold` of a DM's turn as it was last handed out: places and ids,
+    // never text. Null where that was not kept.
+    told: jsonb().$type<{ sources: StoredSourceSet; notes: boolean }>(),
     // The Slack ts of the posts in the turn's text beside its requester's own,
     // each in its topic's channel: whose words it answers. Its sources grow as
     // it reads, these do not. Null where no post but the requester's is.
@@ -377,6 +378,9 @@ export const conversationTurns = pgTable(
     // A woken turn's: the channels a search found posts in for the turn that
     // armed it. Never what a post said.
     foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
+    // The memory folders whose files the turn was last handed. Null where that
+    // was not kept: before the column, or the folders could not be read.
+    memoryFolderIds: uuid("memory_folder_ids").array(),
     // A spawn_task decision's goal, end and repository: the model's reading
     // of the request, never the request; or a propose_task decision's, of
     // the task it proposes. Set with those decisions alone.
@@ -401,6 +405,9 @@ export const conversationTurns = pgTable(
     // past a few, over a while, it is given up as `failed`.
     taskFailures: integer("task_failures").notNull().default(0),
     taskFailedAt: timestamp("task_failed_at", { withTimezone: true }),
+    // Why a web turn's task did not open: its DM says so, where a mention's
+    // thread is told.
+    taskRefused: text("task_refused").$type<DmTaskRefused>(),
     // The open task a route_to_task decision named, as its tool checked it;
     // set with that decision alone, and checked again by its effect.
     routedSessionId: uuid("routed_session_id"),
@@ -878,6 +885,13 @@ export const conversationInputs = pgTable(
     slackMirror: text("slack_mirror").$type<ConversationInputSlackMirror>(),
     // Why a web input's latest turn start refused it; null: none was kept.
     notStartedReason: text("not_started_reason"),
+    /** As on turns, of a web input. */
+    timeZone: text("time_zone"),
+    /**
+     * The sign-in a web input was written in; null on one from before this was
+     * kept. No foreign key: the input outlives the sign-in's row.
+     */
+    webSessionId: uuid("web_session_id").$type<WebSessionId>(),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1180,34 +1194,6 @@ export const conversationEngagements = pgTable(
     check(
       "conversation_engagements_slack_check",
       sql`${table.teamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.channelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.ts} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
-    ),
-  ],
-);
-
-// Counts span all agents and survive deletion, so a tally only grows.
-export const conversationRepositoryReadTallies = pgTable(
-  "conversation_repository_read_tallies",
-  {
-    tool: text().$type<ConversationRepositoryReadTool>().notNull(),
-    outcome: text().$type<RepositoryReadOutcome>().notNull(),
-    count: bigint({ mode: "number" }).notNull(),
-  },
-  (table) => [
-    primaryKey({
-      name: "conversation_repository_read_tallies_pk",
-      columns: [table.tool, table.outcome],
-    }),
-    check(
-      "conversation_repository_read_tallies_tool_check",
-      sql`${table.tool} IN (${sql.raw(sqlList(CONVERSATION_REPOSITORY_READ_TOOL_VALUES))})`,
-    ),
-    check(
-      "conversation_repository_read_tallies_outcome_check",
-      sql`${table.outcome} IN (${sql.raw(sqlList(REPOSITORY_READ_OUTCOME_VALUES))})`,
-    ),
-    check(
-      "conversation_repository_read_tallies_count_check",
-      sql`${table.count} > 0`,
     ),
   ],
 );

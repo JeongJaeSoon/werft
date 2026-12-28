@@ -10,7 +10,6 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   sessions,
-  turns,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
@@ -67,14 +66,15 @@ async function connect(userId: string, tool: string) {
 }
 
 /**
- * Whose account the work a person's web message asked for uses: by the sign-in
- * the message left on it, or one written on the turn here.
+ * Whose account the work a person's web message asked for uses, in its first
+ * turn or in the one a `next` message goes on with.
  */
 async function accountOf(
   dm: Awaited<ReturnType<typeof world.person>>,
-  signIn: "from the message" | "written here" = "written here",
+  next?: string,
 ) {
-  const { sessionId } = await dmWork(db, world).askedFor(dm, "look into it");
+  const work = dmWork(db, world);
+  const { sessionId } = await work.askedFor(dm, "look into it");
   await db
     .update(sessions)
     .set({
@@ -83,13 +83,11 @@ async function accountOf(
       },
     })
     .where(eq(sessions.id, sessionId));
-  if (signIn === "written here") {
-    await db
-      .update(turns)
-      .set({
-        requesterAuth: { method: "web_session", web_session_id: randomUUID() },
-      })
-      .where(eq(turns.sessionId, sessionId));
+  if (next !== undefined) {
+    await work.ended(sessionId, 1, "done");
+    const { turnId } = await dm.writeOnWeb(next);
+    await dm.askedForWork(turnId, sessionId);
+    expect(await work.effects(dm).route(turnId)).toBe("routed");
   }
   const { worker } = await claimLaunch(db, gateway, sessionId, {
     workspace_mcp: true,
@@ -110,17 +108,13 @@ describe("work a signed-in person asked the assistant for", () => {
       await world.person({ linked: false }),
       await world.person({ linked: false }),
     ];
+    for (const dm of [one, other, none]) await dm.signIn();
     await connect(one.userId, "ones");
     await connect(other.userId, "others");
-    expect(await accountOf(one)).toBe(one.userId);
-    expect(await accountOf(other)).toBe(other.userId);
-    expect(await accountOf(none)).toBeNull();
-  });
-
-  // To pass, and so to lose its mark, once a web message keeps its sign-in.
-  test.failing("knows the person from the web message itself", async () => {
-    const dm = await world.person({ linked: false });
-    await connect(dm.userId, "theirs");
-    expect(await accountOf(dm, "from the message")).toBe(dm.userId);
+    for (const next of [undefined, "and the logs"]) {
+      expect(await accountOf(one, next)).toBe(one.userId);
+      expect(await accountOf(other, next)).toBe(other.userId);
+      expect(await accountOf(none, next)).toBeNull();
+    }
   });
 });

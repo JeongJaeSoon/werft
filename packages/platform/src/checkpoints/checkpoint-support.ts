@@ -183,6 +183,7 @@ export function keepSet() {
     else versions.add(JSON.stringify([key, version]));
   };
   return {
+    add,
     /** The committed checkpoint's manifest and every object it names. */
     addManifest(
       checkpoint: CheckpointPointer,

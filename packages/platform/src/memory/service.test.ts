@@ -62,6 +62,9 @@ function fakeStore(access: MemoryAccess = "read_write") {
       asked === sessionId ? { workspaceId, agentId, access } : null,
     nextFolders: async () => (access === "off" ? [] : FOLDERS),
     conversationFolders: async () => (access === "off" ? [] : FOLDERS),
+    recordConversationRead: async (turnId, folderIds) => {
+      asked.push(`read ${turnId} [${folderIds}]`);
+    },
     files: async (folderIds) =>
       [
         {
@@ -239,14 +242,17 @@ describe("the memory service", () => {
       conversation_id: sessionId,
       topic_id: sessionId,
     });
-    const read = await fakeStore().service.conversationFolders(turnId, scope);
+    const on = fakeStore();
+    const read = await on.service.conversationFolders(turnId, scope);
+    // Its row says which folders' files it was handed, not which it may read.
+    expect(on.asked).toEqual([`read ${turnId} [team-folder]`]);
     expect(read?.files[0]?.body.includes(token)).toBe(false);
     expect(read?.files[0]?.body).toContain(MASKED);
     expect(read?.directories).toEqual(["everyone", "team"]);
     // What tells a runtime that the next turn's folders are the same ones.
     expect(read?.key).toBe("everyone-folder,team-folder");
-    expect(
-      await fakeStore("off").service.conversationFolders(turnId, scope),
-    ).toBeNull();
+    const off = fakeStore("off");
+    expect(await off.service.conversationFolders(turnId, scope)).toBeNull();
+    expect(off.asked).toEqual([`read ${turnId} []`]);
   });
 });

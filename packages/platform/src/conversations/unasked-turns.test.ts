@@ -622,7 +622,10 @@ describe("endMentionTurns with an unasked turn", () => {
             return "enqueued";
           },
         },
-        tasks: { spawn: log("spawn"), route: log("route") },
+        tasks: {
+          spawn: log("spawn"),
+          route: log("route"),
+        },
         calls: {
           endTurn: async () => ({ ended: "recorded", state, refusal }),
         },

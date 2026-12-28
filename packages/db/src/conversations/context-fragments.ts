@@ -595,7 +595,8 @@ async function talkRead(
         (thread): ContextFragment => ({
           kind: "talk_thread",
           scope,
-          sources: thread.sources,
+          sources:
+            thread.result === null ? thread.titleSources : thread.sources,
           thread,
         }),
       ),
