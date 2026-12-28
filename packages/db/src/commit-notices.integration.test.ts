@@ -35,7 +35,7 @@ integration("notices sent after commit on PostgreSQL", () => {
     (
       await listener.query<{ pid: number }>(
         "SELECT pid FROM pg_stat_activity WHERE application_name = $1",
-        [`werft:${name}`],
+        [`werft:${name}+moved-calls`],
       )
     ).rows.map((row) => row.pid);
 

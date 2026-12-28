@@ -51,6 +51,7 @@ import {
   claimedSessionOf,
   describeMismatches,
   type ImageRuntime,
+  MODEL_CALL_ARCHIVE_ROWS_SQL,
   manifestBindingProblem,
   parseImageRuntime,
   pinnedObjectsOf,
@@ -60,8 +61,10 @@ import {
   planRuntime,
   RESTORED_CLEANUPS_SQL,
   recordRepinned,
+  repinArchiveSql,
   restorableBuildsOf,
   restoreClaims,
+  SESSION_ARCHIVE_ROWS_SQL,
   SESSION_POINTERS_SQL,
   type SessionRow,
   sealedMatchesCandidates,
@@ -146,25 +149,17 @@ async function readRows(): Promise<CheckpointRow[]> {
 }
 
 async function readArchiveRows(): Promise<ArchiveRow[]> {
-  const { rows } = await pool.query<{
-    bytes: string;
-    from_id: string;
-    object_key: string;
-    session_id: string;
-    sha256: string;
-    version_id: string;
-  }>(
-    `SELECT session_id, from_id, object_key, version_id, sha256, bytes
-     FROM session_event_archives ORDER BY session_id, from_id`,
+  const { rows: sessions } = await pool.query<ArchiveRow>(
+    SESSION_ARCHIVE_ROWS_SQL,
   );
-  return rows.map((row) => ({
-    bytes: Number(row.bytes),
-    fromId: Number(row.from_id),
-    objectKey: row.object_key,
-    sessionId: row.session_id,
-    sha256: row.sha256,
-    versionId: row.version_id,
-  }));
+  const { rows: found } = await pool.query<{ there: boolean }>(
+    "SELECT to_regclass('model_call_archives') IS NOT NULL AS there",
+  );
+  if (!found[0]?.there) return sessions;
+  const { rows: calls } = await pool.query<ArchiveRow>(
+    MODEL_CALL_ARCHIVE_ROWS_SQL,
+  );
+  return [...sessions, ...calls];
 }
 
 async function readUnrestorable(): Promise<Set<string>> {
@@ -252,14 +247,14 @@ async function repin(dir: string, recorded: string | undefined) {
   try {
     await db.query("BEGIN");
     for (const { row, version } of archives) {
-      const updated = await db.query(
-        `UPDATE session_event_archives SET version_id = $3
-         WHERE session_id = $1 AND from_id = $2 AND version_id = $4`,
-        [row.sessionId, row.fromId, version, row.versionId],
-      );
+      const updated = await db.query(repinArchiveSql(row), [
+        version,
+        row.objectKey,
+        row.versionId,
+      ]);
       if (updated.rowCount !== 1) {
         throw new Error(
-          `archive ${row.sessionId}@${row.fromId} changed while it was re-pinned`,
+          `the row of ${row.objectKey} in ${row.table} changed while it was re-pinned`,
         );
       }
     }
@@ -628,10 +623,10 @@ async function plans(
   if (pointers.length === 0) {
     console.error("plans: warning — no session has a checkpoint pointer");
   }
-  // Archived events are read by the version their row names.
+  // What was archived is read by the version its row names.
   for (const row of await readArchiveRows()) {
-    if (unrestorable.has(row.sessionId)) continue;
-    const tag = `archive ${row.sessionId}@${row.fromId}`;
+    if (row.sessionId !== null && unrestorable.has(row.sessionId)) continue;
+    const tag = `archive ${row.objectKey}`;
     const bytes = await objects.get(row.objectKey, row.versionId);
     if (
       bytes === undefined ||
