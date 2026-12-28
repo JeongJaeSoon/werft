@@ -41,13 +41,21 @@ export function describePullRequestReadableContract(make: MakeForgeSubject) {
       expect(await api.findPullRequestForBranch(branch)).toBeNull();
     });
 
-    test("says when each pull request of a branch was opened, closed ones too, and none for a branch with none", async () => {
+    test("lists each pull request of a branch and when it was opened, closed ones too, and none for a branch with none", async () => {
       const { api, newBranch, openPullRequest, settleOnForge } = await make();
       const branch = await newBranch();
       expect(await api.pullRequestsOpenedFrom(branch)).toEqual([]);
       const number = await openPullRequest(branch);
       const opened = await api.pullRequestsOpenedFrom(branch);
-      expect(opened).toEqual([expect.any(Date)]);
+      expect(opened).toEqual([
+        {
+          number,
+          url: expect.stringContaining(`/pull/${number}`),
+          title: expect.any(String),
+          base: expect.any(String),
+          openedAt: expect.any(Date),
+        },
+      ]);
       settleOnForge(number, "closed");
       expect(await api.pullRequestsOpenedFrom(branch)).toEqual(opened);
     });

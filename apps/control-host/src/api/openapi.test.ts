@@ -590,6 +590,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/pause",
         "/v1/sessions/{id}/pending-requests",
         "/v1/sessions/{id}/pushes",
+        "/v1/sessions/{id}/pushes/{push_id}/end",
         "/v1/sessions/{id}/pull-requests",
         "/v1/sessions/{id}/pull-requests/{number}",
         "/v1/sessions/{id}/pull-requests/{number}/comments",

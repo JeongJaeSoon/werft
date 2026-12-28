@@ -755,6 +755,34 @@ describe("WorkerHost checkpoints outside a turn", () => {
     expect(left.stopped).toEqual(stopCounted("idle", "idle"));
   });
 
+  test.each([
+    ["out of budget", "idle"],
+    ["asked by the scheduler to drain", "idle"],
+    ["told by a signal to stop", "drained"],
+  ] as const)(
+    "a worker %s names the turn its last capture did not save",
+    async (why, outcome) => {
+      for (const saved of [false, true]) {
+        const { gateway, host, log } = harness(oneTurn, {
+          ...(saved ? { failures: [TOO_LARGE] } : { everyTime: TOO_LARGE }),
+          timeouts: { idleTimeoutMs: 60_000 },
+        });
+        gateway.enqueue("write a file");
+        const loop = host.runLoop();
+        await eventually(() => gateway.finalized.length === 1);
+        if (why === "out of budget") gateway.overBudget = true;
+        else if (why === "told by a signal to stop") host.drain("SIGTERM");
+        else gateway.requestDrain();
+
+        expect((await loop).outcome).toBe(outcome);
+        expect(log).toContain("worker.released");
+        expect(gateway.releases.map((release) => release.unsaved)).toEqual([
+          saved ? undefined : { turn_id: "1", reason: "workspace_too_large" },
+        ]);
+      }
+    },
+  );
+
   test("a gateway that does not know the field still gets the release", async () => {
     const { gateway } = await toldToGo({ everyTime: TOO_LARGE }, true);
 

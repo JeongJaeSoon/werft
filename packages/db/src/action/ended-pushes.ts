@@ -12,6 +12,7 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionPushes, turns } from "../schema.ts";
+import { knownState, mayBeSending } from "./push-state.ts";
 
 const BRANCH_REF = "refs/heads/";
 
@@ -32,12 +33,6 @@ export type EndedPush = {
   turnId: number | null;
 };
 
-/**
- * Whether the platform may still be sending it: an end is written as soon as
- * it is known, and a send that says nothing for this long is given up.
- */
-const underWay = sql<boolean>`(${sessionPushes.state} = 'sent' AND ${sessionPushes.sentAt} > now() - interval '5 minutes')`;
-
 /** The session's pushes `ids` names, and those sent since `since`. */
 export async function endedPushesOf(
   db: Database,
@@ -47,9 +42,9 @@ export async function endedPushesOf(
     .select({
       id: sessionPushes.id,
       state: sql<EndedPush["state"]>`CASE
-        WHEN ${underWay} THEN 'open'
-        WHEN ${sessionPushes.state} = 'pushed' THEN 'done'
-        WHEN ${sessionPushes.state} = 'refused' THEN 'not_done'
+        WHEN ${mayBeSending} THEN 'open'
+        WHEN ${knownState} = 'pushed' THEN 'done'
+        WHEN ${knownState} = 'refused' THEN 'not_done'
         WHEN ${sessionPushes.ref} LIKE 'refs/heads/%' THEN 'lost'
         ELSE 'unknown' END`,
       repositoryId: sessionPushes.repositoryId,
@@ -109,7 +104,7 @@ export async function pushedBranchesOf(
     .where(
       and(
         eq(sessionPushes.sessionId, sessionId),
-        ne(sessionPushes.state, "refused"),
+        ne(knownState, "refused"),
         isNotNull(sessionPushes.commit),
         like(sessionPushes.ref, `${BRANCH_REF}%`),
       ),
@@ -128,6 +123,6 @@ export async function openPushIdsOf(
   const rows = await db
     .select({ id: sessionPushes.id })
     .from(sessionPushes)
-    .where(and(eq(sessionPushes.sessionId, sessionId), underWay));
+    .where(and(eq(sessionPushes.sessionId, sessionId), mayBeSending));
   return rows.map((row) => row.id);
 }
