@@ -14,7 +14,7 @@ const RETIRED_GITHUB_TOOLS = {
   get_ci_status:
     "Read the checks with `gh api repos/<owner>/<repo>/commits/<commit>/check-runs` in Bash, or have `wait` wake this session when that commit's CI ends.",
   close_pull_request:
-    "Use `update_pull_request` with the pull request's `number` and `state` `closed`.",
+    "Use `update_pull_request` with the pull request's `number` and `state` `closed`; for one this session did not open, `close_other_pull_request`.",
   reopen_pull_request:
     "Use `update_pull_request` with the pull request's `number` and `state` `open`.",
 } as const;

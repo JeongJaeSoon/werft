@@ -21,7 +21,7 @@ export const SPAN_ATTRIBUTES = {
   errorCode: "werft.error.code",
   errorCategory: "werft.error.category",
   errorRetryable: "werft.error.retryable",
-  // On a request span whose statements are summed rather than drawn.
+  // On the span the statements ran under, which are not drawn one by one.
   dbQueryCount: "werft.db.query_count",
   dbDurationMs: "werft.db.duration_ms",
   // On a model call's span: the number the provider gave its answer, by the

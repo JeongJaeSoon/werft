@@ -11,8 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CONVERSATION_LEASE_HEADERS,
   CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationRuntimeTurn,
+  conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
@@ -28,6 +30,8 @@ import type {
 import { imageRuntime } from "../composition.ts";
 import { EngineProcesses } from "../engine-processes.ts";
 import { openMemoryFolder } from "../memory-folder.ts";
+import { createConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
 import { fakeConversationTools } from "../testing/fake-conversation-tools.ts";
 import { fakePermitRelay } from "../testing/fake-permit-relay.ts";
 import {
@@ -334,6 +338,77 @@ test("a new session's engine is told how the turn's person asks for a hide", asy
   const without = scripted([said("ok"), ended(), ended()]);
   await runnerOf(without.module).run(turn, live());
   expect(without.seen.start?.config).not.toHaveProperty("hideAsk");
+});
+
+test("[보안] a topic's engine writes its own data under each turn in turn, the keys the runtime holds taken out, to an address that is gone with its session", async () => {
+  const claimed = {
+    ingest_url: "http://api.internal:4319",
+    signals: ["logs"],
+    include_content: false,
+    metrics: null,
+  };
+  const { module, seen } = scripted([said("ok"), ended(), said("ok"), ended()]);
+  const senders: string[] = [];
+  const bodies: string[] = [];
+  const bearer = crypto.randomUUID();
+  const engineTelemetry = new EngineTelemetryRelay({
+    fetch: async (_, init) => {
+      const headers = new Headers(init.headers);
+      senders.push(headers.get(CONVERSATION_LEASE_HEADERS.turnId) ?? "");
+      bodies.push(String(init.body));
+      return new Response();
+    },
+  });
+  const permits = fakePermitRelay();
+  const sessions = new TopicSessions(new TopicDirectories(root), permits, {
+    engineTelemetry,
+  });
+  const runner = createConversationTurnRunner({
+    runtime: module,
+    sessions,
+    relay: permits,
+    tools: fakeConversationTools(),
+    engineTelemetry,
+    telemetry: createConversationTelemetry({
+      bearer,
+      runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+      requestTimeoutMs: 1_000,
+    }),
+  });
+  try {
+    await runner.run(turn, live());
+    expect(seen.start?.config).not.toHaveProperty("telemetry");
+    await sessions.drop(turn.scope.topic_id);
+    const turns = [1, 2].map(() =>
+      conversationRuntimeTurnSchema.parse({
+        ...turn,
+        turn_id: crypto.randomUUID(),
+        engine_telemetry: claimed,
+      }),
+    );
+    const held = [bearer, turn.provider.auth.token];
+    const write = () => {
+      const endpoint = seen.start?.config.telemetry?.endpoint;
+      const said = ["printed", ...held];
+      return fetch(`${endpoint}/v1/logs`, {
+        method: "POST",
+        body: JSON.stringify({ said }),
+      });
+    };
+    for (const one of turns) {
+      await runner.run(one, live());
+      expect((await write()).status).toBe(200);
+    }
+    expect(senders).toEqual(turns.map(({ turn_id }) => turn_id));
+    for (const body of bodies) {
+      expect(body).toContain("printed");
+      expect(held.map((one) => body.includes(one))).toEqual([false, false]);
+    }
+    await sessions.drop(turn.scope.topic_id);
+    expect((await write()).status).toBe(404);
+  } finally {
+    engineTelemetry.stop();
+  }
 });
 
 describe("a conversation turn that carries the agent's memory folder", () => {
@@ -1382,6 +1457,32 @@ describe("a conversation turn's repository read tools", () => {
         args,
       },
     ]);
+  });
+
+  test("a turn's engine has none of the read tools it is given without, and does not go on in a session that had them", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner, tools } = runnerWith(module);
+    await runner.run(own(), live());
+    const first = seen.start;
+    const left_out_tools = ["list_open_tasks", "read_task_progress"];
+    const given = {
+      ...own(),
+      topic_session: "keep" as const,
+      left_out_tools,
+      reads_first: ["read_task_progress", "read_thread"],
+    };
+    expect(await runner.run(given, live())).toMatchObject({
+      outcome: "completed",
+    });
+    const kept = READS.filter((tool) => !left_out_tools.includes(tool));
+    expect(seen.start).not.toBe(first);
+    expect(seen.start?.config.tools).toEqual([...named(kept), ...named(OWN)]);
+    expect(toolsOf(seen)).toEqual([...kept, ...OWN]);
+    expect(turnTools(given)).toEqual([...(seen.start?.config.tools ?? [])]);
+    // Nor is one read again for it.
+    expect(tools.calls.map(({ tool }) => tool)).not.toContain(
+      "read_task_progress",
+    );
   });
 
   test("a turn given other repository read tools does not go on in the topic's live session", async () => {

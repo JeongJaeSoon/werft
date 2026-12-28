@@ -1,16 +1,13 @@
 /**
  * The Basic credentials that carry the attempt's egress trace ID to the
  * proxy: the user name, beside a fixed word as the password because git and
- * Python leave a user without one out. An ID of the former shape, which an
- * API of an earlier release still makes, is the password of the user `werft`.
+ * Python leave a user without one out.
  */
 export function egressTraceCredentialsOf(traceId: string): {
   username: string;
   password: string;
 } {
-  return traceId.startsWith("egress-trace-")
-    ? { username: traceId, password: "none" }
-    : { username: "werft", password: traceId };
+  return { username: traceId, password: "none" };
 }
 
 /**

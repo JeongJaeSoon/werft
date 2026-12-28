@@ -60,6 +60,7 @@ import { preferencesEn } from "./preferences.ts";
 import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
 import { secretsEn } from "./secrets.ts";
+import { sessionCarryEn } from "./session-carry.ts";
 import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
@@ -510,6 +511,7 @@ export const en: Record<MessageKey, string> = {
   ...settingsEn,
   ...secretsEn,
   ...sessionsEn,
+  ...sessionCarryEn,
   ...sessionListEn,
   ...flowEn,
   ...linkedEn,

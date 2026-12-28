@@ -17,6 +17,13 @@ import type { Database } from "../queries.ts";
 import { slackInboundEvents, slackInstallations } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  applyEditedText,
+  type EditedPlace,
+  type EditedTexts,
+  releaseEditedTexts,
+  releaseUnawaited,
+} from "./edited-texts.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 import { released } from "./slack-shared.ts";
 
@@ -105,14 +112,65 @@ const waiting = sql.raw(`((r.claim_token IS NULL OR r.lease_expires_at <= now())
   AND r.next_attempt_at IS NOT NULL
   AND r.next_attempt_at > now())`);
 
+/** The message a row is of; its channel and ts null for any other event. */
+const messageOf = {
+  workspaceId: t.workspaceId,
+  teamId: t.teamId,
+  channelId: sql<string | null>`${t.payload}->'event'->>'channel'`,
+  ts: sql<string | null>`${t.payload}->'event'->>'ts'`,
+};
+type MessageOf = { [K in keyof EditedPlace]: string | null };
+
+/** `messageOf` for a statement that ends its rows: read before, as `alias`. */
+const messageBefore = (alias: string) =>
+  sql.raw(`${alias}.workspace_id AS "workspaceId", ${alias}.team_id AS "teamId",
+    ${alias}.payload->'event'->>'channel' AS "channelId",
+    ${alias}.payload->'event'->>'ts' AS ts`);
+
+const messagesAmong = (rows: readonly MessageOf[]): EditedPlace[] =>
+  rows.flatMap(({ workspaceId, teamId, channelId, ts }) =>
+    workspaceId === null || teamId === null || channelId === null || ts === null
+      ? []
+      : [{ workspaceId, teamId, channelId, ts }],
+  );
+
 export function createPostgresSlackInboundEventStore(
   db: Database,
   options: {
     logger?: {
       info(message: string, fields?: Record<string, unknown>): void;
     };
+    /** None: an edit that came before its message leaves its text unused. */
+    editedTexts?: EditedTexts;
   } = {},
 ): SurfaceInboundEventStore {
+  const { editedTexts } = options;
+  const applyEdit = async (message: MessageOf): Promise<void> => {
+    if (editedTexts === undefined) return;
+    for (const place of messagesAmong([message])) {
+      await applyEditedText(db, editedTexts, place);
+    }
+  };
+  // Every end of a row lets its message's edited text go, once committed and
+  // by itself: a stop between the two leaves it to its time.
+  const letGo = (ended: readonly MessageOf[]) =>
+    releaseEditedTexts(db, messagesAmong(ended));
+  /** The message of a row about to end, which clears its payload. */
+  const messageOfRow = (fence: SurfaceInboundFence) =>
+    db.select(messageOf).from(t).where(leaseHeld(fence));
+  /** The row due again at once, its claim not counted, with its edited text. */
+  const giveBackEdited = async (fence: SurfaceInboundFence) => {
+    const [row] = await db
+      .update(t)
+      .set({
+        nextAttemptAt: null,
+        attempts: sql`GREATEST(${t.attempts} - 1, 0)`,
+        ...released,
+      })
+      .where(leaseHeld(fence))
+      .returning(messageOf);
+    if (row !== undefined) await applyEdit(row);
+  };
   return {
     async seen(appId, eventId) {
       const [row] = await db
@@ -158,23 +216,25 @@ export function createPostgresSlackInboundEventStore(
           traceContext: event.traceContext ?? null,
         })
         .onConflictDoNothing({ target: [t.appId, t.eventId] })
-        .returning({ id: t.id });
+        .returning(messageOf);
       if (!row) return "duplicate";
+      if (event.status === "received") await applyEdit(row);
       // After the insert, which has committed unless the caller's
       // transaction holds it: a pass woken now sees the row either way.
       if (event.status === "received") await wakeSlack(db, "inbound");
       return "recorded";
     },
 
-    claim({ limit, leaseMs, maxAttempts }) {
-      return db.transaction(async (tx) => {
+    async claim({ limit, leaseMs, maxAttempts }) {
+      let spent: MessageOf[] = [];
+      const claims = await db.transaction(async (tx) => {
         // One claimer at a time: the channel rule reads other rows' leases,
         // and a lease another claimer has not committed yet is invisible.
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext('slack_inbound_events.claim'))`,
         );
         // A lease that ran out on its last attempt: crashed every time.
-        await tx
+        spent = await tx
           .update(t)
           .set({ status: "failed", ...released })
           .where(
@@ -183,7 +243,8 @@ export function createPostgresSlackInboundEventStore(
               sql`${t.leaseExpiresAt} <= now()`,
               sql`${t.attempts} >= ${maxAttempts}`,
             ),
-          );
+          )
+          .returning(messageOf);
         const rows = await tx
           .update(t)
           .set({
@@ -289,6 +350,8 @@ export function createPostgresSlackInboundEventStore(
             payload: payload as Record<string, unknown>,
           }));
       });
+      await letGo(spent);
+      return claims;
     },
 
     async renew(fence, leaseMs) {
@@ -303,15 +366,19 @@ export function createPostgresSlackInboundEventStore(
     },
 
     async complete(fence, input) {
-      return db.transaction(async (tx) => {
+      const own = await messageOfRow(fence);
+      let undelivered: MessageOf[] = [];
+      // A buffered message was edited after its pass read it.
+      let editedMeanwhile = false;
+      const completed = db.transaction(async (tx) => {
         // What a person who leaves wrote and still waits is not delivered.
         // Before the leave's own end, which clears its payload.
-        await tx.execute(sql`
+        const left = await tx.execute(sql`
           UPDATE slack_inbound_events f
           SET status = 'processed', payload = NULL, next_attempt_at = NULL,
             claim_token = NULL, lease_expires_at = NULL
-          FROM slack_inbound_events h
-          WHERE h.id = ${fence.id}::uuid
+          FROM slack_inbound_events h, slack_inbound_events w
+          WHERE w.id = f.id AND h.id = ${fence.id}::uuid
             AND h.claim_token = ${fence.claimToken}::uuid
             AND h.lease_expires_at > now()
             AND h.event_type = 'member_left_channel'
@@ -320,7 +387,9 @@ export function createPostgresSlackInboundEventStore(
             AND ${lane("f")} = ${lane("h")}
             AND f.payload -> 'event' ->> 'user' = h.payload -> 'event' ->> 'user'
             AND ${order("f")} < ${order("h")}
-            AND (f.claim_token IS NULL OR f.lease_expires_at <= now())`);
+            AND (f.claim_token IS NULL OR f.lease_expires_at <= now())
+          RETURNING ${messageBefore("w")}`);
+        undelivered = rowsOf<MessageOf>(left);
         const [row] = await tx
           .update(t)
           .set({ status: "processed", payload: null, ...released })
@@ -382,7 +451,11 @@ export function createPostgresSlackInboundEventStore(
               `topic ${input.topicId} is no topic of the event's agent`,
             );
           }
-          await holdBufferedInput(tx, row, input);
+          const { outcome } = await holdBufferedInput(tx, row, input);
+          if (outcome === "edited" && editedTexts !== undefined) {
+            editedMeanwhile = true;
+            tx.rollback();
+          }
           return true;
         }
         // In a savepoint: a post another turn took already (an older
@@ -402,14 +475,26 @@ export function createPostgresSlackInboundEventStore(
         }
         return true;
       });
+      try {
+        await completed;
+      } catch (error) {
+        if (!editedMeanwhile) throw error;
+        await giveBackEdited(fence);
+        return false;
+      }
+      const ended = await completed;
+      if (ended) await letGo([...own, ...undelivered]);
+      return ended;
     },
 
     async expire(fence, { olderThanMs, line }) {
-      return db.transaction(async (tx) => {
-        const gone = rowsOf<{ id: string; writer: string | null }>(
+      let gone: ({ id: string; writer: string | null } & MessageOf)[] = [];
+      const ended = await db.transaction(async (tx) => {
+        gone = rowsOf(
           await tx.execute(sql`
             SELECT f.id, CASE WHEN f.from_bot IS TRUE THEN NULL
-              ELSE f.payload -> 'event' ->> 'user' END AS writer
+              ELSE f.payload -> 'event' ->> 'user' END AS writer,
+              ${messageBefore("f")}
             FROM slack_inbound_events h
             JOIN slack_inbound_events f ON f.id = h.id OR (
               f.status = 'received' AND f.conversation_key = h.conversation_key
@@ -451,9 +536,12 @@ export function createPostgresSlackInboundEventStore(
         if (told === "enqueued") await wakeSlack(tx, "outbox");
         return true;
       });
+      if (ended) await letGo(gone);
+      return ended;
     },
 
     async drop(fence, reason) {
+      const own = await messageOfRow(fence);
       const rows = await db
         .update(t)
         .set({
@@ -465,7 +553,9 @@ export function createPostgresSlackInboundEventStore(
         })
         .where(leaseHeld(fence))
         .returning({ id: t.id });
-      return rows.length > 0;
+      if (rows.length === 0) return false;
+      await letGo(own);
+      return true;
     },
 
     async fail(fence, { retryInMs, maxAttempts }) {
@@ -479,9 +569,14 @@ export function createPostgresSlackInboundEventStore(
           ...released,
         })
         .where(leaseHeld(fence))
-        .returning({ status: t.status });
+        .returning({ status: t.status, ...messageOf });
       if (row === undefined) return "lost";
-      return row.status === "failed" ? "failed" : "retry";
+      if (row.status === "failed") {
+        await letGo([row]);
+        return "failed";
+      }
+      await applyEdit(row);
+      return "retry";
     },
 
     async followers(fence, limit) {
@@ -526,7 +621,7 @@ export function createPostgresSlackInboundEventStore(
       const due = sql`now() + make_interval(secs => ${retryInMs / 1000})`;
       // The mark holds while it equals next_attempt_at: any other backoff,
       // an older image's too, writes another next_attempt_at.
-      const rows = await db
+      const [row] = await db
         .update(t)
         .set({
           nextAttemptAt: due,
@@ -536,8 +631,10 @@ export function createPostgresSlackInboundEventStore(
           ...released,
         })
         .where(leaseHeld(fence))
-        .returning({ id: t.id });
-      return rows.length > 0;
+        .returning(messageOf);
+      if (row === undefined) return false;
+      await applyEdit(row);
+      return true;
     },
   };
 }
@@ -634,22 +731,29 @@ export function processedSlackInboundPayloadPurge(options: {
 /**
  * Ends the inbox row of a post a turn carries, in the turn's transaction:
  * throws when the row is no longer waiting, unleased, so the turn is undone.
+ * The turn holds the mark lock of every post it takes: its check that none was
+ * deleted took them.
  */
 export async function endCarriedEvent(
   tx: Database,
   place: { agentId: string },
   id: string,
 ): Promise<void> {
-  const ended = rowsOf(
+  const ended = rowsOf<MessageOf>(
     await tx.execute(sql`
-      UPDATE slack_inbound_events
+      UPDATE slack_inbound_events e
       SET status = 'processed', payload = NULL,
         claim_token = NULL, lease_expires_at = NULL
-      WHERE id = ${id}::uuid AND agent_id = ${place.agentId}::uuid
-        AND status = 'received'
-        AND (claim_token IS NULL OR lease_expires_at <= now())
-      RETURNING id`),
+      FROM slack_inbound_events w
+      WHERE w.id = e.id
+        AND e.id = ${id}::uuid AND e.agent_id = ${place.agentId}::uuid
+        AND e.status = 'received'
+        AND (e.claim_token IS NULL OR e.lease_expires_at <= now())
+      RETURNING ${messageBefore("w")}`),
   );
+  for (const message of messagesAmong(ended)) {
+    await releaseUnawaited(tx, message);
+  }
   if (ended.length === 0) {
     throw new CarriedInboundChanged(
       `Slack inbox row ${id} a turn carries is no longer waiting`,

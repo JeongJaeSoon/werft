@@ -52,7 +52,9 @@ function services(authorization: AuthorizationPolicy) {
       authorization,
       store: past,
       gate: past,
-      checkText: past,
+      checkText: async () => {
+        throw new Reached();
+      },
       redact: (line) => line,
     }),
     pushes: {
@@ -95,13 +97,25 @@ const METHODS: {
     merge: {
       write: ({ pullRequests }, actor) =>
         pullRequests.merge(actor, SESSION, PULL, {
-          readBody: async () => ({ commit_sha: "a".repeat(40) }),
+          readBody: async () => ({
+            commit_sha: "a".repeat(40),
+            title: "Ready",
+            opened_by: "octocat",
+          }),
         }),
     },
     comment: {
       write: ({ pullRequests }, actor) =>
         pullRequests.comment(actor, SESSION, PULL, {
           readBody: async () => ({ body: "Ready" }),
+        }),
+    },
+    closeOther: {
+      write: ({ pullRequests }, actor) =>
+        pullRequests.closeOther(actor, SESSION, {
+          number: PULL,
+          title: "Ready",
+          opened_by: "octocat",
         }),
     },
     closeForAdmin: {

@@ -74,7 +74,9 @@ const timeSchema = timestampSchema
 const rangeSchema = z.object({
   from: timeSchema
     .optional()
-    .describe("Picks a part of the period, from this time, with `to`."),
+    .describe(
+      "Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.",
+    ),
   to: timeSchema.optional().describe("Up to and not at this time."),
 });
 const filterSchema = z.object({
@@ -142,7 +144,7 @@ const wholeRange = (
   }
   ctx.addIssue({
     code: "custom",
-    message: "from and to go together, from first, no longer than the period",
+    message: `from and to go together, from first, at most ${period} apart`,
     path: ["from"],
   });
 };
@@ -187,14 +189,32 @@ export const modelCallListQuerySchema = scopeSchema
   })
   .superRefine(wholeRange);
 
-export const modelCallFindQuerySchema = z.object({
-  number: askedSchema.describe("The number, whole."),
-  limit: z.coerce.number().int().min(1).max(MODEL_CALL_PAGE_MAX).default(50),
-  cursor: opaqueCursorSchema.max(512).optional(),
+const daySchema = z.object({
+  from: timeSchema
+    .optional()
+    .describe(
+      "Looks only from this time, with `to`, at most 24 hours later. A call moved to file storage that has no cost is found only with the two.",
+    ),
+  to: rangeSchema.shape.to,
 });
+const wholeDay = (
+  { from, to }: { from?: Date | undefined; to?: Date | undefined },
+  ctx: z.RefinementCtx,
+) => wholeRange({ period: "24h", from, to }, ctx);
+
+export const modelCallFindQuerySchema = z
+  .object({
+    number: askedSchema.describe("The number, whole."),
+    limit: z.coerce.number().int().min(1).max(MODEL_CALL_PAGE_MAX).default(50),
+    cursor: opaqueCursorSchema.max(512).optional(),
+  })
+  .extend(daySchema.shape)
+  .superRefine(wholeDay);
 export const modelCallIdParamsSchema = z.object({
   id: nameSchema,
 });
+/** GET /v1/usage/model-calls/{id}: the day of a call its number does not tell. */
+export const modelCallDetailQuerySchema = daySchema.superRefine(wholeDay);
 
 export type ModelCallSummaryQuery = z.infer<typeof modelCallSummaryQuerySchema>;
 export type ModelCallConnectionsQuery = z.infer<
@@ -203,3 +223,4 @@ export type ModelCallConnectionsQuery = z.infer<
 export type ModelCallBusyQuery = z.infer<typeof modelCallBusyQuerySchema>;
 export type ModelCallListQuery = z.infer<typeof modelCallListQuerySchema>;
 export type ModelCallFindQuery = z.infer<typeof modelCallFindQuerySchema>;
+export type ModelCallDetailQuery = z.infer<typeof modelCallDetailQuerySchema>;

@@ -1,7 +1,7 @@
 ### API의 옛 이름과 env 두 개를 빼는 릴리스
 
-에이전트 API를 부르는 프로그램이 `v0.6.20`에서 바뀐 이름을 아직 옛 이름으로 읽으면 올리기 전에 고친다. 응답에서 `active_release_id`, `previous_release_id`, `agent_release_id`, `release_id`, `active_release`, `releases`, `unreadable_releases`, `release`, `release_`로 시작하는 칸이 빠지고 새 이름만 남는다. `POST /v1/agents/{id}/releases`는 없어지고, `POST /v1/agents/{id}/activate`는 `settings_id`만 받는다. 새 이름은 `v0.6.20`부터 쓸 수 있다. `v0.6.19`에서 바로 올렸으면 열어 둔 콘솔을 새로 고친다.
+에이전트 API를 부르는 프로그램이 `v0.6.20`에서 바뀐 이름을 아직 옛 이름으로 읽으면 올리기 전에 고친다. 응답에서 `active_release_id`, `previous_release_id`, `agent_release_id`, `release_id`, `active_release`, `releases`, `unreadable_releases`, `release`, `release_`로 시작하는 칸이 빠지고 새 이름만 남는다. 영수증(`GET /v1/receipts/{receipt_id}`)의 `result`는 예외로, `agent_release_id`가 그대로 남는다. `POST /v1/agents/{id}/releases`는 없어지고, `POST /v1/agents/{id}/activate`는 `settings_id`만 받는다. 새 이름은 `v0.6.20`부터 쓸 수 있다. `v0.6.19`에서 바로 올렸으면 열어 둔 콘솔을 새로 고친다.
 
 migrate Job은 `TRACE_CONTENT_MODE`와 `PACKAGES_MIN_RELEASE_AGE_DAYS`를 더 옮기지 않는다. 앞선 판의 migrate Job이 이미 콘솔의 세션 규칙으로 옮겼다. 값이 남아 있으면 Job 로그에 `Ignored removed settings: <이름>`이 남으니 `config.limits`와 `api.extraEnv`에서 지운다.
 
-데이터는 바뀌지 않으므로 `vPREVIOUS`로 되돌릴 수 있다.
+migrate Job은 이제 쓰지 않는 옛 토큰 예산 값을 DB에서 지운다. `vPREVIOUS`도 그 값을 읽지 않으므로 되돌릴 수 있다.

@@ -2,6 +2,7 @@
 // folders left them, with the sessions and channels they are from.
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { MemoryFileStore } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/index.ts";
 import { sortMemory } from "../conversations/sort-memory.ts";
@@ -14,6 +15,7 @@ import {
   memoryFolders,
   memoryRevisions,
   sessionShares,
+  slackApps,
 } from "../schema.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 import { teamPerson } from "./people.ts";
@@ -29,6 +31,15 @@ export const said = (channelId: string, ts = TS) => ({
   team_id: "T1",
   channel_id: channelId,
   ts,
+});
+
+/** The store, its moves answering what became of the files alone. */
+export const answeringFiles = (store: MemoryFileStore) => ({
+  ...store,
+  move: async (...asked: Parameters<MemoryFileStore["move"]>) =>
+    (await store.move(...asked))?.files ?? null,
+  moveBack: async (...asked: Parameters<MemoryFileStore["moveBack"]>) =>
+    (await store.moveBack(...asked)).files,
 });
 
 export type OldRevision = {
@@ -57,6 +68,17 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
   const agentId = rows[0]?.agent_id as string;
   const maker = await teamPerson(db, workspaceId);
   const installationId = randomUUID();
+  await db.insert(slackApps).values({
+    id: randomUUID(),
+    workspaceId,
+    kind: "agent",
+    agentId,
+    state: "created",
+    appId: "A0APP",
+    clientId: "1.a0app",
+    redirectUrl: "https://example.invalid/slack/callback",
+    eventsState: "verified",
+  });
   await client.query(
     "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0APP', 'T1')",
     [installationId, workspaceId],
@@ -122,8 +144,11 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
     }
     return id;
   };
-  /** Has the job that purges sessions take the content of `sessionId`. */
-  const purge = async (sessionId: string) => {
+  /**
+   * Has the job that purges sessions take the content of `sessionId`; `before`
+   * the release that writes down who could read it, with no word of that.
+   */
+  const purge = async (sessionId: string, before = false) => {
     await client.query(
       "UPDATE sessions SET admission_state = 'closed', status = 'stopped' WHERE id = $1",
       [sessionId],
@@ -147,6 +172,12 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
       [sessionId],
     );
     if (rows[0]?.state !== "purged") throw new Error("not purged");
+    if (before) {
+      await client.query(
+        "UPDATE session_cleanups SET share_scope = NULL WHERE session_id = $1",
+        [sessionId],
+      );
+    }
   };
   /** An attempt of `sessionId` that was handed `files` of its memory. */
   const attempt = async (
@@ -243,6 +274,7 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
     workspaceId,
     agentId,
     maker,
+    installationId,
     team: await fixtureTeam(db, workspaceId),
     readers,
     conversation,

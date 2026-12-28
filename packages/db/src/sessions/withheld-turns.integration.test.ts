@@ -31,7 +31,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
-import { encodeArchiveChunk } from "./session-event-archives.ts";
+import { encodeArchiveChunk } from "./archive-objects.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

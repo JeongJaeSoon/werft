@@ -218,6 +218,10 @@ const agentOrWorkspaceStopOver = (row: SQL) => sql`(
 const stopOver = (row: SQL) =>
   sql`(${channelStopOver(row)} OR ${agentOrWorkspaceStopOver(row)})`;
 
+/** Whether a stop holds over the channel `row` names, its agent or workspace. */
+export const stoppedAround = (row: SQL) =>
+  sql`(${stoppedInChannel(row)} OR ${agentOrWorkspaceStopOver(row)})`;
+
 /** Whether a stop that holds now ends outbox row `row`. */
 export const endedByStop = (row: SQL) => sql`(
   ${stoppedWhere(row, endsUnderChannel(row, BOUND))}

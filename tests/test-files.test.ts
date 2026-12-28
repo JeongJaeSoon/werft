@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { discover, testFilters } from "../.github/scripts/test-files.ts";
+import {
+  discover,
+  suiteFiles,
+  testFilters,
+} from "../.github/scripts/test-files.ts";
 
 const repo = join(import.meta.dir, "..");
 
@@ -55,6 +59,26 @@ describe("test-files.ts", () => {
       ]);
     } finally {
       await rm(root, { force: true, recursive: true });
+    }
+  });
+
+  test("the suite leaves out only the files a ci.yml job of their own runs", async () => {
+    const suite = new Set(suiteFiles(repo));
+    const { jobs } = Bun.YAML.parse(
+      await Bun.file(join(repo, ".github/workflows/ci.yml")).text(),
+    ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
+    const commands = Object.values(jobs).flatMap(
+      ({ steps }) => steps?.flatMap(({ run }) => run ?? []) ?? [],
+    );
+
+    const left = discover(repo, ["tests", "packages", "apps"]).filter(
+      (path) => !suite.has(path),
+    );
+    expect(left).toEqual(["tests/test-ops.test.ts"]);
+    for (const path of left) {
+      expect(commands.some((run) => run.includes(`bun test ./${path} `))).toBe(
+        true,
+      );
     }
   });
 });

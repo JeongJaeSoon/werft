@@ -341,6 +341,42 @@ describe("topicTurnContexts", () => {
     ]);
   });
 
+  test("told only what the thread shows, it has no answer the thread does not show and no word of a task taken part in", async () => {
+    const took: ContextFragment = {
+      kind: "engagement",
+      engagementKind: "bound",
+      scope: own,
+      sources: [],
+      target: { kind: "session", sessionId: crypto.randomUUID() },
+      at: at(2),
+    };
+    const { source } = sourceOf([
+      line,
+      took,
+      answer(1, 3),
+      answer(2, 4, false),
+    ]);
+    const text = async (threadOnly?: boolean) => {
+      const assembled = await contextsOf(source).assemble(topic, {
+        instructions: "",
+        ...(threadOnly === undefined ? {} : { threadOnly }),
+        current: now,
+      });
+      if (assembled.outcome !== "assembled") throw new Error("not assembled");
+      return assembled;
+    };
+    const all = await text();
+    expect(all.text).toContain("answer 2");
+    expect(await text(false)).toEqual(all);
+    const less = await text(true);
+    expect(less.text).toContain("the summary");
+    expect(less.text).toContain("answer 1");
+    expect(less.text).not.toContain("answer 2");
+    expect(less.text.split("\n").length).toBe(all.text.split("\n").length - 2);
+    // It still came from an internal channel.
+    expect(less.internal).toBe(true);
+  });
+
   test.each(["external", null] as const)(
     "the summary and the topic's earlier answers of a channel whose sharing is %p",
     async (sharing) => {

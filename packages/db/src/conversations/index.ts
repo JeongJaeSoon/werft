@@ -143,6 +143,7 @@ export {
   proposalOfHidden,
   threadHidden,
   threadHidingOf,
+  topicHidden,
   topicIdHidden,
 } from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
@@ -214,7 +215,11 @@ export {
 } from "./task-proposals.ts";
 export { repliesBecame } from "./thread-replies.ts";
 export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
-export { slackAskerOf, turnClosedToAsker } from "./turn-asker.ts";
+export {
+  askerReaches,
+  slackAskerOf,
+  turnClosedToAsker,
+} from "./turn-asker.ts";
 export {
   type AskRow,
   askOfTurn,

@@ -28,6 +28,7 @@ import {
   slackBotToken,
   slackCallerOf,
   slackConversationKey,
+  withEditedText,
   withHeldReplies,
 } from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
@@ -504,10 +505,11 @@ async function deliver(
     // The events request's traceparent; left out, as an older image wrote it.
     traceContext?: string;
   } = {},
+  inbox: SurfaceInboundEventStore = createPostgresSlackInboundEventStore(db),
 ) {
   eventCounter += 1;
   const eventId = options.eventId ?? `Ev${eventCounter}`;
-  return createPostgresSlackInboundEventStore(db).record({
+  return inbox.record({
     workspaceId: fixture.workspaceId,
     agentId: fixture.agentId,
     slackAppId: fixture.slackAppId,
@@ -2317,7 +2319,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       workspaceId: fixture.workspaceId,
       repositories: [],
-      pushApproval: true,
       features: { unreadable: true } as never,
       actionsAllow: [],
     });
@@ -3703,7 +3704,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
         .createPostgresInstallationConfigStore(db)
         .importValue("judgment_buffer_limit_per_channel", 2),
     ).toBe(true);
-    const inbox = slackInbox(db, { info: () => {}, warn: () => {} });
+    const inbox = slackInbox(db, { info: () => {}, warn: () => {} }, key);
     const { handle } = handler();
     for (const ts of ["100.000100", "100.000200", "100.000300"]) {
       await deliver(fixture, message(ts));
@@ -3905,6 +3906,78 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
       expect(await topicCount()).toBe(left.length);
     });
   }
+
+  // The edit's event comes, then the message's own, with the text and mention
+  // it had before.
+  describe("a message whose edit came first", () => {
+    const arrivesAfter = async (
+      text: string,
+      event: Record<string, unknown>,
+      rollout: "off" | "on",
+    ) => {
+      const fixture = await agentInSlack("main", { rollout });
+      const editedTexts = { secretKey: key, rewrite: withEditedText };
+      const inbox = createPostgresSlackInboundEventStore(db, { editedTexts });
+      await schema
+        .createPostgresSlackSourceMarkStore(db, "disabled", editedTexts)
+        .markEdited(mark(fixture, String(event.ts)), text, {
+          agentId: fixture.agentId,
+          text,
+          conversationKey: `${fixture.slackAppId}:${CHANNEL}:${event.ts}`,
+          authorUserId: String(event.user),
+        });
+      await deliver(fixture, event, {}, inbox);
+      const { handle, notices } = handler();
+      await drain(handle, inbox);
+      const [left] = await db.select().from(schema.editedSources);
+      return { fixture, notices, textLeft: left?.editedCiphertext != null };
+    };
+    const turnTexts = async (fixture: Fixture) => {
+      const [session] = await sessionsOf(fixture);
+      if (session === undefined) return [];
+      const rows = await db
+        .select({ message: turns.message })
+        .from(turns)
+        .where(eq(turns.sessionId, session.id));
+      return rows.map((row) => row.message);
+    };
+
+    test("is answered by its edited text when the mention stays", async () => {
+      const { fixture, textLeft } = await arrivesAfter(
+        `<@${BOT_USER}> translate the thread`,
+        mention("100.000100"),
+        "off",
+      );
+      const [text] = await turnTexts(fixture);
+      expect(text).toContain("translate the thread");
+      expect(text).not.toContain("summarize the thread");
+      expect(textLeft).toBe(false);
+    });
+
+    test("is a message like any other when the mention went", async () => {
+      const { fixture, notices, textLeft } = await arrivesAfter(
+        "never mind",
+        mention("100.000100", { channel_type: "channel" }),
+        "on",
+      );
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(
+        (await bufferOf(fixture)).map(({ ts, body }) => ({ ts, body })),
+      ).toEqual([{ ts: "100.000100", body: "never mind" }]);
+      expect(notices).toEqual([]);
+      expect(textLeft).toBe(false);
+    });
+
+    test("is a mention when the edit put one in", async () => {
+      const { fixture, textLeft } = await arrivesAfter(
+        `<@${BOT_USER}> translate the thread`,
+        message("100.000100"),
+        "off",
+      );
+      expect((await turnTexts(fixture))[0]).toContain("translate the thread");
+      expect(textLeft).toBe(false);
+    });
+  });
 
   test("the switch lowered to off empties the agent's buffer and holds no later post, and keeps its judged batch and the channel summary", async () => {
     const fixture = await agentInSlack("main", { rollout: "shadow" });
@@ -5354,6 +5427,7 @@ describe.each(ENGINES)(
       // What a session that goes on is sent: the message alone.
       expect(second.input.text).toBe("and now the risks");
       const handed = await createTopicSessionChecks({
+        progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
         contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),
@@ -9465,6 +9539,11 @@ describe.each(ENGINES)(
           queue: queue(),
           earlierReads: readStore.earlierReads,
           topicSessions: createTopicSessionChecks({
+            progress: async () => ({
+              threadOnly: false,
+              leftOut: [],
+              unseen: [],
+            }),
             contexts,
             turns: readStore,
             instructions: () => Promise.resolve(""),
@@ -13349,6 +13428,7 @@ describe.each(ENGINES)(
       // The runtime takes it: the DM is the instruction and the current post.
       expect(taken.input.text).toBe("what changed this week");
       const handed = await createTopicSessionChecks({
+        progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
         contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),
@@ -16935,6 +17015,21 @@ describe.each(ENGINES)(
         expect(outcomes).toEqual(["issued"]);
         return thread;
       };
+
+      for (const mentioned of [true, false]) {
+        test(`By The Way: work open, a ${mentioned ? "mention" : "reply"} that only asks makes a turn told of the work as its writer may see it`, async () => {
+          await btwTurnMade(mentioned);
+          const [made] = await unaskedTurns();
+          if (made === undefined) throw new Error("no unasked turn was made");
+          const store = createPostgresConversationReadToolStore(db);
+          const turn = await store.toolTurn(made.id);
+          if (turn === null) throw new Error("no turn");
+          expect(await store.threadHoldsTask(turn)).toBe(true);
+          expect((await store.askersOf(turn)).kind).toBe("members");
+          await db.delete(schema.linkedAccounts);
+          expect(await store.askersOf(turn)).toEqual({ kind: "others" });
+        });
+      }
 
       test("By The Way: work open, a reply that only asks whose turn a runtime took and then failed: it waits the turn out past the wait, then the work takes it", async () => {
         const { handle, sessionId } = await btwTurnMade(false);

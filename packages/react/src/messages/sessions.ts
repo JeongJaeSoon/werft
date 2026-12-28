@@ -222,6 +222,8 @@ export const sessionsKo = {
   "session.input.tool": "도구",
   "session.input.change": "바뀌는 것",
   "session.input.reason": "이유",
+  "session.input.title": "제목",
+  "session.input.openedBy": "연 사람",
   "session.answer.allow": "허용",
   "session.answer.deny": "거절",
   "session.answer.allowFor": "허용: {tool} · {session}",
@@ -257,8 +259,8 @@ export const sessionsKo = {
   "session.share.privateChannel":
     "채널을 따름(이 에이전트를 쓸 수 있는 채널 멤버)",
   "session.share.publicChannel": "채널을 따름(이 에이전트를 쓸 수 있는 사람)",
-  "session.share.people": "지정한 사람 {count}명",
-  "session.share.team": "지정한 팀 {count}개",
+  "session.share.people": "고른 사람 {count}명",
+  "session.share.team": "고른 팀 {count}개",
   "session.share.workspace": "담당 팀이 보기(워크스페이스 모두)",
   "session.share.workspaceLimited":
     "담당 팀이 보기(담당 팀, 에이전트 관리자, 어드민)",
@@ -677,6 +679,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.input.tool": "Tool",
   "session.input.change": "Change",
   "session.input.reason": "Why",
+  "session.input.title": "Title",
+  "session.input.openedBy": "Opened by",
   "session.answer.allow": "Allow",
   "session.answer.deny": "Deny",
   "session.answer.allowFor": "Allow: {tool} · {session}",
@@ -714,8 +718,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Follows the channel (channel members who can use this agent)",
   "session.share.publicChannel":
     "Follows the channel (everyone who can use this agent)",
-  "session.share.people": "Named people: {count}",
-  "session.share.team": "Named teams: {count}",
+  "session.share.people": "Chosen people: {count}",
+  "session.share.team": "Chosen teams: {count}",
   "session.share.workspace": "Responsible team (everyone in the workspace)",
   "session.share.workspaceLimited":
     "Responsible team (the team, agent admins and admins)",
@@ -1130,6 +1134,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.input.tool": "ツール",
   "session.input.change": "変わるもの",
   "session.input.reason": "理由",
+  "session.input.title": "タイトル",
+  "session.input.openedBy": "作成者",
   "session.answer.allow": "許可",
   "session.answer.deny": "拒否",
   "session.answer.allowFor": "許可: {tool} · {session}",
@@ -1168,8 +1174,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "チャンネルに従う（このエージェントを使えるチャンネルメンバー）",
   "session.share.publicChannel":
     "チャンネルに従う（このエージェントを使える人）",
-  "session.share.people": "指定した人: {count} 人",
-  "session.share.team": "指定したチーム: {count}",
+  "session.share.people": "選んだ人: {count} 人",
+  "session.share.team": "選んだチーム: {count}",
   "session.share.workspace": "担当チーム（ワークスペースの全員）",
   "session.share.workspaceLimited":
     "担当チーム（担当チーム、エージェント管理者、管理者）",

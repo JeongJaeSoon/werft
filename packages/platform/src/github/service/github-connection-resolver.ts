@@ -1,5 +1,9 @@
 import type { GitHubAppRole } from "@werft-ai/contracts";
-import { type RepoRef, repoKeyOf } from "../../action/ports/forge.ts";
+import {
+  ForgeCredentialError,
+  type RepoRef,
+  repoKeyOf,
+} from "../../action/ports/forge.ts";
 import type {
   ClaimPinAudit,
   GitHubPinStore,
@@ -32,6 +36,8 @@ export type GitHubConnectionChoice =
       kind: "unreachable";
       pinState: "none_unreachable" | "lookup_failed" | "pinned_unreachable";
       connectionId: string | null;
+      /** `lookup_failed` only: what kept GitHub from telling may pass by itself. */
+      retryable?: boolean;
     };
 
 export type GitHubConnectionResolver = ReturnType<
@@ -53,18 +59,24 @@ export function createGitHubConnectionResolver(deps: {
   async function reaching(
     candidates: readonly RegisteredGitHubConnection[],
     repo: RepoRef,
-  ): Promise<RegisteredGitHubConnection[] | "lookup_failed"> {
+  ): Promise<RegisteredGitHubConnection[] | { retryable: boolean }> {
     const answers = await Promise.allSettled(
       candidates.map((candidate) => candidate.connection.installed(repo)),
     );
     // One connection GitHub did not answer for might be the one reaching it:
     // choosing among the others could pick a second App.
-    if (
-      answers.some(
-        (answer) => answer.status === "rejected" || answer.value === null,
-      )
-    ) {
-      return "lookup_failed";
+    const failed = answers.filter(
+      (answer) => answer.status === "rejected" || answer.value === null,
+    );
+    if (failed.length > 0) {
+      return {
+        retryable: failed.every(
+          (answer) =>
+            answer.status === "rejected" &&
+            answer.reason instanceof ForgeCredentialError &&
+            answer.reason.retryable,
+        ),
+      };
     }
     return candidates.filter(
       (_, index) =>
@@ -138,11 +150,12 @@ export function createGitHubConnectionResolver(deps: {
       if (pin !== null) return held(candidates, pin);
       if (candidates.length === 0) return { kind: "none" };
       const reached = await reaching(candidates, repo);
-      if (reached === "lookup_failed") {
+      if (!Array.isArray(reached)) {
         return {
           kind: "unreachable",
           pinState: "lookup_failed",
           connectionId: null,
+          ...reached,
         };
       }
       const [only, ...others] = reached;
@@ -223,7 +236,7 @@ export function createGitHubConnectionResolver(deps: {
       }
       if (source.candidates.length === 0) return null;
       const reached = await reaching(source.candidates, repo);
-      if (reached === "lookup_failed") return null;
+      if (!Array.isArray(reached)) return null;
       return reached.length === 0 ? false : reached.length === 1 ? true : null;
     },
 

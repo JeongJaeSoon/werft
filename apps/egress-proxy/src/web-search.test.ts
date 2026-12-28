@@ -111,7 +111,7 @@ describe("[보안] a provider call while web search is off", () => {
     logFields: { session: "s-1" },
   };
   const route = { path: "/v1/messages", search: "", purpose: "provider" };
-  const token = `wed_${crypto.randomUUID()}`;
+  const token = `egress-trace-${crypto.randomUUID()}`;
 
   test("an encoded or broken body is refused, and the refusal is reported", async () => {
     for (const [body, encoding] of [

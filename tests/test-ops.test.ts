@@ -345,6 +345,37 @@ describe("scripts/test-ops.sh", () => {
       ).toEqual([]);
     });
 
+    /** init-config's temporary files, by size. */
+    const temporary = async () =>
+      Promise.all(
+        (await readdir(dir))
+          .filter((name) => name.startsWith(".test-ops-init"))
+          .map(async (name) => (await stat(join(dir, name))).size),
+      );
+    /** Sends SIGTERM once the temporary files are as `ready` asks. */
+    const stopWhen = async (ready: (sizes: number[]) => boolean) => {
+      const handle = Bun.spawn(
+        ["bash", script, "init-config", "--console-origin", ORIGIN],
+        { cwd: repoRoot, env: { ...process.env, ...initEnv() } },
+      );
+      for (let i = 0; i < 1_000 && !ready(await temporary()); i++)
+        await Bun.sleep(5);
+      expect(ready(await temporary())).toBe(true);
+      handle.kill("SIGTERM");
+      return handle.exited;
+    };
+
+    test("leaves no file when it is stopped while mktemp makes it", async () => {
+      await writeFile(
+        join(dir, "bin", "mktemp"),
+        '#!/bin/sh\n/usr/bin/mktemp "$@"\nsleep 1\n',
+        { mode: 0o755 },
+      );
+      expect(await stopWhen((sizes) => sizes.length === 1)).toBe(143);
+      expect(await temporary()).toEqual([]);
+      expect(await exists(target())).toBe(false);
+    });
+
     test("removes its copy of the secrets when it is stopped", async () => {
       // awk writes the secrets and is still at it when the signal comes;
       // bash takes the trap once it returns.
@@ -353,23 +384,7 @@ describe("scripts/test-ops.sh", () => {
         "#!/bin/sh\necho POSTGRES_PASSWORD=x\nsleep 2\n",
         { mode: 0o755 },
       );
-      const handle = Bun.spawn(
-        ["bash", script, "init-config", "--console-origin", ORIGIN],
-        {
-          cwd: repoRoot,
-          env: { ...process.env, ...initEnv() },
-          stderr: "pipe",
-        },
-      );
-      const temporary = async () =>
-        (await readdir(dir)).filter((name) =>
-          name.startsWith(".test-ops-init"),
-        );
-      for (let i = 0; i < 100 && (await temporary()).length === 0; i++)
-        await Bun.sleep(50);
-      expect(await temporary()).toHaveLength(1);
-      handle.kill("SIGTERM");
-      expect(await handle.exited).not.toBe(0);
+      expect(await stopWhen(([size = 0]) => size > 0)).toBe(143);
       expect(await temporary()).toEqual([]);
       expect(await exists(target())).toBe(false);
     });
@@ -2524,7 +2539,7 @@ exec "${bun}" "$@"
           /--no-recreate postgres egress-proxy localstack$/,
         ),
         expect.stringContaining("--no-recreate --no-deps api "),
-        expect.stringMatching(/--no-recreate conversation-runtime$/),
+        expect.stringMatching(/--no-recreate --no-deps conversation-runtime$/),
       ]);
       for (const line of up)
         expect(line).toStartWith(`API_IMAGE=${manifest.images.control_host} `);

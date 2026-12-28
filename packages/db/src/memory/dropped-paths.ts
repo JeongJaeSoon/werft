@@ -7,6 +7,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { memoryDroppedPaths } from "../schema.ts";
 import { lockSessionUnlessClosed } from "../sessions/index.ts";
+import { lockFolderOfSession } from "./folder.ts";
 
 /** The row that counts, without their paths, the files past the ones named. */
 const MORE_PATH = "";
@@ -25,6 +26,7 @@ export async function recordDroppedPaths(
   dropped: { paths: readonly string[]; more: number },
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    if (!(await lockFolderOfSession(tx, sessionId))) return;
     if (!(await lockSessionUnlessClosed(tx, sessionId))) return;
     const named = [...new Set(dropped.paths)].filter(
       (path) => path !== MORE_PATH,

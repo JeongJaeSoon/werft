@@ -3,6 +3,7 @@ import {
   asc,
   eq,
   exists,
+  inArray,
   isNull,
   not,
   or,
@@ -42,6 +43,18 @@ export async function agentApiConnectionFields(
     agentSubject: `agent:${of.agentId.toLowerCase()}`,
   });
   return rows.map(withOpeners);
+}
+
+/** Every address the connections' keys go to. */
+export function apiConnectionAddresses(
+  db: Database,
+  connectionIds: readonly string[],
+) {
+  return db
+    .select()
+    .from(apiConnectionHosts)
+    .where(inArray(apiConnectionHosts.connectionId, [...connectionIds]))
+    .orderBy(asc(apiConnectionHosts.host), asc(apiConnectionHosts.port));
 }
 
 export type FieldQuestion = {

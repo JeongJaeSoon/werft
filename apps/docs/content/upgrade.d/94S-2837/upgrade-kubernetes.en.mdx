@@ -1,0 +1,16 @@
+### Release that clears up the old push approval and Slack link settings [#옛-push-승인과-slack-연결-설정을-정리하는-릴리스]
+
+An agent once set to ask a person before every push was already kept from pushing in `vPREVIOUS`. The migrate Job moves that state to **Pushes blocked**, and the agent still does not push. To let it push again, select **Unblock** in the agent's **GitHub** tab.
+
+If the migrate Job stops with `Slack session links still have no report mode`, some old Slack links have not been moved to the new setting yet. It does not stop if `vPREVIOUS` has started normally even once. The old Slack links and the push setting are still as they were. Other migrations of this release that ran first may stay applied, and you do not need to undo them.
+
+The migrate Job runs before the servers are replaced, so the API of `vPREVIOUS` is still running. Restart it.
+
+```bash
+kubectl -n werft rollout restart deploy/werft-api
+kubectl -n werft rollout status deploy/werft-api --timeout=600s
+```
+
+Once the API log says `Summary session links moved`, upgrade again.
+
+You can go back to `vPREVIOUS`. The moved settings stay as they are.

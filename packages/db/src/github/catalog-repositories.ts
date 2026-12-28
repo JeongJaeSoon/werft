@@ -13,6 +13,7 @@ import {
 import { agentsByUse, agentsNamedTo, usingAgent } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  agentGitHubSettings,
   agentReleases,
   agents,
   catalogRepositories,
@@ -313,19 +314,32 @@ export function createPostgresCatalogRepositoryStore(
     },
 
     async agentsUsing(workspaceId, userId) {
+      // As `newSessionGitHubPolicy` and `startRepositoryOf` choose: the row
+      // the GitHub tab saves, or, of an agent with none, its release's.
+      const unsaved = sql`${agentGitHubSettings.agentId} IS NULL`;
+      const github = sql`(CASE WHEN ${unsaved} THEN ${agentReleases.policyPins} -> 'github' ELSE jsonb_build_object('repositories', ${agentGitHubSettings.repositories}, 'features', ${agentGitHubSettings.features}) END)`;
       const rows = await db
         .select({
           use: sql<string>`ids.id`,
           agent: usingAgent,
-          reviewing: sql<boolean>`${agentReleases.policyPins} #>> '{github,features,review}' IS NOT DISTINCT FROM 'true'`,
+          reviewing: sql<boolean>`${github} #>> '{features,review}' IS NOT DISTINCT FROM 'true'`,
         })
         .from(agents)
         .innerJoin(agentReleases, eq(agentReleases.id, agents.activeReleaseId))
+        .leftJoin(
+          agentGitHubSettings,
+          eq(agentGitHubSettings.agentId, agents.id),
+        )
         .innerJoin(
-          sql`LATERAL (SELECT jsonb_array_elements_text(coalesce(${agentReleases.policyPins} -> 'github' -> 'repositories', '[]'::jsonb)) UNION SELECT ${agentReleases.repositoryId} WHERE ${agentReleases.repositoryId} IS NOT NULL) AS ids(id)`,
+          sql`LATERAL (SELECT jsonb_array_elements_text(coalesce(${github} -> 'repositories', '[]'::jsonb)) UNION SELECT ${agentReleases.repositoryId} WHERE ${agentReleases.repositoryId} IS NOT NULL AND ${unsaved}) AS ids(id)`,
           sql`true`,
         )
-        .where(agentsNamedTo(db, workspaceId, userId))
+        .where(
+          and(
+            agentsNamedTo(db, workspaceId, userId),
+            eq(agents.githubEnabled, true),
+          ),
+        )
         .orderBy(asc(agents.name), asc(agents.id));
       const reviewers = agentsByUse(rows.filter((row) => row.reviewing));
       return new Map(

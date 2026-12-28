@@ -10,6 +10,7 @@ import { Pool } from "pg";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { sessionHidingOf } from "./sessions/index.ts";
+import { lockCarried } from "./sessions/session-carries.ts";
 import { rowsOf } from "./statement-rows.ts";
 import { createPostgresConversationHiding } from "./surface/conversation-hiding.ts";
 import { createPostgresSessionLinkStore } from "./surface/session-links.ts";
@@ -22,6 +23,7 @@ import {
 import {
   actIn,
   besideAgent,
+  carriedOn,
   hidingWorld,
   openedSession,
 } from "./testing/hiding.ts";
@@ -30,11 +32,11 @@ import { backendPid, waitsOn } from "./testing/lock-wait.ts";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 /**
- * A session linked in a code channel over one connection as the conversation
- * is hidden over another: one waits for the other, and it is hidden with the
- * rest whichever went first.
+ * A session linked in a code channel, or carried on, over one connection as
+ * the conversation is hidden over another: one waits for the other, and no
+ * session of it is left shown whichever went first.
  */
-integration("a hide and a link in a code channel at once", () => {
+integration("a hide and what adds a session at once", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: Database;
@@ -156,5 +158,59 @@ integration("a hide and a link in a code channel at once", () => {
       ),
     ).toBe(true);
     await hiddenTogether(at);
+  }, 30_000);
+
+  /** A session of the member, and what hides it and what carries it on. */
+  async function carryScene() {
+    const world = await hidingWorld(db);
+    const source = await openedSession(db, world, world.member, null);
+    return {
+      source,
+      hide: (on: Database) =>
+        createPostgresConversationHiding(on, "disabled").hide({
+          ...actIn(world, world.primaryOwner),
+          ref: { by: "id", id: source },
+          reason: "sensitive",
+          keep: [],
+        }),
+      held: (tx: Database) => lockCarried(tx, world.workspaceId, source),
+      carry: (tx: Database) => carriedOn(tx, world, source, world.member),
+    };
+  }
+
+  test("a session carried on first: the hide waits for it and finds the new one", async () => {
+    const at = await carryScene();
+    let hiding: Promise<unknown> = Promise.resolve();
+    const made = await db.transaction(async (raw) => {
+      const tx = raw as unknown as Database;
+      expect((await at.held(tx))?.id).toBe(at.source);
+      let settled = false;
+      hiding = at.hide(db).finally(() => {
+        settled = true;
+      });
+      expect(await waitsOn(db, await backendPid(tx), () => settled)).toBe(true);
+      return at.carry(tx);
+    });
+    expect(await hiding).toMatchObject({ outcome: "hidden" });
+    const hiddenId = await sessionHidingOf(db, at.source);
+    expect(hiddenId).not.toBeNull();
+    expect(await sessionHidingOf(db, made)).toBe(hiddenId);
+  }, 30_000);
+
+  test("the hide first: what would carry it on waits for it and finds nothing", async () => {
+    const at = await carryScene();
+    let holding: Promise<unknown> = Promise.resolve();
+    await db.transaction(async (raw) => {
+      const tx = raw as unknown as Database;
+      expect(await at.hide(tx)).toMatchObject({ outcome: "hidden" });
+      let settled = false;
+      holding = db
+        .transaction((other) => at.held(other as unknown as Database))
+        .finally(() => {
+          settled = true;
+        });
+      expect(await waitsOn(db, await backendPid(tx), () => settled)).toBe(true);
+    });
+    expect(await holding).toBeUndefined();
   }, 30_000);
 });

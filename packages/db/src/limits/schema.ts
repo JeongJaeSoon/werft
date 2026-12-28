@@ -352,8 +352,9 @@ export const modelCalls = pgTable(
 // The days (UTC) whose calls are added up in the three tables below, each
 // written in one transaction with its day's rows, and also of a day with no
 // call. A day without a row here is read from model_calls itself. Whatever
-// deletes a model_calls row must in the same transaction delete its day here
-// and there: the figures are of these.
+// deletes a call for good must in the same transaction delete its day here
+// and there: the figures are of these. A call moved to an archive is still
+// told, so its day stays, and is never added up again.
 export const modelCallAddedDays = pgTable("model_call_added_days", {
   day: date({ mode: "string" }).primaryKey(),
   /** How many calls were added up, of every workspace. */
@@ -361,6 +362,45 @@ export const modelCallAddedDays = pgTable("model_call_added_days", {
   /** Counted again in a later pass, and found the same. */
   checked: boolean().notNull().default(false),
 });
+
+/**
+ * One part of a workspace's calls of a day (UTC): these rows of model_calls
+ * now live only in the checkpoint bucket object at `object_key`, version
+ * `version_id`, held, as one JSON line a row (model-call-archives.ts). A call
+ * is in model_calls or in one part, never in both.
+ */
+export const modelCallArchives = pgTable(
+  "model_call_archives",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    day: date({ mode: "string" }).notNull(),
+    part: integer().notNull(),
+    objectKey: text("object_key").notNull(),
+    versionId: text("version_id").notNull(),
+    // Of the gzip object as stored.
+    sha256: text().notNull(),
+    callCount: integer("call_count").notNull(),
+    bytes: bigint({ mode: "number" }).notNull(),
+    firstEndedAt: timestamp("first_ended_at", {
+      withTimezone: true,
+    }).notNull(),
+    lastEndedAt: timestamp("last_ended_at", { withTimezone: true }).notNull(),
+    // The sessions, conversations and agents of its calls, each once: which
+    // parts to read for one of them.
+    namedIds: uuid("named_ids").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.day, table.part] }),
+    index("model_call_archives_named_idx").using("gin", table.namedIds),
+    check(
+      "model_call_archives_calls_check",
+      sql`${table.callCount} > 0 AND ${table.firstEndedAt} <= ${table.lastEndedAt}`,
+    ),
+  ],
+);
 
 // Where a day's added-up calls were asked for. `open`: most of the workspace
 // could see the place when the day was added up. It splits this and the two
@@ -519,9 +559,6 @@ export const budgetLimits = pgTable(
     // foreign key: the kinds are different tables.
     subjectId: uuid("subject_id"),
     costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" }),
-    // contract: no code reads or writes `tokens` since the release after
-    // v0.6.19, its last user. A later release drops it.
-    tokens: bigint({ mode: "number" }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -538,10 +575,7 @@ export const budgetLimits = pgTable(
       "budget_limits_subject_id_check",
       sql`(${table.subject} = 'person_default') = (${table.subjectId} IS NULL)`,
     ),
-    check(
-      "budget_limits_nonneg_check",
-      sql`${budgetCostOk(table.costUsd)} AND ${budgetTokensOk(table.tokens)}`,
-    ),
+    check("budget_limits_nonneg_check", budgetCostOk(table.costUsd)),
     // Not the whole column: v0.6.19 still writes a team's row without one.
     check(
       "budget_limits_agent_cost_check",

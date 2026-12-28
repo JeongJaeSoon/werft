@@ -435,6 +435,17 @@ describe("an export", () => {
 
   test("leaves out what the person may not see, and a member gets none", async () => {
     await imported(source, source.owner, FILE);
+    for (const caller of [source.admin, source.owner]) {
+      const { version: _, ...parts } = await exported(source, caller);
+      expect(await source.settings.exportCounts(caller)).toEqual(
+        Object.fromEntries(
+          Object.entries(parts).map(([part, held]) => [
+            part,
+            Object.keys(held as object).length,
+          ]),
+        ),
+      );
+    }
     const byAdmin = (await exported(source, source.admin)).settings as Document;
     const byOwner = (await exported(source, source.owner)).settings as Document;
     const hidden = Object.keys(byOwner).filter((id) => !(id in byAdmin));
@@ -445,6 +456,7 @@ describe("an export", () => {
     const member = await person(source.db, source.workspaceId, "member");
     for (const ask of [
       source.settings.export(member),
+      source.settings.exportCounts(member),
       source.settings.todo(member),
       source.settings.import(member, FILE, { dryRun: true }),
     ]) {

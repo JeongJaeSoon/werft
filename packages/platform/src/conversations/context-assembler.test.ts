@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   channelSummaryLineIdSchema,
   conversationInputIdSchema,
+  conversationTurnIdSchema,
   engagementKindSchema,
   type ScopeKey,
   scopeKeyOf,
@@ -610,6 +611,37 @@ describe("fitContext", () => {
     expect(cuts).toBeGreaterThan(0);
     expect(refused).toBeGreaterThan(0);
     expect(leftOut).toBeGreaterThan(0);
+  });
+
+  test("assembleCallContext gives a judgment what was posted alone, and which proposal is open", async () => {
+    const answered = (n: number, posted: boolean): ContextFragment => ({
+      kind: "conversation_turn",
+      scope: OWN,
+      sources: [key(`6.${n}`)],
+      turnId: conversationTurnIdSchema.parse(uuid("8", n)),
+      answer: posted ? "said there" : "kept back",
+      endedAt: at(n),
+      posted,
+    });
+    const proposal: ContextFragment = {
+      kind: "open_proposal",
+      scope: OWN,
+      sources: [key("5.1")],
+      proposalId: uuid("a", 1) as TaskProposalId,
+      draft: { goal: "a brief", doneWhen: "it is", repository: "werft/app" },
+      openedAt: at(1),
+    };
+    const { fragments } = fitted(
+      await assembleCallContext(
+        sourceOf([answered(1, true), answered(2, false), proposal]),
+        CHANNEL,
+        { instructions: "rules", current: [now] },
+      ),
+    );
+    expect(fragments).toEqual([
+      answered(1, true),
+      { ...proposal, draft: null },
+    ]);
   });
 
   test("assembleCallContext still drops another scope's fragment", async () => {

@@ -34,6 +34,7 @@ export async function readPersonalNotices(
       | "keysRevokedByAdmin"
       | "primaryOwnerGivenBy"
       | "noticesEndedByOthers"
+      | "newAdminsToldTo"
     >;
     bookedDeletions?: BookedDeletionsRead | undefined;
     releasedDeletions?: ReleasedDeletionsRead | undefined;
@@ -53,7 +54,7 @@ export async function readPersonalNotices(
       return none;
     });
   const { loginMethods } = deps;
-  const [namedAt, revokedKeys, given, slackEnded, changes, released] =
+  const [namedAt, revokedKeys, given, slackEnded, changes, released, admins] =
     await Promise.all([
       primaryOwner
         ? read("Primary owner", () => identity.primaryOwnerNamedAt(...of), null)
@@ -77,6 +78,7 @@ export async function readPersonalNotices(
             null,
           )
         : null,
+      read("New admin", () => identity.newAdminsToldTo(...of), []),
     ]);
   const deletions =
     namedAt &&
@@ -116,6 +118,12 @@ export async function readPersonalNotices(
         at: at.toISOString(),
         change,
         method,
+      })),
+    }),
+    ...(admins.length > 0 && {
+      admins_added: admins.map(({ at, ...added }) => ({
+        ...added,
+        at: at.toISOString(),
       })),
     }),
     given: given && {

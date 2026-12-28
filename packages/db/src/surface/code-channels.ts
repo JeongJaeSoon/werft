@@ -53,7 +53,7 @@ import {
 import { linkInCodeChannel } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { stopHoldsWork } from "./emergency-stop-hold.ts";
-import { closingReportMode } from "./link-posting.ts";
+import { reportModeOf } from "./link-posting.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 
 const cc = sql.raw("cc");
@@ -171,7 +171,7 @@ async function relink(tx: Database, next: NextLink): Promise<boolean> {
   const [closed] = rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE session_links SET closed_at = now(), closed_reason = 'abandoned',
-        report_mode = ${closingReportMode(sql.raw('"session_links"'))}
+        report_mode = ${reportModeOf(sql.raw('"session_links"'))}
       WHERE id = ${next.from}::uuid AND closed_at IS NULL AND revoked_at IS NULL
       RETURNING id`),
   );

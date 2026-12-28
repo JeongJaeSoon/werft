@@ -19,6 +19,7 @@ import {
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import type { MessageKey } from "../i18n/ko.ts";
 import { FormError } from "./auth-page.tsx";
 
 // Another admin may close it, and a restart may add to it.
@@ -227,34 +228,147 @@ function LoginMethodChanges(props: {
   });
 }
 
-/**
- * How often `me` is read again: as long as the server waits before it asks
- * Slack again, and only while the account could not be checked.
- */
-export const slackAccountRefetchMs = (
-  account: AuthMeResponse["slack_account"],
-): number | false => (account === undefined ? false : 30_000);
+/** An admin added: alone, and as one of several. */
+const ADDED_SAID = {
+  role_change: [
+    "shell.adminsAdded.role_change",
+    "shell.adminsAdded.many.role_change",
+  ],
+  invite: ["shell.adminsAdded.invite", "shell.adminsAdded.many.invite"],
+  own_invite: [
+    "shell.adminsAdded.own_invite",
+    "shell.adminsAdded.many.own_invite",
+  ],
+  operator: ["shell.adminsAdded.operator", "shell.adminsAdded.many.operator"],
+  you_by_role_change: [
+    "shell.adminsAdded.you_by_role_change",
+    "shell.adminsAdded.many.you_by_role_change",
+  ],
+  you_by_operator: [
+    "shell.adminsAdded.you_by_operator",
+    "shell.adminsAdded.many.you_by_operator",
+  ],
+} as const;
+
+/** The same of the admins added, each with who added them. */
+function AdminsAdded(props: {
+  added: NonNullable<NonNullable<AuthMeResponse["user"]>["admins_added"]>;
+  when: (at: string) => string;
+}) {
+  const { t, locale } = useI18n();
+  const [latest, ...earlier] = props.added;
+  if (latest === undefined) return null;
+  if (earlier.length === 0) {
+    return t(ADDED_SAID[latest.via][0], {
+      when: props.when(latest.at),
+      name: latest.admin_name,
+      by: latest.by_name ?? "",
+    });
+  }
+  return t("shell.adminsAdded.many", {
+    count: props.added.length,
+    admins: new Intl.ListFormat(locale).format(
+      props.added.map(({ via, admin_name, by_name }) =>
+        t(ADDED_SAID[via][1], { name: admin_name, by: by_name ?? "" }),
+      ),
+    ),
+  });
+}
+
+type SlackNotices = Pick<
+  AuthMeResponse,
+  "slack_account" | "slack_channel_members"
+>;
 
 /**
- * Why the person's Slack account could not be checked, asked again until it
- * is; then every screen is read again, since more of it is theirs to see.
+ * How often `me` is read again: each half minute while something of Slack
+ * could not be checked, so a check that passes is told soon; otherwise often
+ * enough for an open console to say that one began to fail.
  */
-function useSlackAccountNotice() {
+export const slackNoticesRefetchMs = (me: SlackNotices | undefined): number =>
+  me?.slack_account === undefined && me?.slack_channel_members === undefined
+    ? NOTICES_REFETCH_MS
+    : 30_000;
+
+/**
+ * What of Slack could not be checked, asked again until it is; then every
+ * screen is read again, since more of it is theirs to see.
+ */
+function useSlackNotices(): SlackNotices {
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  const unknown = useQuery({
+  const me = useQuery({
     ...meQuery(client),
-    refetchInterval: (query) =>
-      slackAccountRefetchMs(query.state.data?.slack_account),
-  }).data?.slack_account;
-  const before = useRef(unknown);
+    refetchInterval: (query) => slackNoticesRefetchMs(query.state.data),
+  }).data;
+  const account = me?.slack_account !== undefined;
+  const members = me?.slack_channel_members !== undefined;
+  const before = useRef({ account, members });
   useEffect(() => {
-    if (before.current !== undefined && unknown === undefined) {
+    const was = before.current;
+    before.current = { account, members };
+    if ((was.account && !account) || (was.members && !members)) {
       void queryClient.invalidateQueries();
     }
-    before.current = unknown;
-  }, [unknown, queryClient]);
-  return unknown;
+  }, [account, members, queryClient]);
+  return me ?? {};
+}
+
+type ChannelMembers = NonNullable<AuthMeResponse["slack_channel_members"]>;
+
+/** What was found, and what comes next: Werft asks again, or someone acts. */
+const MEMBERS_SAID = {
+  unreachable: [
+    "shell.slackMembers.unreachable",
+    "shell.slackMembers.next.wait",
+  ],
+  timeout: ["shell.slackMembers.timeout", "shell.slackMembers.next.wait"],
+  rate_limited: [
+    "shell.slackMembers.rate_limited",
+    "shell.slackMembers.next.wait",
+  ],
+  unreadable: ["shell.slackMembers.unreadable", "shell.slackMembers.next.wait"],
+  unknown: ["shell.slackMembers.unknown", "shell.slackMembers.next.wait"],
+  disconnected: [
+    "shell.slackMembers.disconnected",
+    "shell.slackMembers.next.disconnected",
+  ],
+  credentials: [
+    "shell.slackMembers.credentials",
+    "shell.slackMembers.next.credentials",
+  ],
+  missing_scope: [
+    "shell.slackMembers.missing_scope",
+    "shell.slackMembers.next.missing_scope",
+  ],
+} as const satisfies Record<
+  Exclude<ChannelMembers["cause"], "not_linked">,
+  readonly [found: MessageKey, next: MessageKey]
+>;
+
+const MINUTE_MS = 60_000;
+
+function SlackChannelMembersNotice({
+  cause,
+  again,
+}: {
+  cause: keyof typeof MEMBERS_SAID;
+  again: ChannelMembers["check_again_at"];
+}) {
+  const { t, locale } = useI18n();
+  // The minute after the wait ends: never one that has not come to its end.
+  const time =
+    again &&
+    new Intl.DateTimeFormat(locale, {
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(Math.ceil(Date.parse(again) / MINUTE_MS) * MINUTE_MS);
+  const [found, next] = MEMBERS_SAID[cause];
+  return [
+    t(found),
+    t("shell.slackMembers.meanwhile"),
+    time ? t("shell.slackMembers.next.at", { time }) : t(next),
+  ].join(" ");
 }
 
 /**
@@ -334,17 +448,36 @@ export function InstallationNotices() {
     "werft.loginMethodsNoticeClosed",
     changes[0]?.at,
   );
+  const added = user?.admins_added ?? [];
+  const closeAdded = useLoginNotice(
+    "werft.adminsAddedNoticeClosed",
+    added[0]?.at,
+  );
   const when = (at: string) => dateAndTime(locale, at);
-  const slackAccount = useSlackAccountNotice();
+  const { slack_account: slackAccount, slack_channel_members: slackMembers } =
+    useSlackNotices();
+  const notLinked = slackMembers?.cause === "not_linked";
+  // It has no date, so one close lasts for the login.
+  const closeNotLinked = useLoginNotice(
+    "werft.slackNotLinkedNoticeClosed",
+    notLinked ? "not_linked" : undefined,
+  );
+  const uncheckedMembers =
+    slackMembers && slackMembers.cause !== "not_linked"
+      ? { cause: slackMembers.cause, again: slackMembers.check_again_at }
+      : undefined;
   const shown =
     lost ||
     closeGiven !== undefined ||
     closeSlackEnded !== undefined ||
     closeReleased !== undefined ||
     closeChanges !== undefined ||
+    closeAdded !== undefined ||
     closeOwnerNotice !== undefined ||
     closeKeysNotice !== undefined ||
-    slackAccount !== undefined;
+    slackAccount !== undefined ||
+    closeNotLinked !== undefined ||
+    uncheckedMembers !== undefined;
 
   // The session chat sizes itself to the screen; it has to know how much of
   // that this takes, which changes as the text wraps.
@@ -399,6 +532,18 @@ export function InstallationNotices() {
           </Link>
         </PersonalNotice>
       ) : null}
+      {closeAdded ? (
+        <PersonalNotice
+          slot="admins-added"
+          close={closeAdded}
+          closeLabel={t("shell.adminsAdded.close")}
+        >
+          <AdminsAdded added={added} when={when} />{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/members">{t("shell.adminsAdded.open")}</RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
       {slackEnded && closeSlackEnded ? (
         <PersonalNotice
           slot="slack-notices-ended"
@@ -446,6 +591,31 @@ export function InstallationNotices() {
             {slackAccount === "unreadable"
               ? t("shell.slackAccount.unreadable")
               : t("shell.slackAccount.unconfirmed")}
+          </Text>
+        </Alert>
+      ) : null}
+      {closeNotLinked ? (
+        <PersonalNotice
+          slot="slack-channel-members"
+          close={closeNotLinked}
+          closeLabel={t("shell.slackMembers.not_linked.close")}
+        >
+          {t("shell.slackMembers.not_linked")}{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/account" hash="linked-accounts">
+              {t("shell.slackMembers.not_linked.open")}
+            </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
+      {uncheckedMembers ? (
+        <Alert
+          variant="amber"
+          data-slot="slack-channel-members"
+          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        >
+          <Text className="text-foreground wrap-anywhere">
+            <SlackChannelMembersNotice {...uncheckedMembers} />
           </Text>
         </Alert>
       ) : null}

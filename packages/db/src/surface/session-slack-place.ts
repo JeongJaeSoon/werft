@@ -522,6 +522,19 @@ async function audienceOf(
   }
 }
 
+/** `audienceOf` the agent's channel of these ids; one it is not in is unknown. */
+export async function agentChannelAudience(
+  db: Database,
+  agentId: string,
+  at: { slackTeamId: string; channelId: string },
+): Promise<SlackAudience> {
+  const channel = await bindingOf(db, agentId, at.channelId);
+  return audienceOf(
+    db,
+    channel?.teamId === at.slackTeamId ? channel : undefined,
+  );
+}
+
 /**
  * The Slack side of a session's place, for the workspace MCP egress and the
  * agent's memory, and the channels to ask Slack about again

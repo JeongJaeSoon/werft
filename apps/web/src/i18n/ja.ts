@@ -60,6 +60,7 @@ import { preferencesJa } from "./preferences.ts";
 import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
 import { secretsJa } from "./secrets.ts";
+import { sessionCarryJa } from "./session-carry.ts";
 import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
@@ -508,6 +509,7 @@ export const ja: Record<MessageKey, string> = {
   ...settingsJa,
   ...secretsJa,
   ...sessionsJa,
+  ...sessionCarryJa,
   ...sessionListJa,
   ...flowJa,
   ...linkedJa,

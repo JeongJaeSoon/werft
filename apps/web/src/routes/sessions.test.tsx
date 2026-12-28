@@ -5877,52 +5877,30 @@ describe("session runtime", () => {
     expect(stop.getAttribute("aria-disabled")).toBeNull();
   });
 
-  test.each([
-    [true, [] as string[]],
-    [false, ["일시 정지", "세션 끝내기"]],
-  ])(
-    "a viewer who may only view the session is told why and to start a new one; stopping it is there: %p",
-    async (controllable, alsoHeld) => {
-      renderAt(`/sessions/${SESSION_ID}?tab=info`, {
-        ...detailRoutes,
-        [`GET /v1/sessions/${SESSION_ID}`]: () =>
-          json(200, { ...detail, controllable, view_only: true }),
-      });
-      const why =
-        "지금 볼 수 없는 기억 폴더를 읽은 세션이라 보기만 할 수 있습니다. 새 세션을 시작하세요.";
-      const held = ["새로 시작", ...alsoHeld];
-      for (const name of ["새로 시작", "일시 정지", "세션 끝내기"]) {
-        const button = await screen.findByRole("button", { name });
-        expect([name, button.getAttribute("aria-disabled")]).toEqual([
-          name,
-          held.includes(name) ? "true" : null,
-        ]);
-        if (held.includes(name)) {
-          expect(
-            document.getElementById(
-              button.getAttribute("aria-describedby") ?? "",
-            )?.textContent,
-          ).toBe(why);
-        }
-      }
-      expect(screen.queryAllByRole("button", STOP)).toHaveLength(
-        controllable ? 1 : 0,
-      );
-    },
-  );
-
-  test("a message to a session only viewed is refused with why, and to start a new one", async () => {
-    renderAt(`/sessions/${SESSION_ID}`, {
+  test("whoever started a session they may now only view still stops it, and is told why they may do nothing else", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, { ...detail, controllable: true, view_only: true }),
     });
-    await waitFor(() =>
-      expect(
-        document.body.textContent?.includes(
-          "보기만 할 수 있습니다. 새 세션을 시작하세요.",
-        ),
-      ).toBe(true),
+    for (const name of ["일시 정지", "세션 끝내기"]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBeNull();
+    }
+    const restart = screen.getByRole("button", { name: "새로 시작" });
+    expect(restart.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      document.getElementById(restart.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(
+      "지금 볼 수 없는 기억 폴더를 읽은 세션이라 이 세션을 바꿀 수 없습니다.",
+    );
+    // Its turn is running: the message box is off, and stops it.
+    expect(screen.getByRole("button", STOP)).toBeTruthy();
+    const box = document.querySelector("[data-slot=composer]");
+    expect(box?.querySelector("textarea")?.disabled).toBe(true);
+    expect(box?.textContent).toContain(
+      "지금 볼 수 없는 기억 폴더를 읽은 세션이라 읽기만 할 수 있습니다.",
     );
   });
 
@@ -6727,7 +6705,7 @@ describe("세션 상세 레이아웃", () => {
         }),
     });
     const meta = await sessionMeta();
-    await waitFor(() => expect(meta.textContent).toContain("지정한 사람"));
+    await waitFor(() => expect(meta.textContent).toContain("고른 사람"));
     expect(meta.textContent).not.toContain("7");
   });
 
@@ -7394,7 +7372,7 @@ describe("세션 상세 레이아웃", () => {
       ...outputsRoutes(SESSION_ID, 1, 1),
     });
     const tab = await screen.findByRole("tab", {
-      name: "결과물 2개, GitHub 거절 있음",
+      name: "결과물 2개, 거절된 GitHub 작업 있음",
     });
     expect(tab.querySelector("[data-slot=item-count]")?.textContent).toBe("2");
     expect(toneOf(tab)).toBe("danger");
@@ -7406,7 +7384,7 @@ describe("세션 상세 레이아웃", () => {
       ...outputsRoutes(SESSION_ID, 0, 1),
     });
     const tab = await screen.findByRole("tab", {
-      name: "결과물 1개, GitHub 거절 있음",
+      name: "결과물 1개, 거절된 GitHub 작업 있음",
     });
     expect(toneOf(tab)).toBe("danger");
   });
@@ -7449,7 +7427,7 @@ describe("세션 상세 레이아웃", () => {
         apiError(503, "BACKEND_UNAVAILABLE", "down"),
     });
     const tab = await screen.findByRole("tab", {
-      name: "결과물 GitHub 거절 있음",
+      name: "결과물 거절된 GitHub 작업 있음",
     });
     // The count stays unknown; only the refusal is certain, so the badge
     // holds its icon and no number.
@@ -7493,7 +7471,7 @@ describe("세션 상세 레이아웃", () => {
         }),
     });
     const waiting = await screen.findByRole("tab", {
-      name: "결과물 GitHub 거절 있음",
+      name: "결과물 거절된 GitHub 작업 있음",
     });
     const before = waiting.querySelectorAll("[data-slot=item-count]");
     expect(before.length).toBe(1);
@@ -7503,7 +7481,7 @@ describe("세션 상세 레이아웃", () => {
     );
     act(() => answer(json(200, { items: [] })));
     const counted = await screen.findByRole("tab", {
-      name: "결과물 1개, GitHub 거절 있음",
+      name: "결과물 1개, 거절된 GitHub 작업 있음",
     });
     expect(toneOf(counted)).toBe("danger");
     const after = counted.querySelectorAll("[data-slot=item-count]");
@@ -7528,7 +7506,7 @@ describe("세션 상세 레이아웃", () => {
       // The same count as the first, so nothing about it changes on the way back.
       ...outputsRoutes(OTHER_ID, 0, 1),
     });
-    const NAME = "결과물 1개, GitHub 거절 있음";
+    const NAME = "결과물 1개, 거절된 GitHub 작업 있음";
     await screen.findByRole("tab", { name: NAME });
     act(() => history.push(`/sessions/${OTHER_ID}`));
     await screen.findByRole("heading", {
@@ -7558,7 +7536,7 @@ describe("세션 상세 레이아웃", () => {
           : json(200, { items: [refusal(0)] }),
     });
     const section = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     // Not the same as an empty list: the reader is told it was not read.
     const retry = await within(section).findByRole("button", {
@@ -7586,7 +7564,7 @@ describe("세션 상세 레이아웃", () => {
             }),
     });
     const section = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     const retry = await within(section).findByRole("button", {
       name: "다시 시도",
@@ -7621,7 +7599,8 @@ describe("세션 상세 레이아웃", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
-      screen.queryByRole("region", { name: "최근 GitHub 거절" }) === null,
+      screen.queryByRole("region", { name: "최근 거절된 GitHub 작업" }) ===
+        null,
     ).toBe(true);
   });
 
@@ -7728,9 +7707,9 @@ describe("세션 공유 범위", () => {
     ],
     [
       share({ scope: "people", user_ids: [USER(1), USER(2), USER(3)] }),
-      "지정한 사람 3명",
+      "고른 사람 3명",
     ],
-    [share({ scope: "team", team_ids: [TEAM(1), TEAM(2)] }), "지정한 팀 2개"],
+    [share({ scope: "team", team_ids: [TEAM(1), TEAM(2)] }), "고른 팀 2개"],
   ])(
     "머리의 메타 줄 끝에 공유 범위를 읽기 전용으로 보인다: %o → %s",
     async (body, text) => {
@@ -7927,7 +7906,7 @@ describe("세션 공유 범위", () => {
       // The other session's share never answers.
       ...otherRoutes(() => new Promise<Response>(() => {})),
     });
-    await within(await sessionMeta()).findByText(/지정한 사람 1명/);
+    await within(await sessionMeta()).findByText(/고른 사람 1명/);
     act(() => history.push(`/sessions/${OTHER_ID}`));
     await screen.findByRole("heading", {
       name: new RegExp(`^${OTHER_ID.slice(0, 8)}`),

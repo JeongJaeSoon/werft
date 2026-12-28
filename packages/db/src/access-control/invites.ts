@@ -60,6 +60,7 @@ import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
+import { newAdminResult } from "./new-admins.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { lockManager } from "./workspace-settings.ts";
@@ -437,6 +438,9 @@ async function acceptInviteOnce(
         user_id: userId,
         role,
         new_account: expected.kind === "new",
+        // A live member's role stays as it was.
+        ...(membership?.disabledAt !== null &&
+          newAdminResult(role, userId, invite.invitedBy)),
       },
     });
     return {
@@ -551,7 +555,11 @@ async function changeMemberRole(
       operation: "change_member_role",
       targetRef: { user_id: userId, workspace_id: actor.workspaceId },
       status: "succeeded",
-      result: { from: target.role, to: input.role },
+      result: {
+        from: target.role,
+        to: input.role,
+        ...newAdminResult(input.role, userId, actor.userId),
+      },
     });
     await notifyPermissionChange(tx, actor.workspaceId);
     return { outcome: "changed", member: { ...member, role: input.role } };

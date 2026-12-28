@@ -381,4 +381,38 @@ describe("session parent commands", () => {
     for (const empty of [sql``, sql`-- none`, sql`/* none */`])
       expect(await held(condition(empty))).toBe(false);
   });
+
+  test("a place only the words a session carries on are from is held, in its own workspace", async () => {
+    const place = {
+      team_id: "T0CARRIED",
+      channel_id: "C0CARRIED",
+      ts: "1.000100",
+    };
+    const held = async (workspaceId: string) => {
+      const [row] = rowsOf<{ held: boolean }>(
+        await db.execute(
+          sql`SELECT ${turnsHoldPlace(
+            (sources) =>
+              condition(
+                sql`${sources} @> ${JSON.stringify({ direct: [place] })}::jsonb`,
+              ),
+            expression(sql`${workspaceId}::uuid`),
+          )} AS held`,
+        ),
+      );
+      return row?.held;
+    };
+    const sessionId = await session();
+    expect(await held(ws)).toBe(false);
+    await db.insert(schema.sessionCarriedTurns).values({
+      sessionId,
+      position: 1,
+      fromSessionId: randomUUID(),
+      asked: "Where from?",
+      saidAt: new Date(),
+      sources: { direct: [place], inherited: [] },
+    });
+    expect(await held(ws)).toBe(true);
+    expect(await held(randomUUID())).toBe(false);
+  });
 });

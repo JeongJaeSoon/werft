@@ -26,10 +26,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { codeChannelMayTake } from "./code-channel-audience.ts";
-import {
-  AFTER_TURN_CLOSED_LINK_GRACE,
-  closingReportMode,
-} from "./link-posting.ts";
+import { AFTER_TURN_CLOSED_LINK_GRACE, reportModeOf } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { channelReadByMembersNow } from "./slack-channel-left.ts";
@@ -167,7 +164,7 @@ async function detachThreads(
       revokedAt: sql`now()`,
       closedAt: sql`coalesce(${sessionLinks.closedAt}, now())`,
       closedReason: sql`coalesce(${sessionLinks.closedReason}, 'abandoned')`,
-      reportMode: closingReportMode(sql.raw('"session_links"')),
+      reportMode: reportModeOf(sql.raw('"session_links"')),
     })
     .where(inArray(sessionLinks.id, ids));
   await reopenSlackRequestMarks(tx, ids);

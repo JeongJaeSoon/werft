@@ -587,6 +587,8 @@ describe("the thread's task a By The Way turn reads", () => {
       store: {
         ...real,
         admit: async () => ({ outcome: "admitted", turn }),
+        // The turn is no row here.
+        askersOf: async () => ({ kind: "none" }),
         addDirectSources: async () => true,
         markInternalRead: async () => true,
       },

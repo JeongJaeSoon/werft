@@ -45,10 +45,8 @@ export const agentGitHubSchema = z.object(agentGitHubFields).strict();
 
 /**
  * The retired "approve before push" switch. Clients can no longer set it; a
- * stored `true` refuses every push (`retiredApprovalOf`). Writers still put
- * `false` into pins, snapshots and the NOT NULL column, so an image from
- * before the switch went, which requires the key, reads them as allowing only
- * what this image allows.
+ * `true` stored in a pin or a start snapshot refuses every push
+ * (`retiredApprovalOf`).
  */
 const retiredPushApproval = { push_approval: z.boolean().optional() };
 
@@ -256,7 +254,6 @@ export function githubPolicySourceOf(stored: unknown): GitHubPolicySource {
 /** An `agent_github_settings` row; the jsonb columns as read, unparsed. */
 export type AgentGitHubSettingsRow = {
   repositories: unknown;
-  pushApproval: boolean;
   features: unknown;
   actionsAllow: unknown;
   startRepositoryId: string | null;
