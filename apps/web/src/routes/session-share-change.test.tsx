@@ -485,6 +485,30 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     expect(sharePosts(api)).toEqual([]);
   });
 
+  test("고를 수 있는 수를 넘기면 저장을 누르기 전에 몇까지인지 말한다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes({
+        share: shareOf({
+          scope: "people",
+          user_ids: Array.from({ length: 101 }, () => crypto.randomUUID()),
+        }),
+      })),
+      ...listsMembers,
+    });
+    const { user, dialog } = await openChange();
+    const save = within(dialog).getByRole("button", { name: "저장" });
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    await user.click(save);
+    expect(
+      (
+        await screen.findAllByText(
+          "100개까지 고를 수 있습니다. 몇 개를 빼세요.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(sharePosts(api)).toEqual([]);
+  });
+
   test("구성원 목록을 볼 수 없는 사람은 팀에 속한 사람에서 찾고, 구성원 목록을 부르지 않는다", async () => {
     const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...(await routes({ who: me(undefined, "member") })),

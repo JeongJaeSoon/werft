@@ -1236,6 +1236,12 @@ function ProviderSettings({
             <FieldLabel>{t("loginProviders.domains")}</FieldLabel>
             <Input
               name="allowed_domains"
+              // Joining without an invite takes a domain list to go by; one
+              // saved with none keeps its other settings editable.
+              required={
+                provider.jit_role !== null &&
+                provider.allowed_domains.length > 0
+              }
               autoComplete="off"
               spellCheck={false}
               placeholder="example.com"

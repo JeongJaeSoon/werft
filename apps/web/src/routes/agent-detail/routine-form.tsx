@@ -71,6 +71,7 @@ type Problem =
   | "name"
   | "instructions"
   | "date"
+  | "past"
   | "time"
   | "days"
   | "day"
@@ -143,6 +144,18 @@ const nameTooLong = (name: string) =>
 const tokenMaxTooBig = (text: string) =>
   WHOLE.test(text) && !Number.isSafeInteger(Number(text));
 
+/** Whether the one run's minute has come already, on the clock it names. */
+function isPast({ date, time, zone }: Values): boolean {
+  if (time === "") return false;
+  // Swedish writes a date and a time as the two inputs hold them.
+  const now = new Intl.DateTimeFormat("sv-SE", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: zone,
+  }).format(new Date());
+  return `${date} ${time}` <= now;
+}
+
 function problemsOf(values: Values, editing: boolean): ReadonlySet<Problem> {
   const found = new Set<Problem>();
   if (values.name.trim() === "" || nameTooLong(values.name)) found.add("name");
@@ -157,6 +170,7 @@ function problemsOf(values: Values, editing: boolean): ReadonlySet<Problem> {
     values.date === ""
   )
     found.add("date");
+  else if (values.kind === "once" && isPast(values)) found.add("past");
   if (values.kind === "weekly" && values.days.length === 0) found.add("days");
   if (
     values.kind === "monthly" &&
@@ -551,10 +565,11 @@ function RoutineForm({
                 <Input
                   type="date"
                   value={values.date}
-                  aria-invalid={invalid("date")}
+                  aria-invalid={invalid("date") || invalid("past")}
                   onChange={(event) => set("date", event.target.value)}
                 />
-                {problem("date", "agent.routines.form.needDate")}
+                {problem("date", "agent.routines.form.needDate") ??
+                  problem("past", "agent.routines.refused.no_run_left")}
               </Field>
             ) : null}
             <Field>

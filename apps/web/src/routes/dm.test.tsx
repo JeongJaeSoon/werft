@@ -2149,6 +2149,34 @@ describe("웹 DM 입력창", () => {
     expect(second?.client_message_id).not.toBe(first?.client_message_id);
   });
 
+  test("글자 수를 넘기면 보내기만 막고 까닭을 말하며, 입력칸은 줄일 수 있게 열려 있다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const { api } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      composerServer(reviewer, id, () => apiError(400, "BAD_REQUEST", "no")),
+    );
+    const messages = await pane("글");
+    const field = await within(messages).findByRole("textbox", { name: FIELD });
+    write(field, "가".repeat(16_001));
+    const send = within(messages).getByRole("button", {
+      name: dmKo["dm.composer.send"],
+    });
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    act(() => send.focus());
+    expect(
+      (
+        await screen.findAllByText(
+          "글은 16,000자까지 보낼 수 있습니다. 글을 줄이세요.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect((field as HTMLTextAreaElement).disabled).toBe(false);
+    expect(posts(api.calls)).toEqual([]);
+    fireEvent.change(field, { target: { value: "가".repeat(16_000) } });
+    expect(send.getAttribute("aria-disabled")).toBeNull();
+  });
+
   test("보내기가 429를 받으면 기다리는 동안 보내기를 막고 까닭을 보이며 글은 남는다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();

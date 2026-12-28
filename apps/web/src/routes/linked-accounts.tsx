@@ -104,6 +104,9 @@ export function LinkedAccounts() {
       (account) =>
         account.status !== "revoked" && account.provider === "github",
     ) ?? [];
+  // An older API does not say; the start then answers why it cannot.
+  const slackUnset =
+    accounts.data?.linkable_providers?.includes("slack") === false;
 
   useEffect(() => {
     const track = (event: Event) => {
@@ -259,7 +262,9 @@ export function LinkedAccounts() {
                 variant="meta"
                 className="block [overflow-wrap:anywhere]"
               >
-                {t("linked.use.slack")}
+                {slackUnset && live.length === 0
+                  ? t("linked.slack.unset")
+                  : t("linked.use.slack")}
               </Text>
             </RowLines>
             {/* Linked rows offer only unlinking; linking again starts from
@@ -269,10 +274,14 @@ export function LinkedAccounts() {
                 ref={startRef}
                 variant="default"
                 className="ml-auto"
-                aria-label={start.isPending ? undefined : t("linked.connect")}
+                aria-label={
+                  start.isPending || slackUnset
+                    ? undefined
+                    : t("linked.connect")
+                }
                 // Not held after success: back from Slack (bfcache) must be
                 // able to start again.
-                disabled={start.isPending}
+                disabled={start.isPending || slackUnset}
                 busy={start.isPending && t("linked.starting")}
                 onClick={() => start.mutate()}
               >

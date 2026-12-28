@@ -208,6 +208,7 @@ export function WorkspaceMcpServers() {
       </div>
       <RegisterServer
         open={registering}
+        names={servers.data?.items.map((server) => server.name) ?? []}
         onOpenChange={setRegistering}
         onOutcome={report}
         opener={opener}
@@ -765,11 +766,14 @@ const unacknowledged = (refusal: ApiError) =>
 
 function RegisterServer({
   open,
+  names,
   onOpenChange,
   onOutcome,
   opener,
 }: {
   readonly open: boolean;
+  /** The names the workspace's servers have. */
+  readonly names: readonly string[];
   readonly onOpenChange: (open: boolean) => void;
   readonly onOutcome: (outcome: Outcome) => void;
   readonly opener: HTMLElement | null;
@@ -778,6 +782,7 @@ function RegisterServer({
   const { client } = useWerft();
   const role = useRole();
   const [url, setUrl] = useState("");
+  const [name, setName] = useState("");
   const [found, setFound] = useState<DiscoverWorkspaceMcpServerResponse | null>(
     null,
   );
@@ -798,6 +803,7 @@ function RegisterServer({
   } | null>(null);
   const reset = () => {
     setUrl("");
+    setName("");
     setFound(null);
     setConfirmed(null);
     setHeld(null);
@@ -877,6 +883,11 @@ function RegisterServer({
       }}
       opener={opener}
       pending={discover.isPending || create.isPending}
+      blocked={
+        found !== null && names.includes(name)
+          ? t("workspaceMcp.error.ALREADY_EXISTS")
+          : false
+      }
       title={t("workspaceMcp.register.title")}
       description={t("workspaceMcp.register.description")}
       error={error}
@@ -896,7 +907,6 @@ function RegisterServer({
           discover.mutate({ url: url.trim() });
           return;
         }
-        const name = String(form.get("name")).trim();
         if (WORKSPACE_MCP_RESERVED_NAMES.includes(name)) {
           setError(t("workspaceMcp.error.name_reserved"));
           return;
@@ -942,6 +952,7 @@ function RegisterServer({
           value={url}
           onChange={(event) => {
             setUrl(event.target.value);
+            setName("");
             // A changed URL has not been discovered.
             setFound(null);
           }}
@@ -985,6 +996,7 @@ function RegisterServer({
               name="name"
               required
               maxLength={32}
+              onChange={(event) => setName(event.target.value.trim())}
               pattern="[a-z0-9]([a-z0-9\-]|_(?!_)){0,31}"
               autoComplete="off"
               spellCheck={false}

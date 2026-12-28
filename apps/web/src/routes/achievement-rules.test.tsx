@@ -1281,6 +1281,84 @@ describe("성과 규칙", () => {
     ]);
   });
 
+  test("서버가 거절할 값이면 저장을 누르기 전에 까닭을 말하고, 눌러도 보내지 않는다", async () => {
+    const taker = rule(
+      "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      DOCS,
+      "회의록",
+      DOC_TYPE,
+      "always",
+      1,
+    );
+    const { api } = await opened({
+      "GET /v1/achievement-rules": () =>
+        json(200, { items: [...RULES, taker] }),
+    });
+    const user = await setupUser();
+    const withheld = async (button: HTMLElement, why: string) => {
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      await user.hover(button);
+      await waitFor(() => expect(reasonOf(button)).toBe(why));
+      await user.click(button);
+    };
+    const inDialog = async (add: string) => {
+      await user.click(screen.getByRole("button", { name: add }));
+      const dialog = await screen.findByRole("dialog");
+      return {
+        field: (name: string) => within(dialog).getByRole("textbox", { name }),
+        save: () => within(dialog).getByRole("button", { name: "저장" }),
+        close: async () => {
+          await user.click(
+            within(dialog).getByRole("button", { name: "취소" }),
+          );
+          await waitFor(() =>
+            expect(screen.queryByRole("dialog") === null).toBe(true),
+          );
+        },
+      };
+    };
+
+    const category = await inDialog("구분 추가");
+    await withheld(category.save(), "필요한 항목을 먼저 채우거나 고르세요.");
+    await user.type(category.field("이름"), "문서");
+    await withheld(category.save(), "같은 이름이 이미 있습니다.");
+    await user.type(category.field("이름"), "함");
+    expect(category.save().getAttribute("aria-disabled")).toBeNull();
+    await category.close();
+
+    const type = await inDialog("종류 추가");
+    await user.type(type.field("이름"), "회의록");
+    await user.type(type.field("식별 이름(key)"), "Notes");
+    await withheld(
+      type.save(),
+      "식별 이름(key)은 영어 소문자로 시작하고, 영어 소문자·숫자·밑줄(_)로 2~41자입니다.",
+    );
+    await user.clear(type.field("식별 이름(key)"));
+    await user.type(type.field("식별 이름(key)"), "pull_request");
+    await withheld(type.save(), "같은 식별 이름(key)이 이미 있습니다.");
+    await type.close();
+
+    // Its type went to another rule while it was stopped.
+    expect(
+      screen
+        .getByRole("group", { name: "설계 문서 작성 사용" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+    expect(
+      reasonOf(screen.getByRole("switch", { name: "설계 문서 작성 사용" })),
+    ).toBe("이 종류를 쓰는 다른 규칙이 있습니다.");
+
+    const judge = section("AI 판정 설정") as HTMLElement;
+    await user.clear(
+      within(judge).getByRole("spinbutton", { name: "세션당 최대 판정 횟수" }),
+    );
+    await withheld(
+      within(judge).getByRole("button", { name: "저장" }),
+      "주고받기 횟수는 5~100, 하루 판정 비용은 0 이상, 세션당 판정 횟수는 1 이상의 정수로 적으세요.",
+    );
+    expect(writes(api.calls)).toEqual([]);
+  });
+
   test("한도에 걸리면 어떤 한도인지와 할 일을 말한다", async () => {
     const limit = () =>
       json(409, {
@@ -1746,7 +1824,7 @@ describe("성과 규칙", () => {
 
 test("화면의 상한은 계약의 상한과 같다", async () => {
   const contract = await import("@werft-ai/contracts");
-  const screenLimits = await import("./achievement-rules.tsx");
+  const screenLimits = await import("./achievement-rule-checks.ts");
   expect(screenLimits.ACHIEVEMENT_RULE_DEFINITION_MAX).toBe(
     contract.ACHIEVEMENT_RULE_DEFINITION_MAX,
   );
@@ -1758,6 +1836,9 @@ test("화면의 상한은 계약의 상한과 같다", async () => {
   );
   expect(screenLimits.ACHIEVEMENT_RULE_TITLE_MAX).toBe(
     contract.ACHIEVEMENT_RULE_TITLE_MAX,
+  );
+  expect(screenLimits.ACHIEVEMENT_TYPE_KEY_PATTERN).toEqual(
+    contract.ACHIEVEMENT_TYPE_KEY_PATTERN,
   );
   expect(screenLimits.ACHIEVEMENT_TYPE_LIMIT).toBe(
     contract.ACHIEVEMENT_TYPE_LIMIT,

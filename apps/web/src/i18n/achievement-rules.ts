@@ -41,6 +41,8 @@ export const achievementRulesKo = {
   "achievementRules.judge.dailyBudgetHint":
     "판정 비용은 세션 비용과 따로 셉니다.",
   "achievementRules.judge.maxPerSession": "세션당 최대 판정 횟수",
+  "achievementRules.judge.outOfRange":
+    "주고받기 횟수는 5~100, 하루 판정 비용은 0 이상, 세션당 판정 횟수는 1 이상의 정수로 적으세요.",
   "achievementRules.judge.cost":
     "오늘 판정 비용 {today} / {budget} · 이번 달 {month} · 1회 약 $0.00025 (근거 요약만)",
   "achievementRules.judge.saved": "AI 판정 설정을 저장했습니다.",
@@ -73,6 +75,8 @@ export const achievementRulesKo = {
   "achievementRules.type.rename": "이름 바꾸기",
   "achievementRules.type.renameOf": "{name} 이름 바꾸기",
   "achievementRules.type.add": "종류 추가",
+  "achievementRules.type.keyRule":
+    "식별 이름(key)은 영어 소문자로 시작하고, 영어 소문자·숫자·밑줄(_)로 2~41자입니다.",
   "achievementRules.type.keyTaken": "같은 식별 이름(key)이 이미 있습니다.",
   "achievementRules.evidence.github_pull_request": "PR",
   "achievementRules.evidence.github_review": "리뷰",
@@ -169,6 +173,8 @@ export const achievementRulesEn: Record<
   "achievementRules.judge.dailyBudgetHint":
     "Judging cost is counted apart from session cost.",
   "achievementRules.judge.maxPerSession": "Most judgments per session",
+  "achievementRules.judge.outOfRange":
+    "Turns go from 5 to 100, the cost per day from 0, and judgments per session from 1, in whole numbers.",
   "achievementRules.judge.cost":
     "Judging cost today {today} / {budget} · this month {month} · about $0.00025 per judgment (evidence summary only)",
   "achievementRules.judge.saved": "AI judging settings saved.",
@@ -202,6 +208,8 @@ export const achievementRulesEn: Record<
   "achievementRules.type.rename": "Rename",
   "achievementRules.type.renameOf": "Rename {name}",
   "achievementRules.type.add": "Add type",
+  "achievementRules.type.keyRule":
+    "A key starts with a lowercase letter and has 2 to 41 lowercase letters, digits or underscores (_).",
   "achievementRules.type.keyTaken": "That key is already taken.",
   "achievementRules.evidence.github_pull_request": "Pull request",
   "achievementRules.evidence.github_review": "Review",
@@ -299,6 +307,8 @@ export const achievementRulesJa: Record<
   "achievementRules.judge.dailyBudgetHint":
     "判定費用はセッション費用とは別に数えます。",
   "achievementRules.judge.maxPerSession": "セッションごとの最大判定回数",
+  "achievementRules.judge.outOfRange":
+    "やり取りの回数は 5〜100、1 日の判定費用は 0 以上、セッションごとの判定回数は 1 以上の整数で入力してください。",
   "achievementRules.judge.cost":
     "今日の判定費用 {today} / {budget} · 今月 {month} · 判定 1 回あたり約 $0.00025（根拠の要約のみ）",
   "achievementRules.judge.saved": "AI 判定の設定を保存しました。",
@@ -332,6 +342,8 @@ export const achievementRulesJa: Record<
   "achievementRules.type.rename": "名前を変更",
   "achievementRules.type.renameOf": "{name} の名前を変更",
   "achievementRules.type.add": "種類を追加",
+  "achievementRules.type.keyRule":
+    "識別名（key）は英小文字で始め、英小文字・数字・アンダースコア（_）で 2〜41 文字です。",
   "achievementRules.type.keyTaken": "同じ識別名（key）がすでにあります。",
   "achievementRules.evidence.github_pull_request": "PR",
   "achievementRules.evidence.github_review": "レビュー",

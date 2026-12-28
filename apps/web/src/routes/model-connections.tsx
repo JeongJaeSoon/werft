@@ -17,6 +17,7 @@ import {
   Checkbox,
   Code,
   ConfirmDialog,
+  DisabledReason,
   EmptyState,
   Field,
   FieldContent,
@@ -431,21 +432,28 @@ function ConnectionSheet({
   // The action's dialog opens once the sheet is gone and the keyboard is back
   // on the row's button, which the dialog then gives it back to.
   const chosen = useRef<(() => void) | null>(null);
-  const action = (label: string, run: () => void, danger = false) => (
-    <Button
-      type="button"
-      size="sm"
-      variant={danger ? "danger" : "outline"}
-      aria-disabled={busy || undefined}
-      onClick={() => {
-        if (busy) return;
-        if (!onClose) return run();
-        chosen.current = run;
-        onClose();
-      }}
-    >
-      {label}
-    </Button>
+  const action = (
+    label: string,
+    run: () => void,
+    danger = false,
+    reason?: string,
+  ) => (
+    <DisabledReason mode="control" reason={reason}>
+      <Button
+        type="button"
+        size="sm"
+        variant={danger ? "danger" : "outline"}
+        aria-disabled={busy || undefined}
+        onClick={() => {
+          if (busy) return;
+          if (!onClose) return run();
+          chosen.current = run;
+          onClose();
+        }}
+      >
+        {label}
+      </Button>
+    </DisabledReason>
   );
   return (
     <SheetContent
@@ -494,7 +502,14 @@ function ConnectionSheet({
           {!disabled && item.model_billing?.length
             ? action(t("settings.billing.set"), onBilling)
             : null}
-          {actions.enable ? action(t("settings.enable"), onEnable) : null}
+          {actions.enable
+            ? action(
+                t("settings.enable"),
+                onEnable,
+                false,
+                firstValue ? t("settings.enableNeedsValue") : undefined,
+              )
+            : null}
           {actions.disable
             ? action(t("settings.disable"), onDisable, true)
             : null}

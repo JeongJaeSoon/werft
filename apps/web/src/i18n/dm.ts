@@ -30,6 +30,7 @@ export const dmKo = {
   "dm.composer.placeholder": "메시지 쓰기",
   "dm.composer.send": "보내기",
   "dm.composer.hint": "Enter로 보내고, Shift+Enter로 줄을 바꿉니다.",
+  "dm.composer.tooLong": "글은 {max}자까지 보낼 수 있습니다. 글을 줄이세요.",
   "dm.composer.sending": "보내는 중",
   "dm.composer.sent": "보냈습니다.",
   "dm.composer.failed": "보내지 못했습니다. 쓴 글은 그대로 있습니다.",
@@ -148,6 +149,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.composer.placeholder": "Write a message",
   "dm.composer.send": "Send",
   "dm.composer.hint": "Enter sends; Shift+Enter starts a new line.",
+  "dm.composer.tooLong":
+    "A message holds up to {max} characters. Make it shorter.",
   "dm.composer.sending": "Sending",
   "dm.composer.sent": "Sent.",
   "dm.composer.failed": "Could not send. What you wrote is still here.",
@@ -270,6 +273,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.composer.placeholder": "メッセージを書く",
   "dm.composer.send": "送信",
   "dm.composer.hint": "Enterで送信、Shift+Enterで改行します。",
+  "dm.composer.tooLong": "メッセージは{max}文字までです。短くしてください。",
   "dm.composer.sending": "送信中",
   "dm.composer.sent": "送信しました。",
   "dm.composer.failed":

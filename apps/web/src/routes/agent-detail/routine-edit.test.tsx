@@ -184,25 +184,24 @@ describe("루틴 고치기", () => {
     });
   });
 
-  test("a schedule that cannot run is refused in the window's words", async () => {
+  test("a one-time schedule already past is said at its date, and nothing is sent", async () => {
     const user = await setupUser();
     const state = {
       line: routine({
         schedule: { kind: "once", date: "2026-12-01", time: "09:00" },
       }),
     };
-    renderAt(detailAt(state.line.id), {
-      ...pageOver(state),
-      [`PUT ${routinePath(state.line.id)}`]: () =>
-        apiError(400, "BAD_REQUEST", "past", false, {
-          reason_code: "no_run_left",
-        }),
-    });
+    const { api } = renderAt(detailAt(state.line.id), pageOver(state));
     await user.click(await screen.findByRole("button", { name: "고치기" }));
     await user.click(await screen.findByRole("button", { name: "저장" }));
     expect(
-      await screen.findByText("한 번 도는 일정의 시각이 이미 지났습니다."),
-    ).toBeDefined();
+      (await screen.findAllByText("한 번 도는 일정의 시각이 이미 지났습니다."))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(
+      (await screen.findByLabelText("날짜")).getAttribute("aria-invalid"),
+    ).toBe("true");
+    expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
   });
 
   const { edit: _, ...olderServer } = EVERYTHING;

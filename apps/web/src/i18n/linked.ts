@@ -11,6 +11,7 @@ export const linkedKo = {
   "linked.use.github": "세션 commit에 공동 작성자로 표시",
   "linked.github.author":
     "commit의 작성자는 GitHub App입니다. 개인 세션(나만 보기, DM)에서도 같고, 내 이름은 공동 작성자로 들어갑니다.",
+  "linked.slack.unset": "어드민이 Slack을 먼저 설정해야 합니다",
   "linked.github.unset": "어드민이 사용자 연결을 켜야 합니다",
   "linked.github.connect": "GitHub 계정 연결",
   "linked.github.starting": "GitHub로 이동하는 중…",
@@ -61,6 +62,7 @@ export const linkedEn: Record<keyof typeof linkedKo, string> = {
   "linked.use.github": "Co-author on your session commits",
   "linked.github.author":
     "The GitHub App is the author of every commit, in your personal sessions (Only me and DMs) too. You are named as co-author.",
+  "linked.slack.unset": "An admin must set up Slack first",
   "linked.github.unset": "An admin must turn on user linking first",
   "linked.github.connect": "Link GitHub account",
   "linked.github.starting": "Going to GitHub…",
@@ -111,6 +113,7 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.use.github": "セッションのコミットに共同作成者として表示",
   "linked.github.author":
     "コミットの作成者は GitHub App です。個人のセッション（自分だけ、DM）でも同じで、自分の名前は共同作成者として入ります。",
+  "linked.slack.unset": "管理者が先に Slack を設定すると連携できます",
   "linked.github.unset": "管理者が有効にすると連携できます",
   "linked.github.connect": "GitHub アカウントを連携",
   "linked.github.starting": "GitHub に移動しています…",

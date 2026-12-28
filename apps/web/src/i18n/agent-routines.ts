@@ -71,6 +71,12 @@ export const agentRoutinesKo = {
   "agent.routines.edit": "고치기",
   "agent.routines.edited": "저장했습니다.",
   "agent.routines.runNow": "지금 실행",
+  "agent.routines.runNow.off.open":
+    "앞 회차가 아직 열려 있습니다. 끝나면 실행할 수 있습니다.",
+  "agent.routines.runNow.off.stopped":
+    "에이전트가 멈춰 있습니다. 에이전트를 다시 켜면 실행할 수 있습니다.",
+  "agent.routines.runNow.off.budget":
+    "에이전트의 월 예산이 0입니다. 예산을 정하면 실행할 수 있습니다.",
   "agent.routines.runNow.opened": "회차를 하나 열었습니다.",
   "agent.routines.runNow.running":
     "이미 도는 회차가 있어 새로 열지 않았습니다.",
@@ -377,6 +383,12 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.edit": "Edit",
   "agent.routines.edited": "Saved.",
   "agent.routines.runNow": "Run now",
+  "agent.routines.runNow.off.open":
+    "The previous run is still open. You can run it once that ends.",
+  "agent.routines.runNow.off.stopped":
+    "The agent is stopped. You can run it once the agent is on again.",
+  "agent.routines.runNow.off.budget":
+    "The agent's monthly budget is 0. You can run it once a budget is set.",
   "agent.routines.runNow.opened": "Opened a run.",
   "agent.routines.runNow.running":
     "No new run was opened: one is running already.",
@@ -688,6 +700,12 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.edit": "編集",
   "agent.routines.edited": "保存しました。",
   "agent.routines.runNow": "今すぐ実行",
+  "agent.routines.runNow.off.open":
+    "前の回がまだ開いています。終わると実行できます。",
+  "agent.routines.runNow.off.stopped":
+    "エージェントが停止しています。エージェントを再びオンにすると実行できます。",
+  "agent.routines.runNow.off.budget":
+    "エージェントの月間予算が 0 です。予算を設定すると実行できます。",
   "agent.routines.runNow.opened": "実行を1回開きました。",
   "agent.routines.runNow.running":
     "すでに実行中の回があるため、新しく開きませんでした。",

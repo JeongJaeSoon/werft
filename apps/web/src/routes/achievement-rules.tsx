@@ -31,6 +31,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldLabel,
@@ -73,8 +74,23 @@ import {
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
-import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import {
+  ACHIEVEMENT_CATEGORY_NAME_MAX,
+  ACHIEVEMENT_RULE_DEFINITION_MAX,
+  ACHIEVEMENT_RULE_LIMIT,
+  ACHIEVEMENT_RULE_TITLE_MAX,
+  ACHIEVEMENT_TYPE_NAME_MAX,
+  changeRefusal,
+  inUse,
+  type JudgeDraft,
+  judgeBody,
+  judgeDraft,
+  judgeInRange,
+  type Limit,
+  pickableTypes,
+  typeWithheld,
+} from "./achievement-rule-checks.ts";
 import { AchievementTabs } from "./achievements.tsx";
 import { achievementPeriod } from "./achievements-data.ts";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
@@ -85,15 +101,6 @@ import {
 } from "./decision-model.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import { EstimatedCalls } from "./session-achievements.tsx";
-
-// The server's ceilings; the web takes contracts as types only, so a test
-// keeps these equal to the contract's values.
-export const ACHIEVEMENT_RULE_DEFINITION_MAX = 2_000;
-export const ACHIEVEMENT_CATEGORY_NAME_MAX = 32;
-export const ACHIEVEMENT_TYPE_NAME_MAX = 40;
-export const ACHIEVEMENT_RULE_TITLE_MAX = 80;
-export const ACHIEVEMENT_TYPE_LIMIT = 50;
-export const ACHIEVEMENT_RULE_LIMIT = 30;
 
 const EVIDENCE_KINDS: readonly AchievementEvidenceKind[] = [
   "github_pull_request",
@@ -124,36 +131,7 @@ const SECTION = {
   rules: "achievement-rules",
 } as const;
 
-const inUse = <T extends { readonly archived_at: string | null }>(
-  items: readonly T[],
-) => items.filter((item) => item.archived_at === null);
-
 type Reason = string | undefined;
-
-/** Which of the workspace's limits a write can reach. */
-type Limit = "type" | "rule";
-
-const REFUSALS = {
-  name_taken: "achievementRules.nameTaken",
-  key_taken: "achievementRules.type.keyTaken",
-  category_in_use: "achievementRules.category.inUse",
-  type_in_use: "achievementRules.rules.typeInUse",
-} as const;
-
-export function changeRefusal(
-  t: Translate,
-  error: ApiError,
-  role: string | undefined,
-  limit?: Limit,
-): string {
-  if (reasonCode(error) === "limit_reached") {
-    if (limit === "type")
-      return t("achievementRules.typeLimit", { max: ACHIEVEMENT_TYPE_LIMIT });
-    if (limit === "rule")
-      return t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT });
-  }
-  return reasonRefusal(t, error, REFUSALS, "achievement_rule.manage", role);
-}
 
 /** Renders `template` with `mark` in place of its one variable. */
 function Marked({
@@ -462,48 +440,6 @@ function MetaLine({
   );
 }
 
-interface JudgeDraft {
-  /** "" for none. */
-  readonly connection: string;
-  readonly on_evidence: boolean;
-  readonly turnsOn: boolean;
-  readonly turns: string;
-  readonly on_idle: boolean;
-  readonly transcript: AchievementJudgeSettings["transcript"];
-  readonly budget: string;
-  readonly perSession: string;
-}
-
-function judgeDraft(settings: AchievementJudgeSettings): JudgeDraft {
-  return {
-    connection: settings.connection_id ?? "",
-    on_evidence: settings.on_evidence,
-    turnsOn: settings.every_n_turns !== null,
-    turns: `${settings.every_n_turns ?? 10}`,
-    on_idle: settings.on_idle,
-    transcript: settings.transcript,
-    budget: `${settings.daily_budget_usd}`,
-    perSession: `${settings.max_per_session}`,
-  };
-}
-
-// The threshold has no field here; it goes back as read.
-export function judgeBody(
-  settings: AchievementJudgeSettings,
-  draft: JudgeDraft,
-): AchievementJudgeSettings {
-  return {
-    connection_id: draft.connection === "" ? null : draft.connection,
-    threshold: settings.threshold,
-    on_evidence: draft.on_evidence,
-    every_n_turns: draft.turnsOn ? Number(draft.turns) : null,
-    on_idle: draft.on_idle,
-    transcript: draft.transcript,
-    daily_budget_usd: Number(draft.budget),
-    max_per_session: Number(draft.perSession),
-  };
-}
-
 function JudgeCard({
   reason,
   onOutcome,
@@ -570,9 +506,12 @@ function JudgeCard({
   const locked = reason !== undefined || save.isPending;
   const usd = (figures: typeof today) =>
     figures.data ? format.usd(figures.data.judge_cost_usd) : "—";
+  const withheld =
+    reason ??
+    (judgeInRange(form) ? undefined : t("achievementRules.judge.outOfRange"));
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (save.isPending || reason !== undefined) return;
+    if (save.isPending || withheld !== undefined) return;
     save.mutate(judgeBody(settings, form));
   };
   return (
@@ -585,7 +524,7 @@ function JudgeCard({
           type="submit"
           form={formId}
           className={buttonVariants({ size: "sm" })}
-          reason={reason}
+          reason={withheld}
           aria-disabled={save.isPending || undefined}
         >
           {t("achievementRules.save")}
@@ -879,6 +818,9 @@ function CategoriesCard({
           <DialogContent onCloseAutoFocus={returnFocusTo(() => opener.current)}>
             <CategoryForm
               category={dialog === "new" ? undefined : dialog}
+              others={shown
+                .filter((one) => dialog === "new" || one.id !== dialog.id)
+                .map((one) => one.name)}
               inUse={
                 dialog !== "new" &&
                 rules.some(
@@ -902,11 +844,14 @@ function CategoriesCard({
 
 function CategoryForm({
   category,
+  others,
   inUse,
   onDone,
   onArchived,
 }: {
   readonly category: AchievementCategory | undefined;
+  /** The names the other categories have. */
+  readonly others: readonly string[];
   readonly inUse: boolean;
   readonly onDone: () => void;
   readonly onArchived: () => void;
@@ -941,6 +886,12 @@ function CategoryForm({
     onArchived,
   );
   const pending = save.isPending || archive.isPending;
+  const withheld =
+    name.trim() === ""
+      ? t("common.fillFirst")
+      : others.includes(name.trim())
+        ? t("achievementRules.nameTaken")
+        : undefined;
   const title = category
     ? t("achievementRules.category.renameOf", { name: category.name })
     : t("achievementRules.category.add");
@@ -951,6 +902,7 @@ function CategoryForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        if (pending || withheld !== undefined) return;
         archive.reset();
         save.mutate(name.trim());
       }}
@@ -994,9 +946,14 @@ function CategoryForm({
         <Button type="button" variant="outline" onClick={onDone}>
           {t("common.cancel")}
         </Button>
-        <Button type="submit" aria-disabled={pending || undefined}>
+        <ReasonButton
+          type="submit"
+          className={buttonVariants()}
+          reason={withheld}
+          aria-disabled={pending || undefined}
+        >
           {t("achievementRules.save")}
-        </Button>
+        </ReasonButton>
       </DialogFooter>
     </form>
   );
@@ -1104,6 +1061,7 @@ function TypesCard({
       <TypeDialog
         open={dialog !== null}
         type={dialog === "new" || dialog === null ? undefined : dialog}
+        types={types}
         onClose={() => setDialog(null)}
         returnFocus={() => opener.current}
       />
@@ -1114,12 +1072,15 @@ function TypesCard({
 function TypeDialog({
   open,
   type,
+  types,
   onClose,
   onCreated,
   returnFocus,
 }: {
   readonly open: boolean;
   readonly type: AchievementType | undefined;
+  /** Every type of the workspace, archived ones too: they keep their keys. */
+  readonly types: readonly AchievementType[];
   readonly onClose: () => void;
   readonly onCreated?: (type: AchievementType) => void;
   readonly returnFocus: () => HTMLElement | null;
@@ -1133,7 +1094,12 @@ function TypeDialog({
       }}
     >
       <DialogContent onCloseAutoFocus={returnFocusTo(returnFocus)}>
-        <TypeForm type={type} onClose={onClose} onCreated={onCreated} />
+        <TypeForm
+          type={type}
+          types={types}
+          onClose={onClose}
+          onCreated={onCreated}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -1141,10 +1107,12 @@ function TypeDialog({
 
 function TypeForm({
   type,
+  types,
   onClose,
   onCreated,
 }: {
   readonly type: AchievementType | undefined;
+  readonly types: readonly AchievementType[];
   readonly onClose: () => void;
   readonly onCreated: ((type: AchievementType) => void) | undefined;
 }) {
@@ -1178,6 +1146,7 @@ function TypeForm({
     },
     "type",
   );
+  const withheld = typeWithheld(t, types, type, name.trim(), key.trim());
 
   return (
     <form
@@ -1185,6 +1154,7 @@ function TypeForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        if (save.isPending || withheld !== undefined) return;
         save.mutate();
       }}
     >
@@ -1240,9 +1210,14 @@ function TypeForm({
         <Button type="button" variant="outline" onClick={onClose}>
           {t("common.cancel")}
         </Button>
-        <Button type="submit" aria-disabled={save.isPending || undefined}>
+        <ReasonButton
+          type="submit"
+          className={buttonVariants()}
+          reason={withheld}
+          aria-disabled={save.isPending || undefined}
+        >
           {t("achievementRules.save")}
-        </Button>
+        </ReasonButton>
       </DialogFooter>
     </form>
   );
@@ -1301,7 +1276,19 @@ function RulesCard({
         text: changeRefusal(t, error, role, "rule"),
       }),
   });
+  const running = rules.filter((rule) => rule.disabled_at === null);
+  // Why a stopped rule cannot be used again; one in use can always be stopped.
+  const cannotUse = (rule: AchievementRule): Reason =>
+    rule.disabled_at === null
+      ? undefined
+      : running.some((other) => other.type_id === rule.type_id)
+        ? t("achievementRules.rules.typeInUse")
+        : running.length >= ACHIEVEMENT_RULE_LIMIT
+          ? t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT })
+          : undefined;
   const row = (rule: AchievementRule) => {
+    const withheld = reason === undefined ? cannotUse(rule) : undefined;
+    const useOf = t("achievementRules.rules.useOf", { title: rule.title });
     const type = typeOf.get(rule.type_id);
     const count = counts.get(rule.family_id);
     return (
@@ -1360,19 +1347,23 @@ function RulesCard({
           />
         }
         actions={
-          <Switch
-            aria-label={t("achievementRules.rules.useOf", {
-              title: rule.title,
-            })}
-            checked={rule.disabled_at === null}
-            disabled={reason !== undefined}
-            aria-disabled={toggle.isPending || undefined}
-            onCheckedChange={(on) => {
-              if (!toggle.isPending) {
-                toggle.mutate({ familyId: rule.family_id, on });
-              }
-            }}
-          />
+          withheld === undefined ? (
+            <Switch
+              aria-label={useOf}
+              checked={rule.disabled_at === null}
+              disabled={reason !== undefined}
+              aria-disabled={toggle.isPending || undefined}
+              onCheckedChange={(on) => {
+                if (!toggle.isPending) {
+                  toggle.mutate({ familyId: rule.family_id, on });
+                }
+              }}
+            />
+          ) : (
+            <DisabledReason reason={withheld} label={useOf}>
+              <Switch aria-label={useOf} checked={false} disabled />
+            </DisabledReason>
+          )
         }
       />
     );
@@ -1411,27 +1402,6 @@ interface RuleDraft {
   readonly type_id: string;
   readonly definition: string;
   readonly judge: AchievementRuleJudge;
-}
-
-/**
- * The types a rule may count: none another rule in use counts already, its
- * own included, as the server refuses a version that takes one.
- */
-export function pickableTypes(
-  types: readonly AchievementType[],
-  rules: readonly AchievementRule[],
-  familyId: string | undefined,
-): AchievementType[] {
-  const taken = new Set(
-    rules
-      .filter(
-        (rule) => rule.disabled_at === null && rule.family_id !== familyId,
-      )
-      .map((rule) => rule.type_id),
-  );
-  return types.filter(
-    (type) => type.archived_at === null && !taken.has(type.id),
-  );
 }
 
 function RuleEditor({
@@ -1545,9 +1515,21 @@ function RuleEditor({
   });
 
   const locked = reason !== undefined || save.isPending;
+  const withheld =
+    reason ??
+    (draft.title.trim() === "" ||
+    draft.definition.trim() === "" ||
+    draft.category_id === "" ||
+    draft.type_id === ""
+      ? t("common.fillFirst")
+      : !rule &&
+          rules.filter((one) => one.disabled_at === null).length >=
+            ACHIEVEMENT_RULE_LIMIT
+        ? t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT })
+        : undefined);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (save.isPending || reason !== undefined) return;
+    if (save.isPending || withheld !== undefined) return;
     save.mutate();
   };
   const evidenceName = type
@@ -1566,6 +1548,7 @@ function RuleEditor({
     <TypeDialog
       open={makingType}
       type={undefined}
+      types={types}
       onClose={() => setMakingType(false)}
       onCreated={(created) => set({ type_id: created.id })}
       returnFocus={() => document.getElementById(ids.type)}
@@ -1622,7 +1605,7 @@ function RuleEditor({
               <ReasonButton
                 type="submit"
                 className={buttonVariants({ size: "sm" })}
-                reason={reason}
+                reason={withheld}
                 aria-disabled={save.isPending || undefined}
               >
                 {rule

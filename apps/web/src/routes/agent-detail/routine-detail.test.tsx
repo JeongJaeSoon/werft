@@ -1540,6 +1540,39 @@ describe("둘러보기가 보는 채널", () => {
     },
   );
 
+  test.each([
+    [
+      "a run is open",
+      {},
+      [run({ state: "open", ended_at: null })],
+      "앞 회차가 아직 열려 있습니다. 끝나면 실행할 수 있습니다.",
+    ],
+    [
+      "the budget is 0",
+      { awaitingBudget: () => ({ admins: [], more_admins: 0 }) },
+      [],
+      "에이전트의 월 예산이 0입니다. 예산을 정하면 실행할 수 있습니다.",
+    ],
+  ] as const)(
+    "while %s, running now says why before the press",
+    async (_, agent, runs, why) => {
+      const line = routine();
+      const { api } = renderAt(detailAt(line.id), {
+        ...page(line, [...runs]),
+        ...agentServer(agent).routes,
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: `${line.name} 메뉴` }),
+      );
+      const now = await screen.findByRole("menuitem", { name: "지금 실행" });
+      expect(now.getAttribute("aria-disabled")).toBe("true");
+      expect(now.textContent).toContain(why);
+      await user.click(now);
+      expect(api.calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    },
+  );
+
   test("a private channel it watches already is named as one, and can be taken out though it cannot be picked", async () => {
     const line = watcher(["C0CLOSED"], { channel_id: "C0HOME" });
     const items = [item("C0CLOSED", "kept-secret", { is_private: true })];

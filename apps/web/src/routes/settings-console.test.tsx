@@ -1330,6 +1330,38 @@ describe("모델 연결", () => {
       );
     });
 
+    test("one with no stored key says so before the press", async () => {
+      renderAt(CONNECTIONS_PAGE, {
+        ...routes(),
+        [`GET ${CONNECTIONS}`]: () =>
+          json(200, {
+            items: [
+              connection("off-key", {
+                state: "disabled",
+                disabled_at: AT,
+                credential: { source: "stored", last4: null },
+              }),
+            ],
+            credential_hosts: null,
+            endpoint_defaults: {},
+          }),
+      });
+      const user = await setupUser();
+      const table = await screen.findByRole("table", { name: "연결" });
+      const sheet = await openSheet(user, table, "off-key");
+      const enable = within(sheet).getByRole("button", { name: "다시 켜기" });
+      expect(enable.getAttribute("aria-disabled")).toBe("true");
+      await user.click(enable);
+      expect(
+        (
+          await screen.findAllByText(
+            "저장된 키가 없어 켤 수 없습니다. 먼저 옆의 버튼으로 키를 저장하세요.",
+          )
+        ).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByRole("dialog") === null).toBe(true);
+    });
+
     for (const [reason, words] of [
       [
         "definition_active",

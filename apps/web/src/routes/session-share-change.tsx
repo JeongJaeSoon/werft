@@ -30,6 +30,7 @@ import {
 } from "@werft-ai/ui";
 import { type FormEvent, Fragment, useId, useState } from "react";
 import { useMe } from "../auth/guard.tsx";
+import { SESSION_SHARE_TARGET_LIMIT } from "../auth/limits.ts";
 import { reasonCode } from "../components/refusal.ts";
 import { useNotify } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -199,7 +200,12 @@ function ShareChange({
       ? t("session.shareChange.teamsRequired")
       : choice === "people" && userIds.length === 0
         ? t("session.shareChange.peopleRequired")
-        : undefined;
+        : (choice === "team" ? teamIds : choice === "people" ? userIds : [])
+              .length > SESSION_SHARE_TARGET_LIMIT
+          ? t("session.shareChange.tooMany", {
+              max: SESSION_SHARE_TARGET_LIMIT,
+            })
+          : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending || missing !== undefined) return;

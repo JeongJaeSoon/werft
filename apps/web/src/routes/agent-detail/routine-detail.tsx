@@ -411,6 +411,17 @@ function RoutineView({
       ? ({ "aria-disabled": true, "aria-describedby": outsideId } as const)
       : undefined;
   const editOff = offFor("edit");
+  // What the page already shows keeps a run from opening; the server knows
+  // more, and says so once asked.
+  const runOff: MessageKey | undefined = runs.some(
+    (run) => run.state === "open",
+  )
+    ? "agent.routines.runNow.off.open"
+    : agent.emergency_stop || agent.status !== "active"
+      ? "agent.routines.runNow.off.stopped"
+      : agent.awaiting_budget
+        ? "agent.routines.runNow.off.budget"
+        : undefined;
   const pickOff = offFor("set_channels");
   const resumeOff = offFor("resume");
   const toggle =
@@ -540,7 +551,9 @@ function RoutineView({
                 {(close) => (
                   <RowMenuItem
                     reason={
-                      editOff ? t("agent.routines.outsideChannel") : undefined
+                      editOff
+                        ? t("agent.routines.outsideChannel")
+                        : runOff && t(runOff)
                     }
                     onSelect={() => {
                       close();

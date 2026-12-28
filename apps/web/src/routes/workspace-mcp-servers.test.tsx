@@ -356,6 +356,41 @@ describe("워크스페이스 MCP 서버", () => {
     ]);
   });
 
+  test("a name another server has is said before the press, and nothing is registered", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([bearerServer()]),
+      [`POST ${LIST}/discover`]: () =>
+        json(200, { url: "https://mcp.example.com/mcp", oauth: null }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("서버 URL"),
+      "https://mcp.example.com/mcp",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "탐색" }));
+    await within(dialog).findByRole("region", { name: "탐색 결과" });
+    await user.type(within(dialog).getByLabelText("이름"), bearerServer().name);
+    await user.type(
+      dialog.querySelector('input[name="token"]') as HTMLInputElement,
+      "example-static-value",
+    );
+    const submit = within(dialog).getByRole("button", { name: "등록" });
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await user.click(submit);
+    expect(
+      (
+        await screen.findAllByText(
+          "이미 쓰는 이름입니다. 이 워크스페이스의 다른 서버가 쓰고 있습니다.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      api.calls.some((call) => call.method === "POST" && call.path === LIST),
+    ).toBe(false);
+  });
+
   test("a reserved name is refused in the dialog and nothing is registered", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([]),

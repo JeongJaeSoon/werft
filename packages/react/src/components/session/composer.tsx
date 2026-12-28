@@ -1,6 +1,7 @@
 import {
   Button,
   cn,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldLabel,
@@ -49,6 +50,8 @@ export interface ComposerProps {
   /** The session takes no messages now; `disabledReason` says why. */
   readonly disabled?: boolean | undefined;
   readonly disabledReason?: string | undefined;
+  /** Why the text as written cannot be sent; the field stays open to change it. */
+  readonly withheld?: string | undefined;
   readonly error?: string | undefined;
   readonly queued?: readonly ComposerQueuedMessage[] | undefined;
   readonly placeholder?: string | undefined;
@@ -80,6 +83,7 @@ export function Composer({
   pending = false,
   disabled = false,
   disabledReason,
+  withheld,
   error,
   queued = [],
   placeholder,
@@ -118,7 +122,7 @@ export function Composer({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const message = text.trim();
-    if (!message || blocked) return;
+    if (!message || blocked || withheld !== undefined) return;
     setSending(true);
     try {
       await onSend(message);
@@ -197,29 +201,34 @@ export function Composer({
               onKeyDown={sendFromKeyboard}
               className="max-h-50 min-h-8 flex-1 resize-none overscroll-contain border-0 bg-transparent px-0 py-1 leading-6 wrap-anywhere shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100 max-md:max-h-52 max-md:min-h-10 max-md:py-2"
             />
-            <Button
-              ref={buttonRef}
-              type={stopping ? "button" : "submit"}
-              size="icon"
-              className="flex-none rounded-row max-md:size-10 max-md:rounded-xl disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100"
-              disabled={!stopping && (blocked || !text.trim())}
-              // Not `disabled`: the button keeps the keyboard while it waits.
-              aria-disabled={(stopping && stop.pending) || undefined}
-              aria-busy={pending || sending || undefined}
-              aria-label={label}
-              title={label}
-              // The press that sent a message may still be repeating.
-              once={true}
-              onClick={
-                stopping && !stop.pending ? () => stop.onStop() : undefined
-              }
+            <DisabledReason
+              mode="control"
+              reason={blocked || stopping ? undefined : withheld}
             >
-              {stopping ? (
-                <CircleStop strokeWidth={1.5} aria-hidden="true" />
-              ) : (
-                <ArrowUp strokeWidth={1.5} aria-hidden="true" />
-              )}
-            </Button>
+              <Button
+                ref={buttonRef}
+                type={stopping ? "button" : "submit"}
+                size="icon"
+                className="flex-none rounded-row max-md:size-10 max-md:rounded-xl disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100"
+                disabled={!stopping && (blocked || !text.trim())}
+                // Not `disabled`: the button keeps the keyboard while it waits.
+                aria-disabled={(stopping && stop.pending) || undefined}
+                aria-busy={pending || sending || undefined}
+                aria-label={label}
+                title={label}
+                // The press that sent a message may still be repeating.
+                once={true}
+                onClick={
+                  stopping && !stop.pending ? () => stop.onStop() : undefined
+                }
+              >
+                {stopping ? (
+                  <CircleStop strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <ArrowUp strokeWidth={1.5} aria-hidden="true" />
+                )}
+              </Button>
+            </DisabledReason>
           </div>
           {disabled && disabledReason ? (
             <FieldDescription>{disabledReason}</FieldDescription>

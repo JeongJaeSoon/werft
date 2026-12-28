@@ -433,9 +433,11 @@ function DetailsStep({
         <DisabledReason
           mode="control"
           reason={
-            email.trim() && grantable.includes(form.watch("role"))
-              ? undefined
-              : t("common.fillFirst")
+            !email.trim() || !grantable.includes(form.watch("role"))
+              ? t("common.fillFirst")
+              : sameAddress && !disabledMatch
+                ? t("members.invite.alreadyMember")
+                : undefined
           }
         >
           <Button

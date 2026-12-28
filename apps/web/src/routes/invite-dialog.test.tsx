@@ -711,6 +711,30 @@ describe("입력 검증(W24 규약)", () => {
     expect(within(dialog).getByLabelText("이메일")).toBeDefined();
   });
 
+  test("이미 구성원인 주소를 적으면 누르기 전에 까닭을 말하고 보내지 않는다", async () => {
+    const { api } = renderMembers();
+    const { user, dialog } = await open();
+    await user.type(
+      within(dialog).getByLabelText("이메일"),
+      "Owner@Example.com",
+    );
+    const make = within(dialog).getByRole("button", {
+      name: "초대 링크 만들기",
+    });
+    await waitFor(() =>
+      expect(make.getAttribute("aria-disabled")).toBe("true"),
+    );
+    await user.click(make);
+    expect(
+      (
+        await screen.findAllByText(
+          "이미 이 워크스페이스의 구성원인 주소입니다. 초대하지 않아도 됩니다.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(invitePosts(api)).toEqual([]);
+  });
+
   test("이미 구성원인 주소라는 서버 거절(409)은 이메일 칸의 오류가 되고 누른 버튼 곁에서 말한다", async () => {
     renderMembers(() =>
       apiError(

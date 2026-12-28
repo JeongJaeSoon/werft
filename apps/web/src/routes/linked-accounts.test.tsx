@@ -836,6 +836,22 @@ describe("내 계정 연결 — GitHub", () => {
     );
   });
 
+  test("이 설치에 Slack이 없으면 누르기 전에 까닭을 보이고 버튼을 막는다", async () => {
+    renderAt("/account", {
+      ...meOk,
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [], linkable_providers: ["github"] }),
+    });
+    const said = await screen.findByText(
+      "어드민이 Slack을 먼저 설정해야 합니다",
+    );
+    const button = within(said.closest("li") as HTMLElement).getByRole(
+      "button",
+      { name: "연결" },
+    );
+    expect(button.hasAttribute("disabled")).toBe(true);
+  });
+
   test("연결된 GitHub 계정은 login과 commit에 들어갈 줄을 보이고 해제한다", async () => {
     let items = [github];
     renderAt("/account", {

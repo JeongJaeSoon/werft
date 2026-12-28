@@ -39,6 +39,8 @@ export const settingsKo = {
   "settings.connections.disableReenable":
     "나중에 같은 화면에서 다시 켤 수 있습니다.",
   "settings.enable": "다시 켜기",
+  "settings.enableNeedsValue":
+    "저장된 키가 없어 켤 수 없습니다. 먼저 옆의 버튼으로 키를 저장하세요.",
   "settings.enableFor": "{id} 다시 켜기",
   "settings.enableTitle": "{id} 연결을 다시 켤까요?",
   "settings.connections.enableConsequence":
@@ -271,6 +273,8 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.disableReenable":
     "You can turn it back on later from this screen.",
   "settings.enable": "Enable again",
+  "settings.enableNeedsValue":
+    "It has no stored key, so it cannot be enabled. Save one first with the button beside this.",
   "settings.enableFor": "Enable {id} again",
   "settings.enableTitle": "Enable {id} again?",
   "settings.connections.enableConsequence":
@@ -506,6 +510,8 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.disableReenable":
     "あとからこの画面で再び有効にできます。",
   "settings.enable": "再び有効にする",
+  "settings.enableNeedsValue":
+    "保存したキーがないため有効にできません。先に隣のボタンでキーを保存してください。",
   "settings.enableFor": "{id} を再び有効にする",
   "settings.enableTitle": "{id} を再び有効にしますか？",
   "settings.connections.enableConsequence":
