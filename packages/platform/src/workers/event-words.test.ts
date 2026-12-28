@@ -113,6 +113,19 @@ describe("a value over the pieces of an answer", () => {
     ).toEqual([`${HIDDEN} 입니다`]);
   });
 
+  test("leaves the texts of an event with two of them apart", async () => {
+    const two = event("assistant", {
+      message: {
+        content: [
+          { type: "text", text: "34 하나" },
+          { type: "text", text: "둘" },
+        ],
+      },
+    });
+    const [, now] = await kept([said("담당 staff-12"), two]);
+    expect(now).toBe(two);
+  });
+
   test("is not looked for over two agents' answers", async () => {
     const texts = ["담당 staff-12", "34 입니다"];
     const [first = "", second = ""] = texts;

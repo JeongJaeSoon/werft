@@ -163,6 +163,34 @@ const WIRED: readonly (readonly [place: string, file: string, text: RegExp])[] =
     ],
   ];
 
+/** What passes them on, or shows what they left, between the two. */
+const PASSED: readonly (readonly [
+  place: string,
+  file: string,
+  text: RegExp,
+])[] = [
+  [
+    "work a conversation hands on",
+    "platform/src/conversations/handoff-tool.ts",
+    /deps\.checked && \{ checked: deps\.checked \}/,
+  ],
+  [
+    "Slack's window of handed-on work",
+    "adapters/chat/slack/src/slack-handoff-line.ts",
+    /line: await handoffLineByRules\(deps\.company, app\.workspaceId, line\)/,
+  ],
+  [
+    "Slack's line of handed-on work",
+    "adapters/chat/slack/src/slack-handoff-outbox.ts",
+    /const shown = await handoffLineByRules\([^)]*\);[^;]*slackHandoffLineBlocks\(\{\s*locale,\s*line: shown,/,
+  ],
+  [
+    "Slack's line, by the pass that sends it",
+    "adapters/chat/slack/src/slack-outbox.ts",
+    /codeChannels: deps\.codeChannels,\s*company: deps\.company,/,
+  ],
+];
+
 async function masking(): Promise<Map<string, string>> {
   const listed = Bun.spawnSync(
     ["git", "ls-files", "-co", "--exclude-standard", "-z"],
@@ -198,5 +226,9 @@ describe("the places a text is masked at", () => {
     expect(
       await Bun.file(join(root, "apps/control-host/src", file)).text(),
     ).toMatch(text);
+  });
+
+  test.each(PASSED)("%s: passes them on", async (_place, file, text) => {
+    expect(await Bun.file(join(root, "packages", file)).text()).toMatch(text);
   });
 });
