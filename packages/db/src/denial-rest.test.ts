@@ -44,6 +44,7 @@ import {
   unfinishedTurnMark,
 } from "./sessions/index.ts";
 import { settleStaleStatuses } from "./sessions/session-events.ts";
+import { expression } from "./sessions/session-fragments.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
@@ -249,7 +250,7 @@ test("what no person sent is not handed out after a denial, whenever it came, an
   expect(await standing(worker.sessionId)).toEqual(AT_REST);
   expect(await pending(worker)).toBe(false);
   // Its worker may go to another's work, and its thread reads as stopped.
-  const id = sql`${sessions.id}`;
+  const id = expression(sql`${sessions.id}`);
   const read = await db
     .select({
       idle: sql<boolean>`${idleWorkerCondition()}`,
