@@ -1,0 +1,55 @@
+name: Measure kept statements
+on:
+  push:
+    branches: [JeongJaeSoon/measure-kept-statements]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  measure:
+    name: ${{ matrix.scene }} ${{ matrix.round }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { scene: small, round: 1 }
+          - { scene: small, round: 2 }
+          - { scene: skewed, round: 1 }
+          - { scene: pooler, round: 1 }
+          - { scene: migrating, round: 1 }
+    env:
+      IMAGE: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: PostgreSQL
+        run: |
+          docker run --detach --name pg --network host --shm-size 1g -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=sessions "$IMAGE" -c fsync=off -c shared_buffers=1GB
+          for _ in $(seq 60); do docker exec pg pg_isready -q -h 127.0.0.1 -d sessions && break; sleep 1; done
+          docker exec pg psql -h 127.0.0.1 -U postgres -d sessions -c 'SELECT version()'
+          nproc
+      - if: matrix.scene == 'pooler'
+        name: PgBouncer in transaction mode
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq pgbouncer >/dev/null
+          sudo systemctl stop pgbouncer || true
+          mkdir -p "$RUNNER_TEMP/pooler"
+          cat >"$RUNNER_TEMP/pooler/pgbouncer.ini" <<'INI'
+          [databases]
+          sessions = host=127.0.0.1 port=5432 dbname=sessions user=postgres
+          [pgbouncer]
+          listen_addr = 127.0.0.1
+          listen_port = 6432
+          auth_type = any
+          pool_mode = transaction
+          default_pool_size = 3
+          unix_socket_dir =
+          ignore_startup_parameters = extra_float_digits,statement_timeout,idle_in_transaction_session_timeout,lock_timeout,options
+          INI
+          pgbouncer --version
+          pgbouncer -d "$RUNNER_TEMP/pooler/pgbouncer.ini"
+      - name: Measure
+        run: bun apps/control-host/src/zz-bench.ts ${{ matrix.scene }} postgresql://postgres@127.0.0.1:5432/sessions postgresql://postgres@127.0.0.1:6432/sessions 1
