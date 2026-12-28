@@ -94,7 +94,7 @@ export function HomeCost({
               rows={rows}
               unit={series.data.bucket ?? "day"}
               label={t("home.cost.chart")}
-              measure={costMeasure(messages.format.usd)}
+              measure={costMeasure(messages)}
               small
             />
             {rows.some((row) => row.unreported) ? (

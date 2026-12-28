@@ -67,7 +67,7 @@ export function UsagePick({
         aria-label={label}
         value={value ?? ""}
         onChange={(event) => onChange(event.currentTarget.value || undefined)}
-        className="truncate"
+        className="truncate max-md:h-9 md:h-8 md:text-description"
       >
         <NativeSelectOption value="">{all}</NativeSelectOption>
         {shown.map((option) => (
@@ -104,11 +104,6 @@ export interface UsageFiltersProps {
   readonly split?: UsageSplit | undefined;
   /** Without it there is no split choice. */
   readonly onSplitChange?: ((split: UsageSplit) => void) | undefined;
-  /**
-   * When the figures below were read, last in the row; the period then sits
-   * beside the scope, as in the mockup's toolbar.
-   */
-  readonly basis?: ReactNode | undefined;
   readonly messages?: Partial<UsageFiltersMessages> | undefined;
 }
 
@@ -124,7 +119,6 @@ export function UsageFilters({
   onClear,
   split,
   onSplitChange,
-  basis,
   messages: override,
 }: UsageFiltersProps): JSX.Element {
   const { locale } = useWerft();
@@ -156,12 +150,11 @@ export function UsageFilters({
       : [`${messages.split}: ${messages.splits[split]}`]),
   ];
   // On a phone the picks share a line of their own, half each.
-  const pickClass = "flex-1 sm:max-w-48 sm:flex-none";
+  const pickClass = "flex-1 md:max-w-48 md:flex-none";
   const scopePick =
     scope === undefined || !shown ? null : (
       <SegmentedControl
         aria-label={messages.scope}
-        size="sm"
         value={scope}
         onValueChange={(value) => onScopeChange?.(value as UsageSummaryScope)}
       >
@@ -172,64 +165,79 @@ export function UsageFilters({
       </SegmentedControl>
     );
   return (
-    <div
-      data-slot="usage-filters"
-      className={cn(
-        "flex flex-wrap items-center gap-2",
-        // The usage grid sits 16px under the mockup's toolbar.
-        basis === undefined ? "mb-6" : "mb-4",
-      )}
-    >
-      {folds ? null : scopePick}
-      <SegmentedControl
-        aria-label={messages.period}
-        size="sm"
-        value={String(days)}
-        onValueChange={(value) => onDaysChange(Number(value) as UsagePeriod)}
-        className={
-          // One row that shares the line; a wrapping one would stack.
-          folds
-            ? "min-w-0 flex-1 flex-nowrap *:min-w-0 *:flex-1 *:justify-center"
-            : undefined
-        }
-      >
-        {periods.map((period) => (
-          <SegmentedControlItem key={period} value={String(period)}>
-            {period === 1
-              ? USAGE_COST_TREND_MESSAGES[locale].hours24
-              : messages.days(period)}
-          </SegmentedControlItem>
-        ))}
-      </SegmentedControl>
-      {folds ? (
-        <>
-          <Button
-            variant="outline"
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
-            className="flex-none"
-          >
-            <SlidersHorizontal aria-hidden="true" />
-            {messages.filter}
-            {names.length > 0 ? (
-              <span className="font-normal text-subtle-foreground tabular-nums">
-                {names.length}
-              </span>
+    <UsageFilterRow
+      scope={scopePick}
+      period={
+        <SegmentedControl
+          aria-label={messages.period}
+          value={String(days)}
+          onValueChange={(value) => onDaysChange(Number(value) as UsagePeriod)}
+          className={PHONE_PERIOD}
+        >
+          {periods.map((period) => (
+            <SegmentedControlItem key={period} value={String(period)}>
+              {period === 1
+                ? USAGE_COST_TREND_MESSAGES[locale].hours24
+                : messages.days(period)}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      }
+      fold={
+        folds ? (
+          <>
+            <Button
+              variant="outline"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+              className="flex-none"
+            >
+              <SlidersHorizontal aria-hidden="true" />
+              {messages.filter}
+              {names.length > 0 ? (
+                <span className="font-normal text-subtle-foreground tabular-nums">
+                  {names.length}
+                </span>
+              ) : null}
+            </Button>
+            {set.length > 0 && !open ? (
+              <p className="m-0 basis-full text-description text-muted-foreground">
+                {set.join(" · ")}
+              </p>
             ) : null}
-          </Button>
-          {set.length > 0 && !open ? (
-            <p className="m-0 basis-full text-description text-muted-foreground">
-              {set.join(" · ")}
-            </p>
-          ) : null}
-          {scopePick}
-        </>
-      ) : null}
+          </>
+        ) : undefined
+      }
+      end={
+        onSplitChange === undefined || !shown ? undefined : (
+          <div className="flex items-center gap-2 max-md:flex-wrap">
+            {/* The group's own label says it to a screen reader. */}
+            <span aria-hidden className="text-caption text-muted-foreground">
+              {messages.split}
+            </span>
+            <SegmentedControl
+              aria-label={messages.split}
+              value={split ?? "agent"}
+              onValueChange={(value) => onSplitChange(value as UsageSplit)}
+            >
+              {USAGE_SPLITS.map((id) => (
+                <SegmentedControlItem key={id} value={id}>
+                  {messages.splits[id]}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          </div>
+        )
+      }
+    >
       {!shown || (team === undefined && agent === undefined) ? null : (
         <div
           ref={picks}
           data-slot="usage-picks"
-          className="flex min-w-0 basis-full gap-2 sm:basis-auto"
+          className={cn(
+            "flex min-w-0 gap-2 max-md:flex-1",
+            folds && "max-md:basis-full",
+          )}
         >
           {team === undefined ? null : (
             <UsagePick
@@ -265,31 +273,49 @@ export function UsageFilters({
           {messages.clear}
         </Button>
       ) : null}
-      {onSplitChange === undefined || !shown ? null : (
-        <div className="flex items-center gap-2 sm:ml-4">
-          {/* The group's own label says it to a screen reader. */}
-          <span aria-hidden className="text-caption text-muted-foreground">
-            {messages.split}
-          </span>
-          <SegmentedControl
-            aria-label={messages.split}
-            value={split ?? "agent"}
-            onValueChange={(value) => onSplitChange(value as UsageSplit)}
-          >
-            {USAGE_SPLITS.map((id) => (
-              <SegmentedControlItem key={id} value={id}>
-                {messages.splits[id]}
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
+    </UsageFilterRow>
+  );
+}
+
+/** The period on a phone: the first line, its items sharing it. */
+export const PHONE_PERIOD =
+  "max-md:min-w-0 max-md:flex-1 max-md:flex-nowrap max-md:*:min-w-0 max-md:*:flex-1 max-md:*:justify-center max-md:*:px-1";
+
+/**
+ * The row over a usage tab's figures, in one order on every tab: whose, how
+ * far back, of what, and at its end how the chart is split. What counts for
+ * every figure below is here; what is of one card alone is on that card.
+ */
+export function UsageFilterRow({
+  scope,
+  period,
+  fold,
+  children,
+  end,
+}: {
+  readonly scope?: ReactNode;
+  readonly period: ReactNode;
+  /** On a phone: what opens the rest, beside the period. */
+  readonly fold?: ReactNode;
+  readonly children?: ReactNode;
+  readonly end?: ReactNode;
+}): JSX.Element {
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  return (
+    <div
+      data-slot="usage-filters"
+      className="mb-4 flex flex-wrap items-center gap-2"
+    >
+      {phone ? (
+        <div className="flex min-w-0 basis-full flex-wrap items-center gap-2">
+          {period}
+          {fold}
         </div>
-      )}
-      {basis === undefined || folds ? null : (
-        // Pushes the note to the row's end; once the row is too narrow the
-        // note wraps to the next line's start, as in the mockup's toolbar.
-        <span aria-hidden="true" className="grow" />
-      )}
-      {shown ? basis : null}
+      ) : null}
+      {scope}
+      {phone ? null : period}
+      {children}
+      {end ? <div className="max-md:w-full md:ml-auto">{end}</div> : null}
     </div>
   );
 }

@@ -276,9 +276,6 @@ export interface ToolsFilterMessages {
   readonly sort: string;
   readonly by: Readonly<Record<ToolSort, string>>;
   readonly search: string;
-  readonly agent: string;
-  readonly allAgents: string;
-  readonly unlistedAgent: string;
 }
 
 export type ToolCallSort = "recent" | "slowest";
@@ -469,7 +466,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         max: "최대",
         total: "합친 시간",
         about: "소개",
-        note: "걸린 시간은 중앙값과 최대값입니다. 결과가 아직 없는 호출은 호출 수에만 셉니다. 이름을 누르면 실패한 호출과 그 세션이 나옵니다.",
+        note: "결과가 아직 없는 호출은 호출 수에만 셉니다. 이름을 누르면 실패한 호출과 그 세션이 나옵니다.",
         empty: "이 기간에 불린 도구가 없습니다.",
         noMatch: "조건에 맞는 도구가 없습니다.",
       },
@@ -503,9 +500,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           slow: "느린 순",
         },
         search: "도구 이름으로 찾기",
-        agent: "에이전트",
-        allAgents: "모든 에이전트",
-        unlistedAgent: "목록에 없는 에이전트",
       },
       toolDetail: {
         calls: "호출",
@@ -656,7 +650,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         max: "最大",
         total: "合計時間",
         about: "紹介",
-        note: "所要時間は中央値と最大値です。結果がまだない呼び出しは、呼び出し数にのみ数えます。名前を押すと、失敗した呼び出しとそのセッションが表示されます。",
+        note: "結果がまだない呼び出しは、呼び出し数にのみ数えます。名前を押すと、失敗した呼び出しとそのセッションが表示されます。",
         empty: "この期間に呼ばれたツールはありません。",
         noMatch: "条件に合うツールはありません。",
       },
@@ -689,9 +683,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           slow: "遅い順",
         },
         search: "ツール名で検索",
-        agent: "エージェント",
-        allAgents: "すべてのエージェント",
-        unlistedAgent: "一覧にないエージェント",
       },
       toolDetail: {
         calls: "呼び出し",
@@ -846,7 +837,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         max: "Max",
         total: "Total time",
         about: "About",
-        note: "Durations are the median and the maximum. A call with no result yet counts in calls only. Open a name to see its failed calls and their sessions.",
+        note: "A call with no result yet counts in calls only. Open a name to see its failed calls and their sessions.",
         empty: "No tools were called in this period.",
         noMatch: "No tools match.",
       },
@@ -879,9 +870,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           slow: "Slowest",
         },
         search: "Find a tool by name",
-        agent: "Agent",
-        allAgents: "All agents",
-        unlistedAgent: "Agent not in the list",
       },
       toolDetail: {
         calls: "Calls",
@@ -991,13 +979,16 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
     },
   };
 
+/** What `costWithUnknownPrice` words an amount with. */
+export type CostWords = Pick<OperationsMessages, "format" | "unknownPrice">;
+
 /**
  * A cost as `format.usd` reads it, with the calls of unknown price beside it,
  * or in its place when no amount is known (`amount` null, or 0 with such
  * calls): the session's own cost reads the same.
  */
 export function costWithUnknownPrice(
-  messages: OperationsMessages,
+  messages: CostWords,
   amount: string | number | null,
   unknownCalls: number,
 ): string {

@@ -31,7 +31,12 @@ import {
   usageCosts,
   usageRows,
 } from "./usage-bars.tsx";
-import { type CostName, costNames, Swatch } from "./usage-cost-trend.tsx";
+import {
+  type CostName,
+  costNames,
+  costShare,
+  Swatch,
+} from "./usage-cost-trend.tsx";
 import {
   USAGE_COST_TREND_MESSAGES,
   type UsageCostTrendMessages,
@@ -60,6 +65,8 @@ export interface UsageDetailsProps {
   readonly pick?: string | undefined;
   /** Without it the bars are only looked at. */
   readonly onPick?: ((pick: string | undefined) => void) | undefined;
+  /** Every name with its sessions, tokens and cost, under the names' bars; cost only. */
+  readonly names?: ReactNode;
   /** The period's costliest sessions, under a heading of its own; cost only. */
   readonly costliest?: ReactNode;
 }
@@ -108,15 +115,35 @@ function Part({
   );
 }
 
+/** A cost, and under it how many calls of unknown price it leaves out. */
+function Amount({ of }: { readonly of: CostName }) {
+  const { format, unknownPrice } = useOperationsMessages(
+    "usageKpis",
+    undefined,
+  );
+  return (
+    <span className="flex flex-col items-end text-right">
+      <span className="font-semibold tabular-nums">
+        {of.amount === 0 && of.unknownCalls > 0
+          ? unknownPrice.noAmount
+          : format.usd(of.amount)}
+      </span>
+      {of.unknownCalls > 0 ? (
+        <span className="text-caption text-muted-foreground tabular-nums">
+          {unknownPrice.calls(format.count(of.unknownCalls))}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** Each name's own bars under one another, all on the scale of the highest. */
 function NameBars({
   names,
   rows,
-  measure,
 }: {
   readonly names: readonly CostName[];
   readonly rows: readonly UsageRow[];
-  readonly measure: UsageMeasure;
 }) {
   const share = (row: UsageRow, index: number) =>
     index < row.parts.length ? (row.parts[index] ?? 0) : row.rest;
@@ -153,8 +180,8 @@ function NameBars({
               );
             })}
           </span>
-          <span className="min-w-14 text-right font-semibold text-description tabular-nums">
-            {measure.text(name.amount)}
+          <span className="min-w-14 text-description">
+            <Amount of={name} />
           </span>
         </li>
       ))}
@@ -193,7 +220,8 @@ function PickedBar({
   const parts = names
     .map((name, index) => ({
       ...name,
-      amount: index < row.parts.length ? (row.parts[index] ?? 0) : row.rest,
+      amount: row.parts[index] ?? row.rest,
+      unknownCalls: row.unknown.parts[index] ?? row.unknown.rest,
     }))
     .sort((a, b) => b.amount - a.amount);
   return (
@@ -205,8 +233,8 @@ function PickedBar({
     >
       <div className="flex items-center gap-3">
         <h3 className="m-0 flex-1 font-semibold text-control">{row.label}</h3>
-        <span className="font-semibold text-control tabular-nums">
-          {measure.text(row.total)}
+        <span className="text-right font-semibold text-control tabular-nums">
+          {measure.text(row.total, row.unknown.total)}
         </span>
         <Button
           type="button"
@@ -254,11 +282,9 @@ function PickedBar({
               label={part.name}
               series={part.series}
             />
-            <span className="text-right font-semibold tabular-nums">
-              {measure.text(part.amount)}
-            </span>
+            <Amount of={part} />
             <span className="text-right text-muted-foreground tabular-nums max-sm:hidden">
-              {`${row.total > 0 ? Math.round((part.amount / row.total) * 100) : 0}%`}
+              {costShare(part.amount, row.total, part.unknownCalls)}
             </span>
           </li>
         ))}
@@ -267,11 +293,14 @@ function PickedBar({
   );
 }
 
-/** Monday first, each weekday's average over the period. */
-export function weekdayAverages(rows: readonly UsageRow[]): number[] {
+/** Monday first, each weekday's average over the period, by default of the totals. */
+export function weekdayAverages(
+  rows: readonly UsageRow[],
+  of: (row: UsageRow) => number = (row) => row.total,
+): number[] {
   const days: number[][] = Array.from({ length: 7 }, () => []);
   for (const row of rows)
-    days[(new Date(row.key).getUTCDay() + 6) % 7]?.push(row.total);
+    days[(new Date(row.key).getUTCDay() + 6) % 7]?.push(of(row));
   return days.map((values) =>
     values.length === 0
       ? 0
@@ -291,6 +320,7 @@ export function UsageDetails({
   breakdown,
   pick,
   onPick,
+  names: nameTable,
   costliest,
 }: UsageDetailsProps): JSX.Element {
   const { locale } = useWerft();
@@ -311,7 +341,7 @@ export function UsageDetails({
     undefined,
   );
   const measure = {
-    cost: costMeasure(format.usd),
+    cost: costMeasure({ format, unknownPrice: unpriced }),
     sessions: sessionMeasure(format),
     runTime: runTimeMeasure(format, trend),
   }[kind];
@@ -328,8 +358,14 @@ export function UsageDetails({
   const unit = series.bucket ?? "day";
   const costs = usageCosts(series);
   const total = rows.reduce((sum, row) => sum + row.total, 0);
-  if (total === 0)
+  // The whole period's, which an API from before the buckets' own also tells.
+  const unknown = kind === "cost" ? (series.unknown_price?.call_count ?? 0) : 0;
+  // Sessions that cost nothing are still in the names' table.
+  if (total === 0 && unknown === 0 && !(kind === "cost" && nameTable))
     return <p className="m-0 text-muted-foreground">{words.none}</p>;
+  // Nothing priced: a $0.00 would read as free.
+  const known = (value: number, text: (value: number) => string) =>
+    value === 0 && unknown > 0 ? unpriced.noAmount : text(value);
   const busiest = rows.reduce((a, b) => (b.total > a.total ? b : a));
   const size = pieceSize(unit, rows.length);
   const pieces = groupRows(rows, size);
@@ -353,26 +389,30 @@ export function UsageDetails({
     unknownPrice: series.unknown_price,
   });
   const hatch = hatchNote(pieces, messages);
+  const unknownDays = weekdayAverages(rows, (row) => row.unknown.total);
   const title = kind === "cost" ? messages.title : trend[kind];
   return (
     <div className="flex min-w-0 flex-col gap-8 pt-2">
       <div className="flex flex-col gap-3">
         <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-5">
-          <Figure label={words.total} value={measure.text(total)} />
+          <Figure label={words.total} value={known(total, measure.text)} />
           <Figure
             label={messages.average[unit]}
-            value={measure.mean(averageOf(rows, unit, total))}
+            value={known(averageOf(rows, unit, total), measure.mean)}
           />
-          <Figure
-            label={words.busiest[unit]}
-            value={measure.text(busiest.total)}
-            note={busiest.label}
-          />
+          {total === 0 ? null : (
+            <Figure
+              label={words.busiest[unit]}
+              value={measure.text(busiest.total)}
+              note={busiest.label}
+            />
+          )}
           {kind === "sessions" || costs.count === 0 ? null : (
             <Figure
               label={words.perSession}
-              value={measure.text(
+              value={known(
                 (kind === "cost" ? costs.sessions : total) / costs.count,
+                measure.text,
               )}
               note={
                 kind === "cost" && costs.conversations > 0
@@ -386,7 +426,7 @@ export function UsageDetails({
           <Text variant="meta">
             {costs.conversations > 0
               ? kpis.costSplit(
-                  format.usd(costs.sessions),
+                  known(costs.sessions, format.usd),
                   format.usd(costs.conversations),
                 )
               : null}
@@ -436,12 +476,17 @@ export function UsageDetails({
           />
         ) : null}
       </Part>
-      {names.length > 1 ? (
+      {kind === "cost" && (names.length > 1 || nameTable) ? (
         <Part
           title={words.names(filters.splits[split])}
-          aside={words.sameScale}
+          aside={names.length > 1 ? words.sameScale : undefined}
         >
-          <NameBars names={names} rows={pieces} measure={measure} />
+          {names.length > 1 ? <NameBars names={names} rows={pieces} /> : null}
+          {nameTable ? (
+            <div className="mt-2 [--werft-table-line-inset:--spacing(0)] [--werft-table-padding-x:var(--werft-space-4)]">
+              {nameTable}
+            </div>
+          ) : null}
         </Part>
       ) : null}
       {sessions.length > 1 ? (
@@ -484,6 +529,10 @@ export function UsageDetails({
             formatX={(x) => x}
             formatY={measure.mean}
             formatValue={kind === "sessions" ? measure.mean : measure.short}
+            formatTip={({ x, y }) => {
+              const calls = unknownDays[words.weekdayNames.indexOf(x)] ?? 0;
+              return `${x} · ${y === 0 && calls > 0 ? unpriced.noAmount : measure.mean(y)}`;
+            }}
           />
         </Part>
       ) : null}

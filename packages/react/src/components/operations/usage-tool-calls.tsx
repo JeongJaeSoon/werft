@@ -1,18 +1,8 @@
 import type { UsageToolsResponse } from "@werft-ai/contracts";
-import {
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
-  StatValue,
-  Text,
-} from "@werft-ai/ui";
-import { ChartColumn } from "lucide-react";
-import { type JSX, useState } from "react";
+import { StatValue, Text } from "@werft-ai/ui";
+import type { JSX } from "react";
 
 import { useWerft } from "../../provider.tsx";
-import { type ChartOrTable, ChartTableSwitch } from "./cost-table.tsx";
 import type { UsageToolCallsMessages } from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
 import {
@@ -30,9 +20,8 @@ import { useOperationsMessages } from "./use-messages.ts";
 type Day = NonNullable<UsageToolsResponse["per_day"]>[number];
 type Hour = NonNullable<UsageToolsResponse["per_hour"]>[number];
 
-// A BarChart's height with its x labels. The table's box (max-h-55.5) is this
-// plus the figure's line, so switching views keeps the card's height.
-const CHART_HEIGHT = "calc(var(--spacing) * 45.5)";
+// A tall chart's plot, its labels and the room over them.
+const CHART_HEIGHT = "calc(var(--spacing) * 63)";
 
 // GET /v1/usage/series?bucket=auto answers a period of up to 31 days a day
 // at a time, and a longer one in weeks.
@@ -58,6 +47,7 @@ function callsRow(
     parts: [failed],
     rest: calls - failed,
     total: calls,
+    unknown: { parts: [], rest: 0, total: 0 },
     open,
     short: false,
     unreported: false,
@@ -117,8 +107,7 @@ export interface UsageToolCallsCardProps {
 
 /**
  * Every tool's calls over the period: the calls and failures above a bar a
- * day (an hour over 24 hours, a week past 31 days), or the same buckets in a
- * table, newest first.
+ * day (an hour over 24 hours, a week past 31 days).
  */
 export function UsageToolCallsCard({
   perDay,
@@ -131,111 +120,51 @@ export function UsageToolCallsCard({
     "usageToolCalls",
     override,
   );
-  const [view, setView] = useState<ChartOrTable>("chart");
   const days = perDay ?? [];
   const { unit, rows } = toolCallRows(days, perHour, refreshedAt);
-  const week = unit === "week";
   const failedOf = (row: UsageRow) => row.parts[0] ?? 0;
   const calls = rows.reduce((sum, row) => sum + row.total, 0);
   const failed = rows.reduce((sum, row) => sum + failedOf(row), 0);
   const label = perHour
     ? messages.chartHours(perHour.length)
-    : messages.chart(days.length, week);
+    : messages.chart(days.length, unit === "week");
   return (
     <UsageCard
       card="toolCalls"
       title={messages.title}
-      note={
-        view === "chart"
-          ? hatchNote(rows, USAGE_COST_TREND_MESSAGES[locale])
-          : undefined
-      }
-      views={
-        <ChartTableSwitch
-          view={view}
-          onViewChange={setView}
-          icon={ChartColumn}
-        />
-      }
+      note={hatchNote(rows, USAGE_COST_TREND_MESSAGES[locale])}
     >
-      {view === "chart" ? (
-        <div className="flex min-w-0 flex-col gap-3 px-4">
-          <div
-            data-slot="tool-calls-figure"
-            className="flex min-w-0 flex-wrap items-baseline gap-x-2"
-          >
-            <StatValue className="text-title">
-              <Value loading={perDay === undefined}>
-                {format.count(calls)}
-              </Value>
-            </StatValue>
-            {perDay === undefined ? null : (
-              <Text as="span" variant="meta" className="whitespace-nowrap">
-                {messages.failed(format.count(failed))}
-              </Text>
-            )}
-          </div>
-          {perDay === undefined ? (
-            <Box chart height={CHART_HEIGHT} />
-          ) : (
-            <UsageBars
-              dated
-              rows={rows}
-              unit={unit}
-              label={label}
-              measure={{
-                ...sessionMeasure(format),
-                text: (value) => messages.called(format.count(value)),
-              }}
-              detail={(row) => messages.failed(format.count(failedOf(row)))}
-            />
+      <div className="flex min-w-0 flex-col gap-3 px-4">
+        <div
+          data-slot="tool-calls-figure"
+          className="flex min-w-0 flex-wrap items-center gap-x-3"
+        >
+          <StatValue className="text-total">
+            <Value loading={perDay === undefined}>{format.count(calls)}</Value>
+          </StatValue>
+          {perDay === undefined ? null : (
+            <Text as="span" variant="meta" className="whitespace-nowrap">
+              {messages.failed(format.count(failed))}
+            </Text>
           )}
         </div>
-      ) : (
-        <section
-          aria-label={label}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box takes focus so a keyboard can scroll it
-          tabIndex={0}
-          className="max-h-55.5 min-w-0 overflow-y-auto overscroll-y-contain px-4 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
-        >
-          <GridTable
-            aria-label={label}
-            aria-busy={perDay === undefined || undefined}
-            columns={
-              // A week's two dates take what the figures leave, on one line at 390.
-              week
-                ? "minmax(0,1fr) max-content max-content"
-                : "minmax(0,1fr) minmax(0,1fr)"
-            }
-            align={week ? ["start", "end", "end"] : ["start", "end"]}
-          >
-            <GridTableHeader className="sticky top-0 z-10">
-              <GridTableColumnHeader>
-                {perHour ? messages.hour : week ? messages.week : messages.day}
-              </GridTableColumnHeader>
-              {week ? (
-                <GridTableColumnHeader>{messages.days}</GridTableColumnHeader>
-              ) : null}
-              <GridTableColumnHeader>{messages.calls}</GridTableColumnHeader>
-            </GridTableHeader>
-            {[...rows].reverse().map((row) => (
-              <GridTableRow key={row.key}>
-                <GridTableCell className="tabular-nums">
-                  {row.label}
-                </GridTableCell>
-                {week ? (
-                  <GridTableCell className="tabular-nums">
-                    {messages.dayCount(row.days)}
-                  </GridTableCell>
-                ) : null}
-                <GridTableCell className="tabular-nums">
-                  {format.count(row.total)}
-                </GridTableCell>
-              </GridTableRow>
-            ))}
-          </GridTable>
-        </section>
-      )}
+        {perDay === undefined ? (
+          <Box chart height={CHART_HEIGHT} />
+        ) : (
+          <UsageBars
+            tall
+            dated
+            rows={rows}
+            unit={unit}
+            label={label}
+            measure={{
+              ...sessionMeasure(format),
+              text: (value) => messages.called(format.count(value)),
+            }}
+            detail={(row) => messages.failed(format.count(failedOf(row)))}
+          />
+        )}
+      </div>
     </UsageCard>
   );
 }

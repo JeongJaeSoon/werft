@@ -7,7 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@werft-ai/ui";
-import type { JSX, ReactElement } from "react";
+import type { JSX, ReactElement, ReactNode } from "react";
 
 import type { OperationsHeadMessages, OperationsTab } from "./messages.ts";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -24,6 +24,8 @@ export interface OperationsHeadProps {
    * matching.
    */
   readonly tabLink: (tab: OperationsTab, label: string) => ReactElement;
+  /** At the end of the title's line: when the tab's figures are of. */
+  readonly aside?: ReactNode;
   readonly messages?: Partial<OperationsHeadMessages> | undefined;
 }
 
@@ -33,6 +35,7 @@ export function OperationsHead({
   current,
   soon = [],
   tabLink,
+  aside,
   messages: override,
 }: OperationsHeadProps): JSX.Element {
   const { messages } = useOperationsMessages("head", override);
@@ -41,9 +44,10 @@ export function OperationsHead({
       <PageHeader
         title={messages.title}
         description={messages.description}
+        actions={aside}
         className="max-md:mb-0 max-md:[&_p]:hidden"
       />
-      <LinkTabs aria-label={messages.tabs} className="mb-6">
+      <LinkTabs aria-label={messages.tabs} className="mb-4">
         {tabs.map((tab) =>
           soon.includes(tab) ? (
             <SoonTab

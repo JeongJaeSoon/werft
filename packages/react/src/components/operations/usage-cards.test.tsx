@@ -3,7 +3,7 @@ import type { ApiClient } from "@werft-ai/client";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 
-const { fireEvent, render, within } = await setupDom();
+const { render, within } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../../provider.tsx");
@@ -117,9 +117,7 @@ describe("도구 호출 묶음", () => {
         name: "12/16 · 호출 3 · 실패 0 · 아직 세는 중",
       }),
     ).toBeTruthy();
-    expect(card.getByText("빗금은 날이 다 차지 않은 구간입니다.")).toBeTruthy();
-    fireEvent.click(card.getByRole("button", { name: "표" }));
-    expect(card.queryByText("빗금은 날이 다 차지 않은 구간입니다.")).toBeNull();
+    expect(card.getByText("빗금은 아직 끝나지 않은 기간입니다.")).toBeTruthy();
   });
 
   test("31일까지는 날마다, 32일부터 주다(bucket=auto의 31일 경계)", () => {
@@ -142,7 +140,7 @@ describe("도구 호출 묶음", () => {
     expect(toolCallRows([]).rows).toEqual([]);
   });
 
-  test("시간별 수가 오면 날 대신 시간마다 막대 하나고, 합과 표도 시간의 것이다", async () => {
+  test("시간별 수가 오면 날 대신 시간마다 막대 하나고, 합과 막대의 값도 시간의 것이다", () => {
     const hours = Array.from({ length: 24 }, (_, i) => ({
       since: new Date(Date.UTC(2026, 9, 1, 13 + i)).toISOString(),
       calls: i,
@@ -151,18 +149,15 @@ describe("도구 호출 묶음", () => {
     const { getByRole, container } = withPlatform(
       <UsageToolCallsCard perDay={perDay("2026-10-01", 2)} perHour={hours} />,
     );
-    const name = "시간별 도구 호출, 24시간";
-    expect(getByRole("figure", { name })).toBeTruthy();
+    const chart = getByRole("figure", { name: "시간별 도구 호출, 24시간" });
     expect(
       container.querySelector("[data-slot=tool-calls-figure]")?.textContent,
     ).toBe("276실패 2");
-    fireEvent.click(getByRole("button", { name: "표" }));
-    const table = getByRole("table", { name });
-    const [head, last] = within(table)
-      .getAllByRole("row")
-      .map((row) => row.textContent);
-    expect(head).toBe("시각 (UTC)도구 호출");
-    expect(last).toBe("12:0023");
+    const bars = within(chart).getAllByRole("button");
+    expect(bars).toHaveLength(24);
+    expect(bars.at(-1)?.getAttribute("aria-label")).toContain(
+      "12:00 · 호출 23 · 실패 2",
+    );
   });
 });
 
@@ -348,17 +343,17 @@ describe("누가 시작했나 카드", () => {
 });
 
 describe("카드 틀", () => {
-  test("보기 단추 자리는 비용·도구 호출·예산 카드만 받는다", () => {
+  test("제목 줄 끝의 단추 자리는 비용·실행 자리 카드만 받는다", () => {
     const { container } = withPlatform(
       <>
         <UsageCard
           card="cost"
           title="비용 추이"
-          views={<button type="button">표</button>}
+          views={<button type="button">자세히</button>}
         >
           {null}
         </UsageCard>
-        {/* @ts-expect-error A one-view card takes no switch. */}
+        {/* @ts-expect-error A card with one view takes no control. */}
         <UsageCard card="seatTime" title="자리 시간" views={<span />}>
           {null}
         </UsageCard>

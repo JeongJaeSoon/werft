@@ -61,7 +61,7 @@ export interface UsageFiguresProps {
  * One figure: its label, the figure with a small chart beside it, and what
  * is counted. One that opens something opens as a whole.
  */
-function Figure({
+export function UsageFigure({
   label,
   value,
   chart,
@@ -71,21 +71,21 @@ function Figure({
   readonly label: string;
   readonly value: ReactNode;
   readonly chart?: ReactNode;
-  readonly note: ReactNode;
+  readonly note?: ReactNode;
   readonly more?: ReactElement | undefined;
-}) {
+}): JSX.Element {
   return (
     <Card
       data-slot="stat-card"
       className={cn("min-w-0 gap-1 px-4 py-3", more && OPENS_ROW)}
     >
-      <span className="flex min-w-0 items-center justify-between gap-2 text-description text-muted-foreground leading-5">
-        <span title={label} className="truncate">
+      <span className="flex min-w-0 items-start justify-between gap-2 text-description text-muted-foreground leading-5">
+        <span className="min-w-0 break-keep [overflow-wrap:anywhere]">
           {label}
         </span>
         {more ? (
           // Named by what its figure is.
-          <RowLink className="flex flex-none cursor-pointer items-center gap-0.5 border-0 bg-transparent p-0 text-description text-link no-underline">
+          <RowLink className="flex h-5 flex-none cursor-pointer items-center gap-0.5 border-0 bg-transparent p-0 text-description text-link no-underline">
             {more}
           </RowLink>
         ) : null}
@@ -102,6 +102,13 @@ function Figure({
     </Card>
   );
 }
+
+/** A row of figures: two to a line on a phone, where a last odd one fills its line. */
+export const FIGURE_GRID = {
+  3: "grid grid-cols-2 gap-4 max-md:gap-3 @3xl/figures:grid-cols-3 @max-3xl/figures:*:last:odd:col-span-2",
+  4: "grid grid-cols-2 gap-4 max-md:gap-3 @4xl/figures:grid-cols-4",
+  5: "grid grid-cols-2 gap-4 max-md:gap-3 @3xl/figures:grid-cols-5 @max-3xl/figures:*:last:odd:col-span-2",
+} as const;
 
 /** The period's sessions, run time, tokens and cache use, a card each. */
 export function UsageFigures({
@@ -153,8 +160,8 @@ export function UsageFigures({
       data-card="totals"
       className="@container/figures min-w-0"
     >
-      <div className="grid grid-cols-2 gap-4 max-md:gap-3 @4xl/figures:grid-cols-4">
-        <Figure
+      <div className={FIGURE_GRID[4]}>
+        <UsageFigure
           label={trend.sessions}
           value={figure("5ch", totals && format.count(totals.session_count))}
           chart={
@@ -170,13 +177,13 @@ export function UsageFigures({
           note={messages.sessionsNote}
           more={opens("sessions", trend.sessions)}
         />
-        <Figure
+        <UsageFigure
           label={trend.runTime}
           value={figure("9ch", totals && format.duration(totals.run_seconds))}
           note={messages.runTimeNote}
           more={opens("runTime", trend.runTime)}
         />
-        <Figure
+        <UsageFigure
           label={kpis.tokens}
           value={figure("5ch", totals && format.tokens(totals.token_count))}
           note={tokensNote(totals, {
@@ -187,7 +194,7 @@ export function UsageFigures({
           })}
           more={calls(kpis.tokens)}
         />
-        <Figure
+        <UsageFigure
           label={messages.cacheHit}
           value={figure(
             "5ch",

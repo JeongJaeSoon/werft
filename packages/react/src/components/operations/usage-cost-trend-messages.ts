@@ -74,11 +74,11 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
     notReported: "보고 안 됨",
     dayCount: (days) => `${days}일`,
     weekNote:
-      "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다(표에 날 수).",
+      "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다.",
     note: "추정값이라 모델 회사의 청구액과 다를 수 있습니다.",
-    hatch: "빗금은 날이 다 차지 않은 구간입니다.",
+    hatch: "빗금은 아직 끝나지 않은 기간입니다.",
     hatchUnreported:
-      "빗금은 날이 다 차지 않았거나 비용이 아직 다 보고되지 않은 구간입니다.",
+      "빗금은 아직 끝나지 않았거나 비용이 아직 다 보고되지 않은 기간입니다.",
     counting: "아직 세는 중",
     now: {
       hour: "지금",
@@ -129,7 +129,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
     notReported: "not reported",
     dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
     weekNote:
-      "Grouped by 7 days; the last group ends today and the first may be shorter (days in the table).",
+      "Grouped by 7 days; the last group ends today and the first may be shorter.",
     note: "An estimate; it may differ from the provider's bill.",
     hatch: "Hatched: a period that is not complete.",
     hatchUnreported:
@@ -183,7 +183,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
     notReported: "未報告",
     dayCount: (days) => `${days} 日`,
     weekNote:
-      "7 日ずつまとめています。最後のまとまりは今日までで、最初のまとまりは短いことがあります(日数は表に)。",
+      "7 日ずつまとめています。最後のまとまりは今日までで、最初のまとまりは短いことがあります。",
     note: "推定値のため、モデル提供会社の請求額と異なる場合があります。",
     hatch: "斜線は、まだ終わっていない期間です。",
     hatchUnreported:

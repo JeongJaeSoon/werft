@@ -234,8 +234,8 @@ describe("Findings", () => {
     ]);
     // Only a card with nothing to name is quiet.
     expect(
-      [...container.querySelectorAll("[data-slot=stat-value]")].map((value) =>
-        value.classList.contains("text-subtle-foreground"),
+      [...container.querySelectorAll("[data-slot=stat-value]")].map(
+        (value) => value.querySelector(".text-subtle-foreground") !== null,
       ),
     ).toEqual([false, true, true]);
   });
@@ -556,27 +556,28 @@ describe("UsageFilters", () => {
     expect(picked).toEqual(["installation"]);
   });
 
-  test("범위와 기간 전환 단추는 둘 다 시안 seg-sm(size=sm)이다", () => {
+  test("범위, 기간, 고르기, 나누기의 차례로 선다", () => {
     const { getByRole } = withPlatform(
       <UsageFilters
         scope="me"
         onScopeChange={() => {}}
         days={30}
         onDaysChange={() => {}}
+        agent={{ value: undefined, options: [], onChange: () => {} }}
+        onSplitChange={() => {}}
       />,
     );
-    for (const name of [
-      "내 사용량",
-      "워크스페이스 전체",
-      "7일",
-      "30일",
-      "90일",
-    ]) {
-      const item = getByRole("button", { name }).className.split(" ");
-      for (const sm of ["h-6", "px-2", "text-description"]) {
-        expect(item).toContain(sm);
-      }
-    }
+    const parts = [
+      getByRole("group", { name: "집계 범위" }),
+      getByRole("group", { name: "기간" }),
+      getByRole("combobox", { name: "에이전트" }),
+      getByRole("group", { name: "나눠 보기" }),
+    ];
+    for (const [at, part] of parts.slice(1).entries())
+      expect(
+        (parts[at] as HTMLElement).compareDocumentPosition(part) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
   });
 });
 
