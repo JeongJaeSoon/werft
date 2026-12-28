@@ -230,7 +230,7 @@ describe("the roles take their new names", () => {
     expect(await w.managers(THIS_RULE)).toEqual(MANAGE);
     expect(await w.roles()).toMatchObject({
       "workspace: primary": "owner",
-      "workspace: owner": "owner",
+      "workspace: admin": "owner",
       "workspace: plain": "member",
       "managing: lead": "manager",
       "managing: mate": "manager",
@@ -567,7 +567,7 @@ describe("going back by the guide's SQL", () => {
     expect(await w.catalog()).toEqual(schema);
     expect(await w.roles()).toMatchObject({
       "workspace: primary": "admin",
-      "workspace: owner": "admin",
+      "workspace: admin": "admin",
       "managing: lead": "lead",
       "managing: mate": "lead",
       "managing: plain": "member",
