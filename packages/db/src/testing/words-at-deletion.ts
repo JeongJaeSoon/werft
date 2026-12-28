@@ -100,6 +100,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Its note goes as it ends, or with a deletion where a restart ended it.
   agent_waits:
     "repository_id commit_sha slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch source_ts asker_root",
+  agent_work_reads: "channel_ids",
   attempts:
     "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",

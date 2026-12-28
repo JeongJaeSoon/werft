@@ -13,6 +13,7 @@ export * from "./conversations/schema-hidden-conversations.ts";
 export * from "./conversations/schema-runtime-tokens.ts";
 export * from "./conversations/schema-task-proposal-skips.ts";
 export * from "./conversations/schema-task-proposals.ts";
+export * from "./conversations/schema-work-reads.ts";
 export * from "./extensions/api-connections/schema.ts";
 export * from "./extensions/bundles/schema.ts";
 export * from "./extensions/mcp/schema.ts";
