@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../../access-control/index.ts";
 import type { GitHubToolCallRecord } from "../../github/ports/github-mcp.ts";
+import { openTools } from "../../testing/session-tools.ts";
 import type { GitHubMcpServices } from "../tools/handler.ts";
 import { sessionBoundAuthorization } from "../tools/session-bound.ts";
 import { createGitHubMcpServer } from "./github-mcp-server.ts";
@@ -183,6 +184,7 @@ function server(
       },
       spendApproval: async () => ({ kind: "not_needed" }),
     },
+    tools: openTools,
     authorization: sessionBoundAuthorization("unused"),
     services,
   });

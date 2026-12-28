@@ -101,6 +101,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `checkpoints` | Kiel | platform · db |  |
 | `decision` | Kiel | platform | 답할 자격·승인 가능성 판단이 같이 있어 Musterrolle과 맞닿음 |
 | `limits` | Kiel | platform · db · route | 호출마다 잡고 거절하는 집행 |
+| `package-security` | Kiel | platform · db · route | 공개 패키지를 받을 때의 검사와 기록: 악성으로 알려진 패키지의 목록, 거절과 설치의 기록, 기본 브랜치의 잠금 파일 읽기. 받는 요청의 판정은 `apps/egress-proxy/src/package-security`에 있음 |
 | `scheduler` | Kiel | platform · db |  |
 | `secrets` | Kiel | platform · db |  |
 | `sessions` | Kiel | platform · db · route |  |
@@ -117,7 +118,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `waits` | Wache | contracts · platform · db | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기), 기다리기 표와 store(걸기, 거두기, 읽기, 상태 바꾸기). GitHub를 읽어 일이 생겼는지 보는 돌기(API 복제본)와, 생긴 일을 판정해 세션에 turn을 세우는 돌기(reconciler). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |
 | `handoffs` | Lotse | contracts · platform · db · route | 에이전트가 다른 에이전트에게 맡긴 일. 낱말과 순수 규칙(어느 턴에서 맡기나, 무엇이 맡긴 쪽을 깨우나, 언제 사람을 기다리나), 세션과 대화가 함께 쓰는 맡기는 도구, 맡긴 일과 주고받은 글의 표와 store, 맡은 세션을 여는 일, 세션 화면이 읽는 API |
 | `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin` `api-connections`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
-| `memory` | Logbuch | platform · db · route | 에이전트 기억 폴더의 검사·상태 기계·store와, 에이전트 관리자가 받지 않은 기록을 읽는 콘솔 route(`GET /v1/agents/{id}/memory/refusals`). worker가 폴더를 받는 `/memory-files`와 turn이 바꾼 파일을 넘기는 `/memory-harvest`는 `workers`의 worker protocol에 있음 |
+| `memory` | Logbuch | platform · db · route | 에이전트 기억 폴더의 검사·상태 기계·store와, 에이전트 관리자가 받지 않은 기록을 읽는 콘솔 route(`GET /v1/agents/{id}/memory/refusals`), 폴더가 생기기 전의 파일을 옮기고 삭제하는 콘솔 route(`/v1/agents/{id}/memory/unplaced`). worker가 폴더를 받는 `/memory-files`와 turn이 바꾼 파일을 넘기는 `/memory-harvest`는 `workers`의 worker protocol에 있음 |
 | `achievements` | 걸침 | platform | 성과 규칙은 workspace 설정, 판정은 세션 결과. db·route 몫은 아직 `sessions`에 있음 |
 | `github` | 걸침 | contracts · platform · db · route | 토큰 발급·작업 실행은 Kiel, App·workspace·에이전트 설정은 관리 권한 |
 | `monitoring` | 걸침 | db | 서버의 로그·메트릭·트레이스를 보낼 연결, 항목별 전송 결과, 메트릭을 보낼 차례, 다른 역할이 api로 보낼 때 쓰는 토큰. 보내는 코드는 `apps/control-host/src/monitoring`, route는 `limits`에 있음 |

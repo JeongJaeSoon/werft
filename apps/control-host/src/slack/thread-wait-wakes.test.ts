@@ -50,7 +50,9 @@ const REPOSITORY = "acme/api";
 const FAILED = { outcome: "failed", reason: "engine_failed" } as const;
 
 let w: WokenTurnWorld;
+/** Of a connected tool's use, and of calling the agent as a wait wakes it. */
 let sharing: "internal" | "external" | null;
+let calling: "internal" | "external";
 let membership: "member" | "not_member" | "unconfirmed";
 let repositories: string[];
 /** What Slack says a writer nothing is known of is, and whom it was asked of. */
@@ -60,6 +62,7 @@ let askedOf: string[];
 beforeEach(async () => {
   w = await wokenTurnWorld(await migratedPGlite());
   sharing = "internal";
+  calling = "internal";
   membership = "member";
   repositories = [REPOSITORY];
   kindNow = "member";
@@ -147,7 +150,8 @@ const pass = () =>
       membership: async () => membership,
       slackMembership: async () => membership,
     },
-    sharingOf: async () => sharing,
+    // What GitHub said is a connected tool's; a reply only calls the agent.
+    sharingOf: async (_channel, use) => (use === "tools" ? sharing : calling),
     logger: w.logger,
     claimMs: MINUTE,
     repositoriesOf: async () =>
@@ -412,24 +416,12 @@ describe("a wait armed in a thread", () => {
     expect(off?.wait.endReason).toBe("cancelled_by_person");
     return off;
   }
-  /** What its armed line is redrawn from. */
-  const armedLine = async () => {
-    const { cards } = schema.createPostgresSlackOutboxStore(w.db);
-    const { rows } = await w.client.query<{ wait_id: WaitId }>(
-      "SELECT id AS wait_id FROM agent_waits",
-    );
-    return cards?.wait({
-      body: { text: "", ...rows[0] },
-      workspaceId: w.world.workspaceId,
-    } as never);
-  };
 
   test("turned off while its turn is in line, that turn never runs and nothing is said", async () => {
     const { thread } = await waitingThread();
     await reads();
     expect(await pass()).toEqual({ ...QUIET, queued: 1 });
     expect(await turnedOff()).toMatchObject({ turnGoesOn: false });
-    expect(await armedLine()).toMatchObject({ atWork: false });
     await expect(w.runNext(REPLY)).rejects.toThrow("no turn is in line");
     await w.endings();
     expect(await pass()).toEqual(QUIET);
@@ -448,7 +440,6 @@ describe("a wait armed in a thread", () => {
     await pass();
     await w.runNext(REPLY);
     expect(await turnedOff()).toMatchObject({ turnGoesOn: true });
-    expect(await armedLine()).toMatchObject({ atWork: true });
   });
 
   test("turned off after its turn answered, nothing is left to come", async () => {
@@ -458,7 +449,6 @@ describe("a wait armed in a thread", () => {
     await w.runNext(REPLY);
     await w.endings();
     expect(await turnedOff()).toMatchObject({ turnGoesOn: false });
-    expect(await armedLine()).toMatchObject({ atWork: false });
   });
 
   test("turned off while its turn runs, that turn waits no more and nothing follows", async () => {
@@ -473,8 +463,6 @@ describe("a wait armed in a thread", () => {
       });
     });
     await w.endings();
-    // The line says the same however late it is drawn.
-    expect(await armedLine()).toMatchObject({ atWork: true });
     expect(await pass()).toEqual(QUIET);
     expect(await waits()).toEqual([
       expect.objectContaining({
@@ -662,9 +650,19 @@ describe("a wait for a reply in its thread", () => {
   test("[보안] as it wakes, the channel and the person who asked are asked of again", async () => {
     const shared = await waitingForReply();
     await post(shared);
-    sharing = "external";
+    calling = "external";
     expect(await pass()).toEqual({ ...QUIET, ended: 1 });
-    sharing = "internal";
+    calling = "internal";
+    // Another organization came into it since the wait was set.
+    const since = await waitingForReply();
+    await post(since);
+    const sharedAt = (at: string) =>
+      w.client.query(
+        `UPDATE surface_bindings SET external_shared = true, shared_since = ${at}`,
+      );
+    await sharedAt("now()");
+    expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+    await sharedAt("now() - interval '1 year'");
     const deactivated = await waitingForReply();
     await post(deactivated);
     await w.client.query(
@@ -674,10 +672,11 @@ describe("a wait for a reply in its thread", () => {
     expect(await pass()).toEqual({ ...QUIET, ended: 1 });
     expect((await waits()).map((wait) => wait.end_reason)).toEqual([
       "channel_shared",
+      "channel_shared",
       "asker_gone",
     ]);
     expect(await turnCount()).toBe(0);
-    for (const thread of [shared, deactivated]) {
+    for (const thread of [shared, since, deactivated]) {
       expect(await said(thread)).toHaveLength(2);
     }
   });
@@ -1190,6 +1189,33 @@ describe("an emergency stop", () => {
       await emergency(what, "lift");
       expect(await pass()).toEqual({ ...QUIET, queued: 1 });
       expect(await said(thread)).toEqual(lines);
+    },
+  );
+
+  test.each([...WHAT])(
+    "of the %s holds a wait of a shared channel too, and once a person calls there the sharing ends it",
+    async (what) => {
+      const { thread } = await waitingThread();
+      await reads();
+      const lines = await said(thread);
+      sharing = "external";
+      await emergency(what, "stop");
+      expect(await pass()).toEqual(QUIET);
+      expect(await waits()).toEqual([expect.objectContaining(STOPPED)]);
+      await emergency(what, "lift");
+      expect(await pass()).toEqual(QUIET);
+      expect(await said(thread)).toEqual(lines);
+      await called(thread);
+      await pass();
+      await reads();
+      await pass();
+      expect(await waits()).toEqual([
+        expect.objectContaining({
+          state: "ended",
+          end_reason: "channel_shared",
+        }),
+      ]);
+      expect(await turnCount()).toBe(0);
     },
   );
 

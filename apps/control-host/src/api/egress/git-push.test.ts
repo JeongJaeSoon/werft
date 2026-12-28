@@ -32,6 +32,7 @@ import {
   type PushCommand,
   type SessionCatalog,
   type SessionPushRecord,
+  type SharedToolsRefusal,
   signBuiltinMcpGrant,
 } from "@werft-ai/platform";
 import { releasePolicy } from "@werft-ai/platform/testing/github";
@@ -90,6 +91,8 @@ afterAll(async () => {
 type Session = {
   state: Partial<GitHubMcpSessionState> | null;
   lendRefusal: "not_lent" | "access_lost" | "budget_spent" | null;
+  /** Why the session's channel keeps it from connected tools. */
+  toolsRefused: SharedToolsRefusal | null;
   /** What the session is judged on. */
   policy: Record<string, unknown>;
   fenced: boolean;
@@ -139,6 +142,10 @@ function sharedHost() {
           at(input.sessionId).store.recordToolCall(input),
         recordRequesterRefusal: (input) =>
           at(input.sessionId).store.recordRequesterRefusal(input),
+      },
+      tools: (of) => {
+        if (!("sessionId" in of)) throw new Error("no session");
+        return at(of.sessionId).tools(of);
       },
       lendRefusal: (attempt) => at(attempt.sessionId).lendRefusal(attempt),
       policy: (authorization) => (actor, id, repository) =>
@@ -191,6 +198,7 @@ async function session(
   const settings: Session = {
     state: {},
     lendRefusal: null,
+    toolsRefused: null,
     policy: {},
     fenced: true,
     workflows: false,
@@ -370,6 +378,10 @@ async function session(
         calls.push(`refused: ${reason}`);
       },
     },
+    tools: async () =>
+      settings.toolsRefused === null
+        ? { refused: null, shared: false }
+        : { refused: settings.toolsRefused },
     lendRefusal: async () => {
       judged += 1;
       if (settings.unjudged) throw new Error("down");
@@ -426,7 +438,7 @@ async function session(
   const grantKey = randomBytes(32);
   const server = await startGitHttpServer({
     intercept: routeGitPush(
-      { push, grantKey, logger },
+      { push, grantKey: async () => grantKey, logger },
       async () => new Response("not a push", { status: 418 }),
     ),
   });
@@ -1171,6 +1183,10 @@ describe("a session's own git push", () => {
         { state: { requesterRefusal: "attempt_outside_requester" } },
         "guest or someone who could not be confirmed",
       ],
+      [
+        { toolsRefused: "shared_tools_channel_off" },
+        "shared with another organization",
+      ],
       [{ state: { readsOnly: true } }, "only reads"],
       [{ state: { turnId: null } }, "only while a turn runs"],
       [{ state: { turnId: "2" } }, "the turn that started this push has ended"],
@@ -1819,6 +1835,16 @@ describe("a session's own git push", () => {
         "a guest or someone unconfirmed took part",
         { state: { requesterRefusal: "attempt_outside_requester" } },
         "guest or someone who could not be confirmed",
+      ],
+      [
+        "the session's channel has connected tools off",
+        { toolsRefused: "shared_tools_channel_off" },
+        "shared with another organization",
+      ],
+      [
+        "it has them off and the session's folder is being brought back, before any turn",
+        { toolsRefused: "shared_tools_channel_off", state: { turnId: null } },
+        "shared with another organization",
       ],
       ["a look-around run asks", { state: { readsOnly: true } }, "only reads"],
       ["no turn runs", { state: { turnId: null } }, "only while a turn runs"],

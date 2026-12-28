@@ -1,13 +1,16 @@
 import type { ReadinessCheck, ReadyDetail } from "@werft-ai/contracts";
 import {
   APPLIED_MIGRATIONS_SQL,
-  type AppliedMigration,
-  appliedMigrationsProblem,
   expectedMigrationHead,
   expectedMigrations,
-  type MigrationEntry,
   OPEN_LOST_CHECKPOINT_SESSIONS_SQL,
 } from "@werft-ai/db";
+import {
+  type AppliedMigration,
+  appliedMigrationsProblem,
+  type MigrationEntry,
+  pendingMigrations,
+} from "@werft-ai/db/migration-journal";
 import { messageOf as describe } from "@werft-ai/platform";
 
 export type ReadinessResult =
@@ -45,6 +48,10 @@ export interface CreateReadinessProbeOptions {
   readonly timeoutMs?: number;
   // EXECUTION_WORKSPACE_QUOTA=off: still ready, and says so in the detail.
   readonly noDiskQuota?: boolean;
+  /** What outbound requests still wait on: still ready, and says so. */
+  readonly authorizationPending?: () =>
+    | ReadyDetail["authorization_pending"]
+    | null;
 }
 
 const DEFAULT_TIMEOUT_MS = 2_000;
@@ -84,8 +91,7 @@ function migrationDrift(
 ): string | null {
   const problem = appliedMigrationsProblem(expected, applied);
   if (problem) return problem;
-  const done = new Set(applied.map(({ when }) => when));
-  const missing = expected.find(({ when }) => !done.has(when));
+  const [missing] = pendingMigrations(expected, applied);
   return missing ? `the database is missing migration ${missing.tag}` : null;
 }
 
@@ -124,11 +130,12 @@ export function createReadinessProbe(
     }
     // The whole chain, not only its head: a missing or rewritten earlier
     // migration leaves the head intact while the schema differs from the one
-    // this build's SQL produces. Rows this build does not know are fine,
-    // whatever their time among the ones made since the numbered list closed:
-    // migrations are applied in a Job before the rollout, so the previous
-    // build must stay ready on a database that is one step ahead, and only
-    // rollback-compatible changes ship.
+    // this build's SQL produces. A database the last release before the
+    // baseline migrated has the rows of the migrations the baseline replaces
+    // in its place. Rows after the baseline that this build does not know are
+    // fine, whatever their time: migrations are applied in a Job before the
+    // rollout, so the previous build must stay ready on a database that is one
+    // step ahead, and only rollback-compatible changes ship.
     const drift = migrationDrift(expected.migrations, applied);
     if (drift) {
       return {
@@ -158,9 +165,11 @@ export function createReadinessProbe(
     } catch (error) {
       return { ready: false, check: "database", reason: describe(error) };
     }
+    const pending = options.authorizationPending?.();
     const detail = {
       ...(forgotten > 0 ? { checkpoints_forgotten_on_boot: forgotten } : {}),
       ...(options.noDiskQuota ? { no_disk_quota: true as const } : {}),
+      ...(pending ? { authorization_pending: pending } : {}),
     };
     return Object.keys(detail).length > 0
       ? { ready: true, detail }

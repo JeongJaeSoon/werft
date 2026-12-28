@@ -71,6 +71,7 @@ function harness(
     if (options.fail) throw options.fail;
   };
   const api: GitHubApi = {
+    history: {} as GitHubApi["history"],
     maxBodyLength: 65_536,
     getRepository: async () => {
       throw new Error("not used");

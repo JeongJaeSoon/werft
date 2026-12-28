@@ -583,6 +583,10 @@ describe("a skill upload", () => {
         file("skills/research/inner/SKILL.md", skillMd("inner")),
       ]),
     ).toContainEqual(["skills/research/inner/SKILL.md", "multiple_skills"]);
+    // The tree is refused whole: no skill after the first is read.
+    expect(
+      codesOf([...base(), file("skills/other/SKILL.md", "No frontmatter.\n")]),
+    ).toEqual([["", "multiple_skills"]]);
   });
 
   test("the directory must be the name it is registered under", () => {
@@ -829,26 +833,142 @@ describe("description as a block scalar", () => {
   });
 
   test.each([
-    ["an indentation indicator", "description: |2\n  Text.\n"],
-    ["an indentation indicator with strip", "description: >-2\n  Text.\n"],
-    ["keep chomping", "description: |+\n  Text.\n"],
-    ["folded keep chomping", "description: >+\n  Text.\n"],
-    ["a comment after the header", "description: | # note\n  Text.\n"],
-    ["a comment after a strip header", "description: >- #note\n  Text.\n"],
+    ["an indentation indicator", "description: |2\n  Text.\n", "Text.\n"],
+    ["keep chomping", "description: |+\n  Text.\n\n", "Text.\n\n"],
+    [
+      "a comment after the header",
+      "description: | # note\n  Text.\n",
+      "Text.\n",
+    ],
+    ["a comment line", "# note\ndescription: Use it\n", "Use it"],
+    [
+      "the text starting on the line below",
+      "description:\n  Use it for\n  research, not for prose.\n",
+      "Use it for research, not for prose.",
+    ],
+    [
+      "quoted text over two lines",
+      'description: "Use it: for\n  research"\n',
+      "Use it: for research",
+    ],
+    ["an unquoted number", "description: # note\n  007\n", "007"],
+  ])("an upload with %s is read as YAML reads it", (_label, head, want) => {
+    expect(roundTrip(head).value).toBe(want);
+  });
+
+  test("the other keys are read the same way", () => {
+    const { text } = roundTrip(
+      "description: Use it # note\ncompatibility: |\n  Needs git\nmetadata:\n  # note\n  owner: platform\n  empty:\nuser-invocable: false # note\n",
+    );
+    expect(text).toContain('\ncompatibility: "Needs git\\n"\n');
+    expect(text).toContain('\n  owner: "platform"\n  empty: ""\n');
+    expect(text).toContain("\nuser-invocable: false\n");
+  });
+
+  test("a refusal names the file, the line and what to do", () => {
+    expect(
+      issuesOf(tree("description: Use it: always\n"), "upload"),
+    ).toContainEqual({
+      path,
+      code: "bad_frontmatter",
+      message: expect.stringMatching(
+        /^Line 3 is not valid YAML: .+ Quote a value that contains ": " or " #"\.$/,
+      ),
+    });
+    expect(
+      issuesOf(tree("description:\n  - one\n  - two\n"), "upload"),
+    ).toContainEqual({
+      path,
+      code: "bad_frontmatter",
+      message:
+        '"description" must be text (line 4). Quote it when it contains ": ".',
+    });
+  });
+
+  test("what widens or hides something is refused however it is written", () => {
+    expect(
+      issuesOf(
+        tree("# note\ndescription: Use it\nallowed-tools:\n  - Bash\n"),
+        "upload",
+      ),
+    ).toContainEqual(
+      expect.objectContaining({ code: "disallowed_frontmatter_key" }),
+    );
+    expect(
+      issuesOf(
+        tree("# note\ndescription: Use it\nuser-invocable: 'false'\n"),
+        "upload",
+      ),
+    ).toContainEqual(
+      expect.objectContaining({
+        message: '"user-invocable" must be true or false.',
+      }),
+    );
+    expect(
+      issuesOf(tree(`# note\ndescription: ${"d".repeat(1025)}\n`), "upload"),
+    ).toContainEqual(
+      expect.objectContaining({ message: '"description" is too long.' }),
+    );
+    const keys = Array.from({ length: 33 }, (_, n) => `  k${n}: v\n`).join("");
+    expect(
+      issuesOf(
+        tree(`description: Use it\nmetadata:\n  # note\n${keys}`),
+        "upload",
+      ),
+    ).toContainEqual(
+      expect.objectContaining({
+        message: expect.stringMatching(/^"metadata" takes up to 32 keys/),
+      }),
+    );
+    expect(
+      issuesOf(
+        tree(`# ${"x".repeat(64 * 1024)}\ndescription: Use it\n`),
+        "upload",
+      ),
+    ).toContainEqual(
+      expect.objectContaining({ message: "The frontmatter is too long." }),
+    );
+    expect(
+      issuesOf(tree(`description: ${"[".repeat(30_000)}\n`), "upload"),
+    ).toContainEqual(
+      expect.objectContaining({ path, code: "bad_frontmatter" }),
+    );
+  });
+
+  test.each([
+    ["description: |\n  Text.\nlicense: Apache\n", 6],
+    ["description: Use it\nmetadata: {a: b, a: c}\n", 4],
+    ["description: Use it\nmetadata:\n  # note\n  a: b\n  a: c\n", 7],
+  ])("a key written twice is refused, with its line: %j", (head, line) => {
+    expect(issuesOf(tree(head), "upload")).toContainEqual(
+      expect.objectContaining({
+        message: expect.stringContaining(
+          `Line ${line} is not valid YAML: Map keys must be unique.`,
+        ),
+      }),
+    );
+  });
+
+  test("a metadata key of more than one line is refused", () => {
+    expect(
+      issuesOf(tree('description: Use it\nmetadata: {"a\\nb": c}\n'), "upload"),
+    ).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining("must be letters, digits and dashes"),
+      }),
+    ]);
+  });
+
+  test.each([
+    ["an indicator the text is not indented by", "description: >-2\n Text.\n"],
     ["a tab indent", "description: |\n\tText.\n"],
-    ["a tab after the spaces", "description: |\n  \tText.\n"],
     ["a tab on a later line", "description: >\n  Text.\n \tMore.\n"],
     [
       "a leading blank line indented past the text",
       "description: |\n      \n  Text.\n",
     ],
     ["a less indented line inside", "description: |\n    Text.\n  Less.\n"],
-    ["a comment line below the block", "description: |\n    Text.\n  # note\n"],
     ["an empty block", "description: |\n"],
-    [
-      "a block on another key",
-      "description: Use it\ncompatibility: |\n  Needs git\n",
-    ],
   ])("an upload with %s is refused as bad_frontmatter", (_label, head) => {
     const issues = issuesOf(tree(head), "upload");
     expect(issues.length).toBeGreaterThan(0);
@@ -1046,47 +1166,99 @@ describe("what passed before passes alike", () => {
     ).toBe(old);
   });
 
+  const judge = (head: string, mode: "upload" | "stored") => {
+    const result = validateExtensionBundle(
+      {
+        slug: "research",
+        files: one(`---\nname: research\n${head}---\nBody.\n`),
+      },
+      DEFAULT_BUNDLE_LIMITS,
+      mode,
+    );
+    return result.ok
+      ? { digest: result.bundle.digest }
+      : { issues: result.issues };
+  };
+
   // The stored mode is the frontmatter reader every release before this one
-  // ran, so an upload judged like it is judged as it always was.
+  // ran. What it refuses, an upload may still refuse in other words.
   test.each([
-    "description: Use for research\n",
-    "description: 'single ''quoted'''\n",
-    'description: "double \\u00e9 quoted"\n',
-    "description: true\n",
     "description: \n",
     "description:\n",
     "description: >no space\n",
     "description: |text\n",
     "description: |-text\n",
     "description: a: b\n",
-    "description: a #b\n",
-    "description: &x a\n",
     "description: [a]\n",
+  ])("frontmatter %j is refused in both modes", (head) => {
+    for (const mode of ["upload", "stored"] as const) {
+      expect(judge(head, mode)).toEqual({
+        issues: expect.arrayContaining([
+          expect.objectContaining({ path, code: "bad_frontmatter" }),
+        ]),
+      });
+    }
+  });
+
+  test.each([
+    "description: Use for research\n",
+    "description: 'single ''quoted'''\n",
+    'description: "double \\u00e9 quoted"\n',
+    "description: true\n",
     "description: Use it\ndescription: twice\n",
     `description: ${"d".repeat(1024)}\n`,
     `description: ${"d".repeat(1025)}\n`,
-    "description: Use it\n  indented: line\n",
-    "description: Use it\nlicense: |\n  MIT\n",
-    "description: Use it\nmetadata:\n  a: |\n",
     "description: Use it\nallowed-tools: Bash\n",
     "description: Use it\nuser-invocable: maybe\n",
     "description: Use it\ndisable-model-invocation: true\nuser-invocable: false\n",
-    "description: Use it\n# a comment\n",
     "description:\tUse it\n",
     `description: a${String.fromCharCode(0x7f)}b\n`,
   ])("frontmatter %j gets the verdict the stored mode gives", (head) => {
-    const files = one(`---\nname: research\n${head}---\nBody.\n`);
-    const judge = (mode: "upload" | "stored") => {
-      const result = validateExtensionBundle(
-        { slug: "research", files },
-        DEFAULT_BUNDLE_LIMITS,
-        mode,
-      );
-      return result.ok
-        ? { digest: result.bundle.digest }
-        : { issues: result.issues };
-    };
-    expect(judge("upload")).toEqual(judge("stored"));
+    expect(judge(head, "upload")).toEqual(judge(head, "stored"));
+  });
+
+  test("the blanks around a value are not part of it; a value of blanks alone is its last one", () => {
+    const stored = (value: string) =>
+      judge(`description:${value}\n`, "stored").digest;
+    expect(stored(" a")).toBeString();
+    expect(stored(" \t a \t b\t ")).toBe(stored(' "a \\t b"'));
+    expect(stored(" \t ")).toBe(stored(' " "'));
+    expect(stored("  \t")).toBe(stored(' "\\t"'));
+    expect(stored(" ")).toBeUndefined();
+  });
+});
+
+describe("the time a full-size frontmatter takes", () => {
+  const filled = (part: (n: number) => string) => {
+    let out = "";
+    for (let n = 0; out.length < 65_300; n += 1) out += part(n);
+    return out;
+  };
+  // Each takes under 50 ms; the rest is room for a slower machine.
+  test.each([
+    ["short keys, a line each", filled((n) => `${n.toString(36)}:\n`)],
+    ["short keys in one flow map", `z: {${filled((n) => `${n},`)}}\n`],
+    [
+      "short keys under metadata",
+      `metadata:\n${filled((n) => ` ${n.toString(36)}:\n`)}`,
+    ],
+    [
+      "short keys in metadata's flow map",
+      `metadata: {${filled((n) => `${n},`)}}\n`,
+    ],
+    ["one long run of blanks", `license: x${filled(() => " ")}y\n`],
+    [
+      "an alias read again and again",
+      `z: &a b\n${filled(() => "license: *a\n")}`,
+    ],
+  ])("%s", (_label, front) => {
+    const bytes = text(skillMd("research", front));
+    const times = Array.from({ length: 3 }, () => {
+      const from = performance.now();
+      readSkillFile(bytes);
+      return performance.now() - from;
+    });
+    expect(Math.min(...times)).toBeLessThan(250);
   });
 });
 

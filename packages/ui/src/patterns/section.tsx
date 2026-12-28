@@ -41,14 +41,20 @@ export function Section({
       className={className}
       {...props}
     >
-      <div className="mb-3 flex min-h-8 items-center justify-between gap-3">
+      <div
+        className={cn(
+          "mb-3 flex min-h-8 justify-between gap-3",
+          // Beside a description the actions stay on the title's line.
+          description ? "items-start" : "items-center",
+        )}
+      >
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex items-center gap-2">
             <Heading
               {...titleProps}
               id={titleId}
               className={cn(
-                "m-0 font-medium text-body leading-5",
+                "m-0 font-semibold text-part tracking-[-0.01em]",
                 titleProps?.className,
               )}
             >
@@ -57,7 +63,7 @@ export function Section({
             {badge}
           </div>
           {description ? (
-            <p className="m-0 text-caption text-subtle-foreground leading-normal">
+            <p className="m-0 text-description text-muted-foreground leading-5">
               {description}
             </p>
           ) : null}

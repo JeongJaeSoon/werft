@@ -14,21 +14,22 @@ import {
 import type { SlackSystemApp } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   Button,
   ConfirmDialog,
   DangerZoneRow,
-  formatTimestamp,
+  formatTableDateTime,
   linkVariants,
   RowAction,
   RowListItem,
   SettingRow,
   SettingsSection,
   Skeleton,
+  StatusText,
   Table,
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -204,7 +205,7 @@ function Head({
   const { name } = useWorkspace();
   const { install, state } = app;
   const team = install ? (install.team_name ?? install.team_id) : issuerTeam;
-  const at = install ? formatTimestamp(install.installed_at, locale) : "";
+  const at = install ? formatTableDateTime(install.installed_at, locale) : "";
   const parts = [
     team === null ? null : t("slackSystem.team", { team }),
     state !== "connected" || !install
@@ -226,11 +227,13 @@ function Head({
             Werft · {name}
           </Text>
           {state === "connected" ? (
-            <Badge variant="green">{t("slackSystem.connected")}</Badge>
+            <StatusText status="done">{t("slackSystem.connected")}</StatusText>
           ) : state === "disconnected" ? (
-            <Badge variant="red">{t("slackSystem.broken")}</Badge>
+            <StatusText status="failed">{t("slackSystem.broken")}</StatusText>
           ) : (
-            <Badge>{t("slackSystem.notInstalled")}</Badge>
+            <StatusText status="idle">
+              {t("slackSystem.notInstalled")}
+            </StatusText>
           )}
         </span>
         {parts.length > 0 ? (
@@ -324,7 +327,9 @@ function InstallRow({
       )}
       description={
         broken && at
-          ? t("slackSystem.broken.hint", { at: formatTimestamp(at, locale) })
+          ? t("slackSystem.broken.hint", {
+              at: formatTableDateTime(at, locale),
+            })
           : t("slackSystem.install.hint")
       }
       meta={
@@ -383,10 +388,11 @@ function ConnectedRows({
     <>
       <SettingRow
         title={t("slackSystem.reach")}
+        stackOnPhone
         description={t("slackSystem.reach.hint")}
         actions={
           app.recipients ? (
-            <Text as="span" className="tabular-nums">
+            <Text as="span" variant="sub" className="tabular-nums">
               {t("slackSystem.reach.value", { ...app.recipients })}
             </Text>
           ) : undefined
@@ -394,9 +400,10 @@ function ConnectedRows({
       />
       <SettingRow
         title={t("slackSystem.last")}
+        stackOnPhone
         description={
           last
-            ? `${formatTimestamp(last.at, locale)} · ${t(LAST_KEY[last.status])}`
+            ? `${formatTableDateTime(last.at, locale, { now: Date.now() })} · ${t(LAST_KEY[last.status])}`
             : t("slackSystem.last.none")
         }
         meta={
@@ -473,6 +480,11 @@ const NOTICES = [
     who: "slackSystem.notices.hideAsked.who",
     where: "slackSystem.notices.hideAsked.where",
   },
+  {
+    what: "slackSystem.notices.approve",
+    who: "slackSystem.notices.approve.who",
+    where: "slackSystem.notices.approve.where",
+  },
 ] as const satisfies readonly Record<"what" | "who" | "where", MessageKey>[];
 
 function Notices() {
@@ -485,7 +497,7 @@ function Notices() {
       description={t("slackSystem.notices.hint")}
     >
       <TableContainer label={t("slackSystem.notices")} framed>
-        <Table aria-label={t("slackSystem.notices")}>
+        <Table stackOnPhone aria-label={t("slackSystem.notices")}>
           <TableHeader>
             <TableRow>
               <TableHead scope="col" ratio={1.4}>
@@ -502,7 +514,12 @@ function Notices() {
           <TableBody>
             {NOTICES.map((notice) => (
               <TableRow key={notice.what}>
-                <TableCell className="whitespace-normal">
+                <TableCell
+                  className="whitespace-normal"
+                  summary={
+                    <TableFacts facts={[t(notice.who), t(notice.where)]} />
+                  }
+                >
                   {t(notice.what)}
                 </TableCell>
                 <TableCell className="whitespace-normal text-muted-foreground">

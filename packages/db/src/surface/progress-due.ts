@@ -25,6 +25,7 @@ import {
   firstTurnStartedAt,
   joinSession,
   lastTurnSequence,
+  lateStarts,
   personStop,
   personStopMark,
   pickedUpMark,
@@ -36,8 +37,9 @@ import {
   unfinishedTurnMark,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { linkMovable } from "./code-channel-links.ts";
+import { START_LATE_MS } from "./late-starts.ts";
 import { endsProgressMessage, keepsProgressMessage } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { unreadFileCount } from "./session-files.ts";
@@ -191,7 +193,8 @@ export async function progressDue(
   const link = expression(sql`session_links.id`);
   const row = sessionAlias("sessions");
   const rows = rowsOf<DueRow>(
-    await db.execute(sql`
+    await withoutJit(db, (tx) =>
+      tx.execute(sql`
       SELECT * FROM (
         SELECT
           session_links.id AS session_link_id,
@@ -236,6 +239,8 @@ export async function progressDue(
             ) || coalesce(':' || (${answererOf(db, link, session)}), '') END,
             CASE WHEN ${providerThrottledNow(sessionCallTarget(row))} THEN 'provider_wait:' || substring(${unfinishedTurnMark(session)} FROM '^running:(.*)$') END, -- a running turn while the provider's 429 still says to wait
             ${pickedUpMark(row, session)},
+            (SELECT 'start_late:' || ls.turn FROM (${lateStarts(START_LATE_MS)}) ls
+             WHERE ls.session_id = ${session}),
             -- A stored needs_input from before reads like running.
             ${unfinishedTurnMark(session)},
             -- Nothing unfinished: only a message Slack holds is told so, so a first post still waiting is not overtaken by it.
@@ -295,9 +300,12 @@ export async function progressDue(
           WHERE cl.installation_id = due.installation_id
             AND cl.progress_key = 'progress:' || due.session_link_id
             AND cl.dedupe_key LIKE 'progress:%:closed:%'))
-      ORDER BY due.session_link_id
+      -- A stop changes every thread at once: those last shown at work go first.
+      ORDER BY coalesce(split_part(due.last_key, ':', 4) = 'idle', false),
+        due.session_link_id
       LIMIT ${limit}
     `),
+    ),
   );
   const due: SurfaceProgressDue[] = [];
   for (const found of rows) {

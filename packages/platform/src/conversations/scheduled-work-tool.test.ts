@@ -98,8 +98,11 @@ function rig(
       membership: async () =>
         (options.inChannel ?? true) ? "member" : "not_member",
     } as never,
-    sharingOf: async () =>
-      options.sharing === undefined ? "internal" : options.sharing,
+    // The agent may be called in a shared channel, and tells nothing there.
+    sharingOf: async (_turn, use) =>
+      options.sharing === undefined || use === "call"
+        ? "internal"
+        : options.sharing,
     outsidersIn: async () => (options.outsiders ?? "absent") as never,
     workOf: async () => work,
     channelName: async (_turn, channelId) =>
@@ -233,9 +236,25 @@ describe("what is told", () => {
     expect(names(told)).toEqual(["Here", "In a public channel"]);
   });
 
+  test.each([["external" as const], [null]])(
+    "a channel shared with another organization (%p) is told nothing, and nothing is stopped there",
+    async (sharing) => {
+      const { call, seen } = rig(ALL, { sharing });
+      for (const args of [
+        { action: "list" },
+        { action: "stop", id: here.id },
+        { action: "resume", id: here.id },
+      ] as const) {
+        expect(await call(args)).toEqual({
+          outcome: "refused",
+          reason: "shared_channel",
+        });
+      }
+      expect([seen.stopped, seen.said]).toEqual([[], []]);
+    },
+  );
+
   test.each([
-    ["shared with another organization", { sharing: "external" as const }],
-    ["whose sharing Slack was not heard on", { sharing: null }],
     ["with a guest in it", { outsiders: "present" as const }],
     ["whose people are not known", { outsiders: "unknown" as const }],
   ])("a channel %s is told of its own alone", async (_name, options) => {

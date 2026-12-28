@@ -54,7 +54,6 @@ import {
   EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
-  githubRefusalStatus,
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
@@ -194,6 +193,11 @@ import {
 } from "./egress-trust-wire.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
 import {
+  type ConnectedToolsRefusal,
+  githubRefused,
+  requireConnectedTools,
+} from "./github-refusals.ts";
+import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
@@ -228,6 +232,7 @@ import {
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
 import {
+  allowCheckInputOf,
   pendingControlResponseOf,
   pollPendingControl,
   quietAnswer,
@@ -445,7 +450,7 @@ export function createWorkerGateway(
     skillCalling?: SkillCallingOf;
     checkpoints: CheckpointVerifier;
     // Absent when no object store is configured; see CheckpointProtocol.
-    checkpointProtocol?: CheckpointProtocol;
+    checkpointProtocol?: CheckpointProtocol | undefined;
     // Ends a nextInput's wait when its session is notified (a turn, a drain).
     // Absent, or while it is not listening, the poll asks again as before.
     wakeup?: {
@@ -494,15 +499,15 @@ export function createWorkerGateway(
       archive(workspaceId: string, digest: string): Promise<Uint8Array | null>;
     };
     // Absent, the built-in `github` MCP route is refused.
-    githubMcp?: { store: GitHubMcpStore; grantKey: Uint8Array };
+    githubMcp?: { store: GitHubMcpStore; grantKey: () => Promise<Uint8Array> };
     // The built-in `werft` server: the key its grants are signed with, and
     // the tools it serves, by its own names. Absent, its route is refused and
     // a claim names it with no tools; a worker that announced `werft_mcp` is
     // given it either way.
-    werftMcp?: { grantKey: Uint8Array; tools: readonly string[] };
+    werftMcp?: Parameters<typeof builtinMcpServers>[0]["werft"];
     // What the grants of a session's own `git push` are signed with. Absent,
     // a push is refused.
-    gitPushGrantKey?: Uint8Array;
+    gitPushGrantKey?: () => Promise<Uint8Array>;
     // Absent, no attachment reaches a worker and its reports are dropped.
     attachments?: Pick<RepositoryAttachmentStore, "pending" | "settle">;
     // Absent, a worker fetches every attached repository at its branch tip,
@@ -527,6 +532,8 @@ export function createWorkerGateway(
       store: GitHubPackagesStore;
       upstreams?: Partial<Record<GitHubPackagesRegistry, string>>;
     };
+    // Absent, no channel keeps GitHub's credential from an attempt.
+    connectedToolsRefusal?: ConnectedToolsRefusal;
     // Absent, a session keeps the title cut from its first message.
     titles?: { store: SessionTitleStore; titler: SessionTitler };
     // Absent, a metered call's token is refused like any unknown one. A gate
@@ -1219,16 +1226,6 @@ export function createWorkerGateway(
 
   const { marked, heldPublic } = createUpstreamMarking(deps);
 
-  function githubRefused(error: GitHubGateError): never {
-    throw new WorkerGatewayError(
-      githubRefusalStatus(error.reasonCode),
-      "GITHUB_REFUSED",
-      `GitHub work refused: ${error.reasonCode}`,
-      undefined,
-      error.reasonCode,
-    );
-  }
-
   const accessed = egressAccessRecorder(deps.recordEgressAccess);
 
   // Another repository is reached only with the gate's own token: the gate
@@ -1247,7 +1244,7 @@ export function createWorkerGateway(
         repositoryId,
       });
     } catch (error) {
-      if (error instanceof GitHubGateError) githubRefused(error);
+      if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
       forgeUnavailable();
     }
     const entry = own(catalog.repositories, repositoryId);
@@ -1548,14 +1545,9 @@ export function createWorkerGateway(
   ): Promise<AllowCheckResponse> {
     const fence = requireScope(principal, request);
     const read = () =>
-      requirePending().sessionAllowAtomic({
-        fence,
-        grantRequestId: request.request_id,
-        turnId: request.turn_id,
-        allow: request.allow,
-        inputHash: request.input_hash,
-        ...(olderWorker ? { olderWorker: true as const } : {}),
-      });
+      requirePending().sessionAllowAtomic(
+        allowCheckInputOf(fence, request, olderWorker),
+      );
     const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({
       allowed: false,
       caller_limited: { dimension, message: callerLimitedMessage(dimension) },
@@ -2076,6 +2068,8 @@ export function createWorkerGateway(
             "GitHub Packages are not served here",
           );
         }
+        const refusalOf = deps.connectedToolsRefusal;
+        await requireConnectedTools(refusalOf, result, "packages");
         const decision = await decideGitHubPackages({
           sessionId: result.sessionId,
           attemptId: result.attemptId,
@@ -2237,13 +2231,15 @@ export function createWorkerGateway(
         const { sessionId, attemptId } = result;
         return grant(
           pushUpstream(
-            deps.gitPushGrantKey,
+            await deps.gitPushGrantKey(),
             { sessionId, attemptId },
             pushed,
             now(),
           ),
         );
       }
+      const refusalOf = deps.connectedToolsRefusal;
+      await requireConnectedTools(refusalOf, result, "repository");
       // A session started without a repository reaches only the ones it
       // attached.
       if (result.repository === null) {
@@ -2285,7 +2281,7 @@ export function createWorkerGateway(
       } catch (error) {
         // The proxy hands git only a refusal; the session's receipt (the
         // gate's) carries the reason for the person reading the session.
-        if (error instanceof GitHubGateError) githubRefused(error);
+        if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
         // The adapter logs why; nothing of its error reaches the proxy.
         forgeUnavailable();
       }
@@ -2551,9 +2547,6 @@ export function createWorkerGateway(
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
               const starts = await work.startCommands?.(fence.sessionId);
-              const told = result.input
-                ? await turnTold(deps, fence.sessionId, result.input.turnId)
-                : undefined;
               return {
                 ...(starts?.length ? { start_commands: [...starts] } : {}),
                 input: result.input
@@ -2573,14 +2566,13 @@ export function createWorkerGateway(
                       ...(contentMode === undefined
                         ? {}
                         : { content_mode: contentMode }),
-                      memory_access: result.input.memoryAccess,
                       ...(stallAfterSec === undefined
                         ? {}
                         : { stall_after_sec: stallAfterSec }),
                       // Sent to every worker: an older one drops it.
                       preface: result.input.preface,
                       refused_calls: result.input.refusedCalls,
-                      ...told,
+                      ...(await turnTold(deps, fence.sessionId, result.input)),
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),

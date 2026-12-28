@@ -106,6 +106,7 @@ import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
 import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
+import { characterEn, characterJa, characterKo } from "./character.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import {
   conversationRuntimesEn,
@@ -211,6 +212,11 @@ import {
   settingsTransferJa,
   settingsTransferKo,
 } from "./settings-transfer.ts";
+import {
+  sharedChannelsEn,
+  sharedChannelsJa,
+  sharedChannelsKo,
+} from "./shared-channels.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
 import {
   skillLibraryEn,
@@ -729,6 +735,16 @@ describe("i18n", () => {
     expect(korean.filter((text) => otherSpelling.test(text))).toEqual([]);
   });
 
+  test("English calls a one-to-one conversation by that name alone", () => {
+    const personal = /\bpersonal (conversation|chat)s?\b/i;
+    expect(catalogs.en["roster.openChatOff"]).toBe(
+      "This agent does not take one-to-one conversations.",
+    );
+    expect(
+      Object.values(catalogs.en).filter((text) => personal.test(String(text))),
+    ).toEqual([]);
+  });
+
   test("roles and save points go by one name in Korean and Japanese", () => {
     const old =
       /주 소유자|팀원|(비상|워크스페이스|서버) 관리자|체크포인트|Primary Owner|プライマリオーナー/;
@@ -868,6 +884,7 @@ describe("i18n", () => {
     const areas = {
       ko: [
         slackKo,
+        characterKo,
         commonKo,
         conversationRuntimesKo,
         shellKo,
@@ -929,6 +946,7 @@ describe("i18n", () => {
         skillReviewKo,
         agentSkillsKo,
         agentSlackKo,
+        sharedChannelsKo,
         skillRepositoryWaitKo,
         githubKo,
         githubDeliveriesKo,
@@ -955,6 +973,7 @@ describe("i18n", () => {
       ],
       ja: [
         slackJa,
+        characterJa,
         commonJa,
         conversationRuntimesJa,
         shellJa,
@@ -1016,6 +1035,7 @@ describe("i18n", () => {
         skillReviewJa,
         agentSkillsJa,
         agentSlackJa,
+        sharedChannelsJa,
         skillRepositoryWaitJa,
         githubJa,
         githubDeliveriesJa,
@@ -1042,6 +1062,7 @@ describe("i18n", () => {
       ],
       en: [
         slackEn,
+        characterEn,
         commonEn,
         conversationRuntimesEn,
         shellEn,
@@ -1103,6 +1124,7 @@ describe("i18n", () => {
         skillReviewEn,
         agentSkillsEn,
         agentSlackEn,
+        sharedChannelsEn,
         skillRepositoryWaitEn,
         githubEn,
         githubDeliveriesEn,

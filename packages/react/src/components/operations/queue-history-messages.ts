@@ -5,8 +5,6 @@ export type QueueHistorySpan = "hour" | "day";
 
 export interface QueueHistoryMessages {
   readonly title: string;
-  /** Under the seats in use now of all of them, "4 / 10". */
-  readonly figure: string;
   /** Names the choice between the last hour and the last 24. */
   readonly span: string;
   readonly spans: Readonly<Record<QueueHistorySpan, string>>;
@@ -37,7 +35,6 @@ export const QUEUE_HISTORY_MESSAGES: Readonly<
 > = {
   ko: {
     title: "실행 자리",
-    figure: "쓰는 자리 / 전체 자리",
     span: "기간",
     spans: { hour: "1시간", day: "24시간" },
     used: "쓰는 자리",
@@ -57,7 +54,6 @@ export const QUEUE_HISTORY_MESSAGES: Readonly<
   },
   en: {
     title: "Execution seats",
-    figure: "seats in use / all seats",
     span: "Period",
     spans: { hour: "1 hour", day: "24 hours" },
     used: "Seats in use",
@@ -77,7 +73,6 @@ export const QUEUE_HISTORY_MESSAGES: Readonly<
   },
   ja: {
     title: "実行枠",
-    figure: "使用中の枠 / 全体の枠",
     span: "期間",
     spans: { hour: "1時間", day: "24時間" },
     used: "使用中の枠",

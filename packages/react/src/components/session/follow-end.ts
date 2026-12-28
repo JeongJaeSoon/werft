@@ -23,10 +23,11 @@ export const CHAT_FRAME =
 
 /**
  * The `DetailLayout` in that frame: the conversation takes the height left
- * under the head, so only it scrolls and the composer stays on screen.
+ * under the head, so only it scrolls, right under the head's line, and the
+ * composer stays on screen.
  */
 export const CHAT_LAYOUT =
-  "mt-6 min-h-0 flex-1 *:relative *:h-full lg:*:grid-rows-[minmax(0,1fr)] [:not(:empty)+&]:mt-4";
+  "min-h-0 flex-1 *:relative *:h-full lg:*:grid-rows-[minmax(0,1fr)]";
 
 /**
  * The `DetailPanel` in that layout, scrolling inside itself. It is out of the
@@ -34,7 +35,7 @@ export const CHAT_LAYOUT =
  * scroll the whole page.
  */
 export const CHAT_PANEL =
-  "lg:absolute lg:inset-x-0 lg:top-0 lg:col-start-2 lg:max-h-[calc(100%-var(--spacing)*4)]";
+  "lg:absolute lg:inset-x-0 lg:top-6 lg:col-start-2 lg:max-h-[calc(100%-var(--spacing)*10)]";
 
 /**
  * Keeps a scrolling list at its end while the reader is there, the way a

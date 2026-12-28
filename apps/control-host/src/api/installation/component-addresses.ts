@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { ApiErrorCode } from "@werft-ai/contracts";
-import { MAX_REPORTED_ADDRESSES } from "@werft-ai/db";
+import { MAX_REPORTED_ADDRESSES } from "@werft-ai/db/component-addresses";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
 import { z } from "zod";

@@ -3,15 +3,15 @@ import type {
   SlackEmojiAsk,
   UserLocale,
 } from "@werft-ai/contracts";
-import {
-  type ConversationProposalStore,
-  type ConversationReplyEffect,
-  type ConversationReplyStore,
-  type ConversationRoutineProposalStore,
-  type StoredSourceSet,
-  type SurfaceOutboxWriter,
-  textLanguage,
+import type {
+  ConversationProposalStore,
+  ConversationReplyEffect,
+  ConversationReplyStore,
+  ConversationRoutineProposalStore,
+  StoredSourceSet,
+  SurfaceOutboxWriter,
 } from "@werft-ai/platform";
+import { textLanguage } from "@werft-ai/system";
 import { type SQL, sql } from "drizzle-orm";
 import { dmTopicLinkedSince } from "../access-control/index.ts";
 import {

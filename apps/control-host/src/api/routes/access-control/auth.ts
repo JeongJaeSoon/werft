@@ -60,7 +60,6 @@ import {
   passwordLoginAccepted,
   passwordResetIssueDenial,
   permissionEffect,
-  photoUrlOf,
   type ResolvedWebSession,
   requirePermitted,
   SessionServiceError,
@@ -1408,9 +1407,6 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         session,
         primaryOwner,
       );
-      const photoVersion = await storageMapped(
-        async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
-      );
       const { subject } = context.get("caller");
       // The same: the reads it explains are each refused on their own.
       const slackAccount = await deps.authorization
@@ -1435,7 +1431,6 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           id: session.userId,
           email: session.email,
           display_name: session.displayName,
-          ...photoUrlOf(session.userId, photoVersion),
           locale: session.locale,
           primary_owner: primaryOwner,
           ...notices,

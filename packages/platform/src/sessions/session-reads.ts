@@ -26,6 +26,7 @@ import {
   type Caller,
   hiddenFromAudit,
   NOT_FOUND,
+  refusalReasonOf,
   requirePermitted,
   requireSessionRead,
   wouldAllow,
@@ -76,6 +77,7 @@ import {
   targetsHidden,
   withoutNames,
 } from "./receipt-agent-refs.ts";
+import { controlAccess } from "./session-control-access.ts";
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
@@ -323,10 +325,7 @@ export function sessionDetails(
       ...(await launchRecordsAccess(authorization, actor, detail)),
       isolation_level: running_runtime ? levelOfRuntime(running_runtime) : null,
       ...(await renameAccess(authorization, actor, sessionId)),
-      controllable: await wouldAllow(authorization, actor, "session.control", {
-        kind: "session",
-        id: sessionId,
-      }),
+      ...(await controlAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
         detail.attention ??
@@ -791,71 +790,70 @@ export function sessionReads(
       // missing one.
       let hidden: Awaited<ReturnType<SessionReader["hiddenAgentRefs"]>> | null =
         null;
-      // Answers as a receipt that is not there does, permission refusal
-      // included (an agent key may hold sessions:read and still be refused).
+      // The one answer for a receipt that is not there and one the caller may
+      // not read, by who asks alone: a key without the scope or whose
+      // creator is gone is refused, whatever it asked for. A key of one agent
+      // reads no receipt outside it, so for it no session at all is no
+      // refusal.
       const notThere = async (): Promise<never> => {
         await requirePermitted(authorization, actor, "session.read", {
           kind: "session",
           id: null,
+        }).catch((error: unknown) => {
+          if (refusalReasonOf(error) !== "agent_ceiling") throw error;
         });
         throw NOT_FOUND();
       };
+      if (receipt === null) return notThere();
       const onWorkspace = { kind: "workspace", id: actor.ownerId } as const;
-      if (receipt !== null) {
-        // As GET /v1/members/{user_id}/api-keys: a person's key is there for
-        // them and for who manages members.
-        if (
-          onAnothersKey(receipt, viewerOf(actor).userId) &&
-          !(await wouldAllow(
-            authorization,
-            actor,
-            "member.manage",
-            onWorkspace,
-          ))
-        ) {
-          return notThere();
-        }
-        // Asked apart from the ids below: the receipt's actor may be another
-        // agent, whose being hidden does not hide the routine.
-        const routineId = targetRoutineOf(receipt);
-        if (routineId !== null) {
-          const of = { agentIds: [], releaseIds: [], routineId };
-          const { agentIds } = await hiddenAgentRefs(actor, of);
-          if (agentIds.size > 0) return notThere();
-        }
-        const refs = agentRefsOf(receipt);
-        const sessionId =
-          "session_id" in receipt.target_ref
-            ? receipt.target_ref.session_id
-            : null;
-        if (
-          refs.agentIds.length > 0 ||
-          refs.releaseIds.length > 0 ||
-          (sessionId !== null && agentRefsRowOf(receipt) !== undefined)
-        ) {
-          hidden = await hiddenAgentRefs(actor, { ...refs, sessionId });
-          if (targetsHidden(receipt, hidden)) return notThere();
-        }
+      // As GET /v1/members/{user_id}/api-keys: a person's key is there for
+      // them and for who manages members.
+      if (
+        onAnothersKey(receipt, viewerOf(actor).userId) &&
+        !(await wouldAllow(authorization, actor, "member.manage", onWorkspace))
+      ) {
+        return notThere();
       }
-      const agentId = receipt === null ? null : settingsAgentOf(receipt);
+      // Asked apart from the ids below: the receipt's actor may be another
+      // agent, whose being hidden does not hide the routine.
+      const routineId = targetRoutineOf(receipt);
+      if (routineId !== null) {
+        const of = { agentIds: [], releaseIds: [], routineId };
+        const { agentIds } = await hiddenAgentRefs(actor, of);
+        if (agentIds.size > 0) return notThere();
+      }
+      const refs = agentRefsOf(receipt);
+      const sessionId =
+        "session_id" in receipt.target_ref
+          ? receipt.target_ref.session_id
+          : null;
+      if (
+        refs.agentIds.length > 0 ||
+        refs.releaseIds.length > 0 ||
+        (sessionId !== null && agentRefsRowOf(receipt) !== undefined)
+      ) {
+        hidden = await hiddenAgentRefs(actor, { ...refs, sessionId });
+        if (targetsHidden(receipt, hidden)) return notThere();
+      }
+      const agentId = settingsAgentOf(receipt);
       // A binding receipt is read as its agent's settings, so it hides with it.
       if (agentId !== null && hidden?.agentIds.has(agentId.toLowerCase())) {
         return notThere();
       }
-      await (agentId === null
-        ? requirePermitted(authorization, actor, "session.read", {
-            kind: "session",
-            id:
-              receipt && "session_id" in receipt.target_ref
-                ? receipt.target_ref.session_id
-                : null,
-          })
-        : requirePermitted(authorization, actor, "agent.settings_read", {
-            kind: "agent",
-            id: agentId,
-          }));
-      if (!receipt) {
-        throw NOT_FOUND();
+      try {
+        await (agentId === null
+          ? requirePermitted(authorization, actor, "session.read", {
+              kind: "session",
+              id: sessionId,
+            })
+          : requirePermitted(authorization, actor, "agent.settings_read", {
+              kind: "agent",
+              id: agentId,
+            }));
+      } catch (error) {
+        // A session cleaned up or hidden keeps its own words.
+        if (refusalReasonOf(error) === null) throw error;
+        return notThere();
       }
       const masked = await withOwnAccountReason(
         hidden === null ? receipt : maskAgentRefs(receipt, hidden),

@@ -578,7 +578,9 @@ export function topicTurnContexts(
     // A DM is its one person's.
     if (conversation.kind === "dm") return "internal";
     const heard = await source.channelHeard(conversation);
-    return heard === null ? null : sharingNow({ ...heard, ...conversation });
+    return heard === null
+      ? null
+      : sharingNow({ ...heard, ...conversation }, "recall");
   }
 
   return {

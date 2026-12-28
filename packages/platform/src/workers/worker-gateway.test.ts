@@ -2285,7 +2285,10 @@ describe("WorkerGateway", () => {
         }),
         catalog: testCatalog(),
         checkpoints: acceptAllCheckpoints,
-        werftMcp: { grantKey: new Uint8Array(32).fill(7), tools: [] },
+        werftMcp: {
+          grantKey: async () => new Uint8Array(32).fill(7),
+          tools: [],
+        },
         options: {
           sessionBudget: { costUsd: 1_000, tokens: null },
           leaseTtlMs: 30_000,

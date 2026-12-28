@@ -1,5 +1,4 @@
 import {
-  apiErrorResponseSchema,
   type ChannelReadTool,
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
   CONVERSATION_RUNTIME_ROUTES,
@@ -14,12 +13,14 @@ import {
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
   type ConversationScheduledWorkToolResponse,
+  type ConversationToolRefusalRead,
   type ConversationTurnId,
   type ConversationTurnResult,
   type ConversationTurnTake,
   type ConversationWaitToolResponse,
   conversationHeartbeatResponseSchema,
   conversationNextTurnResponseSchema,
+  conversationToolRefusalReadSchema,
   conversationTurnResultResponseSchema,
   type SCHEDULED_WORK_TOOL,
   type ScheduledWorkToolArgs,
@@ -33,7 +34,7 @@ import type {
   FollowUpToolArgs,
 } from "@werft-ai/contracts/follow-ups";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
-import { isTransientStatus } from "../gateway-client.ts";
+import { isTransientStatus, readApiError } from "../gateway-client.ts";
 import { messageOf } from "../message-of.ts";
 
 /** A repository read tool the control host serves now, by name. */
@@ -82,13 +83,21 @@ export interface ConversationTurnSource {
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
     call: ConversationReadCall,
     signal: AbortSignal,
-  ): Promise<ConversationReadToolResponse | { outcome: "turn_not_held" }>;
+  ): Promise<
+    | ConversationReadToolResponse
+    | ConversationToolRefusalRead
+    | { outcome: "turn_not_held" }
+  >;
   /** One decision tool call, as readTool. */
   decisionTool(
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
     decision: ConversationDecision,
     signal: AbortSignal,
-  ): Promise<ConversationDecisionToolResponse | { outcome: "turn_not_held" }>;
+  ): Promise<
+    | ConversationDecisionToolResponse
+    | ConversationToolRefusalRead
+    | { outcome: "turn_not_held" }
+  >;
   /** One follow-up tool call, as readTool. */
   followUpTool(
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
@@ -213,6 +222,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "instructions_bytes",
           "hide_ask",
           "beats_at_once",
+          "memory_folders",
           "telemetry",
           "left_out_tools",
         ] satisfies ConversationTurnTake[],
@@ -258,7 +268,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
     call: ConversationReadCall,
     signal: AbortSignal,
-  ): Promise<ConversationReadToolResponse | { outcome: "turn_not_held" }> {
+  ) {
     return this.callTool("/read-tool", turn, call, signal);
   }
 
@@ -266,7 +276,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
     decision: ConversationDecision,
     signal: AbortSignal,
-  ): Promise<ConversationDecisionToolResponse | { outcome: "turn_not_held" }> {
+  ) {
     return this.callTool("/decision-tool", turn, { decision }, signal);
   }
 
@@ -327,7 +337,11 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
     call: object,
     signal: AbortSignal,
-  ): Promise<ToolAnswer<Path> | { outcome: "turn_not_held" }> {
+  ): Promise<
+    | ToolAnswer<Path>
+    | ConversationToolRefusalRead
+    | { outcome: "turn_not_held" }
+  > {
     const response = await this.post(
       path,
       {
@@ -342,9 +356,12 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       ]),
     );
     if (response.ok) {
-      return CONVERSATION_RUNTIME_ROUTES[path].response.parse(
-        await response.json(),
-      ) as ToolAnswer<Path>;
+      const body: unknown = await response.json();
+      const answer = CONVERSATION_RUNTIME_ROUTES[path].response.safeParse(body);
+      if (answer.success) return answer.data as ToolAnswer<Path>;
+      const refused = conversationToolRefusalReadSchema.safeParse(body);
+      if (refused.success) return refused.data;
+      throw answer.error;
     }
     if ([403, 404, 409].includes(response.status)) {
       await response.body?.cancel();
@@ -392,15 +409,13 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
 export async function refusal(
   response: Response,
 ): Promise<WorkerGatewayRequestError> {
-  const parsed = apiErrorResponseSchema.safeParse(
-    await response.json().catch(() => null),
-  );
   const { status } = response;
+  const error = readApiError(status, await response.json().catch(() => null));
   return new WorkerGatewayRequestError(
     status,
-    parsed.success ? parsed.data.error.code : null,
-    `The control host answered ${status}${parsed.success ? ` ${parsed.data.error.code}` : ""}`,
-    parsed.success ? parsed.data.error.retryable : isTransientStatus(status),
-    parsed.success ? parsed.data.error.details : undefined,
+    error?.code ?? null,
+    `The control host answered ${status}${error ? ` ${error.code}` : ""}`,
+    error?.retryable ?? isTransientStatus(status),
+    error?.details,
   );
 }

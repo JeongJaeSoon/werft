@@ -5,6 +5,7 @@ import type {
   SurfaceMembershipState,
 } from "@werft-ai/contracts";
 import type {
+  ChangeSurfaceBindingInput,
   Principal,
   SurfaceBindingAdmin,
   SurfaceBindingRecord,
@@ -17,6 +18,7 @@ import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { bindingModeRead } from "./dm-rows.ts";
+import { workspaceSharedChannelUses } from "./shared-channel-use.ts";
 
 // The statuses a deletion or a lost channel changes: a binding in use, one
 // waiting, one the bot left. A revoked, gone or legacy row stays.
@@ -37,12 +39,17 @@ export const savedOver = {
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
   emergencyStopReason: surfaceBindings.emergencyStopReason,
   externalShared: surfaceBindings.externalShared,
+  sharedOrganizations: surfaceBindings.sharedOrganizations,
+  sharedTools: surfaceBindings.sharedTools,
+  sharedFiles: surfaceBindings.sharedFiles,
 };
 
 type SetInput = Parameters<SurfaceBindingAdmin["set"]>[0];
 type Settings = Pick<SetInput, "mode" | "home" | "ceiling">;
 /** A `set`, or a `change`, which leaves out what it keeps. */
-export type SaveInput = Omit<SetInput, keyof Settings> & Partial<Settings>;
+export type SaveInput = Omit<SetInput, keyof Settings> &
+  Partial<Settings> &
+  Pick<ChangeSurfaceBindingInput, "sharedTools" | "sharedFiles">;
 
 /**
  * The settings a save writes: what it leaves out is kept from the row as it
@@ -134,24 +141,55 @@ export const agentAccountOn = () => sql<boolean>`(
     false))`;
 
 /**
- * The switch as a save writes it: unsent keeps the channel's (a new row is
- * set by no one), and it is never turned on where Slack last said
- * another organization shares the channel. Turning it on is the one thing that
- * ends a pause a guest caused; any other save leaves the pause as it is.
+ * The channel's switches as a save writes them; an unsent one keeps what the
+ * channel has (a new row is set by no one). The agent account is never turned
+ * on where Slack last said another organization shares the channel, and turning
+ * it on is the one thing that ends a pause a guest caused. Connected tools and
+ * files are turned on only there, for the organizations Slack named, and only
+ * as far as the workspace allows.
  */
-export function agentAccountWrite(
-  sent: boolean | undefined,
-  current: { externalShared: boolean } | undefined,
-):
-  | { agentAccount?: boolean; agentAccountGuestPausedAt?: null }
-  | "external_shared" {
-  if (sent === true && current?.externalShared === true) {
-    return "external_shared";
+export async function switchesWrite(
+  tx: Database,
+  workspaceId: string,
+  sent: Pick<SaveInput, "agentAccount" | "sharedTools" | "sharedFiles">,
+  current:
+    | { externalShared: boolean; sharedOrganizations: string[] | null }
+    | undefined,
+): Promise<
+  | {
+      agentAccount?: boolean;
+      agentAccountGuestPausedAt?: null;
+      sharedTools?: boolean;
+      sharedFiles?: boolean;
+    }
+  | {
+      outcome:
+        | "external_shared"
+        | "not_shared"
+        | "sharing_unknown"
+        | "workspace_off";
+    }
+> {
+  const { agentAccount, sharedTools, sharedFiles } = sent;
+  if (agentAccount && current?.externalShared === true) {
+    return { outcome: "external_shared" };
   }
-  if (sent === true) {
-    return { agentAccount: true, agentAccountGuestPausedAt: null };
+  if (sharedTools || sharedFiles) {
+    if (!current?.externalShared) return { outcome: "not_shared" };
+    if (!current.sharedOrganizations?.length) {
+      return { outcome: "sharing_unknown" };
+    }
+    const allowed = await workspaceSharedChannelUses(tx, workspaceId);
+    if ((sharedTools && !allowed.tools) || (sharedFiles && !allowed.files)) {
+      return { outcome: "workspace_off" };
+    }
   }
-  return sent === undefined ? {} : { agentAccount: sent };
+  return {
+    ...(agentAccount === undefined ? {} : { agentAccount }),
+    ...(agentAccount ? { agentAccountGuestPausedAt: null } : {}),
+    ...(sharedTools === undefined ? {} : { sharedTools }),
+    ...(sharedFiles === undefined ? {} : { sharedFiles }),
+  };
 }
 
 type ReceiptOperation =
@@ -199,6 +237,8 @@ export async function writeReceipt(
       report_mode: binding.reportMode,
       home: binding.home,
       agent_account: binding.agentAccount,
+      shared_tools: binding.sharedTools,
+      shared_files: binding.sharedFiles,
       ceiling: binding.ceiling,
       status: binding.status,
       revision: binding.revision,
@@ -233,6 +273,11 @@ export const bindingColumns = {
   muted: surfaceBindings.muted,
   externalShared: surfaceBindings.externalShared,
   sharingObservedAt: surfaceBindings.externalSharedAt,
+  sharedTools: surfaceBindings.sharedTools,
+  sharedFiles: surfaceBindings.sharedFiles,
+  sharedCalls: sql<boolean>`coalesce((
+    SELECT (w.settings ->> 'shared_channel_calls')::boolean FROM workspaces w
+    WHERE w.id = ${surfaceBindings.workspaceId}), true)`,
   emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
   emergencyStopReason: surfaceBindings.emergencyStopReason,

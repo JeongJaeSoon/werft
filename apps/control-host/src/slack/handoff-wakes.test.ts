@@ -3,10 +3,11 @@
 // turn's lease and report, and the stops are the real ones.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type {
-  ConversationTopicId,
-  ConversationTurnId,
-  HandoffId,
+import {
+  type ConversationTopicId,
+  type ConversationTurnId,
+  type HandoffId,
+  SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -24,6 +25,7 @@ import {
   HAND_OFF_TOOL,
   HANDOFF_AGENTS_TOOL,
   READ_HANDOFFS_TOOL,
+  RETURNS_LATE_MS,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -629,6 +631,13 @@ describe("[보안] as it comes back, the server asks again", () => {
       },
     ],
     [
+      "another organization came into the channel since the work was handed on",
+      () =>
+        sql(
+          "UPDATE surface_bindings SET external_shared = true, shared_since = now()",
+        ),
+    ],
+    [
       "the person who asked was deactivated",
       () =>
         sql(
@@ -737,6 +746,28 @@ describe("[보안] as it comes back, the server asks again", () => {
     },
   );
 
+  test("[보안] in a channel Slack never tells of, it is given up late, and the thread hears so once", async () => {
+    const { thread } = await cameBack();
+    h.now.sharing = null;
+    const said = async () =>
+      (
+        await w.client.query<{ thread_ts: string }>(
+          "SELECT thread_ts FROM slack_outbox WHERE body ->> 'text' = $1",
+          [SLACK_NOTICE_MESSAGES.en.returnsUnconfirmed],
+        )
+      ).rows;
+    expect(await h.wakes()).toEqual(QUIET);
+    expect(await said()).toEqual([]);
+    await sql(
+      "UPDATE agent_handoffs SET ended_at = now() - make_interval(secs => $1)",
+      RETURNS_LATE_MS / 1000 + 1,
+    );
+    expect(await h.wakes()).toEqual({ ...QUIET, given_up: 1 });
+    expect(await h.wakes()).toEqual(QUIET);
+    expect(await said()).toEqual([{ thread_ts: thread.threadTs }]);
+    expect(await wokenTurns()).toBe(0);
+  });
+
   test("the post that asked is deleted: nothing of the work is told", async () => {
     const { asked } = await cameBack();
     await markDeleted(asked.ts);
@@ -754,6 +785,8 @@ describe("what the giver's thread is shown of it", () => {
     turnId: ConversationTurnId,
     args: Record<string, unknown> = {},
   ) => h.within(turnId, (held) => h.call(held, READ_HANDOFFS_TOOL, args));
+  /** What is said beside the handoff's own ID, whose digits are random. */
+  const besideId = (text: string, id: string) => text.replaceAll(id, "");
 
   test("a later turn there reads it; a turn of another thread finds nothing", async () => {
     const { thread, id } = await cameBack();
@@ -765,9 +798,8 @@ describe("what the giver's thread is shown of it", () => {
       "It came to 412.",
     );
     const other = await w.askedTurn((await w.newThread()).topicId);
-    expect((await read(other.turnId, { handoff_id: id })).text).not.toContain(
-      "412",
-    );
+    const elsewhere = await read(other.turnId, { handoff_id: id });
+    expect(besideId(elsewhere.text, id)).not.toContain("412");
     expect((await read(other.turnId)).text).toBe(
       "Nothing was handed on from here.",
     );
@@ -790,7 +822,7 @@ describe("what the giver's thread is shown of it", () => {
       expect(text).toContain("third quarter");
       expect(text).toContain("It did the work.");
       expect(text).toContain("another organization may read the channel");
-      expect(text).not.toContain("It came to 412");
+      expect(besideId(text, id)).not.toContain("412");
       expect((await read(later.turnId)).text).toContain(id);
       h.now.sharing = "internal";
       expect((await read(later.turnId, { handoff_id: id })).text).toContain(
@@ -829,7 +861,7 @@ describe("what the giver's thread is shown of it", () => {
     const later = await w.askedTurn(thread.topicId);
     const { text } = await read(later.turnId, { handoff_id: id });
     expect(text).toContain(id);
-    expect(text).not.toContain("It came to 412");
+    expect(besideId(text, id)).not.toContain("412");
     expect(text).not.toContain("third quarter");
   });
 
@@ -887,7 +919,7 @@ describe("a stop reaches the work handed on from a thread", () => {
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: { text: "Stopped." },
+    body: { tells: "workStopped" as const, text: "Stopped." },
     dedupeKey: onceKey,
   });
 

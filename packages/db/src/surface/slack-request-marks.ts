@@ -23,6 +23,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { stoppedInChannel } from "./emergency-stop-hold.ts";
+import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 
 // The one emoji on a message that asked for work: what it should be is read
@@ -190,6 +191,8 @@ const GIVEN_UP = sql.raw(
  */
 export const marksAsTheyStand = (db: Database, which: SQL) => sql`
   SELECT marks.*, CASE
+      -- Before the stop: it keeps an emoji there that calls turned off take off.
+      WHEN marks.calls_off THEN ${NONE}
       -- Stopped in an emergency there, the agent puts none on, and nothing it
       -- was at is at work.
       WHEN marks.held THEN CASE WHEN ${EYES} = ANY(marks.placed)
@@ -254,6 +257,7 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
       -- A DM's thread is its person's alone, whoever else sees the session.
       m.channel_id NOT LIKE 'D%'
         AND ${leftItsThread(sessionAlias("s"))} AS left_thread,
+      ${callsTurnedOff(sql`m.installation_id`, sql`m.channel_id`)} AS calls_off,
       CASE WHEN e.session_id IS NOT NULL THEN ${standing(db)} END AS state,
       asked.status AS asked_turn, asked.sequence AS asked_sequence,
       -- Asked for again in the session since, by another message.

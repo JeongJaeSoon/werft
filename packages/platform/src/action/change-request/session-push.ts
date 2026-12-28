@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PushReasonCode, PushRefusal } from "@werft-ai/contracts";
-import type { AuthorizationPolicy } from "../../access-control/index.ts";
+import type {
+  AuthorizationPolicy,
+  SessionToolsGate,
+} from "../../access-control/index.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusedCallActor } from "../../workers/index.ts";
@@ -13,7 +16,7 @@ import type {
   SessionPushBy,
   SessionPushRecords,
 } from "../ports/session-pushes.ts";
-import { REQUESTER_REFUSAL_HINTS } from "../tools/dispatch.ts";
+import { gitHubCallRefusal } from "../tools/dispatch.ts";
 import { actorFor, sessionBoundAuthorization } from "../tools/session-bound.ts";
 import type { SessionPushPolicy } from "./push-policy.ts";
 import type { PushLogger, PushSender, PushTarget } from "./push-sender.ts";
@@ -59,6 +62,7 @@ export function createSessionPush(deps: {
     GitHubMcpStore,
     "sessionState" | "recordToolCall" | "recordRequesterRefusal"
   >;
+  tools: SessionToolsGate;
   /** Why the App's name is not lent to the attempt now; null when it is. */
   lendRefusal(attempt: Attempt): Promise<keyof typeof LEND_REFUSALS | null>;
   policy(authorization: AuthorizationPolicy): SessionPushPolicy;
@@ -81,6 +85,8 @@ export function createSessionPush(deps: {
    */
   async function judge(attempt: Attempt, repositoryId: string) {
     const { sessionId, attemptId } = attempt;
+    // First: it may wait for Slack, and who takes part is read as of after.
+    const tools = await deps.tools({ sessionId });
     const [state, notLent] = await Promise.all([
       store.sessionState(sessionId, attemptId),
       deps.lendRefusal(attempt),
@@ -92,8 +98,9 @@ export function createSessionPush(deps: {
     if (state.readsOnly) {
       return { refused: "a look-around run only reads" };
     }
-    if (state.requesterRefusal !== null) {
-      const message = REQUESTER_REFUSAL_HINTS[state.requesterRefusal];
+    const lent = gitHubCallRefusal(state.requesterRefusal, tools.refused);
+    if (lent !== null) {
+      const { reason, message } = lent;
       await store.recordRequesterRefusal({
         ownerId: state.ownerId,
         sessionId,
@@ -101,8 +108,8 @@ export function createSessionPush(deps: {
         tool: GIT_PUSH,
         turnId: state.turnId,
         agentId: state.agentId,
-        actor: refusedCallActor(state.requesterRefusal, state.actor),
-        reason: state.requesterRefusal,
+        actor: refusedCallActor(reason, state.actor),
+        reason,
         message,
       });
       return { refused: message };

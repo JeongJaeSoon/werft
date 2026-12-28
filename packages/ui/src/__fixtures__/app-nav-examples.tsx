@@ -131,14 +131,7 @@ function AllLink({
 
 // An agent's tile; a person's avatar is round.
 function tile(initials: string): JSX.Element {
-  return (
-    <Avatar
-      shape="square"
-      tone={1}
-      initials={initials}
-      className="rounded-[var(--werft-radius-sm)]"
-    />
-  );
+  return <Avatar shape="square" initials={initials} />;
 }
 
 const STATUS_NAME: Record<StatusDotStatus, string> = {
@@ -209,7 +202,7 @@ function Shell({
         <AppNavFoot>
           {foot}
           <AppNavItem
-            icon={<Avatar tone={2} initials="서윤" />}
+            icon={<Avatar initials="서윤" />}
             end={<span className="text-subtle-foreground">어드민</span>}
             asChild={true}
           >

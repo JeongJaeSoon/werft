@@ -13,8 +13,7 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { Hono } from "hono";
 import type { ApiEnvironment } from "../api/app.ts";
 import { requestDeadline } from "../api/deadline.ts";
-import { boundedTurns } from "./bounded-process.ts";
-import { gitleaksScanner } from "./gitleaks.ts";
+import { boundedTurns, runBounded } from "./bounded-process.ts";
 
 const never = new Promise<never>(() => {});
 
@@ -102,6 +101,18 @@ describe("boundedTurns", () => {
   });
 });
 
+test("a run whose leader is gone but whose child holds the pipes ends at its time limit", async () => {
+  const started = performance.now();
+  const run = await runBounded(
+    "/bin/sh",
+    ["-c", "/bin/sleep 3 &\nexit 0"],
+    tmpdir(),
+    { name: "check", timeoutMs: 200, reportLimitBytes: 1024 },
+  );
+  expect(run).toMatchObject({ kind: "failed", reason: "timeout" });
+  expect(performance.now() - started).toBeLessThan(2000);
+});
+
 // The 30 s upload deadline and the checks' times, all at a fifth: the margin
 // before the deadline (LEAVES_BEFORE_DEADLINE_MS) stays a real second.
 describe("a check that has its turn and runs past the request deadline", () => {
@@ -110,7 +121,7 @@ describe("a check that has its turn and runs past the request deadline", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   let made = 0;
 
-  /** A stand-in for gitleaks; `body` is what it does after it logs its start. */
+  /** A stand-in for a check; `body` is what it does after it logs its start. */
   function stand(body: string) {
     const id = ++made;
     const log = join(dir, `pids-${id}`);
@@ -129,13 +140,23 @@ describe("a check that has its turn and runs past the request deadline", () => {
       ].join("\n"),
     );
     chmodSync(path, 0o755);
+    const inTurn = boundedTurns(2);
     return {
-      scanner: gitleaksScanner({
-        executable: path,
-        scratchRoot: dir,
-        // Longer than any check here: only the deadline may stop one.
-        timeoutMs: 60_000,
-      }),
+      check: () =>
+        inTurn<string>(
+          undefined,
+          () => "timeout",
+          async (limitMs) => {
+            const run = await runBounded(path, [], dir, {
+              name: "check",
+              // Longer than any check here: only the deadline may stop one.
+              timeoutMs: Math.min(60_000, limitMs),
+              reportLimitBytes: 1024,
+            });
+            if (run.kind === "failed") return run.reason;
+            return run.code === 0 ? "judged" : "tool_failed";
+          },
+        ),
       started: () => readFileSync(log, "utf8").trim().split("\n").map(Number),
       concurrent: () =>
         readFileSync(counts, "utf8").trim().split("\n").map(Number),
@@ -144,7 +165,7 @@ describe("a check that has its turn and runs past the request deadline", () => {
 
   /** `count` uploads at once; each is `earlierMs` into its request when it asks for the check. */
   async function uploads(
-    scanner: ReturnType<typeof stand>["scanner"],
+    check: ReturnType<typeof stand>["check"],
     count: number,
     earlierMs = 0,
   ) {
@@ -159,10 +180,10 @@ describe("a check that has its turn and runs past the request deadline", () => {
     );
     app.get("/upload", async (context) => {
       await new Promise((resolve) => setTimeout(resolve, earlierMs));
-      const scan = await scanner.scan([]);
+      const answer = await check();
       await new Promise((resolve) => setTimeout(resolve, 100));
       return context.text(
-        scan.kind === "failed" ? `gate_unavailable:${scan.reason}` : "judged",
+        answer === "judged" ? answer : `gate_unavailable:${answer}`,
       );
     });
     app.onError((error, context) => context.text(error.message, 503));
@@ -190,7 +211,7 @@ describe("a check that has its turn and runs past the request deadline", () => {
 
   test("a third and fourth upload behind a 20 s check answer gate_unavailable, not the deadline's 503", async () => {
     const check = stand("/bin/sleep 4\nprintf '[]'");
-    const answers = await uploads(check.scanner, 4);
+    const answers = await uploads(check.check, 4);
     expect(answers).toEqual([
       "200 gate_unavailable:timeout",
       "200 gate_unavailable:timeout",
@@ -205,7 +226,7 @@ describe("a check that has its turn and runs past the request deadline", () => {
   test("a lone 25 s check that outlasts what its request has left answers gate_unavailable", async () => {
     const check = stand("/bin/sleep 5.5\nprintf '[]'");
     const started = performance.now();
-    const answers = await uploads(check.scanner, 1, 1_000);
+    const answers = await uploads(check.check, 1, 1_000);
     expect(answers).toEqual(["200 gate_unavailable:timeout"]);
     expect(performance.now() - started).toBeLessThan(DEADLINE_MS);
     expect(await gone(check.started())).toEqual([]);
@@ -213,7 +234,7 @@ describe("a check that has its turn and runs past the request deadline", () => {
 
   test("a fifth upload behind 11 s slow failures answers gate_unavailable, not the deadline's 503", async () => {
     const check = stand("/bin/sleep 2.2\nexit 1");
-    const answers = await uploads(check.scanner, 5);
+    const answers = await uploads(check.check, 5);
     expect(answers).toEqual([
       "200 gate_unavailable:timeout",
       "200 gate_unavailable:tool_failed",

@@ -421,10 +421,12 @@ describe("noteNoApprover in a session's Slack thread", () => {
       const channel = byKey[`no_approver:${w.linkId}:toolu_channel`];
       const admin = byKey[`no_approver:${w.linkId}:toolu_admin`];
       expect(channel?.body).toEqual({
+        tells: "noApproverChannel",
         text: GOLDEN[language].noApproverChannel,
         locale: language,
       });
       expect(admin?.body).toEqual({
+        tells: "noApprover",
         text: GOLDEN[language].noApprover,
         locale: language,
       });
@@ -445,6 +447,7 @@ describe("noteNoApprover in a session's Slack thread", () => {
       await w.note("toolu_default", "scheduled");
       expect((await w.outbox()).map((row) => row.body)).toEqual([
         {
+          tells: "noApprover",
           text: GOLDEN[DEFAULT_USER_LOCALE].noApprover,
           locale: DEFAULT_USER_LOCALE,
         },

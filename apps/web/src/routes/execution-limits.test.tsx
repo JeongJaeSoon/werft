@@ -5,7 +5,6 @@ import {
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfig,
   type InstallationConfigKey,
-  installationConfigEnvOf,
   installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
 import { withQueryScope } from "@werft-ai/core";
@@ -266,7 +265,7 @@ describe("the page", () => {
       ["wait", "30분"],
       ["idle", "2분"],
       ["tokens", "제한 없음"],
-      ["cost", "25 USD"],
+      ["cost", "$25.00"],
       ["share", "25%"],
       ["warmSeats", "0개"],
       ["hold", "2분"],
@@ -417,7 +416,7 @@ describe("changing one value", () => {
 
   test.each([
     ["wait", "0", "1초부터 7일까지 적으세요. 1초 단위까지 적을 수 있습니다."],
-    ["cost", "0", "0 USD보다 크고 1,000,000 USD보다 크지 않은 값을 적으세요."],
+    ["cost", "0", "$0.00보다 크고 $1,000,000.00보다 크지 않은 값을 적으세요."],
     [
       "cleanup",
       "29",
@@ -589,7 +588,7 @@ describe("the budget month's time zone", () => {
       budget_time_zone_change: { previous: "UTC", applies_from: applies },
     });
     expect((await rowOf("budgetTimeZone")).textContent).toContain(
-      `Asia/Seoul은 ${formatTimestamp(applies, "ko")}부터 달을 나눕니다. 그 전까지는 UTC 기준입니다.`,
+      `${formatTimestamp(applies, "ko")}부터 Asia/Seoul 시간대로 달을 나눕니다. 그 전까지는 UTC 기준입니다.`,
     );
   });
 
@@ -994,11 +993,8 @@ describe("the page's data", () => {
   test("each variable name and range equals the contract's", () => {
     for (const name of NAMES) {
       const { key, env, rule } = limitOf(name);
-      // A row blocked by a carry still names its variable, carried or no more.
-      expect([name, env]).toEqual([
-        name,
-        installationConfigEnvOf(key) ?? installationConfigRemovedEnvOf(key),
-      ]);
+      // A row an earlier migrate blocked still names its variable.
+      expect([name, env]).toEqual([name, installationConfigRemovedEnvOf(key)]);
       const { schema, default: fallback } = INSTALLATION_CONFIG[key];
       const takes = (value: unknown) => schema.safeParse(value).success;
       // The default survives the dialog it opens in.
@@ -1104,12 +1100,18 @@ test("the wait for new package versions names what it applies to and what it doe
     executionLimitsEn,
     executionLimitsJa,
   ]) {
-    for (const held of ["npm", "PyPI", "RubyGems", "Go"]) {
+    for (const held of [
+      "npm",
+      "PyPI",
+      "RubyGems",
+      "Go",
+      "crates.io",
+      "Maven Central",
+    ]) {
       expect(words["limits.packageAge.hint"]).toContain(held);
+      expect(words["limits.packageAge.detail"]).not.toContain(held);
     }
-    for (const free of ["crates.io", "Maven", "GitHub"]) {
-      expect(words["limits.packageAge.detail"]).toContain(free);
-    }
+    expect(words["limits.packageAge.detail"]).toContain("GitHub");
   }
 });
 

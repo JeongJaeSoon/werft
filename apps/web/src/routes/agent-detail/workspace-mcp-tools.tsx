@@ -10,7 +10,6 @@ import {
   RowListItem,
   Text,
 } from "@werft-ai/ui";
-import { ChevronRight } from "lucide-react";
 import { useId } from "react";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { TOOL_DEFAULT_LINE } from "../workspace-mcp-tools.tsx";
@@ -35,17 +34,11 @@ export function AgentWorkspaceMcpTools({
   const titleId = useId();
   if (server.tools.length === 0) return null;
   return (
-    <details className="group flex flex-col" aria-labelledby={titleId}>
-      <summary className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-2 rounded-control [&::-webkit-details-marker]:hidden">
-        <ChevronRight
-          aria-hidden="true"
-          className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
-        />
-        <Text as="span" weight="medium" id={titleId}>
-          {t("agentWorkspaceMcp.tools.title")}
-        </Text>
-      </summary>
-      <div className="flex flex-col gap-3 pt-2">
+    <section className="flex flex-col gap-2" aria-labelledby={titleId}>
+      <Text as="span" weight="medium" id={titleId}>
+        {t("agentWorkspaceMcp.tools.title")}
+      </Text>
+      <div className="flex flex-col gap-3">
         <Text as="p" variant="sub">
           {t(TOOL_DEFAULT_LINE[server.tool_default])}
         </Text>
@@ -101,6 +94,6 @@ export function AgentWorkspaceMcpTools({
           ))}
         </RowList>
       </div>
-    </details>
+    </section>
   );
 }

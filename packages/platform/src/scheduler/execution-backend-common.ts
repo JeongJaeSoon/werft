@@ -109,10 +109,10 @@ export function withoutSecrets(
 ): unknown {
   if (!(error instanceof Error)) return error;
   const scrubber = new SecretScrubber(secrets);
-  error.message = scrubber.scrub(error.message);
+  error.message = scrubber.forLog(error.message);
   if (error instanceof BackendApiError) {
     // `body` is a readonly field in the type, not in the object.
-    Object.assign(error, { body: scrubber.scrub(error.body) });
+    Object.assign(error, { body: scrubber.forLog(error.body) });
   }
   return error;
 }

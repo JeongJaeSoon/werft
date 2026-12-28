@@ -1,29 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
-import {
-  BEFORE_PROFILE_REMOVAL,
-  migrationsThrough,
-} from "./testing/migrations-through.ts";
 
 /**
- * The counters migration session_data_rollups keeps by trigger, against the
- * full aggregations /metrics and installation usage ran before it: after
- * every kind of write they must say the same.
+ * The counters kept by trigger, against the full aggregations /metrics and
+ * installation usage ran before them: after every kind of write they must say
+ * the same.
  */
 
 const clients: PGlite[] = [];
-const folders: string[] = [];
 
 afterEach(async () => {
   await Promise.all(clients.splice(0).map((client) => client.close()));
-  for (const folder of folders.splice(0)) {
-    rmSync(folder, { recursive: true, force: true });
-  }
 });
 
 async function database(): Promise<PGlite> {
@@ -291,42 +279,6 @@ describe("session data rollups", () => {
     await client.query(`TRUNCATE checkpoint_outputs`);
     await expectOutputsCounted(client);
     expect(await rows(client, KEPT_COUNTED)).toEqual([{ bytes: 0 }]);
-  });
-
-  test("the migration counts the rows written before it", async () => {
-    const tag = readJournal(MIGRATIONS_FOLDER).find((entry) =>
-      entry.tag.endsWith("_session_data_rollups"),
-    )?.tag;
-    if (!tag) throw new Error("session_data_rollups is not in the journal");
-    const before = migrationsThrough(tag, { exclusive: true });
-    folders.push(before);
-
-    const client = new PGlite();
-    clients.push(client);
-    const db = drizzle(client);
-    await migrate(db, { migrationsFolder: before });
-
-    const sessionId = await session(client);
-    const usageAt = { sessionId, attemptId: await attempt(client, sessionId) };
-    await toolCalls(client, sessionId, [
-      { name: "Bash", outcome: "ok", createdAt: "2026-10-01T00:00:00Z" },
-      { name: "Bash", outcome: "failed", createdAt: "2026-10-02T00:00:00Z" },
-    ]);
-    await usage(client, usageAt, [
-      { model: "m-a", pricedBy: "table", tokens: 10, cost: 0.5 },
-    ]);
-    await checkpoint(client, sessionId, 1, { k1: 10, k2: 20 });
-    await checkpoint(client, sessionId, 2, { k1: 10 });
-    await purge(client, sessionId, 1);
-
-    // Up to the profile removal, which empties the session tables.
-    const after = migrationsThrough(BEFORE_PROFILE_REMOVAL);
-    folders.push(after);
-    await migrate(db, { migrationsFolder: after });
-    await expectToolCallsCounted(client);
-    await expectUsageCounted(client);
-    await expectOutputsCounted(client);
-    expect(await rows(client, KEPT_COUNTED)).toEqual([{ bytes: 10 }]);
   });
 
   test("the unsettled turn counts can read the partial status index", async () => {

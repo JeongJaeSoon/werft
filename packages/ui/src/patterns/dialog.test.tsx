@@ -161,12 +161,11 @@ describe("ConfirmDialog", () => {
     expect(
       [...dialogOf(baseElement).querySelectorAll("button")].map((button) => [
         button.textContent,
-        button.classList.contains("border-transparent"),
         button.classList.contains("bg-card"),
       ]),
     ).toEqual([
-      ["확인", false, true],
-      ["다시 시도", false, false],
+      ["확인", true],
+      ["다시 시도", false],
     ]);
   });
 

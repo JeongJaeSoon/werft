@@ -4,6 +4,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresMemoryStore } from "../index.ts";
+import { memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
@@ -22,7 +23,7 @@ import {
   attemptTurnsOf,
   turnAskedFromOutside,
 } from "./attempt-requesters.ts";
-import { memoryAccessOfNext, memoryAccessSince } from "./memory-turns.ts";
+import { memoryOfNext, memorySince } from "./memory-turns.ts";
 
 // The planner's estimate of every statement that judges a turn's memory
 // access or an MCP call's account, against the cost PostgreSQL starts compiling a statement at: past
@@ -100,19 +101,28 @@ beforeAll(async () => {
     { teamId: "T1", channelId: "C1" },
   );
   conversationTurn = turnId;
+  await db
+    .update(schema.sessions)
+    .set({ parentConversationId: scope.conversation_id })
+    .where(eq(schema.sessions.id, sessionId));
   await db.execute(sql`
     INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
       conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
     VALUES (${scope.topic_id}, ${workspaceId}, ${agentId}, ${scope.conversation_id},
       'channel', 'T1', 'C1', '1.000001')`);
+  const [everyone] = await memoryFoldersOf(db, { workspaceId, agentId }, [
+    { kind: "everyone" },
+  ]);
+  if (everyone === undefined) throw new Error("no folder");
   // Three posts a turn before, and one that answers as many as there are people.
   await db.execute(sql`
     INSERT INTO turns (session_id, sequence, message, status, attempt_id, started_at,
-      requester_kind, requester_id, memory_access, sources)
+      requester_kind, requester_id, memory_access, memory_folder_ids,
+      memory_write_folder_id, sources)
     SELECT ${sessionId}, n, 'hi', CASE n WHEN ${NEXT}::int THEN 'queued' ELSE 'completed' END,
       CASE n WHEN ${NEXT}::int THEN NULL ELSE gen_random_uuid()::text END,
       CASE n WHEN ${NEXT}::int THEN NULL ELSE now() END,
-      'user', ${userId}, 'read_write',
+      'user', ${userId}, 'read_write', ARRAY[${everyone.id}::uuid], ${everyone.id}::uuid,
       jsonb_build_object('inherited', '[]'::jsonb, 'direct', (
         SELECT jsonb_agg(jsonb_build_object(
           'team_id', 'T1', 'channel_id', 'C1', 'ts', n || '.' || lpad(p::text, 6, '0')))
@@ -121,6 +131,8 @@ beforeAll(async () => {
     ON CONFLICT (session_id, sequence) DO UPDATE SET sources = excluded.sources,
       status = excluded.status, attempt_id = excluded.attempt_id,
       started_at = excluded.started_at, memory_access = excluded.memory_access,
+      memory_folder_ids = excluded.memory_folder_ids,
+      memory_write_folder_id = excluded.memory_write_folder_id,
       requester_kind = excluded.requester_kind, requester_id = excluded.requester_id`);
   await db.execute(sql`
     INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq,
@@ -290,7 +302,7 @@ describe("with who wrote each post kept", () => {
       if (long === undefined) throw new Error("no long turn");
       expect(long.textAuthors).toHaveLength(PEOPLE);
       expect(await turnAskedFromOutside(db, long)).toBe(false);
-      expect(await memoryAccessSince(db, sessionId, LONG, readers)).toBe(
+      expect((await memorySince(db, sessionId, LONG, readers)).access).toBe(
         "read_write",
       );
       const sources = conversationSources;
@@ -298,8 +310,8 @@ describe("with who wrote each post kept", () => {
       for (const read of [
         ...(await accountReads()),
         () => turnAskedFromOutside(db, long),
-        () => memoryAccessSince(db, sessionId, LONG, readers),
-        () => memoryAccessOfNext(db, sessionId, readers),
+        () => memorySince(db, sessionId, LONG, readers),
+        () => memoryOfNext(db, sessionId, readers),
         () => authorsToAsk(db, workspaceId, sources),
         () => textAuthorsFor(db, { workspaceId, sources, standings: [] }),
         () =>
@@ -327,17 +339,17 @@ for (const analyzed of [false, true]) {
     if (analyzed) await client.exec("ANALYZE");
     const readers = slackSessionPlaceParticipation;
     const { sessionId } = world;
-    expect(await memoryAccessSince(db, sessionId, LONG, readers)).toBe(
+    expect((await memorySince(db, sessionId, LONG, readers)).access).toBe(
       "read_write",
     );
     for (const read of [
       ...(await accountReads()),
-      () => memoryAccessSince(db, sessionId, 1, readers),
-      () => memoryAccessSince(db, sessionId, EARLIER, readers),
-      () => memoryAccessSince(db, sessionId, LONG, readers),
-      () => memoryAccessOfNext(db, sessionId, readers),
+      () => memorySince(db, sessionId, 1, readers),
+      () => memorySince(db, sessionId, EARLIER, readers),
+      () => memorySince(db, sessionId, LONG, readers),
+      () => memoryOfNext(db, sessionId, readers),
       () =>
-        createPostgresMemoryStore(db, "disabled").conversationAccess(
+        createPostgresMemoryStore(db, "disabled").conversationFolders(
           conversationTurn as never,
         ),
     ]) {

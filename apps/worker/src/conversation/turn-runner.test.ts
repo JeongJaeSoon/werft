@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -42,13 +43,15 @@ import {
   DECISION_ASKED_AGAIN,
   FILES_IN_TASKS_INSTRUCTIONS,
   laterInstructions,
+  NO_MEMORY_INSTRUCTIONS,
+  REMEMBER_BY_TASK_INSTRUCTIONS,
   turnInstructions,
   turnTools,
   UNCALLED_FOLLOW_UP_INSTRUCTIONS,
   UNCALLED_TURN_INSTRUCTIONS,
 } from "./turn-runner.ts";
 
-const TOKEN = ["wec", "one-call-token"].join("_");
+const TOKEN = `wec_${crypto.randomUUID()}`;
 const BUILTIN = ["Bash", "Edit", "Read", "Write"];
 
 let root: string;
@@ -135,6 +138,7 @@ describe("what a turn is told of a later time", () => {
             ...(follow_up_tools?.includes(FOLLOW_UP_TOOL)
               ? []
               : [told(...decisions, ...(wait_tools ?? []))]),
+            NO_MEMORY_INSTRUCTIONS,
           ]);
         }
       }
@@ -336,10 +340,12 @@ describe("a conversation turn that carries the agent's memory folder", () => {
   test("its new session starts with the folder laid out under the topic's home, closed to writes; a turn that carries none names none", async () => {
     const carried = conversationRuntimeTurnSchema.parse({
       ...turn,
-      memory: {
+      memory_folders: {
+        key: "f1",
+        folders: ["everyone", "channel"],
+        index: "- [Deploys](everyone/deploys.md)\n",
         files: [
-          { path: "MEMORY.md", body: "- [Deploys](project_deploys.md)\n" },
-          { path: "project_deploys.md", body: "Tuesdays.\n" },
+          { folder: "everyone", path: "deploys.md", body: "Tuesdays.\n" },
         ],
       },
     });
@@ -350,8 +356,12 @@ describe("a conversation turn that carries the agent's memory folder", () => {
       const folder = join(home, ".memory");
       expect(seen.start?.config.memoryDirectory).toBe(folder);
       expect(await readFile(join(folder, "MEMORY.md"), "utf8")).toBe(
-        "- [Deploys](project_deploys.md)\n",
+        "- [Deploys](everyone/deploys.md)\n",
       );
+      expect(await readFile(join(folder, "everyone/deploys.md"), "utf8")).toBe(
+        "Tuesdays.\n",
+      );
+      expect((await stat(join(folder, "channel"))).mode & 0o777).toBe(0o555);
       expect((await stat(folder)).mode & 0o777).toBe(0o555);
       expect((await stat(join(folder, "MEMORY.md"))).mode & 0o777).toBe(0o444);
     } finally {
@@ -364,13 +374,24 @@ describe("a conversation turn that carries the agent's memory folder", () => {
     expect(without.seen.start?.config).not.toHaveProperty("memoryDirectory");
   });
 
-  test("a session kept goes on for a turn that carries the folder, and a session started with it does not for one that carries none", async () => {
-    const memory = { files: [{ path: "MEMORY.md", body: "- kept\n" }] };
+  test("a turn with the one folder an older control host carries runs with none", async () => {
+    const { module, seen } = scripted([said("ok"), ended(), ended()]);
+    const older = conversationRuntimeTurnSchema.parse({
+      ...turn,
+      memory: { files: [{ path: "MEMORY.md", body: "- kept\n" }] },
+    });
+    await runnerOf(module).run(older, live());
+    expect(seen.start?.config).not.toHaveProperty("memoryDirectory");
+  });
+
+  test("a session kept goes on for a turn that carries the same folders, and for no other", async () => {
     for (const [first, next, goesOn] of [
-      [true, true, true],
-      [false, true, true],
-      [false, false, true],
-      [true, false, false],
+      ["f1", "f1", true],
+      [null, null, true],
+      [null, "f1", false],
+      ["f1", "f1,f2", false],
+      ["f1,f2", "f1", false],
+      ["f1", null, false],
     ] as const) {
       const { module, seen } = scripted([
         said("ok"),
@@ -381,12 +402,23 @@ describe("a conversation turn that carries the agent's memory folder", () => {
         ended(),
       ]);
       const runner = runnerOf(module);
-      const of = (carries: boolean, topic_session: "keep" | "drop") =>
+      const of = (key: string | null, topic_session: "keep" | "drop") =>
         conversationRuntimeTurnSchema.parse({
           ...turn,
           turn_id: crypto.randomUUID(),
           topic_session,
-          ...(carries ? { memory } : {}),
+          ...(key === null
+            ? {}
+            : {
+                memory_folders: {
+                  key,
+                  folders: ["everyone"],
+                  index: "",
+                  files: [
+                    { folder: "everyone", path: `${key}.md`, body: "- kept\n" },
+                  ],
+                },
+              }),
         });
       try {
         await runner.run(of(first, "drop"), live());
@@ -399,9 +431,17 @@ describe("a conversation turn that carries the agent's memory folder", () => {
             ({ message }) => message === turn.input.text,
           ),
         }).toEqual({ first, next, goesOn });
-        if (!goesOn) {
-          expect(seen.start?.config).not.toHaveProperty("memoryDirectory");
-        }
+        // What the last turn's engine finds is that turn's folder alone.
+        const folder = join(root, turn.scope.topic_id, "home/.memory/everyone");
+        const found = await readdir(folder).catch(() => []);
+        expect({ first, next, found }).toEqual({
+          first,
+          next,
+          found: next === null ? [] : [`${next}.md`],
+        });
+        expect("memoryDirectory" in (seen.start?.config ?? {})).toBe(
+          next !== null,
+        );
       } finally {
         openMemoryFolder(join(root, turn.scope.topic_id, "home"));
       }
@@ -1203,6 +1243,28 @@ describe("a conversation turn's repository read tools", () => {
     // A person's DM has no routine draft either, and proposes no task.
     expect(told(["reply", "spawn_task", "no_reply"])).toBe(false);
     expect(told(["introduce", "no_reply"])).toBe(false);
+  });
+
+  test("a turn that opens tasks is told how something is remembered: by a task when it reads its memory, not at all when that is off", () => {
+    const told = (
+      decision_tools: ConversationRuntimeTurn["decision_tools"],
+      memory_folders?: ConversationRuntimeTurn["memory_folders"],
+    ) =>
+      turnInstructions({ ...turn, decision_tools, memory_folders })
+        .map(({ text }) => text)
+        .filter((text) =>
+          [REMEMBER_BY_TASK_INSTRUCTIONS, NO_MEMORY_INSTRUCTIONS].includes(
+            text,
+          ),
+        );
+    const folders = { key: "a", folders: ["me"], index: "# Memory", files: [] };
+    expect(told(["reply", "spawn_task", "no_reply"], folders)).toEqual([
+      REMEMBER_BY_TASK_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "spawn_task", "no_reply"])).toEqual([
+      NO_MEMORY_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "no_reply", "propose_task"], folders)).toEqual([]);
   });
 
   test("a turn given the wait tool has it, and the topic's next turn without it goes on in no session that has", async () => {

@@ -10,6 +10,7 @@ import {
 import {
   personalPostMode,
   type StoredSourceSet,
+  surfaceOutboxSaid,
   THREAD_POST_REQUEST_TOOL,
   THREAD_POST_TOOL,
   type ThreadPostMode,
@@ -17,7 +18,7 @@ import {
   type ThreadPostStore,
 } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { holdsUnseen, redactValue } from "@werft-ai/system";
+import { holdsUnseen, maskForReader } from "@werft-ai/system";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { createPostgresPersonalMcpReviewSetting } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -269,13 +270,19 @@ async function tellRequesterUnreviewed(
       agentId: to.agentId,
       slackAppId: to.slackAppId,
       installationId: to.installationId,
-      kind: "notice",
+      ...surfaceOutboxSaid({
+        kind: "notice",
+        body: {
+          tells: "account.changed",
+          text: slackOwnAccountText(locale, "changed"),
+          locale,
+        },
+      }),
       channelId: to.channelId,
       threadTs: to.threadTs,
       slackUserId: to.requesterSlackUserId,
       sessionId: held.sessionId,
       sessionLinkId: null,
-      body: { text: slackOwnAccountText(locale, "changed"), locale },
       dedupeKey: `thread_post_unreviewed:${held.sessionId}:${held.attemptId}:${held.turnId ?? "-"}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
@@ -396,7 +403,7 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
         }
         // What a person is shown of a call is this redacted copy: with a part
         // of it hidden, nobody can read all that would be posted.
-        if (redactValue({ text: input.text }).text !== input.text) {
+        if (maskForReader(input.text) !== input.text) {
           await refuse(
             "post_masked",
             "Part of the text is hidden from the people it is shown to",
@@ -443,21 +450,23 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
             agentId: to.agentId,
             slackAppId: to.slackAppId,
             installationId: to.installationId,
-            kind: "thread_post",
+            ...surfaceOutboxSaid({
+              kind: "thread_post",
+              body: {
+                text: input.text,
+                ...made.foot,
+                ...(to.locale === null ? {} : { locale: to.locale }),
+                // Nobody read it first: a guest who comes in before it is
+                // sent stops it.
+                ...(reviewed ? {} : { members_only: true as const }),
+              },
+            }),
             channelId: to.channelId,
             threadTs: to.threadTs,
             slackUserId: null,
             sessionId,
             // The session has no link: the thread is its attachment's.
             sessionLinkId: null,
-            body: {
-              text: input.text,
-              ...made.foot,
-              ...(to.locale === null ? {} : { locale: to.locale }),
-              // Nobody read it first: a guest who comes in before it is
-              // sent stops it.
-              ...(reviewed ? {} : { members_only: true as const }),
-            },
             sources: made.sources,
             sourcesTurn: turnId === null ? null : Number(turnId),
             dedupeKey,

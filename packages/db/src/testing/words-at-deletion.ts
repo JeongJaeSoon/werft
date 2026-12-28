@@ -142,6 +142,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_candidate_releases: "released_body_sha256",
   memory_documents: "session_owner_id +path",
   memory_dropped_paths: "-path handed_attempt_id",
+  memory_folders: "key slack_team_id channel_id",
   memory_harvest_answers: "request_sha256 -answer",
   memory_harvest_refusals: "-path body_sha256 cause",
   memory_index_lines: "line_sha256 sources",
@@ -204,11 +205,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   idempotency_keys: "principal operation resource key payload_hash",
   installation_component_addresses: "addresses",
   installation_config: "key value",
+  installation_host_addresses: "host address",
   isolation_checks: "fingerprint reason_codes details node pod_uid",
   monitoring_connections: "target signals environment_url",
   monitoring_metric_turns: "source told",
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
+  package_advisory_list: "content sha256",
+  // Only what a public registry gave under that name: no private package's.
+  package_versions: "registry name version",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",
@@ -234,7 +239,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:
-    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason",
+    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason character_kind character_color",
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",
@@ -248,7 +253,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   skill_repository_skills:
     "path name description license tree_sha passed_tree_sha listing_issues last_gate notice",
   surface_bindings:
-    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via",
+    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via shared_organizations",
 
   // The workspace, its people and its connections.
   api_connection_fields: "env_name placement param_name fake_prefix",
@@ -264,7 +269,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   egress_allow_requests: "host state scope reason",
   egress_bundle_entries: "kind host methods path_patterns network source",
   egress_bundles: "name note",
-  egress_cas: "state certificate fingerprint key_nonce key_ciphertext",
+  egress_cas:
+    "state certificate fingerprint key_nonce key_ciphertext wrapped_key key_ref",
   github_app_manifest_states: "state_hash owner_login",
   github_apps: "slug name html_url api_base permissions client_id",
   github_installation_snapshots: "installations",
@@ -275,6 +281,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   github_webhook_settings: "public_url",
   github_workspace_settings: "ceiling repository_ceiling pull_request",
   invites: "email token_hash",
+  key_custody: "key_ref work_key next_key_ref next_work_key",
   linked_accounts:
     "external_tenant external_user_id revoked_reason verified_via external_tenant_name external_user_name",
   login_methods: "issuer subject email_at_link",
@@ -287,7 +294,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   repository_configs:
     "repository_id branch reason head_commit good_commit good_config",
   retired_catalog_mcp: "name url credential_ref",
-  secret_values: "owner_ref purpose nonce ciphertext last4",
+  secret_values: "owner_ref purpose nonce ciphertext wrapped_key key_ref last4",
   setup_links: "token_hash email",
   // Asked of the agent's introduction alone, which a person typed.
   slack_app_questions: "tried_of made_of questions sent",

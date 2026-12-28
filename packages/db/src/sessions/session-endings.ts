@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
+  ENDING_TELLS,
   type EndingAskedAs,
   endingNoticeText,
   GITHUB_MCP_SERVER,
   parseUserId,
   receiptActorSchema,
+  type SlackNoticeName,
   slackDateTime,
   TURN_WORKER_GONE_REASON,
   type UnconfirmedWork,
@@ -98,8 +100,9 @@ export type EndingNotice = {
   /** A workspace's admins are told in the console alone. */
   as: Exclude<EndingAskedAs, "workspace_admin">;
   subject: { installationId: string; slackUserId: string };
-  /** As `ApprovalWaitNotices.dm` has it. */
+  /** As `ApprovalWaitNotices.dm` has it; absent for work of no private channel. */
   memberOf?: { agentId: string; channelId: string }[];
+  tells: SlackNoticeName;
   text: (locale: UserLocale) => string;
   /** Where on GitHub they can look; none for one who cannot see it. */
   urls: readonly string[];
@@ -899,6 +902,7 @@ async function tell(
     "url" in item && item.url !== null ? [item.url] : [],
   );
   const { subjects, members } = parts.people(tx);
+  const cause = causeOf({ ...session, ...ending });
   const note = async (
     userId: UserId,
     askedAs: EndingAskedAs,
@@ -910,7 +914,7 @@ async function tell(
       .onConflictDoNothing();
   };
   for (const [userId, as] of people) {
-    const { sees, memberOf } = await seesSession(tx, members, {
+    const { sees, unconfirmed, memberOf } = await seesSession(tx, members, {
       session,
       workspaceId,
       agentId,
@@ -924,7 +928,7 @@ async function tell(
             turnId: sql`${ending.turnId}::bigint`,
             userId: sql`${userId}::uuid`,
           },
-          sql`${sees && memberOf !== undefined ? null : sees}::boolean`,
+          sql`${unconfirmed ? null : sees}::boolean`,
         )} AS read`,
       ),
     );
@@ -948,9 +952,10 @@ async function tell(
             as,
             subject,
             ...(memberOf === undefined ? {} : { memberOf }),
+            tells: ENDING_TELLS[cause],
             text: (locale) =>
               endingNoticeText(locale, {
-                cause: causeOf({ ...session, ...ending }),
+                cause,
                 as,
                 agentName: facts?.agentName ?? "",
                 session: sees ? { title: facts?.title ?? null } : null,
@@ -1001,8 +1006,8 @@ export async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
 
 /**
  * Whether the person sees the session now, as the session list judges it.
- * `memberOf` names the private channels only Slack can say they are still
- * in: they see it if they are.
+ * `memberOf` names the private channels they have to be in still as a direct
+ * message goes; `unconfirmed`, only Slack can say whether they are in now.
  */
 async function seesSession(
   tx: Database,
@@ -1015,6 +1020,7 @@ async function seesSession(
   },
 ): Promise<{
   sees: boolean;
+  unconfirmed?: boolean;
   memberOf?: { agentId: string; channelId: string }[];
 }> {
   const { session, workspaceId, agentId, userId } = at;
@@ -1045,9 +1051,14 @@ async function seesSession(
         : [],
     ),
   });
-  if (!sees || !answers.includes("unconfirmed")) return { sees };
+  // Someone who sees it from outside a channel is its holder, asked of nobody.
+  const inChannels = answers.every(
+    (answer) => answer === "member" || answer === "unconfirmed",
+  );
+  if (!sees || channels.length === 0 || !inChannels) return { sees };
   return {
     sees,
+    unconfirmed: answers.includes("unconfirmed"),
     memberOf: channels.map((channel) => ({
       agentId: channel.agentId,
       channelId: channel.channelId,

@@ -3,7 +3,6 @@ import type {
   ConversationRuntimeId,
   ConversationTurnId,
   ConversationTurnLeaseId,
-  SlackChannelSharing,
 } from "@werft-ai/contracts";
 import {
   ASKED_IN_TASK,
@@ -24,6 +23,7 @@ import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-
 import type { ToldChannels } from "../sessions/ports/session-unit-of-work.ts";
 import { maskSecrets } from "../text-checks.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
+import type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
 import type { ConversationHandingStore } from "./ports/conversation-handing-store.ts";
 import type {
   ConversationReadToolStore,
@@ -51,9 +51,7 @@ export function createConversationHandoffTools(deps: {
     Pick<HandoffConfirmationStore, "readOwnAccounts">;
   agents: GivingDeps["agents"];
   /** Whether another organization shares a channel turn's channel now. */
-  sharingOf(
-    turn: ConversationToolTurn,
-  ): Promise<SlackChannelSharing | null | "unbound">;
+  sharingOf: TurnChannelSharingNow;
   /** What the turn read of other channels, judged as it stands now. */
   channelReads: Pick<ChannelReadGate, "standing">;
   /** What Slack says now of who wrote the posts the turn read. */
@@ -73,7 +71,7 @@ export function createConversationHandoffTools(deps: {
     turn: ConversationToolTurn,
   ): Promise<HandingTurn["readers"]> {
     if (turn.place.kind === "dm") return "company";
-    const sharing = await deps.sharingOf(turn);
+    const sharing = await deps.sharingOf(turn, "hand_off");
     if (sharing === "internal") return "company";
     return sharing === "external" ? "shared" : "unknown";
   }

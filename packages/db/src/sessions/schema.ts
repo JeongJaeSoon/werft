@@ -66,6 +66,7 @@ import {
   bytea,
   type PersonKind,
   receiptStatus,
+  retireColumns,
   sessionStatus,
   sqlList,
 } from "../schema-shared.ts";
@@ -622,6 +623,11 @@ export const turns = pgTable(
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.
     memoryAccess: text("memory_access"),
+    // The memory folders it was handed (`memory_folders`), and the one of them
+    // it may write; a record, not keys. Null `memory_folder_ids` beside an
+    // access other than `off`: handed the agent's one folder of before.
+    memoryFolderIds: uuid("memory_folder_ids").array(),
+    memoryWriteFolderId: uuid("memory_write_folder_id"),
     // sha256 of the agent instructions it was handed out under; null: none.
     agentsMdDigest: text("agents_md_digest"),
     // The turn right before, which its worker's lost lease cut off, as the
@@ -875,10 +881,7 @@ export const sessionEventArchives = pgTable(
     lastOccurredAt: timestamp("last_occurred_at", {
       withTimezone: true,
     }).notNull(),
-    // Written only by the previous release, which reads the newest chunk's
-    // pair for its session list and merges it into the next chunk. The
-    // defaults are an empty activity over no events, which that release
-    // reads as one with nothing archived. A later migration drops both.
+    // Unused, with activityThrough. Kept while an older image names them.
     activity: jsonb()
       .notNull()
       .default({
@@ -904,6 +907,8 @@ export const sessionEventArchives = pgTable(
     ),
   ],
 );
+
+retireColumns(sessionEventArchives, "activity", "activityThrough");
 
 /**
  * One row per tool call, projected from the tool_use and tool_result events by

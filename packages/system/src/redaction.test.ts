@@ -1,14 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
+import {
+  fakeSecret,
+  fakeSecrets,
+  fakeWerftToken,
+  slowToSearch,
+  unsaid,
+  whileChecksFail,
+} from "@werft-ai/testkit/secret-shapes";
 
 import {
+  countSecretShapes,
   maskSecretShapes,
   REDACTED,
+  redactRecord,
   redactValue,
   sanitizeFields,
   sanitizeText,
 } from "./redaction.ts";
+import { INLINE_LIMIT_MS, SecretFilterError } from "./secret-filter.ts";
+import { maskForReader, maskOrWithhold } from "./secret-mask.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
 import { WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
 
@@ -17,6 +28,9 @@ const secretShapes = () =>
 
 const travelsInAddresses = (shape: string) =>
   shape.startsWith("platform_token") || shape === "mcp_grant";
+
+/** Random characters that by chance start as a token does, which is hidden. */
+const HOLDS_ANOTHER = /[-_][a-z]{2,4}_[0-9A-Za-z_-]{40}/;
 
 const FIXED_LENGTH = [
   "aws_access_key",
@@ -40,8 +54,8 @@ describe("masking", () => {
     ];
     expect(REDACTED).toBe("[REDACTED]");
     for (const output of outputs) {
+      expect(output.includes(value)).toBe(false);
       expect(output).toContain(REDACTED);
-      expect(output).not.toContain(value);
       expect(output.replaceAll(REDACTED, "")).not.toMatch(/redacted/i);
     }
   });
@@ -78,10 +92,10 @@ describe("masking", () => {
 
   test("a value glued to letters or digits is part of a word, not a credential", () => {
     const masked: string[] = [];
-    // Not the fine-grained token: its own `pat_` tail reads as a platform token
-    // after the underscore.
+    // Not GitHub's and Slack's: their prefixes are found inside a word too.
     for (const fake of secretShapes()) {
-      if (fake.shape === "github_fine_grained") continue;
+      if (/^(?:github|slack)/.test(fake.shape)) continue;
+      if (HOLDS_ANOTHER.test(fake.value)) continue;
       for (const lead of ["ab", "9", "Q"]) {
         if (sanitizeText(`${lead}${fake.value}`) !== `${lead}${fake.value}`) {
           masked.push(`${fake.shape} after ${lead}`);
@@ -108,8 +122,12 @@ describe("masking", () => {
       ]) {
         for (const [index, encode] of encoded.entries()) {
           const shown = sanitizeText(`${encode(`${lead}${value}&next=1`)} end`);
-          const kept = `${encode(lead)}${REDACTED}${encode("&next=1")} end`;
-          if (shown !== kept) leaked.push(`${shape} after ${lead}, ${index}`);
+          // Behind an encoded `token=` nothing says where the value ends, so
+          // the encoded address goes with it.
+          const kept = lead.endsWith("token=")
+            ? !shown.includes(value) && shown.endsWith(" end")
+            : shown === `${encode(lead)}${REDACTED}${encode("&next=1")} end`;
+          if (!kept) leaked.push(`${shape} after ${lead}, ${index}`);
         }
       }
     }
@@ -152,6 +170,7 @@ describe("masking", () => {
     for (const { shape, value } of fakeSecrets()) {
       if (!travelsInAddresses(shape)) continue;
       for (const lead of ["%3", "%3Dab9", "%zz", "3D"]) {
+        if (HOLDS_ANOTHER.test(value)) continue;
         const said = `${lead}${value}`;
         if (sanitizeText(said) !== said) masked.push(`${shape} after ${lead}`);
       }
@@ -224,16 +243,79 @@ describe("masking", () => {
     }
   });
 
-  test("a sensitive name or Bearer glued to letters or digits is part of a word, its value stays", () => {
+  test("a value after a name that ends in a sensitive one is masked, and Bearer inside a word is part of it", () => {
     const word = crypto.randomUUID();
-    const said: string[] = [];
     for (const lead of ["ab", "9", "Q"]) {
       for (const name of ["token", "secret", "password", "api_key"]) {
-        said.push(`${lead}${name}=${word} next`, `${lead}${name}: ${word}`);
+        expect(unsaid(sanitizeText(`${lead}${name}=${word} next`), word)).toBe(
+          `${lead}${name}=${REDACTED} next`,
+        );
       }
-      said.push(`${lead}Bearer ${word}`);
+      expect(sanitizeText(`${lead}Bearer ${word}`)).toBe(
+        `${lead}Bearer ${word}`,
+      );
     }
-    expect(said.map((text) => sanitizeText(text))).toEqual(said);
+  });
+
+  test("a text that could not be checked leaves the log line, and is thrown at who hands it on", () => {
+    // Longer than the filter takes.
+    const long = "a ".repeat(17 * 1024 * 1024);
+    expect(sanitizeText(long)).toBe(
+      "[text withheld: secret check failed, INPUT_TOO_LARGE]",
+    );
+    expect(sanitizeFields({ note: long, code: "kept" })).toEqual({
+      note: "[text withheld: secret check failed, INPUT_TOO_LARGE]",
+      code: "kept",
+    });
+    expect(() => maskSecretShapes(long)).toThrow(SecretFilterError);
+  });
+
+  test("a record is thrown while a check in it is not finished, and says so of a text that is never checked", async () => {
+    const record = { note: "fine", token: "x" };
+    await expect(
+      whileChecksFail(() => redactRecord(record)),
+    ).rejects.toMatchObject({ code: "TIME_LIMIT" });
+    expect(redactRecord(record)).toEqual(redactValue(record));
+    expect(
+      redactRecord({ note: "a ".repeat(17 * 1024 * 1024), code: "kept" }),
+    ).toEqual({
+      note: "[text withheld: secret check failed, INPUT_TOO_LARGE]",
+      code: "kept",
+    });
+  });
+
+  test("a key that counts tokens keeps a value written as a string, the key of a token does not", () => {
+    const counts = {
+      max_tokens: "4096",
+      maxTokens: "4096",
+      "max-output-tokens": "4096",
+      max_completion_tokens: "4096",
+      cache_read_input_tokens: "12",
+      token_count: "7",
+      tokenCount: "7",
+      total_token_count: "7",
+      token_limit: "none",
+      budget_tokens: "1024",
+    };
+    expect(redactValue(counts)).toEqual(counts);
+    for (const key of [
+      "access_token",
+      "api-key",
+      "apiKey",
+      "tokens",
+      "refresh_tokens",
+      "input_token",
+      "max_token_secret",
+      "token_count_secret",
+      "client_secret",
+      "GH_TOKEN",
+    ]) {
+      expect(redactValue({ [key]: "word" })).toEqual({ [key]: REDACTED });
+    }
+    // The name keeps no key from being seen by its shape.
+    const key = fakeSecret("github-pat");
+    const masked = JSON.stringify(redactValue({ max_tokens: key }));
+    expect(unsaid(masked, key)).toBe(`{"max_tokens":"${REDACTED}"}`);
   });
 
   test("a JSON string under a sensitive key is masked, the quotes and the other keys stay", () => {
@@ -266,7 +348,31 @@ describe("masking", () => {
       JSON.stringify({ alg: "HS256", kid: crypto.randomUUID() }),
     ).toString("base64url");
     const token = `${header}.${segment()}.${segment()}`;
-    expect(sanitizeText(`sent ${token} now`)).toBe(`sent ${REDACTED} now`);
+    expect(unsaid(sanitizeText(`sent ${token} now`), token)).toBe(
+      `sent ${REDACTED} now`,
+    );
+  });
+
+  test("counting takes each credential shape once wherever it is held, and what a name or a place alone calls secret not at all", () => {
+    const all = secretShapes();
+    for (const { shape, value, nearMisses } of all) {
+      expect([shape, countSecretShapes(`a ${value} b`)]).toEqual([shape, 1]);
+      expect([shape, countSecretShapes(nearMisses)]).toEqual([shape, 0]);
+    }
+    const values = all.map(({ value }) => value);
+    expect(countSecretShapes(values.join(" "))).toBe(values.length);
+    expect(countSecretShapes({ a: [values[0]], b: { c: values[1] } })).toBe(2);
+    const word = crypto.randomUUID();
+    expect(
+      countSecretShapes([
+        { token: word, password: word },
+        `password: ${word} Bearer ${word}`,
+        `https://me:${word}@example.invalid/`,
+        7,
+        null,
+        undefined,
+      ]),
+    ).toBe(0);
   });
 
   test("an eyJ word that is not three dotted parts stays", () => {
@@ -275,8 +381,22 @@ describe("masking", () => {
     expect(words.map((word) => sanitizeText(word))).toEqual(words);
   });
 
-  test("reads a long input once, whatever it is made of", () => {
+  test("holds its thread for a moment only, whatever a long input is made of", () => {
+    const ways: Record<string, (text: string) => unknown> = {
+      sanitizeText,
+      maskSecretShapes,
+      countSecretShapes,
+      maskForReader,
+      maskOrWithhold,
+      sanitizeFields: (text) => sanitizeFields({ a: text, b: [text, text] }),
+      "many short ones": (text) =>
+        maskOrWithhold(Array(1_000).fill(text.slice(0, 4_000))),
+    };
+    // The rules are loaded once, before.
+    sanitizeText("a");
     const long = [
+      slowToSearch(200_000),
+      `${fakeWerftToken("wct_")} `.repeat(5_000),
       `https://${":".repeat(400_000)}`,
       "ab_a-".repeat(100_000),
       `Bearer ${" ".repeat(400_000)}`,
@@ -286,12 +406,22 @@ describe("masking", () => {
       "password=x:".repeat(50_000),
       `"password":"${"\\a".repeat(200_000)}`,
     ];
-    const started = performance.now();
-    for (const text of long) {
-      sanitizeText(text);
-      maskSecretShapes(text);
+    for (const [at, text] of long.entries()) {
+      for (const [way, run] of Object.entries(ways)) {
+        const started = performance.now();
+        try {
+          run(text);
+        } catch (error) {
+          expect(error).toMatchObject({ code: "TIME_LIMIT" });
+        }
+        const ms = performance.now() - started;
+        // Ten times the limit, for a machine that is busy.
+        expect([at, way, ms > INLINE_LIMIT_MS * 10 ? ms : "short"]).toEqual([
+          at,
+          way,
+          "short",
+        ]);
+      }
     }
-    // A pattern that backtracks over these takes minutes.
-    expect(performance.now() - started).toBeLessThan(2_000);
-  });
+  }, 20_000);
 });

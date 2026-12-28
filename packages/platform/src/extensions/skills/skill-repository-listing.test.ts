@@ -484,6 +484,30 @@ describe("a repository past what a listing reads", () => {
     });
     expect(over.asked).toEqual([]);
   });
+
+  test("other work gets its turn between two SKILL.md files", async () => {
+    const { tree, readBlobs } = treeOf(
+      Object.fromEntries(
+        Array.from({ length: 8 }, (_, i) => [
+          `s${i}/SKILL.md`,
+          skillFile(`s${i}`),
+        ]),
+      ),
+    );
+    let turns = 0;
+    let reading = true;
+    const turn = () => {
+      turns += 1;
+      if (reading) setImmediate(turn);
+    };
+    const listing = await listSkillRepository(tree, (shas) => {
+      setImmediate(turn);
+      return readBlobs(shas);
+    });
+    reading = false;
+    expect(listing).toMatchObject({ kind: "listed" });
+    expect(turns).toBeGreaterThanOrEqual(7);
+  });
 });
 
 describe("a repository with a marketplace file", () => {

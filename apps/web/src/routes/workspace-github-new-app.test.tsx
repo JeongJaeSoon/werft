@@ -5,6 +5,8 @@ import {
   githubConnection,
   githubSettings,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
@@ -365,6 +367,17 @@ describe("GitHub에서 돌아온 화면", () => {
       ]),
     );
     expect(api.calls.some((call) => call.path === RETRY)).toBe(false);
+  });
+
+  test("키 서비스를 쓸 수 없어 마치지 못하면 그 까닭을 보인다", async () => {
+    renderAt(`${CALLBACK}?code=c0de&state=st4te`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`POST ${COMPLETE}`]: () => keyServiceError(),
+    });
+    expect(
+      await screen.findByText((text) => text.includes(KEY_SERVICE_SAID)),
+    ).toBeDefined();
+    expect(assigned).toEqual([]);
   });
 
   test("키를 저장하지 못했으면 '이미 있는 App 연결' 안내와 GitHub의 App 링크를 보인다", async () => {

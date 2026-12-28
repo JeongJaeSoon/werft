@@ -35,11 +35,8 @@ export const homeKo = {
   "home.now.seatsLine": "{count}개 기다리는 중",
   "home.cost.title": "30일 비용",
   "home.cost.titleMine": "내가 쓴 30일 비용",
-  "home.cost.period": "최근 30일 · UTC 기준",
+  "home.cost.period": "UTC 기준",
   "home.cost.toUsage": "사용량",
-  "home.cost.byAgent": "에이전트별 비용과 세션 수",
-  "home.cost.note": "세션 {count}개",
-  "home.cost.noteMine": "세션 {count}개 · 내가 시작한 것 {mine}",
   "home.mentionsWaiting.title": "부른 글이 답을 기다리고 있습니다",
   "home.mentionsWaiting.body":
     "Slack에서 에이전트를 부른 글 {count}개가 받은 지 2분이 지나도록 답을 기다리고 있습니다. 가장 오래된 글은 {since}에 받았습니다. 다른 요청 뒤에서 차례를 기다리는 중이거나 대화 런타임이 멈춰 있을 수 있으니 상태를 확인하세요.",
@@ -53,22 +50,23 @@ export const homeKo = {
   "home.todo.moreAgents": "에이전트가 더 있어 다 확인하지 못했습니다.",
   "home.now.mineOnly": "볼 수 있는 세션만 센 수입니다.",
   "home.todo.staleWait": "답을 30분 넘게 기다리는 세션이 {count}개 있습니다",
-  "home.todo.staleWaitNote":
-    "가장 오래 기다린 것은 {age}입니다. 답은 요청자와 승인자가 합니다.",
+  "home.todo.staleWaitNote": "답은 요청자와 승인자가 합니다.",
   "home.todo.toSessions": "세션 관리에서 보기",
   "home.todo.toAgents": "에이전트 관리에서 보기",
   "home.todo.budgetStopped":
-    "{agent} 이번 달 예산의 {percent}%를 써서 스스로 하는 일이 멈췄습니다",
-  "home.todo.budgetOut": "{agent} 이번 달 예산을 다 썼습니다",
+    "{agent} 에이전트가 이번 달 예산의 {percent}%를 써서 스스로 하는 일이 멈췄습니다",
+  "home.todo.budgetOut": "{agent} 에이전트가 이번 달 예산을 다 썼습니다",
   "home.todo.budgetOutNote": "다음 달 1일까지 새 호출을 시작하지 않습니다.",
   "home.todo.budgetShort":
-    "{agent} 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 멈췄습니다",
+    "{agent} 에이전트가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 멈췄습니다",
   "home.todo.budgetStoppedShort":
-    "{agent} 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
+    "{agent} 에이전트가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
   "home.todo.budgetShortNote":
     "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
   "home.todo.budgetPace": "이 속도면 {date}에 다 씁니다.",
   "home.todo.toBudget": "예산 보기",
+  "home.todo.keyService": "저장한 비밀 값을 여는 AWS KMS 키를 쓸 수 없습니다",
+  "home.todo.keyServiceSince": "{since}부터 쓸 수 없습니다.",
   "home.todo.keyRefused": "{id} 연결의 키가 거절되고 있습니다",
   "home.todo.modelsRefused":
     "{id} 연결에서 이 모델이 거절되고 있습니다: {models}",
@@ -111,9 +109,9 @@ export const homeKo = {
   "home.todo.effect.managing_channel_unset":
     "담당 팀의 관리 채널을 정하면 게시 안내를 올릴 수 있습니다",
   "home.todo.effect.managing_channel_invite_needed":
-    "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 하면 게시 안내가 올라갑니다",
+    "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 명령을 쓰면 게시 안내가 올라갑니다",
   "home.todo.effect.unknown": "에이전트의 Slack 탭에서 상태를 확인하세요",
-  "home.day.title": "{name} 하루 동안 조용히 들었습니다",
+  "home.day.title": "{name} 에이전트가 하루 동안 조용히 들었습니다",
   "home.day.description":
     "{since}부터 먼저 제안하고 있습니다. 듣는 동안 나서려던 글은 이만큼이었습니다.",
   "home.day.judged": "들은 글",
@@ -170,11 +168,8 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.now.seatsLine": "{count} in line",
   "home.cost.title": "30-day cost",
   "home.cost.titleMine": "My 30-day cost",
-  "home.cost.period": "Last 30 days · UTC",
+  "home.cost.period": "UTC",
   "home.cost.toUsage": "Usage",
-  "home.cost.byAgent": "Cost and sessions by agent",
-  "home.cost.note": "Sessions: {count}",
-  "home.cost.noteMine": "Sessions: {count} · {mine} started by you",
   "home.mentionsWaiting.title": "Mentions are waiting for an answer",
   "home.mentionsWaiting.body":
     "{count} Slack posts that mention an agent have waited 2 minutes or more for an answer. The oldest came in {since}. They may be waiting their turn behind other requests, or the conversation runtime may have stopped; check its status.",
@@ -189,8 +184,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.now.mineOnly": "These count only the sessions you can view.",
   "home.todo.staleWait":
     "Sessions waiting over 30 minutes for a reply: {count}",
-  "home.todo.staleWaitNote":
-    "The oldest has waited {age}. Requesters and approvers answer.",
+  "home.todo.staleWaitNote": "Requesters and approvers answer.",
   "home.todo.toSessions": "Open in Sessions",
   "home.todo.toAgents": "Open in Agents",
   "home.todo.budgetStopped":
@@ -205,6 +199,9 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "It lifts on the 1st of next month, or sooner when the monthly budget is raised.",
   "home.todo.budgetPace": "At this pace it runs out on {date}.",
   "home.todo.toBudget": "Open budget",
+  "home.todo.keyService":
+    "The AWS KMS key that opens stored credentials cannot be used",
+  "home.todo.keyServiceSince": "First seen {since}.",
   "home.todo.keyRefused": "The key of connection {id} is being refused",
   "home.todo.modelsRefused":
     "Models being refused on connection {id}: {models}",
@@ -311,11 +308,8 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.now.seatsLine": "{count} 件が待機中",
   "home.cost.title": "30日間の費用",
   "home.cost.titleMine": "自分の30日間の費用",
-  "home.cost.period": "過去30日・UTC 基準",
+  "home.cost.period": "UTC 基準",
   "home.cost.toUsage": "使用量",
-  "home.cost.byAgent": "エージェント別の費用とセッション数",
-  "home.cost.note": "セッション{count}件",
-  "home.cost.noteMine": "セッション{count}件・あなたが開始した分 {mine}",
   "home.mentionsWaiting.title": "呼ばれた投稿が回答を待っています",
   "home.mentionsWaiting.body":
     "Slack でエージェントを呼んだ投稿 {count} 件が、2 分以上回答を待っています。最も古い投稿は{since}に届きました。他のリクエストの順番を待っているか、会話ランタイムが停止している可能性があります。状態を確認してください。",
@@ -332,8 +326,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.now.mineOnly": "閲覧できるセッションだけを数えています。",
   "home.todo.staleWait":
     "30分以上回答を待っているセッションが{count}件あります",
-  "home.todo.staleWaitNote":
-    "最長は{age}です。回答は依頼者と承認者が行います。",
+  "home.todo.staleWaitNote": "回答は依頼者と承認者が行います。",
   "home.todo.toSessions": "セッション管理で開く",
   "home.todo.toAgents": "エージェント管理で開く",
   "home.todo.budgetStopped":
@@ -348,6 +341,8 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "翌月1日に解除されます。それより前でも月間予算を上げると解除されます。",
   "home.todo.budgetPace": "このペースでは{date}に使い切ります。",
   "home.todo.toBudget": "予算を開く",
+  "home.todo.keyService": "保存した認証情報を開く AWS KMS のキーを使えません",
+  "home.todo.keyServiceSince": "{since}から使えません。",
   "home.todo.keyRefused": "接続 {id} のキーが拒否されています",
   "home.todo.modelsRefused":
     "接続 {id} で次のモデルが拒否されています: {models}",

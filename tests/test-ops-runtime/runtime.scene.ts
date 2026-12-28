@@ -27,6 +27,7 @@ const envFile = process.env.TEST_OPS_ENV_FILE ?? "";
 const TAG = "rt";
 
 type Posted = {
+  ts: string;
   method: string;
   threadTs: string | null;
   userId: string | null;
@@ -321,34 +322,40 @@ test("with two runtimes, a mention is answered though the container running it i
   expect(await runtimes()).toEqual(other);
 });
 
-test("turned off there is no runtime, and a mention's caller is told it cannot be answered", async () => {
+test("turned off there is no runtime, and a mention's thread is told it cannot be answered", async () => {
   await testOps("start", "--no-conversation-runtime");
   expect(await runtimes()).toEqual([]);
   const thread = await mention("turned-off");
-  // The thread is told once that it waits; that it ends, its caller alone,
-  // in the channel, since no one has opened the thread.
-  await poll("the line that it waits", 60_000, async () =>
-    (await postsIn(thread)).length > 0 ? true : null,
-  );
-  const toCaller = await poll("the line to the caller", 240_000, async () => {
-    const all = (await posted()).filter(
-      (post) => post.method === "chat.postEphemeral",
-    );
-    return all.length > 0 ? all : null;
+  // Everyone in the thread is told that it waits, then that it ends.
+  const posts = await poll("the line that it ends", 300_000, async () => {
+    const all = await postsIn(thread);
+    return all.length > 1 ? all : null;
   });
-  const posts = await postsIn(thread);
-  show("turned-off", [...posts, ...toCaller], await triesOf(thread));
-  expect(posts.map((post) => post.text)).toEqual([
-    expect.stringContaining(SLACK_NOTICE_MESSAGES.ko.mentionWaiting),
-  ]);
-  expect(toCaller).toEqual([
+  // The line that it waited does not stay beside the one that it ended.
+  const removed = await poll("the waiting line's removal", 60_000, async () => {
+    const { deletions } = await json<{ deletions: { ts: string }[] }>(
+      `${slackUrl}/fake/updates`,
+    );
+    const gone = posts.filter(({ ts }) => deletions.some((d) => d.ts === ts));
+    return gone.length > 0 ? gone : null;
+  });
+  show("turned-off", posts, await triesOf(thread));
+  const inThread = (text: string) =>
     expect.objectContaining({
-      userId: slackUserOf(TAG, 0),
-      text: expect.stringContaining(
-        SLACK_NOTICE_MESSAGES.ko.mentionExpiredShort,
-      ),
-    }),
+      method: "chat.postMessage",
+      userId: null,
+      text: expect.stringContaining(text),
+    });
+  const { mentionWaiting, mentionExpiredShort } = SLACK_NOTICE_MESSAGES.ko;
+  expect(posts).toEqual([
+    inThread(mentionWaiting),
+    inThread(mentionExpiredShort),
   ]);
+  expect(removed).toEqual([posts[0] as Posted]);
+  // No one is told anything alone, in the thread or beside the mention.
+  expect(
+    (await posted()).filter((post) => post.method === "chat.postEphemeral"),
+  ).toEqual([]);
 });
 
 test("turned on again, it answers a mention sent while it was off", async () => {

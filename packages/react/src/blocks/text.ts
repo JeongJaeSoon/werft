@@ -20,13 +20,18 @@ export function useBlockText() {
   return { t, formatMessage, locale };
 }
 
-/** What a request's view calls each part of its tool's input. */
+/** The names of a tool request's values, for its input view. */
 export const inputNamesOf = (t: BlockText): InputViewNames => ({
   tool: t("session.input.tool"),
   change: t("session.input.change"),
   reason: t("session.input.reason"),
   title: t("session.input.title"),
   openedBy: t("session.input.openedBy"),
+  folder: {
+    label: t("session.input.folder"),
+    root: t("session.input.folderRoot"),
+    outside: t("session.input.folderOutside"),
+  },
 });
 
 /**

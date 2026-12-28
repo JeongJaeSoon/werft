@@ -1,19 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import { callerLimitRefusal } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   lockCallerLimit,
   startReach,
 } from "./access-control/agent-caller-limits.ts";
-import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
 import { retiredCatalogServerOfSession } from "./sessions/mcp-egress.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
@@ -23,14 +20,13 @@ const READ = "mcp__docs__read";
 const SEARCH = "mcp__docs__search";
 
 /**
- * Releases made while the installation catalog MCP lived, read after 0304
- * retired it: the session projection leaves the server and its tools out, and
- * a claim's notice still names the server.
+ * Releases made while the installation catalog MCP lived, read after it was
+ * retired: the session projection leaves the server and its tools out, and a
+ * claim's notice still names the server.
  */
 describe("a release that named a retired catalog server", () => {
   let client: PGlite;
   let db: PgliteDatabase<typeof schema>;
-  let before: string;
   const workspaceId = randomUUID();
   const followsRelease = randomUUID();
   const narrowed = randomUUID();
@@ -39,11 +35,10 @@ describe("a release that named a retired catalog server", () => {
     `sha256:${agentId.replaceAll("-", "")}`;
 
   beforeAll(async () => {
-    client = new PGlite();
+    client = await migratedPGlite();
     db = drizzle(client, { schema });
-    before = migrationsThrough("0304_retire_catalog_mcp", { exclusive: true });
-    await migrate(drizzle(client), { migrationsFolder: before });
-
+    // A card that names a catalog server is refused by trigger now.
+    await client.exec("SET session_replication_role = replica");
     await client.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'acme')",
       [workspaceId],
@@ -106,25 +101,13 @@ describe("a release that named a retired catalog server", () => {
         [releaseOf(agentId), agentId],
       );
     }
-    // `gone` was never a catalog row 0304 recorded.
+    // `gone` was never a catalog row that was recorded.
     await client.query(
-      `INSERT INTO mcp_servers (id, url, credential_ref, auth, credential_source,
-         workspaces, origin)
-       VALUES ('docs', 'https://docs.example.invalid/mcp', 'docs-ref', $1, 'stored', '["acme"]', 'import'),
-              ('search', 'https://search.example.invalid/mcp', 'search-ref', $2, 'stored', '["acme"]', 'import')`,
-      [
-        JSON.stringify({ kind: "bearer", stored: "mcp:docs" }),
-        JSON.stringify({ kind: "bearer", stored: "mcp:search" }),
-      ],
+      `INSERT INTO retired_catalog_mcp (name, url, credential_ref)
+       VALUES ('docs', 'https://docs.example.invalid/mcp', 'docs-ref'),
+              ('search', 'https://search.example.invalid/mcp', 'search-ref')`,
     );
-    // A person narrowed one agent's selection to a single tool.
-    await client.query(
-      `INSERT INTO agent_mcp_settings (agent_id, workspace_id, server, allowed_tools, credential_refs, updated_by)
-       VALUES ($1, $2, 'docs', $3, '["docs-ref"]', $4)`,
-      [narrowed, workspaceId, JSON.stringify([READ]), randomUUID()],
-    );
-
-    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    await client.exec("RESET session_replication_role");
 
     // Workspace rules as an earlier release stored them.
     await db
@@ -150,7 +133,6 @@ describe("a release that named a retired catalog server", () => {
 
   afterAll(async () => {
     await client.close();
-    rmSync(before, { recursive: true, force: true });
   });
 
   const reachOf = (agentId: string) =>
@@ -186,7 +168,7 @@ describe("a release that named a retired catalog server", () => {
     },
   );
 
-  test("a claim's notice names the server it gave: the snapshot's, else the release's, and only one 0304 recorded", async () => {
+  test("a claim's notice names the server it gave: the snapshot's, else the release's, and only a recorded one", async () => {
     const of = (agentReleaseId: string, mcpStart: unknown) =>
       retiredCatalogServerOfSession(db, { agentReleaseId, mcpStart });
     expect(await of(releaseOf(followsRelease), null)).toBe("docs");

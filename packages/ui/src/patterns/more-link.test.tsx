@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ArrowRight, Bot } from "lucide-react";
+import { Bot, ChevronRight } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { setupDom } from "../test-support/dom.ts";
@@ -48,7 +48,7 @@ describe("MoreLink", () => {
       </MoreLink>,
     );
     const link = getByRole("link", { name: "모두 보기" });
-    expect(link.classList.contains("text-control")).toBe(true);
+    expect(link.classList.contains("text-description")).toBe(true);
     expect(link.classList.contains("inline-flex")).toBe(false);
     expect(link.querySelector("svg")).toBeNull();
   });
@@ -73,7 +73,7 @@ describe("MoreLink", () => {
       "items-center",
       "gap-1",
       "whitespace-nowrap",
-      "text-control",
+      "text-description",
     ])
       expect(link.classList.contains(name)).toBe(true);
   });
@@ -96,11 +96,11 @@ describe("MoreLink는 화면의 이전 손 조립과 같은 DOM을 낸다", () =
     const before = html(
       <Link
         asChild
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-(color:--werft-color-link) text-control"
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-normal text-description"
       >
         <a href="/sessions">
           모두 보기
-          <ArrowRight className="size-3.5" aria-hidden="true" />
+          <ChevronRight className="size-3.5" aria-hidden="true" />
         </a>
       </Link>,
     );
@@ -114,7 +114,7 @@ describe("MoreLink는 화면의 이전 손 조립과 같은 DOM을 낸다", () =
 
   test("에이전트 개요의 링크", () => {
     const before = html(
-      <Link asChild className="text-control">
+      <Link asChild className="font-normal text-description">
         <a href="/sessions">모두 보기</a>
       </Link>,
     );

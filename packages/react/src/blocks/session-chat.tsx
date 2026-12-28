@@ -26,23 +26,25 @@ import {
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import {
   Alert,
-  Badge,
   Button,
+  CHAT_INDENT,
+  ChatDay,
   ChatList,
   ChatMessage,
-  ChatToolGroup,
-  ChatToolItem,
-  CodeBlock,
+  chatLooks,
   formatClockTime,
+  formatDay,
   formatTableDateTime,
+  type SpokenLine,
   StatusDot,
   Text,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@werft-ai/ui";
-import { ChevronRight, Clock } from "lucide-react";
+import { Clock } from "lucide-react";
 import {
+  Fragment,
   type JSX,
   type ReactNode,
   useEffect,
@@ -50,8 +52,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Markdown, turnSummaryText } from "../components/index.ts";
-import { inputText } from "../components/session/input-text.ts";
+import { AgentFace, Markdown, turnSummaryText } from "../components/index.ts";
 import type {
   EventStreamRest,
   EventStreamState,
@@ -69,25 +70,25 @@ import {
   WentOnLine,
 } from "./session-from-save.tsx";
 import {
-  isByAgent,
+  asks,
   type SessionHandoffs,
   withHandoffs,
 } from "./session-handoff-lines.ts";
 import { HandedOn, HandoffMessage } from "./session-handoffs.tsx";
+import {
+  Instruction,
+  isInserted,
+  isOwn,
+  type OpeningRoutine,
+  speakerOf,
+} from "./session-instruction.tsx";
 import { failedWords, modelFailures } from "./session-model-failures.ts";
 import { cutOffReasonWords } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
+import { ToolCalls } from "./session-tool-calls.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
-import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
-import { toolLabel, toolTarget } from "./tool-line.ts";
-import {
-  BriefText,
-  instructionOf,
-  isProposed,
-  UnreadFiles,
-  UnsentFiles,
-} from "./turn-words.tsx";
+import { UnsentFiles } from "./turn-words.tsx";
 
 /**
  * What an interrupted turn ends for when a person stopped it: the engine's own
@@ -200,6 +201,8 @@ export type ChatItem =
        * failure, and no word on how far it got.
        */
       readonly stopped?: true;
+      /** When its result came. */
+      readonly endedAt?: string;
     }
   | {
       /**
@@ -372,6 +375,7 @@ export function chatItems(
         personStopped.has(frame.turnId);
       items[index] = {
         ...call,
+        endedAt: frame.occurredAt,
         result: {
           text: withheld ? "" : result.text,
           error: error && !stopped,
@@ -764,9 +768,11 @@ export interface SessionChatProps {
   readonly handoffs?: SessionHandoffs | undefined;
   /** The agent's name over its messages; a generic word without one. */
   readonly agentName?: string | undefined;
-  /** Whether a call with no result yet still runs (the session is working). */
-  readonly working?: boolean;
-  /** At the chat's end, full width: the requests waiting for an answer. */
+  /** Finds the agent's face; by its name alone without it. */
+  readonly agentId?: string | undefined;
+  /** The reader, by user id: their own messages alone are on the right. */
+  readonly viewerUserId?: string | undefined;
+  /** At the chat's end, full width. */
   readonly after?: ReactNode;
   /** Reconnects in a row that did not open, from `useSessionEvents`. */
   readonly failedAttempts?: number;
@@ -794,9 +800,7 @@ export interface SessionChatProps {
    * The routine that opened the session, its name null when withheld: the
    * opening instruction is then a centred line naming it, opening to its words.
    */
-  readonly routine?:
-    | { readonly name: string | null; readonly deleted?: boolean }
-    | undefined;
+  readonly routine?: OpeningRoutine | undefined;
   /** The session has ended, so a wakeup still set will not fire. */
   readonly ended?: boolean;
   /** Turns off the wakeups of an attempt; without it no line offers to. */
@@ -967,160 +971,66 @@ function RemindedLine({
   );
 }
 
-type Asker =
-  | "person"
-  | "api_key"
-  | "slack_bot"
-  | "routine"
-  | "platform"
-  | "unrecorded";
+/** What the agent did, drawn from where its words start. */
+const BESIDE_WORDS: ReadonlySet<string> = new Set<
+  ReturnType<typeof withRestarts>[number]["kind"]
+>(["tools", "unsentFiles", "reminded"]);
 
-/**
- * Who put an instruction in the session, by what is recorded and never by
- * its words. A turn that carries another on keeps that turn's sender, so
- * `carried` is read before the person: they did not write this one.
- */
-export function askerOf(
-  turn: Pick<TurnSummary, "created_by" | "requester" | "routine">,
-  opensForRoutine = false,
-): Asker {
-  const kind = turn.requester?.kind;
-  if (turn.requester?.carried || kind === "agent" || isByAgent(turn))
-    return "platform";
-  if (turn.routine || kind === "routine") return "routine";
-  if (turn.created_by || kind === "user") return "person";
-  // A server from before a turn's own routine: the session's opened it.
-  if (opensForRoutine) return "routine";
-  return kind === "api_key" || kind === "slack_bot" ? kind : "unrecorded";
-}
-
-const ROUTINE_STARTED = {
-  named: "session.chat.routineStarted",
-  withheld: "session.chat.routineStartedWithheld",
-  deleted: "session.chat.routineStartedDeleted",
-} as const;
-const ROUTINE_SENT = {
-  named: "session.chat.routineSent",
-  withheld: "session.chat.routineSentWithheld",
-  deleted: "session.chat.routineSentDeleted",
-} as const;
-
-/**
- * One instruction. Who asked is on the right in blue under their name,
- * whoever reads it; the left is the agent at work. What a routine or the
- * platform put in, or a proposal a person only started, is a centred line
- * that opens to its words.
- */
-function Instruction({
-  turn,
-  opening,
-  routine,
-  continued,
-  time,
-}: {
-  readonly turn: TurnSummary;
-  /** It opened the session. */
-  readonly opening: boolean;
-  /** The routine that opened the session. */
-  readonly routine: SessionChatProps["routine"];
-  /** What the platform's own turn went on from, when the host knows. */
-  readonly continued?: string | undefined;
-  readonly time: ReactNode;
-}) {
-  const { t } = useBlockText();
-  const opensFor = opening ? routine : undefined;
-  const asker = askerOf(turn, opensFor !== undefined);
-  // The bubble's own colour: muted text on it fails contrast.
-  const words = turn.source_deleted_at ? (
-    <span className="italic">{t("session.sourceDeleted")}</span>
-  ) : (
-    instructionOf(turn)
-  );
-  const proposed = !turn.source_deleted_at && isProposed(turn);
-  if (asker === "routine" || asker === "platform" || proposed) {
-    const name =
-      turn.routine && "name" in turn.routine
-        ? turn.routine.name
-        : opensFor?.name;
-    const deleted =
-      (turn.routine && "deleted" in turn.routine) || opensFor?.deleted;
-    const said = opening ? ROUTINE_STARTED : ROUTINE_SENT;
-    return (
-      <>
-        <details
-          data-slot="session-inserted"
-          className="group/inserted min-w-0 text-caption text-muted-foreground"
-        >
-          <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-            {proposed
-              ? turn.created_by
-                ? t("session.chat.proposalStarted", {
-                    person: turn.created_by.display_name,
-                  })
-                : t("session.chat.proposalStartedUnnamed")
-              : asker === "platform"
-                ? (continued ?? t("session.chat.platformSent"))
-                : deleted
-                  ? t(said.deleted)
-                  : name
-                    ? t(said.named, { name })
-                    : t(said.withheld)}{" "}
-            · {time}
-            <ChevronRight
-              className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          </summary>
-          <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
-            {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
-          </div>
-        </details>
-        <div className="mx-auto w-fit max-w-full">
-          <UnreadFiles files={turn.unread_files} />
-        </div>
-      </>
-    );
+/** One line drawn, as `chatLooks` has to know it. */
+function spokenLine(
+  item: ReturnType<typeof withRestarts>[number],
+  reader: string | undefined,
+  opensForRoutine: (turn: TurnSummary) => boolean,
+): SpokenLine {
+  const { id } = item;
+  if (item.kind === "tools") {
+    const at = item.calls[0]?.at ?? "";
+    const until = item.calls.map((call) => call.endedAt ?? call.at).sort();
+    return {
+      id,
+      speaker: "agent",
+      words: false,
+      at,
+      until: until.at(-1) ?? at,
+    };
   }
-  const bot = asker === "slack_bot" ? turn.requester?.name : undefined;
-  return (
-    <ChatMessage
-      side={asker === "unrecorded" ? "other" : "self"}
-      author={
-        asker === "api_key" ? (
-          t("session.chat.apiKey")
-        ) : bot ? (
-          // A bot may carry a person's name, so the mark is words, read too.
-          <span className="inline-flex flex-wrap items-center gap-x-1.5">
-            {bot} <Badge variant="gray">{t("session.chat.bot")}</Badge>
-          </span>
-        ) : asker === "slack_bot" ? (
-          t("session.chat.slackBot")
-        ) : (
-          turn.created_by?.display_name || t("session.events.prompt")
-        )
-      }
-      time={time}
-      source={
-        turn.channel === "slack" ? (
-          <SlackSource
-            channel={turn.slack_channel}
-            permalink={turn.slack_permalink}
-          />
-        ) : turn.channel ? (
-          <span className="text-muted-foreground">
-            {t(`session.channel.${turn.channel}`)}
-          </span>
-        ) : null
-      }
-      footer={<UnreadFiles files={turn.unread_files} />}
-    >
-      {words}
-    </ChatMessage>
-  );
+  if (
+    item.kind === "user" &&
+    !isInserted(item.turn, opensForRoutine(item.turn))
+  )
+    return {
+      id,
+      speaker: speakerOf(item.turn),
+      words: true,
+      own: isOwn(item.turn, reader),
+      at: item.at,
+    };
+  if (item.kind === "reply" && !isTurnFailure(item))
+    return { id, speaker: "agent", words: true, at: item.at };
+  if (item.kind === "exchanged")
+    return {
+      id,
+      speaker: asks(item.message) ? "giver" : "agent",
+      words: true,
+      at: item.at,
+    };
+  const at =
+    item.kind === "restart"
+      ? item.restart.at
+      : item.kind === "wentOn"
+        ? item.savedAt
+        : item.at;
+  return { id, speaker: null, words: false, at };
 }
 
-/** The session's conversation: who asks on the right, the agent on the left. */
+/** A turn's failure is said once, as a line of the record, not as the agent's words. */
+const isTurnFailure = (item: Extract<ChatItem, { kind: "reply" }>): boolean =>
+  item.error &&
+  !item.withheld &&
+  !item.workspaceQuotaExceeded &&
+  item.ownershipLost === undefined;
+
+/** The session's conversation: the reader on the right, everybody else on the left. */
 export function SessionChat({
   events,
   state,
@@ -1129,7 +1039,8 @@ export function SessionChat({
   restartLine,
   handoffs,
   agentName,
-  working = false,
+  agentId,
+  viewerUserId,
   after,
   failedAttempts = 0,
   onReconnect,
@@ -1225,11 +1136,48 @@ export function SessionChat({
     </time>
   );
   const agent = agentName || t("session.chat.agent");
+  const agentFace = (
+    <AgentFace
+      agent={{ ...(agentId ? { id: agentId } : {}), name: agent }}
+      size="lg"
+    />
+  );
   const opening = turns?.reduce<TurnSummary | undefined>(
     (first, turn) =>
       first === undefined || turn.created_at < first.created_at ? turn : first,
     undefined,
   );
+  const looks = chatLooks(
+    drawn.map((item) =>
+      spokenLine(
+        item,
+        viewerUserId,
+        (turn) => routine !== undefined && turn.turn_id === opening?.turn_id,
+      ),
+    ),
+  );
+  /** A line of the chat, the day over it where that turned. */
+  const line = (item: (typeof drawn)[number], children: ReactNode) => {
+    const look = looks.get(item.id);
+    return (
+      <Fragment key={item.id}>
+        {look?.day ? (
+          <li>
+            <ChatDay>
+              <time dateTime={look.day}>{formatDay(look.day, locale)}</time>
+            </ChatDay>
+          </li>
+        ) : null}
+        <li
+          data-gap={look?.gap}
+          className={BESIDE_WORDS.has(item.kind) ? CHAT_INDENT : undefined}
+        >
+          {children}
+        </li>
+      </Fragment>
+    );
+  };
+  const named = (id: string) => looks.get(id)?.named === true;
   return (
     <div ref={root} className="flex min-w-0 flex-col gap-6">
       <output className="sr-only">{status}</output>
@@ -1277,188 +1225,113 @@ export function SessionChat({
       ) : null}
       <ChatList aria-label={t("session.events")}>
         {drawn.map((item) =>
-          item.kind === "restart" ? (
-            <li key={item.id}>{restartLine?.(item.restart)}</li>
-          ) : item.kind === "wentOn" ? (
-            <li key={item.id}>
+          line(
+            item,
+            item.kind === "restart" ? (
+              restartLine?.(item.restart)
+            ) : item.kind === "wentOn" ? (
               <WentOnLine savedAt={item.savedAt} />
-            </li>
-          ) : item.kind === "handed" ? (
-            <li key={item.id}>
+            ) : item.kind === "handed" ? (
               <HandedOn handoffs={item.handoffs} />
-            </li>
-          ) : item.kind === "exchanged" ? (
-            <li key={item.id}>
-              {handoffs?.received ? (
+            ) : item.kind === "exchanged" ? (
+              handoffs?.received ? (
                 <HandoffMessage
                   handoff={handoffs.received}
                   message={item.message}
+                  named={named(item.id)}
                 />
-              ) : null}
-            </li>
-          ) : item.kind === "tools" ? (
-            <li key={item.id}>
-              <ChatToolGroup
-                summary={t("session.chat.tools", {
-                  count: item.calls.length,
-                })}
-                status={
-                  item.calls.some((call) => call.result?.error) ? (
-                    <Badge variant="red">{t("session.chat.failed")}</Badge>
-                  ) : working && item.calls.some((call) => !call.result) ? (
-                    <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
-                      {t("session.chat.running")}
-                    </span>
-                  ) : item.calls.some((call) => call.stopped) ? (
-                    <Badge variant="gray">{t("sessions.status.stopped")}</Badge>
+              ) : null
+            ) : item.kind === "tools" ? (
+              <ToolCalls calls={item.calls} />
+            ) : item.kind === "notice" ? (
+              <Text variant="meta" className="text-center">
+                {time(item.at)} · {item.text}
+                {item.noApprover ? noApproverAction?.() : null}
+              </Text>
+            ) : item.kind === "lateForSlack" ? (
+              <Text variant="meta" className="text-center">
+                {t("session.record.lateForSlack")}
+              </Text>
+            ) : item.kind === "unsentFiles" ? (
+              <UnsentFiles files={item.files} />
+            ) : item.kind === "reminded" ? (
+              <RemindedLine item={item} when={when(item.at)} />
+            ) : item.kind === "reminder" ? (
+              <ReminderLine item={item} onTurnOff={onTurnOff} />
+            ) : item.kind === "user" ? (
+              <Instruction
+                turn={item.turn}
+                opening={opening}
+                routine={routine}
+                continued={watching?.continued.get(item.turn.turn_id)}
+                own={isOwn(item.turn, viewerUserId)}
+                named={named(item.id)}
+                time={time(item.at)}
+              />
+            ) : isTurnFailure(item) ? (
+              <Text
+                variant="meta"
+                data-slot="session-turn-failed"
+                className="text-center [overflow-wrap:anywhere]"
+              >
+                <StatusDot
+                  status="failed"
+                  className="me-1.5 inline-block align-middle"
+                />
+                <span className="whitespace-pre-wrap">
+                  {failedWords(item, t, budgetZeroSaid)}
+                </span>
+              </Text>
+            ) : (
+              <ChatMessage
+                side="other"
+                author={agent}
+                named={named(item.id)}
+                face={agentFace}
+                time={time(item.at)}
+                place={item.reminder ? t("session.chat.reminder") : null}
+                tone={item.error ? "error" : "default"}
+                footer={
+                  item.ownAccounts ? (
+                    <OwnAccountLines unused={item.ownAccounts} />
                   ) : null
                 }
               >
-                {item.calls.map((call) => (
-                  <ChatToolItem
-                    key={call.id}
-                    name={toolLabel(call.name)}
-                    target={toolTarget(call.input)}
-                    failed={call.result?.error === true}
-                    status={
-                      call.result?.error ? (
-                        <span className="sr-only">
-                          {t("session.chat.failed")}
-                        </span>
-                      ) : call.notRun ? (
-                        <Badge variant="gray">{t("session.chat.notRun")}</Badge>
-                      ) : call.stopped ? (
-                        <Badge variant="gray">
-                          {t("sessions.status.stopped")}
-                        </Badge>
-                      ) : call.result === null && working ? (
-                        <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
-                          {t("session.chat.running")}
-                        </span>
-                      ) : null
-                    }
-                  >
-                    {call.withheld ? (
-                      <Text variant="meta">{t("session.sourceDeleted")}</Text>
-                    ) : (
-                      <>
-                        <Text variant="meta">{t("session.chat.input")}</Text>
-                        <CodeBlock className="max-h-60 overflow-y-auto">
-                          {inputText(call.input)}
-                        </CodeBlock>
-                      </>
-                    )}
-                    {call.result === null || call.withheld ? null : (
-                      <>
-                        <Text variant="meta">{t("session.chat.result")}</Text>
-                        <CodeBlock className="max-h-60 overflow-y-auto">
-                          {call.result.text}
-                        </CodeBlock>
-                      </>
-                    )}
-                  </ChatToolItem>
-                ))}
-              </ChatToolGroup>
-            </li>
-          ) : (
-            <li key={item.id}>
-              {item.kind === "notice" ? (
-                <Text variant="meta" className="text-center">
-                  {time(item.at)} · {item.text}
-                  {item.noApprover ? noApproverAction?.() : null}
-                </Text>
-              ) : item.kind === "lateForSlack" ? (
-                <Text variant="meta" className="text-center">
-                  {t("session.record.lateForSlack")}
-                </Text>
-              ) : item.kind === "unsentFiles" ? (
-                <UnsentFiles files={item.files} />
-              ) : item.kind === "reminded" ? (
-                <RemindedLine item={item} when={when(item.at)} />
-              ) : item.kind === "reminder" ? (
-                <ReminderLine item={item} onTurnOff={onTurnOff} />
-              ) : item.kind === "user" ? (
-                <Instruction
-                  turn={item.turn}
-                  opening={item.turn.turn_id === opening?.turn_id}
-                  routine={routine}
-                  continued={watching?.continued.get(item.turn.turn_id)}
-                  time={time(item.at)}
-                />
-              ) : item.error &&
-                !item.withheld &&
-                !item.workspaceQuotaExceeded &&
-                item.ownershipLost === undefined ? (
-                // A failed turn is said once, as a line of the record, not
-                // as the agent's words.
-                <Text
-                  variant="meta"
-                  data-slot="session-turn-failed"
-                  className="text-center [overflow-wrap:anywhere]"
-                >
-                  <StatusDot
-                    status="failed"
-                    className="me-1.5 inline-block align-middle"
-                  />
-                  <span className="whitespace-pre-wrap">
-                    {failedWords(item, t, budgetZeroSaid)} ({when(item.at)})
+                {item.withheld ? (
+                  <span className="text-muted-foreground">
+                    {t("session.sourceDeleted")}
                   </span>
-                </Text>
-              ) : (
-                <ChatMessage
-                  side="other"
-                  author={agent}
-                  time={time(item.at)}
-                  source={
-                    item.reminder ? (
-                      <span className="text-muted-foreground">
-                        {t("session.chat.reminder")}
-                      </span>
-                    ) : null
-                  }
-                  tone={item.error ? "error" : "default"}
-                  footer={
-                    item.ownAccounts ? (
-                      <OwnAccountLines unused={item.ownAccounts} />
-                    ) : null
-                  }
-                >
-                  {item.withheld ? (
-                    <span className="text-muted-foreground">
-                      {t("session.sourceDeleted")}
+                ) : item.workspaceQuotaExceeded ? (
+                  t("session.chat.workspaceQuotaExceeded")
+                ) : item.ownershipLost !== undefined ? (
+                  <div className="flex flex-col items-start gap-3">
+                    <span>
+                      {t(
+                        item.emergencyStopped
+                          ? "session.event.emergencyStopped"
+                          : (item.cutOffWords ??
+                              "session.event.workerOwnershipLost"),
+                      )}
                     </span>
-                  ) : item.workspaceQuotaExceeded ? (
-                    t("session.chat.workspaceQuotaExceeded")
-                  ) : item.ownershipLost !== undefined ? (
-                    <div className="flex flex-col items-start gap-3">
-                      <span>
-                        {t(
-                          item.emergencyStopped
-                            ? "session.event.emergencyStopped"
-                            : (item.cutOffWords ??
-                                "session.event.workerOwnershipLost"),
-                        )}
-                      </span>
-                      <CutTurnGoOn
-                        workerGone={item.workerGone}
-                        outside={item.reachedOutside}
-                        action={lostTurnAction?.(item.ownershipLost)}
-                      />
-                    </div>
-                  ) : (
-                    <Markdown
-                      text={item.text}
-                      fold={{
-                        more: t("session.events.more"),
-                        less: t("session.events.less"),
-                      }}
-                      tableLabel={t("session.events.table")}
-                      newTabLabel={t("session.events.newTab")}
+                    <CutTurnGoOn
+                      workerGone={item.workerGone}
+                      outside={item.reachedOutside}
+                      action={lostTurnAction?.(item.ownershipLost)}
                     />
-                  )}
-                </ChatMessage>
-              )}
-            </li>
+                  </div>
+                ) : (
+                  <Markdown
+                    text={item.text}
+                    fold={{
+                      more: t("session.events.more"),
+                      less: t("session.events.less"),
+                    }}
+                    tableLabel={t("session.events.table")}
+                    newTabLabel={t("session.events.newTab")}
+                  />
+                )}
+              </ChatMessage>
+            ),
           ),
         )}
         {finishedAt ? (
@@ -1481,7 +1354,7 @@ export function SessionChat({
         ) : null}
         {later.map((item) =>
           item.kind === "reminded" ? (
-            <li key={item.id}>
+            <li key={item.id} className={CHAT_INDENT}>
               <RemindedLine item={item} when={when(item.at)} />
             </li>
           ) : null,

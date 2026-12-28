@@ -12,13 +12,17 @@ import {
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { REDACTED, REPLACEMENT } from "@werft-ai/system";
+import { REPLACEMENT } from "@werft-ai/system";
 import { testCaller } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
   type AuthorizationPolicy,
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
+import {
+  type SessionTools,
+  SHARED_TOOLS_HINTS,
+} from "../../access-control/session-tools.ts";
 import {
   GitHubCallError,
   type GitHubGate,
@@ -37,6 +41,7 @@ import {
   attachmentContext,
   memoryAttachmentStore,
 } from "../../testing/repository-attachment-fakes.ts";
+import { openTools } from "../../testing/session-tools.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
 import { createWrittenTextCheck } from "../change-request/written-text.ts";
 import type { GitHubApi } from "../ports/github-api.ts";
@@ -127,6 +132,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       GitHubMcpStore["recordRequesterRefusal"]
     >[0][];
     recordFails: boolean;
+    /** What the session's channels let it use. */
+    tools: SessionTools;
     /** Whether the person who kept an allow may still approve. */
     approverMayApprove: boolean;
     /** The authorizer cannot decide. */
@@ -141,6 +148,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     approvalsAsked: [],
     requesterRefusals: [],
     recordFails: false,
+    tools: { refused: null, shared: false },
     approverMayApprove: true,
     authorizerFails: false,
     judged: [],
@@ -155,6 +163,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     reviews: [] as Array<{ commitId: string; body: string | undefined }>,
   };
   const api: GitHubApi = {
+    history: {} as GitHubApi["history"],
     maxBodyLength: 65_536,
     getRepository: unused,
     itemState: unused,
@@ -372,6 +381,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         return control.approval;
       },
     },
+    tools: async () => control.tools,
     services,
     authorization: {
       async authorize(request) {
@@ -1334,6 +1344,7 @@ describe("tools/call", () => {
         recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
+      tools: openTools,
       authorization: sessionBoundAuthorization(SESSION),
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1396,6 +1407,7 @@ describe("tools/call", () => {
         recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
+      tools: openTools,
       authorization: sessionBoundAuthorization(SESSION),
       services: () => ({}) as GitHubMcpServices,
     });
@@ -1429,6 +1441,7 @@ describe("tools/call", () => {
         recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
+      tools: openTools,
       authorization: sessionBoundAuthorization(SESSION),
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1472,6 +1485,7 @@ describe("tools/call", () => {
         recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
+      tools: openTools,
       authorization: sessionBoundAuthorization(SESSION),
       services: () => ({}) as GitHubMcpServices,
     });
@@ -1960,6 +1974,37 @@ describe("an attempt refused for who asked for its turns", () => {
     });
   }
 
+  for (const refused of [
+    "shared_tools_workspace_off",
+    "shared_tools_channel_off",
+    "shared_tools_unconfirmed",
+  ] as const) {
+    test(`${refused}: every tool is refused and recorded, bringing a repository too`, async () => {
+      const h = harness({ github: everything });
+      h.control.tools = { refused };
+      for (const tool of GITHUB_MCP_FIXED_TOOLS) {
+        expect([tool, await refusalOfCall(h, tool)]).toMatchObject([
+          tool,
+          {
+            code: "forbidden",
+            details: {
+              reason_code: refused,
+              hint: SHARED_TOOLS_HINTS[refused],
+            },
+          },
+        ]);
+      }
+      expect(h.asked).toEqual([]);
+      expect(
+        h.control.requesterRefusals.map(({ tool, reason }) => [tool, reason]),
+      ).toEqual(GITHUB_MCP_FIXED_TOOLS.map((tool) => [tool, refused]));
+      h.control.tools = { refused: null, shared: true };
+      expect(payload(await h.call("list_repositories", {})).body).toMatchObject(
+        { ok: true },
+      );
+    });
+  }
+
   test("the agent is told that the GitHub tools are off, what still works and who can ask, never who took part", async () => {
     for (const requesterRefusal of [
       "mcp_place_external",
@@ -2121,7 +2166,7 @@ describe("a call the engine asks a person for", () => {
       expect(h.control.approvalsAsked[0]?.shownHash).toBe(
         approvalInputHash("mcp__github__submit_review", {
           ...review,
-          body: `https://${REDACTED}@example.com/${REPLACEMENT}`,
+          body: `https://[Hidden value]:x@example.com/${REPLACEMENT}`,
         }),
       );
     });
@@ -2145,8 +2190,8 @@ describe("a call the engine asks a person for", () => {
         inputs: { target: value },
       });
       expect(h.control.approvalsAsked[0]?.shownHash).toBeNull();
+      expect(hint?.includes(value)).toBe(false);
       expect(hint).toMatch(/: inputs holds .*do not repeat it.*on GitHub/);
-      expect(hint).not.toContain(value);
       expect(h.dispatches).toEqual([]);
     });
   });

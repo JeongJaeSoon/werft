@@ -60,19 +60,10 @@ import { until } from "./until.ts";
  * local fake Messages API behind the proxy.
  */
 
-const AUTHORIZER_BEARER = ["authorizer", "bearer", "for", "this", "test"].join(
-  "-",
-);
+const AUTHORIZER_BEARER = crypto.randomUUID();
 // What only the proxy may hold: it must reach the provider and no file or
 // request of the runtime's.
-const PROVIDER_KEY = [
-  "provider",
-  "key",
-  "the",
-  "runtime",
-  "never",
-  "holds",
-].join("-");
+const PROVIDER_KEY = crypto.randomUUID();
 const MODEL = "claude-sonnet-4-5";
 const ALL = ["reply", "route_to_task", "spawn_task", "no_reply"] as const;
 const MAX_TOKENS = 1_024;
@@ -208,7 +199,7 @@ async function stack(
     known = true,
     fresh = text,
   ): ConversationRuntimeTurn & { token: string } => {
-    const token = ["wct", crypto.randomUUID()].join("_");
+    const token = `wct_${crypto.randomUUID()}`;
     if (known) {
       grants.set(token, {
         calls: new Map(),

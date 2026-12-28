@@ -14,16 +14,16 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { SummaryDot } from "../components/member-table.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -272,11 +272,21 @@ function LoginSessionsSection() {
                     <TableRow key={session.id} data-current={session.current}>
                       <TableCell
                         summary={
-                          <>
-                            {t("loginSessions.methodLabel")} {method}
-                            <SummaryDot />
-                            {t("loginSessions.expires")} {expires}
-                          </>
+                          <TableFacts
+                            facts={[
+                              <Fragment key="method">{method}</Fragment>,
+                              session.last_seen_at === null ? null : (
+                                <TableTime
+                                  key="seen"
+                                  value={session.last_seen_at}
+                                  locale={locale}
+                                />
+                              ),
+                              <Fragment key="expires">
+                                {t("loginSessions.expires")} {expires}
+                              </Fragment>,
+                            ]}
+                          />
                         }
                       >
                         <span className="inline-flex flex-wrap items-center gap-2">

@@ -7,6 +7,7 @@ import {
   type TurnSummary,
 } from "@werft-ai/contracts";
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
+import { withQueryScope } from "@werft-ai/core";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { SessionEventFrame } from "../sessions.ts";
 import { withRestarts } from "./session-chat-lines.ts";
@@ -19,7 +20,12 @@ const { chatItems, destinationOf, SessionChat } = await import(
   "./session-chat.tsx"
 );
 const { WerftProvider } = await import("../provider.tsx");
+const { CHAT_INDENT } = await import("@werft-ai/ui");
 
+const CLIENT = withQueryScope({} as ApiClient, {
+  actor: "someone",
+  workspace: "somewhere",
+});
 const DELETED_AT = "2026-11-23T02:00:00.000Z";
 
 const turn = (
@@ -1238,10 +1244,10 @@ describe("a call that a stop cut", async () => {
     terminal_reason,
     ended_at: "2026-11-23T01:02:00.000Z",
   });
-  const call = (id: string, name = "Bash") =>
+  const call = (id: string, name = "Bash", input = {}) =>
     frame(`use-${id}`, "1", "1", {
       event: "tool_use",
-      data: { type: "assistant", tool_call: { id, name, input: {} } },
+      data: { type: "assistant", tool_call: { id, name, input } },
     });
   const result = (id: string, is_error = true) =>
     frame(`result-${id}`, "1", "1", {
@@ -1321,7 +1327,7 @@ describe("a call that a stop cut", async () => {
     draw(
       <QueryClientProvider client={new QueryClient()}>
         <WerftProvider
-          client={{} as ApiClient}
+          client={CLIENT}
           locale={locale}
           renderLink={({ children }) => <a href="/">{children}</a>}
         >
@@ -1361,6 +1367,25 @@ describe("a call that a stop cut", async () => {
       view.unmount();
     },
   );
+
+  test.each([
+    [
+      "what it says it is for",
+      { command: "ls", description: "read \u202Egpj" },
+    ],
+    ["what it was called on", { command: "cat \u202Egpj" }],
+  ])("a line draws a character nobody could see in %s", (_, input) => {
+    const view = show("ko", [call("a", "Bash", input), result("a", false)]);
+    const line = view.container.querySelector(
+      "[data-slot=chat-tool-item] summary",
+    );
+    expect(
+      [...(line?.querySelectorAll("[data-slot=unseen-character]") ?? [])].map(
+        (drawn) => drawn.getAttribute("data-code"),
+      ),
+    ).toEqual(["U+202E"]);
+    view.unmount();
+  });
 
   test("a group with a failure still says that first", () => {
     const view = show("ko", [
@@ -1546,7 +1571,7 @@ describe("under an answer, the accounts used in place of the person's own", () =
     const { container } = render(
       <QueryClientProvider client={new QueryClient()}>
         <WerftProvider
-          client={{} as ApiClient}
+          client={CLIENT}
           locale={locale}
           renderLink={({ to, id, children }) => (
             <a href={`/${to}/${id}`}>{children}</a>
@@ -1675,13 +1700,14 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient()}>
         <WerftProvider
-          client={{} as never}
+          client={CLIENT}
           locale="ko"
           renderLink={({ children }) => <a href="/">{children}</a>}
         >
           <SessionChat
             events={[]}
             state="open"
+            viewerUserId={person.user_id}
             turns={[
               {
                 ...turn("1", "결제 점검해줘", null),
@@ -1699,7 +1725,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     display_name: "김도현",
   };
 
-  test("a person's turn is on the right with their name and channel, with no word of who reads it", () => {
+  test("the reader's turn is on the right with their name, with no word of where the session began", () => {
     for (const [channel, source] of [
       ["slack", "Slack"],
       ["web", "웹 콘솔"],
@@ -1708,8 +1734,174 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
       const html = render(person, channel);
       expect(html).toContain('data-side="self"');
       expect(html).toContain("김도현");
-      expect(html).toContain(source);
+      // The head says it, once for the session.
+      expect(html).not.toContain(source);
     }
+  });
+
+  test("a message from another place says which, and one from the same keeps its way to Slack", () => {
+    const payments = { name: "payments", is_private: false };
+    const link = "https://example.slack.com/archives/C1/p1";
+    const { container, unmount } = draw(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={CLIENT}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={[]}
+            state="open"
+            turns={(
+              [
+                ["slack", payments],
+                ["slack", payments],
+                ["slack", { name: "orders", is_private: false }],
+                ["web", null],
+              ] as const
+            ).map(([channel, slack_channel], at) => ({
+              ...turn(String(at + 1), `글 ${at + 1}`, null),
+              created_by: person,
+              channel,
+              slack_channel,
+              slack_permalink: channel === "slack" ? link : null,
+            }))}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      [...container.querySelectorAll("[data-slot=chat-message]")].map(
+        (message) => ({
+          over: [...(message.querySelector("header")?.children ?? [])]
+            .map((part) => part.textContent)
+            .join("|"),
+          when: message.querySelector("[data-slot=chat-when]")?.textContent,
+          link: message.querySelector("a")?.getAttribute("href") ?? null,
+        }),
+      ),
+    ).toEqual([
+      {
+        over: "김도현|10:01|Slack에서 보기(새 탭에서 열림)",
+        when: undefined,
+        link,
+      },
+      {
+        over: "김도현|10:02",
+        when: "Slack에서 보기(새 탭에서 열림)10:02",
+        link,
+      },
+      {
+        over: "김도현|10:03|Slack #orders(새 탭에서 열림)",
+        when: undefined,
+        link,
+      },
+      { over: "김도현|10:04|웹 콘솔", when: undefined, link: null },
+    ]);
+    unmount();
+  });
+
+  test("the reader's own messages carry no name, and somebody else's a photo and a name once", () => {
+    const reader = { user_id: crypto.randomUUID(), display_name: "박하린" };
+    const { container, unmount } = draw(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={CLIENT}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={[]}
+            state="open"
+            viewerUserId={reader.user_id}
+            turns={[reader, person, person].map((created_by, at) => ({
+              ...turn(String(at + 1), `글 ${at + 1}`, null),
+              created_by,
+            }))}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      [...container.querySelectorAll("[data-slot=chat-message]")].map(
+        (message) => [
+          message.getAttribute("data-side"),
+          message.hasAttribute("data-named"),
+          message.querySelector("[data-slot=avatar]") !== null,
+          // Read out in every one.
+          message.querySelector("header")?.textContent,
+        ],
+      ),
+    ).toEqual([
+      ["self", false, false, "박하린10:01"],
+      ["other", true, true, "김도현10:02"],
+      ["other", false, false, "김도현10:03"],
+    ]);
+    unmount();
+  });
+
+  test("a tool line starts where the words do, and a day is said once where it turns", () => {
+    const { container, unmount } = draw(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={CLIENT}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={[
+              frame("1", "1", "2", {
+                event: "assistant",
+                data: { type: "assistant", text: "읽어 보겠습니다" },
+              }),
+              frame("2", "1", "3", {
+                event: "tool_use",
+                data: {
+                  type: "assistant",
+                  tool_call: { id: "tu-1", name: "Read", input: {} },
+                },
+              }),
+            ]}
+            state="open"
+            viewerUserId={person.user_id}
+            turns={[
+              { ...turn("1", "첫 글", null), created_by: person },
+              {
+                ...turn("2", "이튿날 글", null),
+                created_by: person,
+                created_at: "2026-11-24T01:02:00.000Z",
+              },
+            ]}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    const lines = [...container.querySelectorAll<HTMLElement>("li")].filter(
+      (item) => !item.parentElement?.closest("li"),
+    );
+    expect(
+      lines.map((item) => [
+        item.querySelector("[data-slot=chat-day]")
+          ? "day"
+          : (item
+              .querySelector("[data-slot=chat-message]")
+              ?.getAttribute("data-side") ?? "tools"),
+        item.classList.contains(CHAT_INDENT),
+      ]),
+    ).toEqual([
+      ["day", false],
+      ["self", false],
+      ["other", false],
+      ["tools", true],
+      ["day", false],
+      ["self", false],
+    ]);
+    expect(
+      [...container.querySelectorAll("[data-slot=chat-day]")].map((day) =>
+        day.textContent?.trim(),
+      ),
+    ).toEqual(["11월 23일", "11월 24일"]);
+    unmount();
   });
 
   const asked = (kind: string, more: { name?: string; carried?: boolean }) => ({
@@ -1728,7 +1920,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     const { container } = draw(
       <QueryClientProvider client={new QueryClient()}>
         <WerftProvider
-          client={{} as never}
+          client={CLIENT}
           locale={locale}
           renderLink={({ children }) => <a href="/">{children}</a>}
         >
@@ -1736,6 +1928,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
             events={[]}
             state="open"
             routine={routine}
+            viewerUserId={person.user_id}
             watching={watching && { rows: [], reminders: [], ...watching }}
             turns={[
               { ...turn("1", "첫 글", null), created_by: person },
@@ -1762,18 +1955,18 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     ["en", "API key", "Slack bot", "Bot"],
     ["ja", "API キー", "Slack ボット", "ボット"],
   ] as const)(
-    "a key no person made and a Slack bot are on the right, named in words, in %s",
+    "a key no person made and a Slack bot are on the left, named in words, in %s",
     (locale, key, bot, mark) => {
       const byKey = show({ requester: asked("api_key", {}) }, locale);
-      expect([side(byKey), author(byKey)]).toEqual(["self", key]);
+      expect([side(byKey), author(byKey)]).toEqual(["other", key]);
       // A bot that took a person's name still reads as a bot.
       const named = show(
         { requester: asked("slack_bot", { name: "김도현" }) },
         locale,
       );
-      expect([side(named), author(named)]).toEqual(["self", `김도현 ${mark}`]);
+      expect([side(named), author(named)]).toEqual(["other", `김도현 ${mark}`]);
       const unnamed = show({ requester: asked("slack_bot", {}) }, locale);
-      expect([side(unnamed), author(unnamed)]).toEqual(["self", bot]);
+      expect([side(unnamed), author(unnamed)]).toEqual(["other", bot]);
     },
   );
 
@@ -1927,7 +2120,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     const { container } = draw(
       <QueryClientProvider client={new QueryClient()}>
         <WerftProvider
-          client={{} as never}
+          client={CLIENT}
           locale="ko"
           renderLink={({ children }) => <a href="/">{children}</a>}
         >
@@ -1968,9 +2161,10 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         </WerftProvider>
       </QueryClientProvider>,
     );
-    const lines = [...container.querySelectorAll("ol > li, ul > li")].map(
-      (item) => item.textContent ?? "",
-    );
+    // The line that says the day is not one of them.
+    const lines = [...container.querySelectorAll("ol > li, ul > li")]
+      .filter((item) => !item.querySelector("[data-slot=chat-day]"))
+      .map((item) => item.textContent ?? "");
     const at = (words: string) => lines.findIndex((l) => l.includes(words));
     expect([
       at("첫 글"),
@@ -1993,10 +2187,8 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     }
   });
 
-  test("a turn with no recorded sender is on the left, with its channel", () => {
-    const html = render(null);
-    expect(html).toContain('data-side="other"');
-    expect(html).toContain("Slack");
+  test("a turn with no recorded sender is on the left", () => {
+    expect(render(null)).toContain('data-side="other"');
   });
 
   test("a turn with no channel names no source", () => {
@@ -2309,7 +2501,7 @@ test("a restart's line comes after all its earlier turns said, even later than i
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <WerftProvider
-        client={{} as ApiClient}
+        client={CLIENT}
         locale="ko"
         renderLink={({ children }) => <a href="/">{children}</a>}
       >
@@ -2364,7 +2556,7 @@ test("where a session went on from its last save is one line, over the first mes
     const view = render(
       <QueryClientProvider client={new QueryClient()}>
         <WerftProvider
-          client={{} as ApiClient}
+          client={CLIENT}
           locale="ko"
           renderLink={({ children }) => <a href="/">{children}</a>}
         >
@@ -2428,7 +2620,7 @@ describe("SessionChat's reminder lines", () => {
     return render(
       <QueryClientProvider client={new QueryClient()}>
         <WerftProvider
-          client={{} as ApiClient}
+          client={CLIENT}
           locale="ko"
           renderLink={({ children }) => <a href="/">{children}</a>}
         >

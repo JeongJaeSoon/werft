@@ -4,7 +4,7 @@ import {
   isRecord,
   MCP_TOOL_PREFIX,
 } from "@werft-ai/contracts";
-import { redactValue, storable } from "@werft-ai/system";
+import { maskForReader, storable } from "@werft-ai/system";
 
 /**
  * `decides`: what the call acts on and what it does there. `text`: words that
@@ -75,7 +75,7 @@ export function hiddenFields(
 export function shownInput(
   args: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(redactValue(args)), storable);
+  return JSON.parse(JSON.stringify(maskForReader(args)), storable);
 }
 
 /**

@@ -16,6 +16,7 @@ import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  recordEgressDenial,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -28,10 +29,7 @@ import {
   workerCredentials,
 } from "./schema.ts";
 import { expireOverdueTerminations } from "./sessions/control-unit-of-work.ts";
-import {
-  egressDenialsOf,
-  recordEgressDenial,
-} from "./sessions/egress-denials.ts";
+import { egressDenialsOf } from "./sessions/egress-denials.ts";
 import {
   EXECUTION_RESTORED,
   EXECUTION_REVOKED,

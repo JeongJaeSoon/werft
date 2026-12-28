@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as db from "@werft-ai/db";
@@ -295,7 +303,7 @@ describe("settings CLI arguments", () => {
         expect(result.exitCode, args.join(" ")).toBe(1);
         expect(result.stdout.toString()).toBe("");
         expect(stderr.startsWith(message), stderr).toBe(true);
-        expect(stderr).not.toContain("throw new Error");
+        expect(stderr).not.toMatch(/throw new \w*Error/);
         expect(stderr).not.toMatch(/^\s+at /m);
       }
     } finally {
@@ -313,6 +321,66 @@ describe("settings CLI arguments", () => {
     ]);
     // Five cold spawns, each killed at 10 s: above that sum, not the 5 s default.
   }, 55_000);
+
+  /** The seed of an empty installation, as a process, on a document path. */
+  async function expectDocumentRefused(path: string, message: string) {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "run",
+        "--preload",
+        join(import.meta.dir, "../test-support/empty-settings-store.ts"),
+        join(import.meta.dir, "settings.ts"),
+        "seed",
+        "--document",
+        path,
+      ],
+      {
+        cwd: join(import.meta.dir, "../../../.."),
+        env: { PATH: process.env.PATH ?? "", DATABASE_URL: unreachable },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 10_000,
+      },
+    );
+    const [stdout, stderr, exit] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect(exit, stderr).toBe(1);
+    expect(stdout).toBe("");
+    // One line, so no stack either.
+    expect(stderr.trimEnd().split("\n"), stderr).toHaveLength(1);
+    expect(stderr.startsWith(message), stderr).toBe(true);
+  }
+
+  test("a directory as the document is called a directory", async () => {
+    const directory = join(root, "a-directory.json");
+    await mkdir(directory);
+    await expectDocumentRefused(directory, `${directory} is a directory`);
+  }, 15_000);
+
+  // A link to itself cannot be opened by anyone, root included.
+  test("a document that cannot be opened says why, not that it is missing or bad JSON", async () => {
+    const loop = join(root, "loop.json");
+    await symlink(loop, loop);
+    await expectDocumentRefused(loop, `${loop} cannot be read: ELOOP`);
+  }, 15_000);
+
+  // root reads a file of any mode.
+  test.skipIf(process.getuid?.() === 0)(
+    "a document without read permission says so",
+    async () => {
+      const locked = join(root, "locked.json");
+      await writeFile(locked, JSON.stringify(DOCUMENT));
+      await chmod(locked, 0o000);
+      await expectDocumentRefused(locked, `${locked} cannot be read: EACCES`);
+    },
+    15_000,
+  );
 
   test("only a named input error becomes a message; a fault past the document keeps its stack", async () => {
     const missing = join(root, "missing-input.json");

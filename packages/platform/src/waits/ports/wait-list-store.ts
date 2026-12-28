@@ -68,8 +68,6 @@ export type SurfaceCardWait = WaitNoticeSubject & {
   endReason: WaitEndReason | null;
   /** An emergency stop holds it. */
   stopped: boolean;
-  /** Turned off while a turn it had started was at work. */
-  atWork: boolean;
 };
 
 export type WaitListScope = {

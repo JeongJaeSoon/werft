@@ -109,8 +109,9 @@ export const nothingHoldsBack = (row: SQL) => sql`(
 /**
  * The outbox's state for the metrics: the kept rows that ended on an error of
  * their own, and how long the oldest row that may go has waited. A row held
- * for its input's post, for its channel to be approved or listened to, and a
- * model notice that is never sent do not wait to go.
+ * for its input's post, for its channel to be approved or listened to, a
+ * question's direct message before its time and a model notice that is never
+ * sent do not wait to go.
  */
 export async function readSlackOutboxState(
   db: Database,
@@ -126,6 +127,7 @@ export async function readSlackOutboxState(
            AND o.kind IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})
            AND o.kind <> 'channel_notice'
            AND NOT (o.kind = 'model_notice' AND o.channel_id ~ '^[UW]')
+           AND NOT (o.body ? 'by_dm' AND o.next_attempt_at > now())
            AND o.held_for_input_id IS NULL
            AND ${channelNotWaiting(sql.raw("o"))}) AS seconds`),
   );

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { SecretKey } from "@werft-ai/platform";
+import { SecretKey, wrappedKeyBox } from "@werft-ai/platform";
+import { fakeKeyWrapper } from "@werft-ai/platform/testing/key-wrapper";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -258,6 +259,18 @@ test("a credential sealed under another master key reads as unreadable", async (
   await save();
   const other = createPostgresMonitoringStore(db, newKey);
   expect((await other.open())?.credential).toBe("unreadable");
+});
+
+test("under a key service a credential opens, and while the service is away reading it fails instead of saying it is unreadable", async () => {
+  const kms = fakeKeyWrapper();
+  const started = () =>
+    createPostgresMonitoringStore(db, () => wrappedKeyBox(kms, ""));
+  store = started();
+  const value = newToken();
+  await save({ credential: { value } });
+  expect((await started().open())?.credential).toEqual({ value });
+  kms.failing = "no_answer";
+  await expect(started().open()).rejects.toMatchObject({ reason: "no_answer" });
 });
 
 test("an outcome is kept for the connection it was sent through, and a failure keeps when it last went", async () => {

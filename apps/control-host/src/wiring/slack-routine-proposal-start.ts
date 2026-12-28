@@ -1,6 +1,7 @@
 import {
   createPostgresRoutineProposalMessages,
   createPostgresRoutineProposalStarts,
+  createPostgresSharedChannelReader,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -49,7 +50,10 @@ export function slackRoutineProposalStarter(deps: {
           store: createPostgresRoutineProposalStarts(deps.db),
           messages: createPostgresRoutineProposalMessages(deps.db),
           logger: deps.logger,
-          sharingOf: channelSharingNow(deps),
+          sharingOf: channelSharingNow({
+            ...deps,
+            switchesOf: createPostgresSharedChannelReader(deps.db).switchesOf,
+          }),
           async judgePresser(press) {
             const botToken = await slackBotToken(
               deps.secrets(),

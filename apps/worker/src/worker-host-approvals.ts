@@ -1,4 +1,5 @@
 import {
+  allowCoversFolder,
   type BootstrapClaimResponse,
   type CheckpointRef,
   type PermissionGrant,
@@ -177,7 +178,12 @@ export class TurnApprovals {
       grant === undefined && !own ? this.sessionAllowFor(request) : undefined;
     const held =
       grant !== undefined
-        ? { allow: "grant" as const, requestId: grant.request_id }
+        ? {
+            allow: "grant" as const,
+            requestId: grant.request_id,
+            // Only a server that names the folder reads one back.
+            folder: grant.folder,
+          }
         : allow !== undefined
           ? { allow: "session" as const, requestId: allow.requestId }
           : undefined;
@@ -351,7 +357,11 @@ export class TurnApprovals {
    */
   private async allowStands(
     request: ApprovalRequested,
-    allow: { allow: "session" | "grant"; requestId: string },
+    allow: {
+      allow: "session" | "grant";
+      requestId: string;
+      folder?: string | null | undefined;
+    },
     turnId: string,
     withdrawn: () => boolean,
   ): Promise<AllowVerdict> {
@@ -391,6 +401,7 @@ export class TurnApprovals {
           request_id: allow.requestId,
           tool_call_id: request.toolCallId,
           input_hash: request.inputHash,
+          ...(allow.folder === undefined ? {} : { folder: allow.folder }),
         });
         const answer = await within(asking, left());
         if (answer === undefined || left() < 0) {
@@ -646,7 +657,7 @@ export class TurnApprovals {
       .filter(
         (grant) => grant.turn_id === turn.turnId && grant.refused_call === true,
       )
-      .map((grant) => grant.input_hash);
+      .map((grant) => ({ inputHash: grant.input_hash, folder: grant.folder }));
     const refused = turn.refusedCalls?.map((call) => ({
       inputHash: call.input_hash,
       outcome: call.outcome,
@@ -671,7 +682,8 @@ export class TurnApprovals {
    * of the resumed turn with the same tool and arguments. A second such
    * call, or one with other arguments, is asked again. An allow for a call
    * auto mode refused answers only the ask made in that refusal's place,
-   * and that ask takes no other.
+   * and that ask takes no other. Where the call depends on its folder the
+   * allow is for that folder, unless it was given for the whole session.
    */
   private takeGrant(request: ApprovalRequested): PermissionGrant | undefined {
     const turn = this.deps.turn;
@@ -682,7 +694,14 @@ export class TurnApprovals {
         grant.tool === request.tool.name &&
         grant.input_hash === request.inputHash &&
         (grant.refused_call === true) === (request.refusedBefore === true) &&
-        this.underPolicy(grant),
+        this.underPolicy(grant) &&
+        (grant.remember_offer !== undefined ||
+          allowCoversFolder(
+            request.tool.name,
+            request.tool.input,
+            grant.folder,
+            request.folderHidden === true ? undefined : request.folder,
+          )),
     );
     if (index === -1) return undefined;
     return this.grants.splice(index, 1)[0];

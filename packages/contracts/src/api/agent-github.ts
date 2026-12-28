@@ -5,8 +5,8 @@ import {
   pushAttachedSchema,
 } from "../agents/agents.ts";
 import { repositoryRefSchema } from "../github/github-repository.ts";
-import { formerly, receiptIdSchema, withFormerNames } from "../shared/index.ts";
-import { receiptSchema } from "./receipt.ts";
+import { receiptIdSchema } from "../shared/index.ts";
+import { receiptListItemSchema } from "./receipt.ts";
 
 /** Why an optional permission cannot be turned on in the agent's GitHub tab. */
 export const AGENT_GITHUB_FEATURE_UNAVAILABLE_VALUES = [
@@ -32,100 +32,97 @@ const featureOptionSchema = z.object({
   reason: z.enum(AGENT_GITHUB_FEATURE_UNAVAILABLE_VALUES).nullable(),
 });
 
-export const agentGitHubResponseSchema = z
-  .object({
-    /** `agents.github_enabled`: applies at once, apart from a settings save. */
-    enabled: z.boolean(),
-    active_settings_id: z.string().nullable(),
-    active_release_id: formerly(z.string().nullable(), "active_settings_id"),
-    /**
-     * The agent's GitHub settings when it has any, else its active settings'
-     * `policy_pins.github`. The agent's may list no repository.
-     */
-    github: agentGitHubSettingsSchema.nullable(),
-    /**
-     * `agent_github_settings.revision`; null while the agent has no row. A
-     * save sends it back as `expected_revision`.
-     */
-    settings_revision: z.number().int().nullable(),
-    /**
-     * `github.repositories`, in its order, read as `owner/repo`. A row the
-     * catalog dropped still answers; one it never held has a null
-     * `repository`. Optional so a client written before it still type-checks;
-     * the server always sends it.
-     */
-    selected_repositories: z
-      .array(
-        z.object({
-          id: z.string(),
-          repository: z.string().min(1).nullable(),
-          private: z.boolean().nullable(),
-          ref: repositoryRefSchema,
-        }),
-      )
-      .optional(),
-    /**
-     * Always null. Kept so a console from before, which sends it back on a
-     * save, still loads; it goes with the column.
-     */
-    start_repository_id: z.string().nullable(),
-    /**
-     * Whether a push to an attached repository needs a person: the row's
-     * value, `allow` for a row saved before the column and while the agent has
-     * no row (nobody chose to be asked).
-     */
-    push_attached: pushAttachedSchema,
-    /**
-     * When `github` is null: what a first save starts from (no repository,
-     * nothing optional). Until then the release runs as before.
-     */
-    legacy_defaults: agentGitHubSettingsSchema.nullable(),
-    options: z.object({
-      /** The catalog's GitHub repositories. */
-      repositories: z.array(
-        z.object({
-          id: z.string(),
-          url: z.string(),
-          // The next four are optional only so a client written before them
-          // still type-checks; the server always sends them.
-          /** `owner/repo` of the catalog row. */
-          repository: z.string().min(1).optional(),
-          full_name: z.string().min(1).optional(),
-          /** Always null here: reading this does not ask GitHub. */
-          private: z.boolean().nullable().optional(),
-          /** Hand it back to keep the repository; shows nothing to a person. */
-          ref: repositoryRefSchema.optional(),
-          available: z.boolean(),
-          reason: z.enum(AGENT_GITHUB_REPOSITORY_UNAVAILABLE_VALUES).nullable(),
-          /**
-           * Whether each role's App is installed on the repository, as GitHub
-           * answered now; null when there is no such App, it is a PAT, or
-           * GitHub did not answer.
-           */
-          installed: z.object({
-            author: z.boolean().nullable(),
-            reviewer: z.boolean().nullable(),
-          }),
-        }),
-      ),
-      /**
-       * The workspace has no repository ceiling yet. `repositories` is then
-       * judged against the default the first save writes; reading writes
-       * nothing.
-       */
-      repository_ceiling_unset: z.boolean(),
-      features: z.object({
-        workflows: featureOptionSchema,
-        actions: featureOptionSchema,
-        checks: featureOptionSchema,
-        issues: featureOptionSchema,
-        review: featureOptionSchema,
-        /** Absent from a server before the switch: the console locks it. */
-        merge: featureOptionSchema.optional(),
+export const agentGitHubResponseSchema = z.object({
+  /** `agents.github_enabled`: applies at once, apart from a settings save. */
+  enabled: z.boolean(),
+  active_settings_id: z.string().nullable(),
+  /**
+   * The agent's GitHub settings when it has any, else its active settings'
+   * `policy_pins.github`. The agent's may list no repository.
+   */
+  github: agentGitHubSettingsSchema.nullable(),
+  /**
+   * `agent_github_settings.revision`; null while the agent has no row. A
+   * save sends it back as `expected_revision`.
+   */
+  settings_revision: z.number().int().nullable(),
+  /**
+   * `github.repositories`, in its order, read as `owner/repo`. A row the
+   * catalog dropped still answers; one it never held has a null
+   * `repository`. Optional so a client written before it still type-checks;
+   * the server always sends it.
+   */
+  selected_repositories: z
+    .array(
+      z.object({
+        id: z.string(),
+        repository: z.string().min(1).nullable(),
+        private: z.boolean().nullable(),
+        ref: repositoryRefSchema,
       }),
+    )
+    .optional(),
+  /**
+   * Always null. Kept so a console from before, which sends it back on a
+   * save, still loads; it goes with the column.
+   */
+  start_repository_id: z.string().nullable(),
+  /**
+   * Whether a push to an attached repository needs a person: the row's
+   * value, `allow` for a row saved before the column and while the agent has
+   * no row (nobody chose to be asked).
+   */
+  push_attached: pushAttachedSchema,
+  /**
+   * When `github` is null: what a first save starts from (no repository,
+   * nothing optional). Until then the release runs as before.
+   */
+  legacy_defaults: agentGitHubSettingsSchema.nullable(),
+  options: z.object({
+    /** The catalog's GitHub repositories. */
+    repositories: z.array(
+      z.object({
+        id: z.string(),
+        url: z.string(),
+        // The next four are optional only so a client written before them
+        // still type-checks; the server always sends them.
+        /** `owner/repo` of the catalog row. */
+        repository: z.string().min(1).optional(),
+        full_name: z.string().min(1).optional(),
+        /** Always null here: reading this does not ask GitHub. */
+        private: z.boolean().nullable().optional(),
+        /** Hand it back to keep the repository; shows nothing to a person. */
+        ref: repositoryRefSchema.optional(),
+        available: z.boolean(),
+        reason: z.enum(AGENT_GITHUB_REPOSITORY_UNAVAILABLE_VALUES).nullable(),
+        /**
+         * Whether each role's App is installed on the repository, as GitHub
+         * answered now; null when there is no such App, it is a PAT, or
+         * GitHub did not answer.
+         */
+        installed: z.object({
+          author: z.boolean().nullable(),
+          reviewer: z.boolean().nullable(),
+        }),
+      }),
+    ),
+    /**
+     * The workspace has no repository ceiling yet. `repositories` is then
+     * judged against the default the first save writes; reading writes
+     * nothing.
+     */
+    repository_ceiling_unset: z.boolean(),
+    features: z.object({
+      workflows: featureOptionSchema,
+      actions: featureOptionSchema,
+      checks: featureOptionSchema,
+      issues: featureOptionSchema,
+      review: featureOptionSchema,
+      /** Absent from a server before the switch: the console locks it. */
+      merge: featureOptionSchema.optional(),
     }),
-  })
-  .overwrite(withFormerNames({ active_settings_id: "active_release_id" }));
+  }),
+});
 
 /**
  * The whole settings row, replaced. Never a release: a save applies to the
@@ -218,7 +215,7 @@ export const AGENT_GITHUB_ACTIVITY_LIMIT = 20;
  * sessions the caller can see.
  */
 export const agentGitHubActivityResponseSchema = z.object({
-  items: z.array(receiptSchema).max(AGENT_GITHUB_ACTIVITY_LIMIT),
+  items: z.array(receiptListItemSchema).max(AGENT_GITHUB_ACTIVITY_LIMIT),
   /**
    * `owner/repo` per receipt in `items` that is about a repository: the name
    * it recorded, else the repository's name now (an older receipt only held

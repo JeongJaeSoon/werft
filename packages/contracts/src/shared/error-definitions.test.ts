@@ -79,6 +79,8 @@ describe("the codes no API answer has", () => {
       "EXTENSION_INVALID invalid_request",
       "INCOMPATIBLE_CHECKPOINT conflict",
       "ISOLATION_FAILED internal",
+      "KEY_SERVICE_FAILED outside retryable",
+      "MASTER_KEY_REFUSED invalid_request",
       "RELEASE_UNIDENTIFIED internal",
       "REMOTE_BASE_REFUSED outside",
       "ROUTINE_TRANSITION_REFUSED conflict",

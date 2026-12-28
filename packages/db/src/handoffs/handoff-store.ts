@@ -75,6 +75,8 @@ const NOT_OPEN: HandoffWritten = { outcome: "not_open" };
 export type HandoffStoreParts = HandoffEndParts & {
   /** Who reads the places a session answers in. */
   placeOf: HandingPlace;
+  /** Tells a session's thread that what came back was not brought there. */
+  tellUnconfirmed(tx: Database, sessionId: SessionId): Promise<unknown>;
   /**
    * Holds a conversation's turn, so that a stop of it comes before or after:
    * whether it runs still, and no emergency stop holds.
@@ -449,7 +451,11 @@ export function createPostgresHandoffStore(
 
     readersOf: (sessionId) => readersOf(db, parts.placeOf, sessionId),
 
-    async giveUpReturns(back, reason) {
+    async giveUpReturns(back, reason, unconfirmed) {
+      // Told first: a replica that dies between the two tells it once still.
+      if (unconfirmed !== undefined) {
+        await db.transaction((tx) => parts.tellUnconfirmed(tx, unconfirmed));
+      }
       for (const ref of back) {
         await db.transaction((tx) => giveUpReturn(tx, ref, reason));
       }

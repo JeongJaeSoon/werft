@@ -43,8 +43,8 @@ type Seen = {
   instructions: { digest: string; sure: boolean };
   /** The session may hold what only an internal channel's turn is given. */
   internal: boolean;
-  /** The session may hold the agent's memory: its last turn was handed it. */
-  memory: boolean;
+  /** The `key` of the memory folders the session was started with; "" for none. */
+  memory: string;
   /** The session may hold answers of its agent that its thread was not shown. */
   unposted: boolean;
   /** The tasks no turn of the session could read; it may hold any other. */
@@ -119,9 +119,9 @@ function instructionsNotice(
  * read tools goes on only while its agent may read what it could when the
  * topic's last turn was handed out: a session that read a repository since
  * taken from the agent is not gone on in, nor is one of an internal channel
- * once the channel is no longer known to be, nor one of a turn handed the
- * agent's memory folder by a turn handed none, nor one that may hold a task by
- * a turn that answers someone who may not see it. A session whose agent's
+ * once the channel is no longer known to be, nor one of a turn handed other
+ * folders of the agent's memory, nor one that may hold a task by a turn that
+ * answers someone who may not see it. A session whose agent's
  * instructions changed since is told the new ones in the turn; it starts
  * anew only for a runtime that takes no such notice, or for one too long to
  * carry. Whatever cannot be told is `drop`. A runtime that holds no session of the
@@ -180,14 +180,14 @@ export function createTopicSessionChecks(deps: {
     runtimeId: ConversationRuntimeId,
     recordsDeletedAt: number | null,
     repositoryReads: string | null,
-    memory: boolean,
+    memory: string,
   ): Promise<SourceKey[] | null> {
     // A turn still out is one that never reported: its session is gone.
     if (entry === undefined || entry.endedAt === null || entry.overflow) {
       return null;
     }
     if (entry.runtimeId !== runtimeId) return null;
-    if (entry.memory && !memory) return null;
+    if (entry.memory !== memory) return null;
     // Null, unread either time, is equal to nothing.
     if (repositoryReads === null || repositoryReads !== entry.repositoryReads) {
       return null;
@@ -263,7 +263,7 @@ export function createTopicSessionChecks(deps: {
           : await (deps.repositoryReads?.(turn) ?? Promise.resolve(null)).catch(
               () => null,
             );
-      const memory = turn.memory !== undefined;
+      const memory = turn.memory_folders?.key ?? "";
       const held = await goesOnWith(
         entry,
         turn.turn_id,

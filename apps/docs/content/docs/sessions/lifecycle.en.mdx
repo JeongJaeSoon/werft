@@ -60,7 +60,7 @@ When no server room or execution slot is free, `wait_reason` and `waiting_since`
 | `waiting_for_slot` | No execution slot is free in scheduler queue | Waiting for a work slot |
 | `waiting_after_slot_return` | Returned slot and rejoined the queue | Gave its slot to other work, waiting again |
 
-`waiting_for_capacity` notifies a linked Slack thread once (`progress` reporting updates its progress message instead). On Kubernetes, if no node can place the worker Pod within 15 minutes, the worker returns its slot and rejoins behind waiting sessions (`waiting_after_slot_return`); `resuming` sessions stay `resuming` until capacity opens. Sessions blocked by budget or deferred restore do not set slot wait values, and `waiting_for_slot` / `waiting_after_slot_return` do not post to Slack.
+Whatever it waits for, when something a person asked for in Slack has not started a minute after it could, its thread gets one line, once per request: "This is taking a while to start. It begins as soon as it's ready". The line goes once the work starts or is stopped. With `progress` reporting the progress message says so instead. Work nobody asked for, such as a routine's, and work that waits for an earlier turn or an approval get no such line. On Kubernetes, if no node can place the worker Pod within 15 minutes, the worker returns its slot and rejoins behind waiting sessions (`waiting_after_slot_return`); `resuming` sessions stay `resuming` until capacity opens. Sessions blocked by budget or deferred restore do not set slot wait values.
 
 In session detail (not list), `wait_position` gives the queue rank (`place: 1` receives the next free slot). The scheduler favors owners with the fewest active sessions, so order may differ from arrival order. Ranks are counted up to `counted` (50); sessions beyond that or long runs skipped because their share of slots is busy report `place: null` or `wait_position: null`.
 
@@ -185,7 +185,7 @@ On a wide screen the panel stays open beside the conversation; on a narrow one, 
 
 On web console Overview, **Since your last visit** (`GET /v1/timeline`, web login only, `403` for API keys) is a table (when, event, agent, where) of changes since your last visit: session starts, turn endings, approval requests/questions, and public channel replies. A session's title shows to those who can read the session. First visits show 7 days; loading the unfiltered first page advances the marker (items behind **Show more** are not replayed next visit, and message bodies are omitted).
 
-Public channel replies are visible only to workspace admins and that agent's admins. Private channels and DMs appear on the **Conversation log** tab instead. Open a row to see what was said, why the agent answered as it did, what it read, and the model and cost. The **One-to-one conversations** switch on the **Settings** tab is visible to all and editable by workspace admins and the agent's admins. Workspace admins, the agent's admins and its managing team's members open the list. A private channel's conversations are in it only for people in that channel now, and a DM only for its person. Slack text is never stored by Werft and is fetched on demand or linked to Slack.
+Public channel replies are visible only to workspace admins and that agent's admins. Private channels and DMs appear on the **Conversation log** tab instead. The list is grouped by day, and each row gives the first part of the message, who asked, when, where, and the outcome. Open a row to see what was said, why the agent answered as it did, what it read, and the model and cost. The **One-to-one conversations** switch on the **Settings** tab is visible to all and editable by workspace admins and the agent's admins. Workspace admins, the agent's admins and its managing team's members open the list. A private channel's conversations are in it only for people in that channel now, and a DM only for its person. Slack text is never stored by Werft and is fetched on demand or linked to Slack.
 
 ## Watching [#follow-ups]
 
@@ -207,7 +207,8 @@ If any of these holds when the time comes, the reminder ends and the agent is no
 
 - An emergency stop is on, or the agent has no agent admin.
 - The agent's budget is 0, or 80% of it is used.
-- The channel is archived or the agent is not in it, or the channel is shared with another organization.
+- The channel is archived or the agent is not in it.
+- Another organization joined or was invited to the channel after the reminder was set, or **Call agents** is off in a [channel shared with another organization](/integrations/slack#shared-channels).
 - The message that asked for it was deleted.
 - The person who asked can no longer use the agent, or is not in the private channel. Leaving a public channel does not end it.
 - After the reminder was set, the thread's session was hidden or shared with fewer people.

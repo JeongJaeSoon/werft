@@ -62,6 +62,7 @@ import type {
   MemberService,
   MemoryAccessService,
   MemoryRefusalListService,
+  MemoryUnplacedService,
   ModelCallService,
   PendingRequestService,
   PullRequestService,
@@ -167,6 +168,7 @@ import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpo
 import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerMemoryUnplacedRoutes } from "./routes/memory/memory-unplaced.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -237,9 +239,6 @@ const NON_API_ROUTES = new Set([
   "GET /docs",
   "GET /docs/style-nonce.js",
   "GET /docs/scalar.js",
-  // The former path of POST /v1/agents/{id}/settings, kept for one release for
-  // a console tab opened before the rename. agents.test.ts covers it.
-  "POST /v1/agents/{id}/releases",
 ]);
 
 function apiApp() {
@@ -329,6 +328,7 @@ function apiApp() {
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
+      registerMemoryUnplacedRoutes(router, {} as MemoryUnplacedService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
@@ -503,7 +503,7 @@ test("every Hono handler is declared in the OpenAPI route table", () => {
   }
 });
 
-test("only the documentation UI routes and a former path are excluded from OpenAPI", () => {
+test("only the documentation UI routes are excluded from OpenAPI", () => {
   const served = registeredHonoRoutes();
   for (const route of NON_API_ROUTES) {
     expect(served).toContain(route);

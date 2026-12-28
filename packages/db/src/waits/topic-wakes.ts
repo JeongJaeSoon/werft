@@ -185,8 +185,7 @@ export function createPostgresThreadWaitWakes(
       return { outcome: "wait", on: "connection" };
     }
     if (live === null) return { end: "place_gone" };
-    // A share heard since the caller asked counts too.
-    if (live.external_shared || input.sharing === "external") {
+    if (live.shared_since || input.sharing === "external") {
       return { end: "channel_shared" };
     }
     if (input.sharing === null) return { outcome: "wait", on: "sharing" };

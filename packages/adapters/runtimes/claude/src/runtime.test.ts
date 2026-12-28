@@ -1145,6 +1145,48 @@ describe("Claude SDK adapter options", () => {
     });
   });
 
+  test.each([
+    ["one that starts subagents", ["Read", "Agent"], undefined, true],
+    ["one without them", ["Read"], undefined, false],
+    ["one they are denied to", ["Read", "Agent"], ["Agent"], false],
+  ])(
+    "a subagent may hand its report back in a run of %s alone",
+    async (_which, tools, disallowedTools, passes) => {
+      const options = buildSdkOptions(
+        {
+          ...config,
+          tools,
+          ...(disallowedTools === undefined ? {} : { disallowedTools }),
+        },
+        { onPermission: async () => ({ behavior: "allow" }) },
+      );
+      const pre = options.hooks?.PreToolUse?.[0]?.hooks[0];
+      if (pre === undefined) throw new Error("PreToolUse hook is required");
+      const answer = await pre(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: "SubagentHandback",
+          tool_input: { message: "done" },
+          tool_use_id: "toolu_1",
+          agent_id: "agent-1",
+        } as never,
+        "toolu_1",
+        { signal: new AbortController().signal },
+      );
+      const asked = await options.canUseTool?.(
+        "SubagentHandback",
+        { message: "done" },
+        {
+          requestId: "request-1",
+          signal: new AbortController().signal,
+          toolUseID: "toolu_2",
+        } as never,
+      );
+      expect(Object.keys(answer)).toEqual(passes ? [] : ["hookSpecificOutput"]);
+      expect(asked?.behavior).toBe(passes ? "allow" : "deny");
+    },
+  );
+
   test("bypassPermissions opts into the SDK's skip and keeps the tool allowlist in the PreToolUse hook", async () => {
     const ledger = new TurnLedger("s1");
     const options = buildSdkOptions(

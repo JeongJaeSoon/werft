@@ -17,8 +17,9 @@ import { taskClosedReasonSchema } from "../domain/task.ts";
 import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
 import {
   agentIdSchema,
-  formerly,
   pageSchema,
+  personSchema,
+  photoUrlSchema,
   receiptIdSchema,
   requestIdSchema,
   revisionSchema,
@@ -28,7 +29,6 @@ import {
   timestampSchema,
   turnIdSchema,
   userIdSchema,
-  withFormerNames,
   workspaceLimitModeSchema,
 } from "../shared/index.ts";
 import {
@@ -462,15 +462,10 @@ export const sessionWakeupSchema = z.object({
     description:
       "When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field.",
   }),
-  asked_by: z
-    .object({ user_id: z.uuid(), display_name: z.string() })
-    .strict()
-    .nullable()
-    .optional()
-    .meta({
-      description:
-        "The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field.",
-    }),
+  asked_by: personSchema.nullable().optional().meta({
+    description:
+      "The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field.",
+  }),
 });
 export type SessionWakeup = z.infer<typeof sessionWakeupSchema>;
 /** How far down the line a session's place is counted, at most. */
@@ -606,36 +601,18 @@ export const sessionSummarySchema = z.object({
       id: agentIdSchema,
       name: z.string().min(1),
       settings_version_no: z.number().int().positive(),
-      release_version_no: formerly(
-        z.number().int().positive(),
-        "settings_version_no",
-      ),
       // Null from a server before the field, for the rollout reason above.
       settings_label: releaseLabelSchema.nullable().default(null),
-      release_label: formerly(releaseLabelSchema.nullable(), "settings_label"),
       // Null from a server before the field, for the same rollout reason.
       settings_is_active: z.boolean().nullable().default(null),
-      release_is_active: formerly(z.boolean().nullable(), "settings_is_active"),
       // Null from a server before the field, for the same rollout reason.
       settings_unapplied_reason: z
         .enum(RELEASE_UNAPPLIED_REASONS)
         .nullable()
         .default(null),
-      release_unapplied_reason: formerly(
-        z.enum(RELEASE_UNAPPLIED_REASONS).nullable(),
-        "settings_unapplied_reason",
-      ),
       // Null from a server before the field, for the same rollout reason.
       archived: z.boolean().nullable().default(null),
     })
-    .overwrite(
-      withFormerNames({
-        settings_version_no: "release_version_no",
-        settings_label: "release_label",
-        settings_is_active: "release_is_active",
-        settings_unapplied_reason: "release_unapplied_reason",
-      }),
-    )
     .nullable()
     .default(null)
     .meta({
@@ -650,14 +627,10 @@ export const sessionSummarySchema = z.object({
     description:
       "True when the session has an agent the caller may not use (for a Slack guest, one they are neither an admin of nor in the managing team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.",
   }),
-  created_by: z
-    .object({ user_id: userIdSchema, display_name: z.string() })
-    .nullable()
-    .default(null)
-    .meta({
-      description:
-        "Who started the session: the signed-in person, or for an API key the person who created the key. It stays the same when the session's requester changes, as older releases allowed. Null for sessions from before people were recorded and for a key with no creator.",
-    }),
+  created_by: personSchema.nullable().default(null).meta({
+    description:
+      "Who started the session: the signed-in person, or for an API key the person who created the key. It stays the same when the session's requester changes, as older releases allowed. Null for sessions from before people were recorded and for a key with no creator.",
+  }),
   channel: surfaceKindSchema.nullable().default(null).meta({
     description:
       "Where the request that created the session came from: `web` for the console, `api` for an API key, `slack` for a chat surface. Null for an older session whose creating request cannot be told from what was recorded.",
@@ -826,11 +799,11 @@ export const sessionTaskSchema = z.object({
   }),
   closed_reason: taskClosedReasonSchema.nullable().meta({
     description:
-      "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains.",
+      "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, while a close drains, and when the close gave no reason, as a person's through the API does.",
   }),
   closed_by: z.enum(TASK_CLOSED_BY_VALUES).nullable().meta({
     description:
-      "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say.",
+      "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null until it is closed, and when the close's record does not say.",
   }),
   closed_at: timestampSchema.nullable().optional().meta({
     description:
@@ -935,7 +908,11 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
       stopped_at: timestampSchema,
       /** Null when no person is recorded, and to a reader of the session who may not read its agent. */
       stopped_by: z
-        .object({ user_id: userIdSchema, name: z.string() })
+        .object({
+          user_id: userIdSchema,
+          name: z.string(),
+          photo_url: photoUrlSchema,
+        })
         .strict()
         .nullable(),
       /** Null to a reader of the session who may not read its agent. */
@@ -1050,7 +1027,11 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   controllable: z.boolean().optional().meta({
     description:
-      "Whether the caller may pause, resume, restart, terminate, close or recover the session now. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field.",
+      "Whether the caller may pause, resume, restart, terminate, close or recover the session now; with `view_only` true, only whether they may interrupt, pause, terminate or close it. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field.",
+  }),
+  view_only: z.boolean().optional().meta({
+    description:
+      "Whether the caller may only view the session: it has read a memory folder they may not see now. When true, sending it a message, interrupting or controlling it, deciding its recovery and renaming it answer 403 `FORBIDDEN` with `details.reason_code` `share_view_only`; the person or the API key that started it may still interrupt, pause, terminate and close it. Whoever may answer its pending requests still may. Absent from a server older than the field.",
   }),
   reads_only: z.boolean().optional().meta({
     description:

@@ -46,6 +46,8 @@ import {
   type IdentityStore,
   InstallationConfigUnavailableError,
   InvalidCursorError,
+  isKeyServiceAway,
+  KeyServiceError,
   type ResolvedWebSession,
   reasonCodeOf,
   roleHolds,
@@ -69,6 +71,7 @@ import {
   CLOSING_IDLE_TIMEOUT_SECONDS,
   readBodyWithin,
   requestDeadline,
+  withinRequest,
 } from "./deadline.ts";
 import { keyMayCall } from "./key-routes.ts";
 import type { ApiKeyStore } from "./keys.ts";
@@ -78,6 +81,12 @@ import {
   apiRouteConfig,
   buildOpenApiDocument,
 } from "./openapi.ts";
+import {
+  PHOTO_READ_MS,
+  type PhotoVersions,
+  personPaths,
+  withPersonPhotos,
+} from "./person-photos.ts";
 import type { ReadinessProbe } from "./readiness.ts";
 import {
   type ApiErrorNote,
@@ -94,6 +103,7 @@ interface ApiVariables {
   // What every session service is called as.
   caller: Caller;
   hiddenAgentRefs: HiddenAgentRefs;
+  photoVersions: PhotoVersions;
   // Present on the cookie path only.
   webSession?: ResolvedWebSession;
   requestId: string;
@@ -172,8 +182,10 @@ function registerOpenApiRoute(
   const route = apiRouteConfig(operationId, options.basePath);
   const rank = V1_ROUTE_RANKS[operationId];
   const agentRefs = AGENT_REF_PATHS[operationId];
+  const people = personPaths().get(operationId);
   const middleware = [
     ...(rank === undefined ? [] : [rankedAs(rank)]),
+    ...(people === undefined ? [] : [withPersonPhotos(people)]),
     ...(agentRefs === undefined ? [] : [withoutHiddenAgents(agentRefs)]),
     ...(options.middleware ? [options.middleware] : []),
   ];
@@ -234,10 +246,12 @@ export interface CreateApiAppOptions {
   readiness?: ReadinessProbe;
   // Overrides REQUEST_DEADLINE_MS, for tests.
   requestDeadlineMs?: number;
-  webDistDir?: string;
+  webDistDir?: string | undefined;
   authorization?: AuthorizationPolicy;
   // Without one, an answer that names an agent (AGENT_REF_PATHS) fails.
   hiddenAgentRefs?: HiddenAgentRefs;
+  // Without one, no answer has a `photo_url`.
+  photoVersions?: PhotoVersions;
   // Without one, requests are not traced and nothing else changes.
   tracer?: Tracer;
   // The skill upload route is registered, so its larger body limit applies.
@@ -281,6 +295,10 @@ export class ApiHttpError extends CodedError<ApiErrorCode> {
 export function isStorageUnavailable(error: unknown): boolean {
   return storageFailure(error) !== null;
 }
+
+/** What a start that opens the installation's key waits out. */
+export const isKeyAway = (error: unknown): boolean =>
+  isKeyServiceAway(error) || isStorageUnavailable(error);
 
 export type StorageFailureCause =
   | "request_deadline"
@@ -488,6 +506,16 @@ export function jsonWithSchema<T extends z.ZodType>(
   status: ContentfulStatusCode = 200,
 ): Response {
   return context.json(schema.parse(value), status);
+}
+
+/**
+ * The caller of a route that hands out a copy to keep outside Werft: each is a
+ * row of its own in the audit log, not counted with the screens opened.
+ */
+export function callerTakingCopy(context: Context<ApiEnvironment>): Caller {
+  const caller = context.get("caller");
+  const { read_only: _, ...subject } = caller.subject;
+  return { ...caller, subject };
 }
 
 function setHandlerClock(context: Context<ApiEnvironment>): void {
@@ -709,6 +737,23 @@ function useErrorHandlers(
     if (error instanceof InstallationConfigUnavailableError) {
       return errorResponse(context, 503, "BACKEND_UNAVAILABLE", error.message);
     }
+    if (error instanceof KeyServiceError) {
+      logger.warn("The key service was not usable during an API request", {
+        error,
+        method: context.req.method,
+        path: context.req.path,
+      });
+      // Whoever asked reads this; why the key service is not usable is for
+      // admins, in the installation's status.
+      return errorResponse(
+        context,
+        503,
+        "BACKEND_UNAVAILABLE",
+        "A stored credential could not be opened or kept: the key service cannot be used",
+        { reason_code: "key_service" },
+        error.retryable,
+      );
+    }
     // The key lookup in the auth middleware runs before any route, so a
     // database outage must map to 503 here, not only inside the handlers.
     const storage = storageFailureFields(error, pressure);
@@ -872,6 +917,20 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     (() => {
       throw new Error("nothing says which agents a caller is told of");
     });
+  // The answer is ready, and a write has landed: a photo neither fails it nor
+  // holds it up.
+  const photoVersions: PhotoVersions = async (workspaceId, userIds) => {
+    const read = options.photoVersions;
+    if (!read) return new Map();
+    try {
+      return await withinRequest(PHOTO_READ_MS, () =>
+        read(workspaceId, userIds),
+      );
+    } catch (error) {
+      logger.warn("Photos not read", { error });
+      return new Map();
+    }
+  };
   v1.use("*", async (context, next) => {
     // Authenticate before touching the body, so an unauthenticated sender
     // cannot hold a connection open by dripping bytes; the key lookup is
@@ -900,6 +959,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       authenticated.storedKey,
       authenticated.webSession?.sessionId as WebSessionId | undefined,
     );
+    if (BODYLESS_METHODS.has(context.req.method)) {
+      caller.subject.read_only = true;
+    }
     if (
       authenticated.storedKey !== undefined &&
       !keyMayCall(
@@ -973,6 +1035,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     context.set("ownerId", ownerScopeOf(authenticated.principal));
     context.set("caller", caller);
     context.set("hiddenAgentRefs", hiddenAgentRefs);
+    context.set("photoVersions", photoVersions);
     context.set("reauthenticate", authenticated.reauthenticate);
     if (authenticated.webSession) {
       context.set("webSession", authenticated.webSession);

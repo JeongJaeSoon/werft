@@ -5,7 +5,7 @@ export const agentSettingsKo = {
   "agent.unpublished.failed":
     "마지막으로 저장한 설정으로는 시험할 수 없습니다: {reason}. 설정 탭에서 고치면 시험할 수 있습니다.",
   "agent.published":
-    "게시했습니다. 이제 담당 팀 {team}이(가) 이 에이전트를 씁니다.",
+    "게시했습니다. 이제 담당 팀 {team} 구성원이 이 에이전트를 씁니다.",
   "agent.save.savedOnly": "저장했습니다. 아직 이 설정을 쓰지 않습니다.",
   "agentCard.language": "답변 언어",
   "agentCard.language.followUser": "사용자 언어 따라가기",
@@ -27,11 +27,15 @@ export const agentSettingsKo = {
   "agent.basic.title": "기본",
   "agent.basic.intro":
     "저장하면 바로 적용됩니다. 하던 세션도 다음 메시지부터 새 설정을 씁니다. 게시하기 전이면 게시한 뒤부터 씁니다.",
-  "agent.basic.change": "바꾸기",
-  "agent.basic.changeOf": "{setting} 바꾸기",
+  "agent.basic.change": "변경",
+  "agent.basic.changeOf": "{setting} 변경",
+  "agent.basic.character": "캐릭터",
+  "agent.basic.characterHint":
+    "이름 옆에 보이는 그림입니다. 에이전트를 만들 때 자동으로 정해집니다.",
+  "agent.basic.characterNext": "다른 캐릭터",
   "agent.basic.slugHint":
     "API와 Slack 초대에 쓰는 이름입니다. 바꿀 수 없습니다.",
-  "agent.basic.copySlug": "식별자 복사",
+  "agent.basic.copySlug": "복사",
   "agent.basic.modelHint": "AI 모델에 등록한 연결 가운데 고릅니다.",
   "agent.basic.judgmentHint":
     "채널 글을 지켜보다가 답할지 정하고 채널 요약을 줄이는 모델입니다. 저렴한 모델을 고르면 비용이 줄어듭니다.",
@@ -113,9 +117,13 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
     "Saved changes apply at once. Sessions under way use them from their next message. Before the agent is published, they are used once it is.",
   "agent.basic.change": "Change",
   "agent.basic.changeOf": "Change: {setting}",
+  "agent.basic.character": "Character",
+  "agent.basic.characterHint":
+    "The picture beside its name. It is chosen automatically when the agent is made.",
+  "agent.basic.characterNext": "Another character",
   "agent.basic.slugHint":
     "Used in the API and in Slack invites. It cannot be changed.",
-  "agent.basic.copySlug": "Copy identifier",
+  "agent.basic.copySlug": "Copy",
   "agent.basic.modelHint": "Pick from the connections under AI models.",
   "agent.basic.judgmentHint":
     "Watches channel messages, decides whether to answer and shortens channel summaries. A cheaper model lowers the cost.",
@@ -198,8 +206,12 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "保存するとすぐに適用されます。進行中のセッションも次のメッセージから新しい設定を使います。公開前なら公開してから使います。",
   "agent.basic.change": "変更",
   "agent.basic.changeOf": "{setting}を変更",
+  "agent.basic.character": "キャラクター",
+  "agent.basic.characterHint":
+    "名前の横に出る絵です。エージェントを作ったときに自動で決まります。",
+  "agent.basic.characterNext": "別のキャラクター",
   "agent.basic.slugHint": "API と Slack の招待で使う名前です。変更できません。",
-  "agent.basic.copySlug": "識別子をコピー",
+  "agent.basic.copySlug": "コピー",
   "agent.basic.modelHint": "AI モデルに登録した接続から選びます。",
   "agent.basic.judgmentHint":
     "チャンネルの投稿を見て答えるかどうかを決め、チャンネルの要約を短くするモデルです。安価なモデルを選ぶと費用を抑えられます。",

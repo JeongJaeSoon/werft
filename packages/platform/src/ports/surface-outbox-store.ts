@@ -6,12 +6,12 @@ import type {
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
-  OwnAccountUnused,
   ProgressNoteText,
   PushRequestState,
   SessionRefusedLimit,
   SlackEmojiAsk,
   SlackMirrorCorrelationId,
+  SlackNoticeName,
   SlackNoticeVersion,
   TaskProposalId,
   TaskProposalState,
@@ -30,8 +30,13 @@ import type {
   SurfaceProgressDue,
 } from "../surface/ports/surface-thread-line.ts";
 import type { SurfaceThreadStatusStore } from "../surface/ports/surface-thread-status-store.ts";
+import type { SurfaceTurnNotes } from "../surface/ports/surface-turn-notes.ts";
 import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
 import type { SurfaceCardWait } from "../waits/ports/wait-list-store.ts";
+import type {
+  SurfaceOutboxEntry,
+  SurfaceOutboxFact,
+} from "./surface-outbox-said.ts";
 
 /**
  * What a posted card is redrawn from: its row's language and link, the
@@ -59,10 +64,10 @@ export type SurfacePromptCard = {
  * `reply`: a turn's answer in its thread. `failure_notice`: a server line in
  * a thread for everyone there: a turn the model could not finish, a reply
  * whose send nobody can vouch for, a bot's mention the thread's bot-turn
- * limit stopped (no session then when the agent has none there), a worker's
- * wait for room, or a stop's answer. Nothing counts a failure by the kind,
- * only by how its send went. `input_notice`: a request the session waits on,
- * with the buttons that settle it. `notice`: a refusal, ephemeral to the
+ * limit stopped (no session then when the agent has none there), or a stop's
+ * answer. Nothing counts a failure by the kind, only by how its send went.
+ * `input_notice`: a request the session waits on, with the buttons that
+ * settle it. `notice`: a refusal, ephemeral to the
  * person who typed. `welcome`: a deployment's one message in the agent's home
  * channel, outside any thread (`threadTs` is ""). `instruction`: an input sent
  * from the web or the API, shown in the thread ahead of its answer.
@@ -138,8 +143,10 @@ export type SurfacePromptCard = {
  * with a link to the session it is about (`body.session_id`; the row has no
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
- * person and run of lowered launches (`isolationLoweredDmKey`), or once per
- * person and guest pause of a channel's agent account. The one telling a
+ * person and run of lowered launches (`isolationLoweredDmKey`), once per
+ * person and guest pause of a channel's agent account, or once per person and
+ * window of a session (`sessionSignalsDmKey`), which names the session only to
+ * who is sure to be able to open it. The one telling a
  * person that the addresses they asked for were cancelled goes to them as
  * the asker, an admin still or not (`addressRequestsCancelledDmKey`).
  * `look_around_post`: the one post at the top of a look-around routine's
@@ -277,13 +284,6 @@ export function surfaceOutboxLook(row: {
   return row.body.look ?? SURFACE_OUTBOX_KIND_TABLE[row.kind].look;
 }
 
-/** The body of a line Werft itself says, shown as a notice whatever its kind. */
-export function asWerftNotice<B extends SurfaceOutboxBody>(
-  body: B,
-): B & { look: "notice" } {
-  return { ...body, look: "notice" };
-}
-
 type SurfaceOutboxSend =
   (typeof SURFACE_OUTBOX_KIND_TABLE)[SurfaceOutboxKind]["send"];
 
@@ -400,6 +400,8 @@ export type SurfaceOutboxBody = {
    * cut. `text` still holds them: a sender that reads no `tail` sends it all.
    */
   tail?: string;
+  /** What `tail` is made of, each drawn as a grey line under the post. */
+  facts?: readonly SurfaceOutboxFact[];
   /**
    * What `tail`, or all of `text` without one, says instead where, as the row
    * is sent, everyone who reads the channel is known to be of the company: a
@@ -412,7 +414,11 @@ export type SurfaceOutboxBody = {
   /** Block Kit, shown in place of `text`, which stays the notification. */
   blocks?: unknown[];
   /** A line of Werft's own in a kind that is otherwise the agent's words. */
-  look?: "notice";
+  look?: "notice" | undefined;
+  /** The agent's own question, in a kind whose other cards are Werft's. */
+  from?: "agent" | undefined;
+  /** The notice a row of Werft's is; rows from before it have none. */
+  tells?: SlackNoticeName | undefined;
   /**
    * On a line of Werft's own (`surfaceOutboxLook` `notice`): an emergency stop
    * of its agent or workspace does not end it. `goes`: the one answer to what
@@ -457,6 +463,8 @@ export type SurfaceOutboxBody = {
   thread_if_refused?: true;
   /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
   alone_in_channel?: true;
+  /** On a `notice`: posted in the app's DM with its person (`surfaceDmRow`). */
+  by_dm?: true;
   /**
    * What the one grey Werft line under the post says of the work, as escaped
    * mrkdwn; `for_members` as above, for the line alone.
@@ -573,17 +581,48 @@ export type SurfaceOutboxBody = {
    */
   session_id?: string;
   /**
-   * On an `approval_dm` whose person's membership of the request's private
-   * channels the cached list could not say: the sender asks Slack before it
-   * goes and sends only to a member of every one.
+   * On an `approval_dm` about work of private channels: the sender asks Slack
+   * before it goes and sends only to a member of every one. Without it, no
+   * such message about work of a private channel goes.
    */
   member_of?: {
     user_id: string;
     channels: { agent_id: string; channel_id: string }[];
   };
+  /**
+   * On a thread's line or a direct message calling people to a request: once
+   * the request takes no answer any more, the line goes and the message says so.
+   */
+  called?: true;
+  /**
+   * On a thread's line about a request that never got to its thread: those it
+   * was for were turned to in direct messages.
+   */
+  moved_to_dm?: true;
+  /** On such a line: who it calls (`approvalCallReach`), read as it is sent. */
+  calls?: SurfaceApprovalCalls;
+  /**
+   * On such a direct message: the channel of the work, which it opens with
+   * while Slack says the channel is public.
+   */
+  called_in?: string;
 };
 
-export type SurfaceOutboxEntry = {
+export type SurfaceApprovalCalls = {
+  people: {
+    user_id: string;
+    slack_user_id: string;
+    name: string;
+    as: "requester" | "agent_admin";
+    /** The direct message that calls them where the thread does not. */
+    dm: { tells: SlackNoticeName; text: string; locale: UserLocale };
+  }[];
+  /** The private channels the work is kept to; empty for none. */
+  kept_to: { agent_id: string; channel_id: string }[];
+};
+
+/** A row as it is read; `SurfaceOutboxEntry` is one to write. */
+export type SurfaceOutboxRow = {
   workspaceId: string;
   agentId: string;
   appId: string;
@@ -634,6 +673,8 @@ export type SurfaceOutboxEntry = {
    * `task_proposal` row's proposal was made in; set on those alone.
    */
   conversationTurnId?: ConversationTurnId | null;
+  /** How long after it is written it may go; absent for at once. */
+  dueInMs?: number;
   /** Written `failed` with `row_error`: putting its words in threw too long. */
   givenUp?: true;
 };
@@ -651,7 +692,7 @@ export type SurfaceConversationScope = {
   channelId: string | null;
 };
 
-export type SurfaceOutboxClaim = SurfaceOutboxEntry &
+export type SurfaceOutboxClaim = SurfaceOutboxRow &
   SurfaceOutboxFence & {
     /** Null or absent for a session told of its own channel alone. */
     told?: SurfaceToldPlace | null;
@@ -713,7 +754,7 @@ export type SurfaceOutboxBegun = SurfaceOutboxPostedAs & {
 };
 
 /** A row the lease ran out on mid-send, now `uncertain`. */
-export type SurfaceOutboxLost = SurfaceOutboxEntry & { id: string };
+export type SurfaceOutboxLost = SurfaceOutboxRow & { id: string };
 
 /**
  * Where a linked session's turns answer: the link's thread. `locale`: that
@@ -732,134 +773,97 @@ export type SurfaceLinkedTurnTarget = {
 };
 
 /** An ended turn of a live linked session that has no outbox row yet. */
-export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
-  /** The public turn id, 1-based within the session. */
-  turnId: number;
-  /** The turn's sources, which its reply or failure notice carries on. */
-  sources: StoredSourceSet | null;
-  state: "completed" | "failed";
-  /** The Slack account linked to whoever asked for the turn, if any. */
-  requesterSlackUserId: string | null;
-  /**
-   * A wait woke the turn and it armed none after it: its reply is the result
-   * the person who asked waited for, and calls them.
-   */
-  endsWait?: boolean;
-  /** Why a failed turn ended (`no_capacity`); null or absent when unsaid. */
-  terminalReason?: string | null;
-  /** The session is paused: a resume that found no room went back to it. */
-  sessionPaused?: boolean;
-  /** Outcome unknown, no checkpoint: the thread's next message starts over. */
-  startFreshOffered?: boolean;
-  /** Of the first answer after a session started over; else null or absent. */
-  startedOver?: { outsideUnknown: boolean } | null;
-  /**
-   * When the save the session went on from was made, of the first answer
-   * after it whose people were not told as it was cut off; else absent.
-   */
-  wentOnFrom?: Date;
-  /**
-   * Of a turn whose worker went away: `again`, its input runs again by
-   * itself, so its notice says that in place of [Continue]; `gave_up`, the
-   * turn was the last such run, so its notice says the runs did not get it
-   * going. Null or absent for any other turn.
-   */
-  cutTurnRetry?: "again" | "gave_up" | null;
-  /**
-   * The routine a cut-off turn ran for, when it is not known to be a
-   * member's: its notice says so to whoever may go on from it. `name` is as
-   * a person wrote it, null when the routine is not found.
-   */
-  outsideRoutine?: { name: string | null; by: "guest" | "unconfirmed" };
-  /** Of a cut-off turn a person goes on from: it may have done something
-   * outside. */
-  reachedOutside?: true;
-  /**
-   * A failed turn a budget account refused (recordBudgetAccountRefusal):
-   * its notice says so in place of "try again". `first`: the session's first
-   * refusal while the limit holds (no told refusal on an earlier turn since
-   * the last completed one, in the same budget month), told in the thread; a
-   * later one goes only to the person who asked, except in a direct message.
-   * `reserveCost`: the call's reserved cost (a decimal string) when only that
-   * reserve took the account over its line; null when it spent to the line,
-   * or an older image kept the refusal. `timeZone`: the budget time zone its
-   * month lifts in; absent when an older image kept it, which lifts in UTC.
-   * `liftsOn`: the day it lifts on there, absent likewise. `zero`: the agent
-   * has no budget at all, told each time to the person who asked alone,
-   * except in a direct message. `held`: other calls held what the call
-   * needed, `reserveCost` being its own.
-   * Null or absent otherwise.
-   */
-  budgetRefusal?: {
-    owner: BudgetOwnerKind;
-    first: boolean;
-    reserveCost?: string | null;
-    timeZone?: string | null;
-    liftsOn?: string | null;
-    zero?: true;
-    held?: true;
-  } | null;
-  /**
-   * What the person who asked is to the agent, read when `budgetRefusal`;
-   * null for a guest, for someone who left, and in a channel shared with
-   * another organization.
-   */
-  budgetZeroReader?: BudgetZeroReader | null;
-  /**
-   * Whether the thread may be told that too little of the budget is left:
-   * only the workspace reads it, and no guest asked. Absent is no.
-   */
-  budgetTellable?: boolean;
-  /**
-   * Which of the session's own limits refused a call of the turn, as
-   * recordSessionLimitRefusal kept it on the turn; null or absent when none
-   * did, or the turn completed.
-   */
-  sessionLimit?: SessionRefusedLimit | null;
-  /**
-   * Why the turn did not use the workspace's MCP servers, said to whoever
-   * asked for it: `shared_channel`, its place is shared with another organization;
-   * `requester`, a Slack guest or a person of another organization asked
-   * for it; `unconfirmed`, Slack could not tell either; `earlier_requester`,
-   * such a person asked for another turn of the same work; `agent_turn`, the
-   * same, where the agent carried on by itself. Null or absent
-   * when none of its exchanges was refused so.
-   */
-  workspaceToolsSkipped?:
-    | "shared_channel"
-    | "requester"
-    | "unconfirmed"
-    | "earlier_requester"
-    | "agent_turn"
-    | null;
-  /**
-   * A GitHub tool was refused in the turn because a guest, or someone who
-   * could not be confirmed, took part in its work; said under its answer.
-   */
-  githubRefused?: true | null;
-  /**
-   * The MCP servers the turn called on another account than the person's own,
-   * said under its answer; absent or null when none.
-   */
-  ownAccountsUnused?: readonly OwnAccountUnused[] | null;
-  /**
-   * The addresses off the lists that the egress refused in the turn, in any
-   * of its attempts, each once, by first refusal; absent or null when none
-   * was.
-   */
-  egressDenied?: readonly { host: string; port: number }[] | null;
-  /**
-   * The thread is one no address is ever named in: someone outside the company
-   * asked, or its channel is shared or of unknown kind. Absent, who reads the
-   * channel is asked as the row is sent.
-   */
-  egressWithheld?: true | null;
-  /**
-   * The final attempt's top-level assistant and tool_use event payloads,
-   * in order; empty unless the turn completed.
-   */
-  events: { type: string; payload: unknown }[];
-};
+export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget &
+  SurfaceTurnNotes & {
+    /** The public turn id, 1-based within the session. */
+    turnId: number;
+    /** The turn's sources, which its reply or failure notice carries on. */
+    sources: StoredSourceSet | null;
+    state: "completed" | "failed";
+    /** The Slack account linked to whoever asked for the turn, if any. */
+    requesterSlackUserId: string | null;
+    /**
+     * A wait woke the turn and it armed none after it: its reply is the result
+     * the person who asked waited for, and calls them.
+     */
+    endsWait?: boolean;
+    /** Why a failed turn ended (`no_capacity`); null or absent when unsaid. */
+    terminalReason?: string | null;
+    /** The session is paused: a resume that found no room went back to it. */
+    sessionPaused?: boolean;
+    /** Outcome unknown, no checkpoint: the thread's next message starts over. */
+    startFreshOffered?: boolean;
+    /** Of the first answer after a session started over; else null or absent. */
+    startedOver?: { outsideUnknown: boolean } | null;
+    /**
+     * When the save the session went on from was made, of the first answer
+     * after it whose people were not told as it was cut off; else absent.
+     */
+    wentOnFrom?: Date;
+    /**
+     * Of a turn whose worker went away: `again`, its input runs again by
+     * itself, so its notice says that in place of [Continue]; `gave_up`, the
+     * turn was the last such run, so its notice says the runs did not get it
+     * going. Null or absent for any other turn.
+     */
+    cutTurnRetry?: "again" | "gave_up" | null;
+    /**
+     * The routine a cut-off turn ran for, when it is not known to be a
+     * member's: its notice says so to whoever may go on from it. `name` is as
+     * a person wrote it, null when the routine is not found.
+     */
+    outsideRoutine?: { name: string | null; by: "guest" | "unconfirmed" };
+    /** Of a cut-off turn a person goes on from: it may have done something
+     * outside. */
+    reachedOutside?: true;
+    /**
+     * A failed turn a budget account refused (recordBudgetAccountRefusal):
+     * its notice says so in place of "try again". `first`: the session's first
+     * refusal while the limit holds (no told refusal on an earlier turn since
+     * the last completed one, in the same budget month), told in the thread; a
+     * later one goes only to the person who asked, except in a direct message.
+     * `reserveCost`: the call's reserved cost (a decimal string) when only that
+     * reserve took the account over its line; null when it spent to the line,
+     * or an older image kept the refusal. `timeZone`: the budget time zone its
+     * month lifts in; absent when an older image kept it, which lifts in UTC.
+     * `liftsOn`: the day it lifts on there, absent likewise. `zero`: the agent
+     * has no budget at all, told each time to the person who asked alone,
+     * except in a direct message. `held`: other calls held what the call
+     * needed, `reserveCost` being its own.
+     * Null or absent otherwise.
+     */
+    budgetRefusal?: {
+      owner: BudgetOwnerKind;
+      first: boolean;
+      reserveCost?: string | null;
+      timeZone?: string | null;
+      liftsOn?: string | null;
+      zero?: true;
+      held?: true;
+    } | null;
+    /**
+     * What the person who asked is to the agent, read when `budgetRefusal`;
+     * null for a guest, for someone who left, and in a channel shared with
+     * another organization.
+     */
+    budgetZeroReader?: BudgetZeroReader | null;
+    /**
+     * Whether the thread may be told that too little of the budget is left:
+     * only the workspace reads it, and no guest asked. Absent is no.
+     */
+    budgetTellable?: boolean;
+    /**
+     * Which of the session's own limits refused a call of the turn, as
+     * recordSessionLimitRefusal kept it on the turn; null or absent when none
+     * did, or the turn completed.
+     */
+    sessionLimit?: SessionRefusedLimit | null;
+    /**
+     * The final attempt's top-level assistant and tool_use event payloads,
+     * in order; empty unless the turn completed.
+     */
+    events: { type: string; payload: unknown }[];
+  };
 
 /**
  * What an engine said on its own after a turn of a live linked session
@@ -925,12 +929,14 @@ export type SurfaceBudgetNoticeTarget = {
 };
 
 /**
- * A live linked session whose worker has waited for room past the notice
- * threshold, and the launch that waits: its thread hears of each wait once.
+ * A request a person made in Slack that has not started a while after it
+ * could: its thread hears of it once. `over`, it started or never will, and
+ * the line saying so is still up.
  */
-export type SurfaceCapacityWait = SurfaceLinkedTurnTarget & {
-  executionId: string;
-  generation: number;
+export type SurfaceLateStart = SurfaceLinkedTurnTarget & {
+  /** The line's key, one per thread and request: `start_late:<link>:<turn>`. */
+  lineKey: string;
+  over: boolean;
 };
 
 /**
@@ -1107,8 +1113,9 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /**
-   * The thread is its session's no longer: once its request ends, the card
-   * says so and neither what was asked nor the answer.
+   * The thread is its session's no longer, or its channel's calls are turned
+   * off: once its request ends, the card says so and neither what was asked
+   * nor the answer.
    */
   detached?: boolean;
   /** As on `SurfaceOutboxClaim`: held, the card is drawn as a detached one's. */
@@ -1322,14 +1329,10 @@ export interface SurfaceOutboxStore {
     after?: string,
   ): Promise<SurfaceAfterTurnReply[]>;
   /**
-   * Live linked sessions whose worker has waited at least `waitedMs` for
-   * room no node has, and whose thread was not told of that wait
-   * (`slackCapacityWaitDedupeKey`).
+   * The late starts live threads were not told of, but in one keeping a
+   * progress message, which says so itself; and those told of that are over.
    */
-  capacityWaits?(
-    limit: number,
-    waitedMs: number,
-  ): Promise<SurfaceCapacityWait[]>;
+  lateStarts?(limit: number): Promise<SurfaceLateStart[]>;
   /**
    * Live primary links that keep a progress message (`report_mode`
    * progress) and have a thread, whose message is owed an update: its
@@ -1456,7 +1459,7 @@ export type SurfaceOutboxDue = Pick<
   | "dropInputMirror"
   | "unansweredTurns"
   | "afterTurnReplies"
-  | "capacityWaits"
+  | "lateStarts"
   | "progressDue"
   | "workReportsDue"
   | "unnoticedChannels"

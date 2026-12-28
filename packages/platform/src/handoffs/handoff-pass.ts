@@ -334,6 +334,7 @@ export function createHandoffPass(deps: {
         {
           idempotencyKey: due.id,
           handoffId: due.id,
+          giverAgentId: due.giverAgentId,
           body: {
             agent_id: due.receiverAgentId,
             message: handoffRequestInput(due.giverAgentId, due.request),
@@ -410,7 +411,11 @@ export function createHandoffPass(deps: {
         logger.warn("Handoff returns not taken yet", fields);
         return;
       }
-      await store.giveUpReturns(back, "giver_stopped");
+      await store.giveUpReturns(
+        back,
+        "giver_stopped",
+        readers === "unknown" ? due.sessionId : undefined,
+      );
       logger.warn("Handoff returns given up", fields);
       return;
     }

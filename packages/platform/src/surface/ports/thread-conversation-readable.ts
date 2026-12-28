@@ -1,4 +1,4 @@
-import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-store.ts";
+import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-said.ts";
 
 /** A Slack thread of the agent's, by its team, channel and root ts. */
 export type AgentThread = {

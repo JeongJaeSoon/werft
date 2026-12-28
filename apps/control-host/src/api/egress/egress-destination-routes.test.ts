@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -32,6 +33,7 @@ import {
   createEgressDestinationService,
   type EgressDestinationService,
   type EgressDestinationServiceDeps,
+  SecretKey,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -50,6 +52,8 @@ import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 
 // Allowed addresses over the real policy, store, address judgment and
 // credential-route check; only name resolution is a table.
+
+const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
 
 /** All seven methods: the API keeps them as null, every method. */
 const EVERY = {
@@ -73,6 +77,8 @@ const NAMES: Record<string, string[]> = {
   "llm.example.com": ["93.184.216.40"],
   "mcp.example.com": ["93.184.216.41"],
   "registry.npmjs.org": ["104.16.0.35"],
+  "static.crates.io": ["104.16.0.36"],
+  "repo1.maven.org": ["104.16.0.37"],
   "objects.example.com": ["93.184.216.42"],
   "npm.pkg.github.com": ["140.82.112.34"],
   "git.gone.example": ["93.184.216.43"],
@@ -718,6 +724,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
+        secretKey,
       }),
     });
     const post = (host: string) =>
@@ -768,6 +775,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: "https://objects.example.com",
         redirectHosts: deps.redirectHosts,
+        secretKey,
       }),
     });
     const register = async (host: string) => {
@@ -822,6 +830,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
+        secretKey,
       }),
     });
     for (const host of ["0:0::0:0:0.0.0.1", "[0:0::0:0:0.0.0.1]"]) {
@@ -938,19 +947,15 @@ describe("what is never an allowed address", () => {
     }
   });
 
-  test("[보안] a public registry, GitHub Packages and the object store are saved, told they are open already (notice credential_route), listed so and removed with receipts", async () => {
+  test("[보안] a public registry, GitHub Packages and the object store are saved, told which route they take (notice), listed so and removed with receipts", async () => {
     const added = [];
-    for (const host of [
-      "registry.npmjs.org",
-      "npm.pkg.github.com",
-      "objects.example.com",
-    ]) {
+    for (const [host, notice] of [
+      ["registry.npmjs.org", "packages_route"],
+      ["npm.pkg.github.com", "credential_route"],
+      ["objects.example.com", "credential_route"],
+    ] as const) {
       const { destination, created } = await service.add(admin(), { host });
-      expect([host, created, destination.notice]).toEqual([
-        host,
-        true,
-        "credential_route",
-      ]);
+      expect([host, created, destination.notice]).toEqual([host, true, notice]);
       added.push(destination);
     }
     // Another port is no route of theirs: no notice.
@@ -968,7 +973,7 @@ describe("what is never an allowed address", () => {
     ).toEqual([
       ["npm.pkg.github.com", 443, "credential_route"],
       ["objects.example.com", 443, "credential_route"],
-      ["registry.npmjs.org", 443, "credential_route"],
+      ["registry.npmjs.org", 443, "packages_route"],
       ["registry.npmjs.org", 8443, undefined],
     ]);
     for (const destination of added) {
@@ -988,6 +993,20 @@ describe("what is never an allowed address", () => {
       ["remove_egress_destination", "npm.pkg.github.com"],
       ["remove_egress_destination", "objects.example.com"],
     ]);
+  });
+
+  test("[보안] each name of a public registry is told the packages route, an allow and a block, over plain HTTP too", async () => {
+    for (const body of [
+      { host: "static.crates.io" },
+      { host: "repo1.maven.org", port: 80 },
+      { host: "repo.maven.apache.org", kind: "block" as const },
+    ]) {
+      const { destination } = await service.add(admin(), body);
+      expect([body.host, destination.notice]).toEqual([
+        body.host,
+        "packages_route",
+      ]);
+    }
   });
 
   // Lists left from an older release change nothing here: the check reads
@@ -1056,6 +1075,7 @@ describe("what is never an allowed address", () => {
       network: deps.network,
       objectStoreUrl: null,
       redirectHosts: deps.redirectHosts,
+      secretKey,
     });
     const web = fakeWebSessions(ws.a);
     const response = await createApiApp({

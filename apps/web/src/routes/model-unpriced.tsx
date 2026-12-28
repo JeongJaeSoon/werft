@@ -22,12 +22,13 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
   Text,
 } from "@werft-ai/ui";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
 import type { Outcome } from "../components/outcome.tsx";
 import { AgentNames } from "../components/using-agents.tsx";
@@ -137,10 +138,12 @@ export function UnpricedModels({
                   <TableCell
                     className="whitespace-normal"
                     summary={
-                      <span className="flex flex-wrap gap-x-2 whitespace-normal">
-                        <span>{row.connectionId}</span>
-                        {usedBy}
-                      </span>
+                      <TableFacts
+                        facts={[
+                          row.connectionId,
+                          <Fragment key="agents">{usedBy}</Fragment>,
+                        ]}
+                      />
                     }
                   >
                     <Code className="wrap-anywhere">{row.entry.model}</Code>

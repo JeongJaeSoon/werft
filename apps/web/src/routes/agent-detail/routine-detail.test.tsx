@@ -1137,7 +1137,7 @@ describe("둘러보기가 보는 채널", () => {
     );
     await waitFor(() =>
       expect(factOf("보고하는 곳")).toBe(
-        "홈 채널 #deploys다른 채널을 보는 둘러보기는 홈 채널에 제안합니다",
+        "홈 채널 #deploys그 채널 사람의 수신함다른 채널을 보는 둘러보기는 홈 채널에 제안합니다",
       ),
     );
   });
@@ -1154,8 +1154,64 @@ describe("둘러보기가 보는 채널", () => {
   test("one that watches its own channel alone reports there", async () => {
     const own = watcher(["C0DEPLOY"]);
     renderAt(detailAt(own.id), { ...page(own), ...slack() });
-    await waitFor(() => expect(factOf("보고하는 곳")).toBe("#deploys 맨 위"));
+    await waitFor(() =>
+      expect(factOf("보고하는 곳")).toBe(
+        "#deploys 맨 위, 그 채널 사람의 수신함",
+      ),
+    );
   });
+
+  test.each([
+    [
+      "ko",
+      "보고하는 곳",
+      "Slack 채널 맨 위, 그 채널 사람의 수신함",
+      "회차 기록",
+    ],
+    [
+      "en",
+      "Reports to",
+      "The top of Slack channel, the inbox of that channel's people",
+      "Runs",
+    ],
+    [
+      "ja",
+      "報告先",
+      "Slackチャンネル の先頭、そのチャンネルの人の受信トレイ",
+      "実行記録",
+    ],
+  ] as const)(
+    "a reader not told the channel's name is told a Slack channel and the inbox, with no id; the runs carry their whole number (%s)",
+    async (locale, label, where, title) => {
+      const own = watcher(["C0DEPLOY"]);
+      renderAt(
+        detailAt(own.id),
+        {
+          ...page(own, [run()]),
+          ...memberRoutes,
+          [`GET /v1/agents/${AGENT_ID}/slack-bindings`]: () =>
+            json(200, { items: [] }),
+          [`GET ${PROPOSALS}`]: () =>
+            json(200, { items: [], next_cursor: null }),
+          [`GET ${routinePath(own.id)}`]: () =>
+            json(200, {
+              routine: own,
+              runs: [run()],
+              runs_total: 1214,
+              next_cursor: "more",
+            }),
+        },
+        locale,
+      );
+      await screen.findByRole("table", { name: title });
+      const heading = screen.getByRole("heading", { name: title });
+      expect(
+        heading.closest("section")?.querySelector("[data-slot=item-count]")
+          ?.textContent,
+      ).toBe("1,214");
+      expect(factOf(label)).toBe(where);
+    },
+  );
 
   test("picking: only a public channel the agent is on in can be ticked, the others say why; joining is said before saving, and the whole list is saved", async () => {
     const line = watcher([SUPPORT]);
@@ -1241,7 +1297,7 @@ describe("둘러보기가 보는 채널", () => {
     await user.click(box);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
-      "#support은(는) 넣지 못했습니다: 에이전트가 채널에 들어가지 못함",
+      "#support 채널은 넣지 못했습니다: 에이전트가 채널에 들어가지 못함",
     );
     expect(box.getAttribute("aria-checked")).toBe("false");
   });

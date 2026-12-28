@@ -24,7 +24,7 @@ export const sessionControlKo = {
   "session.control.restart.done":
     "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
   "session.control.cancel": "취소",
-  "session.control.sent": "요청을 보냈습니다. 바뀐 상태는 제목 옆에 보입니다.",
+  "session.control.sent": "요청을 보냈습니다. 바뀐 상태는 대화 끝에 보입니다.",
   "session.refused.requester_inactive":
     "요청자가 비활성화되어 이 세션은 더 받지 않습니다.",
 };
@@ -51,7 +51,8 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
   "session.control.restart.done":
     "Started over. The conversation so far is not carried over, and the work files are as they were. Send what you want done again.",
   "session.control.cancel": "Cancel",
-  "session.control.sent": "Request sent. The new state shows beside the title.",
+  "session.control.sent":
+    "Request sent. The new state shows at the end of the conversation.",
   "session.refused.requester_inactive":
     "The requester has been disabled, so this session takes nothing more.",
 };
@@ -79,7 +80,7 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
     "最初からやり直します。これまでの会話は引き継がず、作業ファイルはそのままです。やりたいことをもう一度送ってください。",
   "session.control.cancel": "キャンセル",
   "session.control.sent":
-    "リクエストを送信しました。変更後の状態はタイトルの横に表示されます。",
+    "リクエストを送信しました。新しい状態は会話の最後に表示されます。",
   "session.refused.requester_inactive":
     "依頼者が無効化されたため、このセッションはこれ以上受け付けません。",
 };

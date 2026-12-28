@@ -29,8 +29,10 @@ function stopped(over: Partial<StoppedWait> = {}): StoppedWait {
   };
 }
 
+const ROWS = { name: "답할 요청" };
+const list = () => screen.getByRole("list", ROWS);
 const detail = async () => {
-  await screen.findByRole("table");
+  await screen.findByRole("list", ROWS);
   return screen.findByRole("complementary", { name: "상세" });
 };
 
@@ -62,10 +64,7 @@ test.each<[string, string, (number | null)?, string?]>([
     "session_limit",
     "세션 한도에 닿아 hanbit/payments PR #491 일을 멈췄습니다.",
   ],
-  [
-    "asker_gone",
-    "이 에이전트에 일을 맡길 권한이 없어져 hanbit/payments PR #491",
-  ],
+  ["asker_gone", "이 에이전트나 세션을 더 쓸 수 없어 hanbit/payments PR #491"],
   ["one_a_later_server_adds", "hanbit/payments PR #491 일이 멈췄습니다."],
 ])(
   "work that stopped for %s is a line of its own kind, and says why",
@@ -90,7 +89,7 @@ test.each<[string, string, (number | null)?, string?]>([
       "전체 1",
       "멈춘 일 1",
     ]);
-    const [, row] = within(screen.getByRole("table")).getAllByRole("row");
+    const [row] = within(list()).getAllByRole("listitem");
     expect(row?.textContent).toContain("결제 웹훅 재시도 고치기");
     expect(row?.textContent).toContain("34분");
     expect(panel.textContent).toContain("멈춘 지 34분");
@@ -169,7 +168,7 @@ test("the work of an agent the reader is not told of has the hidden mark, and no
       }),
   });
   const panel = await detail();
-  const [, row] = within(screen.getByRole("table")).getAllByRole("row");
+  const [row] = within(list()).getAllByRole("listitem");
   for (const place of [row, panel]) {
     expect(place?.textContent).toContain("볼 수 없는 에이전트");
     expect(place?.querySelectorAll("[data-slot=hidden-agent]").length).toBe(1);
@@ -222,7 +221,7 @@ test("a closed session whose work outside nobody could confirm is stopped work t
   ]);
   // The list names the session, and the keyboard picks the line by it.
   await user.click(
-    within(screen.getByRole("table")).getByRole("link", {
+    within(list()).getByRole("link", {
       name: "배포 스크립트 정리",
     }),
   );
@@ -283,23 +282,23 @@ test("an admin who cannot see a session cut off so reads the same of it, under a
   expect(text).toContain(
     "답을 기다리던 요청이 만료되어, 배포 지기의 세션에서 하던 일이 끊겼어요.",
   );
-  expect(screen.getByRole("table").textContent).toContain("일이 끊긴 세션");
+  expect(list().textContent).toContain("일이 끊긴 세션");
 });
 
 test("someone who cannot see that session now reads its id and no title, and puts the line away", async () => {
   const user = await setupUser();
   const { seen } = endingAt({ session: null, agent_name: null });
   const panel = await detail();
-  expect(screen.getByRole("table").textContent).toContain(
-    "볼 수 없는 에이전트",
-  );
+  expect(list().textContent).toContain("볼 수 없는 에이전트");
   expect(panel.textContent).toContain(
-    `어드민에게 세션 ID ${SESSION}를 알려 주세요.`,
+    `어드민에게 세션 ID(${SESSION})를 알려 주세요.`,
   );
   expect(within(panel).queryAllByRole("link")).toHaveLength(0);
   await user.click(within(panel).getByRole("button", { name: "확인함" }));
   await waitFor(() => expect(seen()).toBe(1));
-  await waitFor(() => expect(screen.queryAllByRole("table")).toHaveLength(0));
+  await waitFor(() =>
+    expect(screen.queryAllByRole("list", ROWS)).toHaveLength(0),
+  );
 });
 
 test.each(["agent_admin", "workspace_admin"])(
@@ -314,7 +313,7 @@ test.each(["agent_admin", "workspace_admin"])(
     });
     const panel = await detail();
     await user.click(
-      within(screen.getByRole("table")).getByRole("link", {
+      within(list()).getByRole("link", {
         name: "닫힌 세션",
       }),
     );
@@ -351,7 +350,7 @@ test("it stays while it is only looked at, and leaves once its session is opened
   });
   const panel = await detail();
   await user.click(
-    within(screen.getByRole("table")).getByRole("link", {
+    within(list()).getByRole("link", {
       name: "결제 웹훅 재시도 고치기",
     }),
   );

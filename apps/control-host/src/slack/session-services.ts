@@ -16,7 +16,7 @@ import {
   agentReleaseReaders,
   createSessionService,
   type registryCatalog,
-  type SecretKey,
+  type SecretBox,
 } from "@werft-ai/platform";
 import type { Pool } from "pg";
 import { extensionDepsFor } from "../api/extension-deps.ts";
@@ -37,7 +37,7 @@ export function slackSessionServices(deps: {
   pool: Pick<Pool, "connect">;
   environment: Readonly<Record<string, string | undefined>>;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   slackApiUrl?: string;
   fetch?: typeof fetch;
   catalog: ReturnType<typeof registryCatalog>;
@@ -60,6 +60,16 @@ export function slackSessionServices(deps: {
     connect: () => deps.pool.connect(),
     logger,
   });
+  const place = wireSlackSessionPlace({
+    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+    ...send,
+    appStore: createPostgresSlackAppStore(db, deps.secretKey),
+    secrets: () => createPostgresSecretStore(db, deps.secretKey),
+    bindings: createPostgresSurfaceBindingStore(db),
+    db,
+    members: channelMembers,
+    logger,
+  });
   const sessions = createSessionService({
     originWording: slackOriginWording,
     authorization,
@@ -78,16 +88,8 @@ export function slackSessionServices(deps: {
     extensions: extensionDepsFor(db),
     callerLimits: createPostgresCallerLimitGate(db, logger),
     limits: installationConfigOf(db, logger).sessionLimits,
-    place: wireSlackSessionPlace({
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-      ...send,
-      appStore: createPostgresSlackAppStore(db, deps.secretKey),
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      bindings: createPostgresSurfaceBindingStore(db),
-      db,
-      members: channelMembers,
-      logger,
-    }),
+    place,
+    tools: place.tools,
   });
   return {
     authorization,

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mint } from "@werft-ai/system/wire-values";
 import type {
   ForwardAddressQuestion,
   ForwardAllow,
@@ -16,7 +17,7 @@ const silent: ProxyLogger = {
   warn() {},
 };
 
-const token = `wed_${crypto.randomUUID()}`;
+const token = mint("egressTraceId");
 const LISTED: EgressDecision = {
   allowed: true,
   addresses: ["93.184.216.40"],
@@ -77,9 +78,10 @@ describe("the question about a destination on the proxy's own lists", () => {
   test("a question not answered by the dispatch's deadline opens nothing", async () => {
     const { markListed } = marking(() => new Promise(() => {}));
     const started = Date.now();
-    expect(await markListed(request, LISTED, "10.0.3.2", () => 20)).toEqual(
-      UNREAD,
-    );
+    expect(await markListed(request, LISTED, "10.0.3.2", () => 20)).toEqual({
+      ...UNREAD,
+      unanswered: true,
+    });
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 

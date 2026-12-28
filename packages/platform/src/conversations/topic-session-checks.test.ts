@@ -55,7 +55,7 @@ function turnOf(topicId = scope.topic_id): ConversationRuntimeTurn {
     provider: {
       kind: "anthropic",
       endpoint: "https://api.anthropic.com",
-      auth: { kind: "egress_token", token: ["wec", "t"].join("_") },
+      auth: { kind: "egress_token", token: `wec_${crypto.randomUUID()}` },
     },
     call: { max_tokens: 1_024 },
     input: { id: crypto.randomUUID(), text: "hi" },
@@ -636,9 +636,14 @@ describe("a topic session and its agent's instructions", () => {
 });
 
 describe("a topic session that may hold the agent's memory", () => {
-  const withMemory = (): ConversationRuntimeTurn => ({
+  const withMemory = (key = "everyone"): ConversationRuntimeTurn => ({
     ...turnOf(),
-    memory: { files: [{ path: "note.md", body: "kept" }] },
+    memory_folders: {
+      key,
+      folders: ["everyone"],
+      index: "",
+      files: [{ folder: "everyone", path: "note.md", body: "kept" }],
+    },
   });
 
   test("a turn carrying none starts anew after one that carried it, and the one after goes on", async () => {
@@ -647,20 +652,32 @@ describe("a topic session that may hold the agent's memory", () => {
     expect((await s.serve(withMemory())).topic_session).toBe("keep");
     const lower = await s.serve();
     expect(lower.topic_session).toBe("drop");
-    expect(lower).not.toHaveProperty("memory");
+    expect(lower).not.toHaveProperty("memory_folders");
     expect((await s.serve()).topic_session).toBe("keep");
   });
 
-  test("a turn carrying it goes on after one that carried none, and is what the next is held to", async () => {
+  test("a turn carrying other folders than the one before starts anew, whichever has more, and is what the next is held to", async () => {
     const s = setup();
     await s.serve();
-    expect((await s.serve(withMemory())).topic_session).toBe("keep");
-    expect((await s.serve()).topic_session).toBe("drop");
+    for (const [key, session] of [
+      ["everyone", "drop"],
+      ["everyone,channel", "drop"],
+      ["everyone,channel", "keep"],
+      ["shared", "drop"],
+      ["everyone", "drop"],
+    ] as const) {
+      expect([key, (await s.serve(withMemory(key))).topic_session]).toEqual([
+        key,
+        session,
+      ]);
+    }
   });
 
   test("an empty folder is one carried", async () => {
     const s = setup();
-    await s.serve({ ...turnOf(), memory: { files: [] } });
+    const turn = withMemory();
+    if (turn.memory_folders) turn.memory_folders.files = [];
+    await s.serve(turn);
     expect((await s.serve()).topic_session).toBe("drop");
   });
 

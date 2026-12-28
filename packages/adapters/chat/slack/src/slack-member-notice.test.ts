@@ -121,6 +121,26 @@ describe("what a notice says", () => {
       "API キーが失効しました\n管理者があなたの API キーを失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
     ],
     [
+      { kind: "slack_apps_to_approve", facts: { count: 3 } },
+      "ko",
+      "승인할 Slack 앱이 있습니다\n새 버전의 Werft에 Slack 권한이 더 필요합니다. 회원님이 승인할 앱은 3개입니다. 승인하기 전에는 새 기능만 꺼져 있고 나머지는 그대로 움직입니다.",
+    ],
+    [
+      { kind: "slack_apps_to_approve", facts: { count: 3 } },
+      "en",
+      "Slack apps are waiting for your approval\nThe new version of Werft needs more Slack permissions. You have 3 apps to approve. Until then, only the new features are off and everything else keeps working.",
+    ],
+    [
+      { kind: "slack_apps_to_approve", facts: { count: 1 } },
+      "en",
+      "A Slack app is waiting for your approval\nThe new version of Werft needs more Slack permissions. You have 1 app to approve. Until then, only the new features are off and everything else keeps working.",
+    ],
+    [
+      { kind: "slack_apps_to_approve", facts: { count: 3 } },
+      "ja",
+      "承認待ちの Slack アプリがあります\n新しいバージョンの Werft には Slack の権限の追加が必要です。あなたが承認するアプリは 3 個です。承認するまでは新機能だけがオフになり、ほかはそのまま動作します。",
+    ],
+    [
       { kind: "test", facts: {} },
       "ko",
       "시험 알림입니다\n보안 알림이 이렇게 도착합니다. 하실 일은 없습니다.",
@@ -351,8 +371,20 @@ describe("what a notice says", () => {
 
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
+    const approve: MemberNotice = {
+      kind: "slack_apps_to_approve",
+      facts: { count: 2 },
+    };
     const links = [
-      ...[KEY, RECEIVED, GIVEN, LINKED, UNLINKED, trial, HIDDEN, ADDED],
+      KEY,
+      RECEIVED,
+      GIVEN,
+      LINKED,
+      UNLINKED,
+      trial,
+      HIDDEN,
+      ADDED,
+      approve,
     ].map(
       (notice) =>
         /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
@@ -366,6 +398,7 @@ describe("what a notice says", () => {
       `${CONSOLE}/settings/workspace/integrations/slack`,
       `${CONSOLE}/sessions/hidden/h1`,
       `${CONSOLE}/members`,
+      `${CONSOLE}/agents/slack-approvals`,
     ]);
   });
 
@@ -557,6 +590,7 @@ describe("a pass", () => {
     const swept = await createSlackMemberNotices({
       store: {
         collect: () => Promise.resolve(0),
+        collectScopeAsks: () => Promise.reject(new Error("no such table")),
         claim: () => Promise.resolve(claims.shift() ?? null),
         settle: (claim, result) => {
           settled.push([claim.id, result]);

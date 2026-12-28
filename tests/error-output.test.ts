@@ -194,8 +194,9 @@ describe("a program that fails as it starts leaves one masked log line", () => {
       const { exit, stdout, lines: stderr } = await run(command, env);
       expect(exit).toBe(1);
       const lines = [...stdout.split("\n"), ...stderr].filter(Boolean);
+      // First, as the next ones print the lines when they fail.
+      expect(lines.join("\n").includes(planted)).toBe(false);
       expect(lines).toHaveLength(1);
-      expect(lines[0]).not.toContain(planted);
       expect(JSON.parse(lines[0] ?? "")).toMatchObject({
         level: "error",
         service,

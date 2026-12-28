@@ -5,7 +5,7 @@ import {
   askedWordsOf,
   type ConversationTaskDraft,
   mayBeProposed,
-  type SecretKey,
+  type SecretBox,
   type StartedProposal,
   type TurnRecord,
   turnWordsOf,
@@ -24,10 +24,10 @@ import { offered } from "./look-around-proposals.ts";
  */
 export async function keptTurnWords(
   db: Database,
-  secretKey: SecretKey,
+  box: SecretBox,
   turnId: ConversationTurnId,
 ): Promise<AskedWords | null> {
-  const text = await keptTurnRequest(db, secretKey, turnId);
+  const text = await keptTurnRequest(db, box, turnId);
   if (text === null) return null;
   const [turn] = await db
     .select({ subject: conversationTurns.slackSubject })

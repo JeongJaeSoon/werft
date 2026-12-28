@@ -1,6 +1,6 @@
 import {
-  SLACK_NOTICE_MESSAGES,
   type SlackEphemeralBlockActionsPayload,
+  slackNoticeSaid,
   slackOwnAccountText,
 } from "@werft-ai/contracts";
 import type {
@@ -84,14 +84,13 @@ export function createMcpAskPress(
           input.threadTs,
           MCP_ASK_TAKEN[press.choice],
         );
-        await deps.closeCard(
-          pressed,
-          payload.response_url,
-          slackOwnAccountText(locale, taken, {
+        await deps.closeCard(pressed, payload.response_url, {
+          tells: "account.chosen",
+          text: slackOwnAccountText(locale, taken, {
             name: mention(input.userId),
             server: escapeMrkdwn(press.serverName),
           }),
-        );
+        });
         try {
           await deps.mcpAsks?.carryOut(press.askId);
         } catch (error) {
@@ -99,7 +98,7 @@ export function createMcpAskPress(
         }
       } else {
         const told = MCP_ASK_PRESS_NOTICES[press.result];
-        await host.tell(pressed, SLACK_NOTICE_MESSAGES[locale][told]);
+        await host.tell(pressed, slackNoticeSaid(locale, { message: told }));
       }
       host.handled(agentId, host.ok(`mcp_ask:${press.result}`));
     });

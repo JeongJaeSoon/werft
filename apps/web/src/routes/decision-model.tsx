@@ -13,13 +13,16 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  PHONE_QUERY,
   RowAction,
   RowList,
   SettingRow,
   Skeleton,
+  Text,
+  useMediaQuery,
 } from "@werft-ai/ui";
-import { Plus } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Lock, Plus } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import {
   permissionReason,
@@ -29,6 +32,7 @@ import {
 } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AddConnection, DECISION_KIND } from "./model-connections.tsx";
 import {
@@ -59,6 +63,29 @@ export function useAchievementJudge() {
   });
 }
 
+// The header's "판정 모델 설정" is the way out; the notice only names the lock.
+export function DecisionModelLock() {
+  const { t } = useI18n();
+  const titleId = useId();
+  return (
+    <div className="absolute inset-0 flex justify-center rounded-card bg-background/90">
+      {/* Sticky, so the notice stays in view over a long page. */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, this is a notice */}
+      <div
+        role="group"
+        aria-labelledby={titleId}
+        className="sticky top-[30vh] mx-4 mt-16 flex max-w-prose flex-col items-center gap-2 self-start text-center text-foreground"
+      >
+        <Lock aria-hidden="true" className="size-6" />
+        <Text id={titleId} weight="medium">
+          {t("decisionModel.lock.title")}
+        </Text>
+        <Text weight="medium">{t("decisionModel.lock.body")}</Text>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Sets up the achievement judge's decision model: the installation's
  * `openai_decisions` connections, written through the settings API like any
@@ -84,7 +111,9 @@ export function useDecisionModelSetup(
   const items = connections.data?.items.filter(
     (item) => item.kind === DECISION_KIND,
   );
-  const [mode, setMode] = useState<"add" | "manage" | null>(null);
+  const [adding, setAdding] = useState(false);
+  const managing = useOpened("judge");
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   // Shown in the dialog too, which covers the screen's own line.
   const [last, setLast] = useState<Outcome | null>(null);
@@ -98,19 +127,16 @@ export function useDecisionModelSetup(
     <>
       <AddConnection
         decision
-        open={mode === "add"}
+        open={adding}
         opener={opener}
-        onOpenChange={(next) => setMode(next ? "add" : null)}
+        onOpenChange={setAdding}
         defaults={connections.data?.endpoint_defaults ?? {}}
         onOutcome={report}
       />
-      <Dialog
-        open={mode === "manage"}
-        onOpenChange={(next) => {
-          if (!next) setMode(null);
-        }}
-      >
+      <Dialog open={managing.open && owns} onOpenChange={managing.setOpen}>
         <DialogContent
+          phone="page"
+          backLabel={t("common.close")}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             opener?.focus();
@@ -150,7 +176,9 @@ export function useDecisionModelSetup(
               variant="outline"
               onClick={() => {
                 report(null);
-                setMode("add");
+                setAdding(true);
+                // On a phone it waits under the new window, which goes back to it.
+                if (!phone) managing.setOpen(false);
               }}
             >
               <Plus aria-hidden="true" />
@@ -169,7 +197,8 @@ export function useDecisionModelSetup(
       if (reason !== undefined) return;
       setOpener(from);
       report(null);
-      setMode(items?.length === 0 ? "add" : "manage");
+      if (items?.length === 0) setAdding(true);
+      else managing.setOpen(true);
     },
     dialogs,
   };
