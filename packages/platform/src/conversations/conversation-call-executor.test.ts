@@ -5,6 +5,7 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
+import { REDACTED } from "@werft-ai/system";
 import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import {
   OutboundRefusedError,
@@ -167,6 +168,19 @@ describe("createConversationCallExecutor", () => {
       outcome: "answered",
       callId: CALL_ID,
       value: "쓸 키는 [가린 키: GitHub]입니다",
+    });
+  });
+
+  test("a mark the agent repeats is the reader's", async () => {
+    const { executor } = harness({
+      answer: () =>
+        answered(
+          200,
+          messagesAnswer(`<decision>암호는 ${REDACTED}입니다</decision>`),
+        ),
+    });
+    expect(await executor.run(request)).toMatchObject({
+      value: "암호는 [가린 값]입니다",
     });
   });
 

@@ -787,13 +787,13 @@ describe("업로드 거절", () => {
         "owner",
       );
     expect(text("ko")).toBe(
-      "스킬 내용이 검사를 지나지 못했습니다. 비밀 값으로 보이는 문자열: notes.txt:12 · 화면에 보이지 않는 Unicode 문자(tag 문자, 방향 덮어쓰기): SKILL.md · 허용하지 않는 파일 종류(실행 파일, 압축 파일, 알 수 없는 이진 파일): tool.bin",
+      "스킬 내용이 검사를 지나지 못했습니다. 비밀 값으로 보이는 문자열: notes.txt:12 · 화면에 보이지 않는 Unicode 문자(tag 문자, 방향 덮어쓰기): SKILL.md · 허용하지 않는 파일 종류(실행 파일, 압축 파일, 알 수 없는 이진 파일): tool.bin 비밀 값이면 그 줄에서 빼고, 자리표시라면 <your-token>처럼 적으세요.",
     );
     expect(text("en")).toBe(
-      "The skill did not pass the checks. A string that looks like a secret: notes.txt:12 · Unicode characters that do not show (tag characters, direction overrides): SKILL.md · A file type that is not accepted (an executable, an archive or an unknown binary): tool.bin",
+      "The skill did not pass the checks. A string that looks like a secret: notes.txt:12 · Unicode characters that do not show (tag characters, direction overrides): SKILL.md · A file type that is not accepted (an executable, an archive or an unknown binary): tool.bin Take a secret out of that line; write a placeholder as <your-token>.",
     );
     expect(text("ja")).toBe(
-      "スキルの内容が検査を通りませんでした。 シークレットに見える文字列: notes.txt:12 · 画面に見えない Unicode 文字（tag 文字、方向の上書き）: SKILL.md · 受け付けないファイル種別（実行ファイル、圧縮ファイル、不明なバイナリ）: tool.bin",
+      "スキルの内容が検査を通りませんでした。 シークレットに見える文字列: notes.txt:12 · 画面に見えない Unicode 文字（tag 文字、方向の上書き）: SKILL.md · 受け付けないファイル種別（実行ファイル、圧縮ファイル、不明なバイナリ）: tool.bin シークレットならその行から取り除き、見本の値なら <your-token> のように書いてください。",
     );
   });
 

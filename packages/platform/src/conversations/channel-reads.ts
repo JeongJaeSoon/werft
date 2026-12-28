@@ -232,6 +232,8 @@ export function createChannelReads(deps: {
   }
 
   return {
+    localeOf: (turnId: ConversationTurnId) => deps.store.localeOf(turnId),
+
     searchCopied: async (turnId: ConversationTurnId) =>
       SEARCH_COPIED[await deps.store.localeOf(turnId)],
 
