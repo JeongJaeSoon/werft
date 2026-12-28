@@ -14,11 +14,11 @@ import {
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { personRoutines as routinesTable, turns } from "../schema.ts";
+import { personRoutines as routinesTable, sessions, turns } from "../schema.ts";
 import { callGateway } from "../testing/assistant-calls.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
@@ -209,6 +209,17 @@ describe("[보안] a person's routines", () => {
     const lost = { ...mine.call, attemptId: `att_${randomUUID()}` };
     expect((await tools.pause(lost, id)).outcome).toBe("not_asked");
     expect((await tools.pause(mine.call, id)).outcome).toBe("done");
+  });
+
+  test("are not changed by a worker whose session went on to another", async () => {
+    const { id } = await mine.routines.made(mine.dm, LATER);
+    const { sessionId } = mine.call;
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, sessionId));
+    expect((await tools.pause(mine.call, id)).outcome).toBe("not_asked");
+    expect(await tools.list(mine.call)).toMatchObject([{ id, state: "on" }]);
   });
 
   test("are none to another person's session, and to an agent's", async () => {
