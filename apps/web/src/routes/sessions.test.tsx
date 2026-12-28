@@ -6390,16 +6390,12 @@ describe("session runtime", () => {
     });
     await screen.findByRole("article", { name: "Bash 도구 사용" });
     expect(answers()).toEqual([]);
-    // Over the requests, once.
-    expect(
-      screen.getAllByText("sessions:approve 권한이 있어야 할 수 있습니다."),
-    ).toHaveLength(1);
     expect(
       screen.queryByText("나는 이 세션의 요청에 답할 수 있습니다."),
     ).toBeNull();
     const restart = screen.getByRole("button", {
       name: "새로 시작",
-      description: "sessions:control 권한이 있어야 할 수 있습니다.",
+      description: "워크스페이스의 멤버만 할 수 있습니다.",
     });
     expect(restart.getAttribute("aria-disabled")).toBe("true");
     // The composer's button is the send it cannot press, not a stop.
@@ -6410,9 +6406,10 @@ describe("session runtime", () => {
         .getByRole("textbox", { name: "다음 지시" })
         .hasAttribute("disabled"),
     ).toBe(true);
+    // Over the requests and by the composer.
     expect(
-      screen.getByText("sessions:write 권한이 있어야 할 수 있습니다."),
-    ).toBeTruthy();
+      screen.getAllByText("워크스페이스의 멤버만 할 수 있습니다.").length,
+    ).toBeGreaterThanOrEqual(2);
   });
 
   test("someone who only sees the session through its share sees the request without its answers and why (94S-798)", async () => {

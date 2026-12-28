@@ -67,11 +67,11 @@ const RECOVERED: MemberNotice = {
 };
 const YOU_ADDED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "you_by_role_change" },
+  facts: { owner_name: "민호", by_name: "지수", via: "you_by_role_change" },
 };
 const YOU_RECOVERED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: null, via: "you_by_operator" },
+  facts: { owner_name: "민호", by_name: null, via: "you_by_operator" },
 };
 
 const message = (

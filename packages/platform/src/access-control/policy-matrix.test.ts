@@ -176,7 +176,7 @@ describe("the permission matrix", () => {
           action: row.action,
           admin: row.roles.includes("owner") && !row.primary_owner,
           primary: row.roles.includes("owner"),
-          agent_admin: row.agent_manager || row.roles.includes("member"),
+          agent_admin: row.team_manager || row.roles.includes("member"),
           team_member: row.team_member || row.roles.includes("member"),
           team: needs?.agent === "team_viewer" || row.roles.includes("member"),
           outside: row.roles.includes("member"),

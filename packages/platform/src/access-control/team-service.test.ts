@@ -33,7 +33,11 @@ import { createTeamService, type TeamService } from "./team-service.ts";
 // one. An agent's manager and a team's plain members do not.
 
 // The store calls the tests below never reach.
+const NO_CANDIDATES = { items: [], nextCursor: null };
 const NO_OWNERLESS = {
+  async managerCandidates() {
+    return NO_CANDIDATES;
+  },
   async listOwnerless() {
     return { items: [], count: 0 };
   },
@@ -195,6 +199,10 @@ const PEOPLE: TeamMember[] = [
 function recordingStore() {
   const calls: string[] = [];
   const store: TeamStore = {
+    async memberCandidates(_workspaceId, teamId) {
+      calls.push(`candidates:${teamId}`);
+      return NO_CANDIDATES;
+    },
     async create(input) {
       calls.push(`create:${input.actor.userId}`);
       return { outcome: "created", team: { ...TEAM_ROW, name: input.name } };
@@ -877,6 +885,7 @@ describe("agent.without_manager.assign: the workspace's admins only", () => {
     const calls: AgentAdminSubject[] = [];
     let listed = 0;
     const store: AgentAdminStore = {
+      ...NO_OWNERLESS,
       async list() {
         return NO_ADMINS;
       },

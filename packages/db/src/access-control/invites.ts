@@ -14,7 +14,6 @@ import type {
   RevokeInviteResult,
 } from "@werft-ai/platform";
 import {
-  InvalidCursorError,
   inviteRefusal,
   managesMembers,
   memberVerdict,
@@ -38,7 +37,11 @@ import {
   sql,
 } from "drizzle-orm";
 import { containsPattern } from "../control-shared.ts";
-import { decodeMemberCursor, encodeMemberCursor } from "../cursors.ts";
+import {
+  decodeMemberCursor,
+  encodeMemberCursor,
+  refuseUncastCursor,
+} from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -716,15 +719,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
         )
         .orderBy(asc(memberships.createdAt), asc(memberships.userId))
         .limit(query.limit + 1)
-        .catch((error: unknown) => {
-          // Same as sessions: a well-formed out-of-range timestamp only
-          // fails at the cast.
-          const code = (error as { cause?: { code?: unknown } })?.cause?.code;
-          if (code === "22007" || code === "22008") {
-            throw new InvalidCursorError();
-          }
-          throw error;
-        });
+        .catch(refuseUncastCursor);
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const userIds = page.map((row) => row.userId);

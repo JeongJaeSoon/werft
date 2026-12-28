@@ -37,6 +37,7 @@ import { memberPermissionsQuery } from "../../api/queries.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { RoleBadge } from "../../components/role-badge.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { MATRIX_ROLES, matrixCell } from "./matrix-cells.ts";
 import { actionName, type Matrix, targetFacts } from "./names.tsx";
 
 const AREA_NAMES = {
@@ -312,25 +313,12 @@ const Quiet = ({ children }: { readonly children: ReactNode }) => (
   <span className="text-subtle-foreground">{children}</span>
 );
 
-/** What a workspace role may do before any policy. */
-function initial(row: Matrix[number], role: "owner" | "member"): MessageKey {
-  if (row.primary_owner && row.roles.includes(role))
-    return "permissions.reason";
-  if (row.check === "resource" && row.action !== "workspace.read")
-    return "permissions.conditional";
-  if (!row.roles.includes(role))
-    return row.team_member ? "permissions.conditional" : "permissions.noAccess";
-  return row.scope ? "permissions.scope" : "permissions.allow";
-}
-
 const isQuiet = (key: MessageKey) => key === "permissions.noAccess";
 
 export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
   const { t } = useI18n();
   const heads = [
-    t("role.owner"),
-    t("role.member"),
-    t("permissions.agentAdmin"),
+    ...MATRIX_ROLES.map(([, name]) => t(name)),
     t("permissions.assign"),
   ];
   return (
@@ -341,7 +329,7 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
       <ActionTable
         label={t("permissions.base")}
         heads={heads}
-        kept={3}
+        kept={MATRIX_ROLES.length}
         filterLabel={t("permissions.assign")}
         filters={[
           ["", t("permissions.actions.all")],
@@ -349,28 +337,21 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
           ["locked", t("permissions.actions.locked")],
         ]}
         rows={matrix.map((row) => {
-          const roles = (["owner", "member"] as const).map((role) =>
-            initial(row, role),
-          );
-          const agentManager = row.agent_manager;
+          const roles = MATRIX_ROLES.map(([role, name]) => ({
+            role,
+            name: t(name),
+            cell: matrixCell(row, role),
+          }));
           return {
             action: row.action,
             scope: row.scope,
             filter: row.assignable ? "assignable" : "locked",
-            summary: [
-              ...roles.map((key, index) => `${heads[index]} ${t(key)}`),
-              ...(agentManager
-                ? [`${heads[2]} ${t("permissions.conditional")}`]
-                : []),
-            ].join(" · "),
+            summary: roles
+              .map(({ name, cell }) => `${name} ${t(cell)}`)
+              .join(" · "),
             cells: [
-              ...roles.map((key) =>
-                isQuiet(key) ? <Quiet key={key}>{t(key)}</Quiet> : t(key),
-              ),
-              agentManager ? (
-                t("permissions.conditional")
-              ) : (
-                <Quiet key="none">—</Quiet>
+              ...roles.map(({ role, cell }) =>
+                isQuiet(cell) ? <Quiet key={role}>{t(cell)}</Quiet> : t(cell),
               ),
               row.assignable ? (
                 <Badge key="assignable">{t("permissions.assignable")}</Badge>

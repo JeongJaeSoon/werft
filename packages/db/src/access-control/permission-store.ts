@@ -2,6 +2,7 @@ import {
   type AuthorizationAction,
   type PermissionPolicy,
   type PermissionPolicySnapshot,
+  type ReplaceWorkspacePermissionsRequest,
   workspaceRoleSchema,
 } from "@werft-ai/contracts";
 import {
@@ -139,6 +140,61 @@ function liveTeams(workspaceId: string) {
   );
 }
 
+/** Whom an assignment to the team of the outer query reaches now. */
+function activePeople(db: Database) {
+  return sql<string[]>`array(${db
+    .select({ id: memberTeamMembers.userId })
+    .from(memberTeamMembers)
+    .innerJoin(users, eq(users.id, memberTeamMembers.userId))
+    .innerJoin(
+      memberships,
+      and(
+        eq(memberships.workspaceId, memberTeamMembers.workspaceId),
+        eq(memberships.userId, memberTeamMembers.userId),
+      ),
+    )
+    .where(
+      and(
+        eq(memberTeamMembers.teamId, memberTeams.id),
+        isNull(memberTeamMembers.removedAt),
+        isNull(memberships.disabledAt),
+        isNull(users.disabledAt),
+      ),
+    )
+    .orderBy(asc(users.displayName), asc(users.id))})`;
+}
+
+/** The people changed since the reviewer read them, so the review is void. */
+async function requireShownTeams(
+  tx: Database,
+  workspaceId: string,
+  shown: NonNullable<ReplaceWorkspacePermissionsRequest["shown_teams"]>,
+) {
+  if (!shown.length) return;
+  const now = await tx
+    .select({ id: memberTeams.id, people: activePeople(tx) })
+    .from(memberTeams)
+    .where(
+      and(
+        liveTeams(workspaceId),
+        inArray(
+          memberTeams.id,
+          shown.map((team) => team.team_id),
+        ),
+      ),
+    );
+  const people = new Map(now.map((team) => [team.id, new Set(team.people)]));
+  for (const { team_id, member_ids } of shown) {
+    const active = people.get(team_id);
+    const seen = new Set(member_ids);
+    if (active?.size !== seen.size || [...seen].some((id) => !active.has(id)))
+      throw new SessionServiceError(
+        "REVISION_CONFLICT",
+        "The people of a team have changed. Review who is in it before saving.",
+      );
+  }
+}
+
 function teamsOf(db: Database, workspaceId: string, userId: string) {
   return db
     .select({ id: memberTeams.id })
@@ -221,26 +277,7 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
         .select({
           id: memberTeams.id,
           name: memberTeams.name,
-          member_ids: sql<string[]>`array(${db
-            .select({ id: memberTeamMembers.userId })
-            .from(memberTeamMembers)
-            .innerJoin(users, eq(users.id, memberTeamMembers.userId))
-            .innerJoin(
-              memberships,
-              and(
-                eq(memberships.workspaceId, memberTeamMembers.workspaceId),
-                eq(memberships.userId, memberTeamMembers.userId),
-              ),
-            )
-            .where(
-              and(
-                eq(memberTeamMembers.teamId, memberTeams.id),
-                isNull(memberTeamMembers.removedAt),
-                isNull(memberships.disabledAt),
-                isNull(users.disabledAt),
-              ),
-            )
-            .orderBy(asc(users.displayName), asc(users.id))})`,
+          member_ids: activePeople(db),
         })
         .from(memberTeams)
         .where(liveTeams(workspaceId))
@@ -331,6 +368,7 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
           .for("share");
         const { current, previous } = await latest(tx, workspaceId);
         requirePermissionRevision(current.revision, next.revision);
+        await requireShownTeams(tx, workspaceId, next.shown_teams ?? []);
         const { policy, changes } = previewPermissionPolicy(
           current.policy,
           next.policy,

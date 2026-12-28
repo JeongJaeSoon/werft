@@ -438,6 +438,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     test(name, async () => {
       const store: AgentAdminStore & ManagingTeamStore = {
         list: unused,
+        managerCandidates: unused,
         add: unused,
         remove: unused,
         listOwnerless: unused,

@@ -1,4 +1,5 @@
 import type {
+  ListMemberCandidatesQuery,
   ListTeamsQuery,
   PaginationQuery,
   TeamMemberRole,
@@ -6,6 +7,12 @@ import type {
 import type { Principal } from "../index.ts";
 
 export type TeamPage<T> = { items: T[]; nextCursor: string | null };
+
+/** People to pick one from, for a reader the member list may be closed to. */
+export type MemberCandidatePage = TeamPage<{
+  userId: string;
+  displayName: string | null;
+}>;
 
 export type Team = {
   id: string;
@@ -153,6 +160,12 @@ export interface TeamStore {
     query: ListTeamsQuery,
   ): Promise<TeamPage<TeamListItem> & { total: number }>;
   get(workspaceId: string, teamId: string): Promise<TeamDetail | null>;
+  /** The active members not in the team; null when there is no such team. */
+  memberCandidates(
+    workspaceId: string,
+    teamId: string,
+    query: ListMemberCandidatesQuery,
+  ): Promise<MemberCandidatePage | null>;
   /** One page of the live teams a live member of the workspace is in now. */
   listJoined(
     workspaceId: string,

@@ -446,7 +446,7 @@ function pullName(url: string): string {
 
 /** What a change of a hidden conversation was refused for. */
 export function hiddenRefusalKey(error: ApiError): MessageKey {
-  if (error.code === "FORBIDDEN") return "guard.primaryOwnerOnly";
+  if (error.code === "FORBIDDEN") return "guard.only.primaryOwner";
   if (reasonCode(error) === "already_hidden")
     return "hiddenConversations.already";
   if (reasonCode(error) === "sessions_changed")

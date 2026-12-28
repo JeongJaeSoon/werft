@@ -26,6 +26,7 @@ import type {
   ListInvitesResponse,
   ListLaunchRecordsResponse,
   ListLinkedAccountsResponse,
+  ListMemberCandidatesResponse,
   ListMembersResponse,
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
@@ -733,6 +734,41 @@ export function teamQuery(client: ApiClient, id: string) {
           params: { path: { team_id: id } },
         }),
       ) as Promise<TeamDetail>,
+  );
+}
+
+/**
+ * One page of the people a team can take in or an agent can be given to, by
+ * name: for those who may choose one without reading the member list.
+ */
+export function memberCandidatesQuery(
+  client: ApiClient,
+  to: { readonly teamId: string } | { readonly agentId: string },
+  q?: string,
+) {
+  const keys = queryKeysOf(client);
+  const search = q ?? null;
+  return infiniteQueryOptions(
+    "teamId" in to
+      ? ([...keys.team(to.teamId), "candidates", search] as const)
+      : ([...keys.agent(to.agentId), "manager-candidates", search] as const),
+    ({ pageParam }) => {
+      const query = {
+        ...(q ? { q } : {}),
+        ...(pageParam ? { cursor: pageParam } : {}),
+      };
+      return unwrap(
+        "teamId" in to
+          ? client.GET("/v1/teams/{team_id}/member-candidates", {
+              params: { path: { team_id: to.teamId }, query },
+            })
+          : client.GET("/v1/agents/{id}/manager-candidates", {
+              params: { path: { id: to.agentId }, query },
+            }),
+      ) as Promise<ListMemberCandidatesResponse>;
+    },
+    // As memberPagesQuery: a search left behind is dropped.
+    { gcTime: 0 },
   );
 }
 

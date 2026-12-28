@@ -1,7 +1,6 @@
 import {
   useInfiniteQuery,
   useMutation,
-  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -33,20 +32,16 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
   agentAdditionalTeamsQuery,
   agentListsFilter,
   agentManagersQuery,
   assignedAgentsQuery,
-  memberPagesQuery,
-  myTeamsQuery,
   queryKeysOf,
   teamPagesQuery,
-  teamQuery,
 } from "../api/queries.ts";
 import {
-  permissionReason,
   refusalText,
   useHasPermission,
   useMe,
@@ -54,10 +49,11 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { useManagesAgent } from "./agent-access.tsx";
+import { useAgentAction } from "./agent-access.tsx";
 import { MemberPhoto } from "./agent-avatar.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import type { Outcome } from "./outcome.tsx";
+import { usePeople } from "./people-picker.ts";
 import { OPENS_ROW, ROW_LINK } from "./row-link.ts";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "./search-term.ts";
 import { SECTION_BODY } from "./section-body.ts";
@@ -72,10 +68,19 @@ export const ADMINISTERED_LIST_LIMIT = 200;
 
 type AdminKind = "users" | "teams";
 
+interface AdminRow {
+  readonly key: string;
+  readonly name: string;
+  readonly photo?: string | undefined;
+  readonly badge?: string | undefined;
+  readonly email?: string | undefined;
+  /** What makes them a manager of the agent. */
+  readonly how: string;
+  readonly remove?: ReactNode;
+}
+
 interface AdminListProps {
   readonly agentId: string;
-  /** Marks the admin team that is also the managing team. */
-  readonly managingTeamId: string;
   /** Said as a toast; only a refusal is placed on the page. */
   readonly notify: Notify;
   readonly onOutcome: (outcome: Outcome | null) => void;
@@ -84,7 +89,7 @@ interface AdminListProps {
 export function AgentAdmins(props: AdminListProps) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const manages = useManagesAgent();
+  const manages = useAgentAction("agent.managers.manage");
   const read = useQuery(agentManagersQuery(client, props.agentId)).isSuccess;
   const [picking, setPicking] = useState(false);
   return (
@@ -112,7 +117,6 @@ export function AgentAdmins(props: AdminListProps) {
 
 function AdminList({
   agentId,
-  managingTeamId,
   notify,
   onOutcome,
   picking,
@@ -120,7 +124,7 @@ function AdminList({
   /** The picker is open. It asks the server only then. */
   readonly picking: boolean;
 }) {
-  const manages = useManagesAgent();
+  const manages = useAgentAction("agent.managers.manage");
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -133,32 +137,16 @@ function AdminList({
     "agent.managers.manage",
     unread ?? managers,
   );
-  // Asked only of roles that can list them, so an agent's own admin does
-  // not leave a refused decision on every visit.
-  const listsMembers = useHasPermission("member.manage");
+  // A manager names people; adding a team is the owners'.
   const listsTeams = useHasPermission("team.manage");
   // A page of people and a page of teams at a time, as typing pauses.
   const [term, setTerm] = useState("");
   const q = term.trim() || undefined;
-  const members = useInfiniteQuery({
-    ...memberPagesQuery(client, q),
-    enabled: listsMembers && picking,
-  });
+  const people = usePeople({ agentId }, term, picking);
   const teams = useInfiniteQuery({
     ...teamPagesQuery(client, q),
     enabled: listsTeams && picking,
   });
-  // An agent admin who cannot list the workspace still names a person, as
-  // the API lets them: from the teams they belong to, whose members they may
-  // read.
-  const readsMates = !listsMembers && picking;
-  const myTeams = useQuery({ ...myTeamsQuery(client), enabled: readsMates });
-  const mateTeams = useQueries({
-    queries: (readsMates ? (myTeams.data?.items ?? []) : []).map((team) =>
-      teamQuery(client, team.id),
-    ),
-  });
-  const mateError = [myTeams, ...mateTeams].find((read) => read.error)?.error;
   const [removing, setRemoving] = useState<{
     kind: AdminKind;
     id: string;
@@ -267,45 +255,21 @@ function AdminList({
 
   const userIds = new Set(named.map((user) => user.user_id));
   const teamIds = new Set(added.map((row) => row.team_id));
-  // The managing team's members already administer the agent.
-  const managing = new Set(
-    mateTeams
-      .find((read) => read.data?.id === managingTeamId)
-      ?.data?.members.map((member) => member.user_id),
+  const persons = people.people.filter(
+    (person) => !userIds.has(person.user_id),
   );
-  const mates = new Map(
-    mateTeams
-      .flatMap((read) => read.data?.members ?? [])
-      .filter(
-        (member) =>
-          member.disabled_at === null &&
-          !userIds.has(member.user_id) &&
-          !managing.has(member.user_id),
-      )
-      .map((member) => [member.user_id, member] as const),
-  );
-  const people = listsMembers
-    ? (members.data?.pages
-        .flatMap((page) => page.items)
-        .filter(
-          (member) =>
-            member.disabled_at === null && !userIds.has(member.user_id),
-        ) ?? [])
-    : [...mates.values()].filter((member) =>
-        `${member.display_name ?? ""} ${member.email ?? ""}`
-          .toLowerCase()
-          .includes(q?.toLowerCase() ?? ""),
-      );
   const groups =
     teams.data?.pages
       .flatMap((page) => page.items)
-      .filter((row) => !teamIds.has(row.id)) ?? [];
+      .filter(
+        (row) => !teamIds.has(row.id) && row.id !== managingTeam.team_id,
+      ) ?? [];
   // "<kind>:<id>", so one picker holds people and teams.
   const options = [
-    ...people.map((member) => ({
-      value: `users:${member.user_id}`,
-      label: member.display_name ?? member.email ?? t("agentAdmins.unnamed"),
-      ...(member.email && { description: member.email }),
+    ...persons.map((person) => ({
+      value: `users:${person.user_id}`,
+      label: person.display_name ?? person.email ?? t("agentAdmins.unnamed"),
+      ...(person.email && { description: person.email }),
     })),
     ...groups.map((row) => ({
       value: `teams:${row.id}`,
@@ -313,68 +277,26 @@ function AdminList({
       description: t("agentAdmins.team"),
     })),
   ];
-  // Listing the workspace's people is for admins; an agent's own admin picks
-  // from their teams' members and is told so.
-  const personReason = !listsMembers
-    ? mateError
-      ? refusalText(t, mateError as ApiError, "agent.managers.manage", role)
-      : undefined
-    : members.error
-      ? refusalText(t, members.error as ApiError, "member.manage", role)
-      : undefined;
-  const teamReason = !listsTeams
-    ? permissionReason(t, "team.manage", role)
-    : teams.error
-      ? refusalText(t, teams.error as ApiError, "team.manage", role)
-      : undefined;
-  // Only when neither half can be picked is the button withheld, saying why
-  // for both; a list that failed beside one that loaded is said under the
-  // picker.
-  const addReason =
-    personReason && teamReason
-      ? personReason === teamReason
-        ? personReason
-        : `${personReason} ${teamReason}`
-      : undefined;
   // Said, not shown by disabling the picker: a picker disabled under the
   // pointer or focus greys out and drops focus to the page.
   // Only unsearched, fully read lists prove nobody is left to add.
   const nothingLeft =
     picking &&
     q === undefined &&
-    members.isSuccess &&
-    !members.isFetching &&
-    !members.hasNextPage &&
-    teams.isSuccess &&
-    !teams.isFetching &&
-    !teams.hasNextPage &&
-    people.length === 0 &&
-    groups.length === 0;
-  // Every teammate an agent's own admin may name is read at once and searched
-  // here, so a search term does not change whether any are left.
-  const noMatesLeft =
-    readsMates &&
-    myTeams.isSuccess &&
-    !myTeams.isFetching &&
-    mateTeams.every((read) => read.isSuccess && !read.isFetching) &&
-    mates.size === 0;
-  const partial =
-    addReason === undefined
-      ? members.error
-        ? personReason
-        : teams.error
-          ? teamReason
-          : nothingLeft
-            ? t("agentAdmins.nothingLeft")
-            : undefined
-      : undefined;
-  // Said under the picker: the whole reason when neither half can be read,
-  // else the part that failed or ran out, else what an agent admin who cannot
-  // list the workspace may pick.
-  const hint =
-    addReason ??
-    partial ??
-    (listsMembers ? undefined : t("agentAdmins.pickMyTeams"));
+    people.isSuccess &&
+    !people.isFetching &&
+    !people.hasNextPage &&
+    (!listsTeams ||
+      (teams.isSuccess && !teams.isFetching && !teams.hasNextPage)) &&
+    options.length === 0;
+  const failed = people.error ?? (teams.error as ApiError | null);
+  const hint = failed
+    ? refusalText(t, failed, "agent.managers.manage", role)
+    : nothingLeft
+      ? t("agentAdmins.nothingLeft")
+      : listsTeams
+        ? undefined
+        : t("agentAdmins.pickPeopleOnly");
   // A quiet action like the repository and channel lists use; the confirm
   // dialog still stands between it and the change.
   const removeButton = (kind: AdminKind, id: string, name: string) =>
@@ -388,62 +310,66 @@ function AdminList({
       </RowAction>
     ) : undefined;
 
-  // Everyone who manages the agent, one a row, and how each came to.
-  const rows = [
-    ...managingTeam.manager_names.map((name, at) => ({
-      key: `m:${at}`,
-      name: name ?? t("agentAdmins.unnamed"),
-      photo: undefined,
-      badges: null,
-      email: null,
-      how: t("agentAdmins.viaTeam"),
-      remove: undefined,
-    })),
-    ...named.map((user) => {
-      const name = user.display_name ?? user.email ?? t("agentAdmins.unnamed");
+  // Everyone who manages the agent, one a row, under what made them its
+  // manager; someone who is there twice is said twice.
+  const viaTeam = (team: { team_id: string; name: string }) =>
+    function person(name: string | null, at: number): AdminRow {
       return {
-        key: `u:${user.user_id}`,
-        name,
-        photo: user.photo_url ?? undefined,
-        badges:
-          user.user_id === me?.user?.id ? (
-            <Badge>{t("members.you")}</Badge>
-          ) : null,
-        email: user.display_name === null ? null : (user.email ?? null),
-        how: t("agentAdmins.direct"),
-        remove: removeButton("users", user.user_id, name),
+        key: `${team.team_id}:${at}`,
+        name: name ?? t("agentAdmins.unnamed"),
+        how: t("agentAdmins.viaTeam", { team: team.name }),
       };
-    }),
-    ...added.map((row) => ({
-      key: `t:${row.team_id}`,
-      name: row.name,
-      photo: undefined,
-      email: null,
-      badges: (
-        <>
-          <Badge>{t("agentAdmins.team")}</Badge>
-          {row.team_id === managingTeamId ? (
-            <Badge variant="blue">{t("agentAdmins.alsoManaging")}</Badge>
-          ) : null}
-        </>
-      ),
-      how: t("agentAdmins.directTeam", { count: row.manager_names.length }),
-      remove: removeButton("teams", row.team_id, row.name),
-    })),
-  ];
+    };
+  const sections: { title: string; rows: AdminRow[] }[] = [
+    {
+      title: t("agentAdmins.group.managing"),
+      rows: managingTeam.manager_names.map(viaTeam(managingTeam)),
+    },
+    {
+      title: t("agentAdmins.group.additional"),
+      rows: added.flatMap((team) => [
+        {
+          key: team.team_id,
+          name: team.name,
+          badge: t("agentAdmins.team"),
+          how: t("agentAdmins.directTeam", {
+            count: team.manager_names.length,
+          }),
+          remove: removeButton("teams", team.team_id, team.name),
+        },
+        ...team.manager_names.map(viaTeam(team)),
+      ]),
+    },
+    {
+      title: t("agentAdmins.group.named"),
+      rows: named.map((user) => {
+        const name =
+          user.display_name ?? user.email ?? t("agentAdmins.unnamed");
+        return {
+          key: user.user_id,
+          name,
+          photo: user.photo_url ?? undefined,
+          badge: user.user_id === me?.user?.id ? t("members.you") : undefined,
+          email: user.display_name === null ? undefined : user.email,
+          how: t("agentAdmins.direct"),
+          remove: removeButton("users", user.user_id, name),
+        };
+      }),
+    },
+  ].filter(({ rows }) => rows.length > 0);
 
   const list = (
     <>
-      {added
-        .filter((row) => row.manager_names.length === 0)
-        .map((row) => (
-          <Alert key={row.team_id} variant="amber">
+      {[managingTeam, ...added]
+        .filter((team) => team.manager_names.length === 0)
+        .map((team) => (
+          <Alert key={team.team_id} variant="amber">
             <AlertDescription>
-              {t("agentAdmins.noActive", { team: row.name })}
+              {t("agentAdmins.noActive", { team: team.name })}
             </AlertDescription>
           </Alert>
         ))}
-      {rows.length === 0 ? (
+      {sections.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentAdmins.empty")} />
       ) : (
         <TableContainer label={t("agentAdmins.title")} framed>
@@ -461,38 +387,49 @@ function AdminList({
                 ) : null}
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {rows.map(({ key, name, photo, badges, email, how, remove }) => (
-                <TableRow key={key}>
-                  <TableCell
-                    lead={<MemberPhoto name={name} photo={photo} />}
-                    summary={<TableFacts facts={[how, email]} />}
+            {sections.map(({ title, rows }) => (
+              <TableBody key={title}>
+                <TableRow>
+                  <TableHead
+                    scope="rowgroup"
+                    colSpan={manages ? 3 : 2}
+                    className="md:pt-3 max-md:h-auto max-md:border-0 max-md:first:pl-0"
                   >
-                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <Text as="span" weight="medium">
-                        {name}
-                      </Text>
-                      {badges}
-                      {email ? (
-                        <Text
-                          as="span"
-                          variant="meta"
-                          className="max-md:hidden"
-                        >
-                          {email}
-                        </Text>
-                      ) : null}
-                    </span>
-                  </TableCell>
-                  <TableCell>{how}</TableCell>
-                  {manages ? (
-                    <TableCell variant="actions" keepOnPhone={true}>
-                      {remove}
-                    </TableCell>
-                  ) : null}
+                    {title}
+                  </TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
+                {rows.map(({ key, name, photo, badge, email, how, remove }) => (
+                  <TableRow key={key}>
+                    <TableCell
+                      lead={<MemberPhoto name={name} photo={photo} />}
+                      summary={<TableFacts facts={[how, email]} />}
+                    >
+                      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <Text as="span" weight="medium">
+                          {name}
+                        </Text>
+                        {badge ? <Badge>{badge}</Badge> : null}
+                        {email ? (
+                          <Text
+                            as="span"
+                            variant="meta"
+                            className="max-md:hidden"
+                          >
+                            {email}
+                          </Text>
+                        ) : null}
+                      </span>
+                    </TableCell>
+                    <TableCell>{how}</TableCell>
+                    {manages ? (
+                      <TableCell variant="actions" keepOnPhone={true}>
+                        {remove}
+                      </TableCell>
+                    ) : null}
+                  </TableRow>
+                ))}
+              </TableBody>
+            ))}
           </Table>
         </TableContainer>
       )}
@@ -520,9 +457,9 @@ function AdminList({
               filter="none"
               onQueryChange={setTerm}
               debounceMs={SEARCH_SETTLE_MS}
-              hasMore={members.hasNextPage || teams.hasNextPage}
+              hasMore={people.hasNextPage || teams.hasNextPage}
               onLoadMore={() => {
-                if (members.hasNextPage) void members.fetchNextPage();
+                if (people.hasNextPage) people.fetchNextPage();
                 if (teams.hasNextPage) void teams.fetchNextPage();
               }}
               // Choosing from the results adds at once; there is no second
@@ -538,19 +475,12 @@ function AdminList({
                   ? "agentAdmins.pickPlaceholder"
                   : "agentAdmins.pickPeoplePlaceholder",
               )}
-              loading={
-                members.isFetching ||
-                teams.isFetching ||
-                myTeams.isFetching ||
-                mateTeams.some((read) => read.isFetching)
-              }
+              loading={people.isFetching || teams.isFetching}
               loadingMessage={t("agentAdmins.pickLoading")}
               emptyMessage={t(
                 nothingLeft
                   ? "agentAdmins.nothingLeft"
-                  : noMatesLeft
-                    ? "agentAdmins.nothingLeftMyTeams"
-                    : "agentAdmins.pickEmpty",
+                  : "agentAdmins.pickEmpty",
               )}
               resultCountMessage={(count) =>
                 t("agentAdmins.pickCount", { count })

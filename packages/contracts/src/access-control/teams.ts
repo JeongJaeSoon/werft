@@ -190,6 +190,29 @@ export const listTeamsResponseSchema = pageSchema(teamListItemSchema)
   })
   .strict();
 
+export const listMemberCandidatesQuerySchema = paginationQuerySchema.extend({
+  q: z.string().trim().min(1).max(TEAM_SEARCH_MAX_CHARS).optional().meta({
+    description:
+      "Keeps the people whose display name contains it, ignoring case. `%` and `_` match themselves. An email matches no one.",
+  }),
+});
+/** Active members one may pick from: a name and a photo, and never an email. */
+export const listMemberCandidatesResponseSchema = pageSchema(
+  z
+    .object({
+      user_id: userIdSchema,
+      display_name: z.string().nullable(),
+      photo_url: photoUrlSchema,
+    })
+    .strict(),
+).strict();
+export type ListMemberCandidatesQuery = z.infer<
+  typeof listMemberCandidatesQuerySchema
+>;
+export type ListMemberCandidatesResponse = z.infer<
+  typeof listMemberCandidatesResponseSchema
+>;
+
 // ---------------------------------------------------------------------------
 // Who manages an agent: people named to it, and teams added to it
 // ---------------------------------------------------------------------------

@@ -1456,7 +1456,7 @@ describe("에이전트 상세 탭", () => {
     });
     const panel = await screen.findByRole("tabpanel");
     await within(panel).findByText("재무");
-    await within(panel).findByText(/담당 팀의 구성원은 모두/);
+    await within(panel).findByText(/담당 팀과 추가한 팀의 팀 관리자/);
     expect(within(panel).queryByRole("button")).toBeNull();
     expect(within(panel).queryByRole("combobox")).toBeNull();
   });

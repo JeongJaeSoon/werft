@@ -244,15 +244,15 @@ describe("관리자 탭의 담당 팀", () => {
           ],
           teams: [
             {
-              team_id: TEAM_ID,
-              name: TEAM.name,
-              created_by: USER_ID,
-              created_at: AT,
-              manager_names: ["지우", null],
-            },
-            {
               team_id: OTHER_TEAM.id,
               name: OTHER_TEAM.name,
+              created_by: USER_ID,
+              created_at: AT,
+              manager_names: ["서연"],
+            },
+            {
+              team_id: AGENT_ID,
+              name: "운영",
               manager_names: [],
               created_by: USER_ID,
               created_at: AT,
@@ -270,32 +270,25 @@ describe("관리자 탭의 담당 팀", () => {
     const rows = within(table)
       .getAllByRole("row")
       .slice(1)
-      .map((row) => {
-        const cells = within(row).getAllByRole("cell");
-        return [
-          cells[0]?.textContent,
-          cells[1]?.textContent,
-          within(row).queryByRole("button") !== null,
-        ];
-      });
+      .map((row) => [
+        ...[...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
+        within(row).queryByRole("button") !== null,
+      ]);
     expect(rows).toEqual([
-      [expect.stringContaining("지우"), "담당 팀의 팀 관리자", false],
+      ["담당 팀", false],
+      [expect.stringContaining("지우"), "재무의 팀 관리자", "", false],
       [
         expect.stringContaining("이름 없는 구성원"),
-        "담당 팀의 팀 관리자",
+        "재무의 팀 관리자",
+        "",
         false,
       ],
-      [expect.stringContaining("Owner"), "따로 추가", true],
-      [
-        expect.stringMatching(/재무팀담당 팀/),
-        "따로 추가 · 팀 관리자 2명",
-        true,
-      ],
-      [
-        expect.not.stringContaining("담당 팀"),
-        "따로 추가 · 팀 관리자 0명",
-        true,
-      ],
+      ["추가한 팀", false],
+      [expect.stringContaining("영업팀"), "팀 관리자 1명", "빼기", true],
+      [expect.stringContaining("서연"), "영업의 팀 관리자", "", false],
+      [expect.stringContaining("운영팀"), "팀 관리자 0명", "빼기", true],
+      ["따로 지정한 에이전트 관리자", false],
+      [expect.stringContaining("Owner"), "따로 지정", "빼기", true],
     ]);
     // Only the team nobody active is in is warned about.
     expect(
@@ -303,72 +296,28 @@ describe("관리자 탭의 담당 팀", () => {
         .getAllByText(/팀에 활성 팀 관리자가 없습니다/)
         .map((n) => n.textContent),
     ).toEqual([
-      "영업 팀에 활성 팀 관리자가 없습니다. 다른 관리자를 추가하세요.",
+      "운영 팀에 활성 팀 관리자가 없습니다. 다른 관리자를 추가하세요.",
     ]);
   });
 
-  test("담당 팀에 활성 구성원이 없으면 그렇다고 알린다", async () => {
+  test("담당 팀에 활성 팀 관리자가 없으면 그렇다고 알린다", async () => {
     const server = await managedServer();
     renderAt(ADMINS_TAB, {
       ...meAs(me()),
       ...server.routes,
-      [`GET /v1/teams/${TEAM_ID}`]: () => json(200, { ...TEAM, members: [] }),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        adminsOf({
+          managing_team: {
+            team_id: TEAM_ID,
+            name: TEAM.name,
+            manager_names: [],
+          },
+        }),
+      ),
     });
     expect(
-      await screen.findByText(
-        "이 담당 팀에는 활성 구성원이 없어 이 에이전트를 관리할 사람이 없습니다. 팀에 구성원을 추가하세요.",
-      ),
+      await screen.findByText(/^재무 팀에 활성 팀 관리자가 없습니다/),
     ).toBeDefined();
-  });
-
-  const teamOfOne = (disabledAt: string | null) => ({
-    [`GET /v1/teams/${TEAM_ID}`]: () =>
-      json(200, {
-        ...TEAM,
-        members: [
-          {
-            user_id: USER_ID,
-            email: "member@example.com",
-            display_name: "Member",
-            role: "member",
-            added_by: USER_ID,
-            added_at: AT,
-            disabled_at: disabledAt,
-          },
-        ],
-      }),
-  });
-  const NO_ACTIVE = /이 담당 팀에는 활성 구성원이 없어/;
-
-  test("비활성 구성원만 남은 담당 팀도 그렇다고 알린다", async () => {
-    const server = await managedServer();
-    renderAt(ADMINS_TAB, {
-      ...meAs(me()),
-      ...server.routes,
-      ...teamOfOne(AT),
-    });
-    expect(await screen.findByText(NO_ACTIVE)).toBeDefined();
-  });
-
-  test("팀 관리자가 없어도 활성 구성원이 있으면 알리지 않는다", async () => {
-    const server = await managedServer();
-    const { api } = renderAt(ADMINS_TAB, {
-      ...meAs(me()),
-      ...server.routes,
-      ...teamOfOne(null),
-    });
-    await waitFor(() =>
-      expect(
-        api.calls.some(
-          (c) => c.method === "GET" && c.path.includes(`/v1/teams/${TEAM_ID}`),
-        ),
-      ).toBe(true),
-    );
-    // Let the answer render before saying nothing showed.
-    await act(async () => {
-      await Bun.sleep(50);
-    });
-    expect(screen.queryByText(NO_ACTIVE)).toBeNull();
   });
 });
 

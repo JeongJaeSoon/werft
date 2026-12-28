@@ -68,7 +68,8 @@ export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
             workspaceHolds(role, action, true),
           ),
     scope: scope ?? null,
-    agent_manager: needs?.agent !== undefined || needs?.team !== undefined,
+    agent_manager: needs?.agent !== undefined,
+    team_manager: needs?.agent !== undefined || needs?.team !== undefined,
     team_member:
       (needs?.agent !== undefined &&
         relationHolds("agent", "team_member", needs.agent)) ||

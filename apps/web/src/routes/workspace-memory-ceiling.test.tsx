@@ -68,7 +68,7 @@ describe("워크스페이스 설정의 에이전트 기억", () => {
       within(choices).getByRole("button", { name: "읽기 전용" }),
     );
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "오너만 할 수 있습니다. 지금 역할: 어드민.",
     );
     await waitFor(() => expect(pressed(choices)).toEqual(["끄기"]));
   });

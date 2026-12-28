@@ -829,7 +829,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
     expect(
       await within(dialog).findByText(
-        "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+        "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 어드민.",
       ),
     ).toBeDefined();
   });

@@ -426,7 +426,7 @@ describe("the new conversation dialog", () => {
   });
 
   test.each([
-    [{}, "sessions:write 권한이 있어야 할 수 있습니다."],
+    [{}, "워크스페이스의 멤버만 할 수 있습니다."],
     [
       { restricted: ["session.submit" as const] },
       "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",

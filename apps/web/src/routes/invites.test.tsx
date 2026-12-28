@@ -176,9 +176,7 @@ describe("초대 탭", () => {
         ),
       );
     }
-    await screen.findByText(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
-    );
+    await screen.findByText("오너만 할 수 있습니다. 지금 역할: 어드민.");
     expect(await withdrawOf(waiting)).toBeDefined();
   });
 
@@ -234,7 +232,7 @@ describe("초대 탭", () => {
       ),
     );
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "오너만 할 수 있습니다. 지금 역할: 어드민.",
     );
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });

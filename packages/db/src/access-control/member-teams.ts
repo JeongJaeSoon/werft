@@ -50,6 +50,7 @@ import {
   hasOtherMember,
   leftWithoutManager,
 } from "./managing-team-keep-one.ts";
+import { memberCandidates } from "./member-candidates.ts";
 import { lockPeople } from "./people-locks.ts";
 import {
   lockPermissionRevision,
@@ -692,6 +693,37 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         ),
         total: await db.$count(memberTeams, matching),
       };
+    },
+
+    async memberCandidates(workspaceId, teamId, query) {
+      if (!UUID.test(workspaceId) || !UUID.test(teamId)) return null;
+      const id = teamId.toLowerCase();
+      const [team] = await db
+        .select({ id: memberTeams.id })
+        .from(memberTeams)
+        .where(
+          and(
+            eq(memberTeams.workspaceId, workspaceId),
+            eq(memberTeams.id, id),
+            isNull(memberTeams.archivedAt),
+          ),
+        );
+      if (!team) return null;
+      const already = db
+        .select({ id: memberTeamMembers.userId })
+        .from(memberTeamMembers)
+        .where(
+          and(
+            eq(memberTeamMembers.teamId, id),
+            isNull(memberTeamMembers.removedAt),
+          ),
+        );
+      return memberCandidates(
+        db,
+        workspaceId,
+        query,
+        inArray(memberships.userId, already),
+      );
     },
 
     async listJoined(workspaceId, userId, query) {

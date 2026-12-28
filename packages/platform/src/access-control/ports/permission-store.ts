@@ -2,6 +2,7 @@ import type {
   PermissionPolicy,
   PermissionPolicySnapshot,
   PermissionSource,
+  ReplaceWorkspacePermissionsRequest,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
 import type { ActingManager } from "./identity-store.ts";
@@ -25,6 +26,6 @@ export interface PermissionStore extends PermissionReader {
    */
   replace(
     actor: ActingManager,
-    next: PermissionPolicySnapshot,
+    next: ReplaceWorkspacePermissionsRequest,
   ): Promise<PermissionPolicySnapshot>;
 }

@@ -49,7 +49,7 @@ import {
   channelCeilingAdmits,
   channelCeilingScopes,
 } from "./channel-ceiling.ts";
-import { createChannelDoors } from "./channel-doors.ts";
+import { createChannelDoors, holds, same, viewerOf } from "./channel-doors.ts";
 import {
   createOutsiderStanding,
   type GuestStanding,
@@ -81,7 +81,6 @@ import type {
 import type { DecisionLog } from "./ports/decision-log.ts";
 import type { PermissionReader } from "./ports/permission-store.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
-import { holds, same, viewerOf } from "./session-viewer.ts";
 
 /** A reason of blanks and invisible characters only says nothing. */
 const says = (text: string | undefined) =>

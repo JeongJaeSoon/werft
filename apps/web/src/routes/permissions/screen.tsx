@@ -81,6 +81,17 @@ export function WorkspacePermissionsScreen() {
   );
 }
 
+/** The people this page showed of each team the policy gives something. */
+const shownTeams = (data: WorkspacePermissions, policy: PermissionPolicy) =>
+  data.teams.flatMap(({ id, member_ids }) =>
+    member_ids &&
+    policy.assignments.some(
+      ({ target }) => target.kind === "team" && target.id === id,
+    )
+      ? [{ team_id: id, member_ids }]
+      : [],
+  );
+
 const tabs = [
   ["matrix", "permissions.matrix"],
   ["edit", "permissions.edit"],
@@ -152,7 +163,9 @@ function Editor({
   const save = useMutation({
     mutationFn: ({ revision, policy }: PermissionPreview) =>
       unwrap(
-        client.PUT("/v1/workspace/permissions", { body: { revision, policy } }),
+        client.PUT("/v1/workspace/permissions", {
+          body: { revision, policy, shown_teams: shownTeams(data, policy) },
+        }),
       ),
     onSuccess: async (result) => {
       reset();

@@ -1,9 +1,10 @@
 import type {
   AdminSubjectInactiveReason,
   Agent,
+  ListMemberCandidatesQuery,
   WithoutManagerReason,
 } from "@werft-ai/contracts";
-import type { TeamActor } from "./team-store.ts";
+import type { MemberCandidatePage, TeamActor } from "./team-store.ts";
 
 export type AgentAdminSubject = { kind: "user" | "team"; id: string };
 
@@ -75,6 +76,12 @@ export type AssignOwnerlessResult =
 
 export interface AgentAdminStore {
   list(workspaceId: string, agentId: string): Promise<AgentAdmins | null>;
+  /** The active members not named its managers; null when there is no such agent. */
+  managerCandidates(
+    workspaceId: string,
+    agentId: string,
+    query: ListMemberCandidatesQuery,
+  ): Promise<MemberCandidatePage | null>;
   /**
    * Anyone whose role does not hold the right must still administer the
    * agent, re-read under a share lock.

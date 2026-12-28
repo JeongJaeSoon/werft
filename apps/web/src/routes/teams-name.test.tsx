@@ -40,6 +40,7 @@ function server() {
     created_by: USER_ID,
     created_at: AT,
     revision: 1,
+    actions: ["team.manage", "team.members.manage", "team.channel.manage"],
     members: [
       {
         user_id: MATE_ID,
@@ -54,7 +55,7 @@ function server() {
   };
   const view = () => {
     if (!team) throw new Error("deleted");
-    const { members: _members, ...rest } = team;
+    const { members: _members, actions: _actions, ...rest } = team;
     return { ...rest, member_count: team.members.length };
   };
   const path = `/v1/teams/${TEAM_ID}`;

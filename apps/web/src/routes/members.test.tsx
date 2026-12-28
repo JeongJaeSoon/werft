@@ -1678,7 +1678,7 @@ describe("권한", () => {
     const user = await setupUser();
     await changeRole(user, "Mate", "admin");
     expect(await toastAlert(true)).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "오너만 할 수 있습니다. 지금 역할: 어드민.",
     );
   });
 

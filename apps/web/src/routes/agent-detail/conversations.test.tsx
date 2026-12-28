@@ -1618,7 +1618,7 @@ describe("설정 탭의 개인 대화 설정", () => {
     );
     expect(
       await within(row).findByText(
-        "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+        "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 어드민.",
       ),
     ).toBeDefined();
     expect(

@@ -31,6 +31,7 @@ import {
   TargetName,
   targetFacts,
 } from "./names.tsx";
+import { FreedNote, freed, holdersOf, reachOf, TeamNote } from "./reach.tsx";
 
 const SECTIONS = [
   ["roles", "permissions.roles"],
@@ -126,6 +127,11 @@ function ChangeCard({
       ? (facts?.name ?? id)
       : entryName(t, entry, (after ? next : data.policy).roles);
   const label = `${name}, ${t(CHANGE[change])}`;
+  // Everyone a role's change touches: those who have it, before or after.
+  const reach = reachOf(data, [
+    ...holdersOf(data.policy, id),
+    ...holdersOf(next, id),
+  ]);
   return (
     <section
       aria-label={label}
@@ -153,6 +159,16 @@ function ChangeCard({
           <bdi className="font-medium [overflow-wrap:anywhere]">{name}</bdi>
         )}
       </div>
+      {"target" in entry ? (
+        after && facts?.active ? (
+          <TeamNote data={data} target={entry.target} />
+        ) : null
+      ) : (
+        <Text variant="sub">{t("permissions.reach", reach)}</Text>
+      )}
+      <FreedNote
+        actions={freed(before?.permissions ?? [], after?.permissions ?? [])}
+      />
       {rows.length === 0 ? (
         <Text variant="sub">{t("permissions.noRule")}</Text>
       ) : (

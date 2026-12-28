@@ -36,6 +36,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "DELETE /v1/agents/{id}/slack-bindings/{binding_id}": "404",
   "GET /v1/agents/{id}": "404",
   "GET /v1/agents/{id}/additional-teams": "404",
+  "GET /v1/agents/{id}/manager-candidates": "404",
   "GET /v1/agents/{id}/managers": "404",
   "GET /v1/agents/{id}/api-connections": "404",
   "GET /v1/agents/{id}/budget-limit": "404",

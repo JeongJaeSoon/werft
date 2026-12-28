@@ -143,6 +143,34 @@ test("the first revision preserves memberships, records one change and refuses a
   expect(await db.select().from(workspacePermissionPolicies)).toHaveLength(2);
 });
 
+test("a save is refused once the people of a team the reviewer was shown are others", async () => {
+  const shown = async () =>
+    (await service.get(manager)).teams.map((team) => ({
+      team_id: team.id,
+      member_ids: team.member_ids ?? [],
+    }));
+  const before = await shown();
+  expect(before).toEqual([{ team_id: teamId, member_ids: [userId] }]);
+  await db
+    .insert(memberTeamMembers)
+    .values({ workspaceId, teamId, userId: managerId, id: id() });
+  const stale = [
+    before,
+    // As many people, though not the same ones.
+    [{ team_id: teamId, member_ids: [userId, otherId] }],
+    [{ team_id: id(), member_ids: [] }],
+  ];
+  for (const shown_teams of stale) {
+    await expect(
+      service.replace(manager, { ...draft, shown_teams }),
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+  }
+  expect(await db.select().from(workspacePermissionPolicies)).toEqual([]);
+  expect(
+    await service.replace(manager, { ...draft, shown_teams: await shown() }),
+  ).toEqual({ ...draft, revision: 1 });
+});
+
 test("only the current primary owner can reach the audit justification check", async () => {
   const admin = id();
   await insertInstallationManager(db, workspaceId, admin);

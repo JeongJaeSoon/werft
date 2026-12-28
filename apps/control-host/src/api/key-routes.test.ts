@@ -304,6 +304,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
     "GET /v1/agents/counts",
     "GET /v1/agents/{id}",
     "GET /v1/agents/{id}/additional-teams",
+    "GET /v1/agents/{id}/manager-candidates",
     "GET /v1/agents/{id}/managers",
     "GET /v1/agents/{id}/routines",
     "GET /v1/routines/{id}",

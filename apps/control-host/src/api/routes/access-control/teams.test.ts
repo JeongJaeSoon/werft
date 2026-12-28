@@ -891,6 +891,53 @@ describe("DELETE /v1/teams/{team_id}/members/{user_id}", () => {
   });
 });
 
+describe("whom one may add, to a team and to an agent's managers", () => {
+  test.each([
+    ["listTeamMemberCandidates", `/v1/teams/${TEAM}/member-candidates`, TEAM],
+    [
+      "listAgentManagerCandidates",
+      `/v1/agents/${AGENT}/manager-candidates`,
+      AGENT,
+    ],
+  ] as const)(
+    "%s passes the search on, refuses and fails closed",
+    async (op, path, id) => {
+      const on = (answer: (...rest: unknown[]) => Promise<unknown>) =>
+        app(
+          { [op]: answer } as Partial<TeamService>,
+          { [op]: answer } as Partial<AgentAdminService>,
+        );
+      const asked: unknown[] = [];
+      const page = {
+        items: [{ user_id: USER, display_name: null }],
+        next_cursor: null,
+      };
+      const found = await call(
+        on(async (_caller, ...rest) => {
+          asked.push(rest);
+          return page;
+        }),
+        "GET",
+        `${path}?q=ada&limit=5`,
+      );
+      expect(found.status).toBe(200);
+      expect(await found.json()).toEqual(page);
+      expect(asked).toEqual([[id, { q: "ada", limit: 5 }]]);
+      const invalidCursor = async () => {
+        throw new InvalidCursorError();
+      };
+      for (const [fail, status] of [
+        [invalidCursor, 400],
+        [forbidden, 403],
+        [notFound, 404],
+        [outage, 503],
+      ] as const) {
+        expect((await call(on(fail), "GET", path)).status).toBe(status);
+      }
+    },
+  );
+});
+
 describe("an agent's managers and its additional teams, each at its own path", () => {
   const managers = `/v1/agents/${AGENT}/managers`;
   const teams = `/v1/agents/${AGENT}/additional-teams`;

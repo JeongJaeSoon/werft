@@ -1,8 +1,8 @@
 import type {
   EffectivePermissions,
-  PermissionPolicySnapshot,
   PermissionPreview,
   PermissionPreviewRequest,
+  ReplaceWorkspacePermissionsRequest,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
 import { FROZEN_ONLY_ACTIONS } from "./action-rules.ts";
@@ -86,10 +86,10 @@ export function createPermissionService({
       };
     },
 
-    async replace(caller: Caller, input: PermissionPolicySnapshot) {
+    async replace(caller: Caller, input: ReplaceWorkspacePermissionsRequest) {
       const actor = await manager(caller);
       return store.replace(actor, {
-        revision: input.revision,
+        ...input,
         policy: validatePermissionPolicy(input.policy, actor.workspaceId),
       });
     },
@@ -119,7 +119,7 @@ export function createPermissionService({
         role: user.role,
         revision,
         permissions: permissionMatrix.map(
-          ({ action, check, agent_manager, roles, primary_owner }) => {
+          ({ action, check, team_manager, roles, primary_owner }) => {
             const permission = permissionFor(action);
             const paths = sources.filter((s) => s.action === permission);
             const kept = denials.filter((s) => s.action === permission);
@@ -143,7 +143,7 @@ export function createPermissionService({
             if (!granted)
               return {
                 ...row,
-                result: agent_manager ? "conditional" : "unset",
+                result: team_manager ? "conditional" : "unset",
               };
             return {
               ...row,

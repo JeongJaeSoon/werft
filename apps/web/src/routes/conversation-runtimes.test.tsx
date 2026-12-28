@@ -600,9 +600,7 @@ describe("응답 서버", () => {
     expect(behind.disabled).toBe(true);
     setTimeout(release, 50);
     await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
-    expect(await toastSaid()).toBe(
-      "설치 설정 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
-    );
+    expect(await toastSaid()).toBe("오너만 할 수 있습니다. 지금 역할: 어드민.");
     await user.click(
       screen.getByRole("button", { name: "runtime-a 연결 끊기" }),
     );

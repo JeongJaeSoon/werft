@@ -826,4 +826,5 @@ domains:
       - tests/turn-words-readers.
       - tests/upgrade-notes.
       - tests/viewing-decisions.
+      - tests/web-permission-words.
       - tests/wire-values.

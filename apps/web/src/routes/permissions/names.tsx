@@ -41,6 +41,12 @@ export const targetKey = ({ kind, id }: Target) => `${kind}:${id}`;
 export const entryKey = (entry: Entry) =>
   "target" in entry ? targetKey(entry.target) : entry.id;
 
+/** The active people and teams, whom a role can be given to. */
+export const targetsOf = (data: WorkspacePermissions): Target[] => [
+  ...data.users.map(({ id }) => ({ kind: "user" as const, id })),
+  ...data.teams.map(({ id }) => ({ kind: "team" as const, id })),
+];
+
 interface Named {
   readonly id: string;
   readonly name: string;

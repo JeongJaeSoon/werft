@@ -31,6 +31,7 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { holdsRight } from "./api-keys.ts";
 import { liveTeamsOf, rolesInTeams } from "./locked-relations.ts";
+import { memberCandidates } from "./member-candidates.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import {
@@ -739,6 +740,31 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
         .where(and(eq(agents.workspaceId, workspaceId), eq(agents.id, id)));
       if (!agent) return null;
       return listAdmins(db, workspaceId, id);
+    },
+    async managerCandidates(workspaceId, agentId, query) {
+      if (!UUID.test(workspaceId) || !UUID.test(agentId)) return null;
+      const id = agentId.toLowerCase();
+      const [agent] = await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.workspaceId, workspaceId),
+            eq(agents.id, id),
+            notDeleted(agents),
+          ),
+        );
+      if (!agent) return null;
+      const named = db
+        .select({ id: agentAdmins.userId })
+        .from(agentAdmins)
+        .where(eq(agentAdmins.agentId, id));
+      return memberCandidates(
+        db,
+        workspaceId,
+        query,
+        inArray(memberships.userId, named),
+      );
     },
     add: (input) => change(db, input, true),
     // A team archive does not take the agent row, so it can commit between

@@ -688,7 +688,7 @@ describe("이 에이전트로 새 세션", () => {
         ...meAs(me(["sessions:read"], "member")),
         ...server.routes,
       });
-      await expectBlocked("sessions:write 권한이 있어야 할 수 있습니다.");
+      await expectBlocked("워크스페이스의 멤버만 할 수 있습니다.");
     });
 
     const connectionReason =
@@ -1322,7 +1322,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       );
       expect(spoken(document.body).includes(reasonFor(id))).toBe(linked > 0);
     };
-    await onlyReason("sessions:write 권한이 있어야 할 수 있습니다.", 0);
+    await onlyReason("워크스페이스의 멤버만 할 수 있습니다.", 0);
     who = me();
     await services.queryClient.invalidateQueries();
     await onlyReason("일시 정지된 에이전트라 세션을 시작할 수 없습니다.", 0);

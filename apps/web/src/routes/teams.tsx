@@ -7,20 +7,16 @@ import {
 import { Link, Navigate, useNavigate, useParams } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  AuthorizationAction,
   ListTeamsResponse,
-  MemberView,
   TeamChangeResponse,
   TeamDetail,
-  TeamMemberRole,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { ListToolbar } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
-  Badge,
   Button,
-  Combobox,
   ConfirmDialog,
   DangerZone,
   DangerZoneRow,
@@ -42,42 +38,27 @@ import {
   linkVariants,
   PageBreadcrumb,
   PageBreadcrumbLink,
-  RemoveButton,
   RowAction,
-  RowMenu,
-  RowMenuItem,
   SearchInput,
-  SegmentedControl,
-  SegmentedControlItem,
   SettingRow,
   SettingsSection,
   Skeleton,
-  StatusText,
   TableCell,
   TableFacts,
   TableHead,
   TableRow,
-  TableTime,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { Plus } from "lucide-react";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import {
   agentSummariesQuery,
   agentsQuery,
-  memberPagesQuery,
   queryKeysOf,
   teamPagesQuery,
   teamQuery,
 } from "../api/queries.ts";
-import {
-  refusalText,
-  useHasPermission,
-  useMe,
-  useRole,
-} from "../auth/guard.tsx";
-import { MemberPhoto } from "../components/agent-avatar.tsx";
+import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { AgentStateText } from "../components/agent-state.tsx";
 import {
   CursorListFailure,
@@ -87,25 +68,15 @@ import {
   useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { LONG_CELL, MemberTableFrame } from "../components/member-table.tsx";
-import {
-  SEARCH_MAX,
-  SEARCH_SETTLE_MS,
-  useSearchTerm,
-} from "../components/search-term.ts";
+import { MemberTableFrame } from "../components/member-table.tsx";
+import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { managerNames, TeamManagers } from "../components/team-managers.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { TeamChannel } from "./team-channel.tsx";
+import { TeamMembers } from "./team-members.tsx";
 
-type TeamMember = TeamDetail["members"][number];
-
-function matches(member: TeamMember, needle: string): boolean {
-  return [member.display_name, member.email].some(
-    (text) => text?.normalize("NFKC").toLowerCase().includes(needle) ?? false,
-  );
-}
 function ListError({
   error,
   onRetry,
@@ -308,15 +279,10 @@ function TeamPage({ id }: { readonly id: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const team = useQuery(teamQuery(client, id));
-  // A team's own members read it; only managers see what changes it.
-  const manages = useHasPermission("team.manage");
-  const principal = useMe()?.principal;
   if (team.isPending) return <StatusScreen kind="loading" />;
-  // Who may name the team's channel: a manager, or a member of this team.
-  const inTeam =
-    principal?.kind === "user" &&
-    !team.error &&
-    team.data.members.some((member) => member.user_id === principal.id);
+  // The page offers what the server says the viewer may do, and no more.
+  const may = (action: AuthorizationAction) =>
+    team.data?.actions?.includes(action) ?? false;
   // Inside the 팀 tab: the page head stays 구성원 and the team's name heads the
   // tab.
   return (
@@ -345,25 +311,30 @@ function TeamPage({ id }: { readonly id: string }) {
                     <span className="wrap-anywhere">{team.data.name}</span>
                   }
                   actions={
-                    manages ? <TeamRenameDialog team={team.data} /> : undefined
+                    may("team.members.manage") ? (
+                      <TeamRenameDialog team={team.data} />
+                    ) : undefined
                   }
                 />
-                <TeamChannel team={team.data} canSet={manages || inTeam} />
+                <TeamChannel
+                  team={team.data}
+                  canSet={may("team.channel.manage")}
+                />
               </>
             }
           />
-          <TeamMembers team={team.data} manages={manages} />
-          {/* Who neither manages teams nor is in this one is not told which
-              agents it has. */}
-          {manages || inTeam ? <TeamAgents teamId={id} /> : null}
-          {manages && <TeamDangerZone team={team.data} />}
+          <TeamMembers team={team.data} />
+          {/* The owners and the team's own people set its channel; no one else
+              is told which agents it has. */}
+          {may("team.channel.manage") ? <TeamAgents teamId={id} /> : null}
+          {may("team.manage") && <TeamDangerZone team={team.data} />}
         </div>
       )}
     </div>
   );
 }
 
-/** The agents the team is in charge of: every member of it manages them. */
+/** The agents the team is in charge of: its team managers manage them. */
 function TeamAgents({ teamId }: { readonly teamId: string }) {
   const { t } = useI18n();
   const { agents, managedBy } = useManagedAgents();
@@ -453,7 +424,7 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
     },
     onError: (failure, submitted) => {
       if (failure.code === "ALREADY_EXISTS") setTaken(submitted);
-      else setError(refusalText(t, failure, "team.manage", role));
+      else setError(refusalText(t, failure, "team.members.manage", role));
     },
   });
 
@@ -678,589 +649,5 @@ function ManagedAgents({ ids }: { readonly ids: readonly string[] }) {
         </ul>
       )}
     </Alert>
-  );
-}
-
-function TeamMembers({
-  team,
-  manages,
-}: {
-  readonly team: TeamDetail;
-  readonly manages: boolean;
-}) {
-  const { t, locale } = useI18n();
-  const notify = useNotify();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const role = useRole();
-  const nameOf = (member: TeamMember) =>
-    member.display_name ?? member.email ?? t("agentAdmins.unnamed");
-  const [removing, setRemoving] = useState<TeamMember | null>(null);
-  const [promoting, setPromoting] = useState<TeamMember | null>(null);
-  const [query, setQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState<TeamRoleFilter>("all");
-  const search = useRef<HTMLInputElement>(null);
-
-  // A lead administers every agent the team manages from the next request on,
-  // so promotion asks first; demotion does not.
-  const changeRole = useMutation<
-    TeamChangeResponse,
-    ApiError,
-    { member: TeamMember; role: TeamMemberRole }
-  >({
-    mutationFn: ({ member, role: next }) =>
-      unwrap(
-        client.PATCH("/v1/teams/{team_id}/members/{user_id}", {
-          params: { path: { team_id: team.id, user_id: member.user_id } },
-          body: { role: next },
-        }),
-      ),
-    onSettled: () => setPromoting(null),
-    onSuccess: async (_result, { member, role: next }) => {
-      notify(
-        t("teams.roleChanged", {
-          name: nameOf(member),
-          role: t(`teams.role.${next}`),
-        }),
-      );
-      await refreshTeam(queryClient, client, team.id);
-    },
-    // A failure after the promotion's confirmation stays until read.
-    onError: (error, { role: next }) =>
-      notify(refusalText(t, error, "team.manage", role), {
-        tone: "error",
-        persistent: next === "manager",
-      }),
-  });
-
-  const remove = useMutation<TeamChangeResponse, ApiError, TeamMember>({
-    mutationFn: (member) =>
-      unwrap(
-        client.DELETE("/v1/teams/{team_id}/members/{user_id}", {
-          params: { path: { team_id: team.id, user_id: member.user_id } },
-        }),
-      ),
-    onSettled: () => setRemoving(null),
-    onSuccess: async (_result, member) => {
-      notify(t("teams.memberRemoved", { name: nameOf(member) }));
-      await refreshTeam(queryClient, client, team.id);
-    },
-    // The confirmation has closed: the person reads why it did not happen.
-    onError: (error) =>
-      notify(refusalText(t, error, "team.manage", role), {
-        tone: "error",
-        persistent: true,
-      }),
-  });
-
-  const needle = query.trim().normalize("NFKC").toLowerCase();
-  const found = needle
-    ? team.members.filter((member) => matches(member, needle))
-    : team.members;
-  const countOf = (filter: TeamRoleFilter) =>
-    found.filter((member) => filter === "all" || member.role === filter).length;
-  const shown =
-    roleFilter === "all"
-      ? found
-      : found.filter((member) => member.role === roleFilter);
-  const clear = () => {
-    setQuery("");
-    search.current?.focus();
-  };
-
-  const listEmpty = team.members.length === 0;
-
-  return (
-    <SettingsSection
-      title={t("teams.members")}
-      titleAs="h3"
-      badge={<ItemCount count={team.members.length} countLabel={undefined} />}
-      description={t("teams.membersHint")}
-      actions={manages ? <AddMembersDialog team={team} /> : undefined}
-      box={listEmpty}
-    >
-      {listEmpty ? (
-        <EmptyState title={t("teams.noMembers")} />
-      ) : (
-        <div className="flex flex-col gap-3">
-          <ListToolbar
-            filter={
-              <SegmentedControl
-                aria-label={t("teams.filter.label")}
-                value={roleFilter}
-                onValueChange={(next) => setRoleFilter(next as TeamRoleFilter)}
-              >
-                <SegmentedControlItem value="all" count={countOf("all")}>
-                  {t("members.filter.all")}
-                </SegmentedControlItem>
-                {TEAM_ROLES.map((value) => (
-                  <SegmentedControlItem
-                    key={value}
-                    value={value}
-                    count={countOf(value)}
-                  >
-                    {t(`teams.role.${value}`)}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            }
-            search={{
-              ref: search,
-              type: "search",
-              "aria-label": t("teams.search"),
-              placeholder: t("teams.search"),
-              maxLength: SEARCH_MAX,
-              value: query,
-              onChange: (event) => setQuery(event.target.value),
-            }}
-          />
-          {shown.length === 0 ? (
-            found.length === 0 ? (
-              <EmptyState
-                className="w-full"
-                title={t("teams.noMatch")}
-                description={t("teams.noMatchHint")}
-                action={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={clear}
-                  >
-                    {t("members.clearSearch")}
-                  </Button>
-                }
-              />
-            ) : (
-              <EmptyState
-                className="w-full"
-                title={t("teams.filter.empty", {
-                  role: t(`teams.role.${roleFilter as TeamMemberRole}`),
-                })}
-              />
-            )
-          ) : (
-            <MemberTableFrame
-              framed
-              label={t("teams.tableLabel")}
-              headers={
-                <>
-                  <TableHead scope="col">{t("members.column.name")}</TableHead>
-                  <TableHead scope="col">
-                    {t("members.column.status")}
-                  </TableHead>
-                  <TableHead scope="col">{t("members.column.email")}</TableHead>
-                  <TableHead scope="col" variant="nowrap">
-                    {t("teams.column.addedAt")}
-                  </TableHead>
-                  {manages && (
-                    <TableHead scope="col" variant="actions">
-                      <span className="sr-only">
-                        {t("members.column.actions")}
-                      </span>
-                    </TableHead>
-                  )}
-                </>
-              }
-            >
-              {shown.map((member) => {
-                const name = nameOf(member);
-                const inactive = member.disabled_at !== null;
-                const status = (
-                  <StatusText status={inactive ? "idle" : "done"}>
-                    {t(
-                      inactive
-                        ? "members.state.suspended"
-                        : "members.state.active",
-                    )}
-                  </StatusText>
-                );
-                // One shared mutation per action: a second row's request
-                // would close the first's confirmation and unlock its menu.
-                const busy = changeRole.isPending || remove.isPending;
-                return (
-                  <TableRow
-                    key={member.user_id}
-                    data-disabled={inactive}
-                    data-member-id={member.user_id}
-                  >
-                    <TableCell
-                      lead={
-                        <MemberPhoto name={name} photo={member.photo_url} />
-                      }
-                      summary={<TableFacts facts={[status, member.email]} />}
-                    >
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <Text as="span" weight="medium" truncate>
-                          {name}
-                        </Text>
-                        {member.role === "manager" ? (
-                          <Badge>{t("teams.role.manager")}</Badge>
-                        ) : null}
-                      </span>
-                    </TableCell>
-                    <TableCell>{status}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      <span className={LONG_CELL}>{member.email}</span>
-                    </TableCell>
-                    <TableCell
-                      variant="nowrap"
-                      className="text-caption text-muted-foreground tabular-nums"
-                    >
-                      <TableTime value={member.added_at} locale={locale} />
-                    </TableCell>
-                    {manages && (
-                      <TableCell variant="actions" keepOnPhone={true}>
-                        {/* The server refuses a role change or a removal on a
-                            suspended member: its button stays, named and
-                            focusable, but does not open. */}
-                        <RowMenu
-                          row
-                          text={t("members.column.actions")}
-                          label={t("members.menuFor", { name })}
-                          disabled={inactive || busy}
-                        >
-                          {(close) => (
-                            <>
-                              <RowMenuItem
-                                onSelect={() => {
-                                  close();
-                                  if (member.role === "member")
-                                    setPromoting(member);
-                                  else
-                                    changeRole.mutate({
-                                      member,
-                                      role: "member",
-                                    });
-                                }}
-                              >
-                                {t(
-                                  member.role === "member"
-                                    ? "teams.promoteConfirm"
-                                    : "teams.demote",
-                                )}
-                              </RowMenuItem>
-                              <RowMenuItem
-                                tone="danger"
-                                label={t("teams.removeMemberFor", { name })}
-                                onSelect={() => {
-                                  close();
-                                  setRemoving(member);
-                                }}
-                              >
-                                {t("teams.removeMember")}
-                              </RowMenuItem>
-                            </>
-                          )}
-                        </RowMenu>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                );
-              })}
-            </MemberTableFrame>
-          )}
-        </div>
-      )}
-      <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(open) => {
-          if (!open) setRemoving(null);
-        }}
-        title={t("teams.removeMemberTitle", {
-          name: removing ? nameOf(removing) : "",
-          team: team.name,
-        })}
-        consequence={t("teams.removeMemberConsequence")}
-        confirmLabel={t("teams.removeMember")}
-        cancelLabel={t("common.cancel")}
-        tone="danger"
-        busy={remove.isPending}
-        onConfirm={() => {
-          if (removing) remove.mutate(removing);
-        }}
-      />
-      <ConfirmDialog
-        open={promoting !== null}
-        onOpenChange={(open) => {
-          if (!open && !changeRole.isPending) setPromoting(null);
-        }}
-        title={t("teams.promoteTitle", {
-          name: promoting ? nameOf(promoting) : "",
-        })}
-        consequence={t("teams.promoteConsequence")}
-        confirmLabel={t("teams.promoteConfirm")}
-        cancelLabel={t("common.cancel")}
-        busy={changeRole.isPending}
-        onConfirm={() => {
-          if (promoting)
-            changeRole.mutate({ member: promoting, role: "manager" });
-        }}
-      />
-    </SettingsSection>
-  );
-}
-
-const TEAM_ROLES: readonly TeamMemberRole[] = ["manager", "member"];
-
-type TeamRoleFilter = "all" | TeamMemberRole;
-
-function refreshTeam(
-  queryClient: ReturnType<typeof useQueryClient>,
-  client: ReturnType<typeof useWerft>["client"],
-  teamId: string,
-) {
-  return Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: queryKeysOf(client).team(teamId),
-    }),
-    queryClient.invalidateQueries({ queryKey: queryKeysOf(client).teams }),
-  ]);
-}
-
-type AddResult = {
-  readonly added: readonly MemberView[];
-  readonly failed: readonly {
-    readonly member: MemberView;
-    readonly error: ApiError;
-  }[];
-};
-
-function AddMembersDialog({ team }: { readonly team: TeamDetail }) {
-  const { t } = useI18n();
-  const notify = useNotify();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const role = useRole();
-  const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<readonly MemberView[]>([]);
-  // Who was refused, said inside the dialog while it stays open: the page
-  // behind is hidden from assistive tech until it closes. Who joined is the
-  // toast's to say.
-  const [refused, setRefused] = useState<string | null>(null);
-
-  const add = useMutation<AddResult, never, readonly MemberView[]>({
-    mutationFn: async (people) => {
-      const added: MemberView[] = [];
-      const failed: { member: MemberView; error: ApiError }[] = [];
-      for (const member of people) {
-        try {
-          await unwrap(
-            client.POST("/v1/teams/{team_id}/members", {
-              params: { path: { team_id: team.id } },
-              body: { user_id: member.user_id },
-            }),
-          );
-          added.push(member);
-        } catch (failure) {
-          failed.push({ member, error: failure as ApiError });
-        }
-      }
-      return { added, failed };
-    },
-    onMutate: () => setRefused(null),
-    onSuccess: async ({ added, failed }) => {
-      // Only who joined leaves the picks: the refused stay for a retry, and
-      // anyone picked while the requests ran waits for the next one.
-      const joined = new Set(added.map((member) => member.user_id));
-      const left = picked.filter((member) => !joined.has(member.user_id));
-      setPicked(left);
-      if (left.length === 0) setOpen(false);
-      const [first] = added;
-      const joinedText = first
-        ? added.length === 1
-          ? t("teams.memberAdded", { name: first.display_name })
-          : t("teams.membersAdded", { count: added.length })
-        : null;
-      if (joinedText) notify(joinedText);
-      const byReason = new Map<string, string[]>();
-      for (const { member, error: refusal } of failed) {
-        const why = refusalText(t, refusal, "team.manage", role);
-        byReason.set(why, [...(byReason.get(why) ?? []), member.display_name]);
-      }
-      const refusedLines = [...byReason].map(([reason, names]) =>
-        t("teams.addFailed", { names: names.join(", "), reason }),
-      );
-      setRefused(refusedLines.length > 0 ? refusedLines.join(" ") : null);
-      if (added.length > 0) await refreshTeam(queryClient, client, team.id);
-    },
-  });
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (add.isPending) return;
-        setRefused(null);
-        setPicked([]);
-        setOpen(next);
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button type="button">
-          <Plus aria-hidden="true" />
-          {t("teams.addOpen")}
-        </Button>
-      </DialogTrigger>
-      {/* Many picks or a long refusal must not push the buttons off screen. */}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-        <AddMembersForm
-          team={team}
-          picked={picked}
-          onPickedChange={setPicked}
-          pending={add.isPending}
-          refused={refused}
-          onSubmit={() => {
-            if (picked.length > 0 && !add.isPending) add.mutate(picked);
-          }}
-        />
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// Mounted while the dialog is open, so the picker asks the server only then.
-function AddMembersForm({
-  team,
-  picked,
-  onPickedChange,
-  pending,
-  refused,
-  onSubmit,
-}: {
-  readonly team: TeamDetail;
-  readonly picked: readonly MemberView[];
-  readonly onPickedChange: (picked: readonly MemberView[]) => void;
-  readonly pending: boolean;
-  readonly refused: string | null;
-  readonly onSubmit: () => void;
-}) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const role = useRole();
-  const pickerId = useId();
-  const [term, setTerm] = useState("");
-  const members = useInfiniteQuery(
-    memberPagesQuery(client, term.trim() || undefined),
-  );
-  const found = members.data?.pages.flatMap((page) => page.items);
-
-  const taken = new Set([
-    ...team.members.map((member) => member.user_id),
-    ...picked.map((member) => member.user_id),
-  ]);
-  // Only active people can be added; a disabled membership is refused.
-  const candidates =
-    found?.filter(
-      (member) => member.disabled_at === null && !taken.has(member.user_id),
-    ) ?? [];
-  const reason = members.error
-    ? refusalText(t, members.error as ApiError, "member.manage", role)
-    : null;
-  // Only an unsearched, fully read list proves nobody is left to add.
-  const noneLeft =
-    members.isSuccess &&
-    term.trim() === "" &&
-    !members.hasNextPage &&
-    candidates.length === 0;
-  const nothingLeft = noneLeft && picked.length === 0;
-
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit();
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>{t("teams.addTitle", { team: team.name })}</DialogTitle>
-        <DialogDescription>{t("teams.addHint")}</DialogDescription>
-      </DialogHeader>
-      {[refused, reason].map((text) =>
-        text === null ? null : (
-          <Alert key={text} variant="red" role="alert">
-            <AlertDescription>{text}</AlertDescription>
-          </Alert>
-        ),
-      )}
-      <Field>
-        <FieldLabel htmlFor={pickerId}>{t("teams.pickMember")}</FieldLabel>
-        <Combobox
-          id={pickerId}
-          options={candidates.map((member) => ({
-            value: member.user_id,
-            label: member.display_name,
-            description: member.email,
-          }))}
-          value={null}
-          clearOnSelect={true}
-          maxLength={SEARCH_MAX}
-          filter="none"
-          onQueryChange={setTerm}
-          debounceMs={SEARCH_SETTLE_MS}
-          hasMore={members.hasNextPage}
-          onLoadMore={() => void members.fetchNextPage()}
-          onValueChange={(value) => {
-            const member = candidates.find((m) => m.user_id === value);
-            if (member) onPickedChange([...picked, member]);
-          }}
-          placeholder={t("teams.pickPlaceholder")}
-          loading={members.isPending}
-          loadingMessage={t("teams.pickLoading")}
-          emptyMessage={t(noneLeft ? "teams.noCandidates" : "teams.pickEmpty")}
-          resultCountMessage={(count) => t("teams.pickCount", { count })}
-        />
-      </Field>
-      {picked.length > 0 && (
-        <ul
-          aria-label={t("teams.picked")}
-          className="m-0 flex list-none flex-wrap gap-2 p-0"
-        >
-          {picked.map((member) => (
-            <li
-              key={member.user_id}
-              className="inline-flex items-center gap-1 rounded-full border bg-surface-sunken py-0.5 ps-2.5 pe-0.5 text-caption"
-            >
-              <span className="max-w-48 truncate" title={member.email}>
-                {member.display_name}
-              </span>
-              <RemoveButton
-                aria-label={t("teams.unpick", { name: member.display_name })}
-                disabled={pending}
-                onClick={() => {
-                  onPickedChange(
-                    picked.filter((m) => m.user_id !== member.user_id),
-                  );
-                  // The button leaves with its person; the search box keeps the keyboard.
-                  document.getElementById(pickerId)?.focus();
-                }}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {nothingLeft && <Text variant="meta">{t("teams.noCandidates")}</Text>}
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button
-            type="button"
-            variant="outline"
-            aria-disabled={pending || undefined}
-          >
-            {t("common.cancel")}
-          </Button>
-        </DialogClose>
-        {/* aria-disabled, not disabled: Enter on it keeps the focus there. */}
-        <Button
-          type="submit"
-          aria-disabled={pending || picked.length === 0 || undefined}
-        >
-          {picked.length > 1
-            ? t("teams.addMembers", { count: picked.length })
-            : t("teams.addOpen")}
-        </Button>
-      </DialogFooter>
-    </form>
   );
 }

@@ -801,7 +801,7 @@ describe("입력 검증(W24 규약)", () => {
     );
     const refusal = await within(dialog).findByRole("alert");
     expect(refusal.textContent).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "오너만 할 수 있습니다. 지금 역할: 어드민.",
     );
     // The same banner as the team dialogs use for a refused submit.
     expect(refusal.getAttribute("data-slot")).toBe("alert");

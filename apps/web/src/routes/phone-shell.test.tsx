@@ -150,7 +150,7 @@ describe("the phone's header line", () => {
   const readOnly = {
     "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
   };
-  const MISSING_SCOPE = "sessions:write 권한이 있어야 할 수 있습니다.";
+  const MISSING_SCOPE = "워크스페이스의 멤버만 할 수 있습니다.";
   for (const [path, title] of [
     ["/dm", "에이전트"],
     ["/dm/agent-1", "대화"],

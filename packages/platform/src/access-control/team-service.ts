@@ -3,6 +3,8 @@ import type {
   CreateTeamRequest,
   DeleteTeamResponse,
   GetTeamResponse,
+  ListMemberCandidatesQuery,
+  ListMemberCandidatesResponse,
   ListMyTeamsQuery,
   ListMyTeamsResponse,
   ListTeamsQuery,
@@ -20,6 +22,7 @@ import type {
 import { TEAM_HAS_ASSIGNMENT } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
+  MemberCandidatePage,
   Team,
   TeamActor,
   TeamDetail,
@@ -154,6 +157,19 @@ function publicDetailView(team: TeamDetail): TeamPublicDetail {
         display_name: member.displayName,
         role: member.role,
       })),
+  };
+}
+
+export function candidatesView(
+  page: MemberCandidatePage | null,
+): ListMemberCandidatesResponse {
+  if (!page) throw NOT_FOUND();
+  return {
+    items: page.items.map((person) => ({
+      user_id: person.userId,
+      display_name: person.displayName,
+    })),
+    next_cursor: page.nextCursor,
   };
 }
 
@@ -314,6 +330,21 @@ export function createTeamService(deps: {
           has_assignment: team.hasAssignment,
         }),
       };
+    },
+
+    /** Whom the team can take in, for whoever may add someone to it. */
+    async listTeamMemberCandidates(
+      caller: Caller,
+      teamId: string,
+      query: ListMemberCandidatesQuery,
+    ): Promise<ListMemberCandidatesResponse> {
+      const { workspaceId } = await manager(caller, {
+        teamId,
+        action: "team.members.manage",
+      });
+      return candidatesView(
+        await store.memberCandidates(workspaceId, teamId, query),
+      );
     },
 
     async createTeam(

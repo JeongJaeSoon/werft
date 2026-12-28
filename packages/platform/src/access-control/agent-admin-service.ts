@@ -8,6 +8,7 @@ import {
   type AssignAgentManagerResponse,
   type ListAgentsWithoutManagerResponse,
   type ListAssignedAgentsResponse,
+  type ListMemberCandidatesQuery,
   TEAM_LIST_LIMIT,
 } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
@@ -32,6 +33,7 @@ import {
   TEAM_NOT_FOUND,
   TEAM_WITHOUT_MANAGER,
 } from "./service-errors.ts";
+import { candidatesView } from "./team-service.ts";
 
 // What each refusal a store of an agent's admins or managing team answers
 // becomes, whichever write answered it.
@@ -237,6 +239,19 @@ export function createAgentAdminService(deps: {
         await readAdmins(caller, agentId),
         await readsEmails(caller),
       ),
+
+    /** Whom the agent's managers can name, for whoever may name one. */
+    async listAgentManagerCandidates(
+      caller: Caller,
+      agentId: string,
+      query: ListMemberCandidatesQuery,
+    ) {
+      await onAgent(caller, agentId);
+      const { workspaceId } = personOf(caller);
+      return candidatesView(
+        await store.managerCandidates(workspaceId, agentId, query),
+      );
+    },
 
     /** The agent's managing team and the teams added to it. */
     listAgentAdditionalTeams: async (caller: Caller, agentId: string) =>

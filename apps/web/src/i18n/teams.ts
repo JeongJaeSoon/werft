@@ -50,7 +50,8 @@ export const teamsKo = {
   "teams.deleteConsequence":
     "구성원은 워크스페이스에 그대로 남지만, 이 팀을 통해 관리하던 에이전트는 더 관리하지 못합니다.",
   "teams.members": "팀 구성원",
-  "teams.membersHint": "담당 팀의 구성원은 모두 그 에이전트를 관리합니다.",
+  "teams.membersHint":
+    "담당 팀의 팀 관리자가 그 에이전트를 관리합니다. 팀 멤버는 에이전트를 쓰고, 묻는 것에 답하고, 하던 일을 멈출 수 있습니다.",
   "teams.addHint":
     "여러 명을 골라 한 번에 추가할 수 있습니다. 추가하면 수락 없이 바로 구성원이 됩니다.",
   "teams.addOpen": "구성원 추가",
@@ -78,18 +79,43 @@ export const teamsKo = {
   "teams.removeMemberFor": "{name}님을 팀에서 제외",
   "teams.removeMemberTitle": "{name}님을 다음 팀에서 제외할까요? {team}",
   "teams.removeMemberConsequence":
-    "워크스페이스에는 그대로 남지만, 이 팀을 통해 관리하던 에이전트는 더 관리하지 못합니다. 다시 추가하면 돌아옵니다. 담당 팀의 마지막 활성 구성원은 뺄 수 없습니다.",
+    "워크스페이스에는 그대로 남지만, 이 팀을 통해 하던 일은 더 하지 못합니다. 다시 추가하면 돌아옵니다.",
   "teams.role.manager": "리드",
   "teams.role.member": "구성원",
-  "teams.demote": "구성원으로 바꾸기",
+  "teams.demote": "팀 멤버로 바꾸기",
   "teams.filter.label": "팀 역할로 보기",
   "teams.filter.empty": "팀 역할이 {role}인 사람이 없습니다.",
-  "teams.promoteTitle": "{name}님을 리드로 바꿀까요?",
+  "teams.promoteTitle": "{name}님을 팀 관리자로 바꿀까요?",
   "teams.promoteConsequence":
-    "이 팀의 리드로 표시됩니다. 이 팀이 담당 팀인 에이전트는 역할과 상관없이 구성원 모두가 관리합니다. 바꾸면 바로 적용됩니다.",
-  "teams.promoteConfirm": "리드로 바꾸기",
+    "팀 관리자는 이 팀이 담당하거나 추가된 에이전트를 관리하고, 팀에 사람을 넣고 뺍니다. 바꾸면 바로 적용됩니다.",
+  "teams.promoteConfirm": "팀 관리자로 바꾸기",
   "teams.roleChanged":
     "{name}님의 팀 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
+  "teams.searchByName": "이름으로 찾기",
+  "teams.memberDoes":
+    "팀 멤버는 이 팀의 에이전트를 쓰고, 묻는 것에 답하고, 하던 일을 멈출 수 있습니다.",
+  "teams.joinRole": "팀 역할",
+  "teams.joinsAsManager":
+    "이 팀에는 팀 관리자가 없어, 추가하는 사람이 팀 관리자가 됩니다.",
+  "teams.hasAssignment":
+    "이 팀에는 따로 준 역할이나 예외가 있습니다. 팀에 들어오는 사람은 그 권한도 받으므로 오너만 사람을 넣고 뺄 수 있습니다. 오너에게 부탁하세요.",
+  "teams.nameManager": "팀 관리자를 정해 주세요.",
+  "teams.nameManagerHow":
+    "지금은 팀 관리자가 없어 이 팀의 에이전트 설정을 오너만 바꿀 수 있습니다.",
+  "teams.nameManagerAsk": "지금은 팀 관리자가 없습니다. 오너에게 부탁하세요.",
+  "teams.chooseAll": "모두 고르기",
+  "teams.choose": "{name}님 고르기",
+  "teams.chosen": "{count}명 고름",
+  "teams.rolesChanged":
+    "{count}명의 팀 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
+  "teams.promoteManyTitle": "{count}명을 팀 관리자로 바꿀까요?",
+  "teams.changeFailed": "{names}님을 바꾸지 못했습니다. {reason}",
+  "teams.successor.title": "먼저 다음 팀 관리자를 정해 주세요",
+  "teams.successor.description":
+    "팀에는 팀 관리자가 한 명은 있어야 합니다. 고른 사람을 팀 관리자로 올린 뒤 하려던 일을 합니다.",
+  "teams.successor.label": "다음 팀 관리자",
+  "teams.successor.remove": "올리고 제외",
+  "teams.successor.demote": "올리고 바꾸기",
   "teams.deleteManages":
     "이 팀이 담당 팀인 에이전트가 있어 삭제하지 못했습니다. 아래 에이전트의 담당 팀을 먼저 바꾸세요.",
   "teams.deleteManagesCount":
@@ -182,7 +208,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "Its members stay in the workspace, but can no longer manage agents through this team.",
   "teams.members": "Team members",
   "teams.membersHint":
-    "Everyone in an agent's responsible team manages that agent.",
+    "The team managers of an agent's managing team manage that agent. Team members can use it, answer what it asks and stop what it is doing.",
   "teams.addHint":
     "Pick several people and add them at once. They join the team right away, without having to accept.",
   "teams.addOpen": "Add members",
@@ -210,17 +236,42 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberFor": "Remove {name} from the team",
   "teams.removeMemberTitle": "Remove {name} from team {team}?",
   "teams.removeMemberConsequence":
-    "They stay in the workspace but lose the ability to manage agents through this team. Adding them again restores that access. A responsible team's last active member can't be removed.",
+    "They stay in the workspace but lose what they could do through this team. Adding them again restores it.",
   "teams.role.manager": "Lead",
   "teams.role.member": "Member",
-  "teams.demote": "Make member",
+  "teams.demote": "Make team member",
   "teams.filter.label": "View by team role",
   "teams.filter.empty": "No members have the {role} team role.",
-  "teams.promoteTitle": "Make {name} a lead?",
+  "teams.promoteTitle": "Make {name} a team manager?",
   "teams.promoteConsequence":
-    "They are shown as a lead of this team. Every member manages the agents this team is the responsible team of, whatever their role. The change applies right away.",
-  "teams.promoteConfirm": "Make lead",
+    "A team manager manages the agents this team is responsible for or was added to, and adds and removes the team's people. The change applies right away.",
+  "teams.promoteConfirm": "Make team manager",
   "teams.roleChanged": "Changed {name}'s team role. It is now {role}.",
+  "teams.searchByName": "Search by name",
+  "teams.memberDoes":
+    "A team member can use this team's agents, answer what they ask and stop what they are doing.",
+  "teams.joinRole": "Team role",
+  "teams.joinsAsManager":
+    "This team has no team manager, so whoever you add becomes one.",
+  "teams.hasAssignment":
+    "This team has a role or an exception of its own. Whoever joins the team receives it too, so only an owner can add or remove people. Ask an owner.",
+  "teams.nameManager": "Choose a team manager.",
+  "teams.nameManagerHow":
+    "This team has no team manager, so only an owner can change its agents' settings.",
+  "teams.nameManagerAsk": "This team has no team manager. Ask an owner.",
+  "teams.chooseAll": "Select all",
+  "teams.choose": "Select {name}",
+  "teams.chosen": "{count} selected",
+  "teams.rolesChanged":
+    "Changed the team role of {count} people. It is now {role}.",
+  "teams.promoteManyTitle": "Make {count} people team managers?",
+  "teams.changeFailed": "Could not change {names}. {reason}",
+  "teams.successor.title": "Choose the next team manager first",
+  "teams.successor.description":
+    "A team needs at least one team manager. The person you choose becomes one, and then your change is made.",
+  "teams.successor.label": "Next team manager",
+  "teams.successor.remove": "Promote and remove",
+  "teams.successor.demote": "Promote and change",
   "teams.deleteManages":
     "The team was not deleted: it is the responsible team of the agents below. Give each of them another responsible team first.",
   "teams.deleteManagesCount":
@@ -313,7 +364,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "メンバーはワークスペースに残りますが、このチームを通じて管理していたエージェントは管理できなくなります。",
   "teams.members": "チームメンバー",
   "teams.membersHint":
-    "担当チームのメンバーは全員、そのエージェントを管理します。",
+    "担当チームのチーム管理者がそのエージェントを管理します。チームメンバーはエージェントを使い、質問に答え、進行中の作業を止めることができます。",
   "teams.addHint":
     "複数の人を選んで一度に追加できます。追加すると、承諾なしですぐにメンバーになります。",
   "teams.addOpen": "メンバーを追加",
@@ -341,18 +392,44 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberFor": "{name}さんをチームから外す",
   "teams.removeMemberTitle": "{name}さんをチーム「{team}」から外しますか？",
   "teams.removeMemberConsequence":
-    "ワークスペースには残りますが、このチームを通じて管理していたエージェントは管理できなくなります。再び追加すると元に戻ります。担当チームの最後の有効なメンバーは外せません。",
+    "ワークスペースには残りますが、このチームを通じてできていたことはできなくなります。再び追加すると元に戻ります。",
   "teams.role.manager": "リード",
   "teams.role.member": "メンバー",
-  "teams.demote": "メンバーにする",
+  "teams.demote": "チームメンバーにする",
   "teams.filter.label": "チームのロールで表示",
   "teams.filter.empty": "チームのロールが{role}のメンバーはいません。",
-  "teams.promoteTitle": "{name}さんをリードにしますか？",
+  "teams.promoteTitle": "{name}さんをチーム管理者にしますか？",
   "teams.promoteConsequence":
-    "このチームのリードとして表示されます。このチームが担当チームのエージェントは、ロールに関係なくメンバー全員が管理します。変更はすぐに反映されます。",
-  "teams.promoteConfirm": "リードにする",
+    "チーム管理者は、このチームが担当または追加されているエージェントを管理し、チームの人を追加したり外したりします。変更はすぐに反映されます。",
+  "teams.promoteConfirm": "チーム管理者にする",
   "teams.roleChanged":
     "{name}さんのチームのロールを変更しました。現在のロールは{role}です。",
+  "teams.searchByName": "名前で検索",
+  "teams.memberDoes":
+    "チームメンバーは、このチームのエージェントを使い、質問に答え、進行中の作業を止めることができます。",
+  "teams.joinRole": "チームでのロール",
+  "teams.joinsAsManager":
+    "このチームにはチーム管理者がいないため、追加した人がチーム管理者になります。",
+  "teams.hasAssignment":
+    "このチームには個別に割り当てたロールか例外があります。チームに入る人もその権限を受け取るため、人の追加と削除はオーナーだけが行えます。オーナーに依頼してください。",
+  "teams.nameManager": "チーム管理者を決めてください。",
+  "teams.nameManagerHow":
+    "チーム管理者がいないため、このチームのエージェントの設定はオーナーだけが変更できます。",
+  "teams.nameManagerAsk":
+    "チーム管理者がいません。オーナーに依頼してください。",
+  "teams.chooseAll": "すべて選択",
+  "teams.choose": "{name}さんを選択",
+  "teams.chosen": "{count}人を選択中",
+  "teams.rolesChanged":
+    "{count}人のチームでのロールを変更しました。現在のロールは{role}です。",
+  "teams.promoteManyTitle": "{count}人をチーム管理者にしますか？",
+  "teams.changeFailed": "{names}さんを変更できませんでした。{reason}",
+  "teams.successor.title": "先に次のチーム管理者を決めてください",
+  "teams.successor.description":
+    "チームには少なくとも1人のチーム管理者が必要です。選んだ人をチーム管理者にしてから、変更を行います。",
+  "teams.successor.label": "次のチーム管理者",
+  "teams.successor.remove": "チーム管理者にして外す",
+  "teams.successor.demote": "チーム管理者にして変更",
   "teams.deleteManages":
     "このチームが担当チームのエージェントがあるため、削除できませんでした。先に下のエージェントの担当チームを変更してください。",
   "teams.deleteManagesCount":

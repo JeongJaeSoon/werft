@@ -18,6 +18,7 @@ export {
   invitesQuery,
   linkedAccountsQuery,
   loginMethodsQuery,
+  memberCandidatesQuery,
   memberPagesQuery,
   memberPermissionsQuery,
   memberSummariesQuery,

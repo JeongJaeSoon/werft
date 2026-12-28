@@ -532,11 +532,7 @@ describe("권한 없는 버튼", () => {
       <ReasonButton
         type="submit"
         onClick={onClick}
-        reason={
-          allowed
-            ? undefined
-            : t("guard.missingScope", { scope: "sessions:recover" })
-        }
+        reason={allowed ? undefined : t("guard.only.owner")}
       >
         복구
       </ReasonButton>
@@ -586,9 +582,7 @@ describe("권한 없는 버튼", () => {
     const reason = document.getElementById(
       button.getAttribute("aria-describedby") ?? "",
     );
-    expect(reason?.textContent).toBe(
-      "sessions:recover 권한이 있어야 할 수 있습니다.",
-    );
+    expect(reason?.textContent).toBe("오너만 할 수 있습니다.");
     expect(note()).toBeNull();
   });
 
@@ -614,9 +608,7 @@ describe("권한 없는 버튼", () => {
     await user.tab();
     expect(document.activeElement === button).toBe(true);
     await waitFor(() =>
-      expect(note()?.textContent).toBe(
-        "sessions:recover 권한이 있어야 할 수 있습니다.",
-      ),
+      expect(note()?.textContent).toBe("오너만 할 수 있습니다."),
     );
     await user.keyboard("{Escape}");
     await waitFor(() => expect(note()).toBeNull());

@@ -17,6 +17,8 @@ import {
   getTeamResponseSchema,
   listAgentsWithoutManagerResponseSchema,
   listAssignedAgentsResponseSchema,
+  listMemberCandidatesQuerySchema,
+  listMemberCandidatesResponseSchema,
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
   listTeamsQuerySchema,
@@ -135,6 +137,17 @@ export function registerTeamRoutes(
     return jsonWithSchema(context, deleteTeamResponseSchema, deleted);
   });
 
+  apiRoute(router, "listTeamMemberCandidates", async (context) => {
+    const params = requireParams(context, teamIdParamsSchema);
+    const query = requireQuery(context, listMemberCandidatesQuerySchema);
+    const found = await teams.listTeamMemberCandidates(
+      context.get("caller"),
+      params.team_id,
+      query,
+    );
+    return jsonWithSchema(context, listMemberCandidatesResponseSchema, found);
+  });
+
   apiRoute(router, "addTeamMember", async (context) => {
     const params = requireParams(context, teamIdParamsSchema);
     const body = await parseJsonBody(context, addTeamMemberRequestSchema);
@@ -220,6 +233,17 @@ export function registerTeamRoutes(
       params.id,
     );
     return jsonWithSchema(context, agentManagersViewSchema, answer);
+  });
+
+  apiRoute(router, "listAgentManagerCandidates", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const query = requireQuery(context, listMemberCandidatesQuerySchema);
+    const found = await agentAdmins.listAgentManagerCandidates(
+      context.get("caller"),
+      params.id,
+      query,
+    );
+    return jsonWithSchema(context, listMemberCandidatesResponseSchema, found);
   });
 
   apiRoute(router, "addAgentManager", async (context) => {
