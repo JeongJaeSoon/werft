@@ -105,7 +105,7 @@ describe("Markdown", () => {
   test("짧은 답은 접지 않고, 아주 긴 답은 블록 사이에서 접고 키보드로 편다", async () => {
     const user = await setupUser();
     const short = render(<Markdown text={REPLY} fold={FOLD} />);
-    expect(short.container.querySelector("button")).toBeNull();
+    expect(short.container.querySelector("[aria-expanded]")).toBeNull();
     short.unmount();
 
     const blocks = Array.from(

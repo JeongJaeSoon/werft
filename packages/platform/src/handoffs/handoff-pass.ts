@@ -334,6 +334,7 @@ export function createHandoffPass(deps: {
         {
           idempotencyKey: due.id,
           handoffId: due.id,
+          giverAgentId: due.giverAgentId,
           body: {
             agent_id: due.receiverAgentId,
             message: handoffRequestInput(due.giverAgentId, due.request),
@@ -359,7 +360,7 @@ export function createHandoffPass(deps: {
       });
       logger.warn(gaveUp ? "Handoff given up" : "Handoff not opened yet", {
         handoff_id: due.id,
-        error: String(error),
+        error,
       });
     }
   }
@@ -389,7 +390,7 @@ export function createHandoffPass(deps: {
       if (answer.late) return endFor(answer.id, "failed");
       logger.warn("Handoff answer not taken yet", {
         handoff_id: answer.id,
-        error: String(error),
+        error,
       });
     }
   }
@@ -410,7 +411,11 @@ export function createHandoffPass(deps: {
         logger.warn("Handoff returns not taken yet", fields);
         return;
       }
-      await store.giveUpReturns(back, "giver_stopped");
+      await store.giveUpReturns(
+        back,
+        "giver_stopped",
+        readers === "unknown" ? due.sessionId : undefined,
+      );
       logger.warn("Handoff returns given up", fields);
       return;
     }
@@ -434,7 +439,7 @@ export function createHandoffPass(deps: {
     } catch (error) {
       const refused = handoffErrorOf(error);
       if (refused === "leave") return;
-      const fields = { session_id: due.sessionId, error: String(error) };
+      const fields = { session_id: due.sessionId, error };
       // Anything else may clear: storage or a budget given room, or a post
       // deleted just now, which next time reads as deleted, words and all.
       if (!RETURNS_REFUSED.has(refused) && !due.late) {
@@ -459,7 +464,7 @@ export function createHandoffPass(deps: {
         step(one).catch((error: unknown) =>
           logger.warn("Handoff step failed", {
             ...named(one),
-            error: String(error),
+            error,
           }),
         ),
       ),
@@ -516,7 +521,7 @@ export function createHandoffPass(deps: {
     runOnce,
     start: (): Polling =>
       startPolling(PASS_EVERY_MS, runOnce, (error) =>
-        logger.warn("Handoff pass failed", { error: String(error) }),
+        logger.warn("Handoff pass failed", { error }),
       ),
   };
 }

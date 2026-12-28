@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTopicId,
+  type ConversationTurnId,
   conversationTurnIdSchema,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -362,8 +363,11 @@ async function pass(beforeBegin?: (text: string) => Promise<void>) {
       notifiable: { notify: send },
       approvable: { requestDecision: send },
     } as unknown as RowDelivery,
-    sharingOf: async () =>
-      slack.shared === null ? null : slack.shared ? "external" : "internal",
+    // A shared channel lets the agent answer, and nothing more.
+    sharingOf: async (_row, use) =>
+      use === "call" || slack.shared === false
+        ? "internal"
+        : slack.shared && "external",
     members: wireSlackChannelMembers({
       ...deps,
       store: createPostgresChannelMemberStore(db),
@@ -474,6 +478,7 @@ describe("[보안] a session told of another channel, in its thread", () => {
       );
       expect(rows.map(({ body }) => body)).toEqual([
         {
+          tells: "continuesOnWeb",
           text: SLACK_NOTICE_MESSAGES[locale].continuesOnWeb,
           locale,
           link_url: `https://werft.example/sessions/${at.session}`,
@@ -915,7 +920,14 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
     );
     await createPostgresToldFollowUps(db).cancelAtomic({
       workspaceId: WORKSPACE,
-      target: { agentId: AGENT, topicId: at.topic as ConversationTopicId },
+      target: {
+        agentId: AGENT,
+        topicId: at.topic as ConversationTopicId,
+        asker: {
+          askedBy: { kind: "user", id: PERSON },
+          turnId: at.turn as ConversationTurnId,
+        },
+      },
       by: { kind: "agent" },
     });
     return at;

@@ -1,5 +1,6 @@
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
+import { unawaited } from "./unawaited.ts";
 
 /**
  * How each API connection request ended: the status, the bytes and why. Sent
@@ -145,7 +146,7 @@ export function startRequestEnds(options: {
     return sending;
   };
   const timer = setInterval(
-    () => void send(),
+    () => unawaited(options.logger, "request ends", send),
     options.intervalMs ?? INTERVAL_MS,
   );
   timer.unref();

@@ -651,6 +651,23 @@ export const surfaceBindings = pgTable(
      */
     externalShared: boolean("external_shared").notNull().default(false),
     externalSharedAt: timestamp("external_shared_at", { withTimezone: true }),
+    /**
+     * The organizations Slack named on the channel then
+     * (`SlackChannelShares`); null until it named them.
+     */
+    sharedOrganizations: text("shared_organizations").array(),
+    /**
+     * When the channel was last heard newly shared, or shared with one
+     * organization more: work begun before it does not post there. Null on one
+     * shared since before this was kept.
+     */
+    sharedSince: timestamp("shared_since", { withTimezone: true }),
+    /**
+     * Whether an admin of the agent turned on connected tools, and posting
+     * files, here while another organization shares the channel.
+     */
+    sharedTools: boolean("shared_tools").notNull().default(false),
+    sharedFiles: boolean("shared_files").notNull().default(false),
     /** A stop over the channel, `mode` off: when, by whom, why; until on. */
     emergencyStoppedAt: timestamp("emergency_stopped_at", {
       withTimezone: true,
@@ -811,7 +828,7 @@ export const slackChannelLifecycle = pgTable(
 );
 
 /**
- * When the daily check last looked at an agent's channel, so every replica
+ * When the scheduled check last looked at an agent's channel, so every replica
  * takes the one longest unseen next, also after a restart.
  */
 export const slackChannelKindChecks = pgTable(
@@ -1297,7 +1314,7 @@ export const slackOutbox = pgTable(
     index("slack_outbox_settle_idx")
       .on(table.settleNextAt)
       .where(
-        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
+        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL OR ${table.body} ->> 'called' IS NOT NULL) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
       ),
     foreignKey({
       name: "slack_outbox_session_link_fk",
@@ -1364,6 +1381,12 @@ export const slackOutbox = pgTable(
     index("slack_outbox_progress_idx")
       .on(table.installationId, table.progressKey, table.seq)
       .where(sql`${table.progressKey} IS NOT NULL`),
+    // The lines saying a request starts late, to take down (late-starts.ts).
+    index("slack_outbox_start_late_idx")
+      .on(table.seq)
+      .where(
+        sql`${table.kind} = 'progress' AND starts_with(${table.progressKey}, 'start_late:')`,
+      ),
     check(
       "slack_outbox_status_check",
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,

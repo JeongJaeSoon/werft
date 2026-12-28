@@ -41,6 +41,7 @@ import {
 import { releasePolicy } from "@werft-ai/platform/testing/github";
 import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { hashApiKey } from "../../keys.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
@@ -440,7 +441,7 @@ describe("GitHub work routes", () => {
     });
     for (const text of target.seen()) {
       for (const value of Object.values(SECRET_INPUTS)) {
-        expect(text).not.toContain(value);
+        expect(text.includes(value)).toBe(false);
       }
     }
   });
@@ -507,7 +508,7 @@ describe("GitHub work routes", () => {
         details: { receipt_id: expect.any(String) },
       });
       for (const value of Object.values(SECRET_INPUTS)) {
-        expect(response.text).not.toContain(value);
+        expect(response.text.includes(value)).toBe(false);
       }
     } finally {
       github.failDispatches(false);
@@ -531,7 +532,7 @@ describe("GitHub work routes", () => {
     expect(seen.join("\n")).toContain("workflow dispatch");
     for (const text of seen) {
       for (const value of Object.values(SECRET_INPUTS)) {
-        expect(text).not.toContain(value);
+        expect(text.includes(value)).toBe(false);
       }
     }
   });
@@ -1202,7 +1203,7 @@ describe("reviewing a pull request", () => {
 
   test("a body with a mention and a secret-shaped value reaches GitHub cleaned", async () => {
     const target = app();
-    const pat = `${["gh", "p"].join("")}_${crypto.randomUUID().replaceAll("-", "")}`;
+    const pat = fakeSecret("github-pat");
     const sent = await review(target, {
       event: "COMMENT",
       commit_id: COMMIT,
@@ -1210,6 +1211,7 @@ describe("reviewing a pull request", () => {
     });
     expect(sent.status).toBe(201);
     const posted = github.reviews("acme", "app", OPENED).at(-1)?.body;
+    expect(posted?.includes(pat)).toBe(false);
     expect(posted).toBe("ping @​octocat please\ntoken [REDACTED]\nfine line");
   });
 

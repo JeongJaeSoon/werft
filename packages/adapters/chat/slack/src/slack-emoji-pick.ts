@@ -1,14 +1,18 @@
 import {
   SLACK_EMOJI_ASK_NAMES,
   SLACK_INTERACTION_ACTIONS,
-  SLACK_NOTICE_MESSAGES,
   type SlackEmojiAsk,
   type SlackEmojiPickValue,
   type SlackEphemeralBlockActionsPayload,
   slackEmojiPickValueSchema,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import type { SurfaceInboundEventStore } from "@werft-ai/platform";
-import type { SlackBotApi } from "./slack-config-api.ts";
+import type {
+  SlackBotApi,
+  SlackBotSender,
+  SlackDirectMessageApi,
+} from "./slack-config-api.ts";
 import type { SlackEmojiAsks, SlackEmojiCandidate } from "./slack-emoji-ask.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
@@ -18,6 +22,8 @@ export type SlackEmojiPicker = {
     agentsIn(
       input: Parameters<SlackEmojiAsks["agentsIn"]>[0],
     ): Promise<(SlackEmojiCandidate & { slackAppId: string; appId: string })[]>;
+    /** Ends the question's direct message; its ts where it went. */
+    answered(dedupeKey: string): Promise<string | null>;
   };
   inbox: Pick<SurfaceInboundEventStore, "record">;
   /** Answers at the address Slack gave with a press, seen by its person alone. */
@@ -25,7 +31,9 @@ export type SlackEmojiPicker = {
     responseUrl: string,
     message: Readonly<Record<string, unknown>>,
   ): Promise<void>;
-  slack: Pick<SlackBotApi, "channelKind">;
+  slack: Pick<SlackBotApi, "channelKind"> &
+    Pick<SlackDirectMessageApi, "openDirectMessage"> &
+    Pick<SlackBotSender, "deleteMessage">;
 };
 
 /** Slack's own host, where a press's answer goes. */
@@ -110,9 +118,24 @@ export function recordEmojiAsk(
   });
 }
 
+/** The key of the question one emoji of a person's led to. */
+export const slackEmojiPickKey = (ask: {
+  slackAppId: string;
+  channelId: string;
+  userId: string;
+  value: Pick<SlackEmojiPickValue, "p" | "e" | "t">;
+}) =>
+  `emoji_pick:${ask.slackAppId}:${ask.channelId}:${ask.userId}:${ask.value.p}:${ask.value.e}:${ask.value.t}`;
+
 /** Whether a press is of a button naming the agent an emoji is for. */
 export const isEmojiPick = (actionId: string) =>
   actionId.startsWith(`${SLACK_INTERACTION_ACTIONS.emojiPick}:`);
+
+/** A press on the question, shown to its person alone or sent them by DM. */
+export type SlackEmojiPickPress = Pick<
+  SlackEphemeralBlockActionsPayload,
+  "team" | "user" | "channel" | "actions" | "response_url"
+> & { container: { message_ts: string; thread_ts?: string | undefined } };
 
 /**
  * The agent chosen for an emoji's ask: the question goes, and the emoji is
@@ -126,7 +149,7 @@ export function createEmojiPickPress(
   return async function pressEmojiPick(
     agentId: string,
     app: PressApp,
-    payload: SlackEphemeralBlockActionsPayload,
+    payload: SlackEmojiPickPress,
   ): Promise<SlackInteractionOutcome> {
     const { emoji } = deps;
     let value: SlackEmojiPickValue;
@@ -144,21 +167,26 @@ export function createEmojiPickPress(
       channelId: payload.channel.id,
       threadTs: payload.container.thread_ts ?? "",
     };
+    // Where the message is, which a question in a direct message names.
+    const asked =
+      value.c === undefined
+        ? { channelId: input.channelId, threadTs: input.threadTs }
+        : { channelId: value.c, threadTs: value.h ?? "" };
     const botToken = await host.botToken(app.workspaceId, app.slackAppId);
     if (botToken === null) return host.ok("refused:no_bot_token");
     host.defer(async () => {
       const locale = await host.localeOf(agentId, app, input);
       const pressed = { agentId, ...app, ...input, botToken, locale };
       const tell = (message: "noAgentHere" | "failed") =>
-        host.tell(pressed, SLACK_NOTICE_MESSAGES[locale][message]);
+        host.tell(pressed, slackNoticeSaid(locale, { message }));
       let result = "taken";
       try {
         const chosen = (
           await emoji.asks.agentsIn({
             workspaceId: app.workspaceId,
             teamId: input.teamId,
-            channelId: input.channelId,
-            threadTs: input.threadTs || value.p,
+            channelId: asked.channelId,
+            threadTs: asked.threadTs || value.p,
             self: agentId,
           })
         ).find((one) => one.agentId === value.a && one.callable);
@@ -172,7 +200,7 @@ export function createEmojiPickPress(
             slackAppId: chosen.slackAppId,
             appId: chosen.appId,
             teamId: input.teamId,
-            channelId: input.channelId,
+            channelId: asked.channelId,
             userId: input.userId,
             postTs: value.p,
             ask: value.e,
@@ -188,6 +216,27 @@ export function createEmojiPickPress(
         return;
       }
       // Asked for already: a question left standing asks for nothing more.
+      try {
+        const dm = await emoji.asks.answered(
+          slackEmojiPickKey({
+            slackAppId: app.slackAppId,
+            channelId: asked.channelId,
+            userId: input.userId,
+            value,
+          }),
+        );
+        if (dm !== null && dm !== payload.container.message_ts) {
+          await emoji.slack.deleteMessage?.(botToken, {
+            channelId: await emoji.slack.openDirectMessage(
+              botToken,
+              input.userId,
+            ),
+            ts: dm,
+          });
+        }
+      } catch (error) {
+        host.failed(pressed, error);
+      }
       try {
         if (payload.response_url !== undefined) {
           await emoji.answer(payload.response_url, { delete_original: true });

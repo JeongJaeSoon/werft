@@ -54,7 +54,7 @@ const press = createWorkPress(
   },
   {
     admit: async () => (refused === null ? { caller } : { refused }),
-    tell: async (to, text) => {
+    tell: async (to, { text }) => {
       told.push({ to: to.userId, text });
     },
     newRequestId: () => `request-${++requests}`,
@@ -82,6 +82,12 @@ describe("[Stop] on a progress message", () => {
       { outcome: "not_permitted" },
       "refused:not_permitted",
       "stopNotPermitted",
+    ],
+    [
+      "someone who may only view it",
+      { outcome: "view_only" },
+      "refused:view_only",
+      "workViewOnly",
     ],
     [
       "someone an admin restricted",
@@ -151,7 +157,7 @@ describe("[Move to a code channel] on a progress message", () => {
       },
       {
         admit: async () => (refused === null ? { caller } : { refused }),
-        tell: async (to, text) => {
+        tell: async (to, { text }) => {
           told.push({ to: to.userId, text });
         },
         newRequestId: () => "request",

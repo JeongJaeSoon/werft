@@ -101,6 +101,9 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
       async decisionTool() {
         return { outcome: "turn_not_held" };
       },
+      async followUpTool() {
+        return { outcome: "turn_not_held" };
+      },
       async waitTool() {
         return { outcome: "none_set" };
       },

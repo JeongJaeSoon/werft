@@ -29,8 +29,6 @@ function recordingTracer() {
   const tracer = createOtelTracer({
     serviceName: "werft-slack",
     sampler: { kind: "always_on", ratio: 1 },
-    headers: {},
-    tenantHeaders: () => ({}),
     exporter: {
       export(batch, done) {
         spans.push(...batch);
@@ -72,15 +70,13 @@ function carriesNothingSecret(spans: readonly Exported[], values: string[]) {
       status: span.status,
     })),
   );
-  for (const value of values) expect(shown).not.toContain(value);
+  for (const value of values) expect(shown.includes(value)).toBe(false);
 }
 
 describe("wireSlackOutbound", () => {
   test("an outbox row's chat.postMessage draws one CLIENT span under its delivery span, carrying no token or text", async () => {
     const { tracer, spans } = recordingTracer();
-    const token = ["xoxb", "1234567890", randomBytes(8).toString("hex")].join(
-      "-",
-    );
+    const token = `xoxb-1234567890-${randomBytes(8).toString("hex")}`;
     const text = randomBytes(12).toString("hex");
     const outbound = wireSlackOutbound({
       apiUrl,
@@ -133,9 +129,7 @@ describe("wireSlackOutbound", () => {
 describe("wireSlackInbound", () => {
   test("a Slack call inside the handler draws one CLIENT span under its event span, carrying no token", async () => {
     const { tracer, spans } = recordingTracer();
-    const token = ["xoxb", "1234567890", randomBytes(8).toString("hex")].join(
-      "-",
-    );
+    const token = `xoxb-1234567890-${randomBytes(8).toString("hex")}`;
     const agentId = randomUUID();
     const workspaceId = randomUUID();
     const installationId = randomUUID();

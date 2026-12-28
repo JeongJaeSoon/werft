@@ -1,7 +1,6 @@
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
-  derivedSecretKey,
-  type SecretKey,
+  type SecretBox,
   type SessionGitPush,
   verifyBuiltinMcpGrant,
 } from "@werft-ai/platform";
@@ -16,9 +15,8 @@ const GIT_PUSH_PATH =
  * The key a push's grants are signed with, derived as the built-in MCP
  * servers' are and for its own use: neither opens the other.
  */
-export function gitPushGrantKeyOf(masterKey: SecretKey): Buffer {
-  return derivedSecretKey(masterKey, "git-push-grant");
-}
+export const gitPushGrantKeyOf = (box: SecretBox) => () =>
+  box.useKey("git-push-grant");
 
 /**
  * The authorizer's listener with a session's `git push` taken off the front.
@@ -31,7 +29,7 @@ export function routeGitPush<
 >(
   deps: {
     push: SessionGitPush;
-    grantKey: Uint8Array;
+    grantKey: () => Promise<Uint8Array>;
     logger: StructuredLogger;
   },
   rest: (request: Request) => Promise<Response>,
@@ -44,8 +42,18 @@ export function routeGitPush<
     if (request.method !== (asked ? "GET" : "POST")) {
       return problem(404, "NOT_FOUND", "Not found");
     }
+    let grantKey: Uint8Array;
+    try {
+      grantKey = await deps.grantKey();
+    } catch (error) {
+      deps.logger.error("Session push grant not checked", {
+        repository_id: repositoryId,
+        error: error instanceof Error ? error.name : "error",
+      });
+      return problem(503, "BACKEND_UNAVAILABLE", "The push was not taken");
+    }
     const grant = verifyBuiltinMcpGrant(
-      deps.grantKey,
+      grantKey,
       (request.headers.get("authorization") ?? "").replace(/^Bearer /, ""),
       Date.now(),
     );

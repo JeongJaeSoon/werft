@@ -7,7 +7,7 @@ import {
   MEMORY_TITLE_MAX_LENGTH,
 } from "../domain/memory.ts";
 import { pageSchema, paginationQuerySchema } from "../shared/ids.ts";
-import { timestampSchema } from "../shared/index.ts";
+import { photoUrlSchema, timestampSchema } from "../shared/index.ts";
 
 /**
  * What a harvest left out of an agent's memory folder, as its admins read it:
@@ -39,7 +39,7 @@ export const listMemoryHarvestRefusalsResponseSchema = pageSchema(
 
 /** Who erased a revision's text: a person, by id and display name. */
 export const memoryRevisionEraserSchema = z
-  .object({ id: z.uuid(), name: z.string() })
+  .object({ id: z.uuid(), name: z.string(), photo_url: photoUrlSchema })
   .strict();
 
 /**

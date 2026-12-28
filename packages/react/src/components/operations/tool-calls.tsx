@@ -81,11 +81,12 @@ export function ToolCalls({
         <ul className="m-0 list-none p-0">
           {calls.map((call) => (
             <li key={`${call.occurred_at}-${call.session_id}`} className={ROW}>
-              <span className="flex min-w-0 flex-col [&>*]:truncate">
+              <span className="flex min-w-0 flex-col max-md:whitespace-normal md:[&>*]:truncate">
                 {renderLink({
                   to: "session",
                   id: call.session_id,
-                  className: "text-link no-underline hover:underline",
+                  className:
+                    "text-link no-underline hover:underline max-md:py-2.5",
                   children: call.title ?? call.session_id,
                 })}
                 <Text as="span" variant="meta" className="leading-4">
@@ -98,7 +99,7 @@ export function ToolCalls({
                   : modelCallLink?.({
                       id: call.model_call_id,
                       className:
-                        "w-fit text-caption text-link leading-4 no-underline hover:underline",
+                        "w-fit text-caption text-link leading-4 no-underline hover:underline max-md:py-3",
                       children: messages.modelCall,
                     })}
               </span>

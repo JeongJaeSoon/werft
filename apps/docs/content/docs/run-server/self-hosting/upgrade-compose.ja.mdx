@@ -60,7 +60,11 @@ scripts/test-ops.sh upgrade release-new.json
 
 worker イメージが変わると、未回収 checkpoint の復元可否を新イメージで検査します。非互換セッションがあれば終了コード `3` で止まり、`$TEST_OPS_STATE_DIR/upgrade-<時刻>.sessions` に一覧を書き出します。利用者へ通知のうえ正確な ID 一覧を `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` で渡します（1 件でも異なると拒否）。検査を完走できない場合は未回収 checkpoint を持つ全セッションを影響対象とする fail-closed で停止します。
 
-api が予告して止まるとき（`compose stop`、upgrade）、api がない間に新しいモデル呼び出しをしないターン（すでに受信中のモデル応答、長く動く tool の実行）は約 65 秒まで続きます。その間に新しく出るモデル呼び出しは egress の認可で 503 を受けます。api は止まる前の 3 秒間、worker に 75 秒の lease を渡し、worker はその終わりの 10 秒前に自分で手放します。突然落ちた場合（SIGKILL、メモリ不足）は通常の lease のままなので 20 秒です。
+api が予告して止まるとき（`compose stop`、upgrade）、進行中のターンは api がない間も約 65 秒まで続きます。api は止まる前の 3 秒間、worker に 75 秒の lease を渡し、worker はその終わりの 10 秒前に自分で手放します。突然落ちた場合（SIGKILL、メモリ不足）は通常の lease のままなので 20 秒です。
+
+- **その間に新しく出るリクエストは egress proxy が留めておきます。** モデル呼び出し、MCP、git、パッケージの取得、`curl` のような外部へのリクエストがすべて対象です。api が再び答えると、その時点で認可を確認し直してから送り、拒否ならすぐに拒否します。確認するまでは何も外へ出ません。
+- **待つのは一度の不在で合わせて 75 秒までです。** その間に確認できなければ 503 で答え、ターンはその理由とともにエラーで終わります。人がターンを止めると、待っているリクエストもすぐに終わります。
+- **api は外部へのリクエストを判定できるようになってから ready になります。** インストール自身のアドレスと object store の場所がわかるまで、`/readyz` は 503（`config`）です。20 秒以内にわからなければ、コンソールで直せるようにそのまま ready になり、api のログの `Ready without being able to judge every outbound request` と `/readyz` の `detail.authorization_pending` に理由が残ります。この場合は ready の後でも、判定できないリクエストが 503 を受けることがあります。
 
 新 release 起動前に止まると状態ディレクトリに `pending.json` が残り、`start` や旧 release への `upgrade` が拒否されます。原因を直してから同じ対象 release ファイルで `upgrade` を再実行します。`compose down` や再起動からの単純な立ち上げ直しは `upgrade` ではなく `scripts/test-ops.sh start` を使います（[Compose の停止・再起動](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)）。
 
@@ -135,18 +139,7 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="プライベートチャンネルの古いセッションを移すリリース" />
 
-<a id="v0621-다음-판으로-올릴-때" />
-### `v0.6.21` より後の版へ上げるとき
-
-<a id="원격에-있는-이력을-checkpoint에-넣지-않는-릴리스" />
-#### リモートにある履歴を checkpoint に入れないリリース
-
-このリリースから、checkpoint にはセッションが作ったものだけを入れ、リモートリポジトリから受け取った履歴は戻すときにリポジトリからもう一度受け取ります。submodule のあるリポジトリも保存します（[保存されるもの](/sessions/lifecycle)）。設定するものはありません。DB の migration が 1 つあり、push の記録（`session_pushes`）に列を加えて index を作ります。既存の行は変えず、戻すときもそのまま残します。
-
-- **上げている間**: 古い worker は履歴をすべて入れた checkpoint を作り続け、新しい worker は新しい方式で作ります。サポートする版（`v0.6.20` 以降）の worker はどちらも復元できます。
-- **戻すとき**: `v0.6.20` まで戻せます。新しい方式で作った checkpoint も復元されます。戻した版の checkpoint には stash と `git add` した印が入りません（変更内容は残ります）。submodule のあるリポジトリのセッションは、戻している間は新しく保存されません。その間の作業は worker が終わると残らず、セッションは最後の checkpoint から続きます。戻している間は、こうしたセッションの作業をリポジトリへ push しておきます。
-- **セッションのディスク**: 履歴の大きいリポジトリを使うと、復元のときにその履歴の分だけ空きが余計に必要です。[復元余裕](/run-server/self-hosting/reference/storage)を見てセッションのディスクを決めます。
-- **リポジトリへのアクセス**: セッションを続けるには、そのときもリポジトリを読める必要があります。GitHub App の権限を外したりリポジトリを削除したりすると、そのリポジトリのセッションは、権限かリポジトリが戻るまで続けられません。
+<NextRelease />
 
 <a id="v0620-다음-판으로-올릴-때" />
 ### `v0.6.20` より後の版へ上げるとき

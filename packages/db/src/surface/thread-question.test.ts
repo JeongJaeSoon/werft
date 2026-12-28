@@ -120,9 +120,9 @@ function entry(kind: "reply" | "input_notice", dedupeKey: string, text = "x") {
     surfaceUserId: null,
     sessionLinkId: LINK,
     sessionId,
-    body: { text },
+    body: { text, ...(kind === "input_notice" && { from: "agent" }) },
     dedupeKey,
-  } satisfies SurfaceOutboxEntry;
+  } as SurfaceOutboxEntry;
 }
 
 /** Enqueues a post and marks it as Slack took it; its row's id. */

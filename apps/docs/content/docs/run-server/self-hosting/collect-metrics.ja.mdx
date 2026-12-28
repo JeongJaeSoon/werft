@@ -15,7 +15,7 @@ Kubernetes の metrics ロールを有効にし、Prometheus 形式のメトリ�
 <a id="준비물" />
 ## 準備
 
-環境ごとの values、helm・kubectl、コレクターの namespace と scrape 設定が必要です。endpoint は環境全体を集計する単一 target です。CPU、メモリ、Pod ログはクラスタのコレクターで別途収集します。
+環境ごとの values、helm・kubectl、コレクターの namespace と scrape 設定が必要です。endpoint は一つで、環境全体の合計を出します。CPU、メモリ、Pod ログはクラスタのコレクターで別途収集します。
 
 <a id="단계" />
 ## 手順
@@ -34,7 +34,7 @@ networkPolicy:
     ingressFrom: []        # empty: reachable on 9464 from anywhere; narrow it to the collector namespace
 ```
 
-`ingressFrom: []` はすべての source に 9464 を開くため、実際のコレクターの namespace selector に制限します。設置した正確な chart バージョンと環境ごとの values で Helm upgrade を適用します。別の chart に更新する場合は [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
+`ingressFrom: []` は 9464 をすべての source に開きます。実際のコレクターの namespace selector に絞ります。いま設置している chart のバージョンと環境ごとの values で Helm upgrade を適用します。別の chart に更新する場合は [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
 
 chart のリソースは `<fullname>-metrics` です。release 名に werft が含まれれば fullname は release 名、それ以外は `<release>-werft` です。例えば release が team なら `team-werft-metrics` で、team-metrics ではありません。
 
@@ -47,7 +47,7 @@ chart のリソースは `<fullname>-metrics` です。release 名に werft が�
 | Datadog Agent（Helm） | Autodiscovery の `openmetrics` チェックを使います。`metrics.podAnnotations` に `ad.datadoghq.com/metrics.checks` を入れます。Datadog に保存する名前（ドット表記など）はコレクター側の設定です |
 | OpenTelemetry Collector | `prometheus` receiver で同じ endpoint を scrape し、OTLP で送信します |
 
-プラットフォームから OTLP でメトリクスを送信することはありません。pull endpoint を一つ設けることで、コレクターの種類によらず同じ定義を読み取れ、アプリにコレクターのアドレスや SDK の設定も不要です。セッショントレースは設定すると OTLP で export します(デフォルトはオフ)。[可観測性（OTel）](/run-server/self-hosting/observability)を参照してください。
+scrape するコレクターがない場合は、コンソールの[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)から同じ指標を OTLP で送れます。定義は一つで、[OTLP の名前](/run-server/self-hosting/reference/metrics#otlp-이름)が別にあります。二つの経路を同じツールで一緒に使うと二重にたまります。
 
 <a id="3-endpoint-확인" />
 ### 3. endpoint の確認
@@ -72,7 +72,7 @@ port-forward はバックグラウンドで実行し、今回の PID だけを�
 <a id="4-기존-규칙-갱신" />
 ### 4. 既存ルールの更新
 
-メトリクス名が変わった場合、以前の alias を期待せず、Datadog の定義・クエリ・フィルターと Prometheus のルールを[メトリクス契約](/run-server/self-hosting/reference/metrics)の名前に変更します。変更した rules が実際の新しい series を読み取ることを確認します。
+メトリクス名が変わったとき、以前の名前が alias として残るとは期待しないでください。Datadog の定義・クエリ・フィルターと Prometheus のルールを[メトリクス契約](/run-server/self-hosting/reference/metrics)の名前に変え、変えたルールが新しい series を読むことを確認します。
 
 <a id="5-경보-규칙-예시" />
 ### 5. アラートルールの例
@@ -91,9 +91,11 @@ groups:
         for: 15m
 ```
 
-待っている入力は失敗せず、空きが出るまで待ちます。そのため 15 分を超えて続く待ちは、node が来ない設定の誤りかもしれません。2 つ目のルールがそれを知らせます。15 分 Pod を置けなかった launch は実行枠を列に返し、列の後ろからもう一度試します。その間に gauge が一瞬 0 になるので、2 つ目のルールは 5 分の窓の最大値を見ます。
+待っている入力は失敗せず、空きが出るまで待ちます。15 分を超えて続く待ちは、node が来ない設定の誤りかもしれず、2 つ目のルールがそれを知らせます。15 分 Pod を置けなかった launch は実行枠を返し、列の後ろからもう一度試します。その間に gauge が一瞬 0 になるので、このルールは 5 分の窓の最大値を見ます。
 
-Slack は 60 分間にイベント配信の失敗が 95% を超えると、アプリのイベント購読を止めます。その前に気づけるよう、Slack イベントへの応答のうち 503・500 の割合にアラートを設定します。このメトリクスは api Pod が出します。`api.metrics.enabled: true` で有効にし、コレクターが api Pod ごとに scrape するよう `api.metrics.podAnnotations` か Service `<fullname>-api-metrics` を指定します。アクセスは `networkPolicy.api.metrics.ingressFrom` でコレクターの namespace に絞ります。次の例は 10 分間 5% を超えると知らせます。
+Slack は 60 分間にイベント配信の失敗が 95% を超えると、アプリのイベント購読を止めます。その前に気づけるよう、Slack イベントへの応答のうち 503・500 の割合にアラートを設定します。次の例は 10 分間 5% を超えると知らせます。
+
+このメトリクスは api Pod が出します。`api.metrics.enabled: true` で有効にし、コレクターが api Pod ごとに scrape するよう `api.metrics.podAnnotations` か Service `<fullname>-api-metrics` を指定します。アクセスは `networkPolicy.api.metrics.ingressFrom` でコレクターの namespace に絞ります。
 
 ```yaml
 groups:
@@ -106,7 +108,11 @@ groups:
         for: 10m
 ```
 
-セキュリティ上の異常は次の三つのルールで知らせます。一つのセッションのブロック先が 10 分で 20 件を超えたとき、ツールの拒否が 10 分で 20 回を超えたとき、egress 判定器の 401 と 409 がそれぞれ 10 分で 5 回を超えたときです。しきい値は初期値なので、最初の一週間の値を見てインストールに合わせます。判定器のメトリクスは api Pod が出すため、上の Slack メトリクスと同じく `api.metrics.enabled` を有効にします。
+セキュリティ上の異常は次の三つのルールで知らせます。しきい値は初期値なので、最初の一週間の値を見てインストールに合わせます。
+
+- 一つのセッションのブロック先が 10 分で 20 件を超えたとき
+- ツールの拒否が 10 分で 20 回を超えたとき
+- egress 判定器の 401 と 409 がそれぞれ 10 分で 5 回を超えたとき。このメトリクスは api Pod が出すため、上の Slack メトリクスと同じく `api.metrics.enabled` を有効にします
 
 ```yaml
 groups:
@@ -120,22 +126,26 @@ groups:
         expr: sum by (code) (increase(werft_egress_authorizer_refusals_total[10m])) > 5
 ```
 
-アラートが出ても、プラットフォームはセッションを切断したり隔離したりしません。アラートが出たら、ブロック先の記録とツール監査記録からセッションを探します。どこで探すかは[メトリクス契約](/run-server/self-hosting/reference/metrics)の「ブロックされた接続と拒否」にあります。そのセッションを止めるかどうかは人が決めます。Compose の Datadog overlay には同じ意味の monitor が三つ `infra/datadog/definitions/monitors.json` にあります。そちらのブロック先の monitor は、セッションではなく実行の試行一つの最大値を見ます。
+アラートが出ても、プラットフォームはセッションを切断したり隔離したりしません。ブロック先の記録とツール監査記録からセッションを探し、止めるかどうかは人が決めます。どこで探すかは[メトリクス契約](/run-server/self-hosting/reference/metrics)の「ブロックされた接続と拒否」にあります。
+
+Compose の Datadog overlay には同じ意味の monitor が三つ `infra/datadog/definitions/monitors.json` にあります。そちらのブロック先の monitor は、セッションではなく実行の試行一つの最大値を見ます。
 
 <a id="확인" />
 ## 確認
 
-本文に werft_ メトリクスがあり、コレクターの scrape が成功する必要があります。healthz 200 は DB 読み取りの成功を意味しません。DB 読み取りが失敗すると endpoint は 503 になり、以前の値は返しません。収集時間が間隔の半分を超えたら scrape 間隔を広げ、DB 負荷を下げます。
+本文に werft_ メトリクスがあり、コレクターの scrape が成功する必要があります。healthz が 200 でも、DB の読み取りに成功したという意味ではありません。DB の読み取りが失敗すると endpoint は 503 を返し、以前の値は返しません。収集時間が間隔の半分を超えたら scrape 間隔を広げ、DB 負荷を下げます。
 
 <a id="자주-막히는-곳" />
 ## よくある問題
 
-リソースが見つからない場合は fullname から確認します。NetworkPolicy がコレクターの namespace を許可しているか確認します。replica を増やすと環境全体の集計を重複収集するため、metrics replica は一つに維持します。
+- リソースが見つからない場合は fullname から確認します。
+- NetworkPolicy がコレクターの namespace を許可しているか確認します。
+- metrics replica は一つに維持します。増やすと環境全体の合計を重複して収集します。
 
 <a id="되돌리기" />
 ## 元に戻す
 
-values の metrics.enabled を false に戻して適用します。今回追加した scrape target を削除します。既存の運用監視ルールは対象の変更を確認して整理します。
+values の metrics.enabled を false に戻して適用し、今回追加した scrape target を削除します。既存の運用監視ルールは、対象が変わったかを確認してから整理します。
 
 <a id="다음에-읽을-곳" />
 ## 次に読む

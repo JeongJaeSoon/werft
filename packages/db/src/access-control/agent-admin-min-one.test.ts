@@ -1,12 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import { type Caller, callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -22,26 +20,11 @@ import {
 import { fixtureAgent, withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 
-const MIGRATIONS = join(import.meta.dir, "..", "..", "migrations");
 const REFUSED = /would be left with no admin/;
 
-// The backfill of the migration that keeps every agent an admin, run again on
-// rows made after it; found by name, so a renumbered migration still runs.
-function backfillSql(): string {
-  const name = readdirSync(MIGRATIONS).find((file) =>
-    file.endsWith("_agent_admin_min_one.sql"),
-  );
-  if (!name) throw new Error("agent_admin_min_one migration missing");
-  const text = readFileSync(join(MIGRATIONS, name), "utf8");
-  const start = text.indexOf("DO $$");
-  const end = text.indexOf("END $$;", start);
-  if (start < 0 || end < 0) throw new Error("backfill block missing");
-  return text.slice(start, end + "END $$;".length);
-}
-
-// Since the managing-team rule, only an agent of the holding team (migration
-// 0243) keeps an admin row: any other agent's admins are its managing team's
-// members. The agents below are the holding team's unless a test says not.
+// Since the managing-team rule, only an agent of the holding team keeps an
+// admin row: any other agent's admins are its managing team's members. The
+// agents below are the holding team's unless a test says not.
 describe("an agent of the holding team keeps an admin row", () => {
   let client: PGlite;
   let db: Database;
@@ -375,61 +358,6 @@ describe("an agent of the holding team keeps an admin row", () => {
       );
     }
     expect(await rowsOf(agentId)).toEqual({ users: [idOf(only)], teams: [] });
-  });
-
-  test("the backfill names a live creator of an agent with no admin row, and no one else", async () => {
-    const creator = await person();
-    const left = await person("member", true);
-    const keeper = await person();
-    const teamId = await team();
-
-    const filled = await agent({}, creator);
-    const leftBehind = await agent({}, left);
-    const noCreator = await agent({}, null);
-    const deleted = await agent({}, creator);
-    await db
-      .update(agents)
-      .set({
-        deletedAt: new Date(),
-        deletedBy: idOf(creator),
-        status: "archived",
-      })
-      .where(eq(agents.id, deleted));
-    const byTeam = await agent({ teams: [teamId] }, creator);
-    const byOther = await agent({ users: [keeper] }, creator);
-
-    const since = new Date("2026-01-01T00:00:00Z");
-    await db
-      .update(agents)
-      .set({ ownerlessSince: since })
-      .where(inArray(agents.id, [filled, leftBehind]));
-
-    await client.exec(backfillSql());
-
-    expect(await rowsOf(filled)).toEqual({ users: [idOf(creator)], teams: [] });
-    expect(await rowsOf(leftBehind)).toEqual({ users: [], teams: [] });
-    expect(await rowsOf(noCreator)).toEqual({ users: [], teams: [] });
-    expect(await rowsOf(deleted)).toEqual({ users: [], teams: [] });
-    expect(await rowsOf(byTeam)).toEqual({ users: [], teams: [teamId] });
-    expect(await rowsOf(byOther)).toEqual({ users: [idOf(keeper)], teams: [] });
-    const [row] = await db
-      .select({ createdBy: agentAdmins.createdBy })
-      .from(agentAdmins)
-      .where(
-        and(
-          eq(agentAdmins.agentId, filled),
-          eq(agentAdmins.userId, idOf(creator)),
-        ),
-      );
-    expect(row?.createdBy).toBe(idOf(creator));
-    const marks = await db
-      .select({ id: agents.id, since: agents.ownerlessSince })
-      .from(agents)
-      .where(inArray(agents.id, [filled, leftBehind]));
-    expect(Object.fromEntries(marks.map((m) => [m.id, m.since]))).toEqual({
-      [filled]: null,
-      [leftBehind]: since,
-    });
   });
 
   const MADE_BARE = /was made with no admin/;

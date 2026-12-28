@@ -308,8 +308,10 @@ describe("a session cut off after its last save", () => {
       /^마지막으로 저장한 .+부터 이어 갑니다\. 그 뒤에 바꾼 파일은 남아 있지 않습니다\. 이미 GitHub에 올린 것은 그대로 있습니다\.$/,
     );
     await waitFor(() => expect(document.body.textContent).toContain(ASKED));
-    const head = await screen.findByRole("heading", { level: 1 });
-    expect(head.textContent).toContain("쉬는 중");
+    const head = (await screen.findByRole("heading", { level: 1 })).closest(
+      "header",
+    );
+    expect(head?.textContent).toContain("쉬는 중");
     // Only the list of turns names the one cut off, as its record.
     expect(document.body.textContent?.match(/끊겼습니다/g)).toHaveLength(1);
     expect(document.body.textContent).not.toContain("남아 있을 수 있습니다");
@@ -341,8 +343,10 @@ describe("a session cut off after its last save", () => {
         .getByRole("link", { name: "GitHub에서 확인" })
         .getAttribute("href"),
     ).toBe(url);
-    const head = await screen.findByRole("heading", { level: 1 });
-    expect(head.textContent).toContain("쉬는 중");
+    const head = (await screen.findByRole("heading", { level: 1 })).closest(
+      "header",
+    );
+    expect(head?.textContent).toContain("쉬는 중");
     expect(document.body.textContent).not.toContain("복구 필요");
     expect(
       screen.queryByRole("button", { name: "그 일은 두고 이어 가기" }),
@@ -381,8 +385,10 @@ describe("a session cut off after its last save", () => {
       lost,
     );
     await note();
-    const head = await screen.findByRole("heading", { level: 1 });
-    expect(head.textContent).toContain("쉬는 중");
+    const head = (await screen.findByRole("heading", { level: 1 })).closest(
+      "header",
+    );
+    expect(head?.textContent).toContain("쉬는 중");
     expect(document.body.textContent).not.toContain("복구 필요");
   });
 });
@@ -424,8 +430,10 @@ describe("a session a person ended", () => {
   test("while its worker is not yet gone it is ending, with no time of its end; then it is closed", async () => {
     let shown = closed({ ending: true });
     const { services } = show(() => shown);
-    const head = await screen.findByRole("heading", { level: 1 });
-    expect(head.textContent).toContain("종료 중");
+    const head = (await screen.findByRole("heading", { level: 1 })).closest(
+      "header",
+    );
+    expect(head?.textContent).toContain("종료 중");
     expect(finished() === null).toBe(true);
     shown = closed({ ending: false });
     await services.queryClient.invalidateQueries();

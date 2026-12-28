@@ -145,6 +145,7 @@ export type TurnEventMessageKey =
   | "session.event.turnStopped"
   | "session.event.turnCancelled"
   | "session.event.heavyTokenUsePaused"
+  | "session.event.threadPostsStopped"
   | "session.event.startedOver"
   | "session.event.init"
   | "session.event.vcsChanged"
@@ -155,7 +156,13 @@ export type TurnEventMessageKey =
   | "session.event.toolResult.ok"
   | "session.event.toolResult.error"
   | "session.event.toolResult.lines"
+  | "session.event.modelFailed.busy"
+  | "session.event.modelFailed.error"
+  | "session.event.modelFailed.interrupted"
+  | "session.event.modelFailed.refused"
+  | "session.event.modelFailed.unreached"
   | "session.event.result.success"
+  | "session.event.result.failed"
   | "session.event.result.other"
   | "session.event.result.tokens";
 
@@ -1105,8 +1112,13 @@ function present(
       return {
         label: message("session.event.kind.result"),
         summary: [
+          // The engine ends a turn the model gave no answer as a success.
           turn.outcome === "success"
-            ? message("session.event.result.success")
+            ? message(
+                turn.is_error
+                  ? "session.event.result.failed"
+                  : "session.event.result.success",
+              )
             : message("session.event.result.other", { subtype: turn.outcome }),
           ...(turn.tokens === null
             ? []

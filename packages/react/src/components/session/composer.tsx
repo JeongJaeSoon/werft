@@ -7,8 +7,9 @@ import {
   FieldLabel,
   Text,
   Textarea,
+  useEnterSends,
 } from "@werft-ai/ui";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, CircleStop } from "lucide-react";
 import {
   type Dispatch,
   type FormEvent,
@@ -29,7 +30,9 @@ export interface ComposerQueuedMessage {
 export interface ComposerMessages {
   readonly label: string;
   readonly send: string;
-  /** Under the field, e.g. how to send from the keyboard. */
+  /** How to send from the keyboard, said only where Enter sends. */
+  readonly keys?: string | undefined;
+  /** Read with the field, such as when the message runs. */
   readonly hint?: string | undefined;
   /** Names the list of messages waiting for the current turn to end. */
   readonly queued: string;
@@ -67,6 +70,8 @@ export interface ComposerProps {
         readonly onStop: () => void;
       }
     | undefined;
+  /** What waits for an answer stands right on the box: the two are one card. */
+  readonly joined?: boolean | undefined;
 }
 
 export function Composer({
@@ -82,6 +87,7 @@ export function Composer({
   value,
   onValueChange,
   stop,
+  joined = false,
 }: ComposerProps): JSX.Element {
   const [ownText, setOwnText] = useState("");
   const text = value ?? ownText;
@@ -125,14 +131,27 @@ export function Composer({
     }
   };
 
-  // Enter sends and Shift+Enter breaks the line, as a chat does. Not while
-  // an IME composes: Enter then picks the Korean or Japanese word.
+  // Enter sends and Shift+Enter breaks the line, as a chat does; typed with a
+  // thumb, Enter breaks the line and the button sends. Not while an IME
+  // composes: Enter then picks the Korean or Japanese word, and Safari says
+  // so of that press only by its key code.
+  const enterSends = useEnterSends();
   const sendFromKeyboard = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-    if (event.shiftKey && !event.metaKey && !event.ctrlKey) return;
+    if (
+      event.key !== "Enter" ||
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229
+    )
+      return;
+    const commanded = event.metaKey || event.ctrlKey;
+    if (!commanded && (event.shiftKey || !enterSends)) return;
     event.preventDefault();
-    event.currentTarget.form?.requestSubmit();
+    // A key held down sends once.
+    if (!event.repeat) event.currentTarget.form?.requestSubmit();
   };
+  const hint = [enterSends ? messages.keys : undefined, messages.hint]
+    .filter((part) => part !== undefined)
+    .join(" ");
 
   return (
     <div
@@ -162,7 +181,12 @@ export function Composer({
           {/* One line that grows with the text, the send button inside at its
               end. The shell draws the field's focus ring: the textarea's own
               would be a second one inside it, on other corners. */}
-          <div className="flex min-w-0 items-end gap-2 rounded-card border border-input bg-card py-1.5 pr-1.5 pl-3 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-focus-ring has-[textarea:disabled]:bg-surface-sunken">
+          <div
+            className={cn(
+              "flex min-w-0 items-end gap-2 rounded-card border bg-card p-1.75 pl-3.25 transition-colors motion-reduce:transition-none max-md:p-1.25 max-md:pl-3.25 has-[textarea:focus-visible]:border-subtle-foreground has-[textarea:disabled]:bg-surface-sunken",
+              joined && "rounded-t-none",
+            )}
+          >
             <Textarea
               ref={fieldRef}
               rows={1}
@@ -171,13 +195,13 @@ export function Composer({
               disabled={disabled}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={sendFromKeyboard}
-              className="max-h-40 min-h-7 flex-1 resize-none border-0 bg-transparent px-0 py-1 leading-5 shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100"
+              className="max-h-50 min-h-8 flex-1 resize-none overscroll-contain border-0 bg-transparent px-0 py-1 leading-6 wrap-anywhere shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100 max-md:max-h-52 max-md:min-h-10 max-md:py-2"
             />
             <Button
               ref={buttonRef}
               type={stopping ? "button" : "submit"}
               size="icon"
-              className="size-7 flex-none rounded-full disabled:border-transparent disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100"
+              className="flex-none rounded-row max-md:size-10 max-md:rounded-xl disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100"
               disabled={!stopping && (blocked || !text.trim())}
               // Not `disabled`: the button keeps the keyboard while it waits.
               aria-disabled={(stopping && stop.pending) || undefined}
@@ -191,22 +215,18 @@ export function Composer({
               }
             >
               {stopping ? (
-                <Square
-                  className="size-3 fill-current"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
+                <CircleStop strokeWidth={1.5} aria-hidden="true" />
               ) : (
-                <ArrowUp strokeWidth={2} aria-hidden="true" />
+                <ArrowUp strokeWidth={1.5} aria-hidden="true" />
               )}
             </Button>
           </div>
           {disabled && disabledReason ? (
             <FieldDescription>{disabledReason}</FieldDescription>
-          ) : messages.hint ? (
+          ) : hint ? (
             // Read with the field, not shown: a chat line needs no caption.
             <FieldDescription className="absolute size-px overflow-hidden whitespace-nowrap [clip-path:inset(50%)]">
-              {messages.hint}
+              {hint}
             </FieldDescription>
           ) : null}
           <FieldError>{error}</FieldError>

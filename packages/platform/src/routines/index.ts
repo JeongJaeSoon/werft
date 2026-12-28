@@ -19,4 +19,9 @@ export {
   readRoutineSchedule,
   routineCounts,
 } from "./routine-schedule.ts";
-export { zonedTimeText } from "./zoned-time.ts";
+export {
+  clockNote,
+  localDateTimeAt,
+  resolvedTimeZone,
+  zonedTimeText,
+} from "./zoned-time.ts";

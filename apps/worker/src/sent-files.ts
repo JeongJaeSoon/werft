@@ -25,14 +25,21 @@ const SEND_FILES_TOOL = "mcp__werft__send_files";
 export function pathRefusal(
   tool: string,
   input: Record<string, unknown>,
-  scrubber: Pick<SecretScrubber, "scrub"> | undefined,
+  scrubber: Pick<SecretScrubber, "refuses"> | undefined,
 ): string | null {
   if (tool !== SEND_FILES_TOOL || scrubber === undefined) return null;
   const paths = Array.isArray(input.paths) ? input.paths : [];
-  return paths.some(
-    (path) => typeof path === "string" && scrubber.scrub(path) !== path,
-  )
-    ? "Refused: the path of one of these files has a value this session was given as a secret, and such a file is not posted. None of them was taken. Say in your answer that a file stays in the session, without its name."
+  const held = (path: unknown) => {
+    if (typeof path !== "string") return false;
+    try {
+      return scrubber.refuses(path);
+    } catch {
+      // Not checked is not clean.
+      return true;
+    }
+  };
+  return paths.some(held)
+    ? "Refused: the path of one of these files has what looks like a secret in it, and such a file is not posted. None of them was taken. Say in your answer that a file stays in the session, without its name."
     : null;
 }
 
@@ -114,7 +121,7 @@ export function sentFileCheck(options: {
   };
   return async (
     scope: WorkerScope,
-    scrubber: Pick<SecretScrubber, "scrub">,
+    scrubber: Pick<SecretScrubber, "refuses">,
     cancelled: () => boolean,
   ): Promise<void> => {
     if (!known) return;
@@ -132,7 +139,7 @@ export function sentFileCheck(options: {
               : await scanFile(
                   { name: basename(path), bytes },
                   {
-                    finds: (text) => scrubber.scrub(text) !== text,
+                    finds: (text, name) => scrubber.refuses(text, name),
                     pdfText: options.pdfText ?? pdfText,
                     deadline,
                     cancelled,

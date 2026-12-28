@@ -1,8 +1,53 @@
-import type { TurnSummary } from "@werft-ai/contracts";
+import {
+  TURN_AGENT_DELETED_REASON,
+  TURN_CODE_CHANNEL_ARCHIVED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_PERMISSION_REVOKED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_SLOT_YIELDED_REASON,
+  TURN_SOURCE_DELETED_REASON,
+  TURN_WORKER_DRAINED_REASON,
+  type TurnEventMessageKey,
+  type TurnSummary,
+} from "@werft-ai/contracts";
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import type { ChatItem } from "./session-chat.tsx";
 import type { SaveGoneOnFrom } from "./session-from-save.tsx";
 import { asks, type ChatLine } from "./session-handoff-lines.ts";
+
+/** The words of a turn, started or not, that lost what it ran on. */
+const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
+  [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
+  [TURN_CONVERSATION_HIDDEN_REASON]: "session.event.conversationHidden",
+  [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
+  [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
+  [TURN_CODE_CHANNEL_ARCHIVED_REASON]: "session.event.codeChannelArchived",
+};
+
+/** An interrupted turn that goes on by itself, or that an event line tells of. */
+const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_SLOT_YIELDED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_WORKER_DRAINED_REASON,
+]);
+
+/** The words of a turn that ended without a result and did not fail. */
+export function stoppedTurnKey(
+  turn: TurnSummary,
+): TurnEventMessageKey | undefined {
+  const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
+  if (taken) return taken;
+  if (turn.status === "cancelled") return "session.event.turnCancelled";
+  if (
+    turn.status === "interrupted" &&
+    !TOLD_ELSEWHERE.has(turn.terminal_reason)
+  )
+    return "session.event.turnStopped";
+}
 
 type ToolCallItem = Extract<ChatItem, { kind: "tool" }>;
 type ToolRun = { kind: "tools"; id: string; calls: ToolCallItem[] };

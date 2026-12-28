@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { gzipSync } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -26,6 +27,24 @@ function fontLicenses(): Plugin {
           fileName: `licenses/${font}-LICENSE.txt`,
           source: readFileSync(new URL(`${font}/LICENSE.txt`, fonts)),
         });
+      }
+    },
+  };
+}
+
+/**
+ * A `.gz` beside each script and stylesheet, which control-host sends to a
+ * browser that takes gzip (apps/control-host/src/api/web-dist.ts).
+ */
+function gzipCopies(): Plugin {
+  return {
+    name: "gzip-copies",
+    apply: "build",
+    writeBundle({ dir = "" }, bundle) {
+      for (const name of Object.keys(bundle)) {
+        if (!/\.(js|css)$/.test(name)) continue;
+        const file = resolve(dir, name);
+        writeFileSync(`${file}.gz`, gzipSync(readFileSync(file), { level: 9 }));
       }
     },
   };
@@ -63,6 +82,7 @@ export default defineConfig(({ mode }) => ({
     react(),
     tailwindcss(),
     fontLicenses(),
+    gzipCopies(),
     ...(mode === "demo" ? [demoEntry()] : []),
   ],
   // packages/ui resolves through a workspace symlink; without this a second

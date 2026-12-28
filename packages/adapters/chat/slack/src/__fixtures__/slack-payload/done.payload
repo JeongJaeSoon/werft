@@ -5,7 +5,7 @@
         {
           "elements": [
             {
-              "text": ":white_circle: *Handled*",
+              "text": "✅ *Handled*",
               "type": "mrkdwn"
             },
             {
@@ -23,7 +23,7 @@
         {
           "elements": [
             {
-              "text": ":white_circle: *対応済みです*",
+              "text": "✅ *対応済みです*",
               "type": "mrkdwn"
             },
             {
@@ -41,7 +41,7 @@
         {
           "elements": [
             {
-              "text": ":white_circle: *처리됐어요*",
+              "text": "✅ *처리됐어요*",
               "type": "mrkdwn"
             },
             {
@@ -60,7 +60,7 @@
       {
         "elements": [
           {
-            "text": ":white_circle: *Handled*",
+            "text": "✅ *Handled*",
             "type": "mrkdwn"
           }
         ],

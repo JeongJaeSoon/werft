@@ -8,7 +8,7 @@ const { render } = await setupDom();
 const { DangerZone, DangerZoneRow } = await import("../index.ts");
 
 describe("DangerZone", () => {
-  test("빨간 제목이 이름인 구역 하나에 빨간 테두리 목록으로 행을 둔다", () => {
+  test("빨간 제목이 이름인 구역 하나에 다른 카드와 같은 목록으로 행을 둔다", () => {
     const { getByRole } = render(
       <DangerZone title="위험 구역">
         <DangerZoneRow
@@ -23,7 +23,8 @@ describe("DangerZone", () => {
     const heading = getByRole("heading", { level: 2, name: "위험 구역" });
     expect(heading.className).toContain("text-destructive");
     const list = region.querySelector("ul");
-    expect(list?.className).toContain("border-destructive");
+    expect(list?.className).toContain("shadow-card");
+    expect(list?.className).not.toContain("destructive");
     // 64 above the zone, less the gap a flex parent already adds.
     expect(region.className).toContain(
       "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]",
@@ -112,7 +113,7 @@ describe("DangerZone", () => {
     for (const name of [
       "flex",
       "flex-col",
-      "gap-4",
+      "gap-(--werft-space-heading)",
       "[--werft-row-padding-x:var(--werft-space-4)]",
     ]) {
       expect(inner.className.split(" ")).toContain(name);
@@ -210,7 +211,7 @@ describe("DangerZone", () => {
     expect(button.textContent).toBe("삭제");
     const classes = button.className.split(" ");
     expect(classes).toContain("text-destructive");
-    expect(classes).toContain("border-[var(--werft-tone-danger-border)]");
+    expect(classes).toContain("shadow-control");
     expect(classes).not.toContain("bg-destructive-solid");
     expect(classes).not.toContain("text-destructive-foreground");
     // A RowAction: 28px, width from the label down to the 48px floor.

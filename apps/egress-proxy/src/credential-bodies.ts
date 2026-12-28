@@ -111,7 +111,7 @@ export function arrivingBody(
       };
       if (signal.aborted) return stop();
       signal.addEventListener("abort", stop, { once: true });
-      void (async () => {
+      (async () => {
         try {
           for (;;) {
             const next = await arrivingWithin(reader.read(), idleMs);
@@ -135,7 +135,8 @@ export function arrivingBody(
         } finally {
           signal.removeEventListener("abort", stop);
         }
-      })();
+        // The stream had ended another way already.
+      })().catch(() => {});
     },
     cancel(reason) {
       over = true;

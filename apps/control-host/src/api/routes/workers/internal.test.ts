@@ -14,7 +14,7 @@ import { enrolledRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
 import { createApiApp } from "../../app.ts";
 import { registerInternalApiRoutes } from "./internal.ts";
 
-const RUNTIME_BEARER = ["runtime", "bearer", "0123456789abcdef"].join("-");
+const RUNTIME_BEARER = crypto.randomUUID();
 
 // Anything past authentication is a route that answered without a bearer.
 function unreachable(family: string): never {

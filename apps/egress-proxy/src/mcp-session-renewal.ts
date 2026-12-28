@@ -1,5 +1,4 @@
-import type { Authorized } from "./credential.ts";
-import type { EgressGrant } from "./credential-grant.ts";
+import type { Authorized, EgressGrant } from "./credential-grant.ts";
 import type { McpCall } from "./credential-route.ts";
 import {
   MCP_SESSION_HEADER,

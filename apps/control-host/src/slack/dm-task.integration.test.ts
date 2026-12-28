@@ -583,7 +583,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
         botToken,
         consoleOrigin: null,
       }),
-      sharingOf: async () => null,
+      sharingOf: async () => "internal",
       logger,
       consoleOrigin: null,
       batchSize: 10,
@@ -792,6 +792,12 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       });
       // Queued as the receive path queues it, not sent at once.
       expect(ephemerals()).toEqual([]);
+      // A turn led to it: an emergency stop of the agent ends it.
+      const [queued] = await db
+        .select({ body: schema.slackOutbox.body })
+        .from(schema.slackOutbox)
+        .where(eq(schema.slackOutbox.kind, "notice"));
+      expect(queued?.body).not.toHaveProperty("under_stop");
       await sendOutbox();
       expect(ephemerals()).toMatchObject([
         { channelId: DM_CHANNEL, userId: PERSON, threadTs: "100.000100" },

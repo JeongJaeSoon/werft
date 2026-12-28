@@ -65,6 +65,7 @@ function harness(
     if (options.fail) throw options.fail;
   };
   const api: GitHubApi = {
+    history: {} as GitHubApi["history"],
     maxBodyLength: 65_536,
     getRepository: async () => {
       throw new Error("not used");
@@ -425,6 +426,40 @@ describe("dispatching a workflow", () => {
       );
       expect(receipts.at(-1)?.result).toMatchObject({ status });
       expect(receipts.at(-1)?.result?.unanswered).toBe(unanswered);
+    },
+  );
+
+  test.each([
+    ["GitHub fails", { fail: new GitHubCallError("run", 502, "req-1") }],
+    [
+      "it waited too long to be sent",
+      { fail: new GitHubCallError("run", null, null, null, null, true) },
+    ],
+    [
+      "its text could not be checked",
+      {
+        scanAnswer: () => ({ kind: "failed", reason: "tool_failed" }) as const,
+      },
+    ],
+  ])(
+    "a write not taken because %s is no request to send again",
+    async (_, options) => {
+      const { service } = harness(options);
+      const write =
+        "fail" in options
+          ? service.dispatch(actor, SESSION, {
+              workflow: "ci.yml",
+              ref: "main",
+            })
+          : service.review(actor, SESSION, 12, {
+              event: "COMMENT",
+              commit_id: HEAD,
+              body: "Looks good",
+            });
+      await expect(write).rejects.toMatchObject({
+        code: "BACKEND_UNAVAILABLE",
+        retryable: false,
+      });
     },
   );
 

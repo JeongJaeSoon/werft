@@ -28,9 +28,11 @@ import {
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   WAITS_FOR_SESSION_REASON,
 } from "@werft-ai/contracts";
+import { isErrorCode } from "@werft-ai/contracts/errors";
 import {
   type AgentRun,
   type CheckpointLease,
+  CodedError,
   type EventCodec,
   type GitEnvironment,
   type ImageRuntime,
@@ -230,7 +232,7 @@ export type WorkerHostOptions = {
   memory?: {
     mount(scope: MemoryFilesRequest): Promise<string>;
     earlierDropped(): MemoryDropped | undefined;
-    turnStarts(access: MemoryAccess | undefined): void;
+    turnStarts(access: MemoryAccess | undefined, writes?: string): void;
     harvest(
       scope: Omit<MemoryHarvestRequest, "files" | "unread">,
     ): Promise<MemoryHarvested>;
@@ -254,7 +256,7 @@ export type WorkerHostOptions = {
    */
   sentFiles?: (
     scope: WorkerScope,
-    scrubber: Pick<SecretScrubber, "scrub">,
+    scrubber: Pick<SecretScrubber, "refuses">,
     cancelled: () => boolean,
   ) => Promise<void>;
   /** The git settings the claim's engine runs every git under. */
@@ -274,13 +276,16 @@ export type WorkerHostOptions = {
     token?: string,
   ) => Promise<boolean>;
   closeCredentialRelay?: () => void;
-  /** Points the engine's package managers at the claim's packages route. */
+  /**
+   * Points the engine's package managers at the claim's packages route;
+   * returns the variables it takes besides the files.
+   */
   packageManagers?: (
     token: string,
     github?: { npm: string[]; rubygems: string[] },
     /** Go module paths fetched through the repository route (`GOPRIVATE`). */
     privateModules?: readonly string[],
-  ) => Promise<void>;
+  ) => Promise<Readonly<Record<string, string>>>;
   /** Puts what those managers download on the prepared workspace's volume. */
   packageDirectories?: () => Promise<void>;
   /** Leaves them removable by any version's worker, once the engine is gone. */
@@ -326,6 +331,28 @@ export function countStop(logger: WorkerLogger, ended: Stop | undefined): Stop {
     value: 1,
   });
   return stop;
+}
+
+/** Logs how a turn ended, a failed one with the error code it was stored with. */
+export function logFinalized(
+  logger: WorkerLogger,
+  turnId: string,
+  { status, reason }: Settlement,
+  errorCode: string | undefined,
+  startedAt: number,
+): void {
+  logger[status === "failed" ? "warn" : "info"]("worker.turn.finalized", {
+    turn_id: turnId,
+    status,
+    // The control plane's verification of the checkpoint, retries included.
+    finalize_ms: Math.round(performance.now() - startedAt),
+    ...(isErrorCode(errorCode) && {
+      error: new CodedError(
+        errorCode,
+        `The turn failed: ${reason ?? "no reason given"}`,
+      ),
+    }),
+  });
 }
 
 /** What a heartbeat tells of the transcript mirror, when the port keeps one. */
@@ -424,6 +451,8 @@ export type Turn = {
   timers: ReturnType<typeof setTimeout>[];
   turnId: string;
   uuid: string;
+  /** What the control host stored the failed turn with. */
+  errorCode?: string | undefined;
   spans: TurnSpans;
   phases: TurnPhases;
 };

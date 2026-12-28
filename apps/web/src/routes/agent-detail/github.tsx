@@ -507,7 +507,7 @@ function AllowAddDialog({
             </Text>
           </Field>
           {error ? <FieldError>{t(error)}</FieldError> : null}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div data-window-foot className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="ghost"

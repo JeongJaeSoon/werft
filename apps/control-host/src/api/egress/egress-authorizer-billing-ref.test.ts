@@ -15,8 +15,8 @@ import {
 } from "./egress-authorizer.ts";
 
 // Built here so no literal reads as a credential.
-const BEARER = ["billing", "ref", "authorizer", "bearer"].join("-");
-const WORKER_TOKEN = ["billing", "ref", "worker"].join("-");
+const BEARER = crypto.randomUUID();
+const WORKER_TOKEN = crypto.randomUUID();
 const UPSTREAM = { url: "https://upstream.invalid", headers: [] };
 const SAYS_REF = {
   [EGRESS_FEATURES_HEADER]: "registered-upstream,billing-ref",

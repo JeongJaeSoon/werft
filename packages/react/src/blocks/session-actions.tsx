@@ -9,18 +9,16 @@ import {
   MOVING_ADMISSION_STATES,
 } from "@werft-ai/contracts/admission-sets";
 import {
-  Badge,
   Button,
   ConfirmDialog,
   cn,
   formatTimestamp,
-  RowAction,
+  RequestStack,
   Text,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@werft-ai/ui";
-import { ChevronDown } from "lucide-react";
 import {
   type Dispatch,
   type ReactNode,
@@ -39,13 +37,11 @@ import {
   QuestionCard,
   shortSessionId,
 } from "../components/index.ts";
-import { useExpired, useExpiryFocus } from "../components/session/expiry.ts";
 import { useMe } from "../me.ts";
 import {
   type RecoveryChoice,
   type SessionControl,
   useAnswer,
-  useContinueTurn,
   useRecoveryDecision,
   useSendMessage,
   useSessionControl,
@@ -53,7 +49,10 @@ import {
 import { useSlowPending } from "../slow-pending.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
-import { useBlockText } from "./text.ts";
+import { PermissionRow, QuestionRow } from "./request-row.tsx";
+import { waitedWords } from "./request-words.tsx";
+import { SummaryQuestion } from "./summary-question.tsx";
+import { inputNamesOf, useBlockText } from "./text.ts";
 
 /**
  * What a reader can do to a session from these blocks: `control` is every
@@ -81,8 +80,10 @@ export interface SessionActionProps {
 /**
  * A permission request as the full card, as one line of a list, or as a
  * list line under its session's name (`heading`), the answer at its end.
+ * `composer` stacks every request, questions too, in one box on the session's
+ * message box.
  */
-export type ApprovalLayout = "card" | "row" | "summary";
+export type ApprovalLayout = "card" | "row" | "summary" | "composer";
 
 /**
  * Whether focus fell back to the page, as when its element was removed, or
@@ -126,113 +127,6 @@ const RUN_ENDED: ReadonlySet<SessionDetailData["status"]> = new Set([
 
 function Reason({ text }: { readonly text: string }) {
   return <p className="m-0 text-muted-foreground text-body">{text}</p>;
-}
-
-/**
- * A question as a list line: what it asks and until when, its form folded
- * below so every line in the list keeps one height until opened. The form
- * stays mounted while folded and keeps what was chosen.
- */
-function SummaryQuestion({
-  request,
-  heading,
-  badge,
-  meta,
-  messages,
-  children,
-}: {
-  readonly request: Extract<PendingRequest, { kind: "question" }>;
-  readonly heading: ReactNode;
-  readonly badge: string;
-  readonly meta: ReactNode;
-  readonly messages: {
-    readonly open: string;
-    readonly expires: string;
-    readonly expired: string;
-  };
-  readonly children: ReactNode;
-}) {
-  const formId = useId();
-  const formRef = useRef<HTMLDivElement>(null);
-  const focusOnOpen = useRef(false);
-  const [open, setOpen] = useState(false);
-  const expired = useExpired(request, Date.now());
-  // Expiry takes the line's toggle away; the form's own notice may be hidden.
-  const { noticeRef, within } = useExpiryFocus(expired);
-  const prompt = request.questions[0]?.prompt;
-
-  useEffect(() => {
-    if (open && focusOnOpen.current) {
-      formRef.current
-        ?.querySelector<HTMLElement>(
-          "button:not(:disabled), input:not(:disabled), textarea:not(:disabled)",
-        )
-        ?.focus();
-    }
-    focusOnOpen.current = false;
-  }, [open]);
-
-  return (
-    <>
-      <div
-        className="flex min-h-[var(--werft-row-min-height)] flex-wrap items-center justify-end gap-x-4 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
-        {...within}
-      >
-        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
-          <p className="m-0 flex min-w-0 items-center gap-2 font-medium text-control leading-5">
-            <span className="min-w-0 truncate">{heading}</span>
-            {/* One short word: the name gives way, never the badge. */}
-            <Badge variant="amber" className="shrink-0">
-              {badge}
-            </Badge>
-          </p>
-          {/* Open, the form below asks it in full. */}
-          {prompt === undefined || open ? null : (
-            <p className="m-0 truncate text-control leading-5">{prompt}</p>
-          )}
-          <p
-            ref={noticeRef}
-            tabIndex={expired ? -1 : undefined}
-            className="m-0 text-caption text-muted-foreground leading-4 [overflow-wrap:anywhere]"
-          >
-            {meta}
-            {meta === undefined ? null : <span aria-hidden="true"> · </span>}
-            {expired ? messages.expired : messages.expires}
-          </p>
-        </div>
-        {expired ? null : (
-          <RowAction
-            className="shrink-0"
-            once={false}
-            aria-expanded={open}
-            aria-controls={formId}
-            onClick={() => {
-              focusOnOpen.current = !open;
-              setOpen(!open);
-            }}
-          >
-            {messages.open}
-            <ChevronDown
-              className={cn(
-                "transition-transform motion-reduce:transition-none",
-                open && "rotate-180",
-              )}
-              aria-hidden="true"
-            />
-          </RowAction>
-        )}
-      </div>
-      <div
-        ref={formRef}
-        id={formId}
-        // Open past its expiry, the form stays: its notice takes the focus.
-        hidden={!open}
-        className="px-[var(--werft-row-padding-x)] pb-[var(--werft-row-padding-y)]"
-      >
-        {children}
-      </div>
-    </>
-  );
 }
 
 // Refusals that read the same on any host; the rest are the host's words.
@@ -281,70 +175,6 @@ export function useRefusal(refusal: SessionActionProps["refusal"]) {
     if (code) return t(`session.refused.${code}`);
     return refusal?.(error) ?? t("session.command.refused");
   };
-}
-
-/**
- * [Continue] under the notice of a turn its worker's lost lease cut off: one
- * new turn with that turn's input. The server judges who may press it as it
- * judges a message of theirs; the host stops drawing it once a later turn
- * follows, which a press itself queues.
- */
-export function ContinueTurn({
-  sessionId,
-  turnId,
-  label,
-  unavailable,
-  refusal,
-}: SessionActionProps & {
-  readonly sessionId: string;
-  readonly turnId: string;
-  /** Another name where a second button stands for the same turn. */
-  readonly label?: string;
-}) {
-  const { t } = useBlockText();
-  const resume = useContinueTurn(sessionId);
-  const refused = useRefusal(refusal);
-  const ref = useRef<HTMLButtonElement>(null);
-  const errorId = useId();
-  // A credential that may not send has nothing to press.
-  if (unavailable?.send !== undefined) return null;
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <Button
-        ref={ref}
-        type="button"
-        size="sm"
-        disabled={resume.isPending}
-        aria-describedby={resume.error ? errorId : undefined}
-        onClick={() => {
-          const page = ref.current?.ownerDocument;
-          resume.mutate(
-            { turnId },
-            {
-              // The button goes once the new turn is read; the field is
-              // where the reader goes on.
-              onSuccess: () =>
-                page
-                  ?.querySelector<HTMLElement>("textarea:not(:disabled)")
-                  ?.focus(),
-            },
-          );
-        }}
-      >
-        {label ?? t("session.chat.continue")}
-      </Button>
-      {resume.error ? (
-        <Text
-          id={errorId}
-          variant="meta"
-          role="alert"
-          className="text-destructive"
-        >
-          {refused(resume.error)}
-        </Text>
-      ) : null}
-    </div>
-  );
 }
 
 type RecoveryKey = "abandon" | "retryRestore" | "startFresh";
@@ -573,6 +403,8 @@ export function PendingAnswers({
   status,
   continueIn = "session",
   title,
+  typed = false,
+  joined = true,
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
@@ -606,12 +438,21 @@ export function PendingAnswers({
    */
   readonly title?: {
     readonly id: string;
-    readonly ref: Ref<HTMLHeadingElement>;
+    readonly ref?: Ref<HTMLHeadingElement>;
     readonly text: string;
   };
+  /** `composer`: the message box takes an answer of the reader's own. */
+  readonly typed?: boolean;
+  /** `composer`: a message box stands right under the requests. */
+  readonly joined?: boolean;
 }) {
   const { t, locale } = useBlockText();
   const summary = layout === "summary";
+  const stacked = layout === "composer";
+  // Those on the screen when the list first drew any; the rest came since.
+  const firstListed = useRef<ReadonlySet<string> | null>(null);
+  if (items.length > 0)
+    firstListed.current ??= new Set(items.map((one) => one.request_id));
   const [titleHeld, setTitleHeld] = useState(false);
   const Approval = layout === "card" ? ApprovalCard : ApprovalRow;
   const short = shortSessionId(sessionId);
@@ -704,6 +545,12 @@ export function PendingAnswers({
     answered.current = null;
     const next =
       nextRequest(root) ??
+      // The box under the requests is where the reader goes on.
+      (stacked
+        ? root
+            ?.closest("[data-slot=chat-foot]")
+            ?.querySelector<HTMLElement>("textarea:not(:disabled)")
+        : null) ??
       (announceSent
         ? noticeRef.current
         : // The notice line stays empty when the host announces the answer
@@ -713,7 +560,7 @@ export function PendingAnswers({
             root?.querySelectorAll<HTMLElement>("li [tabindex='-1']") ?? [],
           ).find((notice) => notice.closest("[hidden]") === null));
     next?.focus();
-  }, [items, announceSent, busyId]);
+  }, [items, announceSent, busyId, stacked]);
 
   // The keyboard goes back to a refused answer's card, where its refusal is.
   useLayoutEffect(() => {
@@ -816,19 +663,7 @@ export function PendingAnswers({
     request.expired === true
       ? t("session.pending.expiredHeld")
       : t("session.pending.expires", { at });
-  const waited = (minutes: number) => {
-    const hours = Math.floor(minutes / 60);
-    if (hours === 0)
-      return minutes === 0
-        ? t("session.pending.waitedNow")
-        : t("session.pending.waitedMinutes", { minutes });
-    return minutes % 60 === 0
-      ? t("session.pending.waitedHours", { hours })
-      : t("session.pending.waitedHoursMinutes", {
-          hours,
-          minutes: minutes % 60,
-        });
-  };
+  const waited = (minutes: number) => waitedWords(t, minutes);
   // A parked group expires together, at its earliest.
   const parkedUntil = items
     .filter((request) => request.state === "parked" && !request.expired)
@@ -883,6 +718,48 @@ export function PendingAnswers({
       }
     />
   );
+  const allow = (request: PendingRequest) => () =>
+    send({
+      request_id: request.request_id,
+      kind: "permission",
+      action: "allow",
+    });
+  const deny = (request: PendingRequest) => (text: string) =>
+    send({
+      request_id: request.request_id,
+      kind: "permission",
+      action: "deny",
+      ...(text ? { reason: text } : {}),
+    });
+  const stackedRow = (request: PendingRequest) => {
+    const shared = {
+      pending: busyId === request.request_id,
+      blocked: busyId !== undefined,
+      readOnly: reasonFor(request) !== undefined,
+      // Said once above the box when it holds for every request.
+      reason: reason === undefined ? reasonFor(request) : undefined,
+      error: errorFor(request),
+      expiredText: expiredFor(request),
+      arrived: firstListed.current?.has(request.request_id) === false,
+    };
+    return request.kind === "permission" ? (
+      <PermissionRow
+        {...shared}
+        request={request}
+        onAllow={allow(request)}
+        onDeny={deny(request)}
+      />
+    ) : (
+      <QuestionRow
+        {...shared}
+        request={request}
+        typed={typed}
+        onSubmit={(answers) =>
+          send({ request_id: request.request_id, kind: "question", answers })
+        }
+      />
+    );
+  };
   // An error shows on its card; once the card is gone, it shows here.
   const shownHere =
     outcome !== null &&
@@ -909,7 +786,11 @@ export function PendingAnswers({
         className={
           summary
             ? "px-[var(--werft-row-padding-x)] [&:not(:empty)]:pt-[var(--werft-row-padding-y)]"
-            : undefined
+            : // The row that went says it was answered; the words are for whom
+              // cannot see that, and for the keyboard when it lands here.
+              stacked && shownHere && outcome?.kind === "notice"
+              ? "not-focus:sr-only"
+              : undefined
         }
       />
       {reason === undefined || summary ? null : <Reason text={reason} />}
@@ -932,7 +813,29 @@ export function PendingAnswers({
           {t("session.pending.empty")}
         </p>
       ) : null}
-      {drawnItems.length === 0 ? null : (
+      {drawnItems.length === 0 ? null : stacked ? (
+        <RequestStack
+          hidden={items.length === 0}
+          joined={joined}
+          count={
+            items.length > 1
+              ? t("request.waiting", { count: items.length })
+              : undefined
+          }
+        >
+          <ul className="m-0 flex list-none flex-col divide-y p-0">
+            {drawnItems.map((request) => (
+              <li
+                key={request.request_id}
+                data-request={request.request_id}
+                hidden={request === going}
+              >
+                {stackedRow(request)}
+              </li>
+            ))}
+          </ul>
+        </RequestStack>
+      ) : (
         <ul
           className={cn(
             "m-0 flex list-none flex-col p-0",
@@ -981,11 +884,7 @@ export function PendingAnswers({
                       once: t("session.pending.classifierOnce"),
                     },
                     input: t("session.answer.input"),
-                    inputNames: {
-                      tool: t("session.input.tool"),
-                      change: t("session.input.change"),
-                      reason: t("session.input.reason"),
-                    },
+                    inputNames: inputNamesOf(t),
                     expires: expiresFor(request),
                     expired: expiredFor(request),
                     waited,
@@ -998,21 +897,8 @@ export function PendingAnswers({
                     denyReason: t("session.answer.denyReason"),
                     denyReasonOpen: t("session.answer.denyReasonOpen"),
                   }}
-                  onAllow={() =>
-                    send({
-                      request_id: request.request_id,
-                      kind: "permission",
-                      action: "allow",
-                    })
-                  }
-                  onDeny={(text) =>
-                    send({
-                      request_id: request.request_id,
-                      kind: "permission",
-                      action: "deny",
-                      ...(text ? { reason: text } : {}),
-                    })
-                  }
+                  onAllow={allow(request)}
+                  onDeny={deny(request)}
                 />
               ) : summary ? (
                 <SummaryQuestion
@@ -1128,12 +1014,20 @@ export interface SessionControlsProps extends SessionActionProps {
   readonly endsToo?: string | undefined;
   /** Drawn before the commands, on their line. */
   readonly lead?: ReactNode;
+  /**
+   * `head`: the one of pause and resume it takes now, in the session's head.
+   * `tab`: the others, at the details tab's foot. Absent, all of them.
+   */
+  readonly at?: "head" | "tab" | undefined;
 }
 
-/** The session's commands at its details tab's foot, each with its label. */
+const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
+
+/** The session's commands, each with its label. */
 export function SessionControls({
   session,
   lead,
+  at,
   unavailable,
   refusal,
   onRestarted,
@@ -1155,7 +1049,10 @@ export function SessionControls({
   const confirming = confirmingFor?.id === session.id;
   const confirmingOn = confirmingFor?.on ?? session.admission_state;
   const reason = unavailable?.control;
-  const actions = actionsFor(session);
+  const actions = actionsFor(session).filter(
+    (action) =>
+      at === undefined || HEAD_ACTIONS.includes(action) === (at === "head"),
+  );
   const actionSet = actions.join(" ");
   const groupRef = useRef<HTMLDivElement>(null);
   const outcomeRef = useRef<HTMLOutputElement>(null);
@@ -1298,11 +1195,18 @@ export function SessionControls({
           {actions.length === 0 ? null : group}
         </div>
         {/* No say in the width: a long outcome would widen the panel's
-            column right after a press. */}
+            column right after a press. In the head the state itself tells a
+            command that was taken, so only a refusal is drawn. */}
         <OutcomeLine
           ref={outcomeRef}
           outcome={outcome}
-          className="w-0 min-w-full"
+          className={
+            at !== "head"
+              ? "w-0 min-w-full"
+              : outcome?.kind === "error"
+                ? "max-w-64"
+                : "not-focus:sr-only"
+          }
         />
       </div>
       <ConfirmDialog
@@ -1331,7 +1235,13 @@ export function SessionComposer({
   onDraftChange,
   waitsAfterDrain = false,
   startsOver = false,
+  question,
+  joined = false,
 }: SessionActionProps & {
+  /** The question that waits: what is typed is its answer, not a message. */
+  readonly question?: Extract<PendingRequest, { kind: "question" }> | undefined;
+  /** What waits for an answer stands right on the box. */
+  readonly joined?: boolean;
   readonly session: SessionDetailData;
   /** Drawn to send again the request a stopped session never answered. */
   readonly startsOver?: boolean;
@@ -1343,8 +1253,10 @@ export function SessionComposer({
   const { t } = useBlockText();
   const send = useSendMessage(session.id);
   const decide = useRecoveryDecision(session.id);
-  const sending = decide.isPending || send.isPending;
-  const failure = decide.error ?? send.error;
+  const answer = useAnswer(session.id);
+  const waits = question?.questions[0];
+  const sending = decide.isPending || send.isPending || answer.isPending;
+  const failure = decide.error ?? answer.error ?? send.error;
   const waiting = useSlowPending(sending);
   const refused = useRefusal(refusal);
   const [notice, setNotice] = useState<Outcome | null>(null);
@@ -1449,12 +1361,20 @@ export function SessionComposer({
         messages={{
           label: t("session.composer.label"),
           send: t("session.composer.send"),
+          keys: t("session.composer.keys"),
           hint: t(
             parked ? "session.composer.hintParked" : "session.composer.hint",
           ),
           queued: t("session.composer.queued"),
         }}
-        placeholder={t("session.composer.placeholder")}
+        placeholder={t(
+          waits === undefined
+            ? "session.composer.placeholder"
+            : waits.options.length === 0
+              ? "request.directOnly"
+              : "request.direct",
+        )}
+        joined={joined}
         stop={stop}
         value={draft}
         onValueChange={onDraftChange}
@@ -1467,6 +1387,21 @@ export function SessionComposer({
         onSend={(message) => {
           setNotice(null);
           const deliver = async () => {
+            if (question !== undefined && waits !== undefined) {
+              await answer.mutateAsync({
+                request_id: question.request_id,
+                kind: "question",
+                answers: [
+                  {
+                    question_id: waits.question_id,
+                    selected_option_ids: [],
+                    free_text: message,
+                  },
+                ],
+              });
+              setNotice({ kind: "sent", text: t("session.answer.sent") });
+              return;
+            }
             // Only a session waiting on recovery opens the new context with
             // the message itself.
             if (startsOver && session.admission_state === "stopped") {

@@ -189,7 +189,7 @@ describe("writeLaunchPlans", () => {
       {
         level: "error",
         message: "Launch plan not written",
-        fields: { session_id: "a", error: "write refused" },
+        fields: { session_id: "a", error: new Error("write refused") },
       },
     ]);
   });

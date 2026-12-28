@@ -45,6 +45,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { setWorkspaceStopped } from "./access-control/workspace-stop.ts";
 import {
   createPostgresEgressForwardRead,
@@ -116,6 +117,7 @@ import type { SessionThreadNotices } from "./sessions/thread-notices.ts";
 import { unsavedAtPoll } from "./sessions/unsaved-leave.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
+import { createPostgresSurfaceBindingStore } from "./surface/surface-bindings.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import {
   fixtureTeam,
@@ -1198,46 +1200,62 @@ describe("who is told", () => {
   });
 
   test("the agent's admins once, when who asked is no longer a member; one who cannot see the session gets the agent, the time and the kinds of work alone", async () => {
-    const w = await world();
-    await linkSlack(w, w.admin);
-    const s = await working(w);
-    await narrow(s);
-    await called(s, await trackerServer(w), "create_issue");
-    await db
-      .update(turns)
-      .set({ forwardAllowedAt: new Date() })
-      .where(eq(turns.id, s.turnId));
-    const receiptId = await end(s, "terminate");
-    await leaves(w, w.requester);
-    expect(await pass()).toBe(1);
-    expect(await pass()).toBe(0);
-    expect(await told(receiptId)).toEqual([
-      { userId: idOf(w.admin), as: "agent_admin", way: "slack" },
-    ]);
-    const { createdAt } = await endingOf(receiptId);
-    const [dm, ...more] = await dmsOf(w);
-    expect(more).toEqual([]);
-    expect(dm?.sessionId).toBeNull();
-    expect((dm?.body as { text: string }).text.split("\n")).toEqual([
-      "A session of builder was closed. The work in progress may already have taken effect outside. I could not confirm whether it finished.",
-      `Time: ${slackDateTime(createdAt)}`,
-      "Work in progress: Call to an outside tool, Request to an outside address",
-      "You cannot see this session, so nothing else of it is here.",
-    ]);
-    await db
-      .update(slackOutbox)
-      .set({ status: "failed" })
-      .where(eq(slackOutbox.agentId, w.agentId));
-    expect(await inbox(w, w.admin)).toMatchObject([
-      {
-        sessionId: null,
-        as: "agent_admin",
-        agentName: "builder",
-        session: null,
-        endedAt: createdAt,
-        workKinds: ["tool", "other"],
-      },
-    ]);
+    for (const hide of [narrow, (s: Working) => inPrivateChannel(s, [])]) {
+      const w = await world();
+      await linkSlack(w, w.admin);
+      const s = await working(w);
+      await hide(s);
+      await called(s, await trackerServer(w), "create_issue");
+      await db
+        .update(turns)
+        .set({ forwardAllowedAt: new Date() })
+        .where(eq(turns.id, s.turnId));
+      const receiptId = await end(s, "terminate");
+      await leaves(w, w.requester);
+      expect(await pass()).toBe(1);
+      expect(await pass()).toBe(0);
+      expect(await told(receiptId)).toEqual([
+        { userId: idOf(w.admin), as: "agent_admin", way: "slack" },
+      ]);
+      const { createdAt } = await endingOf(receiptId);
+      const [dm, ...more] = await dmsOf(w);
+      expect(more).toEqual([]);
+      // A row that names no session goes out with no link to it.
+      expect(dm?.sessionId).toBeNull();
+      expect(dm?.body).toEqual({
+        tells: expect.any(String),
+        text: [
+          "A session of builder was closed. The work in progress may already have taken effect outside. I could not confirm whether it finished.",
+          `Time: ${slackDateTime(createdAt)}`,
+          "Work in progress: Call to an outside tool, Request to an outside address",
+          "You cannot see this session, so nothing else of it is here.",
+        ].join("\n"),
+        locale: "en",
+        approver_as: "agent_admin",
+      });
+      // The session's own read, should they come by its address.
+      expect(
+        await createPostgresSessionShareStore(db).visibleTo(
+          w.workspaceId,
+          s.sessionId,
+          { userId: idOf(w.admin), apiKeyId: null, agentIds: [w.agentId] },
+        ),
+      ).toBe(false);
+      await db
+        .update(slackOutbox)
+        .set({ status: "failed" })
+        .where(eq(slackOutbox.agentId, w.agentId));
+      expect(await inbox(w, w.admin)).toMatchObject([
+        {
+          sessionId: null,
+          as: "agent_admin",
+          agentName: "builder",
+          session: null,
+          endedAt: createdAt,
+          workKinds: ["tool", "other"],
+        },
+      ]);
+    }
   });
 
   test("the workspace's admins in the inbox alone, when the agent has no admin either", async () => {
@@ -1545,24 +1563,26 @@ describe("who is told", () => {
     ]);
   });
 
-  test("where only Slack can say they are still a member, the message has Slack asked first", async () => {
-    const w = await world();
-    await linkSlack(w, w.requester);
-    const s = await working(w);
-    await inPrivateChannel(s, null);
-    await called(s, await trackerServer(w), "create_issue");
-    await end(s, "terminate");
-    await pass();
-    const [dm] = await dmsOf(w);
-    expect(dm).toMatchObject({
-      sessionId: s.sessionId,
-      body: {
-        member_of: {
-          user_id: idOf(w.requester),
-          channels: [{ agent_id: w.agentId, channel_id: "C0PRIVATE" }],
+  test("a private channel's work names the channel to ask Slack of, with or without a cached list", async () => {
+    for (const known of [false, true]) {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      await inPrivateChannel(s, known ? [slackIdOf(w.requester)] : null);
+      await called(s, await trackerServer(w), "create_issue");
+      await end(s, "terminate");
+      await pass();
+      const [dm] = await dmsOf(w);
+      expect(dm).toMatchObject({
+        sessionId: s.sessionId,
+        body: {
+          member_of: {
+            user_id: idOf(w.requester),
+            channels: [{ agent_id: w.agentId, channel_id: "C0PRIVATE" }],
+          },
         },
-      },
-    });
+      });
+    }
   });
 });
 
@@ -1896,6 +1916,102 @@ describe("a turn its worker ended on a request that expired", () => {
     ]);
   });
 
+  test.each<
+    [
+      string,
+      (s: Working) => Promise<unknown>,
+      (s: Working) => Promise<unknown>,
+      unknown,
+    ]
+  >([
+    [
+      "a request that expired",
+      (s) => expire(s),
+      async (s) =>
+        (
+          await db
+            .select({ payload: events.payload })
+            .from(events)
+            .where(
+              and(
+                eq(events.sessionId, s.sessionId),
+                sql`${events.payload}->>'subtype' = 'input_wait'`,
+              ),
+            )
+        ).map(({ payload }) => (payload as { stage: string }).stage),
+      ["ended"],
+    ],
+    [
+      "work an ended session left unconfirmed",
+      async (s) => {
+        await end(s, "terminate");
+        await pass();
+      },
+      async (s) =>
+        (await unconfirmedWorkOf(db, s.sessionId)).map(({ kind }) => kind),
+      ["tool"],
+    ],
+  ])(
+    "[보안] the direct message of %s goes neither under an emergency stop of the session's channel nor after it; the session and the inbox say it",
+    async (_, happen, inSession, says) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      await inPrivateChannel(s, []);
+      await inThread(s);
+      await calling(s);
+      await happen(s);
+      const dms = () =>
+        db
+          .select({
+            id: slackOutbox.id,
+            to: slackOutbox.channelId,
+            status: slackOutbox.status,
+            code: slackOutbox.errorCode,
+          })
+          .from(slackOutbox)
+          .where(
+            and(
+              eq(slackOutbox.agentId, w.agentId),
+              eq(slackOutbox.kind, "approval_dm"),
+            ),
+          );
+      const to = slackIdOf(w.requester);
+      expect(await dms()).toMatchObject([{ to, status: "pending" }]);
+
+      const [bound] = await db
+        .select({ id: surfaceBindings.id })
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.agentId, w.agentId));
+      const channel = {
+        principal: await person(db, w.workspaceId, "admin"),
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        bindingId: String(bound?.id),
+        reason: "a drill",
+      };
+      const channels = createPostgresSurfaceBindingStore(db);
+      const goes = async () => {
+        const [dm] = await dms();
+        const claimed = await createPostgresSlackOutboxStore(db).claim({
+          limit: 100,
+          leaseMs: 60_000,
+        });
+        return claimed.some(({ id }) => id === dm?.id);
+      };
+      const ended = [{ to, status: "failed", code: "emergency_stopped" }];
+      expect((await channels.emergencyStop(channel)).outcome).toBe("stopped");
+      expect(await goes()).toBe(false);
+      expect(await dms()).toMatchObject(ended);
+      expect((await channels.endEmergencyStop(channel)).outcome).toBe("ended");
+      expect(await goes()).toBe(false);
+      expect(await dms()).toMatchObject(ended);
+
+      expect(await inbox(w, w.requester)).toHaveLength(1);
+      expect(await inSession(s)).toEqual(says);
+    },
+  );
+
   test("a line in the thread its person is in tells them, and is in the inbox instead when Slack did not take it", async () => {
     const w = await world();
     await linkSlack(w, w.requester);
@@ -1988,7 +2104,7 @@ describe("a turn its worker ended on a request that expired", () => {
     ]);
   });
 
-  test("a person no longer a member is told nowhere, and the agent's admin is, though the thread has a line", async () => {
+  test("a person no longer a member is told nowhere, and the thread calls the agent's admin instead", async () => {
     const w = await world();
     await linkSlack(w, w.requester);
     await linkSlack(w, w.admin);
@@ -1997,9 +2113,11 @@ describe("a turn its worker ended on a request that expired", () => {
     await calling(s);
     await leaves(w, w.requester);
     await expire(s);
-    expect((await lines(w)).map(({ to }) => to)).toEqual([slackIdOf(w.admin)]);
+    expect(await inTheThread(w)).toEqual([SAID.approvalWaitCut]);
+    expect(await lines(w)).toEqual([]);
     expect(await inbox(w, w.requester)).toEqual([]);
-    await slackRefuses(w, "approval_dm");
+    expect(await inbox(w, w.admin)).toEqual([]);
+    await slackRefuses(w, "failure_notice");
     expect(await inbox(w, w.admin)).toHaveLength(1);
   });
 
@@ -2061,7 +2179,7 @@ describe("a turn its worker ended on a request that expired", () => {
     expect(await inbox(w, w.requester)).toEqual([]);
   });
 
-  test("the agent's admins are told once each when who asked is no longer a member, the expired request first", async () => {
+  test("the agent's admins are told once each, by the expired request's line, when who asked is no longer a member", async () => {
     const w = await world();
     await linkSlack(w, w.admin);
     const s = await working(w);
@@ -2069,18 +2187,7 @@ describe("a turn its worker ended on a request that expired", () => {
     await leaves(w, w.requester);
     await expire(s);
     expect(await lines(w)).toEqual([
-      {
-        to: slackIdOf(w.admin),
-        text: endingNoticeText(DEFAULT_USER_LOCALE, {
-          cause: "wait_expired",
-          as: "agent_admin",
-          agentName: "builder",
-          session: { title: "Fix the build" },
-          sessionId: s.sessionId,
-          endedAt: "",
-          kinds: [],
-        }),
-      },
+      { to: slackIdOf(w.admin), text: SAID.approvalWaitCut },
     ]);
   });
 

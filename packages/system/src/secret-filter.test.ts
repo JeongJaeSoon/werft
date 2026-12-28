@@ -1,0 +1,612 @@
+import { describe, expect, test } from "bun:test";
+import { Filter } from "@94soon/secret-filter";
+import {
+  fakeBytes,
+  fakeOfEveryRule,
+  fakeSecret,
+  fakeWerftToken,
+  whileChecksFail,
+  whileFinding,
+  workFor,
+} from "@werft-ai/testkit/secret-shapes";
+import {
+  type Found,
+  findLiterals,
+  findSecrets,
+  INLINE_LIMIT_MS,
+  inOneLimit,
+  rulePathOf,
+  SecretFilterError,
+  type SecretUse,
+} from "./secret-filter.ts";
+import { WERFT_RULES } from "./secret-rules.ts";
+
+const word = (label: string) => fakeBytes(label, 24).toString("base64url");
+const covers = (found: readonly Found[], start: number, end: number) =>
+  found.some((item) => item.start <= start && item.end >= end);
+
+const PACKAGE_RULES = fakeOfEveryRule();
+
+describe("the rules of the package", () => {
+  // Alone, in the order of the list: a rule switched off fails under its name.
+  test.each(PACKAGE_RULES.map((fake) => [fake.name, fake] as const))(
+    "%s finds its key, and nothing of that name is found without it",
+    (name, { text, path }) => {
+      const where = path === undefined ? {} : { path };
+      const names = (filter: Filter) =>
+        filter.find(text, where).map(({ rule }) => rule);
+      expect(names(new Filter(WERFT_RULES))).toContain(name);
+      const without = `title = 'x'\n[extend]\nuseDefault = true\ndisabledRules = ['${name}']`;
+      expect(names(new Filter([without]))).not.toContain(name);
+    },
+  );
+
+  test("what goes to a repository is refused for every rule of gitleaks and every key", () => {
+    const filter = new Filter();
+    const seen = { gitleaks: 0, key: 0, setting: 0, rest: 0 };
+    for (const another of [0, 1, 2]) {
+      for (const { name, text, path, start, end } of fakeOfEveryRule(another)) {
+        const where = path === undefined ? {} : { path };
+        const own = filter.find(text, where).find(({ rule }) => rule === name);
+        const kind =
+          own?.origin === "gitleaks"
+            ? "gitleaks"
+            : own?.class === "key"
+              ? "key"
+              : own?.class === "assigned"
+                ? "setting"
+                : "rest";
+        seen[kind] += 1;
+        const found = (use: SecretUse) =>
+          path === undefined
+            ? covers(findSecrets(text, use), start, end)
+            : findSecrets(text, use, where).length > 0;
+        if (kind !== "rest") {
+          expect([name, "file", found("file")]).toEqual([name, "file", true]);
+        }
+        if (kind === "gitleaks" || kind === "key") {
+          expect([name, "code", found("code")]).toEqual([name, "code", true]);
+        }
+        if (own?.class === "key" && path === undefined) {
+          for (const use of ["shapes", "answer", "log"] as const) {
+            expect([name, use, found(use)]).toEqual([name, use, true]);
+          }
+        }
+      }
+    }
+    expect(seen.gitleaks).toBeGreaterThan(600);
+    expect(seen.key).toBeGreaterThan(0);
+    expect(seen.setting).toBeGreaterThan(0);
+  });
+});
+
+const long = word("long");
+const jsonWord = Buffer.from(
+  JSON.stringify({ sub: "ada", iat: 1_700_000_000 }),
+).toString("base64url");
+const privateKey = fakeSecret("private-key");
+const host = "git.example.com/a";
+
+/** A UUID of enough different digits for the rule, which asks for some. */
+const uuid = (label: string): string => {
+  const hex = fakeBytes(label, 16).toString("hex");
+  if (new Set(hex).size < 13) return uuid(`${label}+`);
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+};
+
+/** For each rule of ours, a text that only it reads. */
+const OURS: Record<string, string> = {
+  "werft-token": `see ${fakeWerftToken("wec_")}`,
+  "werft-mcp-grant": `v1.${jsonWord}.${long}`,
+  "vendor-prefix": `E_${fakeSecret("github-pat").slice(0, 24)}`,
+  "vendor-length": `E_${fakeSecret("npm-access-token")}`,
+  "web-token": `E_${fakeSecret("jwt")}`,
+  "private-key-block": privateKey
+    .slice(0, privateKey.lastIndexOf("-----END"))
+    .trimEnd(),
+  "url-token": `https://${long}@${host}`,
+  "bracketed-value": `Bearer <${long}>`,
+  "bearer-value": `Bearer a#${long}`,
+  "header-value": `Authorization: ${long.slice(0, 9)} ${long.slice(9)}`,
+  "inline-header": `> sent authorization: ${long} today`,
+  "value-after-words": `password: it is now ${long} for all`,
+  "named-value": `password=$'${fakeSecret("strong-password")}'`,
+  "quoted-header": `curl -H 'X-Api-Key: ${long.slice(0, 9)} ${long.slice(9)}'`,
+  "next-line-value": `password:\n  ${long}\n`,
+  "log-url-login": `https://ada@${host}`,
+  "log-bearer": "Bearer abc",
+  "inline-value": `12:password: ${fakeSecret("strong-password")} # old`,
+  "generic-id-value": `creds_id = "${uuid("id")}"`,
+};
+
+describe("the rules of Werft", () => {
+  const ids = [...WERFT_RULES.matchAll(/^id = '([^']+)'$/gm)].map(
+    ([, id]) => id ?? "",
+  );
+
+  test("each has a text here that only it reads", () => {
+    expect(Object.keys(OURS).sort()).toEqual([...ids].sort());
+  });
+
+  test.each(Object.entries(OURS))(
+    "%s finds what no other rule does",
+    (id, text) => {
+      const without = WERFT_RULES.split(/\n\n(?=\[\[)/)
+        .filter((block) => !block.includes(`\nid = '${id}'\n`))
+        .join("\n\n")
+        .replace(`'''${id}''', `, "");
+      expect(without.length).toBeLessThan(WERFT_RULES.length);
+      const found = (rules: string) =>
+        new Filter(rules)
+          .find(text)
+          // A guess counts for its own rule alone.
+          .filter((item) => item.class !== "guess" || item.rule === id);
+      const own = found(WERFT_RULES).find(({ rule }) => rule === id);
+      if (own === undefined) throw new Error(`${id} found nothing`);
+      expect(covers(found(without), own.start, own.end)).toBe(false);
+    },
+  );
+});
+
+describe("a setting in what a tool was given and gave back", () => {
+  const lines: Record<string, (name: string, value: string) => string> = {
+    grep: (name, value) => `a/b.yml:12:  ${name}: ${value}`,
+    diff: (name, value) => `-${name}: x\n+${name}: ${value}`,
+    "numbered lines": (name, value) => `     3→${name}: ${value}\n     4→b: 1`,
+    comment: (name, value) => `// ${name}: ${value}`,
+    log: (name, value) => `10:00:00 INFO ${name}: ${value}`,
+    echo: (name, value) => `echo ${name}: ${value} >> a.yml`,
+    "a line in a command": (name, value) =>
+      `printf "a: b\\n${name}: ${value}\\nc: 1\\n"`,
+    "a quoted value in one": (name, value) =>
+      `node -e "f('${name}: \\"${value}\\"')"`,
+    object: (name, value) => `f({ a: 1, ${name}: '${value}', b: 2 })`,
+    "a mapping on one line": (name, value) => `{a: 1, ${name}: ${value}}`,
+    list: (name, value) => `- **${name}:** ${value}`,
+    sentence: (name, value) => `${name}: ${value} 입니다.`,
+  };
+
+  test.each(Object.entries(lines))("is hidden: %s", (what, line) => {
+    for (const [at, name] of ["password", "DB_PASSWORD", "api_key"].entries()) {
+      for (const value of [
+        fakeSecret("strong-password", at),
+        word(`${what} ${at}`),
+      ]) {
+        const text = line(name, value);
+        const start = text.lastIndexOf(value);
+        const found = findSecrets(text, "answer");
+        expect(covers(found, start, start + value.length)).toBe(true);
+      }
+    }
+  });
+
+  test("is left when it is a word, a name in code, a number or a date", () => {
+    for (const value of [
+      "required",
+      "sha256-hashed",
+      "clientSecretOf",
+      "hashToken(input.token)",
+      "options.credential.accessToken,",
+      "2026-12-27",
+    ]) {
+      for (const line of Object.values(lines)) {
+        const text = line("password", value);
+        const found = findSecrets(text, "answer").filter(
+          ({ rule }) => rule === "inline-value",
+        );
+        expect([text, found]).toEqual([text, []]);
+      }
+    }
+  });
+});
+
+describe("a setting in what a person or an agent writes", () => {
+  const forms: Record<string, (name: string, value: string) => string> = {
+    line: (name, value) => `${name}: ${value}`,
+    "in the middle": (name, value) => `Done. ${name}: ${value} is ready.`,
+    bold: (name, value) => `**${name}:** ${value}`,
+    "a bold name": (name, value) => `**${name}**: ${value}`,
+    "a bold value": (name, value) => `${name}: **${value}**`,
+    code: (name, value) => `${name}: \`${value}\``,
+    "all code": (name, value) => `\`${name}\`: \`${value}\``,
+    quoted: (name, value) => `${name}: "${value}"`,
+    equals: (name, value) => `${name} = ${value}`,
+    "a table": (name, value) => `| ${name}: | ${value} |`,
+    "the next line": (name, value) => `${name}:\n${value}\n\nKeep it.`,
+    "code on the next line": (name, value) => `${name}:\n\`${value}\`\n`,
+    "after an empty line": (name, value) => `${name}:\n\n${value}\n`,
+    "a block of code": (name, value) =>
+      `${name}:\n\`\`\`\n${value}\n\`\`\`\nKeep it.`,
+    "a named block after an empty line": (name, value) =>
+      `${name}:\n\n\`\`\`text\n${value}\n\`\`\`\n`,
+    "a few words on": (name, value) => `${name}: the new one is ${value}`,
+    Korean: (name, value) => `새 ${name}: ${value} 입니다`,
+    Japanese: (name, value) => `新しい${name}: ${value} です`,
+  };
+
+  test.each(Object.entries(forms))(
+    "is hidden, however its name is written: %s",
+    (what, form) => {
+      for (const name of [
+        "API key",
+        "Secret access key",
+        "private-key",
+        "auth token",
+        "Client secret",
+        "api_key",
+        "apiKey",
+        "PASSWORD",
+        "Cookie",
+        "authorization",
+      ]) {
+        for (const value of [
+          fakeBytes(`${what} ${name}`, 16).toString("hex"),
+          fakeBytes(`${what} ${name}`, 30).toString("base64url"),
+        ]) {
+          const text = form(name, value);
+          const start = text.indexOf(value);
+          for (const use of ["answer", "log", "file"] as const) {
+            const found = findSecrets(text, use);
+            const hidden = covers(found, start, start + value.length);
+            expect([name, use, hidden]).toEqual([name, use, true]);
+          }
+        }
+      }
+    },
+  );
+
+  test("all of a header with a scheme or several pairs is hidden", () => {
+    for (const [name, value] of [
+      ["authorization", `Basic ${word("scheme")}`],
+      ["Cookie", `a=${word("one")}; b=${word("two")}`],
+    ] as const) {
+      const text = `we sent ${name}: ${value} to it`;
+      const at = text.indexOf(value);
+      const found = findSecrets(text, "answer");
+      expect([name, covers(found, at, at + value.length)]).toEqual([
+        name,
+        true,
+      ]);
+    }
+  });
+
+  test("is left when words, a date, an address or a path of code follow", () => {
+    for (const value of [
+      "ask the team for one",
+      "stored in the settings of the workspace",
+      "made on 2026-12-27",
+      "https://example.com/docs/keys",
+      "see jq -r .items[0].session_id",
+    ]) {
+      for (const [what, form] of Object.entries(forms)) {
+        // One word below a name is taken unless it is plainly a word.
+        if (/line|block/.test(what)) continue;
+        const text = form("API key", value);
+        expect([text, findSecrets(text, "answer")]).toEqual([text, []]);
+      }
+    }
+  });
+});
+
+describe("the values that follow a secret name", () => {
+  const forms: Record<string, (name: string, values: string[]) => string> = {
+    "a list": (name, values) => `${name}:\n- ${values.join("\n- ")}`,
+    "a numbered list": (name, values) =>
+      `${name}:\n${values.map((value, at) => `${at + 1}. ${value}`).join("\n")}`,
+    "a numbered list with brackets": (name, values) =>
+      `${name}:\n${values.map((value, at) => `${at + 1}) \`${value}\``).join("\n")}`,
+    "a block of code": (name, values) =>
+      `${name}:\n\`\`\`\n${values.join("\n")}\n\`\`\`\nKeep them.`,
+    commas: (name, values) => `${name}: ${values.join(", ")}`,
+    "commas alone": (name, values) => `${name}: ${values.join(",")}`,
+    "a word between": (name, values) => `${name}: ${values.join(" or ")}`,
+    "a sentence first": (name, values) =>
+      `${name}: see below.\n\`\`\`\n${values.join("\n")}\n\`\`\``,
+    "a word on a line of its own first": (name, values) =>
+      `${name}:\nstaging\n${values.join("\n")}`,
+    "a name for each": (name, values) =>
+      `${name}:\n${values.map((value, at) => `- region${at}: ${value}`).join("\n")}`,
+    "Korean first": (name, values) =>
+      `${name}: 아래와 같습니다.\n\n${values.join(" 그리고 ")}`,
+    "fields of a form": (name, values) =>
+      `${name}=${values.join("&next=")}&region=tokyo`,
+  };
+
+  test.each(Object.entries(forms))("are each hidden: %s", (what, form) => {
+    for (const name of ["API key", "Secret access key", "token", "password"]) {
+      const values = ["one", "two", "three"].map((nth) =>
+        fakeBytes(`${what} ${name} ${nth}`, 16).toString("hex"),
+      );
+      const text = form(name, values);
+      for (const use of ["answer", "log"] as const) {
+        const found = findSecrets(text, use);
+        const hidden = values.map((value) => {
+          const start = text.indexOf(value);
+          return covers(found, start, start + value.length);
+        });
+        expect([name, use, hidden]).toEqual([name, use, [true, true, true]]);
+      }
+    }
+  });
+
+  const short = {
+    "a word and a digit": fakeSecret("password"),
+    "two words and a digit": `${fakeSecret("password", 1).slice(0, 6)}-${fakeSecret("password", 2)}`,
+    "with a symbol": fakeSecret("strong-password"),
+    digits: String(10_000_000 + fakeBytes("digits", 3).readUIntBE(0, 3)),
+  };
+
+  test.each(["a list", "a numbered list", "a numbered list with brackets"])(
+    "are hidden with a short password as the first: %s",
+    (what) => {
+      for (const name of ["API key", "token", "password"]) {
+        for (const [kind, first] of Object.entries(short)) {
+          const second = fakeBytes(`${what} ${name}`, 16).toString("hex");
+          const text = forms[what]?.(name, [first, second]) ?? "";
+          for (const use of ["answer", "log", "file"] as const) {
+            const start = text.indexOf(first);
+            const found = findSecrets(text, use);
+            const hidden = covers(found, start, start + first.length);
+            expect([name, kind, use, hidden]).toEqual([name, kind, use, true]);
+          }
+        }
+      }
+    },
+  );
+
+  test("are left when the list is of sentences or words", () => {
+    for (const marker of ["-", "1.", "1)", "12."]) {
+      for (const item of [
+        "Open the settings page",
+        "Create one with `gh auth login`",
+        "staging",
+      ]) {
+        const text = `password:\n${marker} ${item}\n${marker} Save it`;
+        expect([text, findSecrets(text, "answer")]).toEqual([text, []]);
+      }
+    }
+  });
+
+  test("a short password right behind a name with a space and `=` is hidden", () => {
+    for (const name of ["API key", "Secret access key", "private key"]) {
+      for (const [kind, value] of Object.entries(short)) {
+        for (const rest of ["", "&region=tokyo", " is ready"]) {
+          const start = name.length + 1;
+          const found = findSecrets(`${name}=${value}${rest}`, "answer");
+          const hidden = covers(found, start, start + value.length);
+          expect([name, kind, rest, hidden]).toEqual([name, kind, rest, true]);
+        }
+      }
+    }
+    expect(findSecrets("API key=your-key-here", "answer")).toEqual([]);
+  });
+
+  test("are hidden behind a name of several, or with words behind it", () => {
+    for (const name of [
+      "API keys",
+      "Access tokens",
+      "passwords",
+      "Password (staging)",
+      "Token for staging",
+      "**Client secrets**",
+    ]) {
+      for (const lead of [": ", ":\n- ", ":\n1. "]) {
+        const value = fakeBytes(`${name}${lead}`, 16).toString("hex");
+        const start = name.length + lead.length;
+        const found = findSecrets(`${name}${lead}${value}`, "answer");
+        const hidden = covers(found, start, start + value.length);
+        expect([name, lead, hidden]).toEqual([name, lead, true]);
+      }
+    }
+  });
+
+  test("are left when they are no random characters, or stand far behind", () => {
+    const far = `${"An ordinary line.\n".repeat(80)}${word("far")}`;
+    for (const rest of [
+      "see example-org/example-repository#1234 and docs/setup/first-steps.md",
+      "- made on 2026-12-27T10:00:00Z by release-2.14.0",
+      "read https://example.com/docs/keys?page=2 first",
+      "call session.updatedAt.toISOString() or sha256HashOf(input)",
+      "set WERFT_PUBLIC_BASE_URL and MAX_TURN_COST_USD",
+      far,
+    ]) {
+      const text = `API key: ask the team for one.\n\n${rest}`;
+      expect([rest, findSecrets(text, "answer")]).toEqual([rest, []]);
+    }
+  });
+
+  test("are no reason to refuse a file or a push", () => {
+    const text = `token: see below.\n\n${word("pushed")}`;
+    expect(findSecrets(text, "answer")).toMatchObject([{ line: 3 }]);
+    for (const use of ["shapes", "code"] as const) {
+      expect([use, findSecrets(text, use)]).toEqual([use, []]);
+    }
+  });
+});
+
+describe("the parts of the generic rule of gitleaks", () => {
+  const texts = [
+    ...PACKAGE_RULES.filter(({ name }) => name.startsWith("generic-joined-")),
+    { name: "generic-id-value", text: OURS["generic-id-value"] ?? "" },
+  ];
+
+  test("are refused under its one name, and hide nothing people read", () => {
+    expect(texts).toHaveLength(3);
+    for (const { name, text } of texts) {
+      const rules = (use: SecretUse) => [
+        ...new Set(findSecrets(text, use).map(({ rule }) => rule)),
+      ];
+      for (const use of ["code", "file"] as const) {
+        expect([name, use, rules(use)]).toEqual([
+          name,
+          use,
+          ["generic-api-key"],
+        ]);
+      }
+      for (const use of ["shapes", "answer", "log"] as const) {
+        expect([name, use, rules(use)]).toEqual([name, use, []]);
+      }
+    }
+  });
+});
+
+describe("a reference to a value kept elsewhere", () => {
+  // The forms the exceptions of the rules name.
+  const places = (value: string) => [
+    `Authorization: ${value}`,
+    `token: ${value}\n`,
+    `password:\n  ${value}\n`,
+    `Bearer ${value}`,
+    `https://ada:${value}@${host}`,
+    `https://${value}@${host}`,
+  ];
+
+  test("is no secret", () => {
+    for (const reference of [
+      "$API_TOKEN",
+      "${API_TOKEN}",
+      "${input.token}",
+      "{{ api_token }}",
+      "<your-token>",
+    ]) {
+      for (const text of places(reference)) {
+        expect([text, findSecrets(text, "code")]).toEqual([text, []]);
+      }
+    }
+  });
+
+  const mixed = (value: string) => [
+    `\${API_TOKEN:-${value}}`,
+    `\${API_TOKEN}${value}`,
+    `${value}\${API_TOKEN}`,
+    `$API_TOKEN-${value}`,
+    `<${value}>`,
+  ];
+
+  test("hides no value beside it, behind it or as its default", () => {
+    for (const label of ["a", "b", "c", "d", "e"]) {
+      const value = word(label);
+      for (const text of mixed(value).flatMap(places)) {
+        const at = text.indexOf(value);
+        for (const use of ["answer", "file"] as const) {
+          const hidden = covers(findSecrets(text, use), at, at + value.length);
+          const form = text.replace(value, "…");
+          expect([form, use, hidden]).toEqual([form, use, true]);
+        }
+      }
+    }
+  });
+
+  test("is all an exception lets by: no value is found only without them", () => {
+    const strict = new Filter(
+      WERFT_RULES.replaceAll(
+        /\n\[\[rules\.allowlists\]\]\nregexes = [^\n]*/g,
+        "",
+      ),
+    );
+    let seen = 0;
+    for (let label = 0; label < 40; label++) {
+      const value = word(`exception ${label}`);
+      for (const text of [
+        value,
+        ...mixed(value),
+        `{{ api_token }}${value}`,
+        `<your-token>${value}`,
+        `the ${value} word`,
+      ].flatMap(places)) {
+        const at = text.indexOf(value);
+        const end = at + value.length;
+        const certain = (item: Found) => item.class !== "guess";
+        if (!covers(strict.find(text).filter(certain), at, end)) continue;
+        seen += 1;
+        const form = text.replace(value, "…");
+        expect([form, covers(findSecrets(text, "answer"), at, end)]).toEqual([
+          form,
+          true,
+        ]);
+      }
+    }
+    expect(seen).toBeGreaterThan(1_000);
+  });
+});
+
+describe("the place of a file", () => {
+  test("lets a file name none out of the search", () => {
+    const text = `token ${fakeSecret("github-pat")}`;
+    for (const name of [
+      "go.sum",
+      "yarn.lock",
+      "a/package-lock.json",
+      "node_modules/a.js",
+      "node_modules/a.yaml",
+      "vendor/b.go",
+      ".gitleaks.toml",
+      "photo.png",
+    ]) {
+      for (const use of ["file", "code"] as const) {
+        expect(findSecrets(text, use, rulePathOf(name))).not.toEqual([]);
+      }
+    }
+  });
+
+  test("reaches the rules for certain files", () => {
+    for (const { name, text, path } of PACKAGE_RULES) {
+      if (path === undefined) continue;
+      expect([
+        name,
+        findSecrets(text, "code", rulePathOf(path)).map(({ rule }) => rule),
+      ]).toEqual([name, expect.arrayContaining([name])]);
+    }
+  });
+});
+
+describe("the time of a direct search", () => {
+  const long = `${"word ".repeat(2_000)}${fakeSecret("github-pat")}`;
+
+  test("does not count a stop of the machine: the search is made again", async () => {
+    const found = findSecrets(long, "answer");
+    expect(found).not.toEqual([]);
+    expect(await whileChecksFail(() => findSecrets(long, "answer"), 3)).toEqual(
+      found,
+    );
+    // One that keeps standing still is told, and not waited for.
+    await expect(
+      whileChecksFail(async () => findSecrets(long, "answer"), 4),
+    ).rejects.toMatchObject({ code: "TIME_LIMIT" });
+  });
+
+  test("ends once the thread has worked that long, over all in one limit", async () => {
+    // The rules are loaded once, by a search of their own.
+    findSecrets("a", "answer");
+    let searches = 0;
+    const work = () => {
+      searches += 1;
+      workFor(INLINE_LIMIT_MS);
+      throw new SecretFilterError("TIME_LIMIT", "worked all of its time");
+    };
+    await whileFinding(work, () =>
+      inOneLimit(() => {
+        for (const text of [long, `${long} again`, "short"]) {
+          expect(() => findSecrets(text, "answer")).toThrow(SecretFilterError);
+        }
+      }),
+    );
+    expect(searches).toBe(1);
+  });
+});
+
+describe("a search with no answer", () => {
+  test("throws, and never reads as nothing found", () => {
+    const large = "a ".repeat(17 * 1024 * 1024);
+    for (const use of ["shapes", "answer", "log", "file", "code"] as const) {
+      expect(() => findSecrets(large, use)).toThrow(SecretFilterError);
+    }
+    expect(() => findLiterals(large, [word("literal")])).toThrow(
+      SecretFilterError,
+    );
+    const slow = `${"token = ".repeat(200_000)}`;
+    expect(() => findSecrets(slow, "log", { timeLimitMs: 0.001 })).toThrow(
+      SecretFilterError,
+    );
+  });
+});

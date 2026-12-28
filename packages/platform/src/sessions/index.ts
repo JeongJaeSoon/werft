@@ -31,6 +31,10 @@ export {
   type SessionService,
   selfApproval,
 } from "./session-service.ts";
+export {
+  SESSION_SIGNALS,
+  type SessionSignalCounts,
+} from "./session-signals.ts";
 export { startChannelReads } from "./session-start-channel-reads.ts";
 export { viewerFor, viewerOf } from "./session-viewer.ts";
 export type { TextAuthor } from "./turn-text-authors.ts";

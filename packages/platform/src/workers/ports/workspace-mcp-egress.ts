@@ -1,4 +1,5 @@
 import type { ReceiptActor, SlackUserKind, UserId } from "@werft-ai/contracts";
+import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type {
   AttemptRequesterRefusal,
@@ -30,10 +31,10 @@ export type WorkspaceMcpRefusalReason =
   // The egress proxy is from before the `allow` mark, so it would hold the
   // server's host to its allowlists, and the host is on neither.
   | "egress_proxy_outdated"
-  // Who asked for the attempt's turns; the two `mcp_place_` ones are also a
-  // channel the session answers in: shared with another organization, or
-  // Slack never said whether it is.
-  | AttemptRequesterRefusal;
+  // Who asked for the attempt's turns.
+  | AttemptRequesterRefusal
+  // A channel the session answers in.
+  | SharedToolsRefusal;
 
 /** Whose connection a call went out on: the workspace's, or the agent's or the person's own. */
 export type WorkspaceMcpConnectionOwner = "workspace" | "agent" | "user";
@@ -143,12 +144,6 @@ export type WorkspaceMcpSessionState = WorkspaceMcpCallableTools & {
   audience: WorkspaceMcpAudience | null;
   /** The turn the attempt is running, by its public id; null between turns. */
   turnId: string | null;
-  /**
-   * Where the session's answers land in Slack; `internal` for a session
-   * with no Slack place, `stale` for one Slack last told was not shared
-   * longer ago than that word holds.
-   */
-  place: "internal" | "external" | "unconfirmed" | "stale";
   /**
    * Who the running turn's Slack requester is to the workspace; `unknown`
    * for a turn that did not keep it, null when no turn runs or its requester

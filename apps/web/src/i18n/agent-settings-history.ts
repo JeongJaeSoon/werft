@@ -3,9 +3,9 @@ export const agentSettingsHistoryKo = {
   "agent.settingsHistory.title": "변경 이력",
   "agent.settingsHistory.auto":
     "에이전트가 쓴 설정이 여기에 남습니다. 지금 설정이 아닌 줄은 그 설정으로 되돌릴 수 있습니다.",
-  "agent.settingsHistory.colWhen": "언제",
-  "agent.settingsHistory.colBy": "누가",
-  "agent.settingsHistory.colWhat": "무엇",
+  "agent.settingsHistory.colWhen": "저장 시각",
+  "agent.settingsHistory.colBy": "만든 사람",
+  "agent.settingsHistory.colWhat": "바뀐 것",
   "agent.settingsHistory.instructionsTruncated":
     "지침이 4KB를 넘어 앞부분만 대화 판단에 씁니다. 판단에 쓸 규칙은 파일 앞쪽에 두세요.",
   "agent.settingsHistory.instructionsLong":
@@ -41,12 +41,12 @@ export const agentSettingsHistoryKo = {
     "{settings}의 설정으로 되돌렸습니다. 되돌린 뒤 설정을 다시 읽지 못해 결과는 확인하지 못했습니다.",
   "agent.settingsHistory.empty": "아직 쓴 설정이 없습니다.",
   "agent.settingsHistory.unreadable":
-    "이 판이 읽을 수 없는 설정 {settings}가 있습니다. 더 새 판이 저장한 설정이라 목록에 보이지 않고, 지금 설정으로 쓰거나 세션을 시작할 수 없습니다.",
+    "이 판이 읽을 수 없는 설정({settings})이 있습니다. 더 새 판이 저장한 설정이라 목록에 보이지 않고, 지금 설정으로 쓰거나 세션을 시작할 수 없습니다.",
   "agent.settingsHistory.unreadableActive":
-    "지금 설정 {settings}를 이 판이 읽을 수 없어 세션을 시작할 수 없습니다. 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요.",
+    "지금 설정({settings})을 이 판이 읽을 수 없어 세션을 시작할 수 없습니다. 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요.",
   "agent.settingsId.copy": "설정 ID 복사",
   "newSession.settingsUnreadable":
-    "설정 {settings}를 이 판이 읽을 수 없어 세션을 시작하지 못했습니다. 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요.",
+    "설정({settings})을 이 판이 읽을 수 없어 세션을 시작하지 못했습니다. 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요.",
   "agent.settingsHistory.active": "지금 쓰는 설정",
   "agent.settingsHistory.byUnknown": "작성자 정보 없음",
   "agent.settingsHistory.changesFirst": "첫 설정",
@@ -54,7 +54,7 @@ export const agentSettingsHistoryKo = {
   "agent.settingsHistory.changesSummary": "바뀐 것: {areas}",
   "agent.settingsHistory.changesTitle": "{settings}에서 바뀐 것",
   "agent.settingsHistory.changesAgainst":
-    "직전 설정 {previous}와 비교 · {by} · {at}",
+    "직전 설정({previous})과 비교 · {by} · {at}",
   "agent.settingsHistory.area.repositories": "허용 저장소",
   "agent.settingsHistory.area.model": "모델",
   "agent.settingsHistory.area.instructions": "에이전트 지침",
@@ -107,9 +107,9 @@ export const agentSettingsHistoryEn: Record<
   "agent.settingsHistory.title": "Change history",
   "agent.settingsHistory.auto":
     "Settings the agent has run on are kept here. You can go back to the settings of any row that is not the current one.",
-  "agent.settingsHistory.colWhen": "When",
-  "agent.settingsHistory.colBy": "Who",
-  "agent.settingsHistory.colWhat": "What",
+  "agent.settingsHistory.colWhen": "Saved",
+  "agent.settingsHistory.colBy": "Saved by",
+  "agent.settingsHistory.colWhat": "Changed",
   "agent.settingsHistory.instructionsTruncated":
     "The instructions are over 4 KB, so conversation judgments use only their start. Put the rules judgments need near the top of the file.",
   "agent.settingsHistory.instructionsLong":
@@ -212,9 +212,9 @@ export const agentSettingsHistoryJa: Record<
   "agent.settingsHistory.title": "変更履歴",
   "agent.settingsHistory.auto":
     "エージェントが使った設定がここに残ります。現在の設定でない行は、その設定に戻せます。",
-  "agent.settingsHistory.colWhen": "日時",
-  "agent.settingsHistory.colBy": "変更した人",
-  "agent.settingsHistory.colWhat": "内容",
+  "agent.settingsHistory.colWhen": "保存日時",
+  "agent.settingsHistory.colBy": "保存した人",
+  "agent.settingsHistory.colWhat": "変更点",
   "agent.settingsHistory.instructionsTruncated":
     "指示が4KBを超えるため、会話の判断には先頭部分だけを使います。判断に使うルールはファイルの先頭に置いてください。",
   "agent.settingsHistory.instructionsLong":

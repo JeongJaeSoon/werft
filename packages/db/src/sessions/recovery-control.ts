@@ -911,6 +911,10 @@ async function retryRestore(
   return null;
 }
 
+// A decision settles a turn that ended when its execution went: that time
+// stays, and `decided_at` is the decision's.
+const endedBefore = (now: Date) => sql`coalesce(${turns.endedAt}, ${now})`;
+
 // The input is given up: it will not run again and its queue head goes,
 // but the outcome flag stays true because what the execution did outside
 // before it vanished is still unknown. Nothing here undoes those effects.
@@ -926,11 +930,12 @@ async function abandon(
     .set({
       status: "cancelled",
       terminalReason: cancelledFor("operator_abandoned"),
-      endedAt: now,
+      endedAt: endedBefore(now),
       resultJson: settledResultJson(turn.resultJson, {
         decision: "abandon",
         evidence_ref: null,
         reason,
+        decided_at: now.toISOString(),
       }),
     })
     .where(eq(turns.id, turn.id));
@@ -966,11 +971,12 @@ async function confirmCompleted(
       status: "completed",
       outcomeUnknown: false,
       terminalReason: "operator_confirmed",
-      endedAt: now,
+      endedAt: endedBefore(now),
       resultJson: settledResultJson(turn.resultJson, {
         decision: "confirm_completed",
         evidence_ref: decision.evidence_ref,
         reason: decision.reason,
+        decided_at: now.toISOString(),
       }),
     })
     .where(eq(turns.id, turn.id));

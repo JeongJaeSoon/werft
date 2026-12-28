@@ -640,8 +640,11 @@ describe("bootstrap checklist", () => {
     );
     expect(
       api.calls
-        .filter((c) =>
-          ["/v1/members", "/v1/invites", "/v1/agents"].includes(c.path),
+        .filter(
+          (c) =>
+            ["/v1/members", "/v1/invites", "/v1/agents"].includes(c.path) &&
+            // The shell's own, for the characters it draws.
+            !(c.path === "/v1/agents" && c.search.includes("limit=100")),
         )
         .map((c) => `${c.method} ${c.path}`),
     ).toEqual([]);
@@ -789,7 +792,7 @@ describe("현황", () => {
     next_cursor: string | null = null,
   ) => {
     const base = agentServer().detail().agent;
-    return () =>
+    return (request: Request) =>
       json(200, {
         items: actions.map((action, n) => ({
           ...base,
@@ -815,7 +818,8 @@ describe("현황", () => {
             channels: [],
           },
         })),
-        next_cursor,
+        // The shell reads the list to its end.
+        next_cursor: request.url.includes("cursor=") ? null : next_cursor,
       });
   };
 
@@ -919,11 +923,6 @@ describe("현황", () => {
     renderAt("/", {
       ...routes(),
       ...waits([125]),
-      "GET /v1/sessions?status=running": () =>
-        json(200, {
-          items: [{ ...oneSession, title: "주간 문의 요약" }],
-          next_cursor: null,
-        }),
     });
     const now = await region("지금");
     await waitFor(() =>
@@ -932,7 +931,7 @@ describe("현황", () => {
           .getAllByRole("link")
           .map((link) => [link.textContent, link.getAttribute("href")]),
       ).toEqual([
-        ["진행 중1주간 문의 요약", "/sessions?status=running"],
+        ["진행 중1", "/sessions?status=running"],
         ["답변 대기4가장 오래 2시간", "/sessions?status=needs_input"],
         ["쉬는 중14다음 말을 기다리는 세션", "/sessions?status=idle"],
         ["실행 자리4 / 10기다리는 일 없음", "/operations#seats"],
@@ -1069,7 +1068,6 @@ describe("현황", () => {
       ]),
     );
     const todo = await region("할 일");
-    expect(todo.querySelector("h2 + span")?.textContent).toContain("4");
     expect(
       within(todo).getByRole("link", { name: "배포 키" }).getAttribute("href"),
     ).toBe("/account#agent-keys");
@@ -1125,10 +1123,15 @@ describe("현황", () => {
     [
       85,
       false,
-      "배포 지기가 이번 달 예산의 85%를 써서 스스로 하는 일이 멈췄습니다",
+      "배포 지기 에이전트가 이번 달 예산의 85%를 써서 스스로 하는 일이 멈췄습니다",
       /^이 속도면 .+에 다 씁니다\./,
     ],
-    [100, true, "배포 지기가 이번 달 예산을 다 썼습니다", /^다음 달 1일까지/],
+    [
+      100,
+      true,
+      "배포 지기 에이전트가 이번 달 예산을 다 썼습니다",
+      /^다음 달 1일까지/,
+    ],
   ])(
     "an agent stopped by its budget at %d is a to-do",
     async (spent, stopped, title, note) => {
@@ -1164,7 +1167,7 @@ describe("현황", () => {
       const todo = await region("할 일");
       expect(
         await within(todo).findAllByText(
-          "배포 지기가 이번 달 예산을 다 썼습니다",
+          "배포 지기 에이전트가 이번 달 예산을 다 썼습니다",
         ),
       ).toHaveLength(1);
       expect(within(todo).getByText(/^다음 달 1일까지/)).toBeTruthy();
@@ -1176,21 +1179,21 @@ describe("현황", () => {
       "for anyone",
       100,
       budget(90, false),
-      "배포 지기가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 멈췄습니다",
+      "배포 지기 에이전트가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 멈췄습니다",
       "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
     ],
     [
       "for its own work",
       80,
       budget(60, false),
-      "배포 지기가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
+      "배포 지기 에이전트가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
       "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
     ],
     [
       "for anyone, and is used up since",
       100,
       budget(100, true),
-      "배포 지기가 이번 달 예산을 다 썼습니다",
+      "배포 지기 에이전트가 이번 달 예산을 다 썼습니다",
       "다음 달 1일까지 새 호출을 시작하지 않습니다.",
     ],
   ] as const)(
@@ -1283,6 +1286,103 @@ describe("현황", () => {
     },
   );
 
+  const keyTrouble = () => ({
+    "GET /v1/installation-status": () =>
+      json(200, {
+        profile: "production",
+        no_disk_quota: false,
+        key_service_trouble: {
+          reason: "key_disabled",
+          since: beforeMidday(3),
+        },
+      }),
+  });
+
+  test.each([
+    [
+      "ko",
+      "할 일",
+      "저장한 비밀 값을 여는 AWS KMS 키를 쓸 수 없습니다",
+      "3시간 전부터 쓸 수 없습니다.",
+    ],
+    [
+      "en",
+      "To do",
+      "The AWS KMS key that opens stored credentials cannot be used",
+      "First seen 3 hr ago.",
+    ],
+    [
+      "ja",
+      "やること",
+      "保存した認証情報を開く AWS KMS のキーを使えません",
+      "3 時間前から使えません。",
+    ],
+  ] as const)(
+    "[보안] a key service that cannot be used is a to-do of an admin above the refused keys, in %s",
+    async (locale, name, title, since) => {
+      setSystemTime(midday);
+      renderAt(
+        "/",
+        {
+          ...routes(),
+          ...settingsReads([
+            {
+              ...CONNECTION,
+              refusals: [{ model: null, since: beforeMidday(5) }],
+            },
+          ]),
+          ...keyTrouble(),
+        },
+        locale,
+      );
+      const todo = await region(name);
+      expect(await within(todo).findByText(title)).toBeTruthy();
+      expect(within(todo).getByText(since)).toBeTruthy();
+      await waitFor(() =>
+        expect(
+          within(todo)
+            .getAllByRole("listitem")
+            .map((item) => [
+              item.textContent?.includes(title),
+              item.querySelector("a")?.getAttribute("href"),
+            ]),
+        ).toEqual([
+          [true, "/settings/workspace/model-connections"],
+          [false, "/settings/workspace/model-connections"],
+        ]),
+      );
+    },
+  );
+
+  test("[보안] an admin who becomes a member is no longer told of the key service", async () => {
+    let signedIn = me(undefined, "admin");
+    const { services } = renderAt("/", {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, signedIn),
+      ...keyTrouble(),
+    });
+    await screen.findByText(
+      "저장한 비밀 값을 여는 AWS KMS 키를 쓸 수 없습니다",
+    );
+    signedIn = memberMe();
+    await act(() => services.queryClient.invalidateQueries());
+    await waitFor(() => expect(document.body.textContent).not.toContain("KMS"));
+  });
+
+  test("[보안] a member is not told of the key service, and the status is not asked for", async () => {
+    const { api, services } = renderAt("/", {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...keyTrouble(),
+    });
+    await screen.findByRole("heading", { name: "현황" });
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(document.body.textContent).not.toContain("KMS");
+    expect(
+      api.calls.some((call) => call.path === "/v1/installation-status"),
+    ).toBe(false);
+  });
+
   test("an agent under its own-work stop is no to-do", async () => {
     const { api } = renderAt("/", {
       ...routes(),
@@ -1360,7 +1460,7 @@ describe("현황", () => {
     expect(todo.textContent).not.toContain("30분 넘게");
   });
 
-  test("the cost card draws 30 days and the agents' cost and sessions", async () => {
+  test("the cost card draws the days and says what the total holds", async () => {
     renderAt("/", {
       ...routes(),
       "GET /v1/usage/series": () =>
@@ -1381,43 +1481,18 @@ describe("현황", () => {
             },
           ]),
         ),
-      "GET /v1/usage/summary": () =>
-        json(200, { ...recorded("/v1/usage/summary"), cost_usd: "132.75" }),
-      "GET /v1/usage/breakdown": () => {
-        const answer = breakdown([
-          {
-            key: AGENT_ID,
-            label: "문의 분류",
-            session_count: 89,
-            cost_usd: "180",
-          },
-          { key: null, label: null },
-        ]);
-        answer.rows[0].conversation.cost_usd = "5.75";
-        return json(200, answer);
-      },
     });
     const cost = await region("30일 비용");
     expect(await within(cost).findByText("$498.68")).toBeTruthy();
     expect(cost.textContent).toContain("추정 · 세션 $486.20 · 대화 $12.48");
     expect(
-      within(cost)
-        .getAllByRole("row")
-        .map((row) => row.textContent),
-    ).toEqual(["10/22$402.50", "10/23$96.18"]);
-    const agents = within(cost).getByRole("list", {
-      name: "에이전트별 비용과 세션 수",
-    });
-    await waitFor(() =>
-      expect(
-        within(agents)
-          .getAllByRole("listitem")
-          .map((row) => row.textContent),
-      ).toEqual(["문분문의 분류$185.7589"]),
-    );
-    expect(
-      await within(cost).findByText("세션 312개 · 내가 시작한 것 $132.75"),
-    ).toBeTruthy();
+      [...cost.querySelectorAll('[data-slot="bar-chart-plot"] button')].map(
+        (bar) => bar.getAttribute("aria-label")?.split(" · ").slice(0, 2),
+      ),
+    ).toEqual([
+      ["10/22", "$402.50"],
+      ["10/23", "$96.18"],
+    ]);
     expect(
       within(cost).getByRole("link", { name: "사용량" }).getAttribute("href"),
     ).toBe("/operations/usage");
@@ -1478,8 +1553,8 @@ describe("현황", () => {
     const { api } = renderAt("/", {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": async () => {
-        const all = await listed(["install"])().json();
+      "GET /v1/administered-agents": async (request: Request) => {
+        const all = await listed(["install"])(request).json();
         // The list's card fields are not part of an administered agent.
         return json(200, {
           items: all.items.map(({ summary, ...agent }: AgentListItem) => agent),
@@ -1500,7 +1575,9 @@ describe("현황", () => {
     });
     const todo = await region("할 일");
     expect(
-      await within(todo).findByText("배포 지기가 이번 달 예산을 다 썼습니다"),
+      await within(todo).findByText(
+        "배포 지기 에이전트가 이번 달 예산을 다 썼습니다",
+      ),
     ).toBeTruthy();
     expect(await within(todo).findByText("Slack 앱 설치 대기")).toBeTruthy();
     expect(
@@ -1538,7 +1615,7 @@ describe("현황", () => {
       await Bun.sleep(50);
       expect(
         within(todo).queryAllByText(
-          `배포 지기가 이번 달 예산의 ${spent}%를 써서 스스로 하는 일이 멈췄습니다`,
+          `배포 지기 에이전트가 이번 달 예산의 ${spent}%를 써서 스스로 하는 일이 멈췄습니다`,
         ),
       ).toHaveLength(times);
       expect(
@@ -1629,7 +1706,7 @@ describe("현황", () => {
     });
     const todo = await region("할 일");
     await waitFor(() =>
-      expect(todo.textContent).toContain("/invite @에이전트 0을(를) 하면"),
+      expect(todo.textContent).toContain("/invite @에이전트 0 명령을 쓰면"),
     );
   });
 
@@ -1718,8 +1795,7 @@ describe("현황", () => {
       "GET /v1/usage/series": () => apiError(500, "INTERNAL", "boom"),
     });
     const cost = await region("30일 비용");
-    // The agents' costs are unread here too, so there are two retries.
-    await within(cost).findAllByRole("button", { name: "다시 시도" });
+    await within(cost).findByRole("button", { name: "다시 시도" });
     expect(cost.textContent).not.toContain("$0.00");
   });
 
@@ -1766,8 +1842,6 @@ describe("현황", () => {
     const todo = await region("할 일");
     await within(todo).findByText("Slack 앱 설치 대기");
     await within(todo).findByText("읽지 못한 할 일이 있을 수 있습니다.");
-    // The count beside the title stops short.
-    expect(todo.querySelector("h2 + span")?.textContent).toContain("1+");
     fail = false;
     const asked = () =>
       api.calls.filter((call) => call.path === "/v1/api-keys").length;
@@ -1786,17 +1860,6 @@ describe("현황", () => {
     expect(todo.textContent).not.toContain("지금 볼 일이 없습니다.");
   });
 
-  test("found to-dos draw no count while a read is still out", async () => {
-    renderAt("/", {
-      ...routes(),
-      "GET /v1/agents": listed(["install"]),
-      "GET /v1/workspace/skills": never,
-    });
-    const todo = await region("할 일");
-    await within(todo).findByText("Slack 앱 설치 대기");
-    expect(todo.querySelector("h2 + span")?.textContent ?? "").toBe("");
-  });
-
   test.each([
     [
       "waiting sessions",
@@ -1805,16 +1868,20 @@ describe("현황", () => {
         "GET /v1/sessions?status=needs_input": () =>
           json(200, { items: [], next_cursor: "next" }),
       },
+      "기다리는 세션이 더 있어 다 확인하지 못했습니다.",
     ],
-    ["agents", { "GET /v1/agents": listed(["install"], [], [], "next") }],
+    [
+      "agents",
+      { "GET /v1/agents": listed(["install"], [], [], "next") },
+      "에이전트가 더 있어 다 확인하지 못했습니다.",
+    ],
   ])(
-    "the count over a list of %s cut short stops short",
-    async (_, partial) => {
+    "found to-dos do not hide that a list of %s was cut short",
+    async (_, partial, text) => {
       renderAt("/", { ...routes(), ...partial });
       const todo = await region("할 일");
-      await waitFor(() =>
-        expect(todo.querySelector("h2 + span")?.textContent).toContain("1+"),
-      );
+      await within(todo).findByText("Slack 앱 설치 대기");
+      expect(await within(todo).findByText(text)).toBeTruthy();
     },
   );
 
@@ -1922,28 +1989,6 @@ describe("현황", () => {
       ).toBe("—"),
     );
     expect(within(now).getByRole("button", { name: "다시 시도" })).toBeTruthy();
-  });
-
-  test("the cost note and bars hold while my own cost is unread", async () => {
-    renderAt("/", {
-      ...routes(),
-      "GET /v1/usage/summary": () => new Promise<Response>(() => {}),
-      "GET /v1/usage/series": () => json(200, series([])),
-      "GET /v1/usage/breakdown": () =>
-        json(
-          200,
-          breakdown([{ key: AGENT_ID, label: "문의 분류", cost_usd: "180" }]),
-        ),
-    });
-    const cost = await region("30일 비용");
-    const list = await within(cost).findByRole("list", {
-      name: "에이전트별 비용과 세션 수",
-    });
-    expect(list.querySelector<HTMLElement>("[style]")?.style.width).toBe(
-      "100%",
-    );
-    await waitFor(() => expect(cost.textContent).toMatch(/세션 [\d,]+개/));
-    expect(cost.textContent).not.toContain("내가 시작한 것");
   });
 
   test("a period of unpriced calls does not read as $0.00", async () => {

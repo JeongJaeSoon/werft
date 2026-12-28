@@ -38,6 +38,7 @@ import {
   providerLineAsking,
   readProviderThrottles,
 } from "../limits/index.ts";
+import { readPackageAdvisoryListAt } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import { awaitingLaunch } from "../scheduler/index.ts";
 import {
@@ -56,6 +57,7 @@ import {
   sessions,
   storageUsage,
   toolCallAudits,
+  turnFailedTotals,
   turnSettledTotals,
   turns,
   unassignedSessions,
@@ -228,6 +230,8 @@ export type PlatformMetricsSnapshot = {
     seconds: number;
     le: number[];
   }[];
+  /** The `failed` ones of those by their error code, `none` without one. */
+  failedTurns: { code: string; count: number }[];
   outcomeUnknownTurns: number;
   /** Open launches whose worker waits for room no node has. */
   waitingForCapacity: number;
@@ -268,6 +272,8 @@ export type PlatformMetricsSnapshot = {
   }[];
   /** Null while the scheduler's budget cannot be read. */
   launchQueue: { sessions: number; oldestWaitSeconds: number } | null;
+  /** Null while there is no list. */
+  packageAdvisoryListAt: Date | null;
   inputQueueOldestAgeSeconds: number;
   /** Every priority class, in its order, zeros for one with no turn. */
   conversationTurns: ConversationTurnClassRow[];
@@ -361,6 +367,7 @@ export async function readPlatformMetrics(
     openSessions,
     sessionRows,
     settledTurns,
+    failedTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
     warmSeats,
@@ -386,10 +393,12 @@ export async function readPlatformMetrics(
     workerStartups,
     recentEgressDenials,
     recentToolDenials,
+    packageAdvisoryListAt,
   ] = await Promise.all([
     readOpenSessions(db),
     readSessions(db),
     readSettledTurns(db, options.buckets),
+    readFailedTurns(db),
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
     readWarmSeats(db),
@@ -415,6 +424,7 @@ export async function readPlatformMetrics(
     readWorkerStartupTotals(db),
     readRecentEgressDenials(db),
     readRecentToolDenials(db),
+    readPackageAdvisoryListAt(db),
   ]);
   return {
     openSessions,
@@ -422,6 +432,7 @@ export async function readPlatformMetrics(
     recentToolDenials,
     sessions: sessionRows,
     settledTurns,
+    failedTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
     warmSeats,
@@ -433,6 +444,7 @@ export async function readPlatformMetrics(
     toolCalls: toolCallRows,
     providerUsage: providerUsageRows,
     launchQueue,
+    packageAdvisoryListAt,
     inputQueueOldestAgeSeconds,
     conversationTurns,
     overheardUnlistenedDropped: judgmentTallies.unlistened,
@@ -717,6 +729,14 @@ async function readSessions(db: Database) {
  * bound reads `upto <= bound`.
  */
 export const SETTLED_TURN_BOUND_MAX_SECONDS = 3600;
+
+function readFailedTurns(db: Database) {
+  return db
+    .select({ code: turnFailedTotals.errorCode, count: turnFailedTotals.turns })
+    .from(turnFailedTotals)
+    .where(gt(turnFailedTotals.turns, 0))
+    .orderBy(turnFailedTotals.errorCode);
+}
 
 // The totals the turns' triggers keep, never the turns: a scrape reads a
 // few thousand rows however many turns there are.

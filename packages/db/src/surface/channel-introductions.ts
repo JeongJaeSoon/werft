@@ -40,6 +40,7 @@ export async function placeOfIntroduction(
       mode: surfaceBindings.mode,
       listen: surfaceBindings.listen,
       status: surfaceBindings.status,
+      externalShared: surfaceBindings.externalShared,
       rollout: agents.conversationRollout,
       proactiveEnabled: agents.proactiveEnabled,
       awaitsInvite: agents.conversationShadowAwaitsInvite,
@@ -72,7 +73,9 @@ export async function placeOfIntroduction(
     status: row.status,
     rollout: row.rollout,
     shadowDay: shadowDayOf(row),
-    quiet: effectiveListen(row.listen, row.proactiveEnabled) !== "free",
+    quiet:
+      row.externalShared ||
+      effectiveListen(row.listen, row.proactiveEnabled) !== "free",
   };
 }
 

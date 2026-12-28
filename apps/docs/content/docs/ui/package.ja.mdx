@@ -3,16 +3,16 @@ title: "外部アプリで @werft-ai/ui を使う"
 description: "Werft リポジトリ外の React アプリに @werft-ai/ui の tarball をビルドしてインストールし、スタイル・フォント・テーマを適用します。"
 ---
 
-このページでは、Werft リポジトリ外の React アプリを開発する 開発者向けに、`@werft-ai/ui` を tarball としてビルド・インストールし、スタイル・フォント・ダークテーマまで適用する手順を説明する。
+Werft リポジトリ外の React アプリで `@werft-ai/ui` を使うには、tarball としてビルド・インストールし、スタイル、フォント、ダークテーマを適用します。
 
 ## パッケージの範囲とライセンス
 
-`@werft-ai/ui` は Werft Webコンソールの表現層パッケージである。デザイントークン(`tokens.css`)、Tailwind v4 トークン接続(`theme.css`)、基本 primitive(`Button`、`Card`、`Dialog`、`Tabs`、`Skeleton` など)、パターンコンポーネント(`ConfirmDialog`、`EmptyState`、`ErrorState`、`PageHeader`、`Stepper` など)を含む。
+`@werft-ai/ui` は Werft Webコンソールの画面部品です。デザイントークン、Tailwind v4 トークン接続、`Button`・`Dialog` などの基本コンポーネント、`ConfirmDialog`・`EmptyState` などのパターンコンポーネントが入っています。
 
-`@werft-ai/ui` は渡された状態を描画するのみで、API 呼び出しや権限判定は行わない。API 通信とセッションブロックを担う `@werft-ai/react` はリポジトリ内部専用のため、外部アプリには配布・インストールできない。
+渡された状態を描画するだけで、API の呼び出しや権限の判定は行いません。API 通信とセッションブロックを担う `@werft-ai/react` はリポジトリ内部用で、外部アプリにはインストールできません。
 
 <Callout type="warn">
-`@werft-ai/ui` はまだレジストリに公開していない(`private`、バージョン `0.0.0`)。リポジトリで直接ビルドした tarball ファイルからのみインストールできる。
+`@werft-ai/ui` はまだレジストリに公開していません（`private`、バージョン `0.0.0`）。リポジトリで直接ビルドした tarball からのみインストールできます。
 </Callout>
 
 <Callout type="info">
@@ -21,9 +21,9 @@ description: "Werft リポジトリ外の React アプリに @werft-ai/ui の ta
 
 ## tarball をビルドしてインストールする
 
-外部アプリに Tailwind CSS がなくても `@werft-ai/ui` を使える。以下の手順で tarball を作成し、アプリにインストールする。
+外部アプリに Tailwind CSS がなくても使えます。
 
-1. Werft リポジトリのルートでパッケージをビルドし、tarball にまとめる。リポジトリが固定している Bun `1.4.5`(ルート `package.json` の `packageManager`)と `npm` が必要である。
+1. Werft リポジトリのルートでパッケージをビルドし、tarball にまとめます。リポジトリが固定している Bun `1.4.5`（ルート `package.json` の `packageManager`）と `npm` が必要です。
 
 ```sh
 bun install
@@ -31,18 +31,18 @@ bun run --cwd packages/ui build:package
 npm pack ./packages/ui/dist
 ```
 
-`build:package` は `packages/ui/dist` にビルド済み JavaScript、型宣言、ビルド済み CSS、配布用 `package.json`、`LICENSE`、`LICENSE-FREEE.md` を出力する。`npm pack` はカレントディレクトリに `werft-ai-ui-<バージョン>.tgz` を作成する(バージョンは `packages/ui/package.json` の `version`)。
+`build:package` は `packages/ui/dist` に JavaScript、型宣言、CSS、配布用 `package.json`、`LICENSE`、`LICENSE-FREEE.md` を出力します。`npm pack` はカレントディレクトリに `werft-ai-ui-<バージョン>.tgz` を作成します（バージョンは `packages/ui/package.json` の `version`）。
 
-2. 対象の React アプリで peer dependency(`react`、`react-dom` `^19.3.0`)を揃え、tarball をインストールする。アプリがない場合は `npm create vite@latest my-app -- --template react-ts` で Vite + React + TypeScript アプリを作成する。
+2. React アプリで peer dependency（`react`、`react-dom` `^19.3.0`）を揃え、tarball をインストールします。アプリがない場合は、先に `npm create vite@latest my-app -- --template react-ts` で作成します。
 
 ```sh
 npm install react@^19.3.0 react-dom@^19.3.0
 npm install /path/to/werft/werft-ai-ui-0.0.0.tgz
 ```
 
-Radix UI パッケージ、`class-variance-authority`、`clsx`、`tailwind-merge`、`lucide-react` はパッケージの依存関係として一緒にインストールされる。
+Radix UI、`class-variance-authority`、`clsx`、`tailwind-merge`、`lucide-react` も一緒にインストールされます。
 
-3. アプリのエントリーポイントでビルド済み `styles.css` を一度 import し、コンポーネントを使う。
+3. アプリのエントリーポイントで `styles.css` を一度 import し、コンポーネントを使います。
 
 ```tsx title="src/main.tsx"
 import "@werft-ai/ui/styles.css";
@@ -51,13 +51,13 @@ import { Button, Card } from "@werft-ai/ui";
 
 ## スタイルと Tailwind v4
 
-`styles.css` にはデザイントークン、キット要素のルール、キットが使うユーティリティクラスがすべてビルド済みで入っている。Tailwind のグローバル preflight(全体リセット)は含めないが、すべての要素の既定 `border-color` を `--werft-color-border` にするルール 1 つだけをグローバルに適用する(`border-width` と `border-style` だけ指定して色を省いた要素に効く)。
+`styles.css` には、デザイントークン、キット要素のルール、キットが使うユーティリティクラスがすべて入っています。Tailwind のグローバルリセット（preflight）は含みません。グローバルなルールは、すべての要素の既定の `border-color` を `--werft-color-border` にするもの一つだけで、`border-width` と `border-style` だけを指定して色を省いた要素に適用されます。
 
-枠線・margin・ボタン背景・リンク下線などのリセットは、キット要素とその内側にのみ specificity 0 で適用される。キット内に配置したアプリのマークアップもブラウザ既定の margin と下線が外れる。
+枠線、margin、ボタン背景、リンク下線のリセットは、キット要素とその内側にだけ specificity 0 で適用されます。キット内に配置したアプリのマークアップでも、ブラウザ既定の margin と下線がなくなります。
 
 ### Tailwind v4 アプリでユーティリティ名を使う
 
-アプリ側のマークアップでも `bg-primary`、`text-control`、`rounded-control` のようなキットのユーティリティ名を使うには、アプリの CSS で `styles.css` の後に `theme.css` を import する。キットが使うクラスはすでに `styles.css` に入っているため、`node_modules` を `@source` でスキャンする必要はない。
+アプリ側のマークアップでも `bg-primary`、`text-control`、`rounded-control` のようなキットのユーティリティ名を使うには、アプリの CSS で `styles.css` の後に `theme.css` を import します。`node_modules` を `@source` でスキャンする必要はありません。
 
 ```css title="src/index.css"
 @import "tailwindcss";
@@ -67,15 +67,15 @@ import { Button, Card } from "@werft-ai/ui";
 
 ## フォント設定
 
-配布パッケージにはフォントファイルが含まれていない。`--werft-font-sans`(Geist、Pretendard Variable の順)と `--werft-font-mono`(Geist Mono から開始)は定義されているが、`styles.css` はこれらを `werft-*` 要素にのみ適用する。
+パッケージにフォントファイルは含まれていません。`--werft-font-sans`（Geist、Pretendard Variable の順）と `--werft-font-mono`（Geist Mono から開始）の変数はありますが、`styles.css` はこれらを `werft-*` 要素にのみ適用します。
 
-ボタンやセグメントコントロールなどのコントロールはアプリの書体を継承するため、`body` に書体を指定しないとブラウザ既定の書体(多くは serif)で描画される。アプリの CSS に以下の 1 行を置けば、Geist・Pretendard を読み込まなくてもリスト末尾のシステムフォントへフォールバックする。
+ボタンやセグメントコントロールはアプリの書体を継承するため、`body` に書体を指定しないとブラウザ既定の書体（多くは serif）で描画されます。アプリの CSS に次の 1 行を入れると、フォントを読み込まなくてもシステムフォントで表示されます。
 
 ```css title="src/app.css"
 body { font-family: var(--werft-font-sans); }
 ```
 
-ハングルを Pretendard で表示するには、アプリで `pretendard` パッケージをインストールし、dynamic subset の CSS を読み込む。
+ハングルを Pretendard で表示するには、アプリに `pretendard` パッケージをインストールし、dynamic subset の CSS を読み込みます。
 
 ```sh
 npm install pretendard
@@ -87,26 +87,26 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 
 ## テーマとスタイルの上書き
 
-既定のテーマはライトである。ダークテーマは OS 設定(`prefers-color-scheme: dark`)に従うか、`<html>` の `data-theme` 属性で明示的に固定できる。`"dark"` は常にダーク、`"light"` は常にライトになる。
+既定のテーマはライトで、OS の設定がダーク（`prefers-color-scheme: dark`）ならそれに従います。`<html>` の `data-theme` を `"dark"` か `"light"` にすると、OS の設定に関係なく固定されます。
 
 ```ts
 document.documentElement.dataset.theme = "dark";
 ```
 
-コンポーネントは Tailwind の `dark:` variant を使わない(`dark:` は `data-theme` による手動切替を検知しないため)。アプリの CSS でも色を切り替えたい場合は `var(--werft-color-…)` トークンを使えば両方の方式に追従する。
+Tailwind の `dark:` variant は `data-theme` の切り替えを検知しないため、コンポーネントでは使いません。アプリの CSS でも `var(--werft-color-…)` トークンを使えば、どちらの方式にも追従します。
 
-`tokens.css` と `styles.css` のルールは `@layer werft` 内にあり、このレイヤーは Tailwind の `utilities` より後ろに配置される。そのため次の 2 点が決まる。
+`tokens.css` と `styles.css` のルールは `@layer werft` 内にあり、このレイヤーは Tailwind の `utilities` の後に来ます。そのため、次のように動作します。
 
-- `ConfirmDialog`、`DestructiveActionDialog`、`EmptyState`、`ErrorState`、`Skeleton` のように `werft-*` クラスで描画するコンポーネントでは、`className` に渡した Tailwind ユーティリティが同一プロパティを上書きできない。
-- どの cascade layer にも属さないアプリの CSS は `@layer werft` に常に勝つ。キットの見た目を変更する場合はレイヤー外のアプリ CSS で上書きする。
+- `ConfirmDialog`、`DestructiveActionDialog`、`EmptyState`、`ErrorState`、`Skeleton` のように `werft-*` クラスで描画するコンポーネントでは、`className` に渡した Tailwind ユーティリティで同じプロパティを上書きできません。
+- どの cascade layer にも属さないアプリの CSS は、常に `@layer werft` より優先されます。キットの見た目を変えるには、レイヤー外のアプリ CSS で上書きします。
 
 ## 表の時刻
 
-`TableTime` は表のセルの時刻を、見る人のブラウザのタイムゾーンの日付で分ける。今日なら `今日 13:52`、昨日なら `昨日 17:31`、それより前なら `12月9日 9:02` と書く。韓国語は `오늘 13:52`、`어제 17:31`、`12월 9일 09:02`、英語は `Today 13:52`、`Yesterday 17:31`、`Dec 9, 09:02` になる。3 言語とも 24 時間制である。マウスを重ねるか、タップするか、キーボードで移動すると、`5 時間前` のような相対時刻が表示される。昨日やそれより前の時刻では、この説明もセルと同じ言い回しで書く。画面を開いたまま午前 0 時を過ぎると、ページに一つだけのタイマーがセルを描き直し、`今日` が `昨日` に変わる。
+`TableTime` は、表のセルの時刻を見る人のブラウザのタイムゾーンで書きます。今日なら `今日 13:52`、昨日なら `昨日 17:31`、それより前なら `12月9日 9:02` です。韓国語は `오늘 13:52`、`어제 17:31`、`12월 9일 09:02`、英語は `Today 13:52`、`Yesterday 17:31`、`Dec 9, 09:02` になります。マウスを重ねるか、タップするか、キーボードで移動すると、`5 時間前` のような相対時刻が表示され、昨日やそれより前の時刻ではセルと同じ言い回しで書きます。画面を開いたまま午前 0 時を過ぎると、`今日` が `昨日` に変わります。
 
-`RelativeTime` は標準で `12 分前` のように書き、同じ操作で日付と時刻を表示する。アプリを `<TimeDisplayProvider value="absolute">` で囲むと、その中の `RelativeTime` はすべて日付と時刻を書く。`TableTime` はこの値に関係なく常に日付と時刻を書くので、有効期限や監査記録のように正確な時刻が大切なセルに使う。
+`RelativeTime` は `12 分前` のように書き、同じ操作で日付と時刻を表示します。アプリを `<TimeDisplayProvider value="absolute">` で囲むと、その中の `RelativeTime` はすべて日付と時刻を書きます。`TableTime` はこの値に関係なく常に日付と時刻を書くので、有効期限や監査記録のように正確な時刻が大切なセルに使います。
 
-同じ形式の文字列が必要な場合は `formatTableDateTime(iso, locale, { now, timeZone })` を使う。`now` を渡したときだけ今日と昨日を言葉で書き、省略すると常に日付を書く。`timeZone` を省略するとブラウザのタイムゾーンになる。`formatTimestamp`、`formatRelativeTime`、`formatExactTime` もブラウザのタイムゾーンで書き、`formatExactTime` は末尾にその日のオフセット(`GMT+9`、`GMT-5`)を付ける。
+同じ形式の文字列は `formatTableDateTime(iso, locale, { now, timeZone })` で作ります。`now` を渡したときだけ今日と昨日を言葉で書き、省略すると常に日付を書きます。`timeZone` を省略するとブラウザのタイムゾーンになります。`formatTimestamp`、`formatRelativeTime`、`formatExactTime` もブラウザのタイムゾーンで書き、`formatExactTime` は末尾にその日のオフセット（`GMT+9`、`GMT-5`）を付けます。
 
 ## import できるパス
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { slackScopeSegmentSchema } from "../../domain/conversation.ts";
 import {
   SLACK_EMOJI_ASK_VALUES,
   type SlackEmojiAsk,
@@ -23,7 +24,8 @@ export const SLACK_ASK_MENU_CALLBACKS: Readonly<Record<SlackEmojiAsk, string>> =
 
 /**
  * The agent picked for an emoji's ask: the agent, the message's ts, what is
- * asked and when the emoji was put on.
+ * asked and when the emoji was put on. In a direct message, which is not where
+ * the message is, `c` and `h` name its channel and thread too.
  */
 export const slackEmojiPickValueSchema = z
   .object({
@@ -31,6 +33,8 @@ export const slackEmojiPickValueSchema = z
     p: slackTs,
     e: z.enum(SLACK_EMOJI_ASK_VALUES),
     t: slackTs,
+    c: slackScopeSegmentSchema.optional(),
+    h: slackTs.optional(),
   })
   .strict();
 export type SlackEmojiPickValue = z.infer<typeof slackEmojiPickValueSchema>;

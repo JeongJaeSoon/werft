@@ -191,6 +191,20 @@ describe("a deletion carried out", () => {
         body_sha256, reason, session_id)
       VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid, ${file},
         repeat('0', 64), 'size', ${mine.sessionId}::uuid)`);
+    // One for a folder that has no file of that path: only another place has.
+    await db.execute(sql`
+      WITH folder AS (
+        INSERT INTO memory_folders (workspace_id, agent_id, kind, key)
+        VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid,
+          'everyone', 'everyone')
+        RETURNING id)
+      INSERT INTO memory_harvest_refusals (workspace_id, agent_id, folder_id,
+        path, body_sha256, reason, session_id)
+      SELECT ${world.workspaceId}::uuid, ${world.agentId}::uuid, id, ${file},
+        repeat('1', 64), 'size', ${mine.sessionId}::uuid FROM folder`);
+    const refusals = () =>
+      count(sql`memory_harvest_refusals WHERE path = ${file}`);
+    expect(await refusals()).toBe(2);
     const before = await rowsHolding(db, kept);
     // Of what failed there: all but the two that are emptied, then those.
     const failures = async () =>
@@ -266,9 +280,7 @@ describe("a deletion carried out", () => {
     expect(
       await count(sql`routines WHERE agent_id = ${world.agentId}::uuid`),
     ).toBe(2);
-    expect(await count(sql`memory_harvest_refusals WHERE path = ${file}`)).toBe(
-      1,
-    );
+    expect(await refusals()).toBe(1);
     expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
   });
 

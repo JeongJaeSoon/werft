@@ -5,6 +5,7 @@ import {
   type SlackEphemeralBlockActionsPayload,
   type SlackNotice,
   slackHideRequestValueSchema,
+  slackNoticeSaid,
   slackNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -277,7 +278,7 @@ function createThreadPress(
       if (told !== null) {
         await host.tell(
           pressed,
-          slackNoticeText(locale, told),
+          slackNoticeSaid(locale, told),
           told.link_url,
           slackHideBlocks(locale, told, threadTs),
         );

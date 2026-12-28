@@ -880,10 +880,13 @@ esac
         files: {
           "changelog.d/README.md": "how to write one",
           "changelog.d/94S-1.md": "### 운영자가 할 일\n\n- x\n",
+          "apps/docs/content/upgrade.d/94S-2/upgrade-compose.mdx": "#### x\n",
         },
       });
       expect(run.code).toBe(1);
-      expect(run.err).toContain("changelog.d/: 94S-1.md");
+      expect(run.err).toContain(
+        "(apps/docs/content/upgrade.d/94S-2, changelog.d/94S-1.md)",
+      );
       expect(run.err).toContain("changelog-release.ts v0.1.2");
       expect(run.output).toBe("");
       expect(run.calls).toEqual([]);
@@ -994,7 +997,7 @@ esac
         ] as const) {
           const run = retryAfter([...trees]);
           expect(run.code).toBe(1);
-          expect(run.err).toContain(`changelog.d/: ${left}`);
+          expect(run.err).toContain(`(changelog.d/${left})`);
           expect(run.output).toBe("");
         }
         const run = retryAfter([first, released, moved]);
@@ -1920,11 +1923,24 @@ jq -r "$q" "${directory}/$f"
       const reuse = ci.jobs.changes?.steps.find((s) => s.name === reusedStep) as
         | { if?: string }
         | undefined;
-      // The same condition that drops k8s-smoke from the push's plan.
-      expect(reuse?.if).toBe("steps.reuse.outputs.k8s == 'true'");
-      expect(JSON.stringify(ci.jobs.changes)).toContain(
-        "steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s",
+      // The condition that drops both jobs from the push's plan, where it had
+      // both: a run that reused k8s-smoke alone is no proof of the levels.
+      expect(reuse?.if).toBe(
+        "steps.reuse.outputs.k8s == 'true' && steps.plan.outputs.k8s_levels == 'true'",
       );
+      // One plan for all three: what ci-reuse.sh judges the PR run by, what
+      // this step claims, and what the push then leaves out.
+      const changes = ci.jobs.changes as Job & {
+        outputs: Record<string, string>;
+      };
+      const judged = changes.steps.find((s) => s.id === "reuse")?.env;
+      for (const flag of ["k8s", "k8s_levels"]) {
+        const planned = `steps.plan.outputs.${flag}`;
+        expect(judged?.[flag.toUpperCase()]).toBe(`\${{ ${planned} }}`);
+        expect(changes.outputs[flag]).toBe(
+          `\${{ steps.reuse.outputs.k8s == 'true' && 'false' || ${planned} }}`,
+        );
+      }
       expect(text).toContain(`"${reusedStep}"`);
     });
 

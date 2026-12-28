@@ -3,6 +3,7 @@ import {
   GITHUB_MCP_TOOL_ARGUMENTS,
   type GitHubMcpTool,
   isRecord,
+  workingFolderSchema,
   writesToAgent,
 } from "@werft-ai/contracts";
 import type { ToolSummaryContext } from "@werft-ai/platform";
@@ -71,11 +72,26 @@ async function agentWrittenTo(
 }
 
 /**
+ * What a stored permission request's summary is drawn with beside its input:
+ * the folder its worker named, and what `namedByInput` reads.
+ */
+export async function toolSummaryContext(
+  db: Database,
+  sessionId: string,
+  request: { tool: string; input: unknown; folder?: unknown },
+): Promise<ToolSummaryContext> {
+  const { tool, input, folder } = request;
+  const named = await namedByInput(db, sessionId, tool, input);
+  const parsed = workingFolderSchema.safeParse(folder);
+  return parsed.success ? { ...named, folder: parsed.data } : named;
+}
+
+/**
  * The agent the tool's input writes to, or the repository a GitHub tool's
  * points at, by name. Empty for any other tool or an input that does not
  * parse.
  */
-export async function toolSummaryContext(
+async function namedByInput(
   db: Database,
   sessionId: string,
   tool: string,

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { rememberRuleSchema } from "../api/answer.ts";
+import { workingFolderSchema } from "../api/pending.ts";
 import {
   requestIdSchema,
   sha256HexSchema,
@@ -21,6 +22,11 @@ export const permissionGrantSchema = z
     policy_digest: sha256HexSchema.optional(),
     // The allow is for a call auto mode refused (`classifier_park`).
     refused_call: z.literal(true).optional(),
+    // Where the person was shown the call made, for a worker that announced
+    // `grant_folder`: the allow is for the call made there. Absent for a call
+    // no folder changes, for an allow kept for the session, and when the
+    // worker that asked did not say.
+    folder: workingFolderSchema.optional(),
   })
   .strict();
 

@@ -109,6 +109,10 @@ export const toolDecisionReportSchema = z
     // covered, held against the rules that allow was given on and stored
     // nowhere. Sent only to a server that said `session_allow_rules`.
     approval_rules: z.array(rememberRuleSchema).min(1).optional(),
+    // Auto mode's check blocked the call and no person was asked: what tells
+    // it from the platform's own `hook_deny`. Counted and stored nowhere.
+    // Sent only to a server that said `classifier_blocked`.
+    classifier_blocked: z.literal(true).optional(),
   })
   .strict()
   .superRefine((report, context) => {
@@ -116,6 +120,12 @@ export const toolDecisionReportSchema = z
       context.addIssue({
         code: "custom",
         message: `basis ${report.basis} is not a ${report.decision}`,
+      });
+    }
+    if (report.classifier_blocked === true && report.basis !== "hook_deny") {
+      context.addIssue({
+        code: "custom",
+        message: `classifier_blocked does not go with ${report.basis}`,
       });
     }
     if (
@@ -154,6 +164,7 @@ export type SanitizedToolDecision = {
   pendingRequestId: string | null;
   approvalInputHash: string | null;
   approvalRules: readonly PendingRememberRule[] | null;
+  classifierBlocked: boolean;
 };
 
 export function sanitizeToolDecision(
@@ -173,6 +184,7 @@ export function sanitizeToolDecision(
     pendingRequestId: auditIdOf(report.pending_request_id),
     approvalInputHash: report.approval_input_hash ?? null,
     approvalRules: report.approval_rules ?? null,
+    classifierBlocked: report.classifier_blocked === true,
   };
 }
 

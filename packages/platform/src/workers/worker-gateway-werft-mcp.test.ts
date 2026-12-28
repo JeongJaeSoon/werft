@@ -17,6 +17,7 @@ import {
   testSpecSource,
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import { openTools } from "../testing/session-tools.ts";
 import { WERFT_MCP_UPSTREAM_PATH } from "./mcp-egress/werft-mcp-egress.ts";
 import type {
   WorkerBinding,
@@ -71,7 +72,7 @@ async function claim(
   const binding = testBinding({ sessionId: SESSION, ...bound });
   const gateway = gatewayWith(
     { claimAtomic: async () => ({ outcome: "claimed", binding }) },
-    { werftMcp: { grantKey: KEY, tools: options.tools ?? [] } },
+    { werftMcp: { grantKey: async () => KEY, tools: options.tools ?? [] } },
   );
   const response = await gateway.bootstrapClaim(
     { kind: "bootstrap" },
@@ -308,9 +309,12 @@ describe("the built-in werft server's egress route", () => {
       {
         workspaceMcp: {
           store: workspaceStore,
+          tools: openTools,
           credentialFor: async () => null,
         },
-        ...(withKey ? { werftMcp: { grantKey: KEY, tools: [] } } : {}),
+        ...(withKey
+          ? { werftMcp: { grantKey: async () => KEY, tools: [] } }
+          : {}),
       },
     );
     return { gateway, asked };

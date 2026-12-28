@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { publishNoticeKey } from "@werft-ai/platform";
+import { publishNoticeKey, surfaceOutboxSaid } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -311,7 +311,7 @@ test("an agent that already has its notice under the key is owed no other, whate
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: { text: "published" },
+    body: { tells: "published.team" as const, text: "published" },
     dedupeKey: publishNoticeKey(w.agentId),
   };
   expect(await outbox.enqueue(entry)).toBe("enqueued");
@@ -446,13 +446,16 @@ test("a publish notice is claimed for a channel whose binding waits for approval
     agentId: w.agentId,
     appId: w.appRowId,
     installationId: w.installationId,
-    kind,
+    ...surfaceOutboxSaid(
+      kind === "reply"
+        ? { kind, body: { text: kind } }
+        : { kind, body: { tells: "published.team", text: kind } },
+    ),
     channelId: "C0TEAM000",
     threadTs,
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: { text: kind },
     dedupeKey: `${kind}:1`,
   });
   await outbox.enqueue(row("reply", "1700000000.000100"));

@@ -1,11 +1,18 @@
-import { lookupEveryTimeStream } from "@werft-ai/db/pool";
+import { type Database, tellChannel } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { Client } from "pg";
+import {
+  ProvenListener,
+  type ProvenListenerTimings,
+} from "../proven-listener.ts";
 
 // The channel the writers of new session events raise with the session id as
 // payload, inside the inserting transaction so it is delivered on commit. A
 // revoked login session is raised on it too, with the login session's id.
 export const SESSION_EVENTS_CHANNEL = "session_events";
+
+// The proof has a channel of its own: every listener takes a payload of the
+// events channel for an id, an api of the release before this one too.
+export const SESSION_EVENTS_PROOF_CHANNEL = "session_events_proof";
 
 export interface SessionEventWakeup {
   // Settles when a NOTIFY for the session arrives, when the signal aborts, or
@@ -27,89 +34,55 @@ export interface SessionEventFeed {
   listen(listener: (id: string | null) => void): () => void;
 }
 
-export interface PostgresSessionNotifierOptions {
-  reconnectDelayMs?: number;
-  connect?: () => Client;
-}
-
-// One dedicated connection, outside the API pool, holds LISTEN for every
-// stream in the process; the pool's statement_timeout and query_timeout
-// would otherwise cut a connection that by design never answers a query.
+// One listening connection for every stream and waiting worker poll in the
+// process. While notices do not arrive, both read on clocks of their own.
 export class PostgresSessionNotifier
   implements SessionEventWakeup, SessionEventFeed
 {
   readonly #waiters = new Map<string, Set<() => void>>();
   readonly #listeners = new Set<(id: string | null) => void>();
-  readonly #connect: () => Client;
-  readonly #reconnectDelayMs: number;
+  readonly #listener: ProvenListener;
   readonly #logger: StructuredLogger;
-  #client: Client | null = null;
-  #listening = false;
-  #closed = false;
-  #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     connectionString: string,
     logger: StructuredLogger,
-    options: PostgresSessionNotifierOptions = {},
+    timings: ProvenListenerTimings = {},
   ) {
     this.#logger = logger;
-    this.#reconnectDelayMs = options.reconnectDelayMs ?? 1_000;
-    this.#connect =
-      options.connect ??
-      (() =>
-        new Client({
-          connectionString,
-          stream: lookupEveryTimeStream,
-          application_name: "werft:api-listen",
-        }));
+    this.#listener = new ProvenListener(connectionString, {
+      ...timings,
+      channel: SESSION_EVENTS_CHANNEL,
+      proofChannel: SESSION_EVENTS_PROOF_CHANNEL,
+      applicationName: "werft:api-listen",
+      name: "Session event listener",
+      unprovedMessage:
+        "Session event notices do not arrive on the listening connection; event streams and waiting workers read at their own intervals instead",
+      onNotice: (payload) => {
+        if (!payload) return;
+        this.#wake(payload);
+        this.#tell(payload);
+      },
+      onConnected: () => {
+        this.#wakeAll();
+        this.#tell(null);
+      },
+      logger,
+    });
   }
 
   get listening(): boolean {
-    return this.#listening;
+    return this.#listener.listening;
   }
 
-  // Resolves once the first LISTEN is in place; a lost connection reconnects
-  // in the background, so a failed first attempt also resolves and retries.
-  async start(): Promise<void> {
-    if (this.#closed || this.#client) return;
-    const client = this.#connect();
-    this.#client = client;
-    client.on("notification", (message) => {
-      if (message.channel === SESSION_EVENTS_CHANNEL && message.payload) {
-        this.#wake(message.payload);
-        this.#tell(message.payload);
-      }
-    });
-    client.on("error", (error) => this.#lost(client, error));
-    client.on("end", () => this.#lost(client, null));
-    try {
-      await client.connect();
-      await client.query(`LISTEN ${SESSION_EVENTS_CHANNEL}`);
-      this.#listening = true;
-      this.#logger.info("Session event listener connected", {
-        channel: SESSION_EVENTS_CHANNEL,
-      });
-      this.#wakeAll();
-      this.#tell(null);
-    } catch (error) {
-      this.#lost(client, error);
-    }
+  start(): Promise<void> {
+    return this.#listener.start();
   }
 
   async close(): Promise<void> {
-    this.#closed = true;
-    if (this.#reconnectTimer) clearTimeout(this.#reconnectTimer);
-    const client = this.#client;
-    this.#client = null;
-    this.#listening = false;
+    const closed = this.#listener.close();
     this.#wakeAll();
-    if (client) {
-      client.removeAllListeners("error");
-      client.removeAllListeners("end");
-      client.on("error", () => {});
-      await client.end().catch(() => {});
-    }
+    await closed;
   }
 
   wait(sessionId: string, signal: AbortSignal): Promise<void> {
@@ -154,23 +127,17 @@ export class PostgresSessionNotifier
   #wakeAll(): void {
     for (const sessionId of [...this.#waiters.keys()]) this.#wake(sessionId);
   }
+}
 
-  #lost(client: Client, error: unknown): void {
-    // A stale client's events (after a reconnect replaced it) mean nothing.
-    if (this.#client !== client) return;
-    this.#client = null;
-    this.#listening = false;
-    client.removeAllListeners();
-    client.on("error", () => {});
-    void client.end().catch(() => {});
-    if (this.#closed) return;
-    this.#logger.warn("Session event listener disconnected; reconnecting", {
-      error_name: error instanceof Error ? error.name : "ConnectionEnded",
-      retry_in_ms: this.#reconnectDelayMs,
-    });
-    this.#reconnectTimer = setTimeout(() => {
-      this.#reconnectTimer = null;
-      void this.start();
-    }, this.#reconnectDelayMs);
-  }
+/** A notifier already listening for session events; it proves through `db`. */
+export function startSessionNotifier(
+  databaseUrl: string,
+  db: Database,
+  logger: StructuredLogger,
+): PostgresSessionNotifier {
+  const notifier = new PostgresSessionNotifier(databaseUrl, logger, {
+    tell: (payload) => tellChannel(db, SESSION_EVENTS_PROOF_CHANNEL, payload),
+  });
+  void notifier.start();
+  return notifier;
 }

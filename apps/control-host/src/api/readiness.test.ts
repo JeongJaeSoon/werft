@@ -92,6 +92,22 @@ describe("readiness probe", () => {
     });
   }, 30_000);
 
+  test("a ready answer says what outbound requests still wait on, while they do", async () => {
+    let pending: "installation_hosts" | null = "installation_hosts";
+    const probe = createReadinessProbe({
+      db: await database(true),
+      requiredEnv,
+      environment,
+      authorizationPending: () => pending,
+    });
+    expect(await probe()).toEqual({
+      ready: true,
+      detail: { authorization_pending: "installation_hosts" },
+    });
+    pending = null;
+    expect(await probe()).toEqual({ ready: true });
+  }, 30_000);
+
   test("fails the database check when the query errors or hangs", async () => {
     const down: QueryRunner = {
       query: async () => {
@@ -200,6 +216,40 @@ describe("readiness probe", () => {
     expect(
       await createReadinessProbe({ db: middle, requiredEnv, environment })(),
     ).toMatchObject({ ready: false, check: "schema" });
+  }, 30_000);
+
+  test("a database the release before the baseline migrated is ready only with all of its migrations", async () => {
+    const [baseline, ...after] = expectedMigrations();
+    if (!baseline?.replaces) throw new Error("no baseline is packaged");
+    const { release, migrations } = baseline.replaces;
+    const db = await database(true);
+    const probe = createReadinessProbe({ db, requiredEnv, environment });
+    const record = async (rows: { hash: string; when: number }[]) => {
+      await db.query('DELETE FROM "drizzle"."__drizzle_migrations"');
+      await db.query(
+        `INSERT INTO "drizzle"."__drizzle_migrations" (hash, created_at)
+         SELECT hash, "when" FROM jsonb_to_recordset($1::jsonb) AS t(hash text, "when" bigint)`,
+        [JSON.stringify(rows)],
+      );
+    };
+    await record([...migrations, ...after]);
+    expect(await probe()).toEqual({ ready: true });
+
+    await record([...migrations.slice(0, -1), ...after]);
+    expect(await probe()).toMatchObject({
+      ready: false,
+      check: "schema",
+      reason: expect.stringContaining(`upgrade it to ${release} first`),
+    });
+
+    const [first, ...rest] = migrations;
+    if (!first) throw new Error("the baseline replaces nothing");
+    await record([{ ...first, hash: "deadbeef" }, ...rest, ...after]);
+    expect(await probe()).toMatchObject({
+      ready: false,
+      check: "schema",
+      reason: expect.stringContaining(`${first.tag} is not the file`),
+    });
   }, 30_000);
 
   test("fails the config check on invalid installation limits", async () => {

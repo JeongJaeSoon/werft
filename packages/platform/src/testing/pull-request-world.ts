@@ -340,6 +340,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
   const repository = options.repository ?? fakeRepositoryReads({});
   const forge: GitHubApi = {
     maxBodyLength: options.maxBodyLength ?? 65_536,
+    history: {} as GitHubApi["history"],
     ...repository.reads,
     getRepository: async () => ({
       ...(await repository.reads.getRepository()),

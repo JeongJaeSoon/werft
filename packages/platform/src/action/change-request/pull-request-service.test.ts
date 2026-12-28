@@ -876,6 +876,15 @@ describe("the gate", () => {
       }
     }
   });
+
+  test("a failure of GitHub's is no request to send again", async () => {
+    const world = pullRequestWorld();
+    world.failing = true;
+    await expect(open(world)).rejects.toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      retryable: false,
+    });
+  });
 });
 
 const decides = (

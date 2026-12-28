@@ -34,6 +34,5 @@ export function forgeUnavailable(): never {
     503,
     "BACKEND_UNAVAILABLE",
     "The repository's forge credential could not be issued",
-    true,
   );
 }

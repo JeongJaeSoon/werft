@@ -362,10 +362,10 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
     const review = await featureSwitch("PR 리뷰 승인");
     expect((review as HTMLButtonElement).disabled).toBe(false);
     const row = review.closest("[data-slot=setting-row]") as HTMLElement;
-    expect(within(row).getByText(/^werft-review\(으\)로 · /)).toBeDefined();
+    expect(within(row).getByText(/^werft-review App으로 · /)).toBeDefined();
   });
 
-  test("자기 PR 머지는 꺼진 채로 시작하고, 켜면 merge만 true로 저장한다", async () => {
+  test("자기 PR 병합은 꺼진 채로 시작하고, 켜면 merge만 true로 저장한다", async () => {
     const { api } = renderAt(
       PATH,
       routes(
@@ -377,7 +377,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
       ),
     );
     const user = await setupUser();
-    const merge = await featureSwitch("자기 PR 머지");
+    const merge = await featureSwitch("자기 PR 병합");
     expect(checked(merge)).toBe(false);
     const row = merge.closest("[data-slot=setting-row]") as HTMLElement;
     // No release holds merge, so the row counts no agents.
@@ -397,7 +397,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
     });
   });
 
-  test("자기 PR 머지를 끄기 전에는 개수 없는 문구로 확인한다", async () => {
+  test("자기 PR 병합을 끄기 전에는 개수 없는 문구로 확인한다", async () => {
     const { api } = renderAt(
       PATH,
       routes(
@@ -413,14 +413,14 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
       ),
     );
     const user = await setupUser();
-    const merge = await featureSwitch("자기 PR 머지");
+    const merge = await featureSwitch("자기 PR 병합");
     expect(checked(merge)).toBe(true);
     await user.click(merge);
     const confirm = await screen.findByRole("dialog", {
       name: "기능을 끌까요?",
     });
     expect(
-      within(confirm).getByText(/자기 PR 머지을\(를\) 끕니다\. .*머지가 거절/),
+      within(confirm).getByText(/자기 PR 병합 기능을 끕니다\. .*병합이 거절/),
     ).toBeDefined();
     expect(within(confirm).queryByText(/에이전트 \d+개/)).toBeNull();
     await user.click(within(confirm).getByRole("button", { name: "끄기" }));

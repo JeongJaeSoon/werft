@@ -2,7 +2,11 @@
 // channel the line goes to: the thread the work came from for what was asked
 // there, else the code channel the work moved to.
 import { afterEach, expect, test } from "bun:test";
-import { type SessionId, SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import {
+  type SessionId,
+  SLACK_NOTICE_MESSAGES,
+  slackPublicLineText,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   CODE,
@@ -61,6 +65,9 @@ async function refusedIn(
   );
   return (await c.pass())
     .filter(({ kind }) => kind === "failure_notice" || kind === "notice")
+    .filter(
+      ({ text }) => text !== slackPublicLineText("en", "requestUnanswered"),
+    )
     .map(({ channel: at, text }) => ({ channel: at, text }));
 }
 

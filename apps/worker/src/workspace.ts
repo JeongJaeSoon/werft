@@ -1403,7 +1403,7 @@ export async function runGitBytes(
   const [stdout, stderr, code] = collected;
   signal.throwIfAborted();
   if (stdout.overflowed) throw new GitOutputLimitError(limit);
-  const said = new SecretScrubber([egressTraceId]).scrub(redact(stderr));
+  const said = new SecretScrubber([egressTraceId]).forLog(redact(stderr));
   const late = `git ran past its ${deadlineMs}ms deadline`;
   if (options.limits !== undefined) {
     if (timedOut) throw new GitResourceLimitError(late);
@@ -1450,7 +1450,7 @@ export function redactor(
   const scrubber = new SecretScrubber([secret?.password, ...extra]);
   return (text) =>
     scrubber
-      .scrub(text.split(url).join("<repository>"))
+      .forLog(text.split(url).join("<repository>"))
       .replace(/(\/\/)[^/@\s]+@/g, `$1${REDACTED}@`);
 }
 

@@ -1,6 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -8,7 +8,6 @@ import {
   type CodeChannelAudience,
   type CodeChannelStore,
   codeChannelKeys,
-  messageOf,
   type SurfaceOutboxClaim,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -75,7 +74,7 @@ export function createCodeChannelGate(deps: {
     } catch (error) {
       deps.logger.warn("Not judged who is in a code channel", {
         code_channel_id: audience.id,
-        error: messageOf(error),
+        error,
       });
       return "unknown";
     }
@@ -101,10 +100,10 @@ export const codeChannelHeldBody = (
   locale: UserLocale,
   { toOrigin }: Pick<CodeChannelAudience, "toOrigin">,
   linkUrl: string | undefined,
-): SurfaceOutboxClaim["body"] => ({
-  text: SLACK_NOTICE_MESSAGES[locale][
-    toOrigin ? "codeChannelHeldInThread" : "codeChannelHeld"
-  ],
+) => ({
+  ...slackNoticeSaid(locale, {
+    message: toOrigin ? "codeChannelHeldInThread" : "codeChannelHeld",
+  }),
   locale,
   ...(linkUrl !== undefined && { link_url: linkUrl }),
 });

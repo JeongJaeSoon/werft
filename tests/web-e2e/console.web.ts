@@ -10,6 +10,7 @@ import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
 import { membersEn } from "../../apps/web/src/i18n/members.ts";
 import { shellEn } from "../../apps/web/src/i18n/shell.ts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "../../packages/react/src/components/feedback/error-guidance.ts";
+import { MODEL_CALLS_MESSAGES } from "../../packages/react/src/components/operations/model-calls/messages.ts";
 import axeBaseline from "./axe-baseline.json" with { type: "json" };
 import {
   apiError,
@@ -427,19 +428,20 @@ scene(
   },
 );
 
-scene("an invite link sent before v0.6.17 opens", async (open) => {
-  const token = `apv_${randomBytes(32).toString("base64url")}`;
-  const page = await open();
-  const { asked } = await invitePage(page);
-  await page.goto(`${site.url}/invite/${token}`);
-  await page
-    .getByRole("button", { name: authEn["invite.account.new"] })
-    .waitFor();
-  expect(new URL(page.url()).pathname).toBe("/invite");
-  const urls = asked.map((line) => line.split(" ")[0] ?? "");
-  expect(urls.length).toBeGreaterThan(1);
-  expect(urls.slice(1).filter((url) => url.includes(token)).length).toBe(0);
-});
+scene(
+  "an invite link sent before v0.6.17 says to ask for a new one",
+  async (open) => {
+    const token = `apv_${randomBytes(32).toString("base64url")}`;
+    const page = await open();
+    const { asked } = await invitePage(page);
+    await page.goto(`${site.url}/invite/${token}`);
+    await page.getByText(authEn["invite.invalid.title"]).waitFor();
+    expect(new URL(page.url()).pathname).toBe("/invite");
+    const urls = asked.map((line) => line.split(" ")[0] ?? "");
+    expect(urls.length).toBeGreaterThan(1);
+    expect(urls.slice(1).filter((url) => url.includes(token)).length).toBe(0);
+  },
+);
 
 const AXE_SCRIPT = Bun.resolveSync("axe-core/axe.min.js", import.meta.dir);
 const AXE_SCREENS = [
@@ -451,6 +453,42 @@ const AXE_SCREENS = [
   "/inbox",
   "/account",
 ];
+
+scene(
+  "a model call takes one line where the list is wide enough, its title told before its turn",
+  async (open) => {
+    // Beside the filters at 1440 the list is under 1020 px; folded it is over.
+    for (const [width, folded, height] of [
+      [1440, false, 57],
+      [1440, true, 41],
+      [1600, false, 41],
+    ] as const) {
+      const page = await open({ width, height: 900 });
+      await page.goto(`${site.url}/operations/model-calls`);
+      const rows = page.locator("table tbody tr:has([data-call])");
+      await rows.first().waitFor();
+      if (folded)
+        await page
+          .getByRole("button", { name: MODEL_CALLS_MESSAGES.en.filter })
+          .click();
+      const seen = await rows.evaluateAll((all) =>
+        all.map((row) => {
+          const title = row.querySelector("a > span > span");
+          return {
+            height: Math.round(row.getBoundingClientRect().height),
+            title: title?.clientWidth ?? 0,
+          };
+        }),
+      );
+      expect(seen.length).toBeGreaterThan(0);
+      for (const row of seen) {
+        expect(row.height).toBeWithin(height - 1, height + 2);
+        // Six letters of Hangul: enough to tell one session from another.
+        expect(row.title).toBeGreaterThanOrEqual(6 * 12);
+      }
+    }
+  },
+);
 
 type AxeViolation = { id: string; impact: string; targets: string[] };
 

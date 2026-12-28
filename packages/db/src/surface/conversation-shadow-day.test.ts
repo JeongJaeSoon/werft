@@ -7,8 +7,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTurnId,
   conversationCallKeySchema,
@@ -24,8 +23,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresJudgmentBufferStore } from "../conversations/judgment-buffer.ts";
-import { migrate } from "../migrate.ts";
-import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -42,7 +39,6 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { migrationsThrough } from "../testing/migrations-through.ts";
 import { createPostgresChannelIntroductionTurns } from "./channel-introduction-turns.ts";
 import { createPostgresChannelIntroductionStore } from "./channel-introductions.ts";
 import {
@@ -1037,70 +1033,5 @@ describe("a new agent's shadow day", () => {
       expect(outcome).toBe("source_deleted");
       await stillWaiting(w);
     });
-  });
-});
-
-describe("the agents already there when the first day came apart from the rollout", () => {
-  const tag = readJournal(MIGRATIONS_FOLDER).find((entry) =>
-    entry.tag.endsWith("_conversation_first_day_apart"),
-  )?.tag;
-  let client: PGlite;
-  let before: string;
-
-  beforeAll(async () => {
-    if (tag === undefined) throw new Error("no first day migration");
-    client = new PGlite();
-    before = migrationsThrough(tag, { exclusive: true });
-    await migrate(drizzle(client), { migrationsFolder: before });
-    await client.exec("SET session_replication_role = replica");
-  }, 120_000);
-  afterAll(async () => {
-    await client.close();
-    rmSync(before, { recursive: true, force: true });
-  });
-
-  test("a day left behind on an agent already on is over; one waiting, listening or set by a person keeps its values", async () => {
-    const kinds = [
-      ["on-day-left-behind", "on", false, INVITED_AT],
-      ["on-wait-left-behind", "on", true, null],
-      ["waiting", "off", true, null],
-      ["listening", "shadow", false, INVITED_AT],
-      ["off-by-a-person", "off", false, null],
-      ["shadow-by-a-person", "shadow", false, null],
-    ] as const;
-    for (const [slug, rollout, awaits, since] of kinds) {
-      await client.query(
-        `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id,
-           conversation_rollout, conversation_shadow_awaits_invite,
-           conversation_shadow_since)
-         VALUES ($1, $2, $3, 'a', $4, $5, $6, $7)`,
-        [
-          randomUUID(),
-          randomUUID(),
-          slug,
-          randomUUID(),
-          rollout,
-          awaits,
-          since,
-        ],
-      );
-    }
-    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
-    const { rows } = await client.query(
-      `SELECT slug, conversation_rollout AS rollout,
-         conversation_shadow_awaits_invite AS awaits,
-         conversation_shadow_since AS since
-       FROM agents`,
-    );
-    const over = { rollout: "on", awaits: false, since: null };
-    expect(rows).toHaveLength(kinds.length);
-    expect(rows).toEqual(
-      expect.arrayContaining(
-        kinds.map(([slug, rollout, awaits, since]) => ({
-          slug,
-          ...(rollout === "on" ? over : { rollout, awaits, since }),
-        })),
-      ),
-    );
   });
 });

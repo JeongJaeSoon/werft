@@ -966,6 +966,13 @@ describe("createM1Judge", () => {
       );
     });
 
+    test("is told that putting the task off or turning it down is no start, asked the writer something or not", () => {
+      for (const askedBack of [false, true]) {
+        const system = m1System("", "m1_engaged", [], askedBack);
+        expect(system).toMatch(/puts the task off or turns it down/);
+      }
+    });
+
     test("any other word, or none, starts nothing", async () => {
       for (const kind of ["other", "START", "go", undefined, null]) {
         const { record } = await judgedWith({ ...go, kind });
@@ -1853,7 +1860,7 @@ describe("M1 told by the proxy to wait its turn in the provider's line", () => {
         issue: async () => ({
           outcome: "issued",
           callId: callId(),
-          token: ["wec", "line"].join("_"),
+          token: `wec_${crypto.randomUUID()}`,
           expiresAt: new Date(time.clock() + 120_000),
         }),
         giveUp: async (id) => {

@@ -7,28 +7,19 @@ audience: "최초 설치 담당자"
 outcome: "운영 환경에 맞는 설치 경로를 고른다"
 ---
 
-최초 설치 담당자가 팀에서 쓸 Werft 서버의 설치 방식(단일 서버 또는 Kubernetes)을 고르고, 설치 전 준비물과 설치 뒤 콘솔 기본 설정을 점검한다.
+팀에서 쓸 Werft 서버를 단일 서버와 Kubernetes 가운데 어디에 설치할지 고르고, 설치 뒤 콘솔 설정을 점검한다.
 
 ## 설치 방식 고르기
 
-Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, PostgreSQL, S3 호환 object store로 이뤄진다. Git 서버는 포함하지 않으므로 세션이 쓸 GitHub 저장소는 콘솔이나 설정 문서에서 연결한다. 두 방식 모두 `ghcr.io`에서 로그인 없이 게시 패키지를 받을 수 있어야 한다.
+Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, PostgreSQL, S3 호환 object store로 이뤄진다. Git 서버는 들어 있지 않으므로 세션이 쓸 GitHub 저장소는 콘솔이나 설정 문서에서 연결한다. 어느 방식이든 `ghcr.io`에서 로그인 없이 게시 패키지를 받을 수 있어야 한다.
 
-| 방식 | 실행 기반 | 핵심 전제 | 가이드 |
-| --- | --- | --- | --- |
-| 단일 서버 | Linux 1대, Docker Compose (세션당 worker 컨테이너) | Docker 28+, Compose 2.24.6+, XFS `prjquota`, 영속 AWS S3 | [단일 서버 설치](/run-server/self-hosting/single-server) |
-| Kubernetes | 게시 Helm chart (세션당 worker Pod) | `helm` 3, NetworkPolicy 지원 CNI, PostgreSQL 16, S3 호환 저장소 | [Kubernetes 설치](/run-server/self-hosting/kubernetes) |
+**단일 서버**는 Linux 한 대에서 Docker Compose로 돌리고 `scripts/test-ops.sh`로 운영한다. 세션마다 worker 컨테이너가 하나 뜬다. Docker 28+, Compose 2.24.6+, `prjquota`로 mount한 XFS 디스크, 영속 AWS S3가 필요하다. 다른 S3 호환 endpoint와 고가용성(HA)은 지원하지 않는다. [단일 서버 설치](/run-server/self-hosting/single-server)를 따른다.
 
-서버 한 대를 `scripts/test-ops.sh`로 운영하려면 단일 서버를, 기존 클러스터·PostgreSQL·object store가 있고 고가용성이나 사용자 정의 S3 endpoint가 필요하면 Kubernetes를 고른다. 단일 서버 경로는 영속 AWS S3만 지원하며 고가용성(HA)은 범위 밖이다. Kubernetes 설치 자체에는 저장소 checkout이 필요 없으며, `bun run grants:k8s` 운영 명령만 설치 버전의 checkout과 호스트 Bun·`kubectl`을 쓴다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)).
+**Kubernetes**는 게시 Helm chart로 설치하고, 세션마다 worker Pod가 하나 뜬다. 이미 클러스터와 PostgreSQL, object store가 있거나 고가용성, 사용자 정의 S3 endpoint가 필요할 때 고른다. `helm` 3, NetworkPolicy를 강제하는 CNI, PostgreSQL 16, S3 호환 저장소가 필요하다. [Kubernetes 설치](/run-server/self-hosting/kubernetes)를 따른다. 설치에는 저장소 checkout이 필요 없고, 운영 명령 `bun run grants:k8s`만 설치 버전의 checkout과 호스트 Bun·`kubectl`을 쓴다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)).
 
-| 목적 | 먼저 읽을 곳 |
-| --- | --- |
-| Linux 서버 1대에 운영 설치 | [단일 서버 설치](/run-server/self-hosting/single-server) |
-| 기존 클러스터에 운영 설치 | [Kubernetes 설치](/run-server/self-hosting/kubernetes) |
-| 로컬에서 kind·LocalStack으로 시험 | [로컬 시험 설치](/run-server/self-hosting/try-locally) |
-| XFS 디스크와 저장 지점 버킷 준비 | [저장소 준비](/run-server/self-hosting/prepare-storage) |
-| 설치부터 Slack 첫 답까지 한 번에 따라가기 | [첫 설치에서 Slack 답까지](/run-server/self-hosting/first-install) |
+운영 설치 전에 kind나 LocalStack으로 써 보려면 [로컬 시험 설치](/run-server/self-hosting/try-locally)를 본다. XFS 디스크와 저장 지점 버킷은 [저장소 준비](/run-server/self-hosting/prepare-storage)에서 준비하고, 설치부터 Slack 첫 답까지의 순서는 [첫 설치에서 Slack 답까지](/run-server/self-hosting/first-install)에서 따라간다.
 
-이미 설치한 서버를 새 버전으로 올리려면 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose) 또는 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
+이미 설치한 서버를 올리려면 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose)나 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
 
 ## 설치 뒤 설정 점검
 

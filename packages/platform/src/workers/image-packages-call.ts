@@ -93,7 +93,7 @@ export function imagePackagesCalls(deps: ImagePackagesDeps | undefined) {
       } catch (error) {
         deps.logger.warn("Image package list not looked up at claim", {
           digest,
-          reason: error instanceof Error ? error.message : String(error),
+          error,
         });
         return {};
       }

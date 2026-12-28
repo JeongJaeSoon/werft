@@ -19,6 +19,7 @@ import {
   createPostgresSchedulerStore,
   createPostgresWerftConfigMemory,
   pendingConfigReads,
+  SCHEDULER_WAKE_CHANNEL,
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
@@ -265,6 +266,14 @@ describe("repository launch inputs", () => {
       setup: [],
       start: [],
     } as const;
+    const woken: string[] = [];
+    await client.listen(SCHEDULER_WAKE_CHANNEL, (payload) => {
+      woken.push(payload);
+    });
+    // Nothing was checked, so there is nothing new to plan by.
+    expect(
+      await claimConfigRead(db, key, signal.signaledAt, async () => false),
+    ).toBe(false);
     let count = 0;
     for (let i = 0; i < 2; i++)
       await claimConfigRead(db, key, signal.signaledAt, async (tx) => {
@@ -277,8 +286,10 @@ describe("repository launch inputs", () => {
           line: null,
           good: { kind: "set", commit: "c1", config, at },
         });
+        return true;
       });
     expect(count).toBe(1);
+    expect(woken).toEqual(["queued"]);
     expect(await pendingConfigReads(db, 10)).toEqual([]);
     const installed = { ...BOTH, docker: true };
     const write = () =>

@@ -52,7 +52,7 @@ export class PasswordChecks {
       work?: WorkGate;
       logger?: StructuredLogger;
       /** The one header naming the client, written by the proxy in front. */
-      clientIpHeader?: string;
+      clientIpHeader?: string | undefined;
     } = {},
   ) {
     this.store = options.store ?? new MemoryAuthAttemptStore();

@@ -21,7 +21,7 @@ function redirects(
   const logged: string[] = [];
   const sent: Sent[] = [];
   const logger = createProxyLogger("info", (line) => logged.push(line));
-  const { reply } = createCredentialReplies({ logger });
+  const { reply, retryLater } = createCredentialReplies({ logger });
   const { dialable, refusedOwn } = createDialing({
     resolve: async (host) => addresses[host] ?? [],
     authorizeUrl: new URL("http://127.0.0.1:4100/"),
@@ -30,6 +30,7 @@ function redirects(
     selfAddresses: () => ["127.0.0.1"],
     logger,
     reply,
+    retryLater,
   });
   const send: Send = async (upstream, at, exchange) => {
     const one = {

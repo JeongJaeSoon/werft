@@ -1,9 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as contracts from "@werft-ai/contracts";
 import { z } from "zod";
-import { ACCEPTED } from "../scripts/lib/worker-protocol-accepted.ts";
+import { UNION_REFUSES } from "../scripts/lib/schema-subset.ts";
+import {
+  ACCEPTED_BY_FILE,
+  openProblems,
+} from "../scripts/lib/worker-protocol-accepted.ts";
 import {
   compatibilityProblems,
   describeProtocol,
@@ -22,27 +36,82 @@ const current = describeProtocol(
   "output",
 );
 const problems = compatibilityProblems(baseline, current);
-const accepted = new Set(ACCEPTED.map((entry) => entry.problem));
 // The tests below change `current` on purpose; what is already accepted
 // between it and the baseline is not theirs to find.
-const unaccepted = (found: string[]) =>
-  found.filter((problem) => !accepted.has(problem));
+const unaccepted = (found: string[]) => openProblems(found);
 
 describe("worker protocol against the baseline release", () => {
   test("a worker of the baseline release can still talk to this control-host", () => {
     const open = unaccepted(problems);
     // On failure: follow the expand → contract order, or, when the
-    // difference cannot reach a worker of that release, list it in
-    // scripts/lib/worker-protocol-accepted.ts with its proof. Never
-    // regenerate the baseline to make this pass.
+    // difference cannot reach a worker of that release, list it in a file of
+    // your own in scripts/lib/worker-protocol-accepted/ with its proof
+    // (docs/ci/release-fragments.md). Never regenerate the baseline to make
+    // this pass.
     expect(open).toEqual([]);
   });
 
   test("every accepted difference is still live and has its proof", () => {
-    for (const entry of ACCEPTED) {
-      expect(problems).toContain(entry.problem);
-      expect(entry.why.length).toBeGreaterThan(0);
-      expect(existsSync(join(root, entry.proof))).toBe(true);
+    for (const [file, entries] of ACCEPTED_BY_FILE) {
+      expect(file).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*\.ts$/);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const entry of entries) {
+        expect(problems).toContain(entry.problem);
+        expect(entry.why.length).toBeGreaterThan(0);
+        expect(existsSync(join(root, entry.proof))).toBe(true);
+      }
+    }
+  });
+
+  test("a union's line is accepted with the lines under it, and only then", () => {
+    const union = `/a response $: ${UNION_REFUSES}`;
+    const inner = `  /a response $.b: ${UNION_REFUSES}`;
+    const accept = (problem: string) => ({ problem, why: "x", proof: "x" });
+    const found = [union, "  one", inner, "    two", "three"];
+    expect(openProblems(found, ["  one", "    two"].map(accept))).toEqual([
+      "three",
+    ]);
+    expect(openProblems(found, ["  one", "three"].map(accept))).toEqual([
+      union,
+      inner,
+      "    two",
+    ]);
+    expect(openProblems([union], [accept(union)])).toEqual([union]);
+  });
+
+  test("a file is deleted once every difference in it is gone, whatever its union's line says", async () => {
+    // A copy: the module reads and deletes the files next to it.
+    const lib = mkdtempSync(join(tmpdir(), "accepted-"));
+    try {
+      const module = join(lib, "worker-protocol-accepted.ts");
+      copyFileSync(
+        join(root, "scripts/lib/worker-protocol-accepted.ts"),
+        module,
+      );
+      writeFileSync(
+        join(lib, "schema-subset.ts"),
+        `export const UNION_REFUSES = ${JSON.stringify(UNION_REFUSES)};\n`,
+      );
+      const union = `/a response $: ${UNION_REFUSES}`;
+      const files = {
+        "gone.ts": [union, "  old"],
+        "half.ts": [union, "  old", "  live"],
+        "live.ts": ["  live"],
+      };
+      mkdirSync(join(lib, "worker-protocol-accepted"));
+      for (const [file, lines] of Object.entries(files)) {
+        writeFileSync(
+          join(lib, "worker-protocol-accepted", file),
+          `export default ${JSON.stringify(lines.map((problem) => ({ problem })))};\n`,
+        );
+      }
+      const { deleteStale } = await import(module);
+      expect(deleteStale([union, "  live"])).toEqual(["gone.ts"]);
+      expect(readdirSync(join(lib, "worker-protocol-accepted")).sort()).toEqual(
+        ["half.ts", "live.ts"],
+      );
+    } finally {
+      rmSync(lib, { recursive: true, force: true });
     }
   });
 
@@ -143,6 +212,35 @@ describe("compatibilityProblems", () => {
     expect(unaccepted(compatibilityProblems(baseline, fewer))).toEqual([
       "/heartbeat: the route is gone",
     ]);
+  });
+
+  test("a worker of this tree takes an error with a code and fields it does not know", () => {
+    const later = describeProtocol(
+      {
+        ...contracts,
+        apiErrorResponseSchema: z.object({
+          error: z
+            .object({
+              code: z.enum(["merge_off"]),
+              message: z.string().min(1),
+              next: z.string(),
+            })
+            .strict(),
+        }),
+      } as never,
+      z as never,
+      { release: null, commit: "" },
+      "output",
+    );
+    const worker = describeProtocol(contracts as never, z as never, {
+      release: null,
+      commit: "",
+    });
+    expect(
+      compatibilityProblems(worker, later).filter((line) =>
+        line.trimStart().startsWith("error"),
+      ),
+    ).toEqual([]);
   });
 
   describe("a node JSON Schema cannot carry", () => {

@@ -19,6 +19,7 @@ import {
   type ToolPrecheck,
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
+import type { LogForwarder } from "@werft-ai/system/log-forward";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
 import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
@@ -55,8 +56,11 @@ import {
   TRANSCRIPT_ANSWER_WITHIN_MS,
 } from "./object-store.ts";
 import {
+  installedUv,
+  packageManagerVariables,
   placePackageDirectories,
   releasePackageDirectories,
+  uvConfiguration,
   writePackageManagerConfig,
 } from "./package-managers.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
@@ -89,6 +93,8 @@ export type WorkerComposition = {
   engines?: EngineProcesses;
   gateway?: WorkerGatewaySession;
   logger?: WorkerLogger;
+  /** Takes what `logger` writes; the session's telemetry opens and ends it. */
+  logLines?: LogForwarder;
   objectStore?: CheckpointObjectStore;
   runtimes?: RuntimeRegistry;
   telemetry?: TelemetryFactory;
@@ -138,7 +144,19 @@ export function createWorkerHost(
     });
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
-  const credentialRelay = new CredentialRelay(config.egressCredentialUrl);
+  const uv = installedUv(process.env.PATH)
+    .catch(() => null)
+    .then((version) => uvConfiguration(config.runtime.home, version));
+  const credentialRelay = new CredentialRelay(
+    config.egressCredentialUrl,
+    warn,
+    async (file) =>
+      (await uv)
+        .downloaded(file)
+        .catch((error: unknown) =>
+          warn("worker.package_managers.not_written", { error }),
+        ),
+  );
   const checkout = new GitWorkspace(
     config.runtime.cwd,
     instructionFiles,
@@ -264,13 +282,17 @@ export function createWorkerHost(
         signal,
         files: instructionFiles,
       }),
-    packageManagers: async (token, github, privateModules) =>
-      writePackageManagerConfig(
+    packageManagers: async (token, github, privateModules) => {
+      const origin = credentialRelay.packagesOriginFor(token);
+      await writePackageManagerConfig(
         config.runtime.home,
-        credentialRelay.packagesOriginFor(token),
+        origin,
         github,
         privateModules,
-      ),
+      );
+      await (await uv).write(origin);
+      return packageManagerVariables(config.runtime.home, origin);
+    },
     packageDirectories: () =>
       placePackageDirectories(config.runtime.home, config.runtime.cwd),
     releasePackageDirectories: () =>
@@ -311,6 +333,7 @@ export function createWorkerHost(
       createIngestTelemetry({
         requestTimeoutMs: config.timeouts.requestTimeoutMs,
         eventCodecFor,
+        logLines: overrides.logLines,
       }),
     timeouts: config.timeouts,
     workspace,

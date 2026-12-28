@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
 
 import { pathShape, tracedFetch } from "./outbound-fetch.ts";
 import {
@@ -88,12 +89,13 @@ describe("pathShape", () => {
     expect(shape("https://h.example/hooks/deadbeefcafe/run")).toBe(
       "/hooks/{}/run",
     );
-    expect(
-      shape("https://h.example/files/ghp_abcdefghijklmnopqrstuvwxyz"),
-    ).toBe("/files/{}");
-    expect(shape("https://h.example/x/xoxb-1-2-abc/y")).toBe("/x/{}/y");
+    for (const kind of ["github-pat", "slack-bot-token", "short-openai-key"]) {
+      const key = fakeSecret(kind);
+      expect(unsaid(shape(`https://h.example/k/${key}/v`), key)).toBe(
+        "/k/{}/v",
+      );
+    }
     expect(shape(`https://h.example/k/${"a".repeat(41)}`)).toBe("/k/{}");
-    expect(shape("https://h.example/k/sk-abcdefghijklmnop/v")).toBe("/k/{}/v");
     expect(shape("https://h.example/k/token=abc")).toBe("/k/{}");
   });
 

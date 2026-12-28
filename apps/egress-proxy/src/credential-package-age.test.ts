@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { parseGrant, startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
-import type { PackageHold } from "./package-hold-report.ts";
+import type { PackageHold } from "./package-security/package-hold-report.ts";
 
 const PROXY_BEARER = "p".repeat(40);
 const SESSION_KEY = "wek_age-test";

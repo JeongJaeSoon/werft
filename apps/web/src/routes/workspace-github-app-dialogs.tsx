@@ -205,7 +205,10 @@ function KeyForm({
           <FieldError>{t("github.keyMissing")}</FieldError>
         ) : null}
       </Field>
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div
+        data-window-foot
+        className="flex flex-wrap items-center justify-end gap-2"
+      >
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t("common.cancel")}
         </Button>
@@ -291,6 +294,8 @@ export function AddAppDialog({
       <DialogContent
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[36rem]"
         onCloseAutoFocus={focusBack(opener)}
+        // The two steps after this one have a cancel button.
+        closeLabel={step === "choose" ? t("common.close") : undefined}
       >
         <DialogHeader>
           <DialogTitle>
@@ -314,7 +319,7 @@ export function AddAppDialog({
         </DialogHeader>
         {own.line}
         {step === "choose" ? (
-          <div className="flex flex-wrap justify-end gap-2">
+          <div data-window-foot className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="outline"

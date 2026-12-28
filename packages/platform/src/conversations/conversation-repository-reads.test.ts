@@ -12,6 +12,7 @@ import {
   type ConversationRepositoryReadRefusal,
   type RepositoryReadLocation,
 } from "@werft-ai/contracts/repository-reads";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { readablePullRequestText } from "../action/index.ts";
 import type { ForgePullRequestDetail } from "../action/ports/forge.ts";
 import type {
@@ -28,6 +29,7 @@ import {
   type GitHubPermissions,
   GitHubUnavailableError,
 } from "../github/ports/github-gate.ts";
+import { defaultSwitches } from "../testing/session-tools.ts";
 import { MASKED } from "../text-checks.ts";
 import { READ_TOOL_DATA_NOTE } from "./conversation-read-tools.ts";
 import {
@@ -106,6 +108,8 @@ function setup(
     // Bound, and told a minute ago that no other organization shares it.
     binding: bound(new Date(NOW - 60_000)) as ConversationChannelBinding | null,
     slack: "internal" as SlackChannelSharing | null | Error,
+    // Whether the channel's connected tools are on while others share it.
+    toolsOn: false,
     gate: null as Error | null,
     granted: true,
     permissions: null as GitHubPermissions | null,
@@ -332,6 +336,10 @@ function setup(
         return state.slack;
       },
     },
+    switchesOf: async () => ({
+      workspace: { calls: true, tools: true, files: false },
+      channel: { tools: state.toolsOn, files: false },
+    }),
     catalog: {
       repositories: {
         web: { url: "https://github.com/acme/web", branch: "main" },
@@ -494,6 +502,7 @@ describe("the agent's own turn reads a repository it may read", () => {
         repositoryReadsClosed: async () => false,
       },
       sharing: { sharingOf: async () => "internal" },
+      switchesOf: defaultSwitches,
       catalog: { repositories: {} } as never,
       now: () => new Date(NOW),
     });
@@ -635,11 +644,11 @@ describe("the agent's own turn reads a repository it may read", () => {
       tool: "read_pull_request",
       args: { repository: "web", number: 7 },
     });
+    expect(JSON.stringify(shown).includes(secret)).toBe(false);
     expect(shown).toMatchObject({
       title: "Rotate [REDACTED]",
       body_lines: readablePullRequestText(body).split("\n"),
     });
-    expect(JSON.stringify(shown)).not.toContain(secret);
   });
 
   test("a pull request's CI status reads its head as a pull request read, then the runs as a CI read", async () => {
@@ -808,7 +817,7 @@ describe("the agent's own turn reads a repository it may read", () => {
       args: { repository: "web", commit_sha: sha() },
     });
     if (answered.outcome !== "read") throw new Error(answered.outcome);
-    expect(answered.text).not.toContain(secret);
+    expect(answered.text.includes(secret)).toBe(false);
     expect(
       (JSON.parse(answered.text) as { runs: { name: string }[] }).runs.map(
         (run) => run.name,
@@ -889,6 +898,13 @@ describe("the channel is judged again at every read", () => {
     s.state.slack = "external";
     expect(await s.read(FILE)).toEqual(refused("external_shared_channel"));
     expect(s.seen.grants).toEqual([]);
+  });
+
+  test("one whose connected tools are on is read while another organization shares it", async () => {
+    const s = setup();
+    s.state.binding = bound(new Date(NOW - 1_000), true);
+    s.state.toolsOn = true;
+    expect((await s.read(FILE)).outcome).toBe("read");
   });
 
   test("with no answer from Slack the audience is unconfirmed", async () => {
@@ -1410,6 +1426,7 @@ describe("what the agent may read now, as one string", () => {
           tallyRepositoryRead: async () => {},
         },
         sharing: { sharingOf: async () => null },
+        switchesOf: defaultSwitches,
         catalog: { repositories: {} } as never,
       }).readable("w", "a");
     expect(await listed(["web", "api"], true)).toBe('[["api","web"],true]');
@@ -1749,8 +1766,8 @@ describe("a CI run's log", () => {
 
   test("secret shapes are masked, and every line of a private key's block, even on a page that ends inside it", async () => {
     const s = setup();
-    const begin = ["-----BEGIN", "RSA PRIVATE", "KEY-----"].join(" ");
-    const end = ["-----END", "RSA PRIVATE", "KEY-----"].join(" ");
+    const key = fakeSecret("private-key").trimEnd().split("\n");
+    const [begin, end] = [key[0], key.at(-1)];
     const body = Array.from({ length: 3 }, () =>
       Buffer.from(crypto.getRandomValues(new Uint8Array(48))).toString(
         "base64",

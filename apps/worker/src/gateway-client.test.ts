@@ -236,9 +236,7 @@ describe("HttpWorkerGatewayClient", () => {
     expect(error.retryable).toBe(false);
   });
 
-  // A worker older than an error code reads it as this one reads a code
-  // added after it: an untyped refusal, so a registration is denied at once.
-  test("an error code this worker does not know, at 409, is an untyped refusal it does not retry", async () => {
+  test("an error code this worker does not know is kept as sent, and is only a refusal it does not retry", async () => {
     const { gateway } = client(() =>
       apiError(409, "A_CODE_FROM_A_NEWER_SERVER"),
     );
@@ -253,9 +251,42 @@ describe("HttpWorkerGatewayClient", () => {
       .catch((caught: unknown) => caught)) as WorkerGatewayRequestError;
 
     expect(error).toBeInstanceOf(WorkerGatewayRequestError);
-    expect(error.code).toBeNull();
+    expect(error.code).toBe("A_CODE_FROM_A_NEWER_SERVER");
     expect(error.status).toBe(409);
     expect(isRetryable(error)).toBe(false);
+    expect(isOwnershipLost(error)).toBe(false);
+  });
+
+  test("an error in the agent's shape is read whole, and without `retryable` the status says whether to ask again", async () => {
+    const answer = {
+      error: {
+        code: "address_not_allowed",
+        message: "Werft did not let this session connect to api.example.com.",
+        who: "a workspace admin",
+        where: "https://werft.example.com/agents/a-12",
+        next: "ask_person",
+        reason: "unknown",
+        retry_after: 30,
+        outside_text: "no",
+        id: "e_3f0c1b7e",
+      },
+    };
+    for (const [status, again] of [
+      [403, false],
+      [503, true],
+    ] as const) {
+      const { gateway } = client(() => Response.json(answer, { status }));
+      const error = (await gateway
+        .nextInput({ ...scope })
+        .catch((caught: unknown) => caught)) as WorkerGatewayRequestError;
+
+      expect(error.code).toBe("address_not_allowed");
+      expect(error.message).toBe(
+        `POST /next-input failed with address_not_allowed: ${answer.error.message}`,
+      );
+      expect(isRetryable(error)).toBe(again);
+      expect(isOwnershipLost(error)).toBe(false);
+    }
   });
 
   test("an untyped refusal keeps the first line of what answered, without control characters", async () => {

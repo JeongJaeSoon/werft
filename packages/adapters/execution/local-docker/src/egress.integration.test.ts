@@ -631,6 +631,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
         Binds: [
           `${PROXY_SOURCE}:/app:ro`,
           `${REPOSITORY}/packages/system:/node_modules/@werft-ai/system:ro`,
+          `${REPOSITORY}/node_modules/@94soon:/node_modules/@94soon:ro`,
         ],
         NetworkMode: outerNetwork,
       },

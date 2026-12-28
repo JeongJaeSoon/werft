@@ -47,7 +47,7 @@ export const ko = {
   "limits.budgetTimeZone.detail":
     "IANA 시간대 이름(예: Asia/Seoul)만 고를 수 있습니다. 이번 달은 지금 경계 그대로 셉니다.",
   "limits.budgetTimeZone.pending":
-    "{zone}은 {date}부터 달을 나눕니다. 그 전까지는 {previous} 기준입니다.",
+    "{date}부터 {zone} 시간대로 달을 나눕니다. 그 전까지는 {previous} 기준입니다.",
   "limits.budgetTimeZone.refused":
     "예산 계정이 달을 정하지 못해 모델 호출이 거절됩니다.",
   "limits.budgetTimeZone.invalid":
@@ -173,9 +173,9 @@ export const ko = {
   "limits.closeLinks.refused": "스레드 연결을 끊지 않습니다.",
   "limits.packageAge.title": "새로 나온 패키지 버전을 기다리는 기간",
   "limits.packageAge.hint":
-    "npm, PyPI, RubyGems, Go의 새 버전은 이 기간이 지나야 내려받습니다.",
+    "npm, PyPI, RubyGems, Go, crates.io, Maven Central의 새 버전은 이 기간이 지나야 내려받습니다.",
   "limits.packageAge.detail":
-    "기간이 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. crates.io, Maven, GitHub 등 다른 곳에서 받는 것에는 적용되지 않습니다. 0이면 기다리지 않습니다. 저장하면 10초 안에 적용됩니다.",
+    "기간이 안 된 버전은 받기가 거절됩니다. 심각·높음 취약점을 고친 버전은 기다리지 않습니다. 기본 브랜치의 잠금 파일에 적힌 버전은 해시가 맞을 때 기다리지 않습니다. GitHub 등 다른 곳에서 받는 것에는 적용되지 않습니다. 0이면 기다리지 않습니다. 악성으로 알려진 버전은 0이어도 거절합니다. 저장하면 10초 안에 적용됩니다.",
   "limits.packageAge.refused":
     "공개 저장소의 패키지 받기를 거절합니다. 코드 저장소 받기는 계속합니다.",
   "limits.checkpointDryRun.title": "저장본 정리: 삭제하지 않고 세어만 보기",
@@ -229,21 +229,6 @@ export const ko = {
     "작게 두면 서버 메모리를 덜 쓰고, 다시 붙은 화면이 따라잡는 데 더 걸립니다. 저장하면 10초 안에, 그 뒤에 붙는 화면부터 적용됩니다.",
   "limits.replayBytes.refused":
     "새로 붙는 화면에 지난 내용을 보내지 않고, 잠시 뒤 다시 붙으라고 답합니다.",
-  "limits.contentMode.title": "기록에 싣는 것",
-  "limits.contentMode.hint":
-    "내용까지 보내거나, 시간·이름 같은 정보만 보냅니다.",
-  "limits.contentMode.detail":
-    "내용까지: 프롬프트·답변·도구 입출력이 수집기로 갑니다. 정보만: 내용은 싣지 않고 나머지 기록은 그대로 보냅니다. 저장하면 10초 안에 적용됩니다.",
-  "limits.contentMode.option.full": "내용까지",
-  "limits.contentMode.option.metadata": "정보만",
-  "limits.contentMode.refused":
-    "기록에 내용을 싣지 않습니다. 나머지 기록은 계속 보냅니다.",
-  "limits.contentBytes.title": "내용 하나의 최대 크기",
-  "limits.contentBytes.hint": "더 길면 여기까지만 싣습니다.",
-  "limits.contentBytes.detail":
-    "정보만 보낼 때는 쓰지 않습니다. 저장하면 10초 안에, 그 뒤에 세션을 받는 작업자부터 적용됩니다.",
-  "limits.contentBytes.refused":
-    "기록에 내용을 싣지 않습니다. 나머지 기록은 계속 보냅니다.",
   "limits.ingestRequestBytes.title": "요청 하나의 최대 크기",
   "limits.ingestRequestBytes.hint": "이보다 큰 기록은 받지 않습니다.",
   "limits.ingestRequestBytes.detail":
@@ -255,12 +240,6 @@ export const ko = {
   "limits.ingestMinuteBytes.detail":
     "넘으면 그 1분이 끝날 때까지 429와 다시 보낼 때(Retry-After)를 답합니다. 저장하면 10초 안에 적용됩니다.",
   "limits.ingestMinuteBytes.refused":
-    "기록을 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
-  "limits.traceBytes.title": "기록 한 건의 최대 크기",
-  "limits.traceBytes.hint": "넘은 뒤의 부분은 내용을 빼고 받습니다.",
-  "limits.traceBytes.detail":
-    "수집기가 받는 기록 한 건의 크기를 이보다 크게 두세요. 저장하면 10초 안에 적용됩니다.",
-  "limits.traceBytes.refused":
     "기록을 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
 };
 
@@ -431,9 +410,9 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.closeLinks.refused": "no thread is unlinked.",
   "limits.packageAge.title": "Wait before using a new package version",
   "limits.packageAge.hint":
-    "A new npm, PyPI, RubyGems or Go version can be downloaded only after this long.",
+    "A new npm, PyPI, RubyGems, Go, crates.io or Maven Central version can be downloaded only after this long.",
   "limits.packageAge.detail":
-    "A younger version is left out of listings and refused for download. Does not apply to downloads from anywhere else, such as crates.io, Maven or GitHub. 0 holds none back. A save applies within 10 seconds.",
+    "A younger version is refused for download. A version that fixes a critical or high vulnerability does not wait, nor does one in a lockfile on the default branch when its hash matches. Does not apply to downloads from anywhere else, such as GitHub. 0 holds none back. Versions known to be malicious are refused even at 0. A save applies within 10 seconds.",
   "limits.packageAge.refused":
     "public registry packages are refused; repository downloads go on.",
   "limits.checkpointDryRun.title": "Saved copy cleanup: count without deleting",
@@ -489,21 +468,6 @@ export const en: Record<keyof typeof ko, string> = {
     "A smaller size uses less server memory and makes a reconnected screen take longer to catch up. A save applies within 10 seconds, to screens that connect after it.",
   "limits.replayBytes.refused":
     "a screen that connects gets no past events and is told to connect again shortly.",
-  "limits.contentMode.title": "What a trace carries",
-  "limits.contentMode.hint":
-    "Full content, or only facts such as names and times.",
-  "limits.contentMode.detail":
-    "Content included: prompts, answers and tool input and output reach the collector. Facts only: no content goes on traces, and the rest of each trace is still sent. A save applies within 10 seconds.",
-  "limits.contentMode.option.full": "Content included",
-  "limits.contentMode.option.metadata": "Facts only",
-  "limits.contentMode.refused":
-    "no content goes on traces; traces are still sent.",
-  "limits.contentBytes.title": "Largest single piece of content",
-  "limits.contentBytes.hint": "Longer content is cut here.",
-  "limits.contentBytes.detail":
-    "Not used when only facts are sent. A save applies within 10 seconds, to workers that take a session after it.",
-  "limits.contentBytes.refused":
-    "no content goes on traces; traces are still sent.",
   "limits.ingestRequestBytes.title": "Largest single upload",
   "limits.ingestRequestBytes.hint": "Anything larger is refused.",
   "limits.ingestRequestBytes.detail":
@@ -515,12 +479,6 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.ingestMinuteBytes.detail":
     "Past it, requests are answered 429 with when to send again (Retry-After) until that minute ends. A save applies within 10 seconds.",
   "limits.ingestMinuteBytes.refused":
-    "no trace is taken; workers are told to send again shortly.",
-  "limits.traceBytes.title": "Largest whole trace",
-  "limits.traceBytes.hint": "Parts past it arrive without content.",
-  "limits.traceBytes.detail":
-    "Set the collector's size for one trace above this. A save applies within 10 seconds.",
-  "limits.traceBytes.refused":
     "no trace is taken; workers are told to send again shortly.",
 };
 
@@ -693,9 +651,9 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.closeLinks.refused": "スレッドの接続を切りません。",
   "limits.packageAge.title": "新しいパッケージ版を待つ期間",
   "limits.packageAge.hint":
-    "npm、PyPI、RubyGems、Go の新しい版は、この期間が過ぎてからダウンロードできます。",
+    "npm、PyPI、RubyGems、Go、crates.io、Maven Central の新しい版は、この期間が過ぎてからダウンロードできます。",
   "limits.packageAge.detail":
-    "期間に満たない版は一覧から外れ、取得を拒否されます。crates.io、Maven、GitHub など、ほかの場所からの取得には適用されません。0 なら待ちません。保存すると 10 秒以内に適用されます。",
+    "期間に満たない版は取得を拒否されます。重大・高の脆弱性を直した版は待ちません。既定ブランチのロックファイルにある版は、ハッシュが一致すれば待ちません。GitHub など、ほかの場所からの取得には適用されません。0 なら待ちません。悪性と知られている版は 0 でも拒否します。保存すると 10 秒以内に適用されます。",
   "limits.packageAge.refused":
     "公開レジストリのパッケージ取得を拒否します。リポジトリの取得は続けます。",
   "limits.checkpointDryRun.title": "保存データの整理: 削除せず数えるだけ",
@@ -750,21 +708,6 @@ export const ja: Record<keyof typeof ko, string> = {
     "小さくするとサーバーのメモリの使用が減り、つなぎ直した画面が追いつくまでに時間がかかります。保存すると 10 秒以内に、その後につながる画面から適用されます。",
   "limits.replayBytes.refused":
     "新しくつながる画面に過去の内容を送らず、少し後につなぎ直すよう答えます。",
-  "limits.contentMode.title": "トレースに含めるもの",
-  "limits.contentMode.hint":
-    "内容まで送るか、名前や時刻などの情報だけを送ります。",
-  "limits.contentMode.detail":
-    "内容も含む: プロンプト・回答・ツールの入出力が収集先に送られます。情報だけ: 内容は載せず、トレースの残りはそのまま送ります。保存すると 10 秒以内に適用されます。",
-  "limits.contentMode.option.full": "内容も含む",
-  "limits.contentMode.option.metadata": "情報だけ",
-  "limits.contentMode.refused":
-    "トレースに内容を載せません。トレースは送り続けます。",
-  "limits.contentBytes.title": "内容1件の最大サイズ",
-  "limits.contentBytes.hint": "長い内容はここまでだけ含めます。",
-  "limits.contentBytes.detail":
-    "情報だけを送るときは使いません。保存すると 10 秒以内に、その後にセッションを受ける worker から適用されます。",
-  "limits.contentBytes.refused":
-    "トレースに内容を載せません。トレースは送り続けます。",
   "limits.ingestRequestBytes.title": "1回の送信の最大サイズ",
   "limits.ingestRequestBytes.hint": "これより大きい記録は受け付けません。",
   "limits.ingestRequestBytes.detail":
@@ -776,11 +719,5 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.ingestMinuteBytes.detail":
     "超えると、その 1 分が終わるまで 429 と送り直す時刻 (Retry-After) を答えます。保存すると 10 秒以内に適用されます。",
   "limits.ingestMinuteBytes.refused":
-    "トレースを受け付けず、少し後に送り直すよう答えます。",
-  "limits.traceBytes.title": "トレース1件の最大サイズ",
-  "limits.traceBytes.hint": "超えた後の部分は内容を除いて受け取ります。",
-  "limits.traceBytes.detail":
-    "収集先が受け付けるトレース 1 件のサイズを、これより大きくしてください。保存すると 10 秒以内に適用されます。",
-  "limits.traceBytes.refused":
     "トレースを受け付けず、少し後に送り直すよう答えます。",
 };

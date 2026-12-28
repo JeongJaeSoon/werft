@@ -1,8 +1,8 @@
 import type { StructuredLogger } from "@werft-ai/observability";
 
 /**
- * How long one start waits, all its waits together, for the object store and
- * the database to answer. It stays under the chart's api startup probe
+ * How long one start waits, all its waits together, for the object store, the
+ * database and the key service to answer. It stays under the chart's api startup probe
  * (deploy/helm/werft/templates/api.yaml, 5 s x 24), so a start that gives up
  * says why and exits before the probe would end it without a word.
  */
@@ -32,7 +32,7 @@ class NoAnswerError extends Error {
 }
 
 export type StartupWait = <T>(
-  dependency: "database" | "object store",
+  dependency: "database" | "key service" | "object store",
   step: () => Promise<T>,
   /** The failure is the dependency being away, not an answer that refuses the start. */
   unreachable: (error: unknown) => boolean,

@@ -6,6 +6,7 @@ import type {
   SurfaceCardRendered,
   SurfaceCardSettleStore,
 } from "@werft-ai/platform";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 
@@ -138,6 +139,22 @@ describe("a task proposal's post in the card settle pass", () => {
     expect(pass.sent).toBe(1);
   });
 
+  test("a secret in the card's words is hidden before the card is drawn", async () => {
+    const pat = fakeSecret("github-pat");
+    const { calls } = await settle(started({ state: "expired" }), {
+      claim: {
+        body: {
+          text: `Trying ${pat}`,
+          proposal_id: "proposal-1" as never,
+          locale: "ko",
+        },
+      },
+    });
+    const sent = JSON.stringify(calls);
+    expect(sent.includes(pat)).toBe(false);
+    expect(sent).toContain("Trying [가린 키: GitHub]");
+  });
+
   test("a started proposal whose session opened is edited to its words and one line of who started it and the session, with no [Start]", async () => {
     const { calls, pass } = await settle(started());
     expect(calls).toEqual([
@@ -265,10 +282,11 @@ describe("a task proposal's post in the card settle pass", () => {
           dedupeKey: "look_around_proposal:proposal-1",
           body: { text: WORDS, locale: "ko", looked_at: ["C0A", "C0B"] },
         },
-        channelPlace: async (_token, id) =>
-          id === "C0A"
-            ? { kind: "public_channel", sharing: "internal" }
-            : { kind: "private_channel", sharing: "internal" },
+        channelPlace: async (_token, id) => ({
+          kind: id === "C0A" ? "public_channel" : "private_channel",
+          sharing: "internal",
+          organizations: [],
+        }),
       });
       const [, , input] = calls[0] as [string, string, { blocks: unknown[] }];
       expect(input.blocks[1]).toEqual({

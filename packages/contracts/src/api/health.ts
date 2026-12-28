@@ -14,6 +14,11 @@ export const readyDetailSchema = z.object({
   // Worker workspaces have no kernel quota (EXECUTION_WORKSPACE_QUOTA=off):
   // only the workers' measurement holds them, and it can lag.
   no_disk_quota: z.literal(true).optional(),
+  // Outbound requests that wait on this are answered 503 until it is known:
+  // the installation's own addresses, or where the object store is.
+  authorization_pending: z
+    .enum(["installation_hosts", "object_store"])
+    .optional(),
 });
 export const readyResponseSchema = z.object({
   status: z.literal("ready"),

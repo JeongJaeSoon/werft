@@ -1,5 +1,7 @@
+import { type OutageWait, throughOutage } from "./authorizer-outage.ts";
 import { budgetRefusalLog } from "./authorizer-refusals.ts";
 import { heldForBudget } from "./budget-hold.ts";
+import { HELD_PURPOSES, NOT_DECIDED } from "./credential-constants.ts";
 import {
   type EgressGrant,
   grantedFor,
@@ -45,7 +47,7 @@ export function heldToGrant(deps: {
         purpose: route.purpose,
         exchange_id: exchangeId,
       });
-      return reply(503, "egress token refused", route.purpose);
+      return reply(503, NOT_DECIDED, route.purpose);
     }
     const held = await grantedCall(grant, route, whole, token, encoding);
     if (held === null || held instanceof Uint8Array) return held;
@@ -69,13 +71,15 @@ export function ledgerCall(call: {
     askAgainMs: number | undefined;
     logger: ProxyLogger;
   };
+  /** How the open waits for an API that does not answer it. */
+  outage: OutageWait;
   waitEndsAt: () => number;
   fields: () => Record<string, unknown>;
   opened: () => void;
   /** The grant a call that waited goes on, or its refusal. */
   regranted: () => Promise<Response | Regranted>;
 }): LedgerCall {
-  const { grant, purpose, tell, replies, hold } = call;
+  const { grant, purpose, tell: toLedger, replies, hold } = call;
   // The open's body, once sent: a release repeats it.
   let entry: { exchange_id: string } | null = null;
   const entered = () =>
@@ -91,19 +95,28 @@ export function ledgerCall(call: {
       entry = asked;
       // A session's grant for one request is its title call's.
       const title = grant.requestLimits !== undefined;
-      const { answer, waited } = await heldForBudget({
-        ...hold,
-        ask: (waits) => call.open(asked, signal, { title, waits }),
-        held: (said) => said === "held",
-        // A title's grant is given once: after a wait there is none to go on.
-        until: title ? 0 : call.waitEndsAt(),
-        fields: call.fields(),
-      });
+      let waitedForBudget = false;
+      const { answer, waited } = await throughOutage(
+        async () => {
+          const held = await heldForBudget({
+            ...hold,
+            ask: (waits) => call.open(asked, signal, { title, waits }),
+            held: (said) => said === "held",
+            // A title's grant is given once: after a wait there is none to go on.
+            until: title ? 0 : call.waitEndsAt(),
+            fields: call.fields(),
+          });
+          waitedForBudget ||= held.waited;
+          return held.answer;
+        },
+        (said) => said === "unanswered" && !title && HELD_PURPOSES.has(purpose),
+        call.outage,
+      );
       if (answer === "open") {
         call.opened();
-        if (!waited) return null;
+        if (!waited && !waitedForBudget) return null;
         const now = await call.regranted();
-        if (now instanceof Response) tell({ op: "release", ...asked });
+        if (now instanceof Response) toLedger({ op: "release", ...asked });
         return now;
       }
       if (answer === "held") {
@@ -117,7 +130,7 @@ export function ledgerCall(call: {
         return replies.budgetExceededReply();
       }
       // The API may have opened it and lost only its answer.
-      tell({ op: "release", ...asked });
+      toLedger({ op: "release", ...asked });
       return replies.reply(
         503,
         "the usage ledger could not open the call; retry in a few seconds",
@@ -126,11 +139,11 @@ export function ledgerCall(call: {
     },
     release(answer, kept) {
       const told = entered();
-      if (told) tell({ op: "release", ...told }, answer, kept);
+      if (told) toLedger({ op: "release", ...told }, answer, kept);
     },
     cut: async () => {
       const told = entered();
-      return told && tell({ op: "cut", ...told });
+      return told && toLedger({ op: "cut", ...told });
     },
   };
 }

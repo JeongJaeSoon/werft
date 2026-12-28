@@ -1504,7 +1504,7 @@ describe("WorkerHost approvals", () => {
       {
         behavior: "deny",
         message:
-          "The user denied this request. Their reason: Not on this workspace",
+          'The user denied this request. Their reason: "Not on this workspace"',
       },
       {
         behavior: "allow",
@@ -2950,6 +2950,55 @@ describe("WorkerHost outcomes a drain must not hide", () => {
     };
     return { lines, logger };
   }
+
+  test("a failed turn is logged as a warning with the error code the gateway settled", async () => {
+    const said = async (code: string | undefined) => {
+      const gateway = new FakeWorkerGateway();
+      gateway.failedTurnCode = code;
+      const levels: Array<[string, Record<string, unknown>]> = [];
+      const at =
+        (level: string) =>
+        (event: string, fields: Record<string, unknown> = {}) => {
+          if (event === "worker.turn.finalized") levels.push([level, fields]);
+        };
+      const { host } = harness(
+        [
+          { type: "await-input" },
+          {
+            type: "emit",
+            message: {
+              ...resultMessage(uuidForTurn(1)),
+              is_error: true,
+              terminal_reason: "api_error",
+              api_error_status: 529,
+            },
+          },
+        ],
+        {
+          gateway,
+          logger: { info: at("info"), warn: at("warn"), error: at("error") },
+        },
+      );
+      gateway.enqueue("one message");
+      await host.runLoop();
+      expect(levels).toHaveLength(1);
+      return levels[0];
+    };
+
+    expect(await said("PROVIDER_BUSY")).toEqual([
+      "warn",
+      expect.objectContaining({
+        status: "failed",
+        error: expect.objectContaining({ code: "PROVIDER_BUSY" }),
+      }),
+    ]);
+    // An older gateway says no code, and a newer one may say an unknown one.
+    for (const code of [undefined, "NOT_YET_KNOWN"]) {
+      const line = await said(code);
+      expect(line?.[0]).toBe("warn");
+      expect(line?.[1]).not.toHaveProperty("error");
+    }
+  });
 
   test("a finalize refused during the drain reports a failure", async () => {
     const gateway = new FakeWorkerGateway();
@@ -5084,7 +5133,7 @@ describe("secrets in what the engine prints", () => {
     expect(summary.turns).toHaveLength(1);
     const stored = JSON.stringify(gateway.events);
     expect(stored).toContain("tool_result");
-    expect(stored).toContain("[REDACTED]");
+    expect(stored).toContain("[Hidden value]");
     // Nothing that is not a secret is lost with them.
     expect(stored).toContain("https://git.example.test/sample.git");
     for (const held of [

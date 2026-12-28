@@ -60,7 +60,11 @@ scripts/test-ops.sh upgrade release-new.json
 
 When the worker image changes, `upgrade` verifies whether uncollected checkpoints can restore on the new image. Incompatible sessions stop the command with exit code `3` and write affected IDs to `$TEST_OPS_STATE_DIR/upgrade-<timestamp>.sessions`. After notifying users, re-run with the exact ID list: `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` (any mismatch is rejected). If verification cannot finish, `upgrade` fails closed with all sessions holding uncollected checkpoints.
 
-When the api stops with notice (`compose stop`, an upgrade), a turn that makes no new model call while the api is away (a model response already arriving, a long tool run) carries on for up to about 65 seconds. A model call that starts in that time gets a 503 from egress authorization. For 3 seconds before it stops, the api hands workers a 75-second lease, and a worker lets go 10 seconds before that ends. If the api dies suddenly (SIGKILL, out of memory), the usual lease applies and the limit is 20 seconds.
+When the api stops with notice (`compose stop`, an upgrade), a running turn carries on for up to about 65 seconds while the api is away. For 3 seconds before it stops, the api hands workers a 75-second lease, and a worker lets go 10 seconds before that ends. If the api dies suddenly (SIGKILL, out of memory), the usual lease applies and the limit is 20 seconds.
+
+- **The egress proxy holds the requests that start in that time.** That covers model calls, MCP, git, package downloads and outside requests such as `curl`. Once the api answers again, the proxy asks for authorization afresh and only then sends the request; a refusal is refused at once. Nothing goes out before that.
+- **The wait is 75 seconds in all for one absence.** A request that is still not authorized by then is answered 503, and the turn ends in an error that says why. When a person stops the turn, the requests that wait end at once.
+- **The api is ready once it can judge outbound requests.** Until it knows the installation's own addresses and where the object store is, `/readyz` answers 503 (`config`). If it does not know within 20 seconds, it becomes ready all the same so that the cause can be fixed in the console, and says why in the api log line `Ready without being able to judge every outbound request` and in `detail.authorization_pending` of `/readyz`. In that case, a request that cannot be judged may still get a 503 after the api is ready.
 
 If `upgrade` stops before the new release comes up, `pending.json` remains in the state directory and blocks `start` and rollbacks to earlier releases. Fix the root cause and re-run `upgrade` with the same target release file. For a plain restart after `compose down` or reboot, use `scripts/test-ops.sh start` instead ([Stop and restart Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)).
 
@@ -135,18 +139,7 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
-<a id="v0621-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.21`
-
-<a id="원격에-있는-이력을-checkpoint에-넣지-않는-릴리스" />
-#### Release that leaves history the remote has out of checkpoints
-
-From this release, a checkpoint holds only what the session made. History that came from the remote repository is fetched from the repository again when the session is brought back. Repositories with submodules are saved too ([What is saved](/sessions/lifecycle)). There is nothing to set. One database migration adds columns to the record of pushes (`session_pushes`) and builds an index. It changes no existing row, and you leave it in place when you roll back.
-
-- **While you upgrade**: earlier workers keep making checkpoints that hold all of the history, and new workers make the new kind. Workers of every supported release (`v0.6.20` onwards) restore both.
-- **When you roll back**: you can roll back as far as `v0.6.20`, and checkpoints of the new kind are still restored. Checkpoints made by the release you rolled back to do not hold stashes or what was marked with `git add` (the changes themselves are kept). A session whose repository has submodules is not saved again while you are rolled back. Work done in that time is gone when its worker ends, and the session goes on from its last checkpoint, so push the work of such sessions to the repository.
-- **Session disk**: with a repository that has a large history, a restore needs that much more room. See [restore headroom](/run-server/self-hosting/reference/storage) when you size the session disk.
-- **Access to the repository**: the repository must still be readable when a session goes on. If you take away the GitHub App's permission or delete the repository, its sessions cannot go on until the permission or the repository is back.
+<NextRelease />
 
 <a id="v0620-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.20`

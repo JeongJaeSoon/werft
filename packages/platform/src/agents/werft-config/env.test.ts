@@ -84,6 +84,8 @@ describe("which lines of env a session may take", () => {
     "RUSTC_WORKSPACE_WRAPPER",
     "RUSTFLAGS",
     "CARGO_HOME",
+    "GRADLE_USER_HOME",
+    "MVNW_REPOURL",
     "GOFLAGS",
     "GOENV",
     "MAKEFLAGS",

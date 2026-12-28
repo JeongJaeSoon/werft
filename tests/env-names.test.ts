@@ -19,10 +19,10 @@ import { join } from "node:path";
  * - a helper's argument after the environment: `seconds(environment, "X")`,
  *   `pick(environment, ["X", "Y"])`;
  * - `const { X } = process.env`;
- * - a constant that holds names: `const X_ENV = "X"`, `const ENV = { a: "X" }`;
- * - the old name in the table migrate carries settings from,
- *   `{ key: "k", env: "X" }`, in `CARRIED_TABLE` only: in any other file an
- *   `env:` is a label (the settings screen's table), not a read.
+ * - a constant that holds names: `const X_ENV = "X"`, `const ENV = { a: "X" }`.
+ *
+ * `{ key: "k", env: "X" }` is a label (the settings screen's table), not a
+ * read.
  *
  * What it does not see, by design:
  * - A lower-case name (`https_proxy`): the scan reads upper-case names only.
@@ -73,9 +73,6 @@ const FORMS = [
     "g",
   ),
 ];
-/** The table migrate carries settings from; its `env: "X"` is the old name. */
-export const CARRIED_TABLE = "packages/contracts/src/api/settings.ts";
-const CARRIED = new RegExp(String.raw`\benv\s*:\s*${quoted(NAME)}`, "g");
 const ARGUMENT_LIST = new RegExp(
   String.raw`\(\s*${ENVIRONMENT}\s*,\s*\[([^\]]*)\]`,
   "g",
@@ -132,14 +129,14 @@ export function unreadIdentifiers(text: string): Record<string, number> {
   return Object.fromEntries(counts);
 }
 
-/** The environment variable names the file `path` reads, in the forms above. */
-export function namesRead(source: string, path = ""): Set<string> {
+/** The environment variable names `source` reads, in the forms above. */
+export function namesRead(source: string): Set<string> {
   const text = withoutComments(source);
   const names = new Set<string>();
   const add = (name = "") => {
     if (name.length >= 3) names.add(name);
   };
-  for (const form of path === CARRIED_TABLE ? [...FORMS, CARRIED] : FORMS)
+  for (const form of FORMS)
     for (const match of text.matchAll(form)) add(match[1]);
   for (const match of text.matchAll(ARGUMENT_LIST))
     for (const given of (match[1] ?? "").matchAll(
@@ -331,6 +328,7 @@ const SEEN = [
   "KUBECONFIG",
   "KUBERNETES_SERVICE_HOST",
   "KUBERNETES_SERVICE_PORT",
+  "LOG_FORMAT",
   "LOG_LEVEL",
   "METRICS_PORT",
   "MOCK_GITHUB_API_URL",
@@ -348,7 +346,6 @@ const SEEN = [
   "OTEL_TRACES_EXPORTER",
   "OTEL_TRACES_SAMPLER",
   "OTEL_TRACES_SAMPLER_ARG",
-  "PACKAGES_MIN_RELEASE_AGE_DAYS",
   "PATH",
   "PLATFORM_SECRET_KEY",
   "PLATFORM_SECRET_KEY_FILE",
@@ -381,7 +378,6 @@ const SEEN = [
   "SLACK_ROLE_MAX_CONSECUTIVE_FAILURES",
   "SLACK_ROLE_PASS_TIMEOUT_SEC",
   "TOKEN",
-  "TRACE_CONTENT_MODE",
   "TRACE_FENCED_GRACE_SEC",
   "TRACE_INGEST_PORT",
   "TRACE_INGEST_URL",
@@ -507,6 +503,8 @@ const ADDED: Readonly<Record<string, string>> = {
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress trace ID to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
+  PACKAGE_ADVISORIES_URL:
+    "a fact of the network, not a behavior switch: where the api fetches the list of packages known to be malicious, for an installation that reaches outside only through an address of its own. The operator who narrows the api's outbound addresses sets it beside them. It takes no value that turns the checks off",
   PGPASSWORD:
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
   PUSH_SCRATCH_DIR:
@@ -528,13 +526,13 @@ const ADDED: Readonly<Record<string, string>> = {
  */
 const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/control-host/src/api/api-settings.ts": 1,
-  "apps/control-host/src/api/catalog-config.ts": 2,
   "apps/control-host/src/api/installation/installation-hosts.ts": 2,
   "apps/control-host/src/api/readiness.ts": 1,
   "apps/control-host/src/api/slack-config.ts": 2,
   "apps/control-host/src/scheduler/config.ts": 1,
   "apps/control-host/src/scheduler/main.ts": 1,
   "apps/control-host/src/wiring/installation-config.ts": 1,
+  "apps/control-host/src/wiring/secret-box.ts": 2,
   "apps/egress-proxy/src/config.ts": 2,
   "apps/worker/src/conversation/config.ts": 1,
   "apps/worker/src/git-environment.ts": 5,
@@ -543,7 +541,6 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "packages/adapters/runtimes/claude/src/profile.ts": 2,
   "packages/contracts/src/shared/settings.ts": 2,
   "packages/observability/src/tracing/config.ts": 1,
-  "packages/observability/src/tracing/otel-tracer.ts": 3,
   "packages/platform/src/extensions/builtin/version.ts": 1,
   "packages/platform/src/scheduler/worker-images.ts": 3,
 };
@@ -568,6 +565,7 @@ const NOT_NAMES_PASSED: Readonly<
     componentHosts: 1,
     counters: 1,
     reportingHosts: 1,
+    tracingSettings: 1,
   },
   "apps/control-host/src/api/slack-config.ts": { set: 1 },
   "apps/control-host/src/cli/demo-data.ts": { await: 1 },
@@ -575,6 +573,7 @@ const NOT_NAMES_PASSED: Readonly<
     PASS_LOOP_ROLES: 2,
     execution: 2,
     stop: 1,
+    telemetry: 1,
   },
   "apps/control-host/src/pass-loop/health.ts": { role: 1 },
   "apps/control-host/src/pass-loop/loop.ts": { role: 1 },
@@ -582,9 +581,8 @@ const NOT_NAMES_PASSED: Readonly<
     docker: 1,
     installedDescriptors: 1,
   },
-  "apps/control-host/src/wiring/installation-config-carry.ts": {
-    createPostgresInstallationConfigStore: 1,
-  },
+  "apps/control-host/src/slack/main.ts": { telemetry: 3 },
+  "apps/control-host/src/wiring/role-telemetry.ts": { service: 1 },
   "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
   "apps/worker/src/conversation/config.ts": { name: 1 },
   "apps/worker/src/workspace.ts": { extra: 1, transport: 1 },
@@ -606,9 +604,7 @@ describe("environment variable names", () => {
       .split("\n")
       .filter(isServiceFile);
     const texts = files.map((path) => readFileSync(join(root, path), "utf8"));
-    const found = new Set(
-      texts.flatMap((text, at) => [...namesRead(text, files[at])]),
-    );
+    const found = new Set(texts.flatMap((text) => [...namesRead(text)]));
     expect(
       againstBaseline(found, {
         seen: SEEN,
@@ -635,22 +631,6 @@ describe("environment variable names", () => {
     expect(passing).toEqual(NOT_NAMES_PASSED);
   }, 60_000);
 
-  test("the package age is read only where migrate carries it from", () => {
-    const files = Bun.spawnSync(["git", "ls-files", "apps", "packages"], {
-      cwd: root,
-    })
-      .stdout.toString()
-      .split("\n")
-      .filter(isServiceFile);
-    expect(
-      files.filter((path) =>
-        namesRead(readFileSync(join(root, path), "utf8"), path).has(
-          "PACKAGES_MIN_RELEASE_AGE_DAYS",
-        ),
-      ),
-    ).toEqual([CARRIED_TABLE]);
-  }, 60_000);
-
   test("each read form gives its name", () => {
     const forms = {
       "process.env.A_ONE": "A_ONE",
@@ -668,23 +648,15 @@ describe("environment variable names", () => {
         "A_THIRTEEN",
       "const url = io.env.A_FOURTEEN;": "A_FOURTEEN",
       "const url = io.env?.A_FIFTEEN;": "A_FIFTEEN",
-      '{ key: "k", env: "A_SEVENTEEN" }': "A_SEVENTEEN",
       'setVariables(environment, ["A_SIXTEEN", ...REST, "B_SIXTEEN"])':
         "A_SIXTEEN B_SIXTEEN",
     };
     for (const [code, names] of Object.entries(forms))
-      expect([...namesRead(code, CARRIED_TABLE)].sort()).toEqual(
-        names.split(" ").sort(),
-      );
+      expect([...namesRead(code)].sort()).toEqual(names.split(" ").sort());
   });
 
-  test("an `env:` label is a read in the table migrate carries from, and in no other file", () => {
-    const code = '{ key: "k", env: "A_ONE" }';
-    expect([...namesRead(code, CARRIED_TABLE)]).toEqual(["A_ONE"]);
-    expect([
-      ...namesRead(code, "apps/web/src/routes/execution-limits.tsx"),
-    ]).toEqual([]);
-    expect([...namesRead(code)]).toEqual([]);
+  test("an `env:` label is no read", () => {
+    expect([...namesRead('{ key: "k", env: "A_ONE" }')]).toEqual([]);
   });
 
   test("a capitalized word in a string or a property of another object is not a name", () => {

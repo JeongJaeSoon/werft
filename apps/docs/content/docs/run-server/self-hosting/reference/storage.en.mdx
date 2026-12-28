@@ -98,6 +98,7 @@ Werft provides no delete API for API keys. The content of a session or conversat
 | Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Move history of sessions idle for" / "Delete unused sessions" |
 | Authorization decisions, tool call audits, outbound access (addresses reached, addresses blocked, requests sent through a registered connection) | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | How each worker was decided to run, what set an agent moving, and removals of a Slack app | PostgreSQL | Indefinite | None | None |
+| Installed versions of public packages (`package_versions`, `session_package_versions`) | PostgreSQL | Indefinite. When each version was first and last installed, and the versions each session installed. A version fetched without waiting also says why | The per-session rows go when unused sessions are cleaned up or a conversation is deleted. The version rows stay (they name no session) | None |
 | [Copy of the audit log](#감사-기록의-사본) | Checkpoint bucket `audit-log/` | Only where it is turned on; indefinite | None. An operator deletes from the bucket | Session rule "Keep a copy of the audit log in file storage" |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
 | Slack private channel member cache | PostgreSQL | `5`m | Reconciler, membership change, or app uninstall | None |
@@ -129,7 +130,7 @@ Werft provides no delete API for API keys. The content of a session or conversat
 
 ## Unused session cleanup [#안-쓰는-세션-정리]
 
-Enabling `session_cleanup_after_days` (default `0` off, `30`–`3650` days) has reconciler warn in threads/console `7` days before expiry, soft-hide on expiry, and close then purge after a `7`-day restore window. Sessions with new activity, waiting for input, or actively running are skipped. A session with a wait its agent set is neither warned about nor hidden until that wait ends or reaches its end date.
+Enabling `session_cleanup_after_days` (default `0` off, `30`–`3650` days) has reconciler warn in threads/console `7` days before expiry, soft-hide on expiry, and close then purge after a `7`-day restore window. Sessions with new activity, waiting for input, or actively running are skipped. A session with a wait its agent set is neither warned about nor hidden until that wait ends or reaches its end date. The same holds for the session of a thread with a [reminder](/sessions/lifecycle#follow-ups) still to come.
 
 - **What is purged**: session events, checkpoint rows/objects (`sessions/<id>/`), archived events (`session-archive/`), push records, and `slack_outbox`. Session and turn rows keep skeleton metadata, while receipts, tool audits, usage, PRs, conversation records, and memory remain (`purge_inactive_session` receipt recorded).
 - **Schedule and manual run**: Helm runs `sessionPurge.schedule` (default `0 6 * * *`); Compose `maintenance` runs it once a day (midnight UTC). Avoid overlapping backups ([Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).

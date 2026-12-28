@@ -1,5 +1,5 @@
 import {
-  Badge,
+  ItemCount,
   Table,
   TableBody,
   TableCell,
@@ -11,7 +11,7 @@ import {
 import type { JSX, ReactNode } from "react";
 
 import type { ToolSort, ToolTableMessages } from "./messages.ts";
-import { Rows, Value } from "./placeholders.tsx";
+import { Rows } from "./placeholders.tsx";
 import type { UsageTool } from "./tools.ts";
 import { UsageCard } from "./usage-card.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -76,17 +76,11 @@ export function ToolTable({
   return (
     <UsageCard
       card="tools"
-      title={
-        <span className="flex items-center gap-2">
-          {messages.title}
-          {error ? null : (
-            <Badge>
-              <Value loading={tools === undefined} width="1ch">
-                {tools?.length}
-              </Value>
-            </Badge>
-          )}
-        </span>
+      title={messages.title}
+      aside={
+        error ? null : (
+          <ItemCount count={tools?.length} countLabel={undefined} />
+        )
       }
       note={messages.note}
     >

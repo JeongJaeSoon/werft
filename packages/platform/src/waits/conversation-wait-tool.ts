@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/contracts/conversation-waits";
 import { ForgeCredentialError } from "../action/ports/forge.ts";
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
+import type { TurnChannelSharingNow } from "../conversations/index.ts";
 import type {
   ConversationReadToolStore,
   ConversationToolTurn,
@@ -102,9 +103,7 @@ export function createConversationWaitTool(deps: {
   store: Pick<ConversationReadToolStore, "admit">;
   waits: ConversationWaitStore;
   /** Whether another organization shares a channel turn's channel now. */
-  sharingOf(
-    turn: ConversationToolTurn,
-  ): Promise<SlackChannelSharing | null | "unbound">;
+  sharingOf: TurnChannelSharingNow;
   budgets: Pick<AgentBudgetStore, "get">;
   repositories: Pick<GitHubConversationReadGate, "conversationRepositories">;
   reader: Pick<WaitGitHubReader, "readToArmAsAgent">;
@@ -168,7 +167,12 @@ export function createConversationWaitTool(deps: {
       if (arming === null) return { outcome: "unknown_turn" };
       const { sourceTs, wokenFor } = arming;
       const sharing =
-        turn.place.kind === "channel" ? await deps.sharingOf(turn) : null;
+        turn.place.kind === "channel"
+          ? await deps.sharingOf(
+              turn,
+              args.for === "slack_reply" ? "call" : "tools",
+            )
+          : null;
       const refusal = conversationWaitRefusal({
         requesterKind: turn.requester.kind,
         turn: wokenFor !== null ? "woken" : sourceTs !== null ? "called" : null,

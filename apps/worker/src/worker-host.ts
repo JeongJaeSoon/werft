@@ -21,6 +21,7 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 import {
+  type AgentInput,
   type AgentRun,
   type EventCodec,
   isOwnershipLost,
@@ -88,6 +89,7 @@ import {
   INTERRUPT_GRACE_MS,
   inputUuid,
   limitTerminal,
+  logFinalized,
   MEMORY_HARVEST_BUDGET_MS,
   PARK_NOT_NOW_MAX,
   RELEASE_RESERVE_MS,
@@ -416,7 +418,7 @@ export class WorkerHost {
           // The session's: a worker started ahead of it booted under another.
           generation: claim.execution_generation,
         },
-        masker: { mask: (text) => this.scrubber.scrub(text) },
+        masker: { mask: (text) => this.scrubber.forLog(text) },
       });
       if (this.tracing !== undefined) {
         this.options.gateway.useTraceparent?.(() =>
@@ -498,11 +500,11 @@ export class WorkerHost {
         ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
         : {}),
     });
-    const toolAudit = new ToolAuditCollector({
+    const toolAudit = new ToolAuditCollector(claim.runtime_config, {
       scrubber: () => this.scrubber,
       turnId: () => this.scope.turn_id,
       requestOf: (localId) => this.pending?.requestOf(localId),
-      enqueue: (report, turnId) => publisher.audit(report, turnId),
+      enqueue: (...audit) => publisher.audit(...audit),
     });
     this.heartbeat = new Heartbeat({
       gateway: this.options.gateway,
@@ -1348,14 +1350,14 @@ export class WorkerHost {
         noteTurnCoAuthor(claim, input.co_author);
       }
     }
-    // An input that says nothing of it comes from an older control host: the
-    // folder stays closed. A turn without memory whose folder cannot be taken
-    // out is not started, as with the trailer files; any other runs anyway.
+    // An older control host says nothing of it: the folder stays closed. A turn
+    // whose folder has to go and cannot is not started; any other runs anyway.
     if (this.startup.memoryDirectory !== undefined) {
+      const { memory_access: access, memory_folder: writes } = input;
       try {
-        this.options.memory?.turnStarts(input.memory_access);
+        this.options.memory?.turnStarts(access, writes);
       } catch (error) {
-        const off = input.memory_access === "off";
+        const off = access === "off";
         const at = { turn_id: input.turn_id, reason: describe(error) };
         const event = off ? "not_cleared" : "not_opened";
         this.logger.warn(`worker.memory.${event}`, at);
@@ -1417,12 +1419,9 @@ export class WorkerHost {
         agentsMdPreface(input.preface),
         files,
       ].filter((line) => line !== undefined);
-      await this.deliver(
-        run,
-        turn,
-        [...lines, input.message].join("\n\n"),
-        checking,
-      );
+      const message = [...lines, input.message].join("\n\n");
+      const words = { message, note: input.clock_note };
+      await this.deliver(run, turn, words, checking);
       if (turn.sent) {
         this.wakeups.lineSent();
         this.options.memory?.noticeSent();
@@ -1471,6 +1470,7 @@ export class WorkerHost {
       turn.spans.end({
         status: settledAs?.status ?? "outcome_unknown",
         reason: settledAs?.reason ?? null,
+        errorCode: turn.errorCode,
         usage: settledAs?.usage,
       });
       this.tracing?.flush();
@@ -1594,7 +1594,7 @@ export class WorkerHost {
   private async deliver(
     run: AgentRun,
     turn: Turn,
-    message: string,
+    words: Pick<AgentInput, "message" | "note">,
     checking: Promise<boolean | undefined>,
   ) {
     const held = await checking;
@@ -1611,7 +1611,7 @@ export class WorkerHost {
       return;
     }
     const { uuid } = turn;
-    run.send({ message, uuid, ...this.approvals.carriedAnswers(turn) });
+    run.send({ ...words, uuid, ...this.approvals.carriedAnswers(turn) });
     turn.sent = true;
     this.checkpoints.inputSent?.();
     this.armStall(run, turn);
@@ -2089,12 +2089,9 @@ export class WorkerHost {
         status: terminal.status,
         reason: terminal.reason,
       });
-      this.logger.info("worker.turn.finalized", {
-        turn_id: turnId,
-        status: terminal.status,
-        // The control plane's verification of the checkpoint, retries included.
-        finalize_ms: Math.round(performance.now() - finalizeStarted),
-      });
+      const { error_code: errorCode } = finalized;
+      if (this.turn?.turnId === turnId) this.turn.errorCode = errorCode;
+      logFinalized(this.logger, turnId, terminal, errorCode, finalizeStarted);
       this.turn = undefined;
       this.scope.turn_id = null;
     } finally {
@@ -2670,7 +2667,7 @@ export class WorkerHost {
             if (isActivity(event, this.eventCodec)) turn.stall?.touch();
           }
           const settling = routeRuntimeEvent(event, {
-            public: ({ event: published }) => {
+            public: ({ event: published, maskedSecrets: masked }) => {
               if (
                 framed == null &&
                 turn?.closed !== false &&
@@ -2678,7 +2675,7 @@ export class WorkerHost {
               ) {
                 this.owedCapture.outputUncaptured = true;
               }
-              this.publisher?.publish([published], framed ?? null);
+              this.publisher?.publish([published], framed ?? null, masked);
             },
             "inputs.named": ({ inputs }) => {
               this.frameTurn(inputs);
@@ -3009,7 +3006,7 @@ export class WorkerHost {
       ...this.scope,
       turn_id: null,
       // The session shows it when a restore keeps failing.
-      reason: this.scrubber.scrub(this.stopping?.reason ?? "loop ended"),
+      reason: this.scrubber.forReader(this.stopping?.reason ?? "loop ended"),
       ...(unsaved && { unsaved }),
     };
     // A startup a signal cut short is not a failed one.
