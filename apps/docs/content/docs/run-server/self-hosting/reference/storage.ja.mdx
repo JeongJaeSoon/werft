@@ -66,7 +66,7 @@ worker は checkpoint ごとに `out/` 配下の通常ファイルを索引し�
 
 セッションごとに Docker `local` volume `werft-ws-<installationId>-<sessionId>-<接尾辞>` を `/workspace` に接続し、ラベル（`werft.managed`・`.installation`・`.session-id`・`.workspace-quota`）で管理します。接尾辞は XFS `local` ドライバーの同名再利用バグを避けるため毎回ランダムです。`terminate` はコンテナだけを削除し、volume は scheduler pass の手順 `4` が回収します。
 
-- **preflight**: scheduler は初回の pass と設定変更時に、確認用の volume で XFS のバイト容量と `EXECUTION_WORKSPACE_QUOTA_INODES` を検証し、非対応の環境では起動を拒否します。その場合も、ディスクを空けるため `reclaimWorkspaces` は一度実行します。通れば `DOCKER_HOST` などのハッシュを `<SCHEDULER_STATUS_FILE>.quota-verified` に残し、`SCHEDULER_QUOTA_PREFLIGHT_MARKER` で渡します。
+- **preflight**: scheduler は初回の pass と設定変更時に、確認用の volume で XFS のバイト容量と `EXECUTION_WORKSPACE_QUOTA_INODES` を検証し、非対応の環境では起動を拒否します。その場合も、ディスクを空けるため `reclaimWorkspaces` は一度実行します。通れば `DOCKER_HOST` などのハッシュをマーカーファイル `<SCHEDULER_STATUS_FILE>.quota-verified` に残します。そのパスは pass に `SCHEDULER_QUOTA_PREFLIGHT_MARKER` で渡されます。
 - **カーネル強制を切る**: `EXECUTION_WORKSPACE_QUOTA=off` を明示します。worker が定期的に計測して超過した turn を止め、`WORKSPACE_ENFORCE` とは関係ありません。
 - **inode 上限とイメージ検査**: 短命の helper コンテナ（`WORKER_IMAGE`、`CAP_SYS_ADMIN`・`MKNOD`、`NetworkMode none`、read-only rootfs）が `xfs_quota` で project `ihard`/`isoft` を設定し、`ISOLATION_CONTRACT` の指紋に反映します。`/workspace` 以外に `VOLUME` を宣言したイメージは `ImageVolumeError` で拒否します。
 - **復元に必要な空き**: セッションのディスクは `1024` MiB 以上が必要です。復元は bundle 連鎖 `B`（最大 `256` MiB）、untracked ファイル `U`（`checkpoint_workspace_limit_bytes` 以内、既定 `10` GiB。`256` MiB を超えるファイルは `256` MiB に分割）、workspace `.git`（`W≈B`）、instructions オブジェクト `I`、作業ツリー `T` を順に使います。リモートの履歴は `B` に入らず復元時にもう一度取得するため、下の表のすべての段階に履歴の大きさ `R` を足してディスクを決めます。

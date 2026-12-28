@@ -66,7 +66,7 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
 
 세션마다 Docker `local` volume `werft-ws-<installationId>-<sessionId>-<접미사>`를 `/workspace`에 붙이고 label(`werft.managed`·`.installation`·`.session-id`·`.workspace-quota`)로 관리한다. 접미사는 XFS `local` 드라이버의 이름 재사용 버그를 피하려고 매번 새로 뽑는다. `terminate`는 컨테이너만 지우고, volume은 scheduler pass `4`단계가 회수한다.
 
-- **preflight**: scheduler는 처음 뜰 때와 설정이 바뀔 때 시험용 volume으로 XFS 바이트 용량과 `EXECUTION_WORKSPACE_QUOTA_INODES`를 확인하고, 지원하지 않는 환경이면 기동을 거절한다. 그때도 디스크를 비우려고 `reclaimWorkspaces`는 한 번 돌린다. 통과하면 `DOCKER_HOST` 등의 해시를 `<SCHEDULER_STATUS_FILE>.quota-verified`에 남기고 `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 넘긴다.
+- **preflight**: scheduler는 처음 뜰 때와 설정이 바뀔 때 시험용 volume으로 XFS 바이트 용량과 `EXECUTION_WORKSPACE_QUOTA_INODES`를 확인하고, 지원하지 않는 환경이면 기동을 거절한다. 그때도 디스크를 비우려고 `reclaimWorkspaces`는 한 번 돌린다. 통과하면 `DOCKER_HOST` 등의 해시를 마커 파일 `<SCHEDULER_STATUS_FILE>.quota-verified`에 남긴다. 그 경로는 pass에 `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 전달된다.
 - **커널 강제 끄기**: `EXECUTION_WORKSPACE_QUOTA=off`를 명시한다. 그러면 worker가 주기적으로 재서 넘은 턴을 멈추며, `WORKSPACE_ENFORCE`와는 상관없다.
 - **inode 상한과 이미지 검사**: 짧게 뜨는 helper 컨테이너(`WORKER_IMAGE`, `CAP_SYS_ADMIN`·`MKNOD`, `NetworkMode none`, read-only rootfs)가 `xfs_quota`로 project `ihard`/`isoft`를 걸고 `ISOLATION_CONTRACT` 지문에 반영한다. `/workspace` 밖에 `VOLUME`을 선언한 이미지는 `ImageVolumeError`로 거절한다.
 - **복원에 드는 자리**: 세션 디스크는 `1024` MiB 이상이어야 한다. checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked 파일 `U`(`checkpoint_workspace_limit_bytes` 이내, 기본 `10` GiB. `256` MiB가 넘는 파일은 `256` MiB 조각으로 나눈다), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 차례로 쓴다. 원격 저장소의 이력은 `B`에 들지 않고 복원할 때 다시 받으므로, 아래 표의 모든 단계에 이력 크기 `R`을 더해 디스크를 정한다.
