@@ -1,17 +1,17 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
-import {
-  type AgentWorkspaceMcpServerList,
-  GOOGLE_DRIVE_MCP,
-  SERVICE_ACCOUNT_KEY_FILE_MAX,
-  type WorkspaceMcpServer,
+import type {
+  AgentWorkspaceMcpServerList,
+  WorkspaceMcpServer,
 } from "@werft-ai/contracts";
+import { GOOGLE_DRIVE_MCP, SERVICE_ACCOUNT_KEY_FILE_MAX } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
   ChoiceList,
   Code,
   CopyButton,
+  Link,
   OpenRow,
   RowLines,
   RowList,
@@ -102,11 +102,15 @@ export function OutsideLink({
   const { t } = useI18n();
   return (
     <Button asChild variant="outline" size="sm">
-      <a href={href} target="_blank" rel="noreferrer">
+      <Link
+        href={href}
+        target="_blank"
+        newTabLabel={`(${t("drive.newTab")})`}
+        className="text-foreground hover:no-underline"
+      >
         {children}
         <ExternalLink aria-hidden="true" className="size-3.5" />
-        <span className="sr-only">({t("drive.newTab")})</span>
-      </a>
+      </Link>
     </Button>
   );
 }

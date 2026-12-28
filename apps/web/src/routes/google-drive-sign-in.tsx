@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
-import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
+import { GOOGLE_DRIVE_MCP } from "@werft-ai/core";
 import {
   Alert,
   AlertDescription,

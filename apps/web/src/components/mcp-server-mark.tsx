@@ -1,4 +1,5 @@
-import { GOOGLE_DRIVE_MCP, type McpServerIcon } from "@werft-ai/contracts";
+import type { McpServerIcon } from "@werft-ai/contracts";
+import { GOOGLE_DRIVE_MCP } from "@werft-ai/core";
 import { ServiceMark, type ServiceMarkProps } from "@werft-ai/ui";
 
 /** A registered server as any of its lists answers it. */

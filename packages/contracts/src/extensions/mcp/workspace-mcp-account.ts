@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SERVICE_ACCOUNT_KEY_FILE_MAX } from "./google-drive-mcp.ts";
 
 // What an MCP server's connection says of the account behind it, and how the
 // server is drawn. No value of a credential is ever in a response.
@@ -63,8 +64,6 @@ export const mcpConnectionAccountSchema = z
       "The account the server knows the connection by. Absent where the server does not say, and from a release before it.",
   });
 export type McpConnectionAccount = z.infer<typeof mcpConnectionAccountSchema>;
-
-export const SERVICE_ACCOUNT_KEY_FILE_MAX = 16_384;
 
 export const putMcpServiceAccountRequestSchema = z
   .object({

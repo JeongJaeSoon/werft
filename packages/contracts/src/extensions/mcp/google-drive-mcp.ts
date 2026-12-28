@@ -14,6 +14,8 @@ export const GOOGLE_DRIVE_MCP = {
   },
 } as const;
 
+export const SERVICE_ACCOUNT_KEY_FILE_MAX = 16_384;
+
 /** The other servers' addresses, by the part name a route carries. */
 export type McpServerParts = Readonly<Record<string, string>>;
 

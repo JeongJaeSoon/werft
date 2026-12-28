@@ -23,8 +23,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   noApproveRight: "이 요청을 승인할 권한이 없어요",
   memberApprovalOnly:
     "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
-  lastingChoice:
-    "늘 허용은 이 계정을 관리하는 사람만 할 수 있어요. 이번 한 번만 허용하거나 거절할 수는 있어요.",
+  lastingChoice: "늘 허용은 이 계정을 관리하는 사람만 할 수 있어요",
   restrictedByAdmin:
     "워크스페이스 어드민이 이 일을 할 권한을 제한했어요. 필요하면 어드민에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
@@ -561,8 +560,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
-    lastingChoice:
-      "「常に許可」は、このアカウントを管理する人だけができます。今回だけの許可と拒否はできます。",
+    lastingChoice: "常に許可できるのは、このアカウントの管理者だけです",
     restrictedByAdmin:
       "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
@@ -954,8 +952,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "You don't have permission to approve this request",
     memberApprovalOnly:
       "Only a member can give this approval. Ask a member to approve it.",
-    lastingChoice:
-      "Only whoever manages this account can always allow. You can still allow this once or deny it.",
+    lastingChoice: "Only whoever manages this account can always allow",
     restrictedByAdmin:
       "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",

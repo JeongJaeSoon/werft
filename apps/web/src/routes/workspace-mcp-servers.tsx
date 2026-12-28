@@ -6,14 +6,13 @@ import {
   isApiError,
   unwrap,
 } from "@werft-ai/client";
-import {
-  type DiscoverWorkspaceMcpServerResponse,
-  GOOGLE_DRIVE_MCP,
-  isGoogleDriveMcp,
-  type WorkspaceMcpLeftOutReason,
-  type WorkspaceMcpServer,
-  type WorkspaceMcpServerList,
+import type {
+  DiscoverWorkspaceMcpServerResponse,
+  WorkspaceMcpLeftOutReason,
+  WorkspaceMcpServer,
+  WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
+import { GOOGLE_DRIVE_MCP, isGoogleDriveMcp } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
