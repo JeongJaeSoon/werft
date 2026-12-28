@@ -11,6 +11,7 @@ import {
   CLOSING_ADMISSION_STATES,
   ENDED_ADMISSION_STATES,
   isCutOffTurnReason,
+  saveBlockOf,
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -1397,21 +1398,35 @@ function Cost({
  */
 function CheckpointHeld({ session }: { readonly session: SessionDetailData }) {
   const { t } = useBlockText();
-  const reason = session.durability.checkpoint_pending_reason;
-  const text =
-    session.admission_state !== "active"
-      ? null
-      : reason === "workspace_too_large"
-        ? t("session.checkpointHeld.tooLarge")
-        : reason === "publish_failed"
-          ? t("session.checkpointHeld.failed")
-          : null;
-  return text === null ? null : (
+  const { checkpoint_pending_reason: reason, checkpoint_pending_cause: cause } =
+    session.durability;
+  const block =
+    session.admission_state === "active"
+      ? saveBlockOf(reason, cause ?? null)
+      : null;
+  if (block === null) return null;
+  const { kind, path } = block;
+  const about = kind.startsWith("submodule_")
+    ? "submodule"
+    : kind === "nested_repository"
+      ? "repository"
+      : "file";
+  return (
     <output
       data-slot="session-checkpoint-held"
       className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body"
     >
-      {text}
+      {kind === "too_large"
+        ? t("session.checkpointHeld.tooLarge")
+        : `${t("session.checkpointHeld.failed")} ${t(
+            `session.saveBlock.${kind}`,
+            {
+              it:
+                path === null
+                  ? t(`session.saveBlock.it.${about}.unnamed`)
+                  : t(`session.saveBlock.it.${about}`, { name: path }),
+            },
+          )}`}
     </output>
   );
 }
