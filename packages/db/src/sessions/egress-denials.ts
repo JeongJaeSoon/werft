@@ -28,6 +28,7 @@ import {
   workerCredentials,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { viewedTurns } from "./egress-viewed-turns.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 import { noteSessionSignals, type SignalTelling } from "./signal-windows.ts";
 
@@ -448,23 +449,40 @@ export function createPostgresEgressDenialRead(
           ORDER BY ${lastOn} DESC, ${named}
           LIMIT ${input.limit + 1}`),
       );
-      const page = rows.slice(0, input.limit);
+      const page = rows
+        .slice(0, input.limit)
+        .map((row) => ({ ...row, port: Number(row.port) }));
       const last = page.at(-1);
+      const turnsOf = await viewedTurns(
+        db,
+        input.viewer,
+        page.map(({ agent_id, host, port }) => ({ agent_id, host, port })),
+        sql`
+          SELECT line.n, r.session_id, ${REFUSED_TURNS} AS turns
+          FROM line JOIN (${refusalRows({ ...input, workspaceId, agentId })}) r
+            ON r.host = line.host AND r.port = line.port
+            AND r.agent_id IS NOT DISTINCT FROM line.agent_id
+          GROUP BY line.n, r.session_id`,
+      );
       return {
-        items: page.map((row) => ({
-          agent_id: row.agent_id,
-          host: row.host,
-          port: Number(row.port),
-          first_denied_on: row.first_on,
-          last_denied_on: row.last_on,
-          ...foldedRefusals(row),
-        })),
+        items: page.map((row, n) => {
+          const denied_turns = turnsOf[n];
+          return {
+            agent_id: row.agent_id,
+            host: row.host,
+            port: row.port,
+            first_denied_on: row.first_on,
+            last_denied_on: row.last_on,
+            ...(denied_turns === undefined ? {} : { denied_turns }),
+            ...foldedReasons(row),
+          };
+        }),
         nextCursor:
           rows.length > input.limit && last
             ? encodeEgressDenialSummaryCursor({
                 last_on: last.last_on,
                 host: last.host,
-                port: Number(last.port),
+                port: last.port,
                 agent: last.agent_id ?? "",
               })
             : null,
@@ -507,28 +525,24 @@ export function refusalRows(of: {
       ${of.address === undefined ? sql`` : sql`AND d.host = ${of.address.host} AND d.port = ${of.address.port}`}`;
 }
 
+/** The turns the refusals `r` are of. */
+export const REFUSED_TURNS = sql`count(DISTINCT (r.attempt_id, r.turn_id))::int`;
+
 /** What the refusals `r` of one line are folded into. */
 export const FOLDED_REFUSALS = sql`
-  count(DISTINCT (r.attempt_id, r.turn_id))::int AS denied_turns,
   array_agg(DISTINCT r.reason) AS reasons,
   (array_agg(r.reason ORDER BY r.last_at DESC))[1] AS last_reason,
   array_remove(array_agg(DISTINCT r.method), NULL) AS methods,
   array_remove(array_agg(DISTINCT r.hint), NULL) AS hints`;
 
 export type FoldedRefusals = {
-  denied_turns: number | string;
   reasons: string[];
   last_reason: string;
   methods: string[];
   hints: string[];
 };
 
-export const foldedRefusals = (row: FoldedRefusals) => ({
-  denied_turns: Number(row.denied_turns),
-  ...foldedReasons(row),
-});
-
-export const foldedReasons = (row: Omit<FoldedRefusals, "denied_turns">) => ({
+export const foldedReasons = (row: FoldedRefusals) => ({
   // Ordered here: the database's collation is not this order.
   reasons: EGRESS_DENIAL_REASONS.filter((one) => row.reasons.includes(one)),
   last_reason: EGRESS_DENIAL_REASONS.find((one) => one === row.last_reason),
@@ -547,17 +561,22 @@ export async function refusalsOfAddress(
   },
 ) {
   const [row] = rowsOf<
-    FoldedRefusals & { first_at: Date | string; last_at: Date | string }
+    FoldedRefusals & {
+      turns: number | string;
+      first_at: Date | string;
+      last_at: Date | string;
+    }
   >(
     await db.execute(sql`
       SELECT min(r.first_at) AS first_at, max(r.last_at) AS last_at,
-        ${FOLDED_REFUSALS}
+        ${REFUSED_TURNS} AS turns, ${FOLDED_REFUSALS}
       FROM (${refusalRows(of)}) r HAVING count(*) > 0`),
   );
   return row === undefined
     ? null
     : {
-        ...foldedRefusals(row),
+        ...foldedReasons(row),
+        turns: Number(row.turns),
         firstAt: new Date(row.first_at),
         lastAt: new Date(row.last_at),
       };

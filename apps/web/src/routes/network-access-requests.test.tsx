@@ -131,6 +131,17 @@ describe("허용 요청 탭", () => {
     expect(row.textContent).toContain("이유: Use the mirror");
   });
 
+  test("[보안] 막힌 턴 수가 없는 요청은 막힌 날만 보이고, 수도 까닭도 말하지 않는다", async () => {
+    const { recorded_denied_turns: _, ...uncounted } = ask(AGENT);
+    renderAt(PAGE, routes([request({ agents: [uncounted, ask(OTHER)] })]));
+    await requestsTab();
+    const lines = await screen.findAllByText(/요청한 사람 Owner/);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]?.textContent).toMatch(/ · 막힘 · 처음 \S.* · 마지막 \S/);
+    expect(lines[0]?.textContent).not.toMatch(/턴|0개|undefined|세션/);
+    expect(lines[1]?.textContent).toContain("막힌 턴 3개");
+  });
+
   test("[보안] 허용: 고른 범위를 보내고, 서버가 사설이라고 답하면 확인 뒤에만 acknowledge_private를 싣는다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([OPEN]),

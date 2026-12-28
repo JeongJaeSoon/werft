@@ -233,6 +233,10 @@ function RequestRow({
   const [returning, setReturning] = useState(false);
   const address = addressOf(request.host, request.port);
   const nameOf = (agentId: string) => names.get(agentId) ?? agentId;
+  const daysOf = (ask: EgressAllowRequest["agents"][number]) => ({
+    first: dayText(ask.first_denied_on, locale),
+    last: dayText(ask.last_denied_on, locale),
+  });
   return (
     <RowListItem className="items-start">
       <RowLines>
@@ -266,11 +270,12 @@ function RequestRow({
               at: formatTableDateTime(ask.requested_at, locale),
             })}
             {" · "}
-            {t("networkAccess.requests.denied", {
-              count: String(ask.recorded_denied_turns),
-              first: dayText(ask.first_denied_on, locale),
-              last: dayText(ask.last_denied_on, locale),
-            })}
+            {ask.recorded_denied_turns === undefined
+              ? t("networkAccess.requests.deniedDays", daysOf(ask))
+              : t("networkAccess.requests.denied", {
+                  count: String(ask.recorded_denied_turns),
+                  ...daysOf(ask),
+                })}
             {ask.note === null
               ? null
               : ` · ${t("networkAccess.requests.note", { note: ask.note })}`}

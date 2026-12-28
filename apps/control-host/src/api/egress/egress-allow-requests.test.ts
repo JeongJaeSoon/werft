@@ -90,6 +90,12 @@ const adminKey = () =>
     { creatorId: people.admin },
   );
 
+const viewerOf = (userId: string) => ({
+  userId,
+  apiKeyId: null,
+  agentIds: [],
+});
+
 async function refusal(run: Promise<unknown>) {
   try {
     await run;
@@ -155,6 +161,19 @@ async function refused(
       ],
     );
   }
+  return sessionId;
+}
+
+/** Leaves the session to the person who made it alone. */
+async function madePrivateBy(userId: string, sessionId: string) {
+  await pool.query(
+    "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
+    [userId, sessionId],
+  );
+  await pool.query(
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, revision) VALUES ($1, $2::text, $2::uuid, 'private', 1)",
+    [sessionId, ws.a],
+  );
 }
 
 const DAY = "2026-12-08";
@@ -318,7 +337,6 @@ describe("asking to allow a refused address", () => {
         joined: false,
         first_denied_on: DAY,
         last_denied_on: DAY,
-        recorded_denied_turns: 2,
       },
     ]);
     expect(await receiptActors("request_egress_destination")).toEqual([
@@ -430,6 +448,81 @@ describe("asking to allow a refused address", () => {
     const read = open.items.find((item) => item.id === asked.request.id);
     expect(read?.agents.map((agent) => agent.agent_id)).toEqual([agentsOf.a1]);
     expect(read?.agents[0]).not.toHaveProperty("denied_methods");
+  });
+
+  test("[보안] an ask's turns are those of the sessions its reader may view, left out when there are none, and nothing else differs", async () => {
+    const host = "mixed.example.com";
+    await refused(ws.a, a1Release, [[host, 443, 10]]);
+    const own = await refused(ws.a, a1Release, [
+      [host, 443, 11],
+      [host, 443, 12],
+      ["own.example.com", 443, 13],
+    ]);
+    await madePrivateBy(people.agentAdmin, own);
+    const mixed = await ask(agentAdmin(), agentsOf.a1, host);
+    const alone = await ask(agentAdmin(), agentsOf.a1, "own.example.com");
+    // Refused again after it asked: no turn of the ask.
+    await pool.query(
+      `INSERT INTO egress_denials (id, session_id, attempt_id, host, port, created_at)
+       SELECT gen_random_uuid(), session_id, attempt_id, host, port, now() + interval '1 hour'
+       FROM egress_denials WHERE session_id = $1 LIMIT 1`,
+      [own],
+    );
+    const turnsOf = (items: { host: string; agents: object[] }[]) =>
+      Object.fromEntries(
+        items.map((one) => [
+          one.host,
+          one.agents.map((a) =>
+            "recorded_denied_turns" in a ? a.recorded_denied_turns : "none",
+          ),
+        ]),
+      );
+    const bare = (items: { agents: object[] }[]) =>
+      items.map((one) => ({
+        ...one,
+        agents: one.agents.map((a) => ({ ...a, recorded_denied_turns: 0 })),
+      }));
+    const theirs = await requests.listOfAgent(agentAdmin(), agentsOf.a1, {
+      limit: 50,
+    });
+    const ownersOf = await requests.listOfAgent(admin(), agentsOf.a1, {
+      limit: 50,
+    });
+    const ownersAll = await requests.list(admin(), {
+      state: "open",
+      limit: 50,
+    });
+    expect(turnsOf([mixed.request, alone.request])).toEqual({
+      [host]: [3],
+      "own.example.com": [1],
+    });
+    expect(turnsOf(theirs.items)).toEqual({
+      [host]: [3],
+      "own.example.com": [1],
+    });
+    for (const page of [ownersOf, ownersAll]) {
+      expect(turnsOf(page.items)).toEqual({
+        [host]: [1],
+        "own.example.com": ["none"],
+      });
+      expect(bare(page.items)).toEqual(bare(theirs.items));
+    }
+    // What a decision answers is the same read.
+    expect(
+      turnsOf([
+        await requests.decide(admin(), alone.request.id, {
+          decision: "return",
+          reason: "no",
+        }),
+        await requests.decide(admin(), mixed.request.id, {
+          decision: "allow",
+          scope: "agent",
+        }),
+      ]),
+    ).toEqual({ [host]: [1], "own.example.com": ["none"] });
+    expect(
+      JSON.stringify(await receipts("request_egress_destination")),
+    ).not.toContain("turns");
   });
 
   test("[보안] an API key and the API surface are refused, so are a member who does not manage the agent and an agent's admin on another agent", async () => {
@@ -914,6 +1007,7 @@ describe("deciding a request", () => {
     const change = {
       principal: adminB(),
       actorUserId: people.adminB,
+      viewer: viewerOf(people.adminB),
       workspaceId: ws.b,
       id: request.id,
     };
@@ -1316,6 +1410,7 @@ describe("when the agent goes to another managing team", () => {
     const asked = await createPostgresEgressAllowRequestStore(db).create({
       principal: agentAdmin(),
       actorUserId: people.agentAdmin,
+      viewer: viewerOf(people.agentAdmin),
       workspaceId: ws.a,
       agentId: agentsOf.a1,
       host: "api.example.com",
@@ -1335,6 +1430,7 @@ describe("the store's own manager check", () => {
       await store.return({
         principal: member(),
         actorUserId: people.member,
+        viewer: viewerOf(people.member),
         workspaceId: ws.a,
         id: made.request.id,
         reason: "x",

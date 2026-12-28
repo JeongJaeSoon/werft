@@ -59,7 +59,7 @@ type LineRow = {
         uncounted: boolean;
       };
     }
-  | { result: "denied"; detail: Omit<FoldedRefusals, "denied_turns"> }
+  | { result: "denied"; detail: FoldedRefusals }
 );
 
 /** A count that is not all of it is no count: `uncounted`, or none came yet. */

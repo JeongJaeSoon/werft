@@ -1099,6 +1099,73 @@ describe("one agent's reached addresses", () => {
     ]);
   });
 
+  test("[보안] a line's turns are those of the sessions its reader may view, left out when there are none; lines, order and pages are the same for every reader", async () => {
+    // Made and kept private by the agent's admin.
+    await sharedAs(sessionsOf.a1Second, "private");
+    await pool.query(
+      "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
+      [people.agentAdmin, sessionsOf.a1Second],
+    );
+    await pool.query(
+      `INSERT INTO egress_accesses (id, session_id, attempt_id, turn_id, workspace_id, agent_id, route, host, port, network, first_allowed_at, last_at, connections)
+       SELECT gen_random_uuid(), session_id, attempt_id, turn_id, workspace_id, agent_id, route, 'own.example.com', port, network, first_allowed_at, last_at, 1
+       FROM egress_accesses WHERE session_id = $1 AND turn_id IS NOT NULL LIMIT 1`,
+      [sessionsOf.a1Second],
+    );
+    const read = async (reader: Caller) => {
+      const items = [];
+      const cursors = [];
+      let cursor: string | null = null;
+      do {
+        const page: Awaited<
+          ReturnType<typeof accesses.listAgentEgressAccesses>
+        > = await accesses.listAgentEgressAccesses(reader, agentsOf.a1, {
+          limit: 1,
+          ...(cursor === null ? {} : { cursor }),
+        });
+        items.push(...page.items);
+        cursor = page.next_cursor;
+        cursors.push(cursor);
+      } while (cursor !== null);
+      return {
+        turns: Object.fromEntries(
+          items.map((item) => [
+            item.host,
+            "turns" in item ? item.turns : "none",
+          ]),
+        ),
+        rest: items.map(({ turns, ...rest }) => rest),
+        cursors,
+      };
+    };
+    const theirs = await read(agentAdmin());
+    const owners = await read(admin());
+    expect(theirs.turns).toMatchObject({
+      "api.example.com": 3,
+      "github.com": 0,
+      "own.example.com": 1,
+    });
+    expect(owners.turns).toMatchObject({
+      "api.example.com": 2,
+      "github.com": 0,
+      "own.example.com": "none",
+    });
+    expect([owners.rest, owners.cursors]).toEqual([
+      theirs.rest,
+      theirs.cursors,
+    ]);
+    const all = await accesses.listWorkspaceEgressAccesses(admin(), {
+      limit: 50,
+    });
+    expect(
+      Object.fromEntries(
+        all.items
+          .filter((item) => item.agent_id === agentsOf.a1)
+          .map((item) => [item.host, item.turns ?? "none"]),
+      ),
+    ).toEqual(owners.turns);
+  });
+
   test("[보안] the agent's admin reads those of its present managing team's time, a workspace admin all", async () => {
     // Within the second turn, which went on after it.
     const changed = new Date(Date.parse(at(5)) + 30_000);

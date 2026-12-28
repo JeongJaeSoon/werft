@@ -48,9 +48,12 @@ export interface EgressAccessReadStore {
    * host, port and network, the latest reached first. With `agentId`, that
    * agent's alone, and null when it is no live agent of the workspace;
    * `presentTeamOnly` leaves out those of before its managing team came to it.
+   * The turns of a line are of the sessions `viewer` may view, and left out
+   * where they may view none.
    */
   summaries(input: {
     workspaceId: string;
+    viewer: SessionViewer;
     agentId?: string;
     presentTeamOnly?: boolean;
     route?: ListEgressAccessesQuery["route"];
@@ -213,6 +216,7 @@ export function createEgressAccessReadService(deps: {
       return summaryPage(
         await store.summaries({
           workspaceId: caller.ownerId,
+          ...(await viewerFor(authorization, caller)),
           ...pageOf(query),
         }),
       );
@@ -233,6 +237,7 @@ export function createEgressAccessReadService(deps: {
       return summaryPage(
         await store.summaries({
           workspaceId: caller.ownerId,
+          ...(await viewerFor(authorization, caller)),
           agentId,
           presentTeamOnly: await readsPresentTeamOnly(
             authorization,

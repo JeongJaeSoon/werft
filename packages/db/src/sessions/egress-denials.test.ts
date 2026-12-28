@@ -118,7 +118,12 @@ const keptOf = (attemptId: string) =>
     .where(eq(egressDenials.attemptId, attemptId))
     .orderBy(egressDenials.createdAt, egressDenials.id);
 
-/** Puts the sessions under the first one's agent, in its workspace. */
+const viewer = { userId: crypto.randomUUID(), apiKeyId: null, agentIds: [] };
+
+/**
+ * Puts the sessions under the first one's agent, in its workspace, as
+ * `viewer`'s own.
+ */
 async function oneAgents(...sessionIds: string[]): Promise<string> {
   const { sessions, agents } = schema;
   const [agent] = await db
@@ -130,9 +135,18 @@ async function oneAgents(...sessionIds: string[]): Promise<string> {
     .innerJoin(agents, eq(agents.id, agentIdOfRelease(sessions.agentReleaseId)))
     .where(eq(sessions.id, sessionIds[0] ?? ""));
   if (!agent) throw new Error("the session has no agent");
+  await db.insert(schema.users).values({
+    id: viewer.userId,
+    email: `${viewer.userId}@example.invalid`,
+    displayName: "viewer",
+  });
   await db
     .update(sessions)
-    .set({ workspaceId: agent.workspaceId, agentReleaseId: agent.releaseId })
+    .set({
+      workspaceId: agent.workspaceId,
+      agentReleaseId: agent.releaseId,
+      createdByUserId: viewer.userId,
+    })
     .where(inArray(sessions.id, sessionIds));
   return agent.workspaceId;
 }
@@ -281,6 +295,7 @@ describe("a refusal the proxy reports", () => {
     const workspaceId = await oneAgents(worker.sessionId);
     const line = async () => {
       const lines = await createPostgresEgressDenialRead(db).summaries({
+        viewer,
         workspaceId,
         limit: 10,
       });
@@ -359,6 +374,7 @@ describe("a refusal the proxy reports", () => {
       [...EGRESS_CONNECTION_DENIAL_REASONS].sort(),
     );
     const lines = await read.summaries({
+      viewer,
       workspaceId: await oneAgents(worker.sessionId),
       limit: 100,
     });
@@ -506,6 +522,7 @@ describe("a refusal the proxy reports", () => {
     });
     await second.report("off.example.com");
     const lines = await createPostgresEgressDenialRead(db).summaries({
+      viewer,
       workspaceId: await oneAgents(
         first.worker.sessionId,
         second.worker.sessionId,

@@ -46,6 +46,7 @@ let destinations: ReturnType<typeof createEgressDestinationService>;
 const ws = { a: "", b: "" };
 const people = { admin: "", agentAdmin: "", member: "", adminB: "" };
 const agentsOf = { a1: "", a2: "", b1: "" };
+let a1Release = "";
 
 function caller(
   workspaceId: string,
@@ -147,6 +148,7 @@ async function refused(
       ],
     );
   }
+  return sessionId;
 }
 
 const DAY = "2026-12-08";
@@ -162,6 +164,7 @@ beforeEach(async () => {
   const a2 = await agentIn(ws.a);
   const b1 = await agentIn(ws.b);
   agentsOf.a1 = a1.agentId;
+  a1Release = a1.releaseId;
   agentsOf.a2 = a2.agentId;
   agentsOf.b1 = b1.agentId;
   for (const [who, workspaceId, role] of [
@@ -379,6 +382,84 @@ describe("one agent's refused destinations", () => {
     expect(await read(admin())).toEqual([
       ["api.example.com", "2026-12-01", DAY, 3],
       ["docs.example.com", DAY, DAY, 1],
+    ]);
+  });
+
+  test("[보안] a line's turns are those of the sessions its reader may view, left out when there are none; lines, order and pages are the same for every reader", async () => {
+    const own = await refused(ws.a, a1Release, [
+      ["api.example.com", 443, 20],
+      ["api.example.com", 443, 21],
+      ["own.example.com", 443, 22],
+      ["own.example.com", 443, 23],
+    ]);
+    await pool.query(
+      "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
+      [people.agentAdmin, own],
+    );
+    await pool.query(
+      "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, revision) VALUES ($1, $2::text, $2::uuid, 'private', 1)",
+      [own, ws.a],
+    );
+    const read = async (
+      of: (page: {
+        limit: number;
+        cursor?: string;
+      }) => ReturnType<typeof denials.listAgentEgressDenials>,
+    ) => {
+      const items = [];
+      const cursors = [];
+      let cursor: string | null = null;
+      do {
+        const page: Awaited<ReturnType<typeof of>> = await of({
+          limit: 1,
+          ...(cursor === null ? {} : { cursor }),
+        });
+        items.push(...page.items);
+        cursor = page.next_cursor;
+        cursors.push(cursor);
+      } while (cursor !== null);
+      return {
+        turns: Object.fromEntries(
+          items.map((item) => [
+            item.host,
+            "denied_turns" in item ? item.denied_turns : "none",
+          ]),
+        ),
+        rest: items.map(({ denied_turns, ...rest }) => rest),
+        cursors,
+      };
+    };
+    const theirs = await read((page) =>
+      denials.listAgentEgressDenials(agentAdmin(), agentsOf.a1, page),
+    );
+    const owners = await read((page) =>
+      denials.listAgentEgressDenials(admin(), agentsOf.a1, page),
+    );
+    expect(theirs.turns).toEqual({
+      "api.example.com": 5,
+      "docs.example.com": 1,
+      "own.example.com": 2,
+    });
+    expect(owners.turns).toEqual({
+      "api.example.com": 3,
+      "docs.example.com": 1,
+      "own.example.com": "none",
+    });
+    expect([owners.rest, owners.cursors]).toEqual([
+      theirs.rest,
+      theirs.cursors,
+    ]);
+    const all = await denials.listWorkspaceEgressDenials(admin(), {
+      limit: 50,
+    });
+    expect(
+      all.items
+        .filter((item) => item.agent_id === agentsOf.a1)
+        .map((item) => [item.host, item.denied_turns]),
+    ).toEqual([
+      ["api.example.com", 3],
+      ["docs.example.com", 1],
+      ["own.example.com", undefined],
     ]);
   });
 

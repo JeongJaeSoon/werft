@@ -55,9 +55,11 @@ export const egressAllowRequestAgentSchema = z
      * The recorded turns the agent was refused this host:port in when it
      * asked: not connection attempts. The same attempt refused it again
      * within 5 seconds of the proxy's earlier answer is not reported again,
-     * so it can be below the turns that were refused.
+     * so it can be below the turns that were refused. Only of the sessions
+     * the reader may view, and left out when none of them is still kept or
+     * theirs to view.
      */
-    recorded_denied_turns: z.number().int().min(1),
+    recorded_denied_turns: z.number().int().min(1).optional(),
     /**
      * The methods those refusals were refused for, each once, by name. Left
      * out when none was read, and on an ask from before it was kept.

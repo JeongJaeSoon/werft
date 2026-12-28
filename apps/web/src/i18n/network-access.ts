@@ -307,6 +307,7 @@ export const networkAccessKo = {
   "networkAccess.requests.ask": "{name} · 요청한 사람 {by} · {at}",
   "networkAccess.requests.denied":
     "막힌 턴 {count}개 · 처음 {first} · 마지막 {last}",
+  "networkAccess.requests.deniedDays": "막힘 · 처음 {first} · 마지막 {last}",
   "networkAccess.requests.note": "메모: {note}",
   "networkAccess.requests.decidedBy": "처리한 사람 {name} · {at}",
   "networkAccess.requests.reason.line": "이유: {reason}",
@@ -686,6 +687,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.ask": "{name} · asked by {by} · {at}",
   "networkAccess.requests.denied":
     "{count} blocked turns · first {first} · last {last}",
+  "networkAccess.requests.deniedDays": "blocked · first {first} · last {last}",
   "networkAccess.requests.note": "Note: {note}",
   "networkAccess.requests.decidedBy": "Decided by {name} · {at}",
   "networkAccess.requests.reason.line": "Reason: {reason}",
@@ -1067,6 +1069,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.ask": "{name} · 申請した人 {by} · {at}",
   "networkAccess.requests.denied":
     "ブロックされたターン {count} 回 · 最初 {first} · 最後 {last}",
+  "networkAccess.requests.deniedDays": "ブロック · 最初 {first} · 最後 {last}",
   "networkAccess.requests.note": "メモ: {note}",
   "networkAccess.requests.decidedBy": "処理した人 {name} · {at}",
   "networkAccess.requests.reason.line": "理由: {reason}",
