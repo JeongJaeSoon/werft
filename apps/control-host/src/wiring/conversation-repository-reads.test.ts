@@ -530,6 +530,7 @@ describe("wireConversationReads", () => {
         channels: {
           outsidersIn: async () => outsiders,
           recheck: async () => null,
+          localeOf: async () => "en",
         },
         logger: { warn() {} },
       });
