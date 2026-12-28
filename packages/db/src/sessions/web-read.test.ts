@@ -370,6 +370,17 @@ test("[보안] a person's stop and an ordinary agent's session read nothing", as
     .where(eq(turns.sessionId, one.caller.sessionId));
   expect(await one.read(PAGE)).toBe("stopped");
 
+  const halted = await working(`read ${PAGE}`);
+  const halt = (on: boolean) =>
+    db
+      .update(workspaces)
+      .set({ settings: { public_web_read: true, kill_switch: on } })
+      .where(eq(workspaces.id, world.workspaceId));
+  await halt(true);
+  expect(await halted.read(PAGE)).toBe("stopped");
+  await halt(false);
+  expect(halted.reached).toEqual([]);
+
   const agents = await dmTalkWorld(db, "agent");
   await db
     .update(workspaces)

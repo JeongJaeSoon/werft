@@ -131,11 +131,10 @@ export function createWebReadService(deps: WebReadServiceDeps) {
       { ...caller, address, network: opened.network },
       { unmet: !found.met },
     );
-    return {
-      outcome: "asked",
-      answer: await deps.ask(token),
-      met: found.met,
-    };
+    const answer = await deps.ask(token);
+    // One no proxy asked about would keep its address.
+    if (answer === null) await deps.store.spend(hashToken(token));
+    return { outcome: "asked", answer, met: found.met };
   }
 
   return {

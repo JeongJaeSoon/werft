@@ -1,3 +1,4 @@
+import { WEB_READ_TOOL } from "@werft-ai/contracts";
 import { z } from "zod";
 import type {
   WebPageRead,
@@ -67,7 +68,7 @@ export function webReadPart(reader: WebPageReader): WerftMcpPart {
     tools: [
       {
         ...werftTool({
-          name: "read_web_page",
+          name: WEB_READ_TOOL,
           description: DESCRIPTION,
           input: z.strictObject({
             address: z

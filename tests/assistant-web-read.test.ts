@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createEgressAuthorizer } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
 import { wireWebReads } from "../apps/control-host/src/wiring/web-read.ts";
@@ -304,12 +304,6 @@ test("a proxy from before the route reads nothing, and no one else does in its p
   expect(page.failed).toBe(true);
   expect(page.text).toContain("could not be read now");
   expect(seen).toEqual([]);
-  // Its token, never asked about, opens nothing for long.
-  const left = await db
-    .select()
-    .from(schema.webReadGrants)
-    .where(and(eq(schema.webReadGrants.sessionId, assistant.sessionId)));
-  for (const { expiresAt } of left) {
-    expect(expiresAt.getTime() - Date.now()).toBeLessThan(31_000);
-  }
+  // The address it would have asked for does not stay either.
+  expect(await db.select().from(schema.webReadGrants)).toEqual([]);
 });
