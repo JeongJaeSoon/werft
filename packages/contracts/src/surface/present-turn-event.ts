@@ -138,6 +138,7 @@ export type TurnEventMessageKey =
   | "session.event.turnStopped"
   | "session.event.turnCancelled"
   | "session.event.takenAlong"
+  | "session.event.takenAlongUnwritten"
   | "session.event.heavyTokenUsePaused"
   | "session.event.threadPostsStopped"
   | "session.event.startedOver"
