@@ -432,34 +432,27 @@ describe("statements under a request span", () => {
     ["without", false],
     ["with", true],
   ])(
-    "a listed route %s the console served sums its statements onto its span; another draws them",
+    "every route, %s the console served, says how many it ran and how long they took, and draws none",
     async (_, served) => {
       const run = async (dist?: string) => {
         const { tracer, spans } = recordingTracer();
         const app = sessionsApi(tracer, tracedClient(tracer), dist);
         const id = crypto.randomUUID();
-        expect((await app.request(`/v1/sessions/${id}`, OWNER)).status).toBe(
-          200,
-        );
-        expect(
-          (await app.request(`/v1/sessions/${id}/ping`, OWNER)).status,
-        ).toBe(200);
+        for (const path of [id, `${id}/ping`])
+          expect(
+            (await app.request(`/v1/sessions/${path}`, OWNER)).status,
+          ).toBe(200);
         await tracer.shutdown();
 
-        const servers = spans.filter(isRequestSpan);
-        const [listed, other] = servers;
-        expect(listed?.attributes["werft.db.query_count"]).toBe(3);
-        expect(listed?.attributes["werft.db.duration_ms"]).toBeNumber();
-        expect(other?.attributes["werft.db.query_count"]).toBeUndefined();
-        // BEGIN and COMMIT never draw one; the other route's SELECT does.
-        const statements = spans.filter((span) => !isRequestSpan(span));
-        expect(statements.map((span) => span.name)).toEqual(["SELECT"]);
-        expect(statements[0]?.parentSpanContext?.spanId).toBe(
-          other?.spanContext().spanId,
-        );
-        expect(servers.map((span) => span.name)).toEqual([
-          "GET /v1/sessions/:id",
-          "GET /v1/sessions/:id/ping",
+        expect(
+          spans.map(({ name, attributes }) => [
+            name,
+            attributes["werft.db.query_count"],
+            typeof attributes["werft.db.duration_ms"],
+          ]),
+        ).toEqual([
+          ["GET /v1/sessions/:id", 3, "number"],
+          ["GET /v1/sessions/:id/ping", 3, "number"],
         ]);
       };
       if (served) await withConsole(run);
@@ -467,45 +460,7 @@ describe("statements under a request span", () => {
     },
   );
 
-  // The other listed routes: each one dropped from the list would draw a span
-  // per statement again.
-  test.each([
-    [
-      "GET",
-      "/sessions/:id/pending-requests",
-      "/v1/sessions/:id/pending-requests",
-    ],
-    ["POST", "/sessions", "/v1/sessions"],
-  ] as const)(
-    "the listed route %s %s sums its statements onto its span",
-    async (method, registered, template) => {
-      const { tracer, spans } = recordingTracer();
-      const client = tracedClient(tracer);
-      const app = createApiApp({
-        keyStore: testKeyStore,
-        tracer,
-        registerRoutes: (router) => {
-          const statements = async (context: Context) => {
-            await client.query("SELECT 1");
-            await client.query("SELECT 2");
-            return context.json({ ok: true });
-          };
-          if (method === "GET") router.get(registered, statements);
-          else router.post(registered, statements);
-        },
-      });
-      const path = template.replace(":id", crypto.randomUUID());
-      expect((await app.request(path, { ...OWNER, method })).status).toBe(200);
-      await tracer.shutdown();
-
-      const server = spans.find(isRequestSpan);
-      expect(server?.name).toBe(`${method} ${template}`);
-      expect(server?.attributes["werft.db.query_count"]).toBe(2);
-      expect(spans.filter((span) => !isRequestSpan(span))).toHaveLength(0);
-    },
-  );
-
-  test("a failed statement on a listed route draws its own span with the error status and error.type", async () => {
+  test("a failed statement draws its own span with the error status and error.type", async () => {
     const { tracer, spans } = recordingTracer();
     const failure = Object.assign(new Error("canceling statement"), {
       code: "57014",
@@ -671,51 +626,7 @@ describe("worker gateway call span", () => {
     expect(spans).toHaveLength(0);
   });
 
-  test("a listed worker route sums its statements onto its span; another draws them", async () => {
-    const { tracer, spans } = recordingTracer();
-    const tracing = new RequestTracing(tracer);
-    const client = tracedClient(tracer);
-    const app = new Hono();
-    for (const path of ["finalize", "next-input"]) {
-      app.post(`/internal/worker/${path}`, (context) =>
-        tracing.traceGatewayCall(
-          context,
-          { session_id: SESSION, turn_id: "1" },
-          async () => {
-            await client.query("SELECT 1");
-            await client.query("SELECT 2");
-            return context.json({ ok: true });
-          },
-        ),
-      );
-    }
-    for (const path of ["finalize", "next-input"]) {
-      const response = await app.request(`/internal/worker/${path}`, {
-        method: "POST",
-        headers: { traceparent: formatTraceparent(turnContext) },
-      });
-      expect(response.status).toBe(200);
-    }
-    await tracer.shutdown();
-
-    const finalize = spans.find(
-      (span) => span.name === "POST /internal/worker/finalize",
-    );
-    const nextInput = spans.find(
-      (span) => span.name === "POST /internal/worker/next-input",
-    );
-    expect(finalize?.attributes["werft.db.query_count"]).toBe(2);
-    expect(nextInput?.attributes["werft.db.query_count"]).toBeUndefined();
-    const statements = spans.filter((span) => !isRequestSpan(span));
-    expect(statements.map((span) => span.name)).toEqual(["SELECT", "SELECT"]);
-    for (const span of statements) {
-      expect(span.parentSpanContext?.spanId).toBe(
-        nextInput?.spanContext().spanId,
-      );
-    }
-  });
-
-  test("the listed worker route append-events sums its statements onto its span", async () => {
+  test("a worker gateway call sums its statements onto its span", async () => {
     const { tracer, spans } = recordingTracer();
     const tracing = new RequestTracing(tracer);
     const client = tracedClient(tracer);

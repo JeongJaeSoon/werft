@@ -135,7 +135,8 @@ const NOT_SPEEDS = new Set(["batches", "flex"]);
 /**
  * Differences werft keeps on purpose, keyed `<model> <tier>`. Each one only
  * hides a difference where werft charges more; a LiteLLM rate above werft's
- * is always reported.
+ * is always reported. `<model> no <name> multiple` hides only a Claude
+ * multiple LiteLLM leaves out: one it gives is compared as any other.
  */
 export const KNOWN: Readonly<Record<string, string>> = {
   "gpt-6-luna decisions":
@@ -144,6 +145,8 @@ export const KNOWN: Readonly<Record<string, string>> = {
     "the page's promotion is 3x until 2027-02-28 and 6x from 2027-03-01; werft keeps 6x, which errs high",
   "gpt-6.2-sol ultrafast":
     "the page's promotion is 3x until 2027-02-28 and 6x from 2027-03-01; werft keeps 6x, which errs high",
+  "claude-opus-5-6 no fast multiple":
+    "the pricing page lists fast mode at $8/$40, 2x (checked 2026-12-28); LiteLLM does not give it yet",
 };
 
 export type Drift = {
@@ -441,7 +444,9 @@ export function compareClaude(litellm: Record<string, Entry>): Drift[] {
           true,
         );
       } else if (theirs === undefined && ours !== undefined) {
-        report(name, `LiteLLM gives no ${name} multiple`, false, false);
+        if (!Object.hasOwn(KNOWN, `${model} no ${name} multiple`)) {
+          report(name, `LiteLLM gives no ${name} multiple`, false, false);
+        }
       } else if (theirs !== undefined && ours === undefined) {
         // A model before Claude 4.6 pays the global rates; a speed its card
         // does not list pays the highest multiple either table has.

@@ -17,6 +17,7 @@ import {
 import { messageOf } from "../message-of.ts";
 import { denySameUserInspection } from "../process-hardening.ts";
 import { createConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
 import { createWorkerLogLines } from "../telemetry/log-lines.ts";
 import { TELEMETRY_SHUTDOWN_MS } from "../worker-host-types.ts";
 import {
@@ -79,10 +80,11 @@ export async function main(
     `${config.egressCredentialUrl.replace(/\/$/, "")}/provider`,
     { warn: logger.warn },
   );
+  const engineTelemetry = new EngineTelemetryRelay({ warn: logger.warn });
   const sessions = new TopicSessions(
     new TopicDirectories(config.topicsDir),
     relay,
-    { room: room.turns },
+    { room: room.turns, engineTelemetry },
   );
   const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
   // The bearer lives in this process's memory alone, for as long as it runs.
@@ -118,6 +120,7 @@ export async function main(
       relay,
       tools: new ConversationTools(source),
       telemetry,
+      engineTelemetry,
     }),
     sessions,
     logger,
@@ -138,6 +141,7 @@ export async function main(
   } finally {
     for (const { signal, handler } of handlers) process.off(signal, handler);
     relay.stop();
+    engineTelemetry.stop();
   }
 }
 

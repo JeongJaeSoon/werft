@@ -70,6 +70,7 @@ const connect = async (target: MonitoringTarget) => {
     target,
     signals: ["metrics"],
     credential: { value: randomBytes(12).toString("hex") },
+    includeContent: false,
     ifRevision: (await store.read())?.revision ?? null,
     audit: audit(),
   });

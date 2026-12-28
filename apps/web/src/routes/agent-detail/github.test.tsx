@@ -17,6 +17,8 @@ const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
 // against the test DOM.
 const { retryUnlessUnusable } = await import("../installed-repositories.tsx");
+// The tab loads on its first open: see slack.test.tsx.
+await import("./github.tsx");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=github`;
 const SESSION = "00000000-0000-4000-8000-0000000000c1";

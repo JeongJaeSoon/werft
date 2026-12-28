@@ -6,6 +6,7 @@
 import type {
   AttemptAuthenticator,
   Clock,
+  EngineOwner,
   IngestAttempt,
   IngestGrant,
   IngestRefusal,
@@ -32,6 +33,17 @@ export function attemptIdentity(attempt: IngestAttempt): SpanIdentity {
     },
   };
 }
+
+const attemptEngine = (attempt: IngestAttempt): EngineOwner => ({
+  ids: {
+    "werft.session_id": attempt.sessionId,
+    "session.id": attempt.sessionId,
+    "gen_ai.conversation.id": attempt.sessionId,
+    ...(attempt.workspaceId && { "werft.workspace_id": attempt.workspaceId }),
+    ...(attempt.agentId && { "werft.agent_id": attempt.agentId }),
+  },
+  place: { kind: "session", id: attempt.sessionId },
+});
 
 /**
  * The credential and fence as they stand now; a lost attempt's spans are
@@ -68,6 +80,7 @@ export function attemptLane(deps: {
       rateKey: attempt.attemptId,
       traceIds: () => deps.turns.traceIdsOf(attempt),
       identity: attemptIdentity(attempt),
+      engine: attemptEngine(attempt),
       fenced,
       ownProcess: false,
     };

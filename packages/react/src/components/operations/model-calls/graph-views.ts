@@ -45,14 +45,15 @@ export interface CallFigures {
 export interface CallBar extends CallFigures, CallRange {}
 
 /** The bars of a whole period: each lasts up to the next, all of them as long. */
-export function barsOf(buckets: readonly CallBucket[]): CallBar[] {
-  const starts = buckets.map(({ since }) => Date.parse(since));
-  const [first = 0, second = first] = starts;
-  return buckets.map((bucket, index) => {
-    const from = starts[index] ?? first;
-    return { ...bucket, from, to: from + second - first };
-  });
-}
+export const barsOf = ({
+  buckets,
+  period,
+}: Pick<ModelCallSummaryResponse, "buckets" | "period">): CallBar[] =>
+  buckets.map((bucket, index) => ({
+    ...bucket,
+    from: Date.parse(bucket.since),
+    to: Date.parse(buckets[index + 1]?.since ?? period.until),
+  }));
 
 /** What a summary comes to, of all its bars or of the part it was asked for. */
 export const figuresOf = ({

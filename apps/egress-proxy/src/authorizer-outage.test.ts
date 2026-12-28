@@ -213,7 +213,9 @@ describe("the API goes away between a model call's grant and its ledger entry", 
     auth.seen.ledgerDown = true;
     const proxy = proxyOf(auth.url, up.port);
     const response = requestOf(proxy.port, "model");
-    await until(() => auth.asked.length === 1);
+    // A call the ledger opens at its first ask has not waited, and goes on
+    // the grant it just got.
+    await until(() => auth.seen.ledgerRefused > 0);
     await Bun.sleep(200);
     expect(up.hits).toEqual([]);
     auth.seen.ledgerDown = false;
@@ -230,7 +232,7 @@ describe("the API goes away between a model call's grant and its ledger entry", 
     auth.seen.ledgerDown = true;
     const proxy = proxyOf(auth.url, up.port);
     const response = requestOf(proxy.port, "model");
-    await until(() => auth.asked.length === 1);
+    await until(() => auth.seen.ledgerRefused > 0);
     answer = () => new Response("no", { status: 403 });
     auth.seen.ledgerDown = false;
     expect((await response).status).toBe(403);

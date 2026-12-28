@@ -137,6 +137,7 @@ describe("HttpConversationTurnSource", () => {
           "beats_at_once",
           "memory_folders",
           "telemetry",
+          "engine_telemetry",
         ],
       },
     });

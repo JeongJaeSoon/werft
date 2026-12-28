@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type ConnectMonitoringResponse,
+  connectEngineMonitoringRequestSchema,
   connectMonitoringRequestSchema,
   LANGFUSE_REGION_HOSTS,
   MONITORING_DESTINATION_VALUES,
@@ -8,6 +9,7 @@ import {
   MONITORING_FAILURE_VALUES,
   type MonitoringConnection,
   type MonitoringFailure,
+  type MonitoringResponse,
   type MonitoringSignal,
   type MonitoringTarget,
   monitoringResponseSchema,
@@ -73,15 +75,35 @@ function connectionOf(
       };
     }),
     from_environment: false,
+    include_content: false,
     updated_at: EARLIER,
     ...over,
   };
 }
 
+const ENGINE = "claude_agent_sdk";
+const ENGINE_API = `${API}/engines/${ENGINE}`;
+
+/** The page's read of an installation that runs Claude Code. */
+const shown = (
+  connection: MonitoringConnection | null,
+  engine: MonitoringConnection | null = null,
+): MonitoringResponse => ({
+  connection,
+  engines: [
+    {
+      engine: ENGINE,
+      name: "Claude Code",
+      beta_signals: ["traces"],
+      connection: engine,
+    },
+  ],
+});
+
 function server(connection: MonitoringConnection | null, more: Routes = {}) {
   return {
     "GET /v1/auth/me": () => json(200, me()),
-    [`GET ${API}`]: () => json(200, { connection }),
+    [`GET ${API}`]: () => json(200, { connection, engines: [] }),
     ...more,
   };
 }
@@ -233,13 +255,17 @@ describe("the card", () => {
     const { api } = renderAt(
       PAGE,
       server(connectionOf(), {
-        [`DELETE ${API}`]: () => json(200, { connection: null }),
+        [`DELETE ${API}`]: () => json(200, shown(null)),
       }),
     );
     const deleted = () =>
       api.calls.filter(({ method }) => method === "DELETE").length;
     await press("연결 해제");
-    const dialog = within(await screen.findByRole("dialog"));
+    const dialog = within(
+      await screen.findByRole("dialog", {
+        name: "Werft 서버 연결을 해제할까요?",
+      }),
+    );
     expect(
       dialog.getByText(/저장한 .*삭제합니다.*Grafana Cloud에 남습니다/),
     ).toBeDefined();
@@ -516,6 +542,129 @@ describe("the form", () => {
   });
 });
 
+describe("the engine's card", () => {
+  const LANGFUSE: MonitoringTarget = {
+    destination: "langfuse",
+    region: "jp",
+    project_id: "agents",
+  };
+  const card = async () => {
+    const heading = await screen.findByRole("heading", { name: "Claude Code" });
+    return within(heading.closest("section") as HTMLElement);
+  };
+  const withEngine = (engine: MonitoringConnection | null, more: Routes = {}) =>
+    renderAt(PAGE, {
+      ...server(null),
+      [`GET ${API}`]: () => json(200, shown(connectionOf(), engine)),
+      ...more,
+    });
+  const press = async (name: string) =>
+    user.click(await (await card()).findByRole("button", { name }));
+
+  test("connects on its own, says where the words go once they are included, and leaves the server's card as it is", async () => {
+    const saved = connectionOf(LANGFUSE, {}, { include_content: true });
+    const { api } = withEngine(null, {
+      [`PUT ${ENGINE_API}`]: () =>
+        json(200, { outcome: "connected", connection: saved }),
+    });
+    await press("연결");
+    const note = /전송됩니다. 어드민 /;
+    expect(screen.queryAllByText(note)).toEqual([]);
+    await user.click(screen.getByRole("switch", { name: "대화와 코드 포함" }));
+    for (const [destination, where] of [
+      ["Grafana Cloud", "Grafana Cloud로"],
+      ["Datadog", "Datadog으로"],
+      ["직접 입력", "입력한 주소로"],
+      ["Langfuse", "Langfuse로"],
+    ] as const) {
+      await choose(destination);
+      expect(screen.getByText(note).textContent).toBe(
+        `대화와 코드가 ${where} 전송됩니다. 어드민 모두가 볼 수 있는 세션의 글만 나갑니다. DM, 나만 보기, 비공개 채널, 골라 공유한 세션은 숫자만 나갑니다. 등록한 비밀 값과 비밀로 보이는 값은 가립니다.`,
+      );
+    }
+    expect((await card()).getByText("트레이스 (베타)")).toBeDefined();
+    const key = typedKey();
+    await type("프로젝트 ID", "agents");
+    await type(ko["monitoring.credential.secret_key"], key);
+    await press("테스트 후 연결");
+    await said("연결했습니다.");
+    const body = {
+      target: LANGFUSE,
+      signals: ["traces"],
+      include_content: true,
+      credential: key,
+    };
+    expect(puts(api)).toEqual([body]);
+    expect(connectEngineMonitoringRequestSchema.safeParse(body).success).toBe(
+      true,
+    );
+    expect(
+      (await card()).getByText("트레이스 (베타) · 대화와 코드 포함"),
+    ).toBeDefined();
+    expect(screen.getByText("Grafana Cloud · 1048213")).toBeDefined();
+    expect(screen.getByText("로그, 메트릭, 트레이스")).toBeDefined();
+  });
+
+  test("a change starts from what is saved; words left out are said nowhere", async () => {
+    const { api } = withEngine(
+      connectionOf(GRAFANA, {}, { include_content: true }),
+      {
+        [`PUT ${ENGINE_API}`]: () =>
+          json(200, { outcome: "connected", connection: connectionOf() }),
+      },
+    );
+    await press("변경");
+    const include = screen.getByRole("switch", { name: "대화와 코드 포함" });
+    expect(include.getAttribute("aria-checked")).toBe("true");
+    await user.click(include);
+    await press("테스트 후 저장");
+    await said("저장했습니다.");
+    expect(puts(api)).toMatchObject([{ include_content: false }]);
+    expect(
+      (await card()).getByText("로그, 메트릭, 트레이스 (베타)"),
+    ).toBeDefined();
+  });
+
+  test("tests and disconnects its own connection alone", async () => {
+    const own = connectionOf(LANGFUSE);
+    const failing = connectionOf(LANGFUSE, { traces: refused });
+    const { api } = withEngine(own, {
+      [`POST ${ENGINE_API}/test`]: () =>
+        json(200, {
+          results: [{ signal: "traces", failure: refused }],
+          connection: failing,
+        }),
+      [`DELETE ${ENGINE_API}`]: () => json(200, shown(connectionOf())),
+    });
+    await press("테스트 전송");
+    await said("테스트 전송에 실패했습니다.");
+    expect((await card()).getByText("전송 실패")).toBeDefined();
+    expect(screen.getAllByText("연결됨")).toHaveLength(1);
+    await press("연결 해제");
+    await user.click(
+      within(
+        await screen.findByRole("dialog", {
+          name: "Claude Code 연결을 해제할까요?",
+        }),
+      ).getByRole("button", { name: "연결 해제" }),
+    );
+    await said("연결을 해제했습니다.");
+    expect((await card()).getByText("연결 안 됨")).toBeDefined();
+    expect(screen.getAllByText("연결됨")).toHaveLength(1);
+    expect(
+      api.calls
+        .filter(({ method }) => method !== "GET")
+        .map(({ method, path }) => `${method} ${path}`),
+    ).toEqual([`POST ${ENGINE_API}/test`, `DELETE ${ENGINE_API}`]);
+  });
+
+  test("the server's form has no switch for the words", async () => {
+    renderAt(PAGE, server(null));
+    await user.click(await screen.findByRole("button", { name: "연결" }));
+    expect(screen.queryAllByRole("switch")).toEqual([]);
+  });
+});
+
 test("a member is told it is not theirs and nothing is read", async () => {
   const { api } = renderAt(PAGE, {
     "GET /v1/auth/me": () => json(200, memberMe()),
@@ -532,7 +681,7 @@ test("a read that fails can be tried again", async () => {
     [`GET ${API}`]: () =>
       ++reads === 1
         ? apiError(503, "BACKEND_UNAVAILABLE", "down", true)
-        : json(200, { connection: null }),
+        : json(200, { connection: null, engines: [] }),
   });
   await press("다시 시도");
   expect(await screen.findByText("연결 안 됨")).toBeDefined();
@@ -550,7 +699,7 @@ describe("every reason is a whole sentence in each language", () => {
         PAGE,
         {
           ...server(null),
-          [`GET ${API}`]: () => json(200, { connection }),
+          [`GET ${API}`]: () => json(200, shown(connection)),
           [`POST ${API}/test`]: () =>
             json(200, {
               results: connection.signals.map(({ signal, failure }) => ({
@@ -573,9 +722,9 @@ describe("every reason is a whole sentence in each language", () => {
           metrics: failure,
           traces: failure,
         });
-        expect(monitoringResponseSchema.safeParse({ connection }).success).toBe(
-          true,
-        );
+        expect(
+          monitoringResponseSchema.safeParse(shown(connection)).success,
+        ).toBe(true);
         const start = words[`monitoring.failure.${reason}`]
           .split(/[({]/)[0]
           ?.trim();

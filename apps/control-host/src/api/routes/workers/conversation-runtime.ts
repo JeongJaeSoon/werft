@@ -1,5 +1,4 @@
 import {
-  type ClaimTelemetry,
   CONVERSATION_RUNTIME_ENROLL_ROUTE,
   CONVERSATION_RUNTIME_ENROLLMENT_REFUSED,
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
@@ -11,6 +10,7 @@ import {
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type ClaimTelemetrySource,
   type ConversationReadTools,
   type ConversationRuntimeBearer,
   type ConversationRuntimeTurns,
@@ -79,7 +79,7 @@ export function registerConversationRuntimeRoutes(
     scheduledWorkTool?: ScheduledWorkToolCall;
     handoffTools?: HandoffToolCall;
     /** What a session's claim is told of tracing; left out, a turn is told none. */
-    telemetry?: { claim(): Promise<ClaimTelemetry> };
+    telemetry?: Pick<ClaimTelemetrySource, "claim" | "engine">;
     runtimeTokenOf: (
       token: string | null,
     ) => Promise<ConversationRuntimeBearer | null>;
@@ -181,6 +181,11 @@ export function registerConversationRuntimeRoutes(
       )
         ? await deps.telemetry?.claim()
         : undefined;
+      const engineTelemetry = body.takes?.includes(
+        "engine_telemetry" satisfies ConversationTurnTake,
+      )
+        ? deps.telemetry?.engine?.()
+        : undefined;
       return jsonWithSchema(context, response, {
         turn: {
           ...turn,
@@ -199,6 +204,9 @@ export function registerConversationRuntimeRoutes(
           ...(telemetry?.enabled === true
             ? { telemetry: { ...telemetry, content_mode: "metadata" as const } }
             : {}),
+          ...(engineTelemetry === undefined
+            ? {}
+            : { engine_telemetry: engineTelemetry }),
         },
       });
     },

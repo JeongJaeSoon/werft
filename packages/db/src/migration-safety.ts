@@ -94,6 +94,7 @@ export const GROWING_TABLES: readonly string[] = [
   "memory_tombstones",
   "message_files",
   "model_call_added_days",
+  "model_call_archives",
   "model_call_day_hours",
   "model_call_day_places",
   "model_call_day_sums",

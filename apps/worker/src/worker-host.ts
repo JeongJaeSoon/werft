@@ -566,7 +566,7 @@ export class WorkerHost {
         // Again: a stop can land while the files are being placed.
         if (plan !== undefined && this.stopping === undefined) {
           this.engineBudgeted = claim.remaining_budget_usd !== null;
-          const environment = await this.startup.engineEnvironment(claim);
+          const inputs = await this.startup.engineInputs(claim, this.scrubber);
           const engineStartedAt = Date.now();
           run = launcher.start({
             ...plan,
@@ -575,7 +575,7 @@ export class WorkerHost {
                 ? plan.committedInstructions
                 : () => this.options.workspace.committedInstructions(),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
-            ...environment,
+            ...inputs,
             ...(claim.egress_report === undefined
               ? {}
               : { egressTraceId: claim.egress_report.token }),

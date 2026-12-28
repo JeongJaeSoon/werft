@@ -543,6 +543,7 @@ export * from "./github/egress/github-packages.ts";
 export * from "./github/egress/github-packages-egress.ts";
 export * from "./workers/package-registries.ts";
 export { publicUpstreamJudge } from "./workers/private-upstream.ts";
+export type { ClaimTelemetrySource } from "./workers/claim-telemetry.ts";
 export * from "./workers/worker-gateway.ts";
 export * from "./workers/worker-gateway-lease.ts";
 export type { WorkspaceSeal } from "./workers/worker-report-calls.ts";
