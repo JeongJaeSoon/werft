@@ -1,9 +1,5 @@
 import type { ExecutionQueueFlow } from "@werft-ai/contracts/execution-queue";
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-  TOUCH_CLASS,
-} from "@werft-ai/ui";
+import { SegmentedControl, SegmentedControlItem } from "@werft-ai/ui";
 import type { JSX } from "react";
 
 import { useWerft } from "../../provider.tsx";
@@ -14,8 +10,9 @@ import {
   type QueueHistoryMessages,
   type QueueHistorySpan,
 } from "./queue-history-messages.ts";
+import { RUNNING_NOW_MESSAGES } from "./running-now-messages.ts";
 import { UsageCard } from "./usage-card.tsx";
-import { axisScale, LineKey, TrendLine } from "./usage-trend.tsx";
+import { axisScale, LineKey, TrendLine, TrendReader } from "./usage-trend.tsx";
 
 export type QueueHistory = NonNullable<ExecutionQueueFlow["history"]>;
 type Series = readonly (number | null)[];
@@ -133,28 +130,26 @@ export function QueueHistoryChart({
         className="flex min-w-0 flex-col gap-2 px-4"
       >
         {shown === undefined ? (
-          <Box chart height="calc(var(--spacing) * 48)" />
+          <Box chart height="calc(var(--spacing) * 63)" />
         ) : highest(shown.execution_slots_used) === null ? (
           <p className="m-0 text-control text-muted-foreground">
             {messages.empty}
           </p>
         ) : (
           <>
-            <div
-              role="img"
-              aria-label={messages.summary(
+            <Plot
+              history={shown}
+              span={span}
+              messages={messages}
+              count={count}
+              label={messages.summary(
                 messages.spans[span],
                 count(shown.execution_slots_used.at(-1)),
                 count(shown.sessions_in_line.at(-1)),
                 count(highest(shown.sessions_in_line)),
               )}
-            >
-              <Plot history={shown} format={format} />
-            </div>
-            <Legend
-              messages={messages}
-              gaps={shown.sessions_in_line.includes(null)}
             />
+            <Legend history={shown} messages={messages} />
             <HistoryTable
               history={shown}
               minutes={ROW_MINUTES[span]}
@@ -164,9 +159,6 @@ export function QueueHistoryChart({
             />
           </>
         )}
-        <p className="m-0 text-caption text-subtle-foreground">
-          {messages.note}
-        </p>
       </div>
     </UsageCard>
   );
@@ -176,14 +168,21 @@ const SEATS = { stroke: "stroke-chart-mark" } as const;
 // Dashed, so it reads apart from the seats without its colour.
 const WAITS = { stroke: "stroke-series-2", dash: "4 5" } as const;
 
+/** What each line is, and the longest line of the span and when it was. */
 function Legend({
+  history,
   messages,
-  gaps,
 }: {
+  readonly history: QueueHistory;
   readonly messages: QueueHistoryMessages;
-  /** Some minute has no sample. */
-  readonly gaps: boolean;
 }) {
+  const { locale } = useWerft();
+  const { count, unrecorded } = RUNNING_NOW_MESSAGES[locale].line;
+  const { format } = OPERATIONS_MESSAGES[locale];
+  const inLine = history.sessions_in_line;
+  const peak = highest(inLine);
+  const at =
+    Date.parse(history.from) + inLine.indexOf(peak) * history.minute_sec * 1000;
   return (
     <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-caption text-muted-foreground">
       <li className="flex items-center gap-2">
@@ -194,18 +193,33 @@ function Legend({
         <LineKey {...WAITS} />
         {messages.inLine}
       </li>
-      {gaps ? <li>{messages.unrecorded}</li> : null}
+      {inLine.includes(null) ? <li>{messages.unrecorded}</li> : null}
+      <li className="md:ml-auto">
+        {messages.highestInLine}{" "}
+        <span className="font-medium text-foreground tabular-nums">
+          {peak === null ? unrecorded : count(format.count(peak))}
+        </span>
+        {peak ? ` · ${format.clock(new Date(at).toISOString())}` : null}
+      </li>
     </ul>
   );
 }
 
 function Plot({
   history,
-  format,
+  span,
+  messages,
+  count,
+  label,
 }: {
   readonly history: QueueHistory;
-  readonly format: (typeof OPERATIONS_MESSAGES)["ko"]["format"];
+  readonly span: QueueHistorySpan;
+  readonly messages: QueueHistoryMessages;
+  readonly count: (value: number | null | undefined) => string;
+  readonly label: string;
 }) {
+  const { locale } = useWerft();
+  const { format } = OPERATIONS_MESSAGES[locale];
   const used = history.execution_slots_used;
   const inLine = history.sessions_in_line;
   const { step, intervals } = axisScale(
@@ -220,20 +234,40 @@ function Plot({
       ).toISOString(),
     );
   return (
-    <TrendLine
-      tall
-      lines={[
-        { id: "used", values: used, ...SEATS },
-        { id: "in-line", values: inLine, ...WAITS },
-      ]}
-      labels={Array.from({ length: times }, (_, index) =>
-        at(Math.round((index * (inLine.length - 1)) / Math.max(1, times - 1))),
-      )}
-      top={step * intervals}
-      ticks={Array.from({ length: intervals + 1 }, (_, index) =>
-        format.count(step * (intervals - index)),
-      )}
-    />
+    <TrendReader
+      label={label}
+      count={inLine.length}
+      step={span === "hour" ? 1 : 10}
+      far={span === "hour" ? 10 : 60}
+      at={(minute) => ({
+        when: at(minute),
+        parts: [
+          { name: messages.used, value: count(used[minute]), mark: SEATS },
+          { name: messages.inLine, value: count(inLine[minute]), mark: WAITS },
+          {
+            name: messages.limit,
+            value: count(history.execution_slot_limit[minute]),
+          },
+        ],
+      })}
+    >
+      <TrendLine
+        tall
+        lines={[
+          { id: "used", values: used, ...SEATS },
+          { id: "in-line", values: inLine, ...WAITS },
+        ]}
+        labels={Array.from({ length: times }, (_, index) =>
+          at(
+            Math.round((index * (inLine.length - 1)) / Math.max(1, times - 1)),
+          ),
+        )}
+        top={step * intervals}
+        ticks={Array.from({ length: intervals + 1 }, (_, index) =>
+          format.count(step * (intervals - index)),
+        )}
+      />
+    </TrendReader>
   );
 }
 
@@ -251,13 +285,10 @@ function HistoryTable({
   readonly clock: (iso: string) => string;
 }) {
   return (
-    <details className="text-control">
-      <summary
-        className={`${TOUCH_CLASS} cursor-pointer text-muted-foreground`}
-      >
-        {messages.table}
-      </summary>
-      <table className="mt-2 w-full text-left text-caption tabular-nums">
+    // The page around it must not grow by what is not seen.
+    <div className="sr-only">
+      <table>
+        <caption>{messages.title}</caption>
         <thead>
           <tr>
             <th scope="col">{messages.time}</th>
@@ -270,9 +301,7 @@ function HistoryTable({
         <tbody>
           {historyRows(history, minutes).map((row) => (
             <tr key={row.at}>
-              <th scope="row" className="font-normal">
-                {clock(row.at)}
-              </th>
+              <th scope="row">{clock(row.at)}</th>
               <td>{count(row.used)}</td>
               <td>{count(row.limit)}</td>
               <td>{count(row.inLine)}</td>
@@ -281,6 +310,6 @@ function HistoryTable({
           ))}
         </tbody>
       </table>
-    </details>
+    </div>
   );
 }

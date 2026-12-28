@@ -5,8 +5,10 @@ import { useWerft } from "@werft-ai/react";
 import {
   AgentFace,
   BudgetTrendCard,
+  FIGURE_GRID,
   OPERATIONS_MESSAGES,
   UsageCard,
+  UsageFigure,
 } from "@werft-ai/react/components";
 import {
   Badge,
@@ -28,6 +30,7 @@ import {
 import { useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { UsageClock } from "../components/usage-clock.tsx";
 import { type Locale, useI18n } from "../i18n/i18n.tsx";
 import {
   type AgentBudgetRow,
@@ -45,11 +48,10 @@ import { INSTALLATION_READ } from "./execution-now.tsx";
 const SHOWN = 20;
 /** Coloured only where an agent has stopped spending the team's budget. */
 const STATE_BADGE = {
-  ok: "gray",
   own: "amber",
   stop: "red",
   zero: "amber",
-} as const satisfies Record<keyof typeof BUDGET_STATE, string>;
+} as const;
 
 const URGENCY = { zero: 0, stop: 1, own: 2, ok: 3 } as const;
 
@@ -118,6 +120,14 @@ const dateText = (
     Date.parse(date),
   );
 
+/** A day of the budget's month, "12월 19일". */
+const monthDate = (month: Month, day: number, locale: Locale) =>
+  dateText(
+    `${month.today.slice(0, 8)}${String(day).padStart(2, "0")}`,
+    locale,
+    { month: "short", day: "numeric" },
+  );
+
 /**
  * Each agent's monthly budget and what it has spent of it, for the workspace's
  * admins; anyone else is sent to the cost tab.
@@ -152,24 +162,17 @@ function Budgets() {
   const spent = sum((agent) => agent.usage.cost_usd.spent);
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {usage ? (
-        <Text as="p" variant="meta" className="m-0">
-          {t("agentBudgets.intro", { percent: usage.agent_stop_percent })}
-        </Text>
+      {month ? (
+        <UsageClock>
+          {t("agentBudgets.month", {
+            month: dateText(month.today, locale, { month: "long" }),
+            day: month.day,
+          })}
+        </UsageClock>
       ) : null}
-      <BudgetTable
-        agents={agents}
-        month={
-          month && {
-            ...month,
-            label: t("agentBudgets.month", {
-              month: dateText(month.today, locale, { month: "long" }),
-              day: month.day,
-            }),
-          }
-        }
-        split={split}
-      />
+      {agents?.length === 0 ? null : (
+        <BudgetFigures agents={agents} month={month} />
+      )}
       {usage && month ? (
         <BudgetTrendCard
           agents={agents?.map((agent) => ({
@@ -180,7 +183,6 @@ function Budgets() {
           }))}
           from={usage.period_start}
           to={month.today}
-          timeZone={usage.time_zone}
           description={
             split
               ? `${t("budgetSpend.billed")} ${usd(spent - converted)} · ${t("budgetSpend.converted")} ${usd(converted)}`
@@ -188,11 +190,76 @@ function Budgets() {
           }
         />
       ) : null}
+      <BudgetTable agents={agents} month={month} split={split} />
     </div>
   );
 }
 
-type Month = ReturnType<typeof budgetMonth> & { readonly label: string };
+type Month = ReturnType<typeof budgetMonth>;
+
+/** How many agents have stopped, or will: the table's badges and dates, counted. */
+function BudgetFigures({
+  agents = [],
+  month,
+}: {
+  readonly agents: readonly AgentBudgetRow[] | undefined;
+  /** Undefined while the agents are read. */
+  readonly month: Month | undefined;
+}) {
+  const { t, locale } = useI18n();
+  const inState = (...states: readonly (keyof typeof BUDGET_STATE)[]) =>
+    agents.filter(({ limit, usage }) =>
+      states.includes(budgetStateOf(limit, usage)),
+    ).length;
+  const ends = agents
+    .flatMap((agent) => {
+      const day = month ? spentOn(agent, month) : null;
+      return day === null ? [] : [{ day, name: agent.name }];
+    })
+    .sort((a, b) => a.day - b.day);
+  const count = (value: number) =>
+    month === undefined ? (
+      <Skeleton inline decorative width="3ch" height="1lh" />
+    ) : (
+      value
+    );
+  const [first] = ends;
+  const percent = agents[0]?.usage.agent_stop_percent;
+  return (
+    <div className="@container/figures min-w-0">
+      <div className={FIGURE_GRID[3]}>
+        <UsageFigure
+          label={t(BUDGET_STATE.own.key)}
+          value={count(inState("own"))}
+          note={
+            percent === undefined
+              ? undefined
+              : t("agentBudgets.own.note", { percent })
+          }
+        />
+        <UsageFigure
+          label={t(BUDGET_STATE.stop.key)}
+          value={count(inState("stop", "zero"))}
+          note={t("agentBudgets.stop.note")}
+        />
+        <UsageFigure
+          label={t("agentBudgets.soon")}
+          value={count(ends.length)}
+          note={
+            month === undefined
+              ? undefined
+              : first === undefined
+                ? t("agentBudgets.soon.none")
+                : t("agentBudgets.soon.note", {
+                    agent: first.name,
+                    date: monthDate(month, first.day, locale),
+                  })
+          }
+        />
+      </div>
+    </div>
+  );
+}
 
 function BudgetTable({
   agents,
@@ -224,11 +291,6 @@ function BudgetTable({
           {t("agentBudgets.title")}
           <ItemCount count={rows?.length} countLabel={undefined} />
         </>
-      }
-      aside={
-        <Text as="span" variant="meta">
-          {month?.label}
-        </Text>
       }
     >
       {shown === undefined ? (
@@ -292,9 +354,13 @@ function BudgetTable({
           </Button>
         </div>
       ) : null}
-      <Text as="p" variant="meta" className="m-0 px-4">
-        {t("agentBudgets.note")}
-      </Text>
+      {rows?.[0] ? (
+        <Text as="p" variant="meta" className="m-0 px-4">
+          {t("agentBudgets.note", {
+            percent: rows[0].usage.agent_stop_percent,
+          })}
+        </Text>
+      ) : null}
       {split ? (
         <Text as="p" variant="meta" className="m-0 px-4">
           {t("budgetSpend.convertedNote")}
@@ -337,14 +403,7 @@ function BudgetRow({
   const state = budgetStateOf(agent.limit, agent.usage);
   const team = agent.team?.name ?? "—";
   const day = spentOn(agent, month);
-  const date =
-    day === null
-      ? null
-      : dateText(
-          `${month.today.slice(0, 8)}${String(day).padStart(2, "0")}`,
-          locale,
-          { month: "short", day: "numeric" },
-        );
+  const date = day === null ? null : monthDate(month, day, locale);
   const runsOut = {
     zero: "—",
     stop: t("agentBudgets.runsOut.spent"),
@@ -367,10 +426,7 @@ function BudgetRow({
                 `${t("budgetSpend.converted")} ${usd(converted)}`,
               ]
             : [],
-          [
-            date === null ? null : t("agentBudgets.runsOut.short", { date }),
-            agent.team?.name,
-          ],
+          [date === null ? null : t("agentBudgets.runsOut.short", { date })],
         ].map((line, at) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the lines never move
           <TableFacts key={at} facts={line} />
@@ -430,7 +486,11 @@ function BudgetRow({
         )}
       </TableCell>
       <TableCell variant="nowrap" keepOnPhone>
-        <Badge variant={STATE_BADGE[state]}>{t(BUDGET_STATE[state].key)}</Badge>
+        {state === "ok" ? null : (
+          <Badge variant={STATE_BADGE[state]}>
+            {t(BUDGET_STATE[state].key)}
+          </Badge>
+        )}
       </TableCell>
       {ends ? (
         <TableCell className="text-muted-foreground">{runsOut}</TableCell>
