@@ -334,6 +334,10 @@ function Heard({ files }: { readonly files: readonly AttachedFile[] }) {
   return <output className="sr-only">{heard}</output>;
 }
 
+/** With many files the list scrolls: one just added may say it cannot go. */
+const showCard = (card: HTMLLIElement | null) =>
+  card?.scrollIntoView({ block: "nearest" });
+
 function AttachedCard({
   file: { name, bytes, image, state },
   onRemove,
@@ -349,6 +353,7 @@ function AttachedCard({
   const retries = state.kind === "failed" && state.reason === "failed";
   return (
     <FileCard
+      ref={showCard}
       name={name}
       image={image}
       failed={state.kind === "failed"}

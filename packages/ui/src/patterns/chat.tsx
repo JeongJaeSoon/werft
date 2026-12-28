@@ -110,7 +110,8 @@ export function ChatMessage({
         className={
           headed
             ? "flex max-w-full flex-wrap items-baseline gap-x-2 text-caption text-subtle-foreground leading-6"
-            : "sr-only"
+            : // At the right edge its margin would widen the chat by a pixel.
+              "sr-only left-0"
         }
       >
         <span
