@@ -88,7 +88,7 @@ describe("what a person wrote in Slack, as the reader of a turn sees it", () => 
     "<@U0KNOWN> and <@U0GONE>: <#C0OPEN|> then <#C0PRIVATE|hiring>, <https://example.com/a|the plan>";
   const personOf = (id: string) =>
     callerFor(
-      { kind: "user", id, workspace_id: WORKSPACE, role: "admin", scopes },
+      { kind: "user", id, workspace_id: WORKSPACE, role: "owner", scopes },
       { kind: "web" },
       "r",
     );
