@@ -64,9 +64,10 @@ export async function pushSecrets(input: {
   tags: readonly string[];
   /** Fingerprints a person let by: `[<commit>:]<path>:<rule>:<line>`. */
   ignored: ReadonlySet<string>;
+  sessionId: string;
   scanner: PushScanner;
 }): Promise<PushSecrets> {
-  const { run, scanner, ignored } = input;
+  const { run, scanner, sessionId, ignored } = input;
   const range = [input.tip, "--not", ...input.not];
   const log = (...args: string[]) =>
     run(
@@ -90,7 +91,7 @@ export async function pushSecrets(input: {
   await mkdir(directory);
   try {
     const paths = [...new Set(changes.map(({ path }) => path))];
-    const held = await secretNames(paths, { directory, scanner });
+    const held = await secretNames(paths, { directory, sessionId, scanner });
     if (held.kind === "failed") return failedScan(held);
     const shown = (path: string) =>
       held.rules.has(path) ? WITHHELD : oneLine(path).slice(0, 300);
@@ -125,7 +126,10 @@ export async function pushSecrets(input: {
       }),
     );
     for (let at = 0; at < written.length; at += SCAN_FILES) {
-      const scan = await scanner.scan(written.slice(at, at + SCAN_FILES));
+      const scan = await scanner.scan(
+        written.slice(at, at + SCAN_FILES),
+        sessionId,
+      );
       if (scan.kind === "failed") return failedScan(scan);
       for (const { at: index, line, rule } of scan.findings) {
         const { what = "", by = "", above = 0 } = texts[at + index] ?? {};
@@ -168,17 +172,18 @@ export async function pushSecrets(input: {
         const path = blobs[at]?.[0]?.path ?? "";
         files.push({ from: join(out, String(at)), path });
       }
-      const scan = await scanner.scan(files);
+      const scan = await scanner.scan(files, sessionId);
       if (scan.kind === "failed") return failedScan(scan);
       await rm(out, { recursive: true, force: true });
       for (const finding of scan.findings) {
-        const { line, lastLine, rule } = finding;
+        const { line, lastLine, rule, byWorkspace = false } = finding;
         for (const change of blobs[batch[finding.at] ?? -1] ?? []) {
           const { commit, path } = change;
           const fingerprint = `${path}:${rule}:${line}`;
           if (
-            ignored.has(fingerprint) ||
-            ignored.has(`${commit}:${fingerprint}`) ||
+            (!byWorkspace &&
+              (ignored.has(fingerprint) ||
+                ignored.has(`${commit}:${fingerprint}`))) ||
             !(await addedLines(change, line, lastLine))
           ) {
             continue;
@@ -207,7 +212,7 @@ const WITHHELD = "[a file whose name is withheld]";
 /** The names among `paths` that hold a secret, each with its rule. */
 async function secretNames(
   paths: readonly string[],
-  input: { directory: string; scanner: PushScanner },
+  input: { directory: string; sessionId: string; scanner: PushScanner },
 ): Promise<
   | { kind: "scanned"; rules: ReadonlyMap<string, string> }
   | Extract<PushScanResult, { kind: "failed" }>
@@ -216,7 +221,10 @@ async function secretNames(
   if (paths.length === 0) return { kind: "scanned", rules };
   const from = join(input.directory, "names");
   await writeFile(from, paths.map((path) => oneLine(path)).join("\n"));
-  const scan = await input.scanner.scan([{ from, path: "names" }]);
+  const scan = await input.scanner.scan(
+    [{ from, path: "names" }],
+    input.sessionId,
+  );
   if (scan.kind === "failed") return scan;
   for (const { line, lastLine, rule } of scan.findings) {
     for (const path of paths.slice(line - 1, lastLine)) rules.set(path, rule);
@@ -227,7 +235,7 @@ async function secretNames(
 /** The names as an answer may carry them; null when they were not checked. */
 export async function withheldNames(
   paths: readonly string[],
-  input: { directory: string; scanner: PushScanner },
+  input: { directory: string; sessionId: string; scanner: PushScanner },
 ): Promise<string[] | null> {
   const held = await secretNames(paths, input);
   return held.kind === "failed"

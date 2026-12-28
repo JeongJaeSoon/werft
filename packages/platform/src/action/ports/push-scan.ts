@@ -20,6 +20,8 @@ export type PushScanFinding = {
   readonly rule: string;
   readonly line: number;
   readonly lastLine: number;
+  /** One of the workspace's own rules, which no ignore file lets by. */
+  readonly byWorkspace?: true;
 };
 
 export type PushScanResult =
@@ -37,7 +39,11 @@ export type PushScanResult =
  * type, and no comment or settings file in them was heeded.
  */
 export interface PushScanner {
-  scan(files: readonly PushScanFile[]): Promise<PushScanResult>;
+  scan(
+    files: readonly PushScanFile[],
+    /** Whose workspace's rules are looked by, beside Werft's. */
+    sessionId: string,
+  ): Promise<PushScanResult>;
 }
 
 const SECRET_FILE = new RegExp(

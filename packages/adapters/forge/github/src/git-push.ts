@@ -482,6 +482,7 @@ export function createGitPusher(options: {
         not,
         tags,
         ignored: parseIgnored(ignored?.exitCode === 0 ? ignored.stdout : ""),
+        sessionId: input.sessionId,
         scanner: options.scanner,
       });
     const tips = [defaultTip, before].filter((tip) => tip !== null);
@@ -514,13 +515,14 @@ export function createGitPusher(options: {
 
   /** A refusal for `files`, whose names may hold a secret themselves. */
   async function refusedFor(
-    { directory }: GitPushInput,
+    { directory, sessionId }: GitPushInput,
     files: readonly string[],
     refusal: Refused["refusal"],
     detail: string,
   ): Promise<Refused> {
     const names = await withheldNames(files.slice(0, MAX_PUSH_REFUSAL_FILES), {
       directory,
+      sessionId,
       scanner: options.scanner,
     });
     return names === null

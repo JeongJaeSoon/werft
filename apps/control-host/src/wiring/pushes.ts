@@ -11,6 +11,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  type CompanyMasking,
   createPushLooks,
   createPushSender,
   createRetiredPushes,
@@ -23,10 +24,17 @@ import { gitPushGrantKeyOf, routeGitPush } from "../api/egress/git-push.ts";
 import { wireGitPusher } from "./github-api.ts";
 import { pushSpaceFromEnv } from "./push-space.ts";
 import { pushSecretScanner, textSecretScanner } from "./secret-scan.ts";
+import { companyPushScanner } from "./secret-scan-company.ts";
 
 /** The check of the text a tool call or the API writes on GitHub. */
-export const wireWrittenTextCheck = (logger: StructuredLogger) =>
-  createWrittenTextCheck({ scanner: textSecretScanner(), logger });
+export const wireWrittenTextCheck = (
+  logger: StructuredLogger,
+  rulesOf: CompanyMasking["rulesOf"],
+) =>
+  createWrittenTextCheck({
+    scanner: companyPushScanner(textSecretScanner(), rulesOf, "text"),
+    logger,
+  });
 
 type SenderDeps = Parameters<typeof createPushSender>[0];
 type PolicyDeps = Parameters<typeof createSessionPushPolicy>[0];
@@ -40,6 +48,7 @@ export function wirePushes(
     Required<Pick<PolicyDeps, "catalog" | "installations">> & {
       db: Database;
       logger: StructuredLogger;
+      rulesOf: CompanyMasking["rulesOf"];
       secretKey: SecretBox;
       sessions: Parameters<typeof createSessionPush>[0]["store"];
       tools: Parameters<typeof createSessionPush>[0]["tools"];
@@ -51,7 +60,7 @@ export function wirePushes(
   const pusher = wireGitPusher({
     ...deps.git,
     roomOf: space.roomOf,
-    scanner: pushSecretScanner(),
+    scanner: companyPushScanner(pushSecretScanner(), deps.rulesOf, "push"),
   });
   const branches = createPostgresAgentPushedBranches(db);
   const targets = createPostgresPushTargets(db);

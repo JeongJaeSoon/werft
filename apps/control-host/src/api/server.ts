@@ -1398,7 +1398,7 @@ const { github, githubGateStore, githubConnections, githubResolver } =
 const installed = installedAgentDeps(process.env).installedIsolation();
 const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
 startConfigReads(repositoryConfigDeps);
-const checkText = wireWrittenTextCheck(logger);
+const checkText = wireWrittenTextCheck(logger, companyMasking.rulesOf);
 startLookAroundMarks({ db, github, logger });
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
@@ -1489,6 +1489,7 @@ const githubMcp = createGitHubMcpServer({
 });
 const pushes = wirePushes({
   db,
+  rulesOf: companyMasking.rulesOf,
   logger,
   secretKey,
   catalog,
@@ -1623,7 +1624,7 @@ const extensionBundles = extensionBundleSource(checkpointStorage, db);
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
 // Repository versions and uploads share one gate and its concurrency limit.
-const skillGate = repositorySkillGate(db);
+const skillGate = repositorySkillGate(db, companyMasking.rulesOf);
 const skillBundles =
   skillObjects === undefined
     ? undefined

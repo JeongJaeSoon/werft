@@ -140,12 +140,14 @@ export async function startPushedRepositories(
         });
         const pusher = createGitPusher({
           scanner: {
-            async scan(files) {
+            async scan(files, sessionId) {
               for (const file of files) {
                 if (!("from" in file && file.from.startsWith(`${directory}/`)))
                   throw new Error("the scan was given a file off the disk");
               }
-              return await scanner.scan(files);
+              if (sessionId !== "session")
+                throw new Error("the scan was not told whose push it is");
+              return await scanner.scan(files, sessionId);
             },
           },
           gitRunner: async (args, settings) => {
@@ -169,6 +171,7 @@ export async function startPushedRepositories(
         const before = await remote(ref);
         const result = await pusher.push({
           ...to,
+          sessionId: "session",
           ref,
           object,
           expected: options.expected === undefined ? before : options.expected,

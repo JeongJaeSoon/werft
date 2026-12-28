@@ -1,10 +1,9 @@
 import {
   createGate,
   type PushScanFile,
-  type PushScanner,
   type PushScanResult,
+  type ScheduledCheck,
   type SecretScanFile,
-  type SecretScanner,
   type SecretScanResult,
 } from "@werft-ai/platform";
 import { asideThread, breathe, INLINE_LIMIT_MS } from "@werft-ai/system";
@@ -116,9 +115,17 @@ function requestScan({
   };
 }
 
-export function skillSecretScanner(
-  options: SecretScanOptions = {},
-): SecretScanner {
+/** A scan by Werft's rules only; `secret-scan-company.ts` adds a workspace's. */
+export type WerftScanner = {
+  scan(files: readonly PushScanFile[]): Promise<PushScanResult>;
+};
+
+export function skillSecretScanner(options: SecretScanOptions = {}): {
+  scan(
+    files: readonly SecretScanFile[],
+    scheduled?: ScheduledCheck,
+  ): Promise<SecretScanResult>;
+} {
   const scan = requestScan(options);
   return {
     async scan(files, scheduled): Promise<SecretScanResult> {
@@ -145,7 +152,7 @@ export function skillSecretScanner(
 /** For a text for GitHub, which a tool call waits for. */
 export function textSecretScanner(
   options: SecretScanOptions = {},
-): PushScanner {
+): WerftScanner {
   const scan = requestScan(options);
   return { scan: (files) => scan(files) };
 }
@@ -154,7 +161,7 @@ export function textSecretScanner(
 export function pushSecretScanner({
   timeoutMs = PUSH_SCAN_TIMEOUT_MS,
   thread = pushThread(),
-}: SecretScanOptions = {}): PushScanner {
+}: SecretScanOptions = {}): WerftScanner {
   const inTurn = createGate(1);
   return { scan: (files) => inTurn(() => thread.run(files, timeoutMs)) };
 }

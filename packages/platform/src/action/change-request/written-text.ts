@@ -28,6 +28,8 @@ export type WrittenTextRefusal =
 /** Null for text that may go. */
 export type WrittenTextCheck = (
   written: Written,
+  /** The session that writes it. */
+  sessionId: string,
 ) => Promise<WrittenTextRefusal | null>;
 
 /**
@@ -42,7 +44,7 @@ export function createWrittenTextCheck(deps: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
 }): WrittenTextCheck {
-  return async (written) => {
+  return async (written, sessionId) => {
     const lines: string[] = [];
     const places: string[] = [];
     const read = (argument: string, text: string) => {
@@ -67,7 +69,7 @@ export function createWrittenTextCheck(deps: {
     for (const [name, value] of inputs) read(`inputs.${name}`, value);
     if (lines.length === 0) return null;
     const scan = await deps.scanner
-      .scan([{ bytes: Buffer.from(lines.join("\n")), path: "text" }])
+      .scan([{ bytes: Buffer.from(lines.join("\n")), path: "text" }], sessionId)
       .catch(() => ({ kind: "failed", reason: "tool_failed" }) as const);
     if (scan.kind === "failed") {
       deps.logger.warn("A text for GitHub was not checked for secrets", {

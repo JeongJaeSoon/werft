@@ -338,6 +338,7 @@ describe("a push that adds an address inside the installation", () => {
         [commit],
       );
       return {
+        sessionId: "session",
         directory,
         pack,
         objects: [commit],

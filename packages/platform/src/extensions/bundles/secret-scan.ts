@@ -58,7 +58,9 @@ export interface SecretScanner {
    */
   scan(
     files: readonly SecretScanFile[],
-    scheduled?: ScheduledCheck,
+    scheduled: ScheduledCheck | undefined,
+    /** Whose own rules are looked by, beside Werft's. */
+    workspaceId: string,
   ): Promise<SecretScanResult>;
 }
 

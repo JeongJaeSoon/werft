@@ -67,7 +67,7 @@ export async function scanFiles(
 }
 
 /** No answer is not "nothing found": the caller refuses what it asked about. */
-function failureOf(error: unknown): Failed {
+export function failureOf(error: unknown): Failed {
   if (error instanceof SecretFilterError) {
     if (error.code === "TIME_LIMIT") return failed("timeout", error.code);
     if (error.code === "TOO_MANY_FINDINGS") {
@@ -124,7 +124,7 @@ function findingsIn(
 }
 
 /** The texts of a file, each with the number of lines above it. */
-async function* piecesOf(
+export async function* piecesOf(
   file: PushScanFile,
 ): AsyncGenerator<{ text: string; above: number }> {
   const { pieceAt, close } = await readerOf(file);
@@ -205,7 +205,7 @@ function isUtf16([first, second]: Uint8Array): boolean {
   );
 }
 
-function newlines(text: string): number {
+export function newlines(text: string): number {
   let count = 0;
   for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
     count += 1;

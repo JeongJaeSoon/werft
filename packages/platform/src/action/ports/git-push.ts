@@ -9,6 +9,8 @@ export type PushRemote = {
 };
 
 export type GitPushInput = PushRemote & {
+  /** Whose push it is: its workspace's rules are looked by. */
+  sessionId: string;
   /** The one {@link PushReceivable.open} took the pack into. */
   directory: string;
   /** `refs/heads/<name>` or `refs/tags/<name>`, the only ref it may write. */

@@ -102,6 +102,7 @@ export async function judgeRepositoryVersion(
   const scan = await gate.secrets.scan(
     input.after.map((file) => ({ path: file.path, bytes: file.bytes })),
     scheduled,
+    workspaceId,
   );
   if (scan.kind === "failed") {
     return { kind: "unavailable", detail: `secret scan ${scan.reason}` };

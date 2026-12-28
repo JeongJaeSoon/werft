@@ -381,6 +381,25 @@ describe("only the default branch lets one by", () => {
     );
   }, 30_000);
 
+  test("but nothing a rule of the workspace found", async () => {
+    const own = await repository({ ".gitleaksignore": LINE });
+    await own.commit({ "a.ts": "text\n" });
+    const place = { at: 0, rule: "test-secret", line: 1, lastLine: 1 };
+    const pushed = async (found: typeof place & { byWorkspace?: true }) =>
+      (
+        await own.push({
+          answer: (names) =>
+            names.includes("a.ts")
+              ? { kind: "scanned", findings: [found] }
+              : undefined,
+        })
+      ).result;
+    expect(await pushed({ ...place, byWorkspace: true })).toEqual(
+      found(`a.ts:1 (test-secret, commit ${await own.short("HEAD")})`),
+    );
+    expect(await pushed(place)).toMatchObject({ status: "pushed" });
+  }, 30_000);
+
   test("not with one, a settings file or a comment the push brings", async () => {
     const own = await repository();
     await own.commit({

@@ -202,7 +202,7 @@ export function createGitHubWorkService(deps: {
     result: Record<string, unknown>,
     written: Parameters<WrittenTextCheck>[0],
   ): Promise<void> {
-    const held = await checkText(written);
+    const held = await checkText(written, sessionId);
     if (held === null) return;
     const { refusal, ...details } = held;
     const receiptId = await store.recordReceipt({

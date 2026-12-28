@@ -218,9 +218,10 @@ export function createPullRequestService(
   /** Refuses a call whose text may not go, before GitHub hears of it. */
   async function requireClean(
     body: Parameters<WrittenTextCheck>[0],
+    sessionId: string,
     refuse: Refuse,
   ): Promise<void> {
-    const held = await deps.checkText(body);
+    const held = await deps.checkText(body, sessionId);
     if (held === null) return;
     const { refusal, ...details } = held;
     await refuse(refusal, {}, details);
@@ -433,7 +434,7 @@ export function createPullRequestService(
     const call = await begin(actor, rawSessionId, operation);
     const { sessionId } = call;
     const body = await readBody();
-    await requireClean(body, call.refuse);
+    await requireClean(body, sessionId, call.refuse);
     const repositoryId = await repositoryFor(
       actor,
       sessionId,
@@ -509,7 +510,7 @@ export function createPullRequestService(
       const call = await begin(actor, rawSessionId, "open_pull_request");
       const { sessionId, receipt, recheck } = call;
       const body = await input.readBody();
-      await requireClean(body, call.refuse);
+      await requireClean(body, sessionId, call.refuse);
       const { head } = body;
       const repositoryId = await repositoryFor(
         actor,

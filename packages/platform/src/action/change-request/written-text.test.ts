@@ -7,12 +7,14 @@ const secret = randomBytes(20).toString("hex");
 
 function check(state: Parameters<typeof inProcessPushScanner>[0] = {}) {
   const logged: unknown[] = [];
+  const checked = createWrittenTextCheck({
+    scanner: inProcessPushScanner({ secrets: [secret], ...state }),
+    logger: { warn: (...line) => logged.push(line) },
+  });
   return {
     logged,
-    ask: createWrittenTextCheck({
-      scanner: inProcessPushScanner({ secrets: [secret], ...state }),
-      logger: { warn: (...line) => logged.push(line) },
-    }),
+    ask: (written: Parameters<typeof checked>[0]) =>
+      checked(written, "session"),
   };
 }
 

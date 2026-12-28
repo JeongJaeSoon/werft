@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
+  CompanyMasking,
   ConversationCallStore,
   createConversationRuntimeTurns,
   createWorkerGateway,
@@ -20,6 +21,7 @@ import type {
   SessionToolsGate,
 } from "@werft-ai/platform";
 import { skillSecretScanner } from "../wiring/secret-scan.ts";
+import { companySkillScanner } from "../wiring/secret-scan-company.ts";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { attemptToolsRefusal } from "../wiring/slack-api.ts";
 import { skillGateHosts } from "./egress/egress-allowlist.ts";
@@ -105,10 +107,13 @@ export function skillGateModules(
 }
 
 /** The checks a repository skill's version meets before it is stored. */
-export function repositorySkillGate(db: Database): RepositorySkillGate {
+export function repositorySkillGate(
+  db: Database,
+  rulesOf: CompanyMasking["rulesOf"],
+): RepositorySkillGate {
   return {
     runner: skillGateProcess(),
-    secrets: skillSecretScanner(),
+    secrets: companySkillScanner(skillSecretScanner(), rulesOf),
     allowedHosts: skillGateHosts(db),
     pythonModules: skillGateModules(db),
   };

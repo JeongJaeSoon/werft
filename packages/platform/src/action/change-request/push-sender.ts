@@ -161,6 +161,7 @@ export function createPushSender(deps: {
     let settingsChanged = false;
     const since: { refused?: PushRefused } = {};
     const pushed = await deps.pusher.push({
+      sessionId: target.sessionId,
       directory: push.directory,
       ref,
       object,

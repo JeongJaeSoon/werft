@@ -61,6 +61,7 @@ async function subject(): Promise<PushableSubject> {
     const pack = join(directory, "pack");
     await writePushedPack(work, pack, [commit], remoteHas);
     return {
+      sessionId: "session",
       directory,
       pack,
       objects: [commit],
