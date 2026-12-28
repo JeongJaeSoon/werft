@@ -9,13 +9,14 @@ import {
   sealWorkspaceStamp,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type {
-  ConversationCallStore,
-  createConversationRuntimeTurns,
-  createWorkerGateway,
-  RepositorySkillGate,
-  SecretBox,
-  SessionToolsGate,
+import {
+  type ConversationCallStore,
+  type createConversationRuntimeTurns,
+  type createWorkerGateway,
+  findWorkDefinition,
+  type RepositorySkillGate,
+  type SecretBox,
+  type SessionToolsGate,
 } from "@werft-ai/platform";
 import { skillSecretScanner } from "../wiring/secret-scan.ts";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
@@ -76,8 +77,9 @@ export function workerStores(
 export function turnHandOut(
   db: Database,
   calls: Pick<ConversationCallStore, "boundTurnPermitAtomic">,
-): Pick<TurnDeps, "hideAsk" | "leased"> {
+): Pick<TurnDeps, "everyTurnTools" | "hideAsk" | "leased"> {
   return {
+    everyTurnTools: [findWorkDefinition],
     hideAsk: createPostgresHideAskReader(db).ofTurn,
     leased: (turn) =>
       calls.boundTurnPermitAtomic({

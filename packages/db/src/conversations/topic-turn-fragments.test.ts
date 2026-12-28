@@ -522,7 +522,6 @@ describe("topic turn fragments", () => {
       contexts: contexts(sharing),
       threads: {} as never,
       door: {} as never,
-      events: {} as never,
       sharingOf: {} as never,
     });
     const listed = await tools.call({
@@ -844,7 +843,8 @@ describe("topic turn fragments", () => {
     // The turns are not rows here: the one served last is the topic's last.
     let last: ConversationTurnId | null = null;
     const checks = createTopicSessionChecks({
-      progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
+      progress: async () => ({ threadOnly: false, unseen: [] }),
+      outsidersRead: async () => false,
       contexts: contexts(),
       turns: {
         async previousTurn() {
@@ -856,6 +856,7 @@ describe("topic turn fragments", () => {
                 sources: [],
                 overflow: false,
                 readInternal: false,
+                toldWork: false,
               };
         },
       },

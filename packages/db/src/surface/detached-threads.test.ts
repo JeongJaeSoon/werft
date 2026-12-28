@@ -532,7 +532,6 @@ describe("the open tasks a conversation of the thread reads", () => {
       await createPostgresConversationReadToolStore(db).threadTask({
         turn: turnAt(at),
         viewer: as,
-        events: 30,
       })
     )?.sessionId ?? null;
   /** The sessions the conversation's context says the agent took part in. */

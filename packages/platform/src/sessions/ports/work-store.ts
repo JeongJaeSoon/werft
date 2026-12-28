@@ -1,3 +1,4 @@
+import type { ConversationTurnId } from "@werft-ai/contracts";
 import type { FoundWork, WorkQuery } from "../../extensions/index.ts";
 import type { MemoryAudience } from "../../memory/index.ts";
 import type { SessionViewer } from "./session-share-store.ts";
@@ -12,13 +13,22 @@ export type WorkPlace = {
   viewers: readonly SessionViewer[];
   /** The session that asks, which is none of its own past work. */
   except: string | null;
+  /**
+   * The conversation a message can be handed on from, to an open task of its
+   * own, and in a DM also to its person's; null where none can be.
+   */
+  handsOnFrom: { conversationId: string; personUserId: string | null } | null;
 };
 
+/** The most characters of a request or answer that are shown and looked in. */
+export const WORK_TEXT_CHARS = 400;
+
+/** A work as it is stored: its texts run on past what is shown of them. */
 export type StoredWork = FoundWork & {
   /** The stored source sets of the texts shown of it. */
   sources: readonly unknown[];
-  /** The Slack channel it was asked for in; null off Slack's channels. */
-  channelId: string | null;
+  /** The Slack channels its words were said in; null when not known. */
+  channels: readonly string[] | null;
 };
 
 /** One work as it is read in detail. */
@@ -48,4 +58,39 @@ export interface WorkStore {
     sessionId: string;
     turnIds: readonly string[];
   }): Promise<string[]>;
+}
+
+/** A work as it is kept that someone was told of it. */
+type ToldWork = Pick<StoredWork, "id" | "channels" | "sources">;
+
+/** Who reads where work is asked for, and what they were told of it. */
+export interface WorkReadStore {
+  /** Everyone who reads what the conversation's turns answer, as last heard. */
+  conversationAudiences(conversation: {
+    workspaceId: string;
+    agentId: string;
+    conversationId: string;
+  }): Promise<MemoryAudience[]>;
+  /**
+   * The turn the attempt runs, by who reads its session and who asked for it;
+   * of a session doing work it was handed, who reads the one that handed it
+   * too. Null for none, and for one a person stops or started over.
+   */
+  callingTurn(call: { sessionId: string; attemptId: string }): Promise<{
+    workspaceId: string;
+    agentId: string;
+    audiences: MemoryAudience[];
+    /** The people whose requests it runs; none of a run no person asked for. */
+    askers: string[];
+  } | null>;
+  /** False, and nothing kept, once the turn has ended. */
+  keepForTurn(
+    turnId: ConversationTurnId,
+    works: readonly ToldWork[],
+  ): Promise<boolean>;
+  /** The same of the turn the attempt runs, whose session is told of them. */
+  keepForSession(
+    call: { sessionId: string; attemptId: string },
+    works: readonly ToldWork[],
+  ): Promise<boolean>;
 }

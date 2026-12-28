@@ -410,20 +410,16 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
           .sort((a, b) => a.name.localeCompare(b.name)),
       ).toEqual(
         [
-          ...[
-            "list_open_tasks",
-            "read_channel_summary",
-            "read_task_progress",
-            "read_thread",
-            "read_turns",
-          ].map((tool) => ({
-            name: `mcp__conversation__${tool}`,
-            input_schema: {
-              type: "object",
-              properties: {},
-              additionalProperties: false,
-            },
-          })),
+          ...["read_channel_summary", "read_thread", "read_turns"].map(
+            (tool) => ({
+              name: `mcp__conversation__${tool}`,
+              input_schema: {
+                type: "object",
+                properties: {},
+                additionalProperties: false,
+              },
+            }),
+          ),
           ...ALL.map((tool) => ({
             name: `mcp__conversation__${tool}`,
             input_schema: DECISION_INPUT_SCHEMAS[tool],
@@ -539,24 +535,23 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     ]);
   }, 120_000);
 
-  test("a By The Way turn's model calls read_task_progress and gets its thread's task back as data; an older control host's refusal reads as a read that did not arrive", async () => {
+  test("a By The Way turn's model calls a read tool and gets what it read back as data; an older control host's refusal reads as a read that did not arrive", async () => {
     const script = [
-      toolReply("mcp__conversation__read_task_progress", {}, "toolu_progress"),
+      toolReply("mcp__conversation__read_turns", {}, "toolu_turns"),
       textReply("read"),
       textReply(" again"),
-      toolReply("mcp__conversation__read_task_progress", {}, "toolu_old_api"),
+      toolReply("mcp__conversation__read_turns", {}, "toolu_old_api"),
       textReply("read"),
       textReply(" again"),
     ];
     const s = await stack(() => script.shift() ?? textReply("spent"));
-    const progress = {
-      read: "task_progress",
-      task: { task_id: crypto.randomUUID(), status: "running" },
-      events: [{ kind: "said", text: "Tests are running." }],
+    const turns = {
+      read: "turns",
+      turns: [{ decision: "reply", said: "Tests are running." }],
     };
     s.tools.answer = () => ({
       outcome: "read",
-      text: JSON.stringify(progress),
+      text: JSON.stringify(turns),
     });
     const btw = (text: string) => ({
       ...s.turn(crypto.randomUUID(), text),
@@ -574,8 +569,8 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
       { outcome: "completed", text: "read again" },
     ]);
     expect(s.tools.calls.map(({ tool }) => tool)).toEqual([
-      "read_task_progress",
-      "read_task_progress",
+      "read_turns",
+      "read_turns",
     ]);
     const results = s.provider.requests
       .flatMap(
@@ -593,11 +588,11 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
       is_error?: boolean;
     }[];
     const answered = results.find(
-      (block) => block.tool_use_id === "toolu_progress",
+      (block) => block.tool_use_id === "toolu_turns",
     );
     expect(answered?.is_error ?? false).toBe(false);
     expect(JSON.stringify(answered?.content)).toContain(
-      JSON.stringify(JSON.stringify(progress)).slice(1, -1),
+      JSON.stringify(JSON.stringify(turns)).slice(1, -1),
     );
     expect(
       JSON.stringify(
@@ -816,7 +811,8 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
     let previous: (ConversationTopicTurn & { answer: string }) | null = null;
     const checks = createTopicSessionChecks({
-      progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
+      progress: async () => ({ threadOnly: false, unseen: [] }),
+      outsidersRead: async () => false,
       contexts: {
         async assemble(_topic, { current }) {
           return {
@@ -872,7 +868,8 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     let previous: ConversationTopicTurn | null = null;
     const first = s.turn(crypto.randomUUID(), "question 1");
     const checks = createTopicSessionChecks({
-      progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
+      progress: async () => ({ threadOnly: false, unseen: [] }),
+      outsidersRead: async () => false,
       contexts: topicTurnContexts(
         {
           read: async () => ({ fragments: [], unreadable: 0 }),
@@ -935,7 +932,8 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     let raises = true;
     const first = s.turn(crypto.randomUUID(), "question 1");
     const checks = createTopicSessionChecks({
-      progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
+      progress: async () => ({ threadOnly: false, unseen: [] }),
+      outsidersRead: async () => false,
       contexts: topicTurnContexts(
         {
           read: async () => ({

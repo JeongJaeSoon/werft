@@ -382,6 +382,7 @@ export const SESSION_TABLE_ITEM = {
   achievement_judgments: "history",
   agent_handoffs: "handed_work",
   agent_waits: "waits",
+  agent_work_reads: "sources",
   approval_checkpoint_voids: "asks",
   approval_checkpoints: "asks",
   approval_spends: "asks",

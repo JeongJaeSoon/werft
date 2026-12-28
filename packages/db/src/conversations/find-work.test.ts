@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { TaskProposalId } from "@werft-ai/contracts";
 import {
@@ -11,6 +11,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { encodeEventCursor } from "../cursors.ts";
 import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -110,6 +111,7 @@ describe("an agent finds its own work", () => {
     audiences: [{ kind: "workspace", slackTeamId: TEAM, channelId: PUBLIC }],
     viewers: [],
     except: null,
+    handsOnFrom: null,
   });
   const inDm = (): WorkPlace => ({
     ...inPublic(),
@@ -353,6 +355,94 @@ describe("an agent finds its own work", () => {
         text: "I looked at the ledger.",
       }),
     ]);
+  });
+
+  test("its newest thirty steps, read from just before them, or past those archived", async () => {
+    const id = await work();
+    const ids: number[] = [];
+    for (let n = 0; n < 35; n++) {
+      const [row] = await db
+        .insert(schema.events)
+        .values({
+          sessionId: id,
+          type: "assistant",
+          payload: { type: "assistant", text: `step ${n}` },
+        })
+        .returning({ id: schema.events.id });
+      ids.push(row?.id as number);
+    }
+    const stored = (of: string) =>
+      createPostgresWorkStore(db).read(inPublic(), of, 30);
+    expect((await stored(id))?.events).toEqual({
+      ownerId: ws,
+      after: encodeEventCursor(ids[4] as number),
+    });
+    const steps = (await finder().read(inPublic(), id))?.steps;
+    expect(steps?.map((step) => step.text)).toEqual(
+      Array.from({ length: 30 }, (_, n) => `step ${n + 5}`),
+    );
+
+    const archived = await work();
+    await db.insert(schema.sessionEventArchives).values({
+      sessionId: archived,
+      fromId: 1,
+      throughId: 7,
+      objectKey: `archives/${archived}/1`,
+      versionId: "v1",
+      sha256: createHash("sha256").update(archived).digest("hex"),
+      eventCount: 7,
+      bytes: 700,
+      lastCreatedAt: new Date(),
+      lastOccurredAt: new Date(),
+    });
+    expect((await stored(archived))?.events?.after).toBe(encodeEventCursor(7));
+  });
+
+  test("the channels it was said in, none known once one it was told of is not", async () => {
+    const id = await work();
+    const channelsOf = async () => {
+      const read = (await finder().read(inDm(), id))?.channels;
+      return read == null ? null : [...read].sort();
+    };
+    expect(await channelsOf()).toEqual([PUBLIC]);
+    for (const [told, expected] of [
+      [["C0OTHER"], ["C0OTHER", PUBLIC]],
+      [null, null],
+    ] as const) {
+      await db
+        .update(schema.sessions)
+        .set({ closedToGuests: true, toldChannelIds: told?.slice() ?? null })
+        .where(eq(schema.sessions.id, id));
+      expect(await channelsOf()).toEqual(expected && [...expected]);
+    }
+  });
+
+  test("takes messages handed on from its own conversation alone, while it is open", async () => {
+    const id = await work();
+    const open = async (channelId: string | null) =>
+      (
+        await finder().read(
+          {
+            ...inPublic(),
+            handsOnFrom:
+              channelId === null
+                ? null
+                : {
+                    conversationId: channels.get(channelId) as string,
+                    personUserId: null,
+                  },
+          },
+          id,
+        )
+      )?.open;
+    expect(await open(PUBLIC)).toBe(true);
+    expect(await open(PRIVATE)).toBe(false);
+    expect(await open(null)).toBe(false);
+    await db
+      .update(schema.sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(schema.sessions.id, id));
+    expect(await open(PUBLIC)).toBe(false);
   });
 
   describe("a proposal of its own", () => {

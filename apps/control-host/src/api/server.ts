@@ -209,6 +209,7 @@ import {
   werftMcpStores,
   wireLookAroundTargetReader,
 } from "../wiring/werft-mcp-stores.ts";
+import { wireWorkFinding } from "../wiring/work-finding.ts";
 import { wireSlackTurns } from "../wiring/worker-turns.ts";
 import { wireAgentMcp, wireMcpEgress } from "../wiring/workspace-mcp.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
@@ -1582,6 +1583,13 @@ const slackFiles = wireSlackTurns(
   checkpoints.outputs,
   skillObjects,
 );
+const work = wireWorkFinding({
+  db,
+  events: sessionReader,
+  consoleOrigin,
+  readers: sessionPlace,
+  authorization,
+});
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   werftMcpStores(
@@ -1592,7 +1600,7 @@ const werftMcpServerParts = werftMcpParts(
     slackChannelKinds,
     slackFiles.tool,
   ),
-).concat(handoffs.tools);
+).concat(handoffs.tools, work.part);
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
   version: werftVersion,
@@ -1685,7 +1693,7 @@ const conversationReads = wireConversationReads({
   threads: slackLookups.threads,
   startChannels: slackLookups.startChannels,
   door: slackChannelMembers,
-  events: sessionReader,
+  work: work.deps,
   gate: github,
   sharing: slackChannelKinds,
   catalog,

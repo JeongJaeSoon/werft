@@ -1,7 +1,6 @@
-import type { MemoryAudience, SessionViewer } from "@werft-ai/platform";
+import type { MemoryAudience } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { conversations, sessions } from "../schema.ts";
 import { agentUsable } from "./administers.ts";
 import { codeChannelOpenTo } from "./code-channel-door.ts";
 import {
@@ -15,6 +14,8 @@ import {
   shareScope,
 } from "./session-shares.ts";
 import { openedToPresentTeam } from "./session-team.ts";
+
+type SessionViewer = Parameters<typeof sessionVisibleTo>[1];
 
 type ChannelAt = { slackTeamId: string; channelId: string };
 
@@ -103,14 +104,14 @@ export function sessionToldTo(
   return toldTo(openAgent, audiences, viewers, {
     publicly: sql`(${shareScope} = 'workspace' AND ${inPublicChannel})`,
     in: ({ slackTeamId, channelId }) =>
-      sql`(${shareScope} IN ('workspace', 'private_channel') AND EXISTS (SELECT 1 FROM ${conversations} ac WHERE ac.id = ${sessions}.parent_conversation_id AND ac.kind = 'channel' AND ac.team_id = ${slackTeamId} AND ac.channel_id = ${channelId}))`,
+      sql`(${shareScope} IN ('workspace', 'private_channel') AND EXISTS (SELECT 1 FROM conversations ac WHERE ac.id = sessions.parent_conversation_id AND ac.kind = 'channel' AND ac.team_id = ${slackTeamId} AND ac.channel_id = ${channelId}))`,
     toTeam: (teamId) =>
-      sql`(${shareScope} = 'workspace' AND ${sessions}.parent_conversation_id IS NULL AND ${openedToPresentTeam(teamId)})`,
+      sql`(${shareScope} = 'workspace' AND sessions.parent_conversation_id IS NULL AND ${openedToPresentTeam(teamId)})`,
     // Work another agent handed on is its receiver's users' alone to see, and
     // work moved to a private code channel the people's there.
     told: (rule) => {
-      const placed = sql`((${rule}) AND ${codeChannelOpenTo(sql`${sessions}.id`, [])})`;
-      return sql`((${sessions}.handed_by_agent_id IS NULL OR ${openAgent}) AND ${andOfGiver(placed, placed)})`;
+      const placed = sql`((${rule}) AND ${codeChannelOpenTo(sql`sessions.id`, [])})`;
+      return sql`((sessions.handed_by_agent_id IS NULL OR ${openAgent}) AND ${andOfGiver(placed, placed)})`;
     },
     seenBy: (viewer) => sessionVisibleTo(db, viewer),
   });

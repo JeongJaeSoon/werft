@@ -454,7 +454,7 @@ describe("wireConversationReads", () => {
     ).toBeNull();
   });
 
-  test("a turn's open tasks are judged by who is in its channel, and linked to this console", async () => {
+  test("a message goes on to a task guests do not see by who is in the turn's channel", async () => {
     const stage = await proposalPressStage(db);
     // Its channel is one the agent is bound to, on an install verified now.
     await client.query(
@@ -477,15 +477,11 @@ describe("wireConversationReads", () => {
         [stage.turnId],
       )
     ).rows as object[];
-    const task = {
-      title: null,
-      titleSources: [],
-      status: "running",
-      createdAt: new Date(0),
-      threadTs: null,
-      pullRequest: null,
-    };
-    const listed = async (outsiders: "absent" | "present") => {
+    const sessionId = crypto.randomUUID();
+    const routed = async (
+      outsiders: "absent" | "present",
+      closedToGuests: boolean,
+    ) => {
       const { readTools } = wireConversationReads({
         db,
         catalog: PRESS_CATALOG,
@@ -499,31 +495,26 @@ describe("wireConversationReads", () => {
               thread: null,
             },
           }),
-          askersOf: async () => ({ kind: "none" }),
           openTasks: async () => [
-            { ...task, sessionId: "open", closedToGuests: false },
-            { ...task, sessionId: "closed", closedToGuests: true },
+            { sessionId, threadTs: null, closedToGuests },
           ],
-          markInternalRead: async () => true,
-          readTooMuch: async () => false,
+          recordDecision: async () => ({ outcome: "recorded" }),
         },
         sharing: { sharingOf: async () => "internal" },
-        channels: { outsidersIn: async () => outsiders },
-        consoleOrigin: "https://console.example",
+        channels: {
+          outsidersIn: async () => outsiders,
+          recheck: async () => null,
+        },
         logger: { warn() {} },
       } as unknown as Parameters<typeof wireConversationReads>[0]);
-      const read = await readTools.call({ tool: "list_open_tasks" } as never);
-      if (read.outcome !== "read") throw new Error(read.outcome);
-      return (JSON.parse(read.text).tasks as { link: string }[]).map(
-        ({ link }) => link,
-      );
+      const { outcome } = await readTools.decide({
+        decision: { tool: "route_to_task", task_id: sessionId, reason: "it" },
+      } as never);
+      return outcome;
     };
-    const open = "https://console.example/sessions/open";
-    expect(await listed("present")).toEqual([open]);
-    expect(await listed("absent")).toEqual([
-      open,
-      "https://console.example/sessions/closed",
-    ]);
+    expect(await routed("present", false)).toBe("accepted");
+    expect(await routed("present", true)).toBe("refused");
+    expect(await routed("absent", true)).toBe("accepted");
   });
 
   test("a turn is told what holds of every task, and never which servers or repositories its agent has, wherever its channel is", async () => {

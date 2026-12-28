@@ -1214,7 +1214,7 @@ describe("the conversation runtime's routes", () => {
       ...extra,
     });
 
-    test("read_task_progress is a listed read tool, and takes no session of the turn's choosing", async () => {
+    test("a tool an older runtime still names reaches the service, and takes no session of the turn's choosing", async () => {
       const h = harness();
       const read = (body: unknown) =>
         h.post("/conversation-runtime/read-tool", CURRENT, body);

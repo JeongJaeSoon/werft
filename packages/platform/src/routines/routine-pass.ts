@@ -298,7 +298,7 @@ export function lookAroundRunInput(
       case "connector":
         return `the workspace MCP server ${source.serverId}`;
       case "past_tasks":
-        return "your own past tasks";
+        return "your own past tasks: read them with the find_work tool of the werft server, and propose nothing again that it says was not taken up";
       case "channel":
         return channelWords(
           source.channelId,

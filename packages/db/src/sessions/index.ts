@@ -33,6 +33,7 @@ export {
   outsiderBefore,
   requestAskedOnlyBy,
   requesterSlackKindOf,
+  turnAskersOf,
   turnRequesterKindOf,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
@@ -420,6 +421,7 @@ export {
   type RoutineRunTokensParticipation,
   sessionProviderTokens,
 } from "./token-pause.ts";
+export { tellRunningSession } from "./told-channels.ts";
 export {
   toolCallDays,
   toolCallHours,
@@ -505,6 +507,7 @@ export {
   shareSessionForSources,
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
+export { turnStopped } from "./turn-stopped.ts";
 export { turnStopsWait } from "./turn-stops.ts";
 export {
   confirmTextAuthors,

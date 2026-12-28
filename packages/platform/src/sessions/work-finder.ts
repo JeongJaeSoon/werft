@@ -1,10 +1,16 @@
 import type { SseEvent } from "@werft-ai/contracts";
 import { breathe } from "@werft-ai/system";
 import type { FoundWork, WorkFinder } from "../extensions/index.ts";
+import { maskSecrets } from "../text-checks.ts";
 import { withoutBudgetAmounts } from "./budget-amounts.ts";
 import { sessionUrlOf } from "./git-attribution.ts";
 import type { SessionReader } from "./ports/session-unit-of-work.ts";
-import type { StoredWork, WorkPlace, WorkStore } from "./ports/work-store.ts";
+import {
+  type StoredWork,
+  WORK_TEXT_CHARS,
+  type WorkPlace,
+  type WorkStore,
+} from "./ports/work-store.ts";
 
 /** The newest events of a work that are read for its last steps. */
 export const WORK_EVENT_COUNT = 30;
@@ -12,6 +18,10 @@ export const WORK_EVENT_COUNT = 30;
 const WORK_EVENT_PAGE_BYTES = 1_048_576;
 /** The most characters of one step's text. */
 const STEP_TEXT_CHARS = 500;
+
+// Masked before the cut, which could leave a piece of a secret too short to
+// be known as one.
+const cut = (text: string, chars: number) => maskSecrets(text).slice(0, chars);
 
 const textOf = (value: unknown) =>
   typeof value === "string" && value !== "" ? value : null;
@@ -38,7 +48,7 @@ function stepOf(item: SseEvent): Record<string, unknown> | null {
       const text = textOf(data.text);
       return text === null
         ? null
-        : { at, kind: "said", text: text.slice(0, STEP_TEXT_CHARS) };
+        : { at, kind: "said", text: cut(text, STEP_TEXT_CHARS) };
     }
     case "tool_use": {
       const name = textOf(fieldOf(data.tool_call, "name"));
@@ -66,7 +76,7 @@ function stepOf(item: SseEvent): Record<string, unknown> | null {
       return {
         at,
         kind: "error",
-        message: (textOf(data.message) ?? "").slice(0, STEP_TEXT_CHARS),
+        message: cut(textOf(data.message) ?? "", STEP_TEXT_CHARS),
       };
   }
 }
@@ -104,8 +114,13 @@ export function createWorkFinder(deps: {
     }
   }
 
+  const start = (text: string | null) =>
+    text === null ? null : cut(text, WORK_TEXT_CHARS);
   const linked = <Work extends FoundWork>(work: Work): Work => ({
     ...work,
+    title: start(work.title),
+    request: start(work.request),
+    answer: start(work.answer),
     link:
       work.link ??
       (work.kind === "task" ? sessionUrlOf(deps.consoleOrigin, work.id) : null),

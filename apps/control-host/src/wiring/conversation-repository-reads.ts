@@ -14,13 +14,16 @@ import {
 import {
   type AgentWorkspaceMcpStore,
   type ChannelReadAudience,
+  type ChannelReadGate,
   channelSharingNow,
   conversationAgentText,
+  conversationWorkTool,
   createConversationReadTools,
   createConversationRepositoryReads,
   createConversationWaitTool,
   createFollowUpTool,
   createTopicSessionChecks,
+  createTurnPeople,
   type FOLLOW_UP_WAKING,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
@@ -34,6 +37,7 @@ import {
   waitAskerTimeZoneOf,
 } from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
+import type { wireWorkFinding } from "./work-finding.ts";
 
 type RepositoryReadDeps = Parameters<
   typeof createConversationRepositoryReads
@@ -80,7 +84,6 @@ export function wireConversationReads(
       | "contexts"
       | "sharingOf"
       | "outsidersIn"
-      | "consoleOrigin"
       | "channels"
       | "timeZoneOf"
     > &
@@ -94,15 +97,16 @@ export function wireConversationReads(
       | "bindings"
       | "botApi"
       | "channelMembers"
+      | "consoleOrigin"
       | "startChannels"
     > & {
       identities: ScheduledWorkDeps["agents"];
       /** The channel reads, and who is in the turn's channel. */
       channels: NonNullable<ReadToolDeps["channels"]> &
         Pick<ChannelReadAudience, "outsidersIn"> &
+        Pick<ChannelReadGate, "outsidersRead"> &
         HandoffDeps["channelReads"];
-      /** Named by every caller: without it a task may have no link. */
-      consoleOrigin: string | null;
+      work: ReturnType<typeof wireWorkFinding>["deps"];
       db: Parameters<typeof agentRepositoriesOn>[0];
       gate: Parameters<typeof waitReaderOf>[1];
       tools: Parameters<typeof waitReaderOf>[2];
@@ -137,9 +141,7 @@ export function wireConversationReads(
     door: deps.door,
     channels: deps.channels,
     outsidersIn: deps.channels?.outsidersIn,
-    consoleOrigin: deps.consoleOrigin,
     contexts,
-    events: deps.events,
     repositories: repositories.reads,
     repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
     serversOnOf: agentServersOn(workspaceMcp),
@@ -180,6 +182,7 @@ export function wireConversationReads(
       turns: store,
       repositoryReads: repositories.readable,
       progress: readTools.progress,
+      outsidersRead: (turnId) => deps.channels.outsidersRead(turnId),
       instructions: async ({ scope }) => {
         const agent = await activeAgentCard(
           deps.db,
@@ -197,6 +200,13 @@ export function wireConversationReads(
     handoffTools: wireConversationHandoffs({
       turns: store,
       agents: deps.agents,
+      others: [
+        conversationWorkTool({
+          ...deps.work,
+          turns: store,
+          people: createTurnPeople(deps),
+        }),
+      ],
       channelReads: deps.channels,
       sharingOf,
       slack: deps,

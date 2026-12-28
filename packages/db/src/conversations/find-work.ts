@@ -2,6 +2,7 @@ import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import {
   IN_FLIGHT_STATUSES,
   type StoredWork,
+  WORK_TEXT_CHARS,
   type WorkPlace,
   type WorkQuery,
   type WorkState,
@@ -19,6 +20,7 @@ import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import {
   fromSessions,
   newestEventsCursor,
+  type SessionAlias,
   sessionAlias,
   sessionCleanedUp,
   toldSession,
@@ -29,9 +31,10 @@ import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { proposalOfHidden, topicIdHidden } from "./hidden-conversations.ts";
 import { POST_DELETED } from "./input-texts.ts";
 import { lookAroundPlace } from "./look-around-proposals.ts";
+import { standaloneTaskOf } from "./standalone-tasks.ts";
 
-/** The most characters of a request or answer that are shown and looked in. */
-const TEXT_CHARS = 400;
+/** Read past what is shown, for a secret across its end to be masked whole. */
+const READ_CHARS = WORK_TEXT_CHARS + 8_192;
 
 type WorkRow = {
   kind: StoredWork["kind"];
@@ -49,7 +52,7 @@ type WorkRow = {
   routine: boolean;
   reason: string | null;
   pull_requests: { url: string; state: string }[] | null;
-  channel_id: string | null;
+  channels: string[] | null;
   wordless: boolean;
   request_sources: unknown;
   answer_sources: unknown;
@@ -93,7 +96,10 @@ function hitsOf(words: readonly string[], texts: readonly SQL[]): SQL {
   if (looked.length === 0) return sql`0`;
   // Parted by a character no word holds, so none is found across two texts.
   const all = squeezed(
-    sql`concat_ws(chr(1), ${sql.join([...texts], sql`, `)})`,
+    sql`concat_ws(chr(1), ${sql.join(
+      texts.map((text) => sql`left(${text}, ${WORK_TEXT_CHARS}::int)`),
+      sql`, `,
+    )})`,
   );
   return sql`(SELECT count(*)::int FROM (SELECT ${all} AS text OFFSET 0) shown,
     unnest(${sql.param([...new Set(looked)])}::text[]) AS word
@@ -104,11 +110,27 @@ function hitsOf(words: readonly string[], texts: readonly SQL[]): SQL {
 const shownText = (text: SQL, sources: SQL, workspaceId: SQL) =>
   sql`CASE WHEN NOT coalesce(${sources} ? 'overflow', false)
     AND ${directSourceDeletedAt(sources, workspaceId)} IS NULL
-    THEN left(${text}, ${TEXT_CHARS}::int) END`;
+    THEN left(${text}, ${READ_CHARS}::int) END`;
 
 /** A person alone reads all they see of a work; others less of some. */
 const alone = ({ audiences }: WorkPlace) =>
   audiences.every(({ kind }) => kind === "person");
+
+/** Whether a message there can be handed on to the session `s`. */
+const handedOnFrom = (
+  s: SessionAlias,
+  { workspaceId, agentId, handsOnFrom: from }: WorkPlace,
+) => {
+  if (from === null) return sql`false`;
+  const own = sql`${s}.parent_conversation_id IS NOT DISTINCT FROM ${from.conversationId}::uuid`;
+  return from.personUserId === null
+    ? own
+    : sql`(${own} OR ${standaloneTaskOf(s, {
+        workspaceId,
+        agentId,
+        personUserId: from.personUserId,
+      })})`;
+};
 
 /** The task sessions of the agent the place may be told of, as `WorkRow`s. */
 function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
@@ -145,7 +167,8 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
     columns: (hits: SQL) => sql`
       'task' AS kind, ${s}.id, ${s}.owner_id, ${title} AS title,
       ${request} AS request, ${answer} AS answer, ${state} AS state,
-      ${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS open,
+      ${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
+        AND ${handedOnFrom(s, place)} AS open,
       ${s}.created_at AS started_at,
       coalesce(${s}.last_turn_at, ${s}.created_at) AS at,
       ${s}.created_by_user_id::text AS asked_by,
@@ -160,9 +183,10 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
         FROM session_outcomes pr
         WHERE pr.session_id = ${s}.id AND pr.type = 'github_pull_request')
         AS pull_requests,
-      (SELECT pc.channel_id FROM conversations pc
-        WHERE pc.id = ${s}.parent_conversation_id AND pc.kind = 'channel')
-        AS channel_id,
+      CASE WHEN NOT ${s}.closed_to_guests OR ${s}.told_channel_ids IS NOT NULL
+        THEN ARRAY(SELECT pc.channel_id FROM conversations pc
+            WHERE pc.id = ${s}.parent_conversation_id AND pc.kind = 'channel')
+          || coalesce(${s}.told_channel_ids, '{}') END AS channels,
       ${wordless} AS wordless, first.sources AS request_sources,
       done.sources AS answer_sources, ${hits} AS hits`,
     from: sql`${fromSessions("sessions")}
@@ -184,7 +208,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
 
 /** The agent's proposals nobody started, likewise. A started one is its task. */
 function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
-  const title = sql`left(p.draft ->> 'goal', ${TEXT_CHARS}::int)`;
+  const title = sql`left(p.draft ->> 'goal', ${READ_CHARS}::int)`;
   const state = sql`CASE WHEN p.state = 'open' AND p.expires_at > now()
     THEN 'proposed' ELSE 'not_taken_up' END`;
   // One made from what other channels said is told on only where its card is.
@@ -207,7 +231,9 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
       p.opened_at AS at, NULL::text AS asked_by,
       p.source_kind = 'look_around' AS routine,
       p.withdrawn_reason AS reason, NULL::jsonb AS pull_requests,
-      CASE WHEN c.kind = 'channel' THEN c.channel_id END AS channel_id,
+      -- Its card said it there, wherever it was read.
+      CASE WHEN c.kind = 'channel' THEN ARRAY[c.channel_id]
+        ELSE '{}'::text[] END AS channels,
       false AS wordless,
       (SELECT jsonb_build_object('direct', jsonb_agg(jsonb_build_object(
           'team_id', ps.team_id, 'channel_id', ps.channel_id, 'ts', ps.ts)))
@@ -290,7 +316,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
             : [row.request_sources]),
           ...(row.answer === null ? [] : [row.answer_sources]),
         ].filter((sources) => sources !== null),
-        channelId: row.channel_id,
+        channels: row.channels,
       }),
     );
   }

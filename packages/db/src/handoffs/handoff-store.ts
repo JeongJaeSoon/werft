@@ -31,11 +31,11 @@ import { readScope } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages, sessions, turns } from "../schema.ts";
+import { turnStopped } from "../sessions/index.ts";
 import {
   createHandoffCallStore,
   type HandingPlace,
   readersOf,
-  turnStopped,
 } from "./handoff-calls.ts";
 import { createHandoffConfirmationStore } from "./handoff-confirmations.ts";
 import {

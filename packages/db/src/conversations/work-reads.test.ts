@@ -1,0 +1,210 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { StoredWork } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresWorkReadStore } from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { idOf, person } from "../testing/people.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import { worksReadBy } from "./work-reads.ts";
+
+const TEAM = "T0READS";
+const OWN = "C0OWN";
+
+describe("what an agent was told of its other work", () => {
+  let client: PGlite;
+  let db: Database;
+  const ws = randomUUID();
+  const conversationId = randomUUID();
+  let agentId: string;
+  let release: string;
+  let asker: string;
+  const store = () => createPostgresWorkReadStore(db);
+
+  const told = (channels: string[] | null, over: Partial<StoredWork> = {}) => ({
+    id: randomUUID(),
+    channels,
+    sources: [],
+    ...over,
+  });
+
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    await client.exec("SET session_replication_role = replica");
+    db = drizzle(client, { schema }) as unknown as Database;
+    release = await makeFixtureRelease(db, { workspaceId: ws });
+    ({ agentId } = await releaseAgent(db, release));
+    await db.insert(schema.conversations).values({
+      id: conversationId,
+      workspaceId: ws,
+      agentId,
+      kind: "channel",
+      teamId: TEAM,
+      channelId: OWN,
+    } as never);
+    asker = idOf(await person(db, ws, "member"));
+  }, 60_000);
+
+  afterAll(() => client.close());
+
+  async function conversationTurn(state: "running" | "no_decision") {
+    const id = randomUUID() as ConversationTurnId;
+    await db.insert(schema.conversationTurns).values({
+      id,
+      workspaceId: ws,
+      agentId,
+      conversationId,
+      topicId: randomUUID(),
+      origin: "m2",
+      state,
+      requesterKind: "user",
+      requesterId: asker,
+      endedAt: state === "running" ? null : new Date(),
+    } as never);
+    return id;
+  }
+
+  async function running(
+    session: Partial<typeof schema.sessions.$inferInsert> = {},
+    turn: Partial<typeof schema.turns.$inferInsert> = {},
+    scope = "private",
+  ) {
+    const [sessionId, attemptId] = [randomUUID(), randomUUID()];
+    await db.insert(schema.sessions).values({
+      id: sessionId,
+      ownerId: ws,
+      workspaceId: ws,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      agentReleaseId: release,
+      createdByUserId: asker,
+      status: "running",
+      ...session,
+    } as never);
+    await db
+      .insert(schema.sessionShares)
+      .values({ sessionId, ownerId: ws, workspaceId: ws, scope });
+    await db.insert(schema.turns).values({
+      sessionId,
+      attemptId,
+      sequence: 1,
+      message: "What did you do last week?",
+      status: "running",
+      requesterKind: "user",
+      requesterId: asker,
+      ...turn,
+    } as never);
+    return { sessionId, attemptId };
+  }
+  const channelsOf = async (sessionId: string) => {
+    const [row] = await db
+      .select({
+        closed: schema.sessions.closedToGuests,
+        channels: schema.sessions.toldChannelIds,
+      })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, sessionId));
+    return [row?.closed, row?.channels];
+  };
+
+  test("a turn keeps each work once, with every channel it was told from, and none known once one is not", async () => {
+    const turnId = await conversationTurn("running");
+    expect(await worksReadBy(db, turnId)).toBeNull();
+    const work = told(["C1"]);
+    for (const [works, channels] of [
+      [[work], ["C1"]],
+      [
+        [{ ...work, channels: ["C2"] }, told([])],
+        ["C1", "C2"],
+      ],
+      [[told(null)], null],
+    ] as const) {
+      expect(await store().keepForTurn(turnId, works)).toBe(true);
+      const read = await worksReadBy(db, turnId);
+      expect(read?.channels?.sort() ?? null).toEqual(channels as never);
+    }
+    const rows = await db
+      .select()
+      .from(schema.agentWorkReads)
+      .where(eq(schema.agentWorkReads.turnId, turnId));
+    expect(rows).toHaveLength(3);
+  });
+
+  test("[보안] a turn that ended keeps none, and says so", async () => {
+    const turnId = await conversationTurn("no_decision");
+    expect(await store().keepForTurn(turnId, [told(["C1"])])).toBe(false);
+    expect(await worksReadBy(db, turnId)).toBeNull();
+  });
+
+  test("[보안] a session told of another channel's work goes where those there may read alone", async () => {
+    const own = await running({
+      parentConversationId: conversationId,
+    } as never);
+    expect(await store().keepForSession(own, [told([OWN])])).toBe(true);
+    expect(await channelsOf(own.sessionId)).toEqual([false, null]);
+    await store().keepForSession(own, [told([OWN, "C1"])]);
+    await store().keepForSession(own, [told(["C2"])]);
+    expect(await channelsOf(own.sessionId)).toEqual([true, ["C1", "C2"]]);
+    await store().keepForSession(own, [told(null)]);
+    expect(await channelsOf(own.sessionId)).toEqual([true, null]);
+    // Once not all are known, one more that is does not make them so.
+    await store().keepForSession(own, [told(["C3"])]);
+    expect(await channelsOf(own.sessionId)).toEqual([true, null]);
+  });
+
+  test("[보안] nothing is kept, and no call told of, for a turn that is over, stopped or another attempt's", async () => {
+    const over = await running({}, { status: "completed" });
+    const closed = await running({ admissionState: "closed" });
+    const other = { ...(await running()), attemptId: randomUUID() };
+    for (const call of [over, closed, other]) {
+      expect(await store().callingTurn(call)).toBeNull();
+      expect(await store().keepForSession(call, [told(["C1"])])).toBe(false);
+      expect(await channelsOf(call.sessionId)).toEqual([false, null]);
+    }
+  });
+
+  test("the posts a work rests on are the asking turn's too", async () => {
+    const call = await running();
+    const post = { team_id: TEAM, channel_id: "C1", ts: "1700000000.000300" };
+    await store().keepForSession(call, [
+      told(["C1"], { sources: [{ direct: [post], inherited: [] }, null] }),
+    ]);
+    const [turn] = await db
+      .select({ sources: schema.turns.sources })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, call.sessionId));
+    expect(JSON.stringify(turn?.sources)).toContain(post.ts);
+  });
+
+  test("the calling turn is known by who asked it and who reads its session", async () => {
+    const call = await running();
+    expect(await store().callingTurn(call)).toEqual({
+      workspaceId: ws,
+      agentId,
+      audiences: [expect.objectContaining({ kind: "person", userId: asker })],
+      askers: [asker],
+    });
+    const routine = await running(
+      {},
+      { requesterKind: "routine", requesterId: randomUUID() },
+    );
+    expect((await store().callingTurn(routine))?.askers).toEqual([]);
+  });
+
+  test("[보안] a session doing work it was handed is read by those of the one that handed it too", async () => {
+    const giver = await running({}, {}, "people");
+    const receiver = await running({
+      handedFromSessionId: giver.sessionId,
+    } as never);
+    const read = await store().callingTurn(receiver);
+    expect(read?.audiences.map(({ kind }) => kind)).toEqual([
+      "person",
+      "members",
+    ]);
+  });
+});

@@ -44,6 +44,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
+import { createWorkReadStoreWith } from "./conversations/work-reads.ts";
 import { storePendingRecords } from "./deletion-records.ts";
 import {
   agentOwnConnections,
@@ -958,6 +959,10 @@ export const createPostgresMemoryStore = (
   merge?: Parameters<typeof createMemoryStoreWith>[3],
 ) =>
   createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
+
+/** What an agent was told of its other work, by the same Slack channels. */
+export const createPostgresWorkReadStore = (db: Database) =>
+  createWorkReadStoreWith(db, slackSessionPlaceParticipation);
 
 /** The agents' memory files a person reads and changes, by the same channels. */
 export const createPostgresMemoryFileStore = (

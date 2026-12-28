@@ -43,7 +43,7 @@ export type FoundWork = {
   kind: "task" | "proposal";
   title: string | null;
   state: WorkState;
-  /** Still takes a message: work can be handed on to it. */
+  /** Takes a message handed on from where it is asked for. */
   open: boolean;
   startedAt: Date;
   lastActiveAt: Date;
@@ -83,7 +83,9 @@ export type FindWorkPlace<Place> =
   | { readers: "known"; place: Place }
   | {
       readers: "outsiders";
-      here: Pick<FoundWork, "id" | "title" | "state" | "open"> | null;
+      here:
+        | (Pick<FoundWork, "id" | "title" | "open"> & { status: string })
+        | null;
     }
   /** The call's turn may read no more. */
   | null;
@@ -142,7 +144,7 @@ const input = z
 const definition = {
   name: FIND_WORK_TOOL,
   description:
-    "Finds your own work, past and going on: tasks, routine runs and proposals. With nothing given, the latest; with `id`, one in detail. Look here before you say what you did before, whether something is done, or that you do not know of it, and before you propose something again. It looks through titles, the first request and the last answer, and gives only what everyone who reads your answer here may see.",
+    "Finds your own work, past and going on: tasks, routine runs and proposals. With nothing given, the latest; with `id`, one in detail. Look here before you say what you did before, whether something is done, or that you do not know of it, and before you start or propose something: when one already does it, start nothing new and say where it stands with its `link`, never its id. With no `pull_requests`, nobody outside it can use a change it made: do not say that it is fixed. It looks through titles, the first request and the last answer, and gives only what everyone who reads your answer here may see.",
   input,
 };
 
@@ -187,9 +189,7 @@ const shownWork = (work: FoundWork): Record<string, unknown> => ({
   ...(work.reason === null ? {} : { reason: work.reason }),
   first_request: work.request,
   last_answer: work.answer,
-  ...(work.pullRequests.length === 0
-    ? {}
-    : { pull_requests: work.pullRequests }),
+  ...(work.kind === "task" ? { pull_requests: work.pullRequests } : {}),
   link: work.link,
 });
 
@@ -229,7 +229,7 @@ export function findWorkTool<Call, Place, Work extends FoundWork>(deps: {
                   this_thread: {
                     id: at.here.id,
                     title: at.here.title,
-                    state: at.here.state,
+                    status: at.here.status,
                     ...(at.here.open ? { takes_messages: true } : {}),
                   },
                 }),

@@ -9,6 +9,12 @@ export {
 export { agentMark, quotedAgent } from "./agent-marks.ts";
 export { seesBudgetAmounts, withoutBudgetAmounts } from "./budget-amounts.ts";
 export { type NeutralizeEvent, neutralFieldsOf } from "./event-codecs.ts";
+export {
+  type AgentWorkFinder,
+  outsidersRead,
+  type PrivateChannelReader,
+  personViewer,
+} from "./find-work-part.ts";
 export { withFleet } from "./fleet.ts";
 export { withFoundBefore } from "./found-by-search.ts";
 export {

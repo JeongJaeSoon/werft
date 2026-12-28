@@ -4,7 +4,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationDecision,
   type ConversationId,
-  type ConversationReadTool,
   type ConversationRuntimeId,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
@@ -16,7 +15,6 @@ import {
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
-import type { ConversationRepositoryReadTool } from "@werft-ai/contracts/repository-reads";
 import {
   type ConversationRuntimeToken,
   conversationTurnLimitReached,
@@ -231,7 +229,9 @@ describe("the read tools' store on PostgreSQL", () => {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
     },
-    tool: ConversationReadTool | ConversationRepositoryReadTool = "read_turns",
+    tool: Parameters<
+      ReturnType<typeof store>["admit"]
+    >[0]["tool"] = "read_turns",
     token?: ConversationRuntimeToken,
   ) =>
     store().admit({
@@ -278,7 +278,7 @@ describe("the read tools' store on PostgreSQL", () => {
       const third = await tryOf(inputId, 3);
       expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
       // A decision tool is counted as a call and is no read.
-      expect((await admit(third, "list_open_tasks")).outcome).toBe("admitted");
+      expect((await admit(third, "find_work")).outcome).toBe("admitted");
       expect(
         (
           await store().admit({
@@ -291,7 +291,7 @@ describe("the read tools' store on PostgreSQL", () => {
         ).outcome,
       ).toBe("admitted");
       const fourth = await tryOf(inputId, 4);
-      expect(await earlier(fourth)).toEqual(["list_open_tasks"]);
+      expect(await earlier(fourth)).toEqual(["find_work"]);
       // Not a later try's, read from an earlier one.
       expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
 
@@ -969,10 +969,8 @@ describe("the read tools' store on PostgreSQL", () => {
     const refused = await leased();
     await store().closeThreadReads(refused.turnId);
     await admit(refused, "read_thread");
-    await admit(refused, "list_open_tasks");
-    expect((await permitOf(refused.turnId))?.readTools).toEqual([
-      "list_open_tasks",
-    ]);
+    await admit(refused, "find_work");
+    expect((await permitOf(refused.turnId))?.readTools).toEqual(["find_work"]);
 
     // A permit from before names were kept stays not known.
     const older = await leased();
@@ -1335,7 +1333,6 @@ describe("the read tools' store on PostgreSQL", () => {
       threads: {} as never,
       door: {} as never,
       contexts: { sharing: async () => "internal" } as never,
-      events: {} as never,
       sharingOf: {} as never,
     });
   const FOUR: ConversationDecision[] = [
@@ -1486,7 +1483,6 @@ describe("the read tools' store on PostgreSQL", () => {
       },
       door: {} as never,
       contexts: { sharing: async () => "internal" } as never,
-      events: {} as never,
       sharingOf: {} as never,
     }).call({ ...turn, tool: "read_thread" });
     expect(read.outcome).toBe("read");
@@ -1619,6 +1615,15 @@ describe("the read tools' store on PostgreSQL", () => {
     const member = { userId, apiKeyId: null, agentIds: [agentId] };
     const shared = [ids.workspace, ids.untold].sort();
     expect(await listed(null)).toEqual(shared);
+    for (const [sessionId, found] of [
+      [ids.untold, 1],
+      [ids.mine, 0],
+    ] as const) {
+      const ask = { turn: admitted.turn, viewer: null, limit: 1 };
+      expect(await store().openTasks({ ...ask, sessionId })).toHaveLength(
+        found,
+      );
+    }
     expect(await listed(member)).toEqual(shared);
     // Told of other channels, it is named to no one who may be a guest.
     await db
@@ -1627,19 +1632,6 @@ describe("the read tools' store on PostgreSQL", () => {
       .where(eq(sessions.id, ids.workspace));
     expect(await listed(null)).toEqual([ids.untold]);
     expect(await listed(member)).toEqual(shared);
-    // A member's turn is given it without its title, which may name them.
-    await db
-      .update(sessions)
-      .set({ title: "deploy the docs", titleSource: "user" })
-      .where(inArray(sessions.id, shared));
-    const named = await store().openTasks({
-      turn: admitted.turn,
-      viewer: member,
-      limit: 20,
-    });
-    expect(
-      Object.fromEntries(named.map((task) => [task.sessionId, task.title])),
-    ).toEqual({ [ids.workspace]: null, [ids.untold]: "deploy the docs" });
   });
 
   test("open tasks: one the cleanup of unused sessions hid is not listed until it is restored", async () => {
@@ -1677,70 +1669,6 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(await listed()).toHaveLength(1);
   });
 
-  test("open tasks: a made title comes with its first turn's sources; past its list it is withheld", async () => {
-    const turn = await leased();
-    const admitted = await admit(turn);
-    if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
-    const asked = at("701.000001");
-    const made = (overflow: boolean) =>
-      storedSourceSet({
-        direct: [placeSource(asked)],
-        inherited: [],
-        overflow,
-      });
-    const ids = {
-      derived: randomUUID(),
-      overflowed: randomUUID(),
-      given: randomUUID(),
-    };
-    for (const [id, titleSource, sources] of [
-      [ids.derived, "derived", made(false)],
-      [ids.overflowed, "derived", made(true)],
-      [ids.given, "user", made(false)],
-    ] as const) {
-      await db.insert(sessions).values({
-        id,
-        ownerId: ws,
-        workspaceId: ws,
-        repoUrl: "https://example.invalid/repo.git",
-        branch: "main",
-        createdByUserId: userId,
-        parentConversationId: open,
-        title: `title ${titleSource}`,
-        titleSource,
-      });
-      await db.insert(schema.turns).values({
-        sessionId: id,
-        sequence: 1,
-        message: "the ask",
-        status: "queued",
-        sources,
-      });
-    }
-    const tasks = new Map(
-      (
-        await store().openTasks({
-          turn: admitted.turn,
-          viewer: null,
-          limit: 20,
-        })
-      ).map((task) => [task.sessionId, task]),
-    );
-    expect(tasks.get(ids.derived)).toMatchObject({
-      title: "title derived",
-      titleSources: [placeSource(asked)],
-    });
-    expect(tasks.get(ids.overflowed)).toMatchObject({
-      title: null,
-      titleSources: [],
-    });
-    // A title a person gave came from no message.
-    expect(tasks.get(ids.given)).toMatchObject({
-      title: "title user",
-      titleSources: [],
-    });
-  });
-
   test("the topic's previous turn: the newest other one, with what its tools added", async () => {
     const first = await leased();
     const store_ = store();
@@ -1769,11 +1697,15 @@ describe("the read tools' store on PostgreSQL", () => {
       sources: [read],
       overflow: false,
       readInternal: false,
+      toldWork: false,
     });
     expect(await store_.markInternalRead(first.turnId)).toBe(true);
-    expect(
-      (await store_.previousTurn({ ...ask, turnId: second }))?.readInternal,
-    ).toBe(true);
+    await db
+      .insert(schema.agentWorkReads)
+      .values({ turnId: first.turnId, workId: randomUUID(), channelIds: [] });
+    expect(await store_.previousTurn({ ...ask, turnId: second })).toMatchObject(
+      { readInternal: true, toldWork: true },
+    );
     await db
       .update(conversationTurns)
       .set({ state: "no_decision", endedAt: new Date() })

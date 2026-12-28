@@ -68,7 +68,7 @@ const callOf = (
 };
 
 describe("ConversationTools", () => {
-  test("gives each session the five read tools and the decision tools it was started with, in a fixed order, and nothing else", () => {
+  test("gives each session the three read tools and the decision tools it was started with, in a fixed order, and nothing else", () => {
     const { t } = tools(() => ({ outcome: "read", text: "{}" }));
     const server = t.server("key-1", [
       "reply",
@@ -81,8 +81,6 @@ describe("ConversationTools", () => {
       "read_thread",
       "read_channel_summary",
       "read_turns",
-      "list_open_tasks",
-      "read_task_progress",
       "reply",
       "route_to_task",
       "spawn_task",
@@ -94,22 +92,18 @@ describe("ConversationTools", () => {
       "read_thread",
       "read_channel_summary",
       "read_turns",
-      "list_open_tasks",
-      "read_task_progress",
       "reply",
       "no_reply",
     ]);
     // The agent's own turn, from a control host that hands it the proposal:
     // still none to hand on or start work.
-    // It prepares its proposal with the same five reads: none that reads a
+    // It prepares its proposal with the same three reads: none that reads a
     // repository, a pull request or a CI log.
     const proposing = t.server("key-3", ["reply", "no_reply", "propose_task"]);
     expect(proposing.tools.map((tool) => tool.name)).toEqual([
       "read_thread",
       "read_channel_summary",
       "read_turns",
-      "list_open_tasks",
-      "read_task_progress",
       "reply",
       "no_reply",
       "propose_task",
@@ -123,7 +117,7 @@ describe("ConversationTools", () => {
       "no_reply",
       "propose_routine",
     ]);
-    expect(drafting.tools.map((tool) => tool.name).slice(5)).toEqual([
+    expect(drafting.tools.map((tool) => tool.name).slice(3)).toEqual([
       "reply",
       "route_to_task",
       "spawn_task",
@@ -137,7 +131,7 @@ describe("ConversationTools", () => {
     // The read tools take nothing; each decision tool its own input.
     expect(
       server.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
-    ).toEqual([0, 0, 0, 0, 0, 1, 1, 1, 1]);
+    ).toEqual([0, 0, 0, 1, 1, 1, 1]);
   });
 
   test("each decision tool's schema names what the contract's decision takes, and nothing more", () => {
@@ -732,14 +726,14 @@ describe("a session's channel read tools", () => {
     const { t } = tools(() => ({ outcome: "read", text: "{}" }));
     const given = t.server("key-1", ["reply"], [], CHANNEL_READ_TOOL_VALUES);
     const none = t.server("key-2", ["reply"]);
-    expect(given.tools.map((tool) => tool.name).slice(5)).toEqual([
+    expect(given.tools.map((tool) => tool.name).slice(3)).toEqual([
       "read_channel",
       "search_channels",
       "reply",
     ]);
     // Slack lets no one search from the web: a turn there is given the one.
     const web = t.server("key-3", ["reply"], [], ["read_channel"]);
-    expect(web.tools.map((tool) => tool.name).slice(5)).toEqual([
+    expect(web.tools.map((tool) => tool.name).slice(3)).toEqual([
       "read_channel",
       "reply",
     ]);
@@ -1081,8 +1075,6 @@ describe("a session's repository read tools", () => {
       "read_thread",
       "read_channel_summary",
       "read_turns",
-      "list_open_tasks",
-      "read_task_progress",
       "list_repositories",
       "read_repository_tree",
       "read_repository_file",
@@ -1096,14 +1088,12 @@ describe("a session's repository read tools", () => {
     ]);
     expect(
       all.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
-    ).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    ).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
     const some = t.server("key-2", decisions, ["read_repository_file"]);
     expect(some.tools.map((tool) => tool.name)).toEqual([
       "read_thread",
       "read_channel_summary",
       "read_turns",
-      "list_open_tasks",
-      "read_task_progress",
       "read_repository_file",
       "reply",
       "no_reply",
@@ -1116,7 +1106,7 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-10:reply,no_reply,propose_task;;;;",
+      "conversation-tools-11:reply,no_reply,propose_task;;;;",
     );
   });
 

@@ -62,14 +62,6 @@ export function turnDecisionTools(
   return turn.decision_tools ?? ["reply", "no_reply"];
 }
 
-/** The read tools a turn's engine is given: all but those it is given without. */
-export function turnReadTools(
-  turn: ConversationRuntimeTurn,
-): readonly ConversationReadTool[] {
-  const without = new Set(turn.left_out_tools ?? []);
-  return CONVERSATION_READ_TOOL_VALUES.filter((tool) => !without.has(tool));
-}
-
 /**
  * The repository read tools a turn's engine is given: those the turn names
  * that this runtime knows, in this runtime's order. A turn from a control
@@ -116,7 +108,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
     ...CONVERSATION_BUILTIN_TOOLS,
     ...[
-      ...turnReadTools(turn),
+      ...CONVERSATION_READ_TOOL_VALUES,
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
       ...turnActingTools(turn),
@@ -187,7 +179,6 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnActingTools(turn),
     turn.tasks_read_files === true,
     turnHandoffTools(turn),
-    turnReadTools(turn),
     // Its folders are laid out as it starts, and its engine keeps their index.
     turn.memory_folders?.key,
   ]);
@@ -332,7 +323,7 @@ async function readAgain(input: {
   room: number;
   at: Date;
 }): Promise<AgentInputAttachment[]> {
-  const given: readonly string[] = turnReadTools(input.turn);
+  const given: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
   const names = [...new Set(input.turn.reads_first ?? [])].filter(
     (name): name is ConversationReadTool => given.includes(name),
   );
@@ -487,7 +478,6 @@ export function createConversationTurnRunner(deps: {
                   turnChannelReadTools(turn),
                   turnActingTools(turn),
                   turnHandoffTools(turn),
-                  turnReadTools(turn),
                 ),
               ],
             },

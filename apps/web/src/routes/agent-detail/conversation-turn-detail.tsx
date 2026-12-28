@@ -84,6 +84,8 @@ const TOOL_LABEL: Record<string, MessageKey> = {
   read_thread: "agent.conversations.tool.read_thread",
   read_channel_summary: "agent.conversations.tool.read_channel_summary",
   read_turns: "agent.conversations.tool.read_turns",
+  find_work: "agent.conversations.tool.find_work",
+  // The two it took the place of, which earlier turns still name.
   list_open_tasks: "agent.conversations.tool.list_open_tasks",
   read_task_progress: "agent.conversations.tool.read_task_progress",
   list_repositories: "agent.conversations.tool.list_repositories",

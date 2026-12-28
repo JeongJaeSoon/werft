@@ -1,9 +1,7 @@
 import {
-  ENDED_ADMISSION_STATES,
   type RequesterAuth,
   requesterAuthSchema,
   type SessionId,
-  UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import {
   type HandingTurn,
@@ -30,11 +28,10 @@ import {
   turns,
 } from "../schema.ts";
 import {
-  givenUpContext,
   requesterRootOf,
   type SessionPlaceParticipation,
   threadAttachedOf,
-  turnInterruptPending,
+  turnStopped,
 } from "../sessions/index.ts";
 import {
   cutOffOfEach,
@@ -44,28 +41,10 @@ import {
 
 // What the tools of a session read of the turn that calls them.
 
-type SessionRow = typeof sessions.$inferSelect;
 type TurnRow = typeof turns.$inferSelect;
 
 /** Where a session's answers land, read by the layer above. */
 export type HandingPlace = SessionPlaceParticipation["place"];
-
-/** Whether the turn is over, or a person stops it or started it over. */
-export async function turnStopped(
-  tx: Database,
-  session: Pick<
-    SessionRow,
-    "admissionState" | "contextRestartRequestedAt" | "contextResetTurnSequence"
-  >,
-  turn: Pick<TurnRow, "id" | "sequence" | "status">,
-): Promise<boolean> {
-  return (
-    ENDED_ADMISSION_STATES.includes(session.admissionState) ||
-    !(UNFINISHED_TURN_STATUSES as readonly string[]).includes(turn.status) ||
-    givenUpContext(session, turn.sequence) ||
-    (await turnInterruptPending(tx, turn.id))
-  );
-}
 
 const READERS: Readonly<
   Record<Awaited<ReturnType<HandingPlace>>, HandingTurn["readers"]>
