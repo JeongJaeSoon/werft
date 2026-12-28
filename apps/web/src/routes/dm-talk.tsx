@@ -363,10 +363,13 @@ export function TalkFeed({
               {message.threads.length === 0 ? null : (
                 <ThreadLines side="self">
                   {message.threads.map(({ topic_id }) => (
-                    <Fragment key={topic_id}>
+                    <span
+                      key={topic_id}
+                      className="flex min-w-0 max-w-full items-center gap-x-3"
+                    >
                       {threadLine(topic_id, message)}
                       {moveMenu(message, topic_id)}
-                    </Fragment>
+                    </span>
                   ))}
                 </ThreadLines>
               )}
