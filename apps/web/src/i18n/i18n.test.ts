@@ -170,6 +170,11 @@ import {
   managingTeamChangeJa,
   managingTeamChangeKo,
 } from "./managing-team-change.ts";
+import {
+  maskingRulesEn,
+  maskingRulesJa,
+  maskingRulesKo,
+} from "./masking-rules.ts";
 import { membersEn, membersJa, membersKo } from "./members.ts";
 import {
   memoryAccessEn,
@@ -971,6 +976,7 @@ describe("i18n", () => {
         errorsKo,
         formsKo,
         secretsKo,
+        maskingRulesKo,
         settingsKo,
       ],
       ja: [
@@ -1060,6 +1066,7 @@ describe("i18n", () => {
         errorsJa,
         formsJa,
         secretsJa,
+        maskingRulesJa,
         settingsJa,
       ],
       en: [
@@ -1149,6 +1156,7 @@ describe("i18n", () => {
         errorsEn,
         formsEn,
         secretsEn,
+        maskingRulesEn,
         settingsEn,
       ],
     };

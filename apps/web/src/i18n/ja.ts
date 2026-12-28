@@ -48,6 +48,7 @@ import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
 import { loginSessionsJa } from "./login-sessions.ts";
 import { managingTeamChangeJa } from "./managing-team-change.ts";
+import { maskingRulesJa } from "./masking-rules.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
@@ -509,6 +510,7 @@ export const ja: Record<MessageKey, string> = {
   ...monitoringJa,
   ...settingsJa,
   ...secretsJa,
+  ...maskingRulesJa,
   ...sessionsJa,
   ...sessionCarryJa,
   ...sessionListJa,
