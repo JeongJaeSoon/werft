@@ -118,14 +118,24 @@ export function switchOffDetails(
   };
 }
 
+const NEVER_MERGES = {
+  reason_code: "package_updates_never_merge",
+  hint: `A routine that updates packages opened this session, and a person merges its pull request. No setting changes that. ${CANNOT.merge[1]}`,
+} as const;
+
 type SwitchState = {
   github: AgentGitHubSettings;
   source: GitHubPolicySource;
   ceiling?: GitHubCeiling | undefined;
+  neverMerges: boolean;
 };
 
-/** `switchOffDetails` of a switch that is off now; null while it is on. */
-function switchOff(feature: Switch, state: SwitchState) {
+/** Why a switch is off now; null while it is on. */
+function switchOff(
+  feature: Switch,
+  state: SwitchState,
+): { hint: string } | null {
+  if (state.neverMerges && feature === "merge") return NEVER_MERGES;
   const agentOff = state.github.features[feature] !== true;
   // A ceiling that was not read says nothing: the gate reads it again.
   const ceilingOff = state.ceiling?.[feature] === false;
@@ -171,8 +181,10 @@ export async function switchedOff(
   if (feature === undefined) return null;
   const state = await store.sessionState(call.sessionId, call.attemptId);
   if (state === null || state.github === null) return null;
-  const { github, source, ceiling } = state;
-  return switchOff(feature, { github, source, ceiling })?.hint ?? null;
+  const { github, source, ceiling, neverMerges } = state;
+  return (
+    switchOff(feature, { github, source, ceiling, neverMerges })?.hint ?? null
+  );
 }
 
 /**
@@ -256,6 +268,8 @@ export type ToolCall = {
     ceiling?: GitHubCeiling;
     /** A look-around run's turn: only tools that read are served. */
     readsOnly: boolean;
+    /** A session a routine opened to update packages: a person merges. */
+    neverMerges: boolean;
     /** Why the tools are refused for who asked; null when they are not. */
     requesterRefusal: AttemptRequesterRefusal | null;
     /** Why they are refused in the session's channel, `list_repositories` too. */
@@ -377,6 +391,9 @@ export function createToolDispatcher(deps: {
         ),
       );
     }
+    if (state.neverMerges && GITHUB_MCP_TOOL_SWITCHES[tool] === "merge") {
+      return toolAnswer(refused(refusalOf(tool, "forbidden", NEVER_MERGES)));
+    }
     const lent = gitHubCallRefusal(
       GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool] ? null : state.requesterRefusal,
       state.channelRefusal,
@@ -447,6 +464,7 @@ export function createToolDispatcher(deps: {
         github,
         source: state.source,
         ceiling: state.ceiling,
+        neverMerges: state.neverMerges,
       }),
       // The state read and the validation above are inside the wait. No wait
       // asked for (omitted or 0) leaves the option out; a spent budget is

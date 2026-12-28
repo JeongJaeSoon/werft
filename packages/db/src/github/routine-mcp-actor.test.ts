@@ -13,19 +13,24 @@ import {
   attempts,
   receipts,
   routineRuns,
+  routines,
   sessions,
   turns,
   users,
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import {
   type RoutineWorld,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { createPostgresGitHubMcpStore } from "./mcp-egress.ts";
+import {
+  createPostgresGitHubMcpStore,
+  sessionGitHubMcpOf,
+} from "./mcp-egress.ts";
 
 // Who a routine's GitHub MCP calls act as, which turn is a routine's, and
 // what a write a routine's turn may not make leaves behind.
@@ -850,6 +855,57 @@ describe("which turn of a session reads only", () => {
     const attemptId = crypto.randomUUID();
     await runningTurn(attemptId, { kind: "routine", id: other.id });
     expect(await readsOnlyAt(attemptId)).toBe(false);
+  });
+});
+
+describe("a session a package update routine ran in", () => {
+  const MERGE = "mcp__github__merge_pull_request";
+  const read = async () => {
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, world.sessionId));
+    if (session === undefined) throw new Error("no session");
+    const tools = (
+      await sessionGitHubMcpOf(db, {
+        id: session.id,
+        agentReleaseId: session.agentReleaseId,
+        githubPolicySource: "agent",
+      })
+    )?.tools;
+    const state = await createPostgresGitHubMcpStore(db).sessionState(
+      session.id,
+      crypto.randomUUID(),
+    );
+    return {
+      offersMerge: tools?.includes(MERGE),
+      offersOther: (tools?.length ?? 0) > 1,
+      neverMerges: state?.neverMerges,
+    };
+  };
+
+  test("never merges, also in a person's later turn and once the routine is deleted; any other routine's may", async () => {
+    const { routine } = await routineRun();
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "routine", id: routine.id });
+    const may = { offersMerge: true, offersOther: true, neverMerges: false };
+    const mayNot = { offersMerge: false, offersOther: true, neverMerges: true };
+    expect(await read()).toEqual(may);
+    await db
+      .update(routines)
+      .set({
+        updatesRepositoryId: await packagesRepository(db, crypto.randomUUID()),
+      })
+      .where(eq(routines.id, routine.id));
+    expect(await read()).toEqual(mayNot);
+    await secondTurn();
+    await runningTurn(attemptId, { kind: "user", id: await person() }, 2);
+    expect(await read()).toEqual(mayNot);
+    await db
+      .update(routines)
+      .set({ state: "deleted", deletedAt: new Date(), nextRunAt: null })
+      .where(eq(routines.id, routine.id));
+    expect(await read()).toEqual(mayNot);
   });
 });
 

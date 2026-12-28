@@ -320,6 +320,12 @@ export function githubMcpTools(github: AgentGitHub): GitHubMcpTool[] {
   );
 }
 
+/** For a session whose pull requests only a person merges. */
+export const withoutMergeTools = (
+  tools: readonly GitHubMcpTool[],
+): GitHubMcpTool[] =>
+  tools.filter((tool) => GITHUB_MCP_TOOL_SWITCHES[tool] !== "merge");
+
 const COMMON_REFUSALS = [
   "validation_error",
   "internal_error",

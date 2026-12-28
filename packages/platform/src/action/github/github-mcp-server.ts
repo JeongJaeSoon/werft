@@ -5,6 +5,7 @@ import {
   type GitHubMcpTool,
   githubMcpTools,
   isRecord,
+  withoutMergeTools,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import type {
@@ -246,11 +247,13 @@ export function createGitHubMcpServer(deps: {
       return fail(-32001, "GitHub tools are not available to this session");
     }
     if (message.method === "tools/list") {
+      const tools: readonly GitHubMcpTool[] =
+        state.source === "release"
+          ? githubMcpTools(state.github)
+          : GITHUB_MCP_FIXED_TOOLS;
       return answer({
         tools: describeTools(
-          state.source === "release"
-            ? githubMcpTools(state.github)
-            : GITHUB_MCP_FIXED_TOOLS,
+          state.neverMerges ? withoutMergeTools(tools) : tools,
         ),
       });
     }
@@ -287,6 +290,7 @@ export function createGitHubMcpServer(deps: {
             source: state.source,
             enabled: state.enabled,
             readsOnly: state.readsOnly,
+            neverMerges: state.neverMerges,
             requesterRefusal: state.requesterRefusal,
             channelRefusal,
             turnId: state.turnId,

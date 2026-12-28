@@ -365,6 +365,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           enabled: true,
           actor: creator,
           readsOnly: false,
+          neverMerges: false,
           requesterRefusal: null,
           turnId: "7",
           ...state,
@@ -1336,6 +1337,7 @@ describe("tools/call", () => {
           enabled: true,
           actor: creator,
           readsOnly: false,
+          neverMerges: false,
           requesterRefusal: null,
           turnId: "7",
         }),
@@ -1433,6 +1435,7 @@ describe("tools/call", () => {
           enabled: true,
           actor: creator,
           readsOnly: false,
+          neverMerges: false,
           requesterRefusal: null,
           turnId: "7",
         }),
@@ -1890,6 +1893,41 @@ describe("a session a routine opened", () => {
       details: { reason_code: "actions_off" },
     });
     expect(h.dispatches).toEqual([]);
+  });
+
+  test("a package update routine's session has no tool that merges, whatever the switches say", async () => {
+    for (const source of ["agent", "release"] as const) {
+      const features = { ...github().features, merge: true };
+      const h = harness({
+        source,
+        actor: routineActor,
+        github: { ...github(), features },
+        ceiling: { ...GITHUB_CEILING_NONE, merge: true },
+        neverMerges: true,
+      });
+      const listed = toolNames(
+        await h.handle(
+          grant,
+          { jsonrpc: "2.0", id: 1, method: "tools/list" },
+          "req-1",
+        ),
+      );
+      expect(listed).toContain("open_pull_request");
+      expect(listed).not.toContain("merge_pull_request");
+      expect(
+        payload(await h.call("merge_pull_request", { number: 7 })).body.refusal,
+      ).toMatchObject({
+        code: "forbidden",
+        details: { reason_code: "package_updates_never_merge" },
+      });
+      expect(
+        payload(await h.call("check_github_switches", {})).body.result,
+      ).toMatchObject({ merge_pull_requests: { on: false } });
+      expect(h.asked).toEqual([]);
+      expect(payload(await h.call("open_pull_request", OPEN)).body.ok).toBe(
+        true,
+      );
+    }
   });
 
   test("a look-around run's turn is refused every tool that writes, and calls each that does not", async () => {

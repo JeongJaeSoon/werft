@@ -3,6 +3,7 @@ import {
   type AnyColumn,
   and,
   eq,
+  isNotNull,
   isNull,
   lt,
   ne,
@@ -158,6 +159,30 @@ export async function causeIsLookAround(
     )
     .limit(1);
   return routine !== undefined;
+}
+
+/**
+ * Whether a routine that updates a repository's packages ran in the session,
+ * deleted since or not: a person merges what such a session opens, whoever
+ * writes in it later.
+ */
+export async function sessionNeverMerges(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [run] = await db
+    .select({ id: turns.id })
+    .from(turns)
+    .innerJoin(routines, sql`${routines.id}::text = ${turns.requesterId}`)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.requesterKind, "routine"),
+        isNotNull(routines.updatesRepositoryId),
+      ),
+    )
+    .limit(1);
+  return run !== undefined;
 }
 
 /**
