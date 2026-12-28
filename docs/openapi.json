@@ -1988,6 +1988,17 @@
         },
         "additionalProperties": false
       },
+      "McpServerIconQuery": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "description": "The icon's `version`. It only keeps a browser from showing an older icon; the answer is always the current one.",
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      },
       "ListSessionCleanupsQuery": {
         "type": "object",
         "properties": {
@@ -3626,6 +3637,12 @@
                 "type": "string",
                 "const": "session"
               },
+              "choice": {
+                "description": "On an `allow` of a request with `confirm`, and required there: the `value` of the option chosen. A `lasting` one needs more than the right to answer (403, `error.details.reason_code` `lasting_choice`).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
               "action": {
                 "type": "string",
                 "enum": [
@@ -4298,6 +4315,12 @@
             "description": "The comment the session posted with the same marker is edited, and no second one posted. Left out, every call posts a comment of its own.",
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+          },
+          "in_reply_to": {
+            "description": "The id of a review's comment on a line: the comment is posted as an answer in its thread. Not with `marker`.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -6308,18 +6331,6 @@
         },
         "required": [
           "reason"
-        ],
-        "additionalProperties": false
-      },
-      "PersonalMcpReviewRequest": {
-        "type": "object",
-        "properties": {
-          "personal_mcp_review_all": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "personal_mcp_review_all"
         ],
         "additionalProperties": false
       },
@@ -17094,6 +17105,11 @@
                         ],
                         "additionalProperties": false
                       },
+                      "continues": {
+                        "description": "`text` goes straight on from the previous `assistant` event's: join the two with nothing between them. A very long answer is sent as several events.",
+                        "type": "boolean",
+                        "const": true
+                      },
                       "after_turn": {
                         "description": "Present (`true`) on an event its attempt published while it had no turn open, for example an answer the engine gave on its own once background work ended. The envelope's `turn_id` then names the turn that attempt ended last, and the event came after that turn's `result`. Absent otherwise.",
                         "type": "boolean",
@@ -18150,6 +18166,87 @@
                       ],
                       "additionalProperties": false
                     },
+                    "confirm": {
+                      "description": "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+                      "type": "object",
+                      "properties": {
+                        "server": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The MCP server's own words about the call, as the worker passed them on: untrusted text."
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "once",
+                                  "lasting",
+                                  "refusal"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "label",
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice."
+                        },
+                        "account": {
+                          "type": "object",
+                          "properties": {
+                            "owner": {
+                              "type": "string",
+                              "enum": [
+                                "workspace",
+                                "agent",
+                                "user"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "owner"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
+                        },
+                        "lasting_days": {
+                          "description": "How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of.",
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "lasting_answerable": {
+                          "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "server",
+                        "message",
+                        "options",
+                        "account"
+                      ],
+                      "additionalProperties": false
+                    },
                     "session_allow": {
                       "description": "What an allow with `remember: \"session\"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.",
                       "minItems": 1,
@@ -18558,6 +18655,87 @@
                       "required": [
                         "verdict",
                         "reason"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "confirm": {
+                      "description": "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+                      "type": "object",
+                      "properties": {
+                        "server": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The MCP server's own words about the call, as the worker passed them on: untrusted text."
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "once",
+                                  "lasting",
+                                  "refusal"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "label",
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice."
+                        },
+                        "account": {
+                          "type": "object",
+                          "properties": {
+                            "owner": {
+                              "type": "string",
+                              "enum": [
+                                "workspace",
+                                "agent",
+                                "user"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "owner"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
+                        },
+                        "lasting_days": {
+                          "description": "How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of.",
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "lasting_answerable": {
+                          "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "server",
+                        "message",
+                        "options",
+                        "account"
                       ],
                       "additionalProperties": false
                     },
@@ -18971,6 +19149,87 @@
                           ],
                           "additionalProperties": false
                         },
+                        "confirm": {
+                          "description": "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+                          "type": "object",
+                          "properties": {
+                            "server": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                            },
+                            "message": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "The MCP server's own words about the call, as the worker passed them on: untrusted text."
+                            },
+                            "options": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "value": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "once",
+                                      "lasting",
+                                      "refusal"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "value",
+                                  "label",
+                                  "kind"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice."
+                            },
+                            "account": {
+                              "type": "object",
+                              "properties": {
+                                "owner": {
+                                  "type": "string",
+                                  "enum": [
+                                    "workspace",
+                                    "agent",
+                                    "user"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "owner"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
+                            },
+                            "lasting_days": {
+                              "description": "How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of.",
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lasting_answerable": {
+                              "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "server",
+                            "message",
+                            "options",
+                            "account"
+                          ],
+                          "additionalProperties": false
+                        },
                         "session_allow": {
                           "description": "What an allow with `remember: \"session\"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.",
                           "minItems": 1,
@@ -19238,6 +19497,10 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "choice": {
+                  "description": "Only for `allowed`, of a request with `confirm`: the `value` of the option chosen.",
+                  "type": "string"
                 }
               },
               "required": [
@@ -19504,6 +19767,87 @@
                           "required": [
                             "verdict",
                             "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "confirm": {
+                          "description": "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+                          "type": "object",
+                          "properties": {
+                            "server": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                            },
+                            "message": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "The MCP server's own words about the call, as the worker passed them on: untrusted text."
+                            },
+                            "options": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "value": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "once",
+                                      "lasting",
+                                      "refusal"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "value",
+                                  "label",
+                                  "kind"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice."
+                            },
+                            "account": {
+                              "type": "object",
+                              "properties": {
+                                "owner": {
+                                  "type": "string",
+                                  "enum": [
+                                    "workspace",
+                                    "agent",
+                                    "user"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "owner"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
+                            },
+                            "lasting_days": {
+                              "description": "How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of.",
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lasting_answerable": {
+                              "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "server",
+                            "message",
+                            "options",
+                            "account"
                           ],
                           "additionalProperties": false
                         },
@@ -23383,10 +23727,6 @@
                     "default": false,
                     "type": "boolean"
                   },
-                  "personal_mcp_review_all": {
-                    "default": false,
-                    "type": "boolean"
-                  },
                   "channel_history_days": {
                     "default": 7,
                     "type": "integer",
@@ -23508,7 +23848,6 @@
                   "web_search_domains",
                   "public_web_read",
                   "new_agent_packages",
-                  "personal_mcp_review_all",
                   "channel_history_days",
                   "channel_history_posts",
                   "channel_search",
@@ -29752,10 +30091,6 @@
                     "default": false,
                     "type": "boolean"
                   },
-                  "personal_mcp_review_all": {
-                    "default": false,
-                    "type": "boolean"
-                  },
                   "channel_history_days": {
                     "default": 7,
                     "type": "integer",
@@ -29877,7 +30212,6 @@
                   "web_search_domains",
                   "public_web_read",
                   "new_agent_packages",
-                  "personal_mcp_review_all",
                   "channel_history_days",
                   "channel_history_posts",
                   "channel_search",
@@ -33516,24 +33850,6 @@
         },
         "required": [
           "workspace_id",
-          "receipt_id"
-        ],
-        "additionalProperties": false
-      },
-      "PersonalMcpReviewResponse": {
-        "type": "object",
-        "properties": {
-          "personal_mcp_review_all": {
-            "type": "boolean"
-          },
-          "receipt_id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          }
-        },
-        "required": [
-          "personal_mcp_review_all",
           "receipt_id"
         ],
         "additionalProperties": false
@@ -46109,10 +46425,6 @@
                         "default": false,
                         "type": "boolean"
                       },
-                      "personal_mcp_review_all": {
-                        "default": false,
-                        "type": "boolean"
-                      },
                       "channel_history_days": {
                         "default": 7,
                         "type": "integer",
@@ -46234,7 +46546,6 @@
                       "web_search_domains",
                       "public_web_read",
                       "new_agent_packages",
-                      "personal_mcp_review_all",
                       "channel_history_days",
                       "channel_history_posts",
                       "channel_search",
@@ -63927,6 +64238,51 @@
           "url": {
             "type": "string"
           },
+          "icon": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "brand"
+                  },
+                  "brand": {
+                    "type": "string",
+                    "enum": [
+                      "github",
+                      "slack",
+                      "google_drive"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "brand"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "own"
+                  },
+                  "version": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "kind",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "What the server is drawn with: a service's logo, told by its address, or the icon the server names for itself, read from `/v1/workspace/mcp-servers/{id}/icon`. Absent where there is neither, and from a release before it."
+          },
           "auth_kind": {
             "anyOf": [
               {
@@ -64142,6 +64498,24 @@
                     "type": "null"
                   }
                 ]
+              },
+              "account": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "service_account": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "email",
+                  "service_account"
+                ],
+                "additionalProperties": false,
+                "description": "The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it."
               }
             },
             "required": [
@@ -64343,6 +64717,66 @@
         ],
         "additionalProperties": false
       },
+      "PutMcpServiceAccountRequest": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384,
+            "description": "The whole text of the service account's JSON key file. Its account and private key are kept, the key as a secret that is never sent back."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "McpAccountFolders": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folders",
+          "more"
+        ],
+        "additionalProperties": false
+      },
+      "McpConnectionImpact": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "channels": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "routines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "agents",
+          "channels",
+          "routines"
+        ],
+        "additionalProperties": false
+      },
       "WorkspaceMcpServerList": {
         "type": "object",
         "properties": {
@@ -64362,6 +64796,51 @@
                 },
                 "url": {
                   "type": "string"
+                },
+                "icon": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "brand"
+                        },
+                        "brand": {
+                          "type": "string",
+                          "enum": [
+                            "github",
+                            "slack",
+                            "google_drive"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "brand"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "own"
+                        },
+                        "version": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "version"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "What the server is drawn with: a service's logo, told by its address, or the icon the server names for itself, read from `/v1/workspace/mcp-servers/{id}/icon`. Absent where there is neither, and from a release before it."
                 },
                 "auth_kind": {
                   "anyOf": [
@@ -64578,6 +65057,24 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "account": {
+                      "type": "object",
+                      "properties": {
+                        "email": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "service_account": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "email",
+                        "service_account"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it."
                     }
                   },
                   "required": [
@@ -65942,6 +66439,51 @@
             "type": "string",
             "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
           },
+          "icon": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "brand"
+                  },
+                  "brand": {
+                    "type": "string",
+                    "enum": [
+                      "github",
+                      "slack",
+                      "google_drive"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "brand"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "own"
+                  },
+                  "version": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "kind",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "What the server is drawn with: a service's logo, told by its address, or the icon the server names for itself, read from `/v1/workspace/mcp-servers/{id}/icon`. Absent where there is neither, and from a release before it."
+          },
           "accepted_auth_kinds": {
             "type": "array",
             "items": {
@@ -66040,6 +66582,24 @@
                     "type": "null"
                   }
                 ]
+              },
+              "account": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "service_account": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "email",
+                  "service_account"
+                ],
+                "additionalProperties": false,
+                "description": "The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it."
               }
             },
             "required": [
@@ -66051,6 +66611,9 @@
               "access_expires_at"
             ],
             "additionalProperties": false
+          },
+          "sign_in_ready": {
+            "type": "boolean"
           },
           "bearer_last4": {
             "type": [
@@ -66137,6 +66700,51 @@
                 "name": {
                   "type": "string",
                   "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                },
+                "icon": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "brand"
+                        },
+                        "brand": {
+                          "type": "string",
+                          "enum": [
+                            "github",
+                            "slack",
+                            "google_drive"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "brand"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "own"
+                        },
+                        "version": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "version"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "What the server is drawn with: a service's logo, told by its address, or the icon the server names for itself, read from `/v1/workspace/mcp-servers/{id}/icon`. Absent where there is neither, and from a release before it."
                 },
                 "on": {
                   "type": "boolean"
@@ -66354,6 +66962,27 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "account": {
+                      "type": "object",
+                      "properties": {
+                        "email": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "service_account": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "email",
+                        "service_account"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it."
+                    },
+                    "sign_in_ready": {
+                      "type": "boolean"
                     },
                     "tool_count": {
                       "anyOf": [
@@ -94093,7 +94722,6 @@
                       "slack_guest_enabled": false,
                       "web_fetch_preflight": false,
                       "audit_slack_text_hidden": false,
-                      "personal_mcp_review_all": false,
                       "channel_history_days": 7,
                       "channel_history_posts": 50,
                       "channel_search": true,
@@ -101744,331 +102372,6 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ReenableWorkspaceResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BAD_REQUEST"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "UNAUTHORIZED"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "NOT_FOUND"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "REQUEST_TIMEOUT"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "PAYLOAD_TOO_LARGE"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BACKEND_UNAVAILABLE"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{id}/personal-mcp-review": {
-      "post": {
-        "operationId": "setPersonalMcpReview",
-        "tags": [
-          "Workspace settings"
-        ],
-        "summary": "Hold every personal MCP connection result for its owner's review (admin)",
-        "description": "Off by default. While on, a result a person's own MCP connection produced in a channel is never posted to the thread before that person reviews it: [Allow] is no longer offered, and an [Allow] chosen before it is read as review. DMs and sessions only that person can see post nowhere shared and are not affected. Writes a `set_personal_mcp_review_all` receipt naming who changed it. The current value is `workspace.settings.personal_mcp_review_all` in GET /v1/auth/me. Admins, signed in; API keys are refused, and the caller is refused before the body is read.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
-        "security": [
-          {
-            "cookieSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "The workspace's id.",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
-            "name": "X-Requested-With",
-            "in": "header",
-            "required": false,
-            "description": "Required with a cookie session: the literal `werft-web`.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "werft-web"
-              ]
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "example": {
-                "personal_mcp_review_all": true
-              },
-              "schema": {
-                "$ref": "#/components/schemas/PersonalMcpReviewRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Saved; the setting as it is now and the change's receipt.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "example": {
-                  "personal_mcp_review_all": true,
-                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/PersonalMcpReviewResponse"
                 }
               }
             }
@@ -124779,7 +125082,6 @@
                       "slack_guest_enabled": false,
                       "web_fetch_preflight": false,
                       "audit_slack_text_hidden": false,
-                      "personal_mcp_review_all": false,
                       "channel_history_days": 7,
                       "channel_history_posts": 50,
                       "channel_search": true,
@@ -169448,6 +169750,1095 @@
         }
       }
     },
+    "/v1/workspace/mcp-servers/{id}/service-account": {
+      "put": {
+        "operationId": "putWorkspaceMcpServiceAccount",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Connect a workspace MCP server with a service account",
+        "description": "Admins signed in to the console as a person; never an API key. For Google Drive's MCP server only (another answers 400 `service_account_unsupported`). Send the text of a Google service account's JSON key file (400 `service_account_key_invalid` when it is none). Werft signs its own token requests with the key, as the account itself and never as a person of the domain, and connects only after a search with it was carried out (400 `tool_refused` when it was not). The key is kept as a secret until the connection is removed or replaced, and is never sent back. It takes the place of the workspace's sign-in, whose tokens are deleted and revoked (best effort). Writes a `connect_workspace_mcp_server` receipt naming the account, never the key.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The MCP server's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "key": "The text of the JSON key file"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PutMcpServiceAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The server, connected as the service account.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
+                  "name": "tracker",
+                  "url": "https://mcp.example.com/v1/mcp",
+                  "auth_kind": "oauth",
+                  "accepted_auth_kinds": [
+                    "oauth"
+                  ],
+                  "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
+                  "oauth": {
+                    "issuer": "https://auth.example.com",
+                    "scope": "read:issues write:issues offline_access",
+                    "client_registration": "dcr",
+                    "client_id": "werft-example-client",
+                    "has_client_secret": false,
+                    "dcr_supported": true
+                  },
+                  "bearer": null,
+                  "connection": {
+                    "state": "active",
+                    "reauth_reason": null,
+                    "connected_by": {
+                      "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                      "display_name": "Ada"
+                    },
+                    "connected_at": "2026-11-15T01:00:00.000Z",
+                    "granted_scope": "read:issues write:issues offline_access",
+                    "access_expires_at": "2026-11-15T02:00:00.000Z"
+                  },
+                  "tool_default": "read_only",
+                  "tools": [
+                    {
+                      "name": "search_issues",
+                      "description": "Search issues by text.",
+                      "read_only": true,
+                      "choice": null,
+                      "allowed": true
+                    },
+                    {
+                      "name": "close_issue",
+                      "description": "Close an issue.",
+                      "read_only": false,
+                      "choice": null,
+                      "allowed": false
+                    }
+                  ],
+                  "tools_skipped": 0,
+                  "tools_read_at": "2026-11-15T01:00:01.000Z",
+                  "tools_unlistable": null,
+                  "default_install": true,
+                  "created_by": {
+                    "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                    "display_name": "Ada"
+                  },
+                  "created_at": "2026-11-15T00:59:00.000Z"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceMcpServer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/mcp-servers/{id}/folders": {
+      "get": {
+        "operationId": "listWorkspaceMcpFolders",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "The folders a workspace's Google Drive account sees",
+        "description": "Admins signed in to the console as a person; never an API key. Asks Google Drive now, with the connected account, for the names of up to 20 folders it sees. None is no failure: a folder shared a moment ago can take a while to appear. Another server answers 400 `folders_unsupported`, one that is not connected 400 `not_connected`.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The MCP server's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The folders' names.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "folders": [
+                    "Team documents"
+                  ],
+                  "more": false
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/McpAccountFolders"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/mcp-servers/{id}/impact": {
+      "get": {
+        "operationId": "getWorkspaceMcpImpact",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "What uses the workspace's connection to an MCP server",
+        "description": "Admins signed in to the console as a person; never an API key. Read before disconnecting: the agents the server is on for, their channels and their routines that are on, leaving out the channels where an agent's own account is used in its place.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The MCP server's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "agents": 2,
+                  "channels": 5,
+                  "routines": 3
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/McpConnectionImpact"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/mcp-servers/{id}/icon": {
+      "get": {
+        "operationId": "getWorkspaceMcpServerIcon",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "The icon an MCP server names for itself",
+        "description": "Any member signed in to the console as a person. The PNG, JPEG or WebP the server named in its `initialize` answer, as Werft fetched and stored it when it last read the tools: a browser is never sent to the server. Read `v` from the server's `icon.version`. Only the reader's own browser may keep it, and it asks again before each use (`Cache-Control: private, no-cache` with an `ETag`; 304 when it is unchanged). A server without an icon of its own, an unknown one and another workspace's all answer the same 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The MCP server's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "The icon's `version`. It only keeps a browser from showing an older icon; the answer is always the current one.",
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The icon's bytes.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/jpeg"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/png"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/webp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspace/mcp-servers/{id}/oauth-client": {
       "put": {
         "operationId": "putWorkspaceMcpOAuthClient",
@@ -208946,6 +210337,867 @@
                               "type": "string",
                               "enum": [
                                 "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/mcp/workspace-servers/{server_id}/service-account": {
+      "put": {
+        "operationId": "putAgentMcpServiceAccount",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Connect a workspace MCP server with the agent's service account",
+        "description": "Agent managers signed in to the console as a person; never an API key. For Google Drive's MCP server only (another answers 400 `service_account_unsupported`). Send the text of a Google service account's JSON key file (400 `service_account_key_invalid` when it is none). Werft signs its own token requests with the key, as the account itself and never as a person of the domain, and connects only after a search with it was carried out (400 `tool_refused` when it was not). The key is kept as a secret until the connection is removed or replaced, and is never sent back. The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team, an admin of the agent or a workspace admin, in direct messages and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's. Writes a `connect_workspace_mcp_server` receipt on the agent naming the account, never the key.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The agent's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "key": "The text of the JSON key file"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PutMcpServiceAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Connected; the servers as they are now.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "servers": {
+                    "items": [
+                      {
+                        "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
+                        "name": "tracker",
+                        "on": true,
+                        "state": "active",
+                        "connected_by": {
+                          "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                          "display_name": "Ada"
+                        },
+                        "tool_count": 2,
+                        "tool_default": "read_only",
+                        "tools": [
+                          {
+                            "name": "search_issues",
+                            "read_only": true,
+                            "workspace_allowed": true,
+                            "agent_blocked": false
+                          },
+                          {
+                            "name": "close_issue",
+                            "read_only": false,
+                            "workspace_allowed": false,
+                            "agent_blocked": false
+                          }
+                        ],
+                        "agent_connection": {
+                          "allowed": true,
+                          "workspace_allowed": true,
+                          "accepted_auth_kinds": [
+                            "bearer",
+                            "oauth"
+                          ],
+                          "auth_kind": null,
+                          "bearer_last4": null,
+                          "state": "none",
+                          "reauth_reason": null,
+                          "connected_by": null,
+                          "connected_at": null,
+                          "tool_count": null
+                        }
+                      }
+                    ]
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMcpConnectionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/mcp/workspace-servers/{server_id}/folders": {
+      "get": {
+        "operationId": "listAgentMcpFolders",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "The folders the agent's Google Drive account sees",
+        "description": "Agent managers signed in to the console as a person; never an API key. Asks Google Drive now, with the connected account, for the names of up to 20 folders it sees. None is no failure: a folder shared a moment ago can take a while to appear. Another server answers 400 `folders_unsupported`, one that is not connected 400 `not_connected`.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The agent's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The folders' names.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "folders": [
+                    "Team documents"
+                  ],
+                  "more": false
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/McpAccountFolders"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/mcp/workspace-servers/{server_id}/impact": {
+      "get": {
+        "operationId": "getAgentMcpImpact",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "What uses the agent's own connection to an MCP server",
+        "description": "Agent managers signed in to the console as a person; never an API key. Read before disconnecting: the channels where the agent's own account is used, and the routines that are on in them.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The agent's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "agents": 2,
+                  "channels": 5,
+                  "routines": 3
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/McpConnectionImpact"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
                               ]
                             }
                           }

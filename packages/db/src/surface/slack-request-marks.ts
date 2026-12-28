@@ -131,6 +131,12 @@ export async function reopenSlackRequestMarks(
           AND ${askedSession(sql`l.installation_id`)} = l.session_id)`);
 }
 
+/**
+ * Where a session stands whose work is done and that has only a wait no person
+ * asked for: done, and looked at yet, as a review puts it back to work.
+ */
+export const FOLLOWING = sql.raw("following");
+
 // Where a session stands, in the words its progress message is told by.
 const standing = (db: Database) => {
   const id = expression(sql`e.session_id`);
@@ -144,9 +150,13 @@ const standing = (db: Database) => {
       WHERE sessions.id = e.session_id AND ${sessionNeedsInput(db)})
       THEN 'needs_input' END,
     ${unfinishedTurnMark(id)},
-    (SELECT 'waiting:0:' || aw.target_kind FROM agent_waits aw
+    (SELECT CASE WHEN NOT (aw.follows_reviews AND aw.note IS NULL)
+          THEN 'waiting:0:' || aw.target_kind
+        WHEN (${endedTurnMark(id)}) NOT LIKE '%:cut' THEN '${FOLLOWING}' END
+      FROM agent_waits aw
       WHERE aw.session_id = e.session_id AND aw.state <> 'ended'
-      ORDER BY aw.created_at DESC LIMIT 1),
+      ORDER BY aw.follows_reviews AND aw.note IS NULL, aw.created_at DESC
+      LIMIT 1),
     ${endedTurnMark(id)}, 'queued')`;
 };
 
@@ -167,7 +177,7 @@ const emojiOf = (state: SQL) => sql`CASE
   WHEN ${state} LIKE 'closed:%:abandoned' THEN ${STUCK}
   WHEN ${state} LIKE 'closed:%' THEN ${DONE}
   WHEN ${state} LIKE 'idle:%:cut' THEN ${STUCK}
-  WHEN ${state} LIKE 'idle:%' THEN ${DONE}
+  WHEN ${state} LIKE 'idle:%' OR ${state} = '${FOLLOWING}' THEN ${DONE}
   WHEN ${state} LIKE 'recovery:%' OR ${state} LIKE 'halted:%' THEN ${STUCK}
   WHEN ${state} LIKE 'source_deleted:%' OR ${state} LIKE 'paused:%'
     OR ${state} LIKE 'stopped:%' THEN ${NONE}

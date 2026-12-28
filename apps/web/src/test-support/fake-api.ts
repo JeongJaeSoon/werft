@@ -368,7 +368,6 @@ export function me(
         web_search_domains: null,
         public_web_read: false,
         new_agent_packages: false,
-        personal_mcp_review_all: false,
         channel_history_days: 7,
         channel_history_posts: 50,
         channel_search: true,

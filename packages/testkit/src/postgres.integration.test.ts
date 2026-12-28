@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Pool } from "pg";
 import {
   createTempDatabase,
+  prepareSharedDatabase,
   testDatabaseUrl,
   withTempDatabase,
 } from "./postgres.ts";
@@ -109,4 +110,22 @@ integrationTest(
     }
   },
   30_000,
+);
+
+integrationTest(
+  "two files can prepare the database they share at the same moment",
+  async () => {
+    for (let round = 0; round < 5; round++) {
+      await withTempDatabase(
+        async ({ url }) => {
+          await Promise.all([
+            prepareSharedDatabase(url),
+            prepareSharedDatabase(url),
+          ]);
+        },
+        { migrate: false },
+      );
+    }
+  },
+  120_000,
 );

@@ -1,12 +1,12 @@
-import {
-  type ConversationKind,
-  type ConversationTopicId,
-  type ListAuditTargetsResponse,
-  type PendingRequestKind,
-  type SessionRelation,
-  type SessionShareScope,
-  type SessionStatus,
-  type WorkspaceRole,
+import type {
+  ConversationKind,
+  ConversationTopicId,
+  ListAuditTargetsResponse,
+  PendingRequestKind,
+  SessionRelation,
+  SessionShareScope,
+  SessionStatus,
+  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
   ApprovalPlace,

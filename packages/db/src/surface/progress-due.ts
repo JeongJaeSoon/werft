@@ -136,7 +136,8 @@ export const answererOf = (
     AND pr.resolved_at IS NULL
   ORDER BY pr.kind = 'question' DESC, pr.created_at DESC LIMIT 1`;
 
-// The pull request or thread the agent has a wait open on, by its kind.
+// The pull request or thread the agent has a wait open on, by its kind. One no
+// person asked for leaves the work done as it is.
 export const outsideWaitMark = (link: Expression, session: Expression) => sql`(
   SELECT 'waiting:' || (${lastTurnSequence(session, "ct")}) || ':' || aw.target_kind
     || coalesce(':' || (
@@ -146,6 +147,7 @@ export const outsideWaitMark = (link: Expression, session: Expression) => sql`(
       ORDER BY wr.seq DESC LIMIT 1), '')
   FROM agent_waits aw
   WHERE aw.session_id = ${session} AND aw.state <> 'ended'
+    AND NOT (aw.follows_reviews AND aw.note IS NULL)
   ORDER BY aw.created_at DESC LIMIT 1)`;
 
 const workLocale = sessionNoticeLocale(

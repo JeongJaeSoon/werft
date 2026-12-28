@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  type McpConfirmView,
   type PendingQuestion,
   type RoutineLocalTime,
   routineNoticeText,
@@ -137,6 +138,25 @@ const permission = (
   ...extra,
 });
 
+const confirm = (
+  owner: McpConfirmView["account"]["owner"],
+): McpConfirmView => ({
+  server: "google-drive",
+  message: "The file <!here> is shared. Move it to the trash?",
+  options: [
+    { value: "ALLOW_ONCE", label: "Allow once", kind: "once" },
+    { value: "DENY_ONCE", label: "Deny", kind: "refusal" },
+    {
+      value: "ALLOW_RESOURCE_ALWAYS",
+      label: "Always allow for this file",
+      kind: "lasting",
+    },
+  ],
+  account: { owner },
+  lasting_days: 90,
+});
+const TRASH = { tool: "mcp__google-drive__trash_file", confirm };
+
 describe("Slack payload fixtures: cards", () => {
   test("open request cards in every language", () => {
     const options = (locale: UserLocale) => ({
@@ -145,6 +165,48 @@ describe("Slack payload fixtures: cards", () => {
       linkUrl: LINK,
     });
     expectFixture("prompt-card", {
+      "permission-server-asks": Object.fromEntries(
+        (
+          [
+            ["ko", "workspace"],
+            ["ja", "user"],
+            ["en", "agent"],
+          ] as const
+        ).map(([locale, owner]) => [
+          locale,
+          slackPromptMessage(
+            permission(
+              { fileId: "f1" },
+              { ...TRASH, confirm: TRASH.confirm(owner) },
+            ),
+            options(locale),
+          ),
+        ]),
+      ),
+      // Not Google's, so no option is the plain allow and each may last.
+      "permission-server-asks-its-own": Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackPromptMessage(
+            permission(
+              { fileId: "f1" },
+              {
+                tool: TRASH.tool,
+                confirm: {
+                  server: "docs",
+                  message: "Which copy?",
+                  options: [
+                    { value: "a", label: "The first", kind: "lasting" },
+                    { value: "b", label: "The second", kind: "lasting" },
+                  ],
+                  account: { owner: "agent" },
+                },
+              },
+            ),
+            options(locale),
+          ),
+        ]),
+      ),
       "permission-bash-remember": Object.fromEntries(
         LOCALES.map((locale) => [
           locale,
@@ -337,6 +399,14 @@ describe("Slack payload fixtures: cards", () => {
   test("settled cards: each way a request ends", () => {
     expectFixture("settled-card", {
       "permission-allowed": slackSettledCard(permissionCard({})),
+      "permission-allowed-as-the-server-offers": slackSettledCard(
+        permissionCard({
+          tool: TRASH.tool,
+          input: { fileId: "f1" },
+          confirm: TRASH.confirm("workspace"),
+          choice: "ALLOW_RESOURCE_ALWAYS",
+        }),
+      ),
       "permission-denied-in-a-folder": slackSettledCard(
         permissionCard({ decision: "deny", context: { folder: "payments" } }),
       ),
@@ -551,13 +621,7 @@ describe("Slack payload fixtures: cards", () => {
   });
 
   test("the MCP account question its requester alone sees, in every language", () => {
-    const kinds: McpAskCardKind[] = [
-      "open",
-      "guest",
-      "unknown",
-      "admin",
-      "connect",
-    ];
+    const kinds: McpAskCardKind[] = ["open", "connect"];
     expectFixture(
       "mcp-ask-card",
       Object.fromEntries(

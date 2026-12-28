@@ -39,6 +39,10 @@ import {
 } from "./slack-home-view.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
+import {
+  permissionAnswerOf,
+  permissionResultOf,
+} from "./slack-permission-press.ts";
 import type { PressApp, Pressed, PressHost } from "./slack-press-host.ts";
 import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
 import { type WorkPressDeps, workStopNotice } from "./slack-work-stop.ts";
@@ -103,12 +107,9 @@ const MOVES: ReadonlyMap<string, HomeMove["act"]> = new Map([
   [A.homeRoutineResume, "routine_resume"],
   [A.homeFollowUpStop, "follow_up_stop"],
 ] as const);
-/** The buttons of a permission request's window, as its card has them. */
-const ANSWERS = new Map([
-  [A.permissionAllow, "allowed"],
-  [A.permissionAllowSession, "allowedSession"],
-  [A.permissionDeny, "denied"],
-] as const) as ReadonlyMap<string, "allowed" | "allowedSession" | "denied">;
+/** A button of a permission request's window, which its card has too. */
+const answersRequest = (actionId: string) =>
+  permissionAnswerOf(actionId, {}) !== null;
 
 function parsed<T>(
   schema: { parse(value: unknown): T },
@@ -381,12 +382,12 @@ export function createHomePress(
     );
     const result = outcome.kind === "ok" ? outcome.result : outcome.kind;
     const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
-    const answered = ANSWERS.get(actionId);
+    const answered = permissionAnswerOf(actionId, value);
     await say(
       { ...pressed, viewId: pressed.view.id },
       told.text ??
-        (result === "answered" && answered !== undefined
-          ? copy.settled[answered]
+        (result === "answered" && answered !== null
+          ? copy.settled[permissionResultOf(answered)]
           : copy.already.closed),
       told.linkUrl,
     );
@@ -460,7 +461,7 @@ export function createHomePress(
       await drawAgain(home, pressed, person);
       return result;
     }
-    if (ANSWERS.has(action.action_id)) {
+    if (answersRequest(action.action_id)) {
       const result = await answerRequest(pressed, action.action_id, value);
       await home.redraw(homeAtOf(pressed));
       return result;
@@ -523,7 +524,7 @@ export function createHomePress(
       (OPENS_WINDOW.has(action.action_id) ||
         MOVES.has(action.action_id) ||
         action.action_id === A.homeStopWork ||
-        (ANSWERS.has(action.action_id) &&
+        (answersRequest(action.action_id) &&
           payload.view.callback_id === SLACK_HOME_ANSWER_CALLBACK));
     if (home === undefined || !taken) return host.ok("ignored");
     const botToken = await host.botToken(app.workspaceId, app.slackAppId);

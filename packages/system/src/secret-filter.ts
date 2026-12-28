@@ -13,7 +13,10 @@ import {
   SecretFilterError,
 } from "@94soon/secret-filter";
 import { WERFT_RULES } from "./secret-rules.ts";
-import { valuesAfterNames } from "./values-after-names.ts";
+import {
+  valuesAfterLongerNames,
+  valuesAfterNames,
+} from "./values-after-names.ts";
 
 export { type Found, SecretFilterError };
 export type SecretFilterErrorCode = SecretFilterError["code"];
@@ -66,7 +69,9 @@ const MOST_LENGTH = 16 * 1024 * 1024;
 
 const USES: Record<SecretUse, (item: Found) => boolean> = {
   shapes: (item) => item.class === "key",
-  answer: (item) => item.class !== "guess",
+  // No class says "for people and logs": in a file it would refuse plain code.
+  answer: (item) =>
+    item.class !== "guess" || item.rule === "generic-described-value",
   log: (item) => item.class !== "guess" || item.origin === "config",
   file: (item) => item.origin === "gitleaks" || item.class !== "guess",
   // `bearer-value` takes any characters, those of a pattern that reads the
@@ -85,6 +90,65 @@ const asOfGitleaks = (item: Found): Found =>
     ? { ...item, rule: "generic-api-key", origin: "gitleaks" }
     : item;
 
+/** The most different digits of a UUID that a person made up as an example. */
+const PLACEHOLDER_DIGITS = 7;
+
+const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const WHOLE_UUID = new RegExp(`^${UUID}$`, "i");
+const EACH_UUID = new RegExp(UUID, "gi");
+const UUID_LENGTH = 36;
+
+/**
+ * Whether what was found is an example's UUID. It refuses no push and no file;
+ * a text for people and a log hide it all the same.
+ */
+const isPlaceholder = (found: string): boolean =>
+  WHOLE_UUID.test(found) &&
+  new Set(found.toLowerCase().replaceAll("-", "")).size <= PLACEHOLDER_DIGITS;
+
+/**
+ * What refuses a push or a file: `found` but for the placeholders. A rule reads
+ * no further than one, so the text is searched again with a plain word in their
+ * places.
+ */
+function refusedIn(
+  text: string,
+  found: Found[],
+  searched: (text: string) => Found[],
+): Found[] {
+  const refuses = ({ start, end }: Found) =>
+    !isPlaceholder(text.slice(start, end));
+  const kept = found.filter(refuses);
+  // The word is one character, so a place in `read` is one in `text` once the
+  // words before it have their length back.
+  const words: number[] = [];
+  const read = text.replace(EACH_UUID, (uuid, at: number) => {
+    if (!isPlaceholder(uuid)) return uuid;
+    words.push(at - words.length * (UUID_LENGTH - 1));
+    return "x";
+  });
+  if (words.length === 0) return kept;
+  const inText = (at: number): number => {
+    let low = 0;
+    for (let high = words.length; low < high; ) {
+      const middle = (low + high) >> 1;
+      if ((words[middle] ?? 0) < at) low = middle + 1;
+      else high = middle;
+    }
+    return at + low * (UUID_LENGTH - 1);
+  };
+  const placeOf = ({ rule, start, end }: Found) => `${rule} ${start} ${end}`;
+  const known = new Set(kept.map(placeOf));
+  const more = searched(read)
+    .map((item) => ({
+      ...item,
+      start: inText(item.start),
+      end: inText(item.end),
+    }))
+    .filter((item) => refuses(item) && !known.has(placeOf(item)));
+  return byStart([...kept, ...more]);
+}
+
 let held: Filter | undefined;
 let literalFilter: Filter | undefined;
 
@@ -98,46 +162,51 @@ function filterOfWerft(): Filter {
   return held;
 }
 
-let shared: { left: number } | undefined;
+/** Where `threadWorkMs` stands when the limit of `inOneLimit` is reached. */
+let sharedEnd: number | undefined;
 
 /**
  * Runs `run` with one limit for all the searches it makes that name none of
- * their own, for a value of many texts. Past it they throw as one search does.
+ * their own, for a value of many texts. Past it they throw as one search does,
+ * before they start. What `run` works between them counts as well.
  */
 export function inOneLimit<T>(run: () => T, limitMs = INLINE_LIMIT_MS): T {
-  if (shared !== undefined) return run();
-  shared = { left: limitMs };
+  if (sharedEnd !== undefined) return run();
+  // Loading the rules, once, is no work of the texts.
+  filterOfWerft();
+  sharedEnd = threadWorkMs() + limitMs;
   try {
     return run();
   } finally {
-    shared = undefined;
+    sharedEnd = undefined;
   }
 }
+
+/** Whether a search made now would throw before it starts: the limit is spent. */
+export const isTimeSpent = (): boolean =>
+  sharedEnd !== undefined && threadWorkMs() >= sharedEnd;
 
 function searchInline(text: string, options: FindOptions): Found[] {
   if (text.length > MOST_LENGTH) {
     throw new SecretFilterError("INPUT_TOO_LARGE", "the text is too long");
   }
   const by = filterOfWerft();
-  const budget = shared ?? { left: INLINE_LIMIT_MS };
+  const end = sharedEnd ?? threadWorkMs() + INLINE_LIMIT_MS;
   for (let tries = 1; ; tries++) {
-    if (budget.left <= 0) {
+    const before = threadWorkMs();
+    const left = end - before;
+    if (left <= 0) {
       throw new SecretFilterError("TIME_LIMIT", "no time is left for the text");
     }
     // The package goes by the clock on the wall, so a stop of the machine runs
     // it out too. What the thread worked meanwhile tells the two apart.
     const limit =
-      text.length <= SHORT_TEXT
-        ? Math.max(SHORT_TEXT_LIMIT_MS, budget.left)
-        : budget.left;
-    const before = threadWorkMs();
+      text.length <= SHORT_TEXT ? Math.max(SHORT_TEXT_LIMIT_MS, left) : left;
     try {
       return search(by, text, { ...options, timeLimitMs: limit });
     } catch (error) {
       const heldUp = ranOutOfTime(error) && threadWorkMs() - before < limit / 2;
       if (!heldUp || tries === TRIES) throw error;
-    } finally {
-      budget.left -= threadWorkMs() - before;
     }
   }
 }
@@ -217,26 +286,44 @@ export function findSecrets(
     if (known === undefined) elsewhere.missing.push(query);
     return known ?? [];
   }
-  const found = (
-    timeLimitMs === undefined
-      ? searchInline(text, where)
-      : search(filterOfWerft(), text, { ...where, timeLimitMs })
-  ).map(asOfGitleaks);
-  const tokens = byStart(found.filter(({ rule }) => NARROWER[rule]));
-  const taken = found.filter(
-    (item) => USES[use](item) && !echoes(item, tokens),
-  );
-  if (use !== "answer" && use !== "log") return taken;
+  const searched = (read: string): Found[] => {
+    const found = (
+      timeLimitMs === undefined
+        ? searchInline(read, where)
+        : search(filterOfWerft(), read, { ...where, timeLimitMs })
+    ).map(asOfGitleaks);
+    const tokens = byStart(found.filter(({ rule }) => NARROWER[rule]));
+    return found.filter((item) => USES[use](item) && !echoes(item, tokens));
+  };
+  const taken = searched(text);
+  if (use === "code" || use === "file") return refusedIn(text, taken, searched);
+  if (use === "shapes") return taken;
   const sorted = byStart(taken);
-  const others: Found[] = [];
+  // A run of characters is judged as a whole, so what the rule for longer names
+  // found in one is not taken out of it here.
+  const behindNames = foundBehind(
+    text,
+    valuesAfterNames(
+      text,
+      sorted.filter(({ rule }) => rule !== "generic-described-value"),
+    ),
+  );
+  const known = byStart([...sorted, ...behindNames]);
+  const behindLonger = foundBehind(text, valuesAfterLongerNames(text, known));
+  return byStart([...known, ...behindLonger]);
+}
+
+/** `places`, which come by their start, as findings. */
+function foundBehind(text: string, places: Iterable<Place>): Found[] {
+  const found: Found[] = [];
   let line = 1;
   let lineEnd = text.indexOf("\n");
-  for (const place of valuesAfterNames(text, sorted)) {
+  for (const place of places) {
     while (lineEnd !== -1 && lineEnd < place.start) {
       line += 1;
       lineEnd = text.indexOf("\n", lineEnd + 1);
     }
-    others.push({
+    found.push({
       ...place,
       rule: "value-after-name",
       name: "Random characters behind a secret name",
@@ -245,7 +332,7 @@ export function findSecrets(
       line,
     });
   }
-  return others.length === 0 ? taken : byStart([...sorted, ...others]);
+  return found;
 }
 
 export const byStart = (found: readonly Found[]): Found[] =>

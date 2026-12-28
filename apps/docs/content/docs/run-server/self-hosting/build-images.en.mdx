@@ -80,6 +80,7 @@ The worker image includes the engine and the tools below. The console shows thei
 - Python: Python 3, `pip`, `venv`, and document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`)
 - Go, `make`, `gcc`, `g++`, and the Node.js and Python headers that npm and Python packages with native parts need to build from source
 - `git`, `gh`, `curl`, `jq`, and `pdftotext`/`pdftoppm` (`poppler-utils`)
+- Fonts: [Sarasa UI J](https://github.com/be5invis/Sarasa-Gothic) Regular and Bold for Korean and Japanese (`/usr/share/fonts/truetype/sarasa`), and `fc-list` to find them. The license is the [SIL Open Font License 1.1](https://github.com/be5invis/Sarasa-Gothic/blob/v1.0.44/LICENSE), which allows shipping the font in an image and embedding it in a PDF. Its text is in the image at `/usr/local/share/doc/sarasa/LICENSE`.
 
 A vulnerability scanner run on the worker image reports advisories for the `tar` inside npm (`/usr/local/lib/node_modules/npm/node_modules/tar`). Werft ships npm as released, and no npm release carries a fixed `tar` yet. This `tar` runs only inside a worker, when a session uses `npm`; Werft's servers do not use it. Werft's own image scan excepts only the advisories already known, only in this place, and only until 2027-01-31. A new advisory, or a `tar` anywhere else, still fails it.
 

@@ -31,9 +31,18 @@ export type PullRequestWritable = Pick<
   "maxBodyLength" | "createPullRequest" | "updatePullRequest"
 >;
 
-export type PullRequestMergeable = Pick<GitHubApi, "mergePullRequest">;
+export type PullRequestMergeable = Pick<
+  GitHubApi,
+  "getMergeConditions" | "mergePullRequest"
+>;
 
 export type Commentable = Pick<GitHubApi, "maxBodyLength" | "upsertComment">;
+
+/** Comments on a line, as a review leaves them, answered where they are. */
+export type ReviewCommentRepliable = Pick<
+  GitHubApi,
+  "maxBodyLength" | "replyToReviewComment"
+>;
 
 export type Reviewable = Pick<GitHubApi, "maxBodyLength" | "submitReview">;
 
@@ -49,7 +58,7 @@ export type WorkflowRunnable = Pick<
 /** The reviews a pull request has, and what their authors may do in its repository. */
 export type ReviewReadable = Pick<
   GitHubApi,
-  "listPullRequestReviews" | "getRepositoryPermission"
+  "listPullRequestReviews" | "reviewHasComments" | "getRepositoryPermission"
 >;
 
 /** What changed in a repository since someone last looked. */

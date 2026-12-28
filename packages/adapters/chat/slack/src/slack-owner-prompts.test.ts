@@ -33,7 +33,7 @@ const owned: SurfaceOwnerPrompt = {
   sources: null,
   sourcesTurn: null,
   requesterSlackUserId: "U0OWNER",
-  hold: "sensitive",
+  accountServers: ["linear"],
   prompt: {
     kind: "permission",
     requestId: "toolu_1",
@@ -117,6 +117,10 @@ describe("an attached session's card", () => {
     } as SurfaceOwnerPrompt["prompt"];
     const { rows } = await ownerRows({ ...owned, prompt });
     expect(rows[0]?.body.text).toStartWith("Post this answer to the thread?");
+    // Over the line the post itself will carry.
+    expect(JSON.stringify(rows[0]?.body.blocks)).toContain(
+      "Used <@U0OWNER>'s linear account",
+    );
     const there = await ownerRows({
       ...owned,
       prompt,

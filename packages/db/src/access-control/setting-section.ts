@@ -16,7 +16,6 @@ import {
   createPostgresAuditSlackTextSetting,
   createPostgresChannelReadingSetting,
   createPostgresNewAgentPackagesSetting,
-  createPostgresPersonalMcpReviewSetting,
   createPostgresPublicWebReadSetting,
   createPostgresSharedChannelsSetting,
   createPostgresWebFetchPreflightSetting,
@@ -107,16 +106,6 @@ export const workspaceSettingsSection: SettingValueSection<Database> = {
           await createPostgresWebFetchPreflightSetting(tx).setWebFetchPreflight(
             { ...by, enabled: after.web_fetch_preflight },
           ),
-        ),
-      );
-    }
-    if (any("personal_mcp_review_all")) {
-      receipts.push(
-        written(
-          await createPostgresPersonalMcpReviewSetting(tx).setReviewAll({
-            ...by,
-            enabled: after.personal_mcp_review_all,
-          }),
         ),
       );
     }
