@@ -1,3 +1,8 @@
+import {
+  type McpConfirmReply,
+  mcpConfirmReplyOf,
+  namesOnly,
+} from "@werft-ai/system/mcp-confirm";
 import { ENGINE_QUERY, PROVIDER_PATHS } from "./granted-request.ts";
 import { packagePathOf } from "./package-security/package-age.ts";
 import { AGED_REGISTRIES } from "./package-security/package-age-registries.ts";
@@ -6,6 +11,8 @@ import type { EgressPurpose } from "./purposes.ts";
 export type CredentialRoute = {
   purpose: EgressPurpose;
   server?: string;
+  /** mcp only: another server the registered one stands for. */
+  part?: string;
   /** repository only: the catalog id the path named, for another repository. */
   repository?: string;
   /** repository only: a push, which the API takes and checks itself. */
@@ -36,6 +43,10 @@ const OBJECT_STORE_PREFIX = "/object-store";
 // The streamable HTTP transport's three methods, on the server's one URL.
 const MCP_METHODS = new Set(["POST", "GET", "DELETE"]);
 export const MCP_PATH = /^\/mcp\/([a-z0-9](?:[a-z0-9-]|_(?!_)){0,31})$/;
+// The parts a registered server may stand for. Which address each one is, and
+// whether this server has it, is the authorizer's to say.
+const MCP_PART_PATH =
+  /^(\/mcp\/[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31})\/(docs|sheets)$/;
 /** Where a push grant sends it: a path on the authorizer's own listener. */
 export const GIT_PUSH_PATH = /^\/git-push\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 // `/repository/...`, the session's own repository, or `/repository/<id>/...`,
@@ -99,10 +110,17 @@ export function routeOf(
       search,
     };
   }
-  const server = MCP_PATH.exec(pathname)?.[1];
+  const [, whole = pathname, part] = MCP_PART_PATH.exec(pathname) ?? [];
+  const server = MCP_PATH.exec(whole)?.[1];
   if (server !== undefined) {
     return MCP_METHODS.has(method) && search === ""
-      ? { purpose: "mcp", server, path: "", search }
+      ? {
+          purpose: "mcp",
+          server,
+          ...(part === undefined ? {} : { part }),
+          path: "",
+          search,
+        }
       : null;
   }
   const packages = PACKAGES_PATH.exec(pathname);
@@ -319,13 +337,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// A key another parser could read as one of these (a case-insensitive
-// one, say) would let the upstream act on a method the authorizer never saw.
-function hasLookalike(record: Record<string, unknown>, keys: string[]) {
-  return Object.keys(record).some((key) => {
-    const lower = key.toLowerCase();
-    return keys.includes(lower) && key !== lower;
-  });
+const REQUEST_NAMES = ["jsonrpc", "id", "method", "params"];
+const RESPONSE_NAMES = ["jsonrpc", "id", "result", "error"];
+/** What a client answers a ping, a roots listing and a refused question with. */
+const RESULT_NAMES = ["_meta", "roots", "action", "content"];
+
+/** A response that gives the server nothing a person has to agree to. */
+function answersPlainly(message: Record<string, unknown>): boolean {
+  const { result, error } = message;
+  if (!namesOnly(message, RESPONSE_NAMES)) return false;
+  if (result === undefined) return isRecord(error);
+  return (
+    error === undefined &&
+    isRecord(result) &&
+    namesOnly(result, RESULT_NAMES) &&
+    (!Object.hasOwn(result, "action") ||
+      result.action === "decline" ||
+      result.action === "cancel")
+  );
 }
 
 /**
@@ -333,11 +362,14 @@ function hasLookalike(record: Record<string, unknown>, keys: string[]) {
  * re-serialized, so a duplicate key the authorizer's parse dropped never
  * reaches a parser that keeps the other one. One message only; a batch
  * could hide a refused call among allowed ones. A response to the server
- * (no method) passes as nulls. null for a body that is none of these.
+ * (no method) passes as nulls, but not one that accepts what the server
+ * asked a person: that answer goes only with the call it is for, as
+ * `confirm`, where the authorizer can look for who gave it. null for a body
+ * that is none of these, or that holds a name not known here.
  */
 export function mcpCallOf(
   body: Uint8Array,
-): { call: McpCall; body: Uint8Array } | null {
+): { call: McpCall; confirm?: McpConfirmReply; body: Uint8Array } | null {
   let message: unknown;
   try {
     message = JSON.parse(
@@ -346,21 +378,27 @@ export function mcpCallOf(
   } catch {
     return null;
   }
-  if (!isRecord(message) || hasLookalike(message, ["method", "params"])) {
-    return null;
-  }
+  if (!isRecord(message)) return null;
   const { method, params } = message;
   const canonical = new TextEncoder().encode(JSON.stringify(message));
-  if (method === undefined) {
-    return { call: { method: null, tool: null }, body: canonical };
+  if (!Object.hasOwn(message, "method")) {
+    return answersPlainly(message)
+      ? { call: { method: null, tool: null }, body: canonical }
+      : null;
   }
+  if (!namesOnly(message, REQUEST_NAMES)) return null;
   if (typeof method !== "string" || method === "") return null;
   if (method !== "tools/call") {
     return { call: { method, tool: null }, body: canonical };
   }
-  if (!isRecord(params) || hasLookalike(params, ["name"])) return null;
+  if (!isRecord(params)) return null;
   const { name } = params;
-  return typeof name === "string" && name !== ""
-    ? { call: { method, tool: name }, body: canonical }
-    : null;
+  if (typeof name !== "string" || name === "") return null;
+  const confirm = mcpConfirmReplyOf(name, params);
+  if (confirm === "unreadable") return null;
+  return {
+    call: { method, tool: name },
+    ...(confirm === null ? {} : { confirm }),
+    body: canonical,
+  };
 }

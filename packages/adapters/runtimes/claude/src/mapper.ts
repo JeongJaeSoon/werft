@@ -38,12 +38,13 @@ const CHECK_LIMIT_MS = 2_000;
  * ran (TurnLedger.notRun): its result event is marked `not_run`.
  */
 export function frameFromNativeMessage(
-  message: NativeSdkMessage,
+  native: NativeSdkMessage,
   correlationId: string,
   cursor: string,
   toolDescriptions?: ReadonlyMap<string, string>,
   notRun?: (toolUseId: string) => boolean,
 ): AgentFrame {
+  const message = native.type === "user" ? withoutFileBytes(native) : native;
   const envelope: NativeEnvelope = {
     correlation_id: correlationId,
     message: sanitizeNativeMessage(message),
@@ -65,6 +66,28 @@ export function frameFromNativeMessage(
     events,
     ...(masked === 0 ? {} : { maskedSecrets: masked }),
   };
+}
+
+/**
+ * `value` with each picture or document a tool returned as its kind and size,
+ * such as `[PNG 358 KB]`: the model has the bytes, and no reader of an event
+ * shows them.
+ */
+function withoutFileBytes<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutFileBytes) as T;
+  const block = record(value);
+  if (block === undefined) return value;
+  const source = record(block.source);
+  if (source?.type === "base64" && typeof source.data === "string") {
+    const kind = String(source.media_type).split("/").at(-1)?.toUpperCase();
+    const kilobytes = Math.ceil(
+      Buffer.byteLength(source.data, "base64") / 1024,
+    );
+    return { type: "text", text: `[${kind} ${kilobytes} KB]` } as T;
+  }
+  return Object.fromEntries(
+    Object.entries(block).map(([key, item]) => [key, withoutFileBytes(item)]),
+  ) as T;
 }
 
 /**
@@ -247,12 +270,17 @@ export function approvalView(
   return questions === null
     ? {
         kind: "permission",
-        display: inOneLimit(() => maskForReader(input), CHECK_LIMIT_MS),
+        display: personView(input),
       }
     : {
         kind: "question",
         questions: inOneLimit(() => maskAnswer(questions), CHECK_LIMIT_MS),
       };
+}
+
+/** Throws `SecretFilterError` when a text in it could not be checked. */
+export function personView<T>(value: T): T {
+  return inOneLimit(() => maskForReader(value), CHECK_LIMIT_MS);
 }
 
 /**

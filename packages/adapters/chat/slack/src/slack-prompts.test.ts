@@ -103,6 +103,63 @@ describe("Slack prompt cards", () => {
     );
   });
 
+  describe("what a call's MCP server asks", () => {
+    const TRASH = "mcp__google-drive__trash_file";
+    const card = (
+      confirm: { message?: string; label?: string },
+      locale: UserLocale = "en",
+    ) =>
+      JSON.stringify(
+        slackPromptMessage(
+          permission(
+            { fileId: "f1" },
+            {
+              tool: TRASH,
+              confirm: {
+                server: "google-drive",
+                message: confirm.message ?? "Move it to the trash?",
+                options: [
+                  { value: "ALLOW_ONCE", label: "Allow once", kind: "once" },
+                  {
+                    value: "ALLOW_FILE",
+                    label: confirm.label ?? "Always allow",
+                    kind: "lasting",
+                  },
+                ],
+                account: { owner: "workspace" },
+                lasting_days: 90,
+              },
+            },
+          ),
+          { locale, requesterSlackUserId: "U0ASKER", linkUrl: LINK },
+        ).blocks,
+      );
+
+    test("spells out letters that cannot be seen, in its words and in an option", () => {
+      const said = card({ message: "Move a\u202eb?" });
+      expect(said).not.toContain("\u202e");
+      expect(said).toContain("a\\\\u{202e}b");
+      const offered = card({ label: "Always\u200b allow" });
+      expect(offered).not.toContain("\u200b");
+      expect(offered).toContain("Always\\\\u{200b} allow");
+    });
+
+    test("says so where its words or an option are longer than Slack shows", () => {
+      const copies = {
+        ko: "여기서는 글이 잘렸어요. 전체는 웹에서 볼 수 있어요.",
+        en: "The text is cut here. The web shows all of it.",
+        ja: "ここでは文が途中で切れています。全文はWebで確認できます。",
+      } as const;
+      for (const locale of USER_LOCALE_VALUES) {
+        const cut = copies[locale];
+        expect(card({ message: "a".repeat(3_000) }, locale)).not.toContain(cut);
+        expect(card({ message: "a".repeat(3_001) }, locale)).toContain(cut);
+        expect(card({ label: "a".repeat(75) }, locale)).not.toContain(cut);
+        expect(card({ label: "a".repeat(76) }, locale)).toContain(cut);
+      }
+    });
+  });
+
   describe("allow for the session", () => {
     const rule = { toolName: "Bash", ruleContent: "git status:*" };
     const actionsOf = (blocks: unknown[]) =>

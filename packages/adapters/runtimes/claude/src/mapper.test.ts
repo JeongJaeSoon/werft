@@ -122,6 +122,47 @@ describe("native SDK message mapping", () => {
     expect(JSON.stringify(frame.envelope)).not.toContain("not_run");
   });
 
+  test("a result keeps the kind and size of a file in it instead of the file, and its texts whole", () => {
+    const file = (type: string, mediaType: string, bytes: number) => ({
+      type,
+      source: {
+        type: "base64",
+        media_type: mediaType,
+        data: Buffer.alloc(bytes, 7).toString("base64"),
+      },
+    });
+    const text = { type: "text", text: "page one\n".repeat(20_000) };
+    const [event] = frameFromNativeMessage(
+      {
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_read",
+              content: [
+                text,
+                file("image", "image/jpeg", 358 * 1024),
+                file("document", "application/pdf", 700),
+              ],
+            },
+          ],
+        },
+      },
+      "correlation-1",
+      "cursor",
+    ).events;
+    expect(event?.data).toEqual({
+      type: "tool_result",
+      tool_use_id: "toolu_read",
+      content: [
+        text,
+        { type: "text", text: "[JPEG 358 KB]" },
+        { type: "text", text: "[PDF 1 KB]" },
+      ],
+    });
+  });
+
   test("a user message's text, the notice a resume puts ahead of its input included, is no event: what the person wrote is shown from the turn", () => {
     const frame = frameFromNativeMessage(
       {

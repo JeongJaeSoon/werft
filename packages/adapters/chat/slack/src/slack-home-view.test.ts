@@ -195,7 +195,7 @@ describe("the Home tab of a confirmed person", () => {
           pressed("끄기", "home.follow_up_stop", JSON.stringify({ t: T1 })),
         ),
         { type: "divider" },
-        mrkdwn("*내 계정 연결*", pressed("관리", "home.accounts", "open")),
+        mrkdwn("*연동 계정*", pressed("관리", "home.accounts", "open")),
         mrkdwn("Slack · 연결됨 · 정서윤"),
         mrkdwn("GitHub · 연결 안 됨", opens("연결", CONNECT)),
         {
@@ -351,7 +351,7 @@ describe("the Home tab of a confirmed person", () => {
         }),
       ),
     ).toEqual([
-      "*내 계정 연결*",
+      "*연동 계정*",
       "Slack · 연결됨",
       "GitHub · 연결됨 · seoyun",
       `연결된 채널 <#C0PAY> <#C0DEPLOY> · <${SETTINGS}|채널에 추가>`,
@@ -589,7 +589,7 @@ describe("the accounts on the Home tab", () => {
   test("the window names each account, and links or unlinks it", () => {
     expect(window(accountsOf("정서윤"))).toEqual({
       type: "modal",
-      title: { type: "plain_text", text: "내 계정 연결", emoji: false },
+      title: { type: "plain_text", text: "연동 계정", emoji: false },
       close: { type: "plain_text", text: "닫기", emoji: false },
       blocks: [
         mrkdwn(
