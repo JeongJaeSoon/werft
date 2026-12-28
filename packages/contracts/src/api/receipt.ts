@@ -402,6 +402,14 @@ export const RECEIPT_OPERATION_VALUES = [
   // the person acknowledged an internal-network address.
   "allow_egress_destination",
   "remove_egress_destination",
+  // A masking rule added, changed or deleted on the settings screen: its name
+  // and what of it changed, never its pattern.
+  "create_masking_rule",
+  "update_masking_rule",
+  "delete_masking_rule",
+  // The company repository's rule file was taken into use, or is gone: the
+  // repository, the commit and the names of the rules that changed.
+  "apply_masking_rule_file",
   // An agent's admin asked to allow a host:port the agent was refused: the
   // request, the agent, whether it opened the request or joined the open
   // one, and the recorded refusals it was asked on.

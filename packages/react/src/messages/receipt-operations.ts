@@ -225,6 +225,10 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_skill_default_install: "Change whether new agents start with a skill",
   allow_egress_destination: "Add an allowed address",
   remove_egress_destination: "Remove an allowed address",
+  create_masking_rule: "Add a masking rule",
+  update_masking_rule: "Change a masking rule",
+  delete_masking_rule: "Delete a masking rule",
+  apply_masking_rule_file: "Apply the company repository's masking rules",
   request_egress_destination: "Ask to allow a refused address",
   decide_egress_request: "Decide an address request",
   revoke_egress_token:
@@ -500,6 +504,10 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
     "新しいエージェントへのスキルの標準インストールの変更",
   allow_egress_destination: "許可したアドレスの追加",
   remove_egress_destination: "許可したアドレスの削除",
+  create_masking_rule: "マスキングルールの追加",
+  update_masking_rule: "マスキングルールの変更",
+  delete_masking_rule: "マスキングルールの削除",
+  apply_masking_rule_file: "会社リポジトリのマスキングルールの適用",
   request_egress_destination: "ブロックされたアドレスの許可申請",
   decide_egress_request: "アドレス許可申請の処理",
   revoke_egress_token:
