@@ -95,6 +95,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { errorOf } from "../testing/api-error.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import { authorizerError } from "../testing/listener-refusal.ts";
+import { wireAgentStatus } from "../wiring/agent-status.ts";
 import { wireWerftMcpStores } from "../wiring/werft-mcp.ts";
 import {
   createEgressAuthorizer,
@@ -223,6 +224,16 @@ beforeEach(async () => {
         guests: { guestsIn: async () => "unknown" },
       },
     },
+  ).concat(
+    wireAgentStatus({
+      db,
+      consoleOrigin: null,
+      readers: { settle: async () => {} },
+      authorization,
+      version: WERFT_VERSION,
+      objectStoreUrl: null,
+      minReleaseAgeDays: async () => 7,
+    }).part,
   );
   const store = createPostgresGitHubMcpStore(db);
   gateway = createWorkerGateway({
@@ -288,6 +299,16 @@ beforeEach(async () => {
 afterEach(async () => {
   await client.close();
 });
+
+/** The session shown to its starter alone. */
+const readAlone = (sessionId: string, workspaceId: string) =>
+  db
+    .insert(schema.sessionShares)
+    .values({ sessionId, ownerId: workspaceId, workspaceId, scope: "private" })
+    .onConflictDoUpdate({
+      target: schema.sessionShares.sessionId,
+      set: { scope: "private" },
+    });
 
 async function seeded(
   options: {
@@ -1625,7 +1646,7 @@ describe("the built-in werft MCP server on stored rows", () => {
   });
 
   test("its status tool reads the session's own rows, names them to the workspace's owner, and returns no secret", async () => {
-    const { agentId, token } = await seeded({
+    const { agentId, claim, token } = await seeded({
       github: settings(),
       werft: true,
     });
@@ -1635,6 +1656,7 @@ describe("the built-in werft MCP server on stored rows", () => {
       .where(eq(schema.agents.id, agentId));
     if (agent === undefined) throw new Error("no agent");
     const { workspaceId } = agent;
+    await readAlone(claim.session_id, workspaceId);
     // Secret-shaped values in every column next to what the tool reads.
     const secret = (what: string) =>
       `werft-test-secret-${what}-${randomUUID()}`;
@@ -1845,7 +1867,7 @@ describe("the built-in werft MCP server on stored rows", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "get_status", arguments: {} },
+        params: { name: "get_status", arguments: { about: "connections" } },
       },
       "werft",
     );
@@ -1862,8 +1884,8 @@ describe("the built-in werft MCP server on stored rows", () => {
     // The session's starter owns the workspace: every name but the private
     // channel's, which only a member of it sees once a session came from it.
     expect(result.structuredContent).toMatchObject({
-      werft: { version: WERFT_VERSION },
-      details: "shown",
+      werft_version: WERFT_VERSION,
+      names: "shown",
       github: {
         state: "connected",
         app: "connected",
@@ -1873,7 +1895,6 @@ describe("the built-in werft MCP server on stored rows", () => {
       slack: {
         state: "connected",
         app: "connected",
-        identity: "connected",
         channels: [
           { id: "C0PUBLIC", name: "general", private: false, listen: "free" },
         ],
@@ -1900,6 +1921,7 @@ describe("the built-in werft MCP server on stored rows", () => {
       .from(schema.agents)
       .where(eq(schema.agents.id, agentId));
     if (agent === undefined) throw new Error("no agent");
+    await readAlone(claim.session_id, agent.workspaceId);
     const outsider = randomUUID();
     await db.insert(schema.users).values({
       id: outsider,
@@ -1912,7 +1934,7 @@ describe("the built-in werft MCP server on stored rows", () => {
       userId: outsider,
       role: "member",
     });
-    const detailsFor = async (requester: {
+    const namesFor = async (requester: {
       kind: string;
       id: string;
       auth: unknown;
@@ -1931,13 +1953,13 @@ describe("the built-in werft MCP server on stored rows", () => {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "get_status", arguments: {} },
+          params: { name: "get_status", arguments: { about: "connections" } },
         },
         "werft",
       );
       return (
-        called.body as { result: { structuredContent: { details: string } } }
-      ).result.structuredContent.details;
+        called.body as { result: { structuredContent: { names: string } } }
+      ).result.structuredContent.names;
     };
     const [turn] = await db
       .select({
@@ -1948,20 +1970,27 @@ describe("the built-in werft MCP server on stored rows", () => {
       .where(eq(schema.turns.sessionId, claim.session_id));
     if (turn?.id == null) throw new Error("no turn");
     const starter = turn.id;
+    expect(await namesFor({ kind: "user", id: starter, auth: turn.auth })).toBe(
+      "shown",
+    );
     expect(
-      await detailsFor({ kind: "user", id: starter, auth: turn.auth }),
-    ).toBe("shown");
-    expect(
-      await detailsFor({ kind: "user", id: outsider, auth: turn.auth }),
+      await namesFor({ kind: "user", id: outsider, auth: turn.auth }),
     ).toBe("hidden");
     // A push follow-up acts for its root's requester, not the approver.
     expect(
-      await detailsFor({
+      await namesFor({
         kind: "user",
         id: starter,
         auth: {
           method: "push_decision",
-          root: { requester_kind: "user", requester_id: outsider },
+          push_request_id: randomUUID(),
+          decision: "approve",
+          root: {
+            requester_kind: "user",
+            requester_id: outsider,
+            requester_auth: null,
+            via: [],
+          },
         },
       }),
     ).toBe("hidden");

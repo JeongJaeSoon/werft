@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import type {
+  ConversationTurnId,
+  HandoffId,
+  SessionId,
+} from "@werft-ai/contracts";
 import type { StoredWork } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -188,6 +192,7 @@ describe("what an agent was told of its other work", () => {
       agentId,
       audiences: [expect.objectContaining({ kind: "person", userId: asker })],
       askers: [asker],
+      handed: false,
     });
     const routine = await running(
       {},
@@ -206,5 +211,35 @@ describe("what an agent was told of its other work", () => {
       "person",
       "members",
     ]);
+  });
+
+  test("[보안] work another agent handed on is known as such, given by a session or in a conversation", async () => {
+    const giver = await running();
+    for (const from of [
+      { giverSessionId: giver.sessionId as SessionId, giverTurnSequence: 1 },
+      {
+        giverTopicId: randomUUID(),
+        giverTurnId: randomUUID(),
+        giverSourceTs: "100.0",
+        conversationId,
+      },
+    ]) {
+      const receiver = await running();
+      await db.insert(schema.agentHandoffs).values({
+        id: randomUUID() as HandoffId,
+        workspaceId: ws,
+        giverAgentId: randomUUID(),
+        receiverAgentId: agentId,
+        sendKey: randomUUID(),
+        askedByUserId: asker,
+        personWroteAt: new Date(),
+        receiverSessionId: receiver.sessionId as SessionId,
+        openedAt: new Date(),
+        state: "working",
+        ...from,
+      });
+      expect((await store().callingTurn(receiver))?.handed).toBe(true);
+    }
+    expect((await store().callingTurn(giver))?.handed).toBe(false);
   });
 });

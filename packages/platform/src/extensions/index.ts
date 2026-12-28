@@ -3,12 +3,14 @@
 
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
+  type EveryTurnToolName,
   errorResult,
   FIND_WORK_TOOL,
   type FindWorkPlace,
   type FoundWork,
-  findWorkDefinition,
   findWorkTool,
+  type StatusToolDeps,
+  statusTool,
   THREAD_POST_REQUEST_TOOL,
   toolInputSchema,
   WERFT_MCP_METHODS,

@@ -2,9 +2,14 @@ import type {
   ConversationHandoffTool,
   ConversationRuntimeTurn,
 } from "@werft-ai/contracts";
-import { findWorkTool } from "../extensions/index.ts";
+import {
+  findWorkTool,
+  type StatusToolDeps,
+  statusTool,
+} from "../extensions/index.ts";
 import {
   type AgentWorkFinder,
+  aloneThere,
   outsidersRead,
   type PrivateChannelReader,
   personViewer,
@@ -41,22 +46,88 @@ export function withEveryTurnTools<
     : { ...turn, handoff_tools: [...tools, ...(turn.handoff_tools ?? [])] };
 }
 
+type TurnReadersDeps = {
+  people: TurnPeople;
+  reads: Pick<WorkReadStore, "conversationAudiences">;
+  readers: SessionPlaceReaders;
+};
+
+/**
+ * Who reads what a turn answers, as last heard, and whom it answers; null
+ * where one of those may see no task, or that cannot be told now.
+ */
+async function turnReaders(
+  { people, reads, readers }: TurnReadersDeps,
+  turn: ConversationToolTurn,
+) {
+  const { workspaceId, agentId, conversationId } = turn;
+  const member = await people.doorOf(turn);
+  if (member === "shut") return null;
+  const reach = await people.reachOf(turn, member);
+  if (reach === null) return null;
+  await readers.settle({ agentId, parentConversationId: conversationId });
+  const audiences = await reads.conversationAudiences({
+    workspaceId,
+    agentId,
+    conversationId,
+  });
+  return { reach, audiences };
+}
+
+/** `get_status` in a conversation's turn: of the agent and its thread's task. */
+export function conversationStatusTool(
+  deps: Omit<
+    StatusToolDeps<{ turn: ConversationToolTurn; requestId: string }>,
+    "askOf"
+  > &
+    TurnReadersDeps & {
+      turns: Pick<ConversationReadToolStore, "threadTask" | "markInternalRead">;
+    },
+) {
+  return statusTool<{ turn: ConversationToolTurn; requestId: string }>({
+    ...deps,
+    async askOf({ turn }) {
+      const { workspaceId, agentId, topicId, turnId } = turn;
+      const at = { workspaceId, agentId, topicId };
+      const there = await turnReaders(deps, turn);
+      if (there === null || outsidersRead(there.audiences)) {
+        return { ...at, sessionId: null, alone: null, outsiders: true };
+      }
+      const { reach, audiences } = there;
+      // A channel shared later hears no more of what is told to members alone.
+      if (!(await deps.turns.markInternalRead(turnId))) return null;
+      const task = await deps.turns.threadTask({ turn, ...reach });
+      return {
+        ...at,
+        sessionId: task?.sessionId ?? null,
+        alone: aloneThere(
+          audiences,
+          [reach.viewer, ...reach.askers].flatMap(
+            (person) => person?.userId ?? [],
+          ),
+        ),
+        outsiders: false,
+      };
+    },
+  });
+}
+
 /**
  * `find_work` in a conversation's turn: in a channel, what everyone there and
  * each person the turn answers may see; in a DM, what the console shows its
  * person. Where someone from outside may read, only the thread's own task.
  */
-export function conversationWorkTool(deps: {
-  turns: Pick<
-    ConversationReadToolStore,
-    "threadTask" | "addDirectSources" | "markInternalRead"
-  >;
-  people: TurnPeople;
-  finder: AgentWorkFinder;
-  reads: Pick<WorkReadStore, "conversationAudiences" | "keepForTurn">;
-  readers: SessionPlaceReaders;
-  authorization: PrivateChannelReader;
-}) {
+export function conversationWorkTool(
+  deps: TurnReadersDeps & {
+    turns: Pick<
+      ConversationReadToolStore,
+      "threadTask" | "addDirectSources" | "markInternalRead"
+    >;
+    finder: AgentWorkFinder;
+    reads: Pick<WorkReadStore, "keepForTurn">;
+    authorization: PrivateChannelReader;
+  },
+) {
   type Call = { turn: ConversationToolTurn };
 
   async function keepSources(
@@ -73,19 +144,9 @@ export function conversationWorkTool(deps: {
     async placeOf({ turn }) {
       const { workspaceId, agentId, conversationId, place } = turn;
       const outsiders = { readers: "outsiders", here: null } as const;
-      const member = await deps.people.doorOf(turn);
-      if (member === "shut") return outsiders;
-      const reach = await deps.people.reachOf(turn, member);
-      if (reach === null) return outsiders;
-      await deps.readers.settle({
-        agentId,
-        parentConversationId: conversationId,
-      });
-      const audiences = await deps.reads.conversationAudiences({
-        workspaceId,
-        agentId,
-        conversationId,
-      });
+      const there = await turnReaders(deps, turn);
+      if (there === null) return outsiders;
+      const { reach, audiences } = there;
       if (outsidersRead(audiences)) {
         const task = await deps.turns.threadTask({ turn, ...reach });
         if (task === null) return outsiders;

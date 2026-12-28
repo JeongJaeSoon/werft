@@ -82,6 +82,8 @@ export interface WorkReadStore {
     audiences: MemoryAudience[];
     /** The people whose requests it runs; none of a run no person asked for. */
     askers: string[];
+    /** Another agent handed the session its work. */
+    handed: boolean;
   } | null>;
   /** False, and nothing kept, once the turn has ended. */
   keepForTurn(

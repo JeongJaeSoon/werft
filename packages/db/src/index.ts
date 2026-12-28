@@ -329,6 +329,7 @@ export {
   endEgressRequests,
 } from "./extensions/api-connections/requests.ts";
 export * from "./extensions/api-connections/store.ts";
+export { githubAppInstalled } from "./extensions/builtin/connected-apps.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
 export * from "./extensions/bundles/extension-bundles.ts";
@@ -1101,6 +1102,7 @@ export const createPostgresStoppedWaitStore = (db: Database) =>
 
 export {
   createPostgresWaitListStore,
+  openWaitsOf,
   shortWaitUntil,
   type WaitWakesApplied,
 } from "./waits/index.ts";

@@ -7,7 +7,6 @@ import { type WerftMcpPart, werftTool } from "./part.ts";
 import { docsPart } from "./parts/docs.ts";
 import { guidePart } from "./parts/guide.ts";
 import { repositoryCommandsPart } from "./parts/repository-commands.ts";
-import { statusPart } from "./parts/status.ts";
 import {
   createWerftMcpServer,
   USER_INTERACTION_MARK,
@@ -546,16 +545,7 @@ describe("what the server does not serve", () => {
 describe("the parts as shipped", () => {
   test("each area has its own part, and together they make a server", async () => {
     const context = { version: "v9.9.9" };
-    const parts = [
-      docsPart(context, []),
-      statusPart(context, {
-        store: { factsOf: async () => null },
-        authorization: {
-          authorize: async () => ({ outcome: "deny" }) as never,
-        },
-      }),
-      guidePart(context),
-    ];
+    const parts = [docsPart(context, []), guidePart(context)];
     const ask = serverOf(parts);
     const { result } = await ask("initialize");
     expect(result?.instructions).toBe(WERFT_MCP_INSTRUCTIONS);

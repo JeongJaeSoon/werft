@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ApiErrorCode } from "@werft-ai/contracts";
+import { AGENT_WHERE } from "@werft-ai/contracts/agent-error";
 import {
   flowEn,
   flowJa,
@@ -373,6 +374,16 @@ describe("i18n", () => {
         Object.keys(ko).sort(),
       );
     }
+  });
+
+  test("the screens an agent sends people to go by the names the console shows", () => {
+    const shown = new Set<string>(Object.values(catalogs.en));
+    const unknown = Object.values(AGENT_WHERE).flatMap(({ menu }) =>
+      menu
+        .split(" > ")
+        .filter((name) => name !== "this agent" && !shown.has(name)),
+    );
+    expect(unknown).toEqual([]);
   });
 
   test("the system settings group and the guidance that names it read the same in each locale", () => {

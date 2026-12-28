@@ -55,7 +55,7 @@ export const AGENT_WHERE = {
   },
   workspace_limits: {
     path: "/settings/workspace/limits",
-    menu: "Settings > Limits",
+    menu: "Settings > System > Session rules",
   },
   workspace_mcp: {
     path: "/settings/workspace/mcp-servers",
@@ -63,11 +63,11 @@ export const AGENT_WHERE = {
   },
   workspace_models: {
     path: "/settings/workspace/model-connections",
-    menu: "Settings > Connections & tools > Model connections",
+    menu: "Settings > System > AI models",
   },
   workspace_network: {
     path: "/settings/workspace/network-access",
-    menu: "Settings > Connections & tools > Network access",
+    menu: "Settings > System > Website access",
   },
 } as const;
 export type AgentWhere = keyof typeof AGENT_WHERE;

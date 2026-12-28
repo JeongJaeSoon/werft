@@ -392,6 +392,13 @@ export type {
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export { startFailure } from "./start-failures.ts";
 export {
+  deniedPorts,
+  openApprovals,
+  sessionStandingNow,
+  toldById,
+  toldInSession,
+} from "./status-reads.ts";
+export {
   leftUnknown,
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,

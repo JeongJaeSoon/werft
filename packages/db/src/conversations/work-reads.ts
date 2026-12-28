@@ -1,9 +1,14 @@
-import type { ConversationId, ConversationTurnId } from "@werft-ai/contracts";
+import type {
+  ConversationId,
+  ConversationTurnId,
+  SessionId,
+} from "@werft-ai/contracts";
 import { sourceSetOf, type WorkReadStore } from "@werft-ai/platform";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  agentHandoffs,
   agentReleases,
   agents,
   conversations,
@@ -129,6 +134,11 @@ export function createWorkReadStoreWith(
         const read = await sessionAudiences(db, each.session, each, readers);
         audiences.push(...read.audiences);
       }
+      const [handoff] = await db
+        .select({ id: agentHandoffs.id })
+        .from(agentHandoffs)
+        .where(eq(agentHandoffs.receiverSessionId, session.id as SessionId))
+        .limit(1);
       const { askers, outside } = await turnAskersOf(db, {
         sessionId,
         sequence: turn.sequence,
@@ -139,6 +149,7 @@ export function createWorkReadStoreWith(
         agentId,
         audiences: outside ? [{ kind: "unknown" }, ...audiences] : audiences,
         askers,
+        handed: handoff !== undefined,
       };
     },
 

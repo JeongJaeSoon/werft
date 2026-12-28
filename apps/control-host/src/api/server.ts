@@ -148,6 +148,7 @@ import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
+import { wireAgentStatus } from "../wiring/agent-status.ts";
 import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
@@ -1591,6 +1592,15 @@ const work = wireWorkFinding({
   readers: sessionPlace,
   authorization,
 });
+const agentStatus = wireAgentStatus({
+  db,
+  consoleOrigin,
+  readers: sessionPlace,
+  authorization,
+  version: werftVersion,
+  objectStoreUrl,
+  minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
+});
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   werftMcpStores(
@@ -1601,7 +1611,7 @@ const werftMcpServerParts = werftMcpParts(
     slackChannelKinds,
     slackFiles.tool,
   ),
-).concat(handoffs.tools, work.part);
+).concat(handoffs.tools, work.part, agentStatus.part);
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
   version: werftVersion,
@@ -1695,6 +1705,7 @@ const conversationReads = wireConversationReads({
   startChannels: slackLookups.startChannels,
   door: slackChannelMembers,
   work: work.deps,
+  status: agentStatus.deps,
   gate: github,
   sharing: slackChannelKinds,
   catalog,
@@ -1710,6 +1721,7 @@ const conversationTurns = createConversationRuntimeTurns({
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
   ...turnHandOut(db, conversationCallStore),
+  everyTurnTools: conversationReads.everyTurnTools,
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });

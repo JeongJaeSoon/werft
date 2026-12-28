@@ -16,7 +16,6 @@ import {
   type RepositoryCommandStore,
   repositoryCommandsPart,
   sendFilesPart,
-  statusPart,
   type ThreadFileLister,
   type ThreadPeopleReader,
   type ThreadPostChannels,
@@ -30,14 +29,12 @@ import {
   type WaitGitHubReader,
   type WerftMcpPart,
   type WerftMcpPartContext,
-  type WerftStatusStore,
   waitPart,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../../../werft-docs.ts";
 
 /** What a part may read beyond the context. */
 export type WerftMcpPartDeps = {
-  statusStore: WerftStatusStore;
   progressNotes: ProgressNoteStore;
   threadPeople: ThreadPeopleReader;
   codeChannels: CodeChannelAsker;
@@ -77,12 +74,6 @@ export function werftMcpParts(
   return [
     // The installed documentation: search, and the pages as resources.
     docsPart(context, installedWerftDocs(), deps.responseLanguageOf),
-
-    // What this session's agent is connected to and may do.
-    statusPart(context, {
-      store: deps.statusStore,
-      authorization: deps.authorization,
-    }),
 
     // The usage guide, its tool for an engine that takes no skill, and the
     // prompts for common checks.

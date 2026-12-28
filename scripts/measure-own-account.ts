@@ -40,10 +40,7 @@ import {
   OWN_ACCOUNT_TOOL,
   ownAccountPart,
 } from "../packages/platform/src/extensions/builtin/parts/own-account.ts";
-import {
-  statusPart,
-  WERFT_STATUS_TOOL,
-} from "../packages/platform/src/extensions/builtin/parts/status.ts";
+import { WERFT_STATUS_TOOL } from "../packages/platform/src/extensions/builtin/parts/status.ts";
 import {
   THREAD_POST_REQUEST_TOOL,
   threadPostPart,
@@ -52,6 +49,7 @@ import {
   createWerftMcpServer,
   werftMcpToolNames,
 } from "../packages/platform/src/extensions/builtin/server.ts";
+import { sessionStatusPart } from "../packages/platform/src/sessions/status-part.ts";
 
 const DEFAULT_MODEL = "claude-sonnet-5-6";
 const SCENE_DEADLINE_MS = 300_000;
@@ -482,29 +480,51 @@ function werftServer(scene: Scene, seen: Seen) {
   const writing = scene.kind === "write";
   const parts = [
     docsPart(CONTEXT, installedWerftDocs()),
-    statusPart(CONTEXT, {
-      store: {
-        factsOf: async () => ({
+    sessionStatusPart({
+      ...CONTEXT,
+      consoleOrigin: null,
+      reads: {
+        callingTurn: async () => ({
           workspaceId: "measure-workspace",
           agentId: "measure-agent",
-          requesterUserId: "measure-person",
-          replyTo: attached
-            ? null
-            : { kind: "channel", conversationId: "measure-channel" },
+          audiences: attached
+            ? [{ kind: "person", userId: "measure-person", teamId: null }]
+            : [{ kind: "workspace" }],
+          askers: ["measure-person"],
+          handed: false,
+        }),
+      },
+      readers: { settle: async () => {} },
+      store: {
+        connections: async () => ({
           github: {
             app: writing,
             agentEnabled: writing,
             repositories: writing ? [{ owner: "acme", name: "greet" }] : [],
+            approveReviews: "off_for_agent",
+            runWorkflows: "off_for_agent",
+            mergePullRequests: "off_for_agent",
           },
           slack: { app: true, identity: true, channels: [] },
-          workspaceMcpServers: attached ? ["library"] : ["tracker"],
+          mcpServers: [
+            { name: attached ? "library" : "tracker", state: "connected" },
+          ],
           skills: [],
           tools: toolsOf(scene),
         }),
+        stopped: async () => [],
+        stoppedOf: async () => null,
+        packages: async () => ({ enabled: true, minReleaseAgeDays: 0 }),
+        addresses: async () => ({ entries: [], publicWebRead: false }),
+        secrets: async () => [],
+        budget: async () => null,
+        approvals: async () => [],
+        waits: async () => [],
+        session: async () => null,
       },
       authorization: {
         authorize: async () => ({ outcome: "allow" }),
-      } as unknown as Parameters<typeof statusPart>[1]["authorization"],
+      } as unknown as Parameters<typeof sessionStatusPart>[0]["authorization"],
     }),
     guidePart(CONTEXT),
     ownAccountPart({

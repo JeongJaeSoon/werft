@@ -4,7 +4,7 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
-import type { FIND_WORK_TOOL, WerftMcpTool } from "../extensions/index.ts";
+import type { EveryTurnToolName, WerftMcpTool } from "../extensions/index.ts";
 import {
   ASKED_IN_TASK,
   type GivingDeps,
@@ -198,7 +198,7 @@ export function createConversationHandoffTools(deps: {
       }
       const admitted = await deps.turns.admit({
         ...lease,
-        tool: tool.name as GivingToolName | typeof FIND_WORK_TOOL,
+        tool: tool.name as GivingToolName | EveryTurnToolName,
         now: now(),
       });
       switch (admitted.outcome) {

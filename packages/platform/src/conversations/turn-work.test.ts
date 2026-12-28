@@ -4,6 +4,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
+import type { StatusAsk } from "../extensions/ports/status-store.ts";
 import type { MemoryAudience } from "../memory/index.ts";
 import type { StoredWork, WorkPlace } from "../sessions/ports/work-store.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
@@ -14,7 +15,7 @@ import type {
 } from "./ports/conversation-read-tool-store.ts";
 import { placeSource, type SourceKey } from "./source-sets.ts";
 import { createTurnPeople } from "./turn-people.ts";
-import { conversationWorkTool } from "./turn-work.ts";
+import { conversationStatusTool, conversationWorkTool } from "./turn-work.ts";
 
 const AT = new Date("2026-12-20T00:00:00.000Z");
 const SAID = { teamId: "T1", channelId: "C2", ts: "90.0" };
@@ -262,5 +263,94 @@ describe("conversationWorkTool", () => {
       expect(told.isError).toBe(true);
       expect(told).not.toHaveProperty("works");
     }
+  });
+});
+
+describe("conversationStatusTool", () => {
+  /** What the thread's waits were asked with, and what was answered. */
+  async function askedIn(
+    turn: ConversationToolTurn,
+    over: {
+      audiences?: MemoryAudience[];
+      askers?: ConversationTurnAskers;
+      member?: ChannelMembership;
+      ended?: boolean;
+    } = {},
+  ) {
+    const asked: StatusAsk[] = [];
+    const door = async () => over.member ?? "member";
+    const tool = conversationStatusTool({
+      version: "test",
+      consoleOrigin: null,
+      authorization: {} as never,
+      store: {
+        waits: async (ask: StatusAsk) => {
+          asked.push(ask);
+          return [];
+        },
+      } as never,
+      turns: {
+        threadTask: async () => ({ sessionId: "task-1" }) as never,
+        markInternalRead: async () => over.ended !== true,
+      },
+      people: createTurnPeople({
+        store: { askersOf: async () => over.askers ?? { kind: "none" } },
+        door: { membership: door, slackMembership: door },
+      }),
+      reads: {
+        conversationAudiences: async () =>
+          over.audiences ?? [{ kind: "workspace" }],
+      },
+      readers: { settle: async () => {} },
+    });
+    const { structuredContent, isError } = await tool.call(
+      { about: "waits" },
+      { turn, requestId: "r" },
+    );
+    return { ask: asked[0], told: structuredContent, isError };
+  }
+  const alone: MemoryAudience[] = [{ kind: "person", userId, teamId: null }];
+  const inDm = () => turnOf({ place: { kind: "dm", personUserId: userId } });
+
+  test("it is of the thread and its task, and only a DM's person reads it alone", async () => {
+    const turn = turnOf();
+    expect((await askedIn(turn)).ask).toEqual({
+      workspaceId: turn.workspaceId,
+      agentId: turn.agentId,
+      topicId: turn.topicId,
+      sessionId: "task-1",
+      alone: null,
+      outsiders: false,
+    });
+    expect((await askedIn(inDm(), { audiences: alone })).ask?.alone).toBe(
+      userId,
+    );
+  });
+
+  test("[보안] nobody is alone in a turn that answers another too, or that no person asked for", async () => {
+    const askers = { kind: "members", userIds: [other] } as const;
+    const both = await askedIn(turnOf(), { audiences: alone, askers });
+    expect(both.ask?.alone).toBeNull();
+    const own = turnOf({ requester: { kind: "agent", id: "a" } } as never);
+    const { ask } = await askedIn(own, { audiences: alone });
+    expect(ask?.alone).toBeNull();
+  });
+
+  test("[보안] nothing of the thread is read where someone from outside may read it, or a door is shut", async () => {
+    for (const over of [
+      { audiences: [{ kind: "workspace" }, { kind: "unknown" }] },
+      { askers: { kind: "others" } },
+    ] as const) {
+      const { ask, told } = await askedIn(turnOf(), over as never);
+      expect(ask).toBeUndefined();
+      expect(told).toMatchObject({ state: "not_told_here" });
+    }
+    const shut = await askedIn(inPrivate(), { member: "not_member" });
+    expect(shut.ask).toBeUndefined();
+  });
+
+  test("[보안] a turn that can no longer keep what it read is told nothing", async () => {
+    const { ask, isError } = await askedIn(turnOf(), { ended: true });
+    expect([ask, isError]).toEqual([undefined, true]);
   });
 });

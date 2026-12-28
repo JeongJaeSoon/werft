@@ -30,7 +30,9 @@ import {
   SURFACE_OUTBOX_KIND_VALUES,
   type SurfaceOutboxKind,
 } from "../packages/platform/src/ports/surface-outbox-store.ts";
+import { findWorkPart } from "../packages/platform/src/sessions/find-work-part.ts";
 import { createSessionOutputService } from "../packages/platform/src/sessions/output-service.ts";
+import { sessionStatusPart } from "../packages/platform/src/sessions/status-part.ts";
 import { migratedPGlite } from "../packages/testkit/src/pglite.ts";
 import { typescriptFiles } from "./typescript-files.ts";
 
@@ -103,6 +105,7 @@ const TOOL_WAYS: Record<string, string> = {
   // Only what the call answers the session itself.
   search_docs: "reads",
   get_status: "reads",
+  find_work: "reads",
   read_skill: "reads",
   people_in_thread: "reads",
   thread_files: "reads",
@@ -311,11 +314,15 @@ test("each file that reads what a session said is listed with whom it is read fo
 
 test("each tool of the built-in server is listed with what its call lets out", () => {
   expect(
-    werftMcpParts({ version: "test" }, {
-      waits: "on",
-      fileSender: {},
-      threadFiles: {},
-    } as never)
+    [
+      ...werftMcpParts({ version: "test" }, {
+        waits: "on",
+        fileSender: {},
+        threadFiles: {},
+      } as never),
+      findWorkPart({} as never),
+      sessionStatusPart({} as never),
+    ]
       .flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))
       .sort(),
   ).toEqual(Object.keys(TOOL_WAYS).sort());

@@ -3,7 +3,6 @@ import { z } from "zod";
 import { maskSecretsIn } from "../../../text-checks.ts";
 import {
   errorResult,
-  toolInputSchema,
   type WerftMcpTool,
   type WerftMcpToolResult,
   werftTool,
@@ -148,13 +147,6 @@ const definition = {
   description:
     "Finds your own work, past and going on: tasks, routine runs and proposals. With nothing given, the latest; with `id`, one in detail. Look here before you say what you did before, whether something is done, or that you do not know of it, and before you start or propose something: when one already does it, start nothing new and say where it stands with its `link`, never its id. With no `pull_requests`, nobody outside it can use a change it made: do not say that it is fixed. It looks through titles, the first request and the last answer, and gives only what everyone who reads your answer here may see.",
   input,
-};
-
-/** The tool whole, as a conversation's turn carries it to its engine. */
-export const findWorkDefinition = {
-  name: definition.name,
-  description: definition.description,
-  input_schema: toolInputSchema(input),
 };
 
 const NOTE =

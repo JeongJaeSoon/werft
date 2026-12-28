@@ -18,7 +18,7 @@ import type {
   RepositoryReadLocation,
   RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
-import type { FIND_WORK_TOOL } from "../../extensions/index.ts";
+import type { EveryTurnToolName } from "../../extensions/index.ts";
 import type { GivingToolName } from "../../handoffs/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
@@ -185,9 +185,8 @@ export interface ConversationReadToolStore {
       runtimeId: ConversationRuntimeId;
       /**
        * A read tool, a repository or channel read tool, a decision tool, the
-       * follow-up tool, the wait tool, the scheduled work tool, the one that
-       * finds the agent's other work or one that hands work on: each counts the
-       * same. Only the names of a read tool and of the one that finds the
+       * follow-up tool, the wait tool, the scheduled work tool, one every
+       * turn has or one that hands work on: each counts the same. Only the names of a read tool and of the one that finds the
        * agent's other work are kept as what the turn read.
        */
       tool:
@@ -195,7 +194,7 @@ export interface ConversationReadToolStore {
         | RetiredConversationReadTool
         | ConversationRepositoryReadTool
         | ChannelReadTool
-        | typeof FIND_WORK_TOOL
+        | EveryTurnToolName
         | ConversationTurnDecision
         | typeof FOLLOW_UP_TOOL
         | typeof CONVERSATION_WAIT_TOOL

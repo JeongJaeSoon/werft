@@ -1,4 +1,5 @@
 export { createPostgresSessionRestartStore } from "./session-restarts.ts";
+export { openWaitsOf } from "./status-waits.ts";
 export {
   heldByStop,
   holdWaitsGivenUp,

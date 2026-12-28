@@ -19,7 +19,7 @@ import {
   isAgentErrorCode,
 } from "./error-definitions.ts";
 
-export type { AgentWhere, AgentWho };
+export { AGENT_WHERE, type AgentWhere, type AgentWho };
 
 export type AgentError = {
   /** The table's code in lower case. */
@@ -79,6 +79,9 @@ type Args<Code extends AgentErrorCode> = [SlotsOf<Code>] extends [never]
         fill: Readonly<Record<SlotsOf<Code>, string | number>>;
       },
     ];
+
+/** Who can change something, in the words an agent reads. */
+export const agentWhoOf = (who: AgentWho): string => AGENT_WHO[who];
 
 /** Where a console screen is: its address, or the way there in words. */
 export function agentWhereOf(
