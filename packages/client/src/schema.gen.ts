@@ -14062,6 +14062,11 @@ export interface components {
                         input: unknown;
                     };
                     /**
+                     * @description `text` goes straight on from the previous `assistant` event's: join the two with nothing between them. A very long answer is sent as several events.
+                     * @constant
+                     */
+                    continues?: true;
+                    /**
                      * @description Present (`true`) on an event its attempt published while it had no turn open, for example an answer the engine gave on its own once background work ended. The envelope's `turn_id` then names the turn that attempt ended last, and the event came after that turn's `result`. Absent otherwise.
                      * @constant
                      */

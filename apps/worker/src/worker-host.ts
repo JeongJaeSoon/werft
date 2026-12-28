@@ -430,6 +430,7 @@ export class WorkerHost {
       gateway: this.options.gateway,
       scrubber: this.scrubber,
       scope: () => this.scope,
+      eventCodec: () => this.eventCodec,
       now: this.options.now ?? (() => new Date()),
       retryBudgetMs: this.options.timeouts.nextInputRetryTimeoutMs,
       onAuditsDropped: (count) =>
@@ -1095,14 +1096,13 @@ export class WorkerHost {
           this.stop(gone);
           return;
         }
-        const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
-        if (this.wakeups.idledOut(run, idleFor, timeouts, next)) {
+        if (this.wakeups.idledOut(run, idleFor, this.options.timeouts, next)) {
           const stop = await this.owedCapture.idleStop(
             run,
             next,
             lastInputAt,
-            timeouts.idleTimeoutMs,
+            this.options.timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
           if (stop === "stay") continue;

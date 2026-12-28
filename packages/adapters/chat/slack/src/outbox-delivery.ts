@@ -35,6 +35,7 @@ import {
   type SlackDirectMessageApi,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
+import { slackCutLine, withCutLine } from "./slack-cut-line.ts";
 import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
@@ -249,19 +250,21 @@ async function guardedRow(
     emptied(text)
       ? asWerftNotice({ ...body, text: empty, tells: "answer.empty" })
       : null;
-  // Cut before the guard: past what a post's blocks can show, nothing more
-  // can be shown, and the guard's time grows with what it reads.
-  const kept =
-    row.body.blocks === undefined
-      ? guard(slackGuardSource(row.body.text, row.body.tail))
-      : null;
+  const { text, tail } = row.body;
+  // Cut before the guard, whose time grows with what it reads.
+  const source = slackGuardSource(text, tail);
+  const kept = row.body.blocks === undefined ? guard(source) : null;
+  // What is left may fit a post once rendered: nothing else would say then
+  // that it is not all.
+  const told = (kept: string) =>
+    source === text ? kept : withCutLine(kept, slackCutLine(row.body), tail);
   return {
     guard,
     dropped,
     body:
       kept === null
         ? row.body
-        : (orEmpty(row.body, kept) ?? { ...row.body, text: kept }),
+        : (orEmpty(row.body, kept) ?? { ...row.body, text: told(kept) }),
     /** The body as it goes out, its line and the text that carries both. */
     words(
       kind: SurfaceOutboxClaim["kind"],
