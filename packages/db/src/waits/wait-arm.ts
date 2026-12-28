@@ -22,6 +22,11 @@ import {
   waitTimeAt,
 } from "@werft-ai/platform";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
+import {
+  cancelFollowUpOfSession,
+  followUpSetForTurn,
+  lockFollowUpsOfSession,
+} from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
@@ -379,11 +384,15 @@ export function createPostgresWaitArmStore(
       const { workspaceId, agentId, askedBy } = asking;
       const timeZone = await timeZoneOf({ workspaceId, agentId, askedBy });
       return db.transaction(async (tx) => {
+        await lockFollowUpsOfSession(tx, call.sessionId);
         const arming = await judge(tx);
         if (arming.outcome === "refused") return arming;
         const { turn, wokenBy } = arming;
         // The zone read is of the person the first turn was for.
         if (turn.id !== asking.turn.id) return refused("no_turn");
+        if (await followUpSetForTurn(tx, turn)) {
+          return { outcome: "refused", reason: "set_in_thread" };
+        }
         const now = await dbNow(tx);
         if (wokenBy !== null && (await chainOver(tx, call.sessionId, now))) {
           return { outcome: "refused", reason: "chain_over" };
@@ -402,6 +411,14 @@ export function createPostgresWaitArmStore(
           });
           await dropOpenEvent(tx, workspaceId, before.id, "superseded", now);
         }
+        const inThread =
+          askedBy.kind === "user"
+            ? await cancelFollowUpOfSession(tx, {
+                workspaceId,
+                sessionId: call.sessionId,
+                userId: askedBy.id,
+              })
+            : null;
         const armed = await armWait(tx, {
           id,
           workspaceId,
@@ -429,18 +446,40 @@ export function createPostgresWaitArmStore(
           dueAt,
           timeZone,
           replaced:
-            before === null || before.state === "waking" ? null : before.dueAt,
+            before === null || before.state === "waking"
+              ? inThread
+              : before.dueAt,
         };
       });
     },
 
     takeBackTime: (call) =>
       db.transaction(async (tx) => {
+        await lockFollowUpsOfSession(tx, call.sessionId);
         const agent = await lockedAgentOf(tx, call.sessionId);
         if (agent === undefined) return null;
         const { workspaceId } = agent;
+        const [turn] = await tx
+          .select({ sessionId: turns.sessionId, sequence: turns.sequence })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.sessionId, call.sessionId),
+              eq(turns.attemptId, call.attemptId),
+              eq(turns.status, "running"),
+            ),
+          );
+        const asker = turn === undefined ? null : await askerOf(tx, turn);
+        const inThread =
+          asker?.kind === "user"
+            ? await cancelFollowUpOfSession(tx, {
+                workspaceId,
+                sessionId: call.sessionId,
+                userId: asker.id,
+              })
+            : null;
         const open = await openTimeOf(tx, workspaceId, call.sessionId);
-        if (open === null) return null;
+        if (open === null) return inThread;
         const now = await dbNow(tx);
         await cancelWait(tx, workspaceId, open.id, "agent", now);
         await dropOpenEvent(tx, workspaceId, open.id, "target_ended", now);

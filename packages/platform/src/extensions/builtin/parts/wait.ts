@@ -236,6 +236,8 @@ const TIME_REFUSED: Record<
     "no person asked for this turn, so there would be no one to tell. It is set only in a turn a person or a routine asked for.",
   turned_off:
     "a person turned off the one that started this turn. Finish what you can now, and set no other unless a person asks.",
+  set_in_thread:
+    "you already set this in the thread, for the same message, and it is answered there when its time comes. Do now only what is asked for now, and do not wait for that time in this turn or answer it a second time.",
   past_end: "that time has passed. Ask for a later one.",
   outsider:
     "a guest, or someone who could not be confirmed, took part in this work, so it does not go on by itself. Say in your reply that a member of the workspace can ask again then.",

@@ -122,6 +122,7 @@ export {
   armingPlaceGone,
   createPostgresFollowUpStore,
   heldNow,
+  lockFollowUpThread,
 } from "./follow-ups.ts";
 export {
   advanceHiddenDeletion,
@@ -177,6 +178,11 @@ export {
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export { postSubject } from "./post-subject.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
+export {
+  cancelFollowUpOfSession,
+  followUpSetForTurn,
+  lockFollowUpsOfSession,
+} from "./session-follow-up.ts";
 export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";

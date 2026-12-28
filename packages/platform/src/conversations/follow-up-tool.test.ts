@@ -71,7 +71,8 @@ function rig(
     budget?: typeof TAKES | null;
     arm?: (input: FollowUpArmInput) => FollowUpArm;
     /** One is open in the thread: the asker's, or someone else's. */
-    open?: "theirs" | "another's";
+    /** `in_session`: theirs, held by the thread's session. */
+    open?: "theirs" | "another's" | "in_session";
     chain?: FollowUpChain;
     token?: ConversationRuntimeToken;
     /** The asker's, as Slack says; not known when left out. */
@@ -133,6 +134,7 @@ function rig(
           ? { followUp: {} as FollowUpRecord, turn: "none" }
           : null;
       },
+      cancelInSession: async () => options.open === "in_session",
       openIn: async () => options.open !== undefined,
     },
     sharingOf: async () =>
@@ -305,6 +307,10 @@ describe("a person's call in a channel's thread", () => {
         by: { kind: "agent" },
       },
     ]);
+    // Theirs is off, whichever of the two in the thread holds it.
+    expect(
+      await rig(turn, { open: "in_session" }).call({ action: "cancel" }),
+    ).toEqual({ outcome: "cancelled" });
     const none = rig(turn);
     expect(await none.call({ action: "cancel" })).toEqual({
       outcome: "none_set",

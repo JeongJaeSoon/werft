@@ -9,6 +9,7 @@ export const FOLLOW_UP_TOOL_DESCRIPTION = [
   "Sets a reminder: one time to look at this thread again by yourself. When it comes, Werft starts a new turn of yours here, and what you find you say in this thread. Use it when the person asks you to look, check or remind them again later, once. Call it a reminder to people, 리마인드 in Korean and リマインド in Japanese, as their screens do.",
   "`action` is `set` with `after_minutes`, how long from now, and `note`, what to look at then in your own words: you read it again at that time. For a time of day, such as tomorrow at nine, set it once and read the answer: it says the time now and the time set on the clock of the person who asked, so set it again if it is not when they meant. Or `cancel` to turn off the reminder set in this thread.",
   "A thread has one at a time: setting another takes the place of the same person's, and one someone else asked for stays as it is. For something again and again, such as every ten minutes or at a set time every day or week, use propose_routine if you have it, not this.",
+  "Set it here or leave it to a task, never both: a task you hand work to does only what is to be done now, so do not ask it to wait or to look again later.",
   "Promise to come back only after this tool answered that it is set. Each time you come back is paid from your own monthly budget.",
   "It is not the turn's decision: after it answers, call a decision tool, and with reply say when you will look again, or why you cannot.",
 ].join(" ");

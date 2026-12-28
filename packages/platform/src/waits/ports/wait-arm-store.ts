@@ -87,6 +87,8 @@ export type WaitTimeOutcome =
       outcome: "refused";
       reason:
         | WaitArmRefusal
+        /** The thread's conversation set one for the same message. */
+        | "set_in_thread"
         /** Turns waits woke set it, and a person has to ask for more. */
         | "chain_over"
         /** More than a year ahead. */
@@ -118,7 +120,10 @@ export interface WaitArmStore {
     request: WaitTimeRequest,
     timeZoneOf: WaitAskerTimeZone,
   ): Promise<WaitTimeOutcome>;
-  /** Ends the session's time to look again; when it was for, null for none. */
+  /**
+   * Ends the session's time to look again, and the one its thread's
+   * conversation set for the same person; when it was for, null for none.
+   */
   takeBackTime(call: WaitCall): Promise<Date | null>;
   /**
    * Goes on with each review of a pull request the running turn just opened,
