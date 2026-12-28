@@ -1,4 +1,5 @@
 import {
+  createPostgresAssistantWebAddresses,
   createProviderLine,
   createProviderRefusals,
   type EndedModelCall,
@@ -39,6 +40,7 @@ export function wireEgressLedgers(
       }),
       logger: deps.logger,
     }),
+    webAddresses: createPostgresAssistantWebAddresses(deps.db),
     ...createProviderLine(deps.db),
     ...createProviderRefusals(deps.db, keyRefused),
   };

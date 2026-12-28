@@ -70,6 +70,7 @@ import {
   userSubjectOf,
 } from "./session-mcp-audience.ts";
 import { serversAllowedInThread } from "./thread-attachment.ts";
+import { keepGivenOfSession } from "./web-addresses.ts";
 
 /** A stored snapshot this image cannot read names no server. */
 function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
@@ -420,6 +421,9 @@ function callableTools(
     ]),
     toolBlocks: Object.fromEntries(blocked),
     unlisted: started.tools.filter((tool) => !stored.has(bare(tool))),
+    reads: kept.filter(
+      (tool) => rules !== null && mcpToolKind(rules, bare(tool)) === "read",
+    ),
   };
 }
 
@@ -754,6 +758,9 @@ export function createPostgresWorkspaceMcpEgressStore(
             actor: record.actor,
           }),
         );
+        if (record.given !== undefined) {
+          await keepGivenOfSession(tx, record.sessionId, record.given);
+        }
         return "recorded";
       });
     },

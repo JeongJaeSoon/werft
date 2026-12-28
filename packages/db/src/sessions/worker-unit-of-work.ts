@@ -278,6 +278,7 @@ import {
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
+import { keepWrittenAddresses } from "./web-addresses.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import { leavesAtBoundary, leavesForAskerGone } from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
@@ -2413,6 +2414,7 @@ export function createPostgresWorkerUnitOfWork(
             };
           });
           await tx.insert(events).values(rows);
+          await keepWrittenAddresses(tx, fence.sessionId, rows);
           await tellSeatStop(tx, notices, fence, fresh);
           if (afterTurn === null && turnRowId !== null) {
             await recordFirstReply(tx, turnRowId, rows, input.now);

@@ -184,11 +184,16 @@ export async function authorizeEgress(
   input: { tokenHash: Uint8Array; purpose: EgressPurpose },
 ): Promise<EgressAuthorization> {
   const found = await authorizeAttempt(db, input);
-  return found.outcome === "ok" &&
-    CLOSED_TO_ASSISTANT.has(input.purpose) &&
-    (await isAssistantSession(db, found.sessionId))
+  if (
+    found.outcome !== "ok" ||
+    input.purpose === "object_store" ||
+    !(await isAssistantSession(db, found.sessionId))
+  ) {
+    return found;
+  }
+  return CLOSED_TO_ASSISTANT.has(input.purpose)
     ? { outcome: "closed_to_assistant" }
-    : found;
+    : { ...found, ofAssistant: true };
 }
 
 async function authorizeAttempt(

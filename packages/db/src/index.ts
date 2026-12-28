@@ -511,6 +511,7 @@ export {
   timedParkDecision,
   timedParkTerms,
 } from "./sessions/timed-park.ts";
+export { createPostgresAssistantWebAddresses } from "./sessions/web-addresses.ts";
 export * from "./slack-wake.ts";
 export { releaseBookedDeletions } from "./surface/booked-deletions.ts";
 

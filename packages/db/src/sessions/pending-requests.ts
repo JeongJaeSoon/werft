@@ -109,6 +109,7 @@ import {
   type SessionSourceParticipation,
 } from "./source-participation.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
+import { keepSentAddresses } from "./web-addresses.ts";
 
 const ANSWER = "answer";
 
@@ -1341,6 +1342,13 @@ export function createPostgresPendingRequests(
                 : null,
           })
           .where(eq(pendingRequests.requestId, pending.requestId));
+        if ("answers" in input.answer) {
+          await keepSentAddresses(
+            tx,
+            { sessionId, requesterId: scope.actor?.actor_user_id ?? null },
+            input.answer.answers.flatMap((item) => item.free_text ?? []),
+          );
+        }
         // Posts of a session with no workspace were refused above.
         if (posts.length > 0 && session.workspaceId !== null) {
           await sources.nameAnswerPosts(

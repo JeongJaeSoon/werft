@@ -1,4 +1,5 @@
 import type { ReceiptActor, SlackUserKind, UserId } from "@werft-ai/contracts";
+import type { GivenDigests } from "@werft-ai/system/web-addresses";
 import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type {
@@ -80,6 +81,8 @@ export type WorkspaceMcpCallableTools = {
   toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
   /** Of the same, the ones the server does not list to this connection now. */
   unlisted?: readonly string[] | undefined;
+  /** Of `tools`, the ones the server marked read-only. */
+  reads?: readonly string[] | undefined;
 };
 
 /**
@@ -219,6 +222,8 @@ export type WorkspaceMcpCallRecord = {
   sessionId: string;
   turnId: string | null;
   actor: ReceiptActor | null;
+  /** What goes into the tool, kept in the same transaction or not recorded. */
+  given?: GivenDigests;
   result: {
     attempt_id: string;
     agent_id: string;

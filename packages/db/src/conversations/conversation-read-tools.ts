@@ -48,6 +48,7 @@ import {
   threadLinkSession,
   touchSlackPostAuthors,
 } from "../surface/index.ts";
+import { keepAnsweredAddresses } from "./assistant-words.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import {
   directSourceDeletedAt,
@@ -383,6 +384,9 @@ export function createPostgresConversationReadToolStore(
                 SET state = 'voided_by_delete', ended_at = clock_timestamp()
                 WHERE id = ${turnId}::uuid`,
           );
+          if (state === "decided" && "body" in decision) {
+            await keepAnsweredAddresses(tx, turnId, decision.body);
+          }
           // An introduction's tasks are its own row's, beside its words.
           if (state === "decided" && decision.tool === "introduce") {
             await recordIntroductionDrafts(tx, turnId, decision.proposals);

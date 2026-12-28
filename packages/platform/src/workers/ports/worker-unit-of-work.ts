@@ -354,6 +354,8 @@ export type EgressAuthorization =
       // Read with the answer, so a switch turned off holds at the next call.
       // Absent: nothing is asked of the session's web search.
       webSearch?: WebSearchState;
+      // The session is a person's with the assistant.
+      ofAssistant?: true;
     }
   // Unknown, revoked, expired, or presented for another purpose.
   | { outcome: "invalid_token" }

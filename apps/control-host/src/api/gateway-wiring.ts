@@ -1,6 +1,7 @@
 import type { ConversationTopicId } from "@werft-ai/contracts";
 import {
   attachedRepositoryEnvironment,
+  createPostgresAssistantWebAddresses,
   createPostgresEgressCaStore,
   createPostgresHideAskReader,
   createPostgresImagePackages,
@@ -61,6 +62,7 @@ export function workerStores(
   | "startups"
   | "workspaceStamps"
   | "hideAsk"
+  | "webAddresses"
 > {
   return {
     attachedEnvironment: (fence) => attachedRepositoryEnvironment(db, fence),
@@ -70,6 +72,7 @@ export function workerStores(
     startups: { store: createPostgresWorkerStartups(db), logger },
     workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),
     hideAsk: createPostgresHideAskReader(db).ofSession,
+    webAddresses: createPostgresAssistantWebAddresses(db),
   };
 }
 

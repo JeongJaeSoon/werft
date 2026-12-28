@@ -240,6 +240,8 @@ export type EgressGrant = Billed & {
    * while it is off, held to the workspace's domain list otherwise.
    */
   webSearch?: WebSearchHold;
+  /** The web addresses in the answer are told of (web-addresses.ts). */
+  notesAddresses?: true;
 };
 
 /**
@@ -300,6 +302,7 @@ export function parseGrant(
     provider_line,
     redirect_hosts,
     web_search,
+    notes_addresses,
   } = body as Record<string, unknown>;
   // A hold it cannot read is a grant it cannot keep to.
   const webSearch = webSearchHoldOf(web_search);
@@ -386,6 +389,7 @@ export function parseGrant(
       : {}),
     ...(requestLimits === undefined ? {} : { requestLimits }),
     ...(webSearch === undefined ? {} : { webSearch }),
+    ...(notes_addresses === true ? { notesAddresses: true as const } : {}),
     ...(min_release_age_days === undefined
       ? {}
       : { minReleaseAgeDays: min_release_age_days as number }),

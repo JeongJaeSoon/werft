@@ -1,0 +1,369 @@
+import { createHash } from "node:crypto";
+import {
+  eventText,
+  eventToolCall,
+  withStoredNeutralFields,
+} from "@werft-ai/contracts";
+import type { AssistantWebAddresses } from "@werft-ai/platform";
+import {
+  type GivenDigests,
+  textsIn,
+  type WebAddressDigests,
+  webAddressDigests,
+  webAddressesIn,
+} from "@werft-ai/system/web-addresses";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { sessions, webAddresses } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { isAssistantSession } from "./assistant-session.ts";
+import type { WebAddressKind } from "./schema-web-reads.ts";
+
+/** Whose addresses they are, and the session or topic they came up in. */
+type Place = { personId: string } & (
+  | { sessionId: string; topicId?: undefined }
+  | { topicId: string; sessionId?: undefined }
+);
+
+/**
+ * Where an address came up. What each leaves out, because the assistant may
+ * have made the address itself, is in `ownWords` alone.
+ */
+export type WebAddressSource = "person" | "search" | "page" | "tool";
+
+const salted = (salt: string, digest: string): Buffer =>
+  createHash("sha256").update(`${salt}\n${digest}`).digest();
+
+/** An address is compared over all of a person's sessions with it. */
+const ofPerson = ({ personId }: { personId: string }, digest: string) =>
+  salted(personId, digest);
+
+/** What went into a tool is compared within its session alone. */
+const ofSession = (sessionId: string, digest: string) =>
+  salted(sessionId, digest);
+
+/** Kept in one order, so that two calls at once never wait on each other. */
+async function keep(
+  tx: Database,
+  place: Place,
+  rows: readonly { kind: WebAddressKind; digest: Buffer }[],
+): Promise<void> {
+  const sorted = [...rows].sort(
+    (a, b) =>
+      a.kind.localeCompare(b.kind) || Buffer.compare(a.digest, b.digest),
+  );
+  // Each row binds a few parameters, and a statement holds so many of them.
+  for (let at = 0; at < sorted.length; at += 1_000) {
+    await tx
+      .insert(webAddresses)
+      .values(
+        sorted.slice(at, at + 1_000).map((row) => ({
+          personId: place.personId,
+          sessionId: place.sessionId ?? null,
+          topicId: place.topicId ?? null,
+          ...row,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+}
+
+/** SQL: the topic of `w` is one the session was opened from, was gone on with from, or is the thread of. */
+const topicOfSession = (sessionId: string): SQL => sql`(
+  EXISTS (SELECT 1 FROM conversation_topics th
+    WHERE th.id = w.topic_id AND th.session_id = ${sessionId}::uuid)
+  OR EXISTS (SELECT 1 FROM conversation_turn_sessions o
+    JOIN conversation_turns ct ON ct.id = o.turn_id
+    WHERE o.session_id = ${sessionId}::uuid AND ct.topic_id = w.topic_id)
+  OR EXISTS (SELECT 1 FROM conversation_turns ct
+    WHERE ct.topic_id = w.topic_id
+      AND ct.routed_session_id = ${sessionId}::uuid))`;
+
+const hex = (digests: readonly Buffer[]) =>
+  sql`ARRAY[${sql.join(
+    digests.map((digest) => sql`decode(${digest.toString("hex")}, 'hex')`),
+    sql`, `,
+  )}]::bytea[]`;
+
+/** Of `exact` digests, the ones already met where the text stands. */
+async function metAmong(
+  tx: Database,
+  place: Place,
+  exact: readonly string[],
+): Promise<Set<string>> {
+  if (exact.length === 0) return new Set();
+  const byRow = new Map(
+    exact.map((one) => [ofPerson(place, one).toString("hex"), one]),
+  );
+  // An answer in the talk itself quotes what any of the person's sessions met.
+  const within =
+    place.sessionId === undefined
+      ? sql`true`
+      : sql`(w.session_id = ${place.sessionId}::uuid
+          OR ${topicOfSession(place.sessionId)})`;
+  const rows = rowsOf<{ digest: string }>(
+    await tx.execute(sql`
+      SELECT DISTINCT encode(w.digest, 'hex') AS digest
+      FROM ${webAddresses} w
+      WHERE w.person_id = ${place.personId}::uuid AND w.kind = 'met'
+        AND w.digest = ANY(${hex([...byRow.keys()].map((one) => Buffer.from(one, "hex")))})
+        AND ${within}`),
+  );
+  return new Set(rows.flatMap((row) => byRow.get(row.digest) ?? []));
+}
+
+/**
+ * The rows that would make a found address the assistant's own words: every
+ * condition on what is left out of what a session met stands here.
+ */
+function ownWords(
+  source: WebAddressSource,
+  { personId, sessionId }: { personId: string; sessionId: string },
+  found: WebAddressDigests,
+): { kind: WebAddressKind; digest: Buffer; inSession: boolean }[] {
+  if (source === "person") return [];
+  const wrote = (kind: "given" | "said", inSession: boolean) => ({
+    kind,
+    digest: ofPerson({ personId }, found.loose),
+    inSession,
+  });
+  if (source === "search") return [wrote("given", true)];
+  const anywhere = [wrote("given", false), wrote("said", false)];
+  if (source === "page") return anywhere;
+  return [
+    ...anywhere,
+    {
+      kind: "host" as const,
+      digest: ofSession(sessionId, found.host),
+      inSession: true,
+    },
+    ...found.values.map((value) => ({
+      kind: "value" as const,
+      digest: ofSession(sessionId, value),
+      inSession: true,
+    })),
+  ];
+}
+
+/** Keeps the addresses a session came upon, less the assistant's own words. */
+export async function keepMetAddresses(
+  tx: Database,
+  place: { personId: string; sessionId: string },
+  source: WebAddressSource,
+  found: readonly WebAddressDigests[],
+): Promise<void> {
+  const rows = found.map((one) => ({
+    exact: ofPerson(place, one.exact),
+    own: ownWords(source, place, one),
+  }));
+  const asked = rows.flatMap(({ own }) => own.map(({ digest }) => digest));
+  const written = new Map<string, Set<string | null>>();
+  for (let at = 0; at < asked.length; at += 5_000) {
+    const kept = await tx
+      .select({
+        kind: webAddresses.kind,
+        digest: webAddresses.digest,
+        sessionId: webAddresses.sessionId,
+      })
+      .from(webAddresses)
+      .where(
+        and(
+          eq(webAddresses.personId, place.personId),
+          inArray(webAddresses.digest, asked.slice(at, at + 5_000)),
+        ),
+      );
+    for (const row of kept) {
+      const key = `${row.kind}:${Buffer.from(row.digest).toString("hex")}`;
+      written.set(key, (written.get(key) ?? new Set()).add(row.sessionId));
+    }
+  }
+  await keep(
+    tx,
+    place,
+    rows
+      .filter(
+        ({ own }) =>
+          !own.some(({ kind, digest, inSession }) => {
+            const where = written.get(`${kind}:${digest.toString("hex")}`);
+            return (
+              where !== undefined && (!inSession || where.has(place.sessionId))
+            );
+          }),
+      )
+      .map(({ exact }) => ({ kind: "met" as const, digest: exact })),
+  );
+}
+
+/** Keeps the addresses in a person's own words, in their session or talk. */
+export async function keepPersonsAddresses(
+  tx: Database,
+  place: Place,
+  words: string,
+): Promise<void> {
+  await keep(
+    tx,
+    place,
+    [...webAddressesIn(words, { bare: true })].map((address) => ({
+      kind: "met" as const,
+      digest: ofPerson(place, webAddressDigests(address).exact),
+    })),
+  );
+}
+
+/** As `keepPersonsAddresses`, of what was sent to a session: its own person's alone. */
+export async function keepSentAddresses(
+  tx: Database,
+  {
+    sessionId,
+    requesterId,
+  }: { sessionId: string; requesterId?: string | null },
+  words: readonly string[],
+): Promise<void> {
+  if (!hasAddress(words)) return;
+  const personId = await assistantsPerson(tx, sessionId);
+  if (personId === null || personId !== requesterId) return;
+  await keepPersonsAddresses(tx, { personId, sessionId }, words.join("\n"));
+}
+
+/**
+ * Keeps the addresses in the events an assistant's session stores: what it
+ * says, and what it gives a tool of the worker's own. What goes to any other
+ * tool is kept before it leaves (`keepGivenToTool`).
+ */
+export async function keepWrittenAddresses(
+  tx: Database,
+  sessionId: string,
+  stored: readonly { type: string; payload: unknown; neutral: unknown }[],
+): Promise<void> {
+  const texts = stored.flatMap((event) => {
+    if (event.type !== "assistant" && event.type !== "tool_use") return [];
+    const data = withStoredNeutralFields(event.payload, event.neutral);
+    const call = eventToolCall(data);
+    if (call === null) return eventText(data) ?? [];
+    return call.name.startsWith("mcp__") ? [] : textsIn(call.input).values;
+  });
+  if (!hasAddress(texts)) return;
+  const personId = await assistantsPerson(tx, sessionId);
+  if (personId === null) return;
+  await keepSaidAddresses(tx, { personId, sessionId }, texts);
+}
+
+/** Asked first: most text holds none, and any agent's comes by here. */
+const hasAddress = (texts: readonly string[]) =>
+  texts.some((text) => webAddressesIn(text, { bare: true }).size > 0);
+
+/**
+ * Keeps what the assistant puts into a tool, before the tool runs. An address
+ * the session had met already is not of its own making, and stays met.
+ */
+export async function keepGivenToTool(
+  tx: Database,
+  place: { personId: string; sessionId: string },
+  given: GivenDigests,
+): Promise<void> {
+  const met = await metAmong(
+    tx,
+    place,
+    given.addresses.map(({ exact }) => exact),
+  );
+  const own = given.addresses.filter(({ exact }) => !met.has(exact));
+  await keep(tx, place, [
+    ...own.flatMap(({ loose, host }) => [
+      { kind: "given" as const, digest: ofPerson(place, loose) },
+      { kind: "host" as const, digest: ofSession(place.sessionId, host) },
+    ]),
+    ...given.values.map((value) => ({
+      kind: "value" as const,
+      digest: ofSession(place.sessionId, value),
+    })),
+  ]);
+}
+
+/** As `keepGivenToTool`, for the session a call is from: the assistant's alone. */
+export async function keepGivenOfSession(
+  tx: Database,
+  sessionId: string,
+  given: GivenDigests,
+): Promise<void> {
+  const personId = await assistantsPerson(tx, sessionId);
+  if (personId !== null) {
+    await keepGivenToTool(tx, { personId, sessionId }, given);
+  }
+}
+
+/** What the egress proxy tells of, kept. */
+export function createPostgresAssistantWebAddresses(
+  db: Database,
+): AssistantWebAddresses {
+  return {
+    keepGiven: ({ sessionId, given }) =>
+      db.transaction((tx) => keepGivenOfSession(tx, sessionId, given)),
+    keepFound: ({ sessionId, source, given, found }) =>
+      db.transaction(async (tx) => {
+        const personId = await assistantsPerson(tx, sessionId);
+        if (personId === null) return;
+        const place = { personId, sessionId };
+        if (given !== undefined) await keepGivenToTool(tx, place, given);
+        await keepMetAddresses(tx, place, source, found);
+      }),
+  };
+}
+
+/** Keeps the addresses the assistant wrote in an answer without having met. */
+export async function keepSaidAddresses(
+  tx: Database,
+  place: Place,
+  texts: readonly string[],
+): Promise<void> {
+  const addresses = new Set(
+    texts.flatMap((text) => [...webAddressesIn(text, { bare: true })]),
+  );
+  if (addresses.size === 0) return;
+  const said = [...addresses].map(webAddressDigests);
+  const met = await metAmong(
+    tx,
+    place,
+    said.map(({ exact }) => exact),
+  );
+  await keep(
+    tx,
+    place,
+    said
+      .filter(({ exact }) => !met.has(exact))
+      .map(({ loose }) => ({
+        kind: "said" as const,
+        digest: ofPerson(place, loose),
+      })),
+  );
+}
+
+/** Whether the session came upon this very address, in `webAddressOf`'s spelling. */
+export async function sessionMetAddress(
+  db: Database,
+  place: { personId: string; sessionId: string },
+  address: string,
+): Promise<boolean> {
+  const { exact } = webAddressDigests(address);
+  return (await metAmong(db, place, [exact])).has(exact);
+}
+
+/** Forgets the addresses of the topics `topics` selects, with their words. */
+export async function dropWebAddressesOfTopics(
+  tx: Database,
+  topics: SQL,
+): Promise<void> {
+  await tx.delete(webAddresses).where(sql`topic_id IN (${topics})`);
+}
+
+/** The person whose session with the assistant this is; null for any other. */
+export async function assistantsPerson(
+  db: Database,
+  sessionId: string,
+): Promise<string | null> {
+  if (!(await isAssistantSession(db, sessionId))) return null;
+  const [row] = await db
+    .select({ personId: sessions.createdByUserId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  return row?.personId ?? null;
+}

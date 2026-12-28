@@ -24,6 +24,12 @@ export type EgressGrant = {
    * engine, told at the claim, leaves the tool out all the same.
    */
   web_search?: WebSearchGrant;
+  /**
+   * The proxy tells of the web addresses in the answer, by digest, before it
+   * hands the answer on. A proxy from before ignores it: then none is kept,
+   * and the assistant reads no page the answer names.
+   */
+  notes_addresses?: true;
 };
 
 /** The public registries switch of a session's agent, as it stands. */

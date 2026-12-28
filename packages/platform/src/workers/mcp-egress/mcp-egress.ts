@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { GivenDigests } from "@werft-ai/system/web-addresses";
 import type {
   EgressUpstream,
   WorkspaceMcpToolBlocker,
@@ -41,10 +42,20 @@ export type McpEgressRequest = {
    * begun on; absent for one in no session, or from a proxy before the mark.
    */
   sessionAccount?: string;
+  /**
+   * What the call puts into the tool, by digest: asked for in an assistant's
+   * session alone (`EGRESS_TOOL_INPUT_REQUIRED_REASON`).
+   */
+  given?: GivenDigests | undefined;
 };
 
 export type McpEgressDecision =
-  | { kind: "granted"; upstream: EgressUpstream }
+  | {
+      kind: "granted";
+      upstream: EgressUpstream;
+      /** The call is to a connected tool its server marked read-only. */
+      reads?: true;
+    }
   | {
       kind: "refused";
       status: 403;

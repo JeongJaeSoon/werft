@@ -529,6 +529,12 @@ export {
   type WarmSeatState,
   warmLaunchStore,
 } from "./warm-launches.ts";
+export {
+  createPostgresAssistantWebAddresses,
+  dropWebAddressesOfTopics,
+  keepPersonsAddresses,
+  keepSaidAddresses,
+} from "./web-addresses.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
 export { wordsFrom } from "./words-from.ts";
 export {

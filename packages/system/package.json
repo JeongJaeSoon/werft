@@ -15,6 +15,7 @@
     "./redaction": "./src/redaction.ts",
     "./trace-id": "./src/trace-id.ts",
     "./upstream-http": "./src/upstream-http.ts",
+    "./web-addresses": "./src/web-addresses.ts",
     "./wire-values": "./src/wire-values.ts"
   },
   "scripts": {

@@ -49,6 +49,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   EGRESS_PACKAGES_OFF_REASON,
+  EGRESS_TOOL_INPUT_REQUIRED_REASON,
   EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
@@ -57,6 +58,8 @@ import {
   type RuntimeKind,
   sanitizeToolDecision,
   WAITS_FOR_SESSION_REASON,
+  WEB_READ_TOOL,
+  WERFT_MCP_SERVER,
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
@@ -240,6 +243,7 @@ import {
   quietAnswer,
 } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
+import type { AssistantWebAddresses } from "./ports/web-addresses.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
@@ -462,6 +466,8 @@ export function createWorkerGateway(
       WorkspaceMcpEgressDeps,
       "privateUpstream" | "onReceiptError"
     >;
+    /** Absent, the assistant's calls to the built-in tools are not served. */
+    webAddresses?: Pick<AssistantWebAddresses, "keepGiven">;
     onMcpReceiptError?: (error: unknown) => void;
     onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
     // Called when the note on why a model was cut could not be written; the
@@ -1997,6 +2003,24 @@ export function createWorkerGateway(
         token: request.token,
         purpose: "mcp",
       });
+      const { rpc, given } = request;
+      // Whatever the assistant puts into a tool is kept before it leaves. An
+      // exchange under way kept its own when it began.
+      // The page reader judges the address it is given, and tells it to no one.
+      const puts =
+        result.ofAssistant === true &&
+        rpc.method === "tools/call" &&
+        !(request.server === WERFT_MCP_SERVER && rpc.tool === WEB_READ_TOOL) &&
+        !request.regrant;
+      if (puts && given === undefined) {
+        throw mcpRefused({
+          kind: "refused",
+          status: 403,
+          code: "FORBIDDEN",
+          message: "The call does not say what goes into the tool",
+          reasonCode: EGRESS_TOOL_INPUT_REQUIRED_REASON,
+        });
+      }
       // A built-in server's name is its own: it never goes to a workspace
       // server's decision, and a name neither holds is never granted
       // (`createMcpEgressRoute`).
@@ -2011,10 +2035,26 @@ export function createWorkerGateway(
         throw unanswerable(decision.message, decision.reasonCode);
       }
       if (decision.kind === "refused") throw mcpRefused(decision);
+      // A workspace server's was kept with the call's receipt.
+      if (puts && given !== undefined && request.server === WERFT_MCP_SERVER) {
+        if (deps.webAddresses === undefined) {
+          throw unanswerable(
+            "This gateway keeps no web addresses",
+            "web_addresses_unserved",
+          );
+        }
+        await deps.webAddresses.keepGiven({
+          sessionId: result.sessionId,
+          given,
+        });
+      }
       return {
         session_id: result.sessionId,
         attempt_id: result.attemptId,
         upstream: decision.upstream,
+        ...(result.ofAssistant && decision.reads
+          ? { notes_addresses: true as const }
+          : {}),
       };
     },
 
@@ -2190,7 +2230,12 @@ export function createWorkerGateway(
             { sessionId: result.sessionId, attemptId: result.attemptId },
           ),
         );
-        return withWebSearch(providerGrant, result.webSearch);
+        return withWebSearch(
+          result.ofAssistant
+            ? { ...providerGrant, notes_addresses: true }
+            : providerGrant,
+          result.webSearch,
+        );
       }
       // A git host is held to its network's rules by a proxy that keeps to
       // the marks on every route; an older one keeps to its own lists.

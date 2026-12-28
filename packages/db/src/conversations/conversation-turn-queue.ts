@@ -55,6 +55,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { repliesJudgedOnTopic } from "../surface/index.ts";
+import { keepAskedAddresses } from "./assistant-words.ts";
 import {
   leaseHeldUnder,
   leaseSucceededBy,
@@ -1073,6 +1074,7 @@ export function createPostgresConversationTurnQueue(
         // Under the topic's lock, a conflict is that input's attempt alone:
         // an input's tries are all of its topic.
         if (inserted.length === 0) return "duplicate" as const;
+        await keepAskedAddresses(db, turn.turn_id, turn.fresh_input.text);
         await told(db, "queued");
         return "queued" as const;
       });

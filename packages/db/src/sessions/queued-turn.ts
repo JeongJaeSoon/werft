@@ -5,6 +5,7 @@ import { turns } from "../schema.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { TurnGiven, TurnPlace } from "./input-participation.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
+import { keepSentAddresses } from "./web-addresses.ts";
 
 export async function insertQueuedTurn(
   tx: Database,
@@ -74,6 +75,9 @@ export async function insertQueuedTurn(
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert turn");
+  if (turnPersonFlags(input).sentByPerson) {
+    await keepSentAddresses(tx, input, [input.message]);
+  }
   await enqueueWithin(tx, {
     sessionId: input.sessionId,
     turnId: turn.id,

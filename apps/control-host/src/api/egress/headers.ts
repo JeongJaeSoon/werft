@@ -44,6 +44,9 @@ export const EGRESS_LINE_CALLER_WAITS = "line-caller-waits";
 // told so, it asks again. Without it the call is refused at once, which is
 // how the wait ends too.
 export const EGRESS_BUDGET_WAIT_HEADER = "x-werft-budget-wait";
+// On an MCP call's grant question that says by digest what goes into the
+// tool: the one question that may be longer than MAX_BODY_BYTES.
+export const EGRESS_TOOL_INPUT_HEADER = "x-werft-tool-input";
 // On a report of a busy answer (throttleSecondsOf): the proxy kept it from
 // the engine and asks the call again in its place, and how many such answers
 // in a row the call has had, this one included. A proxy from before sends 1.

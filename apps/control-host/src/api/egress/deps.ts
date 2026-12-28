@@ -1,6 +1,7 @@
 import type { EndedModelCall } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
+  AssistantWebAddresses,
   BuiltinMcpGrant,
   JsonRpcResponse,
   JudgmentExchangeLedger,
@@ -75,6 +76,8 @@ export type EgressAuthorizerDeps = {
     record: (call: EndedModelCall) => Promise<"recorded" | "unknown_call">;
     dropped: (count: number) => void;
   };
+  /** Absent, the web addresses route answers 404 as an older API does. */
+  webAddresses?: Pick<AssistantWebAddresses, "keepFound">;
   /** The provider answered the call: a refusal from before it is over. */
   providerCallWorked?: (call: EndedProviderCall) => Promise<unknown>;
   /** A conversation call its provider answered was too large for it (413). */

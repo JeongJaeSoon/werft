@@ -52,6 +52,7 @@ import {
   EGRESS_EXCHANGES_AT_ONCE,
   HELD_PURPOSES,
   MAX_ERROR_BODY_BYTES,
+  TOOL_INPUT_HEADER,
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
 import {
@@ -179,6 +180,7 @@ import {
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
+import { createAddressNotes, givenInCall } from "./web-addresses.ts";
 import { WEB_READ_TIMEOUT_MS, webReadAnswer } from "./web-read.ts";
 
 /**
@@ -460,6 +462,10 @@ export function startCredentialProxy(
     }),
   );
   const calls = createExchangeLedger(options.authorizer, logger);
+  const noteAddresses = createAddressNotes({
+    authorizer: options.authorizer,
+    logger,
+  });
   const toLedger = awaited(logger, "exchange ledger", sending, calls.tell);
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
@@ -520,6 +526,7 @@ export function startCredentialProxy(
           ...(purpose === "provider"
             ? { "x-werft-exchange-id": exchangeId }
             : {}),
+          ...(question.given === undefined ? {} : { [TOOL_INPUT_HEADER]: "1" }),
           ...more,
         },
         body: JSON.stringify({ token, purpose, ...question }),
@@ -1065,14 +1072,21 @@ export function startCredentialProxy(
           }),
         ),
       ) ?? null;
+    const type = response.headers.get("content-type");
+    const noted = noteAddresses(
+      guarded,
+      grant,
+      modelCall ? "search" : "tool",
+      type,
+    );
     if (!modelCall) {
-      return new Response(guarded, { status: response.status, headers });
+      return new Response(noted, { status: response.status, headers });
     }
-    const meter = usageMeter(response.headers.get("content-type"), {
+    const meter = usageMeter(type, {
       requestModel: route.purpose === "judgment",
     });
     return new Response(
-      metered(guarded, meter, signal, (read) => {
+      metered(noted, meter, signal, (read) => {
         const usage = meter.result(sent);
         record?.answered(meter, read, usage);
         if (usage.estimated) {
@@ -1344,6 +1358,8 @@ export function startCredentialProxy(
       let going = request;
       let session =
         route.purpose === "mcp" ? sessionAccountHeaders(request.headers) : {};
+      // An MCP call's message, till the authorizer asks what is in it.
+      let sentIn: Uint8Array | null = null;
       const cut = () => revocation.abort(new Error("egress grant ended"));
       const watchGrant = (grant: EgressGrant) => {
         regrant = later(logger, "regrant", regrantIntervalMs, cut, async () => {
@@ -1354,7 +1370,7 @@ export function startCredentialProxy(
             token,
             route.purpose,
             route.purpose === "mcp" || route.purpose === "packages"
-              ? { ...question, regrant: true }
+              ? { ...question, given: undefined, regrant: true }
               : question,
             exchangeId,
             undefined,
@@ -1390,6 +1406,7 @@ export function startCredentialProxy(
             }
             Object.assign(question, { server: route.server, rpc: parsed.call });
             whole = Promise.resolve(parsed.body);
+            sentIn = parsed.body;
           } else {
             // Judged as no call at all, so it must carry none: a server that
             // reads a DELETE's body would otherwise run an unchecked one.
@@ -1421,14 +1438,27 @@ export function startCredentialProxy(
         const waitsForBudget = budgetWaitHeader(
           isModelCall(route) && purpose === "provider",
         );
-        const ask = (
+        const ask = async (
           withinMs?: number,
           waits: Record<string, string> = waitsForBudget,
-        ) =>
-          authorize(token, route.purpose, question, exchangeId, withinMs, {
-            ...line,
-            ...waits,
-          });
+        ) => {
+          const asked = () =>
+            authorize(token, route.purpose, question, exchangeId, withinMs, {
+              ...line,
+              ...waits,
+            });
+          const answer = await asked();
+          if (
+            answer.kind !== "refused" ||
+            !answer.inputRequired ||
+            sentIn === null
+          ) {
+            return answer;
+          }
+          Object.assign(question, { given: givenInCall(sentIn) });
+          sentIn = null;
+          return asked();
+        };
         const mcpRefusal = (rpc: McpCall) => (status: 401 | 403) =>
           options.reportMcpServerRefusal?.({
             token,

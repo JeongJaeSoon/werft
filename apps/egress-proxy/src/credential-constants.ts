@@ -90,6 +90,10 @@ export const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
 export const BUDGET_EXCEEDED_ERROR_CODE = "budget_exceeded";
 // The authorizer's reason_code for a call of a turn a person stopped.
 export const TURN_STOPPED = "turn_stopped";
+// The authorizer asks what the call puts into its tool, by digest; the
+// question that says so carries the header.
+export const TOOL_INPUT_REQUIRED = "tool_input_required";
+export const TOOL_INPUT_HEADER = "x-werft-tool-input";
 // The authorizer's reason_code for a question under another bearer than its
 // own: this proxy's is out of step, and the worker's token was not judged.
 export const PROXY_TOKEN_REFUSED = "proxy_token_refused";
