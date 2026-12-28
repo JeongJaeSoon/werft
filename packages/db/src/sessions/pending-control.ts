@@ -69,7 +69,7 @@ import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
-import { sessionAllowCovers } from "./request-places.ts";
+import { onceAllowCovers, sessionAllowCovers } from "./request-places.ts";
 import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import {
   announceInputWaitEnded,
@@ -690,7 +690,7 @@ export function createPostgresWorkerPendingStore(
                 input.turnId,
               ))
             : answer.data.remember === "session") &&
-          sessionAllowCovers(
+          (grant ? onceAllowCovers : sessionAllowCovers)(
             await requestPlace(
               tx,
               async () => [],

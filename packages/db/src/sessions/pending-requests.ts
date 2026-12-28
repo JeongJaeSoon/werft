@@ -80,7 +80,7 @@ import {
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
-import { type InputWaitRow, inputWaitOf } from "./input-wait.ts";
+import { inputWaitOf } from "./input-wait.ts";
 import {
   closeParkedGroup,
   continuationMessage,

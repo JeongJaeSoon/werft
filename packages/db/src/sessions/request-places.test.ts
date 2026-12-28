@@ -8,6 +8,7 @@ import { approverRule, type RequestPlace } from "@werft-ai/platform";
 import {
   approvalPlaceOf,
   askedUnattended,
+  onceAllowCovers,
   requesterOfPlace,
   requesterRootOf,
   sessionAllowCovers,
@@ -373,5 +374,16 @@ describe("sessionAllowCovers", () => {
 
   test("a session from before workspaces keeps its allow", () => {
     expect(sessionAllowCovers(at(null, "console", null), at(OTHER))).toBe(true);
+  });
+
+  test("an allow of one call also covers it where no person asked for either turn, in the same place", () => {
+    const run = at(null, "scheduled");
+    expect(onceAllowCovers(run, run)).toBe(true);
+    expect(onceAllowCovers(at(STARTER), at(STARTER))).toBe(true);
+    expect(onceAllowCovers(run, at(null))).toBe(false);
+    expect(onceAllowCovers(run, at(STARTER, "scheduled"))).toBe(false);
+    expect(onceAllowCovers(at(STARTER, "scheduled"), run)).toBe(false);
+    expect(onceAllowCovers(at(STARTER), at(OTHER))).toBe(false);
+    expect(onceAllowCovers(run, null)).toBe(false);
   });
 });

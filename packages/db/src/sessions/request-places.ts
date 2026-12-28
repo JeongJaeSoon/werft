@@ -202,3 +202,22 @@ export function sessionAllowCovers(
       asked.requesterUserId.toLowerCase()
   );
 }
+
+/**
+ * Whether an allow of one call covers that call where the turn carrying it on
+ * makes it: as an allow kept for the session does, and also where no person
+ * asked for either turn, as with a routine's run.
+ */
+export function onceAllowCovers(
+  granted: RequestPlace | null,
+  asked: RequestPlace | null,
+): boolean {
+  return (
+    sessionAllowCovers(granted, asked) ||
+    (granted !== null &&
+      asked !== null &&
+      granted.place === asked.place &&
+      granted.requesterUserId === null &&
+      asked.requesterUserId === null)
+  );
+}
