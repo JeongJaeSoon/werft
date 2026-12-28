@@ -99,7 +99,8 @@ const TOOL_WAYS: Record<string, string> = {
   wait_for: "a wait of the session, seen by who sees the session",
   needs_own_account: "a turn answering in a channel alone has it",
   move_to_code_channel: "a session answering in a channel alone has it",
-  send_files: "a session with a link to a thread alone has it",
+  send_files:
+    "to the console, seen by who sees the session; to a thread with a link to it alone",
   // Only what the call answers the session itself.
   search_docs: "reads",
   get_status: "reads",
