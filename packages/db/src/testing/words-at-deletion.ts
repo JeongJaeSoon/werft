@@ -318,7 +318,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   web_sessions: "token_hash user_agent",
   web_task_drafts: "-body repository sources -accepted_body",
   workspace_mcp_connections:
-    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list",
+    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list account",
+  workspace_mcp_server_icons: "bytes version",
   workspace_mcp_servers:
     "name url oauth tools tool_choices tools_read_only tools_unlistable accepted_auth_kinds connection_layers",
   workspace_permission_policies: "policy",

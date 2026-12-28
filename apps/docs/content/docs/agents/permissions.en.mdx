@@ -309,7 +309,7 @@ An agent card holds no keys. Manage keys for external APIs under [API connection
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
-Remote MCP servers registered by a workspace admin under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Connections** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
+Remote MCP servers registered by a workspace admin under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Connections** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn. [Google Drive](/integrations/google-drive) covers how to connect Drive and the confirmations Google asks for.
 
 ### Connect everyday work tools [#common-mcp-servers]
 
@@ -427,7 +427,7 @@ Per-tool allow and block goes by the tool's name, whichever account calls it. A 
 
 ### Your own account [#workspace-mcp-personal-account]
 
-In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. In a channel thread it [asks you first](#slack-account-card). Under **My account › Linked accounts › MCP servers**, sign in or put in a token to connect it, and disconnect it there. The list has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Admins can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
+In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. In a channel thread it [asks you first](#slack-account-card). Under **My account › Linked accounts**, click **Connect account**, pick the server, and sign in or put in a token. To disconnect it, open its row in the list. The window you pick from has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Admins can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
 
 Your account is used only for a call that meets all of these. When one of them does not hold or cannot be confirmed, the next account in the table above is used.
 

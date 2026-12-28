@@ -130,10 +130,16 @@ export function reasonCodeOf(details: unknown): string | undefined {
 /** What to say of an answer to a card its presser may not give. */
 export function approvalRefusedFor(
   error: SessionServiceError,
-): "memberApprovalOnly" | "codeChannelOnly" | "noApproveRight" {
+):
+  | "memberApprovalOnly"
+  | "lastingChoice"
+  | "codeChannelOnly"
+  | "noApproveRight" {
   switch (reasonCodeOf(error.details)) {
     case "member_approval_only":
       return "memberApprovalOnly";
+    case "lasting_choice":
+      return "lastingChoice";
     case "code_channel_only":
       return "codeChannelOnly";
     default:

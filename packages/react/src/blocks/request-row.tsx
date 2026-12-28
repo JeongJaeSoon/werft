@@ -9,6 +9,7 @@ import {
   RequestLine,
   RequestSplitAnswer,
   RowMenuItem,
+  VisibleText,
 } from "@werft-ai/ui";
 import {
   type MouseEvent,
@@ -127,6 +128,54 @@ function Lapsed({
   );
 }
 
+type Confirm = NonNullable<PermissionRequest["confirm"]>;
+
+/** How a permission is allowed: this call, the session's, or as its server offers. */
+export type PermissionAllow = {
+  readonly remember?: "session";
+  readonly choice?: string;
+};
+
+/** What a lasting choice reaches, for how long, and who alone may give it. */
+function lastingWords(
+  t: ReturnType<typeof useBlockText>["t"],
+  { account: { owner }, lasting_answerable, lasting_days }: Confirm,
+): string {
+  return [
+    // Known only of Google's, the one server whose options are.
+    ...(lasting_days === undefined ? [t("request.confirm.unknown")] : []),
+    ...(lasting_answerable === false
+      ? [t(`request.confirm.who.${owner}`)]
+      : []),
+    t(`request.confirm.reach.${owner}`),
+    ...(lasting_days === undefined
+      ? []
+      : [t("request.confirm.days", { days: lasting_days })]),
+  ].join(" ");
+}
+
+/** What the call's MCP server itself asks, in its words, which are not trusted. */
+function ServerAsks({ confirm }: { readonly confirm: Confirm }) {
+  const { t } = useBlockText();
+  return (
+    <div data-slot="server-asks" className="flex min-w-0 flex-col gap-1">
+      <p className="m-0 text-description text-muted-foreground wrap-anywhere">
+        <VisibleText
+          text={t("request.confirm.asks", { server: confirm.server })}
+        />
+      </p>
+      <p className="m-0 whitespace-pre-wrap text-control wrap-anywhere">
+        <VisibleText text={confirm.message} />
+      </p>
+      {confirm.options.some(({ kind }) => kind === "lasting") ? (
+        <p className="m-0 text-description text-muted-foreground">
+          {lastingWords(t, confirm)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** What a call would do, the whole of it, with why it is asked. */
 export function RequestCall({
   request,
@@ -136,8 +185,10 @@ export function RequestCall({
   const { t } = useBlockText();
   const place = request.summary?.folder;
   const { folder } = inputNamesOf(t);
+  const { confirm } = request;
   return (
     <>
+      {confirm === undefined ? null : <ServerAsks confirm={confirm} />}
       <ClassifierNote
         classifier={request.classifier}
         messages={{
@@ -153,8 +204,8 @@ export function RequestCall({
         input={request.input}
         whole={true}
         said={[openedTitle(t, request).text]}
-        facts={
-          place === undefined || folder === undefined
+        facts={[
+          ...(place === undefined || folder === undefined
             ? []
             : [
                 {
@@ -166,8 +217,17 @@ export function RequestCall({
                     </span>
                   ),
                 },
-              ]
-        }
+              ]),
+          ...(confirm === undefined
+            ? []
+            : [
+                {
+                  id: "call-account",
+                  label: t("request.confirm.account"),
+                  value: t(`request.confirm.account.${confirm.account.owner}`),
+                },
+              ]),
+        ]}
       />
       <ToAgentNote tool={request.tool} note={t("session.pending.toAgent")} />
     </>
@@ -225,34 +285,103 @@ function Waits({
 }
 
 /**
- * The allow, with an allow for the rest of the session behind its arrow where
- * this reader may give one, and what it would stop asking about.
+ * What the plain allow answers: for a call its MCP server asks about, the one
+ * option that is good for this call. Null when there is not just one, so a
+ * person picks among them.
+ */
+export function plainAllow({
+  confirm,
+}: Pick<PermissionRequest, "confirm">): PermissionAllow | null {
+  if (confirm === undefined) return {};
+  const once = confirm.options.filter(({ kind }) => kind === "once");
+  return once.length === 1 && once[0] !== undefined
+    ? { choice: once[0].value }
+    : null;
+}
+
+/**
+ * The allow, with the others behind its arrow: one for the rest of the
+ * session where this reader may give one, and what it would stop asking
+ * about, or the options of the MCP server that asks.
  */
 export function AllowAnswer({
-  rules,
+  request,
   busy,
   onAllow,
   ...props
 }: Omit<ButtonProps, "onClick"> & {
-  readonly rules: PermissionRequest["session_allow"];
+  readonly request: Pick<PermissionRequest, "session_allow" | "confirm">;
   /** An answer is on its way, or none may be given. */
   readonly busy: boolean;
-  readonly onAllow: (forSession: boolean) => void;
+  readonly onAllow: (allow: PermissionAllow) => void;
 }) {
   const { t } = useBlockText();
-  const once = { ...props, onClick: () => onAllow(false) };
-  if (rules === undefined) return <RequestAnswer {...once} />;
-  const item = (forSession: boolean, close: () => void, text: string) => (
+  const { session_allow: rules, confirm } = request;
+  const plain = plainAllow(request);
+  const once =
+    plain === null ? props : { ...props, onClick: () => onAllow(plain) };
+  const offered = (confirm?.options ?? []).filter(
+    ({ kind }) => kind !== "refusal",
+  );
+  if (rules === undefined && plain !== null && offered.length < 2)
+    return <RequestAnswer {...once} />;
+  const item = (
+    allow: PermissionAllow,
+    close: () => void,
+    text: ReactNode,
+    reason?: string,
+  ) => (
     <RowMenuItem
+      key={allow.choice}
       wraps={true}
+      reason={reason}
       onSelect={() => {
         close();
-        onAllow(forSession);
+        onAllow(allow);
       }}
     >
       {text}
     </RowMenuItem>
   );
+  if (confirm !== undefined) {
+    const lasts = lastingWords(t, confirm);
+    return (
+      <RequestSplitAnswer
+        {...once}
+        busy={busy}
+        menuLabel={t("request.allowMore")}
+        menu={(close) =>
+          offered.map(({ value, label, kind }) => {
+            const allow = { choice: value };
+            if (kind === "once") {
+              return item(
+                allow,
+                close,
+                plain === null ? (
+                  <VisibleText text={label} />
+                ) : (
+                  t("request.allowOnce")
+                ),
+              );
+            }
+            return confirm.lasting_answerable === false
+              ? item(allow, close, <VisibleText text={label} />, lasts)
+              : item(
+                  allow,
+                  close,
+                  <>
+                    <VisibleText text={label} />
+                    <span className="block text-caption text-muted-foreground">
+                      {lasts}
+                    </span>
+                  </>,
+                );
+          })
+        }
+      />
+    );
+  }
+  if (rules === undefined) return null;
   return (
     <RequestSplitAnswer
       {...once}
@@ -260,9 +389,9 @@ export function AllowAnswer({
       menuLabel={t("request.allowMore")}
       menu={(close) => (
         <>
-          {item(false, close, t("request.allowOnce"))}
+          {item({}, close, t("request.allowOnce"))}
           {item(
-            true,
+            { remember: "session" },
             close,
             t("request.allowSession", { rules: sessionRuleWords(t, rules) }),
           )}
@@ -289,7 +418,7 @@ export function PermissionRow({
   onDeny,
 }: RequestLineProps & {
   readonly request: PermissionRequest;
-  readonly onAllow: (forSession: boolean) => void;
+  readonly onAllow: (allow: PermissionAllow) => void;
   readonly onDeny: () => void;
 }) {
   const { t } = useBlockText();
@@ -341,12 +470,12 @@ export function PermissionRow({
             <AllowAnswer
               {...sending}
               aria-label={t("request.allow", { request: title.text })}
-              rules={request.session_allow}
+              request={request}
               busy={blocked || pending}
-              onAllow={(forSession) => {
+              onAllow={(allow) => {
                 if (blocked || pending) return;
                 setDenying(false);
-                onAllow(forSession);
+                onAllow(allow);
               }}
             >
               <Busy shown={pending && !denying} />

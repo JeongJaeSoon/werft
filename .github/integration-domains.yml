@@ -391,6 +391,7 @@ domains:
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
       - packages/adapters/runtimes/claude/src/image-verify.
+      - packages/adapters/runtimes/claude/src/repository-instructions.
       - packages/storage/
       - deploy/
       - docs/api/
@@ -464,6 +465,7 @@ domains:
       - packages/adapters/execution/local-docker/src/egress.
       - tests/credential-routes.
       - tests/package-routes.
+      - tests/mcp-parts.
       - tests/mcp-session-renewal.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.

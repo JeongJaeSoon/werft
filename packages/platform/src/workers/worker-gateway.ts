@@ -264,7 +264,11 @@ import {
   publicRegistry,
 } from "./private-upstream.ts";
 import { readyLeftOut } from "./ready-left-out.ts";
-import { judgedRequest, type RequestJudges } from "./request-judges.ts";
+import {
+  judgedRequest,
+  noApproverRefusal,
+  type RequestJudges,
+} from "./request-judges.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -463,7 +467,7 @@ export function createWorkerGateway(
       "privateUpstream" | "onReceiptError"
     >;
     onMcpReceiptError?: (error: unknown) => void;
-    onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
+    onAnswerJudgeError?: NonNullable<Parameters<typeof standingAnswers>[4]>;
     // Called when the note on why a model was cut could not be written; the
     // cut stands either way, and a lost note is not retried by a later regrant.
     onModelCutError?: (
@@ -2709,15 +2713,7 @@ export function createWorkerGateway(
         ...(timedPark === null ? {} : { timedPark }),
       });
       if (result.outcome === "switched_off") throw refusedAsOff();
-      if (result.outcome === "no_approver") {
-        // Not retryable: the worker denies the call at once rather than
-        // hold the engine for an answer no one may give.
-        throw new WorkerGatewayError(
-          409,
-          "NO_APPROVER",
-          "No one may answer this request where its session was asked, so it is refused without waiting",
-        );
-      }
+      if (result.outcome === "no_approver") throw noApproverRefusal();
       if (result.outcome === "turn_not_found") {
         throw new WorkerGatewayError(
           404,

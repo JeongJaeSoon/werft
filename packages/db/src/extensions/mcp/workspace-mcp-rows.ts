@@ -167,4 +167,5 @@ export const DISCONNECTED = {
   refreshFailedAt: null,
   // What the server listed to the credential that goes.
   toolList: null,
+  account: null,
 };
