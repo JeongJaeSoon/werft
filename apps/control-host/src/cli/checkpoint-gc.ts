@@ -1,5 +1,7 @@
 import {
   createPostgresCheckpointStore,
+  createPostgresHandedFiles,
+  createPostgresMessageFiles,
   createPostgresSessionFiles,
   createPostgresSessionForks,
   type Database,
@@ -54,7 +56,13 @@ export async function runCheckpointGc(input: {
   connect?: (config: { bucket: string; databaseUrl: string }) => Promise<
     Pick<
       CheckpointCollectorDependencies,
-      "collector" | "files" | "forks" | "objects" | "store"
+      | "collector"
+      | "files"
+      | "forks"
+      | "handed"
+      | "objects"
+      | "store"
+      | "uploads"
     > & {
       /** The console's `checkpoint_gc_dry_run`; throws while it is blocked. */
       dryRun(): Promise<boolean>;
@@ -132,9 +140,11 @@ export async function runCheckpointGc(input: {
       batchSize: BATCH_SIZE,
       dryRun,
     });
+    const uploads = await collector.purgeUploads({ dryRun });
     logger.info("Checkpoint GC completed", {
       dry_run: dryRun,
       ...totals,
+      uploads,
       failed_forks: forks.forks,
       failed_fork_objects: forks.purged,
     });
@@ -179,6 +189,8 @@ export function checkpointGcDatabase(db: Database, logger: StructuredLogger) {
   return {
     files: createPostgresSessionFiles(db),
     forks: createPostgresSessionForks(db),
+    handed: createPostgresHandedFiles(db),
+    uploads: createPostgresMessageFiles(db),
     store: createPostgresCheckpointStore(db),
     dryRun: () => installationConfigOf(db, logger).get("checkpoint_gc_dry_run"),
   };

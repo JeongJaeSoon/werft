@@ -20,6 +20,8 @@ function stage(
     /** Whether the session's messages still have F1, read by read. */
     has?: () => boolean;
     held?: TurnFileHeld;
+    /** F1 was uploaded in the console. */
+    upload?: { workspaceId: string };
     /** The store that keeps what could not be read does not answer. */
     noteFails?: boolean;
     /** The session's thread, in place of its messages: null when not read. */
@@ -31,6 +33,8 @@ function stage(
   } = {},
 ) {
   const stored = new Map<string, Uint8Array>();
+  const streamed: string[] = [];
+  let marked = false;
   const calls: string[] = [];
   const warned: unknown[] = [];
   const noted: (string | null)[] = [];
@@ -81,9 +85,34 @@ function stage(
     objects: {
       list: async (prefix) =>
         [...stored.keys()].filter((key) => key.startsWith(prefix)),
-      putImmutable: async (key, bytes) => {
-        stored.set(key, bytes as Uint8Array);
+      putImmutable: async (key, body) => {
+        const parts: Uint8Array[] = [];
+        if (body instanceof Uint8Array) parts.push(body);
+        else for await (const part of body.open()) parts.push(part);
+        stored.set(key, new Uint8Array(Buffer.concat(parts)));
         return { outcome: "created" } as never;
+      },
+      stream: async (key) => {
+        streamed.push(key);
+        return (async function* () {
+          yield new TextEncoder().encode("uploaded");
+        })();
+      },
+    },
+    sent: {
+      ofSession: async (session, id) =>
+        options.upload && session === SESSION && id === "F1"
+          ? {
+              ...options.upload,
+              id,
+              name: "a.csv",
+              bytes: 8,
+              sha256: "a".repeat(64),
+              stored: marked,
+            }
+          : null,
+      markStored: async () => {
+        marked = true;
       },
     },
     apps: {
@@ -112,7 +141,7 @@ function stage(
     },
     logger: { warn: (...said: unknown[]) => warned.push(said) } as never,
   });
-  return { files, stored, calls, warned, noted, opened };
+  return { files, stored, streamed, calls, warned, noted, opened };
 }
 
 describe("a file attached to a session's message", () => {
@@ -124,6 +153,31 @@ describe("a file attached to a session's message", () => {
     expect([...stored.keys()]).toEqual([key]);
     expect(await files.store(SESSION, "F1")).toEqual(answer);
     expect(calls).toHaveLength(2);
+  });
+
+  test("[보안] from the console is copied once under the session's own prefix, and Slack is not asked", async () => {
+    const { files, stored, streamed, calls } = stage({
+      upload: OWNER,
+      scopes: null,
+    });
+    // Beside the directory of Slack's, which an older release's cleanup reads
+    // as its own and empties of files it has no row of.
+    const key = `sessions/${SESSION}/message-files/F1.bin`;
+    for (let asked = 0; asked < 2; asked += 1) {
+      expect(await files.store(SESSION, "F1")).toMatchObject({
+        outcome: "stored",
+        key,
+      });
+    }
+    expect(streamed).toEqual([`uploads/${OWNER.workspaceId}/F1`]);
+    expect(new TextDecoder().decode(stored.get(key))).toBe("uploaded");
+    expect([...stored.keys()]).toEqual([key]);
+    expect(calls).toEqual([]);
+    // Another session's worker is told nothing of it.
+    expect(await files.store(sessionId(), "F1")).toEqual({
+      outcome: "unread",
+      reason: "deleted",
+    });
   });
 
   test("before the app may read files is not read, and Slack is not asked", async () => {

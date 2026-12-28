@@ -42,10 +42,10 @@
 # the migration that deletes the profile tables calls it with their content ids.
 #
 # --read <file> keeps in <file>, empty the first time, which versions were read
-# whole and found held. A later run handed the same file reads only what is new
-# or what the store no longer lists as it did (scripts/lib/read-objects.ts);
-# every plan is still asked. `upgrade` checks once with the writers up and once
-# with them stopped, and only the second costs downtime.
+# whole and found held, and which checkpoints and plans passed on them. A later
+# run handed the same file asks only what is new or what the store no longer
+# lists as it did (scripts/lib/read-objects.ts). `upgrade` checks once with the
+# writers up and once with them stopped, and only the second costs downtime.
 #
 # Exit 0 when every row passes, 5 when any fails. A database with no
 # checkpoints passes with a warning: there was nothing to disagree.

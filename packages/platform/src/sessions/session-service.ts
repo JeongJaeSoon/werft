@@ -113,6 +113,8 @@ export function createSessionService(deps: SessionServiceDeps) {
         body: PostSessionMessageRequest;
         origin?: SessionInputOrigin;
         traceContext?: string;
+        /** As `AppendMessageInput.timeZone`. */
+        timeZone?: string;
         /** As `AppendMessageInput.conversationTurnId`. */
         conversationTurnId?: ConversationTurnId;
         wokenBy?: WokenBy;
@@ -153,6 +155,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         idempotencyKey: input.idempotencyKey,
         payloadHash: payloadHash(input.body),
         message: input.body.message,
+        ...(input.body.file_ids && { files: { ids: input.body.file_ids } }),
         limits: await inputLimits(),
         callerSubject: actor.subject,
         ...(handoffAnswer !== undefined && {
@@ -171,6 +174,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),
+        ...(input.timeZone && { timeZone: input.timeZone }),
         ...(input.conversationTurnId === undefined
           ? {}
           : { conversationTurnId: input.conversationTurnId }),
@@ -190,7 +194,7 @@ export function createSessionService(deps: SessionServiceDeps) {
     async continueTurn(
       actor: Caller,
       sessionId: string,
-      input: { turnId: number },
+      input: { turnId: number; timeZone?: string },
     ): Promise<PostSessionMessageResponse> {
       const agentPrivate = await requirePermitted(
         authorization,
@@ -217,6 +221,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         limits: await inputLimits(),
         callerSubject: actor.subject,
         channel: actor.subject.surface.kind,
+        ...(input.timeZone && { timeZone: input.timeZone }),
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
       return appended(result, agentPrivate);

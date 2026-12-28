@@ -173,11 +173,18 @@ export async function purgeDocument(
   });
 }
 
-/** `merge` is how two sessions' versions of one file become one. */
+/**
+ * `recordTurnFolders` writes the conversation turn's row, which is not
+ * memory's. `merge` is how two sessions' versions of one file become one.
+ */
 export function createMemoryStoreWith(
   db: Database,
   readers: MemoryReaders,
   deletions: DeletionRecords,
+  recordTurnFolders: (
+    db: Database,
+    ...read: Parameters<MemoryStore["recordConversationRead"]>
+  ) => Promise<void>,
   merge = mergeMemoryLines,
 ): MemoryStore {
   async function revisionRow(
@@ -282,6 +289,9 @@ export function createMemoryStoreWith(
       } as const;
       return conversationMemory(db, agent, conversationId, reach, readers);
     },
+
+    recordConversationRead: (turnId, folderIds) =>
+      recordTurnFolders(db, turnId, folderIds),
 
     async recordMount(attemptId: AttemptId, folderIds, files) {
       await db.transaction(async (tx) => {

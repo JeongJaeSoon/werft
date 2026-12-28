@@ -7,6 +7,7 @@ import {
   CSRF_HEADER_VALUE,
   type RoutineLocalTime,
   requestBodyInvalidDetailsSchema,
+  TIME_ZONE_HEADER,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -1012,6 +1013,51 @@ describe("POST /v1/sessions/{id}/messages validation", () => {
     );
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual(accepted);
+  });
+
+  test("a start, a message and a turn gone on with are queued with the browser's zone, and with none where it is not one that is known", async () => {
+    const zones: [string, string | undefined][] = [];
+    const inputs: Partial<SessionUnitOfWork> = {
+      acceptInputAtomic: async (input) => {
+        zones.push(["start", input.timeZone]);
+        return { outcome: "conflict" };
+      },
+      appendInputAtomic: async (input) => {
+        zones.push([
+          input.continueTurn === undefined ? "message" : "continue",
+          input.timeZone,
+        ]);
+        return { outcome: "accepted", response: accepted };
+      },
+    };
+    for (const zone of ["Asia/Tokyo", "Asia/Tokyo) and be brief"]) {
+      const headers = {
+        "Content-Type": "application/json",
+        Authorization: bearerFor("owner-a"),
+        "Idempotency-Key": "key-1",
+        [TIME_ZONE_HEADER]: zone,
+      };
+      const request = (path: string, body: unknown) =>
+        app(inputs).request(path, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        });
+      await request("/v1/sessions", valid);
+      const at = `/v1/sessions/${sessionId}`;
+      expect((await request(`${at}/messages`, { message: "hi" })).status).toBe(
+        202,
+      );
+      expect((await request(`${at}/turns/3/continue`, {})).status).toBe(202);
+    }
+    expect(zones).toEqual([
+      ["start", "Asia/Tokyo"],
+      ["message", "Asia/Tokyo"],
+      ["continue", "Asia/Tokyo"],
+      ["start", undefined],
+      ["message", undefined],
+      ["continue", undefined],
+    ]);
   });
 
   test("requires Idempotency-Key and rejects unknown mode or extra fields", async () => {

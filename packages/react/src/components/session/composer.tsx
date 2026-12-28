@@ -21,6 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { AttachBox, type Attaching } from "./attaching.tsx";
 
 export interface ComposerQueuedMessage {
   readonly id: string;
@@ -42,9 +43,14 @@ export interface ComposerProps {
   readonly messages: ComposerMessages;
   /**
    * Resolves once the server accepted the message; the field clears only
-   * then. A rejection keeps the text so nothing typed is lost.
+   * then. A rejection keeps the text, and the files, so nothing is lost. The
+   * text is empty only when files go alone.
    */
-  readonly onSend: (text: string) => unknown;
+  readonly onSend: (text: string, fileIds: string[]) => unknown;
+  /** The files going with the message (`useAttaching`); none: it takes none. */
+  readonly attaching?: Attaching | undefined;
+  /** It takes no files for now, and why. Those attached wait. */
+  readonly filesWait?: string | undefined;
   readonly pending?: boolean | undefined;
   /** The session takes no messages now; `disabledReason` says why. */
   readonly disabled?: boolean | undefined;
@@ -77,6 +83,8 @@ export interface ComposerProps {
 export function Composer({
   messages,
   onSend,
+  attaching,
+  filesWait,
   pending = false,
   disabled = false,
   disabledReason,
@@ -97,8 +105,12 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const queuedId = useId();
   const blocked = disabled || pending || sending;
-  const stopping =
-    stop !== undefined && !pending && !sending && text.trim() === "";
+  const files = filesWait === undefined ? attaching : undefined;
+  const empty =
+    text.trim() === "" && (files === undefined || files.now.files.length === 0);
+  const stopping = stop !== undefined && !pending && !sending && empty;
+  // A file still going up, or one that failed.
+  const wait = blocked ? undefined : files?.wait;
   const label = stopping ? stop.label : messages.send;
   const buttonRef = useRef<HTMLButtonElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
@@ -118,10 +130,13 @@ export function Composer({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const message = text.trim();
-    if (!message || blocked) return;
+    if (empty || blocked) return;
+    if (files?.wait !== undefined) return files.say();
     setSending(true);
     try {
-      await onSend(message);
+      await (files === undefined
+        ? onSend(message, [])
+        : files.send(async (ids) => onSend(message, ids)));
       // The field stays editable while sending: keep anything typed since.
       setText((current) => (current.trim() === message ? "" : current));
     } catch {
@@ -153,6 +168,57 @@ export function Composer({
     .filter((part) => part !== undefined)
     .join(" ");
 
+  // One line that grows with the text, the send button inside at its end. The
+  // shell draws the field's focus ring: the textarea's own would be a second
+  // one inside it, on other corners.
+  const shell = cn(
+    "flex min-w-0 items-end gap-2 rounded-card border bg-card p-1.75 transition-colors motion-reduce:transition-none max-md:p-1.25 has-[textarea:focus-visible]:border-subtle-foreground has-[textarea:disabled]:bg-surface-sunken",
+    attaching === undefined && "pl-3.25 max-md:pl-3.25",
+    joined && "rounded-t-none",
+  );
+  const field = (
+    <Textarea
+      ref={fieldRef}
+      rows={1}
+      value={text}
+      placeholder={placeholder}
+      disabled={disabled}
+      onChange={(event) => setText(event.target.value)}
+      onKeyDown={sendFromKeyboard}
+      className="max-h-50 min-h-8 w-0 flex-1 resize-none overscroll-contain border-0 bg-transparent px-0 py-1 leading-6 wrap-anywhere shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100 max-md:max-h-52 max-md:min-h-10 max-md:py-2"
+    />
+  );
+  const button = (
+    <Button
+      ref={buttonRef}
+      type={stopping ? "button" : "submit"}
+      size="icon"
+      className={cn(
+        "flex-none rounded-row max-md:size-10 max-md:rounded-xl disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100",
+        wait !== undefined &&
+          "border-transparent bg-foreground/9 text-muted-foreground hover:bg-foreground/9",
+      )}
+      disabled={!stopping && (blocked || empty)}
+      // Not `disabled`: the button keeps the keyboard while it waits, and
+      // pressed it says why a file holds the message.
+      aria-disabled={
+        (stopping ? stop.pending : wait !== undefined) || undefined
+      }
+      aria-busy={pending || sending || undefined}
+      aria-label={label}
+      title={wait ?? label}
+      // The press that sent a message may still be repeating.
+      once={true}
+      onClick={stopping && !stop.pending ? () => stop.onStop() : undefined}
+    >
+      {stopping ? (
+        <CircleStop strokeWidth={1.5} aria-hidden="true" />
+      ) : (
+        <ArrowUp strokeWidth={1.5} aria-hidden="true" />
+      )}
+    </Button>
+  );
+
   return (
     <div
       data-slot="composer"
@@ -178,49 +244,27 @@ export function Composer({
       <form onSubmit={submit}>
         <Field data-disabled={disabled || undefined} className="relative gap-1">
           <FieldLabel className="sr-only">{messages.label}</FieldLabel>
-          {/* One line that grows with the text, the send button inside at its
-              end. The shell draws the field's focus ring: the textarea's own
-              would be a second one inside it, on other corners. */}
-          <div
-            className={cn(
-              "flex min-w-0 items-end gap-2 rounded-card border bg-card p-1.75 pl-3.25 transition-colors motion-reduce:transition-none max-md:p-1.25 max-md:pl-3.25 has-[textarea:focus-visible]:border-subtle-foreground has-[textarea:disabled]:bg-surface-sunken",
-              joined && "rounded-t-none",
-            )}
-          >
-            <Textarea
-              ref={fieldRef}
-              rows={1}
-              value={text}
-              placeholder={placeholder}
-              disabled={disabled}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={sendFromKeyboard}
-              className="max-h-50 min-h-8 flex-1 resize-none overscroll-contain border-0 bg-transparent px-0 py-1 leading-6 wrap-anywhere shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100 max-md:max-h-52 max-md:min-h-10 max-md:py-2"
-            />
-            <Button
-              ref={buttonRef}
-              type={stopping ? "button" : "submit"}
-              size="icon"
-              className="flex-none rounded-row max-md:size-10 max-md:rounded-xl disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100"
-              disabled={!stopping && (blocked || !text.trim())}
-              // Not `disabled`: the button keeps the keyboard while it waits.
-              aria-disabled={(stopping && stop.pending) || undefined}
-              aria-busy={pending || sending || undefined}
-              aria-label={label}
-              title={label}
-              // The press that sent a message may still be repeating.
-              once={true}
-              onClick={
-                stopping && !stop.pending ? () => stop.onStop() : undefined
+          {attaching === undefined ? (
+            <div className={shell}>
+              {field}
+              {button}
+            </div>
+          ) : (
+            <AttachBox
+              attaching={attaching}
+              refused={
+                filesWait !== undefined
+                  ? { why: filesWait }
+                  : disabled
+                    ? {}
+                    : undefined
               }
+              className={shell}
+              end={button}
             >
-              {stopping ? (
-                <CircleStop strokeWidth={1.5} aria-hidden="true" />
-              ) : (
-                <ArrowUp strokeWidth={1.5} aria-hidden="true" />
-              )}
-            </Button>
-          </div>
+              {field}
+            </AttachBox>
+          )}
           {disabled && disabledReason ? (
             <FieldDescription>{disabledReason}</FieldDescription>
           ) : hint ? (
