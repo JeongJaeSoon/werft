@@ -10,7 +10,13 @@ import {
 
 test("a workspace that cannot be judged is worded as a log line is", async () => {
   const name = `harbour-${crypto.randomUUID()}`;
-  const why = await stopUncovered(new ScriptedRun(), "resume", {
+  const run = new ScriptedRun();
+  const { capabilities } = run;
+  run.capabilities = {
+    ...capabilities,
+    effective: { ...capabilities.effective, checkpoint: true },
+  };
+  const why = await stopUncovered(run, "resume", {
     checkpoints: {
       workspaceRefused: async () => {
         await readFile(`/nowhere/${name}`);
