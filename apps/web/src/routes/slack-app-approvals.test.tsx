@@ -195,7 +195,9 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await screen.findByRole("link", {
       name: /^에이전트 관리.*Slack에서 승인할 앱이 1개 있습니다$/,
     });
-    expect(document.body.textContent).toContain("앱마다 Slack에서 한 번");
+    expect(document.body.textContent).toContain(
+      "승인하기 전에는 새 기능만 꺼져 있습니다.",
+    );
     document.body.replaceChildren();
 
     renderAt(PAGE, { ...server(apps), ...agentAdmin });

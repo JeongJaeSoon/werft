@@ -7,7 +7,7 @@ export const loginMethodsKo = {
   "loginMethods.title": "로그인 수단",
   "loginMethods.section": "내 로그인 수단",
   "loginMethods.sectionHint":
-    "회사 로그인의 주소가 {email}과 다르면 [연결]로 연결하세요.",
+    "내 주소는 {email}입니다. 회사 로그인의 주소가 이와 다르면 [연결]로 연결하세요.",
   "loginMethods.password": "비밀번호",
   "loginMethods.passwordClosed":
     "이 설치에서는 비밀번호 로그인이 닫혀 있습니다.",
