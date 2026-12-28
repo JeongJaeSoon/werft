@@ -810,7 +810,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       expect(plain.receipt_status).toBe("accepted");
     });
 
-    test("a request that offered rules takes the answer, hands it to the worker as stored, and never lists the offer", async () => {
+    test("a request that offered rules takes the answer, hands it to the worker as stored, and lists the rules as what one may allow", async () => {
       const { owner, sessionId, worker } = await runningSession();
       const { requestId } = await register(worker, {
         ...permission("git status"),
@@ -819,7 +819,9 @@ integration("pending requests and answers on PostgreSQL", () => {
 
       const listed = await service.listPendingRequests(owner.admin, sessionId);
       expect(JSON.stringify(listed)).not.toContain("remember_offer");
-      expect(JSON.stringify(listed)).not.toContain("git status:*");
+      expect(listed.items).toMatchObject([
+        { request_id: requestId, session_allow: offer },
+      ]);
 
       await answer(owner, sessionId, remembering(requestId));
       const capable = await gateway.pendingControl(worker.principal, {
