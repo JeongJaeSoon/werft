@@ -51,11 +51,6 @@ import {
 } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
-import {
-  slackAiLabelSuffix,
-  slackWerftCardLabel,
-  withSlackAiLabel,
-} from "./slack-ai-label.ts";
 import { createAlonePress } from "./slack-alone-press.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
@@ -112,10 +107,8 @@ import {
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
-  slackOwnershipLostNotice,
   slackQuestionAnswers,
   slackQuestionView,
-  slackSettledCard,
 } from "./slack-prompts.ts";
 import {
   PROPOSAL_NOTICES,
@@ -318,6 +311,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     botToken: deps.botToken,
     localeOf,
     tell,
+    settle,
     edit: (botToken, message) => deps.slack.updateMessage(botToken, message),
     failed: failedQuietly,
     handled,
@@ -357,11 +351,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
    * drain's writer on it now, under the same lease and fence; a lease it
    * cannot take leaves the row to the next pass.
    */
-  async function settle(
-    pressed: Pressed,
-    ts: string,
-    value: SlackInteractionValue,
-  ) {
+  async function settle(pressed: Pressed, ts: string) {
     try {
       const cards = deps.outbox.cards;
       const only = { channelId: pressed.channelId, messageTs: ts };
@@ -838,12 +828,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return ok("view_opened");
   }
 
-  const cardOf =
-    (pressed: Pressed, payload: PressedCard) =>
-    (value: SlackInteractionValue): SettleCard =>
-    () =>
-      settle(pressed, payload.message.ts, value);
-
   async function fillView(
     pressed: Pressed,
     viewId: string,
@@ -885,7 +869,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       const questions = await pendingQuestions(admitted.caller, value);
       if (questions === null) {
         const state = await standing(admitted.caller, value);
-        await cardOf(pressed, payload)(value)();
+        await settle(pressed, payload.message.ts);
         await show(slackAlreadySaid(locale, state));
         return ok("already");
       }
@@ -1091,7 +1075,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         push ? {} : { pendingRequestId: value.r },
       );
       if ("refused" in admitted) return ok(`refused:${admitted.refused}`);
-      const card = cardOf(pressed, payload)(value);
+      const card = () => settle(pressed, payload.message.ts);
       switch (kind) {
         case SLACK_INTERACTION_ACTIONS.permissionAllow:
         case SLACK_INTERACTION_ACTIONS.permissionAllowSession:
@@ -1333,7 +1317,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
                 await answer(admitted, value, body, async () => {}),
               )
             : await answer(admitted, value, body, () =>
-                settle(pressed, metadata.m, value),
+                settle(pressed, metadata.m),
               );
           handled(agentId, ok(result));
           if (metadata.h) await deps.home?.redraw(homeAtOf(pressed));

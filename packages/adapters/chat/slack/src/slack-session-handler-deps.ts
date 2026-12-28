@@ -16,7 +16,6 @@ import type {
   SurfaceChannelLifecycle,
   SurfaceExternalShares,
   SurfaceInboundEventStore,
-  SurfaceOutboxCards,
   ThreadSessionRouter,
 } from "@werft-ai/platform";
 import type { SlackAudience } from "./slack-audience.ts";
@@ -53,7 +52,6 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   threadConversations: ThreadCommandDeps["threadConversations"];
   /** Who may ask that a thread's conversation be hidden. */
   hides: ThreadCommandDeps["hides"];
-  outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
    * Which session a thread's message goes to, and where it is taken as its
    * topic's input.

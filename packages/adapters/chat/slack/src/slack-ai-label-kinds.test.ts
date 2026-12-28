@@ -881,6 +881,8 @@ describe("a redrawn card", () => {
       // A turn's notice from before the cards, still waiting.
       dedupeKey: "input:link-1:1",
       body: { text: "Approve?", blocks: CARD_BLOCKS, locale: "en" },
+      kind: "input_notice",
+      surfaceUserId: null,
       rendered: null,
       uncertainRev: 0,
       uncertain: false,

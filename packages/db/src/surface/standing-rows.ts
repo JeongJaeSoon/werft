@@ -52,7 +52,8 @@ const promptRequestId = (row: SQL, prefix: `${string}:`) => {
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
 
-const UUID_AT_END = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$";
+// A capturing group would make `substring` give the group back.
+const UUID_AT_END = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$";
 /** The uuid the row's key ends in; null for a key that ends in none. */
 const idAtEnd = (row: SQL) =>
   sql`substring(${row}.dedupe_key FROM ${UUID_AT_END}::text)::uuid`;
@@ -151,20 +152,22 @@ const FACTS = {
     SELECT 1 FROM surface_bindings lb
     WHERE lb.id = (${row}.body ->> 'binding_id')::uuid
       AND lb.listen = 'mention')`,
-  // An account's question by its own id; an emoji's by the ask it became; one
-  // that a turn left as it ended by the next turn.
+  // An account's question by its own id; an emoji's by the pick, kept as the
+  // chosen agent's event (`pick:<agent>:<post>:<ask>:<ts>`); one that a turn
+  // left as it ended by the next turn.
   ask_over: (_db, row) => sql`CASE
     WHEN ${row}.dedupe_key ~ '^(everyone:)?mcp_ask:' THEN EXISTS (
       SELECT 1 FROM mcp_account_asks ma
       WHERE ma.id = ${idAtEnd(row)} AND (ma.state IN ('chosen', 'dropped')
         OR (ma.state = 'open' AND ma.expires_at <= now())))
     WHEN ${row}.dedupe_key LIKE 'dm:emoji_pick:%' THEN EXISTS (
-      SELECT 1 FROM slack_emoji_asks ea
-      WHERE ea.workspace_id = ${row}.workspace_id
-        AND ea.channel_id = split_part(${row}.dedupe_key, ':', 4)
-        AND ea.post_ts = split_part(${row}.dedupe_key, ':', 6)
-        AND ea.ask = split_part(${row}.dedupe_key, ':', 7)
-        AND ea.ts = split_part(${row}.dedupe_key, ':', 8))
+      SELECT 1 FROM slack_apps pa
+      JOIN slack_inbound_events pk ON pk.app_id = pa.app_id
+        AND pk.event_id = 'pick:' || pa.agent_id || ':'
+          || split_part(${row}.dedupe_key, ':', 6) || ':'
+          || split_part(${row}.dedupe_key, ':', 7) || ':'
+          || split_part(${row}.dedupe_key, ':', 8)
+      WHERE pa.workspace_id = ${row}.workspace_id)
     ELSE ${sessionOver(expression(sql`${row}.session_id`))}
       OR ${laterTurn(row)} END`,
   guest_pause_over: (_db, row) => sql`NOT EXISTS (

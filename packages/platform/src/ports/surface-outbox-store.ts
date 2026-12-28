@@ -491,8 +491,6 @@ export type SurfaceOutboxBody = {
     stop?: { s: string; r: string };
     move?: { s: string; r: string };
   };
-  /** On a `progress` row: the post it names is deleted, not edited. */
-  remove_post?: true;
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
   /**
@@ -934,13 +932,11 @@ export type SurfaceBudgetNoticeTarget = {
 
 /**
  * A request a person made in Slack that has not started a while after it
- * could: its thread hears of it once. `over`, it started or never will, and
- * the line saying so is still up.
+ * could: its thread hears of it once.
  */
 export type SurfaceLateStart = SurfaceLinkedTurnTarget & {
   /** The line's key, one per thread and request: `start_late:<link>:<turn>`. */
   lineKey: string;
-  over: boolean;
 };
 
 /**
@@ -1269,15 +1265,6 @@ export interface SurfaceOutboxStore {
     agentId?: string;
   }): Promise<UserLocale | null>;
   /**
-   * The AI line of a notice redrawn after its post, outside the outbox: that
-   * of a turn's own row, as `beginSend` reads it.
-   */
-  aiLabelFor(turn: {
-    agentId: string;
-    sessionId: string;
-    turnId: number;
-  }): Promise<SurfaceAiLabel | null>;
-  /**
    * Moves each live link's mark past the turns that need nothing more: those
    * with their outbox row, interrupted or cancelled, or ended before the
    * link. A turn still running or waiting stops it. Returns links moved.
@@ -1510,7 +1497,7 @@ export type SurfaceOutboxDelivery = Pick<
 /** The cards a person answers on, and the label an agent's post carries. */
 export type SurfaceOutboxCards = Pick<
   SurfaceOutboxStore,
-  "cards" | "promptCard" | "progressLink" | "postedCard" | "aiLabelFor"
+  "cards" | "promptCard" | "progressLink" | "postedCard"
 >;
 
 /** A mirrored input's own post, seen coming back as an event. */

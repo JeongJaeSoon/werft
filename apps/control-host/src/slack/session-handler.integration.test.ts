@@ -119,6 +119,7 @@ import {
   withGuestUseOpen,
 } from "@werft-ai/db/testing/linked-slack";
 import { claimLaunch, settleSession } from "@werft-ai/db/testing/sessions";
+import { settledNotices } from "@werft-ai/db/testing/settle-notices";
 import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { armedWait, type WaitWorld } from "@werft-ai/db/testing/waits";
 import { createLogger } from "@werft-ai/observability";
@@ -13606,6 +13607,7 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
         botToken: () => Promise.resolve(randomUUID()),
         localeOf: () => Promise.resolve("en"),
         tell: refused,
+        settle: refused,
         edit: refused,
         failed: (_pressed, error) => {
           throw error;
@@ -13618,7 +13620,7 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
         bindings: createPostgresSurfaceBindingStore(db),
         now: () => new Date(),
         emoji: {
-          asks: { agentsIn: refused, answered: refused },
+          asks: { agentsIn: refused },
           answer: refused,
           inbox: createPostgresSlackInboundEventStore(db),
           slack: createSlackBotApi({ apiUrl: slack.url }),
@@ -19958,7 +19960,11 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
         threadTs: ROOT,
         sessionId: session.id,
         sessionLinkId: link.id,
-        body: { text: SLACK_NOTICE_MESSAGES.ko.ownershipLost, locale: "ko" },
+        body: {
+          tells: "ownershipLost",
+          text: SLACK_NOTICE_MESSAGES.ko.ownershipLost,
+          locale: "ko",
+        },
         dedupeKey: `failure:${link.id}:1`,
         status: "sent",
         slackTs: CARD_TS,
@@ -19984,7 +19990,6 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
       { status: "failed", reason: "worker_ownership_lost" },
       { card: true },
     );
-    const updatesBefore = slack.updates.length;
     await deliver(fixture, bare("100.000200"));
     await deliver(
       fixture,
@@ -20005,13 +20010,10 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
         prependSkipReason: "continuation",
       },
     ]);
-    const redrawn = slack.updates.slice(updatesBefore);
-    expect(redrawn.map(({ channelId, ts }) => ({ channelId, ts }))).toEqual([
-      { channelId: CHANNEL, ts: CARD_TS },
+    // Its notice is redrawn by the pass every notice is.
+    expect(await settledNotices(db)).toMatchObject([
+      { tells: "ownershipLost", standing: "went_on" },
     ]);
-    const blocks = JSON.stringify(redrawn[0]?.blocks);
-    expect(blocks).toContain(SLACK_NOTICE_MESSAGES.ko.ownershipLostContinued);
-    expect(blocks).not.toContain(SLACK_INTERACTION_ACTIONS.turnContinue);
     expect(view.notices).toEqual([]);
   });
 
@@ -20121,23 +20123,6 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
     expect(
       (await continuationsOf(sessionId)).map((turn) => turn.prependedTurn),
     ).toEqual([null, null, 1]);
-  });
-
-  test("a notice posted before its row named a language is redrawn in English", async () => {
-    const { fixture, view, sessionId } = await workEnded(
-      { status: "failed", reason: "worker_ownership_lost" },
-      { card: true },
-    );
-    await db
-      .update(schema.slackOutbox)
-      .set({ body: { text: SLACK_NOTICE_MESSAGES.en.ownershipLost } })
-      .where(eq(schema.slackOutbox.sessionId, sessionId));
-    const updatesBefore = slack.updates.length;
-    await deliver(fixture, bare("100.000200"));
-    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
-    expect(
-      JSON.stringify(slack.updates.slice(updatesBefore)[0]?.blocks),
-    ).toContain(SLACK_NOTICE_MESSAGES.en.ownershipLostContinued);
   });
 
   test("with no cut-off turn last, a bare mention is ignored as before: no turn, no line, nothing redrawn", async () => {

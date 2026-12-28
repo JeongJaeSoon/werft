@@ -123,7 +123,6 @@ function pass(options: {
         requesterRefused: log("requesterRefused"),
         waitedPast: async () => [],
         latePast: async () => [],
-        takeLinesDown: log("takeLinesDown"),
       },
       answers: {
         ended: async (turnId) => {
@@ -245,7 +244,6 @@ describe("a mention's tries that end outside the model", () => {
       `spawn ${id}`,
       `route ${id}`,
       `letGo ${id}`,
-      `takeLinesDown ${id}`,
       `confirmReset ${id}`,
     ]);
   });
@@ -760,7 +758,6 @@ describe("unasked turns placed again, with the queue's order", () => {
                 requesterRefused: async () => {},
                 waitedPast: async () => [],
                 latePast: async () => [],
-                takeLinesDown: async () => {},
               },
               answers: {
                 ended: async (turnId) => {

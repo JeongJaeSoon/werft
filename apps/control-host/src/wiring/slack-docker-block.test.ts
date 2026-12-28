@@ -155,7 +155,7 @@ async function setup() {
 test("[Block] by an admin saves the policy once, under the presser's name", async () => {
   const { adminId, press, policy, updates } = await setup();
   const admin = { userId: adminId, role: "admin" as const };
-  expect(await press(admin)).toEqual({ result: "blocked", name: "name admin" });
+  expect(await press(admin)).toEqual({ result: "blocked" });
   expect(await policy()).toBe("blocked");
   const [receipt] = await updates();
   expect(JSON.stringify(receipt?.actor)).toContain(adminId);

@@ -131,7 +131,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
-import { aiLabelFor, aiLabelOf } from "./ai-label.ts";
+import { aiLabelOf } from "./ai-label.ts";
 import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
@@ -880,8 +880,6 @@ export function createPostgresSlackOutboxStore(
       );
       return agent?.locale ?? null;
     },
-
-    aiLabelFor: (turn) => aiLabelFor(db, turn),
 
     async advanceAnswered() {
       // Writes only links whose mark moves, so a quiet pass writes nothing.

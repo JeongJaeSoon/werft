@@ -58,6 +58,8 @@ const claimOf = (): SurfaceCardClaim => ({
     requested_by: "Ada Lovelace",
     routine_proposal: CARD,
   },
+  kind: "routine_proposal",
+  surfaceUserId: null,
   rendered: null,
   uncertainRev: 0,
   uncertain: false,

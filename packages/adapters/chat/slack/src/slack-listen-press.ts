@@ -130,6 +130,8 @@ export function createListenPress(
           slackNoticeSaid(locale, { message: result.message }),
           result.link_url,
         );
+      } else if (result.kind === "undone") {
+        await host.settle(pressed, payload.message.ts);
       }
       host.handled(
         agentId,

@@ -9,10 +9,10 @@ import {
 } from "@werft-ai/contracts";
 import { type MentionTurnLine, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { settledNotices } from "../testing/settle-notices.ts";
 import { followUpCancelledKey } from "./follow-up-notices.ts";
 import { createPostgresMentionTurnRetries } from "./mention-turn-retries.ts";
 import { MENTION_WAIT_NOTICE_KEY_PREFIX } from "./ports/mentions-waiting.ts";
@@ -208,65 +208,73 @@ test("a task's muted thread too hears that a mention cannot be answered now", as
   ]);
 });
 
-/** What goes, with the post each row deletes, if it is one that deletes. */
-async function removals() {
-  const store = outbox();
-  const claims = await store.claim({ limit: 10, leaseMs: 30_000 });
-  const going: { key: string; removes: string | null }[] = [];
-  for (const claim of claims) {
-    const begun = await store.beginSend(claim);
-    if (begun === false || typeof begun === "string") continue;
-    going.push({
-      key: claim.body.remove_post ? "removal" : claim.kind,
-      removes: begun === true ? null : (begun.progress?.ts ?? null),
-    });
-  }
-  return going;
-}
-
 const waitKey = (input: string) => `${MENTION_WAIT_NOTICE_KEY_PREFIX}${input}`;
 
-test("a mention that waits no more has its waiting line's post taken down, once; another mention's line in the thread stays", async () => {
-  await lineRow(waitKey(INPUT), "sent");
-  await lineRow(waitKey(randomUUID()), "sent");
-  await retries().takeLinesDown(TURN);
-  await retries().takeLinesDown(TURN);
-  expect(await removals()).toEqual([{ key: "removal", removes: "100.000300" }]);
-});
-
-test("a thread has one line on a mention's wait: running late and being tried again change its words, and what takes it down takes that post", async () => {
-  await lineRow(waitKey(INPUT), "sent");
-  const taken = () =>
-    client.exec(
-      `UPDATE slack_outbox SET status = 'sent', slack_ts = '100.000300',
-         claim_token = NULL, lease_expires_at = NULL, next_attempt_at = NULL
-       WHERE kind = 'progress';
-       DELETE FROM slack_outbox_rate_blocks`,
-    );
-  await retries().tell(TURN, "late");
-  expect(await sends()).toEqual([
-    { text: en.mentionLate, edits: "100.000300" },
-  ]);
-  await taken();
-  await retries().tell(TURN, "retrying");
-  expect(await sends()).toEqual([
-    { text: en.mentionRetrying, edits: "100.000300" },
-  ]);
-  await taken();
-  await retries().takeLinesDown(TURN);
-  expect(await removals()).toEqual([{ key: "removal", removes: "100.000300" }]);
-});
-
-test("words written before their line is taken down never come after it", async () => {
-  await lineRow(waitKey(INPUT), "sent");
-  await retries().tell(TURN, "late");
-  await retries().takeLinesDown(TURN);
-  expect(await removals()).toEqual([{ key: "removal", removes: "100.000300" }]);
-  await client.exec(
-    `UPDATE slack_outbox SET next_attempt_at = NULL, claim_token = NULL,
-       lease_expires_at = NULL WHERE status = 'pending'`,
+/** The mention is answered, or given up: no try of it is to come. */
+const noTryLeft = () =>
+  client.exec(
+    `UPDATE conversation_turn_queue SET state = 'forgotten', ended_at = now(),
+       turn_nonce = NULL, turn_ciphertext = NULL;
+     UPDATE conversation_turns SET slack_status_reset_at = now()`,
   );
-  expect(await removals()).toEqual([]);
+
+test("a mention that waits no more has its waiting line taken down, once; another mention's line in the thread stays", async () => {
+  await lineRow(waitKey(INPUT), "sent");
+  expect(await settledNotices(db)).toEqual([]);
+  await noTryLeft();
+  const other = conversationTurnIdSchema.parse(randomUUID());
+  await client.query(
+    `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+       conversation_id, topic_id, origin, state, requester_kind, requester_id)
+     SELECT $1, workspace_id, agent_id, conversation_id, topic_id, origin,
+       state, requester_kind, requester_id FROM conversation_turns`,
+    [other],
+  );
+  const waiting = randomUUID();
+  await client.query(
+    `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
+       state, take_by, take_ms, turn_nonce, turn_ciphertext)
+     VALUES ($1, $2, 1, $3, 'queued', now(), 0, $4, $4)`,
+    [other, waiting, TOPIC, randomBytes(12)],
+  );
+  await lineRow(waitKey(waiting), "sent");
+  expect(await settledNotices(db)).toEqual([
+    { key: waitKey(INPUT), tells: "mentionWaiting", standing: "over" },
+  ]);
+  expect(await settledNotices(db)).toEqual([]);
+});
+
+test("a thread has one line on a mention's wait: running late and being tried again change its words, and the same post comes down", async () => {
+  await lineRow(waitKey(INPUT), "sent");
+  for (const [line, tells] of [
+    ["late", "mentionLate"],
+    ["retrying", "mentionRetrying"],
+  ] as const) {
+    await retries().tell(TURN, line);
+    expect(await sends()).toEqual([]);
+    expect(await settledNotices(db)).toMatchObject([{ tells, standing: "up" }]);
+  }
+  await noTryLeft();
+  expect(await settledNotices(db)).toMatchObject([{ standing: "over" }]);
+  expect(await db.select().from(schema.slackOutbox)).toHaveLength(1);
+});
+
+test("words written just before the wait is over are never shown after it", async () => {
+  await lineRow(waitKey(INPUT), "sent");
+  await retries().tell(TURN, "late");
+  await noTryLeft();
+  expect(await settledNotices(db)).toMatchObject([{ standing: "over" }]);
+  await retries().tell(TURN, "retrying");
+  expect(await sends()).toEqual([]);
+  expect(await settledNotices(db)).toEqual([]);
+});
+
+test("an edit whose answer never came is made again until one does", async () => {
+  await lineRow(waitKey(INPUT), "sent");
+  await noTryLeft();
+  expect(await settledNotices(db, { lost: true })).toHaveLength(1);
+  expect(await settledNotices(db)).toMatchObject([{ standing: "over" }]);
+  expect(await settledNotices(db)).toEqual([]);
 });
 
 test("the late line of a mention whose waiting line Slack never took is a post of its own", async () => {
@@ -278,43 +286,20 @@ test("the late line of a mention whose waiting line Slack never took is a post o
 test("a line a mute closed says nothing more, muted or not", async () => {
   await lineRow(waitKey(INPUT), "sent");
   await mute();
+  expect(await settledNotices(db)).toMatchObject([{ standing: "muted" }]);
+  await mute(false);
   await retries().tell(TURN, "late");
-  expect(await sends()).toEqual([
-    { text: ko.mentionMuted, edits: "100.000300" },
-  ]);
+  await mute();
+  expect(await settledNotices(db)).toEqual([]);
 });
 
-const removalStatus = async () =>
-  (
-    await client.query(
-      "SELECT status FROM slack_outbox WHERE progress_key = $1",
-      [waitKey(INPUT)],
-    )
-  ).rows;
-
-test("a line not yet in Slack goes first: its removal waits for the post, and the caller is told all the same", async () => {
+test("a line that did not go before its mention was given up never does, and how it ended still goes", async () => {
   await lineRow(waitKey(INPUT), "pending");
   await retries().tell(TURN, "expired");
-  await retries().takeLinesDown(TURN);
-  expect(await removals()).toEqual([
-    { key: "conversation_reply", removes: null },
-    { key: "conversation_reply", removes: null },
+  await noTryLeft();
+  expect((await sends()).map((sent) => sent.text)).toEqual([
+    en.mentionExpiredShort,
   ]);
-  expect(await removalStatus()).toEqual([{ status: "pending" }]);
-});
-
-test("a line Slack never took has no post to delete, and the caller is told all the same", async () => {
-  await lineRow(waitKey(INPUT), "pending");
-  await retries().tell(TURN, "expired");
-  await retries().takeLinesDown(TURN);
-  await client.query(
-    "UPDATE slack_outbox SET status = 'failed' WHERE dedupe_key = $1",
-    [waitKey(INPUT)],
-  );
-  expect(await removals()).toEqual([
-    { key: "conversation_reply", removes: null },
-  ]);
-  expect(await removalStatus()).toEqual([{ status: "failed" }]);
 });
 
 /** An outbox line of the turn under `dedupeKey`, in `status`. */
@@ -331,7 +316,14 @@ async function lineRow(dedupeKey: string, status = "pending") {
       AGENT,
       INSTALLATION,
       thread.threadTs,
-      JSON.stringify({ text: ko.mentionRetrying, locale: "ko" }),
+      JSON.stringify({
+        ...(dedupeKey.startsWith(MENTION_WAIT_NOTICE_KEY_PREFIX)
+          ? { tells: "mentionWaiting", text: ko.mentionWaiting }
+          : dedupeKey === `mention_retry_notice:${INPUT}`
+            ? { tells: "mentionRetrying", text: ko.mentionRetrying }
+            : { text: ko.followUpCancelled }),
+        locale: "ko",
+      }),
       dedupeKey,
       TURN,
       status,
@@ -349,16 +341,11 @@ test("a muted thread still hears that its follow-up was cancelled, whose key sha
 test("muting edits a progress line already out into one that ends it, once", async () => {
   await lineRow(`mention_retry_notice:${INPUT}`, "sent");
   await mute();
-  expect(await sends()).toEqual([
-    { text: ko.mentionMuted, edits: "100.000300" },
-  ]);
+  expect(await settledNotices(db)).toMatchObject([{ standing: "muted" }]);
   await mute(false);
   await mute();
-  expect(
-    await db.execute(
-      sql`SELECT count(*)::int AS n FROM slack_outbox WHERE kind = 'progress'`,
-    ),
-  ).toMatchObject({ rows: [{ n: 1 }] });
+  expect(await settledNotices(db)).toEqual([]);
+  expect(await sends()).toEqual([]);
 });
 
 test("a line being sent as its thread is muted is edited once it is out", async () => {
@@ -369,33 +356,23 @@ test("a line being sent as its thread is muted is edited once it is out", async 
   );
   await mute();
   expect(await sends()).toEqual([]);
+  expect(await settledNotices(db)).toEqual([]);
   await client.exec(
     `UPDATE slack_outbox SET status = 'sent', slack_ts = '100.000300',
-       claim_token = NULL, lease_expires_at = NULL
-      WHERE kind = 'conversation_reply';
-     UPDATE slack_outbox SET next_attempt_at = NULL, claim_token = NULL,
-       lease_expires_at = NULL`,
+       claim_token = NULL, lease_expires_at = NULL`,
   );
-  expect(await sends()).toEqual([
-    { text: ko.mentionMuted, edits: "100.000300" },
-  ]);
+  expect(await settledNotices(db)).toMatchObject([{ standing: "muted" }]);
 });
 
 test("a line that never reached Slack is closed by no post of its own", async () => {
   await lineRow(`mention_retry_notice:${INPUT}`);
   await mute();
-  // The line is dropped first, then its closing row finds nothing to edit.
   expect(await sends()).toEqual([]);
-  await client.exec(
-    `UPDATE slack_outbox SET next_attempt_at = NULL, claim_token = NULL,
-       lease_expires_at = NULL`,
-  );
+  expect(await settledNotices(db)).toEqual([]);
+  // Unmuted, it goes only while its mention still waits.
+  await noTryLeft();
+  await mute(false);
   expect(await sends()).toEqual([]);
-  expect(
-    await db.execute(
-      sql`SELECT count(*)::int AS n FROM slack_outbox WHERE status = 'pending'`,
-    ),
-  ).toMatchObject({ rows: [{ n: 0 }] });
 });
 
 const status = () =>
@@ -477,7 +454,6 @@ test("muting a task's thread drops and closes the lines of a mention there too",
     true,
   );
   await retries().tell(TURN, "late");
-  expect(await sends()).toEqual([
-    { text: ko.mentionMuted, edits: "100.000300" },
-  ]);
+  expect(await sends()).toEqual([]);
+  expect(await settledNotices(db)).toMatchObject([{ standing: "muted" }]);
 });

@@ -171,7 +171,6 @@ import {
 } from "../wiring/slack-api.ts";
 import { slackRoleHome } from "../wiring/slack-home.ts";
 import { createMentionRequesterCheck } from "../wiring/slack-requester-check.ts";
-import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
 import {
   flushSlackSpans,
@@ -514,7 +513,6 @@ export function slackSessionHandler(deps: {
         getSlackAppSettings(db, workspaceId, agentId),
     },
     sessionLinks: createPostgresSessionLinkStore(db),
-    outbox: createPostgresSlackOutboxStore(db),
     threadConversations: createPostgresThreadConversationReads(db),
     hides: createPostgresHideAsks(db),
     conversations: createPostgresConversationStore(db),
@@ -814,11 +812,6 @@ export function slackRoutineRuns(deps: {
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),
-    closeNotice: slackRoutineRunCloser({
-      db,
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      botApi,
-    }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),

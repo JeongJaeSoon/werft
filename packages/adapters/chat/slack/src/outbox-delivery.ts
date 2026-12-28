@@ -497,23 +497,6 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     return postMessage(botToken, claim, text, null, guard, postedAs, label);
   };
 
-  // A post already gone is what was asked. With no post to name, or no way
-  // to delete, nothing goes.
-  const removePost = async (
-    botToken: string,
-    claim: SurfaceOutboxClaim,
-    ts: string | null | undefined,
-  ): Promise<SlackSendResponse | "stopped"> => {
-    if (ts == null || deps.slack.deleteMessage === undefined) return "stopped";
-    const response = await deps.slack.deleteMessage(botToken, {
-      channelId: claim.channelId,
-      ts,
-    });
-    return editRefusal(response) === "gone"
-      ? { ...response, body: { ok: true, ts } }
-      : response;
-  };
-
   // A row only its reader sees.
   const postEphemeral = async (
     botToken: string,
@@ -747,9 +730,6 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     let edited = false;
     const send = async () => {
       const progress = postedAs?.progress;
-      if (claim.body.remove_post) {
-        return removePost(botToken, claim, progress?.ts);
-      }
       if (claim.kind === "notice" && claim.surfaceUserId !== null && !byDm) {
         const alone = await postEphemeral(
           botToken,

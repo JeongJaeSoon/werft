@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SLACK_INBOUND_MAX_ATTEMPTS } from "@werft-ai/contracts";
 import { SessionServiceError } from "@werft-ai/platform";
-import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import {
   continueOnMention,
   type MentionContinueDeps,
@@ -9,8 +8,6 @@ import {
   slackWorkStatus,
   type ThreadCommandDeps,
 } from "./slack-thread-commands.ts";
-
-const CONSOLE = "https://werft.example";
 
 describe("slackWorkStatus", () => {
   test.each([
@@ -544,20 +541,16 @@ describe("`!status` of work the decision refuses to read", () => {
   });
 });
 
-/** A bare mention in the thread of a cut-off turn whose notice is posted. */
+/** A bare mention in the thread of a cut-off turn; with `cutOff` null, of none. */
 async function bareMention(
   options: {
     refusal?: Error;
-    updateFails?: boolean;
-    connectUrl?: string;
     route?: Parameters<typeof continueOnMention>[1];
-    cutOff?: "none" | "unposted";
+    cutOff?: null;
   } = {},
 ) {
   const seen = {
-    continued: 0,
-    labelled: [] as unknown[],
-    updates: [] as unknown[],
+    continued: [] as unknown[],
     notices: [] as unknown[][],
     logged: [] as { message: string; fields: unknown }[],
   };
@@ -566,39 +559,16 @@ async function bareMention(
   };
   const deps: MentionContinueDeps = {
     sessionLinks: {
-      cutOffTurn: async () =>
-        options.cutOff === "none"
-          ? null
-          : {
-              turnId: 7,
-              reason: "worker_gone",
-              notice:
-                options.cutOff === "unposted"
-                  ? null
-                  : { ts: "100.000150", locale: "en" },
-            },
+      cutOffTurn: async () => (options.cutOff === undefined ? 7 : null),
     },
     sessions: {
-      continueTurn: async () => {
-        seen.continued += 1;
+      continueTurn: async (_caller, _sessionId, { turnId }) => {
+        seen.continued.push(turnId);
         if (options.refusal !== undefined) throw options.refusal;
         return undefined as never;
       },
     },
-    outbox: {
-      aiLabelFor: async (turn) => {
-        seen.labelled.push(turn);
-        return { requestedBy: "Ada" };
-      },
-    },
-    slack: {
-      updateMessage: async (_token, update) => {
-        if (options.updateFails) throw new Error("message_not_found");
-        seen.updates.push(update);
-      },
-    },
     logger: { info: log, warn: log },
-    connectUrl: options.connectUrl ?? `${CONSOLE}/connect`,
   };
   const done = continueOnMention(
     deps,
@@ -612,9 +582,7 @@ async function bareMention(
         subject: { surface: {} },
       } as never,
       requestId: "request",
-      agentId: "agent",
-      event: { channel: "C0OPS" },
-      botToken: "bot",
+      event: {},
       ids: {},
       notice: async (...line) => {
         seen.notices.push(line);
@@ -635,22 +603,21 @@ describe("continueOnMention", () => {
   ])("%s goes on from nothing", async (_name, options) => {
     const { seen, done } = await bareMention(options);
     await done;
-    expect(seen.continued).toBe(0);
-    expect(seen.updates).toEqual([]);
+    expect(seen.continued).toEqual([]);
   });
 
   test("a session with no cut-off turn ends quietly, with nothing to retry", async () => {
-    const { seen, done } = await bareMention({ cutOff: "none" });
+    const { seen, done } = await bareMention({ cutOff: null });
     await done;
-    expect(seen.continued).toBe(0);
+    expect(seen.continued).toEqual([]);
     expect(seen.notices).toEqual([]);
   });
 
-  test("a cut-off turn whose notice is not posted yet is gone on from, with nothing redrawn", async () => {
-    const { seen, done } = await bareMention({ cutOff: "unposted" });
+  test("a cut-off turn is gone on from, and nobody is told", async () => {
+    const { seen, done } = await bareMention();
     await done;
-    expect(seen.continued).toBe(1);
-    expect(seen.updates).toEqual([]);
+    expect(seen.continued).toEqual([7]);
+    expect(seen.notices).toEqual([]);
   });
 
   test.each([
@@ -663,29 +630,26 @@ describe("continueOnMention", () => {
     const { seen, done } = await bareMention({ refusal });
     await expect(done).rejects.toBe(refusal);
     expect(seen.notices).toEqual([]);
-    expect(seen.updates).toEqual([]);
   });
 
-  test("a turn another press already made is superseded: the notice is redrawn and nobody is told", async () => {
+  test("a turn another press already made is superseded, and nobody is told", async () => {
     const { seen, done } = await bareMention({
       refusal: new SessionServiceError("CONTROL_SUPERSEDED", "already"),
     });
     await done;
     expect(seen.logged.at(-1)?.fields).toEqual({ outcome: "superseded" });
-    expect(seen.updates).toHaveLength(1);
     expect(seen.notices).toEqual([]);
   });
 
-  test("a refusal tells the writer it failed and leaves the notice with its button", async () => {
+  test("a refusal tells the writer it failed", async () => {
     const { seen, done } = await bareMention({
       refusal: new SessionServiceError("FORBIDDEN", "no"),
     });
     await done;
     expect(seen.notices).toEqual([["failed", { message: "failed" }]]);
-    expect(seen.updates).toEqual([]);
   });
 
-  test("a turn whose message changed since tells the writer which and leaves the notice with its button", async () => {
+  test("a turn whose message changed since tells the writer which", async () => {
     for (const [refusal, message] of [
       [
         new SessionServiceError("REQUEST_STALE", "edited", undefined, {
@@ -704,58 +668,6 @@ describe("continueOnMention", () => {
       const { seen, done } = await bareMention({ refusal });
       await done;
       expect(seen.notices).toEqual([["failed", { message }]]);
-      expect(seen.updates).toEqual([]);
-    }
-  });
-
-  test("a notice Slack will not update leaves the turn going and only warns", async () => {
-    const { seen, done } = await bareMention({ updateFails: true });
-    await done;
-    expect(seen.logged.map((line) => line.message)).toContain(
-      "Slack notice update failed",
-    );
-    expect(seen.logged.at(-1)?.fields).toEqual({ outcome: "continued" });
-    expect(seen.notices).toEqual([]);
-  });
-
-  test("the redrawn notice says why the turn was cut off, names who asked, and links the console where there is one", async () => {
-    for (const [connectUrl, link] of [
-      // Only the console's origin goes into the link, no userinfo or path.
-      [
-        "https://ops@werft.example/connect",
-        { linkUrl: `${CONSOLE}/sessions/session` },
-      ],
-      ["", {}],
-    ] as const) {
-      const { seen, done } = await bareMention({ connectUrl });
-      await done;
-      const words = slackOwnershipLostNotice({
-        locale: "en",
-        sessionId: "session",
-        turnId: 7,
-        reason: "worker_gone",
-        continued: true,
-        ...link,
-      });
-      expect(seen.labelled).toEqual([
-        { agentId: "agent", sessionId: "session", turnId: 7 },
-      ]);
-      expect(seen.updates).toEqual([
-        {
-          channelId: "C0OPS",
-          ts: "100.000150",
-          text: words.text,
-          blocks: [
-            ...words.blocks,
-            {
-              type: "context",
-              elements: [
-                { type: "plain_text", text: "Requested by Ada", emoji: false },
-              ],
-            },
-          ],
-        },
-      ]);
     }
   });
 });

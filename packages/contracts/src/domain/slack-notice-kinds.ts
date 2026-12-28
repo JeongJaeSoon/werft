@@ -92,7 +92,6 @@ export const SLACK_NOTICE_KINDS = {
   workerGoneNote: part,
   ownershipLost: turn("stopped"),
   ownershipLostContinue: part,
-  ownershipLostContinued: log("note"),
   storageUnavailable: turn("stopped"),
   cutTurnRetrying: going("waiting"),
   cutTurnGaveUp: turn("stopped"),

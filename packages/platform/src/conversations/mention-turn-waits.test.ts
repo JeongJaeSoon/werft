@@ -163,9 +163,6 @@ function pass(
           lateAsked.push(waitMs);
           return options.late ?? [];
         },
-        takeLinesDown: async (turnId) => {
-          calls.push(`takeLinesDown ${turnId}`);
-        },
       },
       answers: {
         ended: async (turnId, stale) => {
@@ -283,26 +280,27 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     });
   });
 
+  // The line on a mention's wait stands until its try's status is reset
+  // (`mention_over`), so one that goes on must not be.
   test.each([
     ["answered", { state: "decided", replied: "enqueued" }, true],
     ["given up", { attempt: { waitedOut: true } }, true],
     ["told nothing", { state: "voided_by_delete" }, true],
-    ["tried again", {}, false],
     [
-      "about to be",
+      "about to be tried again",
       { attempt: { endedAt: new Date(), firstTriedAt: new Date() } },
       false,
     ],
   ] as const)(
-    "a mention's line on its wait comes down once no try of it is to come: %s",
-    async (_how, options, down) => {
+    "a mention is done with once no try of it is to come: %s",
+    async (_how, options, done) => {
       const turn = dueOf();
       const { run, calls } = pass([turn], {
         queued: { outcome: "failed", reason: "engine_failed" },
         ...options,
       });
       await run();
-      expect(calls.includes(`takeLinesDown ${turn.turnId}`)).toBe(down);
+      expect(calls.includes(`confirmReset ${turn.turnId}`)).toBe(done);
     },
   );
 
@@ -755,7 +753,6 @@ describe("a try its writer never queued", () => {
       `spawn ${turn.turnId}`,
       `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
-      `takeLinesDown ${turn.turnId}`,
       `tell unfinished ${turn.turnId}`,
       `claimReset ${turn.turnId}`,
       `setStatus ${turn.thread.threadTs}`,

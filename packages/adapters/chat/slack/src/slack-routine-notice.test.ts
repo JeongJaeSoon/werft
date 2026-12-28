@@ -12,15 +12,15 @@ import {
   type SlackNoticeName,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxClaim } from "@werft-ai/platform";
+import type { SurfaceCardClaim, SurfaceOutboxClaim } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
+import { slackNoticeNow } from "./slack-notice-over.ts";
 import {
   slackOutboxAiLabel,
   slackOutboxPresentation,
 } from "./slack-outbox-render.ts";
-import { slackRoutineRunOver } from "./slack-routine-run-over.ts";
 
 const CHANNEL = "C0OPS";
 const THREAD_TS = "1761300000.000100";
@@ -230,7 +230,7 @@ describe("a run's first line once the run is over", () => {
     ),
   )(
     "in %s, %s, keeps its words, opens with how it went and says so where [Pause] was",
-    (locale, outcome, line) => {
+    async (locale, outcome, line) => {
       const text = routineNoticeText(locale, {
         kind: "run_started",
         name: "매일 보고",
@@ -240,13 +240,17 @@ describe("a run's first line once the run is over", () => {
         threadTs: "",
         text,
         locale,
+        tells: "routineLabel",
         routineId: crypto.randomUUID(),
       });
       const sign = { ended: "✅", stopped: "🛑", failed: "🚫", skipped: "ℹ️" };
-      expect(
-        slackRoutineRunOver({ channelId: CHANNEL, body: claim.body, outcome })
-          .blocks,
-      ).toEqual([
+      const now = await slackNoticeNow(
+        claim as unknown as SurfaceCardClaim,
+        "routineLabel",
+        { standing: "over", run: outcome },
+        0,
+      );
+      expect(now === "keep" ? now : now.blocks).toEqual([
         {
           type: "context",
           elements: [

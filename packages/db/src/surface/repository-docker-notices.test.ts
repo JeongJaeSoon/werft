@@ -12,6 +12,7 @@ import { pendingConfigReads } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
+import { settledNotices } from "../testing/settle-notices.ts";
 import {
   makeFixtureRelease,
   releaseAgent,
@@ -20,6 +21,7 @@ import {
 import {
   notifyRepositoryDocker,
   repositoryDockerNoticesFor,
+  tellDockerBlocked,
 } from "./repository-docker-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -224,6 +226,24 @@ describe("the first repository Docker notice", () => {
     expect(await f.sent()).toEqual(["U0OWNER", "U0OWNER"]);
     await db.update(schema.linkedAccounts).set({ externalTenant: "T2" });
     expect(await f.claim()).toEqual([]);
+  });
+  test("a block takes every admin's notice down, naming who made it even where the change was seen first", async () => {
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    await f.person("U0SECOND", "member", f.agentId);
+    await f.announce();
+    const at = sql`UPDATE slack_outbox SET status = 'sent', slack_ts = '1.1'`;
+    await db.execute(at);
+    expect(await settledNotices(db)).toEqual([]);
+
+    await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+    const over = { tells: "repository.docker_on", standing: "over" as const };
+    expect(await settledNotices(db)).toMatchObject([over, over]);
+    await tellDockerBlocked(db, f.agentId, owner);
+    expect(await settledNotices(db)).toMatchObject([over, over]);
+    expect(await settledNotices(db)).toEqual([]);
+    for (const { body } of await db.select().from(schema.slackOutbox)) {
+      expect(body.over).toContain("person");
+    }
   });
   test("a new agent admin cancels a queued fallback before delivery", async () => {
     await f.person("U0MANAGER", "admin");
