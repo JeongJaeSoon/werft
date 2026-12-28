@@ -34,8 +34,6 @@ describe("the egress-log routes", () => {
           port: 443,
           first_on: "2026-12-08",
           last_on: "2026-12-11",
-          turns: 1,
-          sessions: [],
           route: "repository",
           route_ref: "sample-app",
           network: "public",
