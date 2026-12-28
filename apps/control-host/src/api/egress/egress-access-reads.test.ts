@@ -1475,15 +1475,21 @@ describe("the access log", () => {
       const { turns, sessions } = await deniedLine(admin());
       return [turns, sessions?.map(({ id }) => id)];
     };
-    const [first, second, third, fourth, fifth] = ids;
+    const [first, second, third, fourth, fifth] = ids as [
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
     expect(await now()).toEqual([10, [fifth, fourth, third]]);
-    await sharedAs(fourth as string, "private");
+    await sharedAs(fourth, "private");
     expect(await now()).toEqual([8, [fifth, third, second]]);
     for (const id of [second, third, fifth]) {
-      await sharedAs(id as string, "private");
+      await sharedAs(id, "private");
     }
     expect(await now()).toEqual([2, [first]]);
-    await sharedAs(first as string, "private");
+    await sharedAs(first, "private");
     expect(await now()).toEqual([undefined, undefined]);
   });
 
