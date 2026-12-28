@@ -1238,7 +1238,7 @@ function RunTable({
               <TableRow
                 key={run.id}
                 data-state={run.state}
-                className={PHONE_ROW}
+                className={`${PHONE_ROW} max-md:px-0`}
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
