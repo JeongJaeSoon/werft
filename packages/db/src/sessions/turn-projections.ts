@@ -368,7 +368,9 @@ export const mcpRefusalsOfTurn = sql<McpRefusal[] | null>`(
  * for whoever started the session: on nobody else's words does it leave an own
  * account unused.
  */
-export const askedByOfTurn = sql<string | null>`CASE ${turns.requesterKind}
+export const askedByOfTurn = () => sql<
+  string | null
+>`CASE ${turns.requesterKind}
     WHEN 'user' THEN ${turns.requesterId}
     WHEN 'agent' THEN (${sessionStarter})::text END`;
 
@@ -376,12 +378,12 @@ export const askedByOfTurn = sql<string | null>`CASE ${turns.requesterKind}
  * The servers of those refusals the person has connected an account of their
  * own to since: nothing asks them to any more. Null when there is none.
  */
-export const mcpConnectedSinceTurn = sql<string[] | null>`(
+export const mcpConnectedSinceTurn = () => sql<string[] | null>`(
   SELECT jsonb_agg(DISTINCT mr.result->'told'->>'server')
   FROM receipts mr
   JOIN ${workspaceMcpConnections} mc
     ON mc.server_id::text = mr.result->>'workspace_server_id'
-    AND mc.subject = 'user:' || ${askedByOfTurn}
+    AND mc.subject = 'user:' || ${askedByOfTurn()}
     AND mc.state = 'active' AND mc.connected_at > mr.created_at
   WHERE ${toldInTurn}
 )`;

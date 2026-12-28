@@ -51,9 +51,9 @@ export const turnBeside = () => ({
   toolsSkipped: workspaceToolsSkippedOfTurn,
   ownAccountsUnused: ownAccountsUnusedOfTurn,
   mcpRefusals: mcpRefusalsOfTurn,
-  mcpConnectedSince: mcpConnectedSinceTurn,
+  mcpConnectedSince: mcpConnectedSinceTurn(),
   facts: standingFactsOfTurn,
-  askedByUserId: askedByOfTurn,
+  askedByUserId: askedByOfTurn(),
 });
 
 // As stored: a kind or method this build does not know is shown, not dropped.
