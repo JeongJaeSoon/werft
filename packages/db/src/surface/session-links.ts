@@ -28,7 +28,7 @@ import {
   slackSessionStopParticipation,
 } from "./channel-stop.ts";
 import { hideJoiningSession } from "./hidden-threads.ts";
-import { closingReportMode } from "./link-posting.ts";
+import { reportModeOf } from "./link-posting.ts";
 import { closeProgressLines } from "./muted-lines.ts";
 import { reservationHold } from "./session-link-openers.ts";
 
@@ -372,7 +372,7 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
       await db.execute(sql`
         UPDATE session_links l SET closed_at = now(),
           closed_reason = 'abandoned',
-          report_mode = ${closingReportMode(sql.raw("l"))}
+          report_mode = ${reportModeOf(sql.raw("l"))}
         FROM sessions s
         WHERE l.id = ${link.id}::uuid AND l.closed_at IS NULL
           AND s.id = ${link.sessionId}::uuid

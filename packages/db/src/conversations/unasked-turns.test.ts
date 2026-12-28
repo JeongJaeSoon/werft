@@ -691,6 +691,56 @@ describe("the unasked turn of a judgment that spoke", () => {
     expect((await issue(at, judgmentId).issued).outcome).toBe("issued");
   });
 
+  test.each([
+    ["whoever asked for it in Slack", "slack_user", "U0POSTER", null, true],
+    [
+      "whoever asked for it, by their linked account",
+      "user",
+      null,
+      "U0POSTER",
+      true,
+    ],
+    ["another person in Slack", "slack_user", "U0OTHER", null, false],
+    ["another person, linked", "user", null, "U0OTHER", false],
+  ] as const)(
+    "a reply of work going on is told of as its giver's when by %s",
+    async (_, kind, requester, linked, byGiver) => {
+      const at = await place();
+      const work = await threadWork(at, "active");
+      const userId = randomUUID();
+      await client.query(
+        `UPDATE turns SET requester_kind = $2, requester_id = $3, actor_id = $4
+         WHERE session_id = $1 AND sequence = 1`,
+        [work, kind, requester ?? userId, requester === null ? userId : null],
+      );
+      if (linked !== null) {
+        await client.query(
+          `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+            external_tenant, external_user_id, status, verified_via, verified_at)
+           VALUES ($1, $2, $3, 'slack', $4, $5, 'active', 'slack_oidc', now())`,
+          [randomUUID(), WORKSPACE, userId, TEAM, linked],
+        );
+      }
+      await heldReply("100.000002");
+      const judgmentId = await spoke(
+        at,
+        "100.000002",
+        ["100.000002"],
+        "m1_to_task",
+      );
+      await client.query(
+        `UPDATE conversation_judgments SET work_session_id = $2, outcome = NULL,
+          decision = NULL, reason = NULL, judged_at = NULL, target_ts = NULL,
+          input_id = (SELECT id FROM conversation_inputs WHERE slack_ts = '100.000002')
+         WHERE id = $1`,
+        [judgmentId, work],
+      );
+      const [claimed] = await createPostgresM1JudgmentStore(db).claimReplies();
+      expect(claimed?.id).toBe(judgmentId);
+      expect(claimed?.subject.byGiver ?? false).toBe(byGiver);
+    },
+  );
+
   test("a reply held for its work (m1_to_task), that work gone on without the thread: read as closed, one unasked turn", async () => {
     const at = await place();
     const held = await threadWork(at, "active");

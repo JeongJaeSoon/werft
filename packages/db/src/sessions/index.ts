@@ -67,6 +67,7 @@ export {
 } from "./cut-turn-retry.ts";
 export { cutRequestTrace } from "./cut-turn-trace.ts";
 export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
+export { sessionRests } from "./denial-rest.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -214,6 +215,7 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { countUntold } from "./receipt-memory.ts";
 export { receiptFromRow } from "./receipt-reads.ts";
 export {
   emptyFailuresOf,
@@ -407,6 +409,7 @@ export {
 } from "./stopped-work.ts";
 export { surfacePromptOf } from "./surface-prompt.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
+export { notTakenYet } from "./taken-along.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
@@ -462,6 +465,7 @@ export {
   laterTurnEnded,
   laterTurnLeft,
   nobodyAsked,
+  ownTurn,
   type PassedTurnAlias,
   pendingRequestsJoined,
   previousAfterTurnResult,
@@ -482,6 +486,7 @@ export {
   turnCompleted,
   turnIsRetry,
   turnNoteColumns,
+  turnOnlyMoved,
   turnPlace,
   turnRequester,
   turnsJoined,
@@ -525,6 +530,7 @@ export {
   warmLaunchStore,
 } from "./warm-launches.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
+export { wordsFrom } from "./words-from.ts";
 export {
   closedReasonMark,
   endedTurnMark,

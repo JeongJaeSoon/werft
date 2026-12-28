@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { WAIT_SAME_FAILURE_TIMES } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { wokenSessionTurns } from "./woken-session-turns.ts";
 
 /** Why a woken turn did none of its work. */
 export type WokenTurnCause = Exclude<WaitHeldCause, "mixed"> | "failed";
@@ -36,9 +37,8 @@ export const wokenTurnCause = sql<WokenTurnCause | null>`coalesce((
  * session; null when it woke none.
  */
 export const lastWokenTurnOf = (wait: SQL, is: SQL) => sql`(
-  SELECT ${is} FROM turns t
+  SELECT ${is} FROM ${wokenSessionTurns()} t
   WHERE t.session_id = ${wait}.session_id
-    AND t.requester_auth ->> 'method' = 'wait'
     AND t.requester_auth ->> 'wait_id' = ${wait}.id::text
   ORDER BY t.sequence DESC LIMIT 1)`;
 

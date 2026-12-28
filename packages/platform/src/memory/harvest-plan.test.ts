@@ -14,10 +14,12 @@ describe("a harvested deletion", () => {
     state: "absent" | "active" | "quarantined" | "deleted",
     baseRevision: number | null,
     currentRevision: number | null,
+    handed = true,
   ) =>
     memoryHarvestDeletion({
       state,
       exists: state !== "absent",
+      handed,
       baseRevision,
       currentRevision,
     });
@@ -49,10 +51,19 @@ describe("a harvested deletion", () => {
       memoryHarvestDeletion({
         state: "active",
         exists: false,
+        handed: true,
         baseRevision: 1,
         currentRevision: 1,
       }),
     ).toEqual({ kind: "unchanged" });
+  });
+
+  test("leaves a file the session was never handed, whatever its revision", () => {
+    for (const current of [1, 2]) {
+      expect(deletion("active", 1, current, false)).toEqual({
+        kind: "unchanged",
+      });
+    }
   });
 });
 

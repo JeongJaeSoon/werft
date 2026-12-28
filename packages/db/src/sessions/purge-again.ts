@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DeletionRecords, SessionPurgeRecord } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { readScope } from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   claimDeletionRecord,
@@ -24,11 +25,13 @@ async function leaveToPurge(tx: Database, sessionId: string): Promise<void> {
   await tx.execute(sql`
     INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
       period_days, last_used_at, notified_at, slack_notice, deleted_at,
-      purge_after, purge_claimed_at)
+      purge_after, purge_claimed_at, share_scope)
     SELECT s.id, s.workspace_id, 'purging', ${randomUUID()}::uuid, 30,
-      s.updated_at, now(), 'no_thread', now(), now(), 'epoch'
+      s.updated_at, now(), 'no_thread', now(), now(), 'epoch',
+      ${readScope(sql`s`)}
     FROM sessions s WHERE s.id = ${sessionId}::uuid
     ON CONFLICT (session_id) DO UPDATE SET state = 'purging',
+      share_scope = EXCLUDED.share_scope,
       deleted_at = coalesce(session_cleanups.deleted_at, now()),
       purge_after = now(), purge_claimed_at = 'epoch',
       deferred_at = NULL, deferred_reason = NULL

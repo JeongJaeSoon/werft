@@ -92,6 +92,7 @@ import {
   SessionComposer,
   SessionControls,
 } from "./session-actions.tsx";
+import { SessionCarried } from "./session-carry.tsx";
 import {
   SessionChat,
   StreamRestMark,
@@ -198,6 +199,15 @@ export interface SessionDetailProps extends SessionActionProps {
     session: SessionDetailData,
     share: SessionShareView,
   ) => ReactNode;
+  /**
+   * The host's way to go on in a new session: at the `foot`, in the message
+   * box's place for one who may only view this one; at the `tab`, among the
+   * commands of the details tab.
+   */
+  readonly carryOn?: (
+    session: SessionDetailData,
+    at: "foot" | "tab",
+  ) => ReactNode;
   /** The host's link to its guide, after the line that a session runs Docker. */
   readonly dockerGuide?: ReactNode;
   /**
@@ -284,6 +294,7 @@ export function SessionDetail({
   watching,
   noApproverAction,
   shareAction,
+  carryOn,
   dockerGuide,
   routineSchedule,
   budgetLink,
@@ -524,11 +535,21 @@ export function SessionDetail({
       ? detail.progress
       : null;
   // What takes the reader's words, if anything does.
-  const foot =
-    stopped && !filled
-      ? null
-      : handedOver
-        ? "handed"
+  const onlyViews = detail.view_only === true && detail.controllable === false;
+  const viewer =
+    detail.view_only === true &&
+    !detail.admin_termination &&
+    draft === "" &&
+    // Whoever started it still stops a turn, from the message box.
+    (onlyViews || !working)
+      ? carryOn
+      : undefined;
+  const foot = handedOver
+    ? "handed"
+    : viewer
+      ? "viewer"
+      : stopped && !filled
+        ? null
         : detail.admission_state === "closed" && draft === ""
           ? "closed"
           : "composer";
@@ -564,6 +585,13 @@ export function SessionDetail({
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
+  // Paused for an answer that a denial or a stop made needless: it rests as
+  // any other, and the next message goes on with it. One held on a lapsed
+  // request still lists it.
+  const waitGivenUp =
+    detail.status === "idle" &&
+    detail.pause_reason === "awaiting_input" &&
+    pending.data?.items.length === 0;
   const standing = (
     <>
       <SessionStatusLabel
@@ -598,6 +626,7 @@ export function SessionDetail({
       detail.admission_state === "closed" ||
       stopped !== null ||
       fromSave?.waits ||
+      waitGivenUp ||
       stateSaysAdmission(detail) ? null : (
         <StatusLabel
           axis="admission"
@@ -685,7 +714,7 @@ export function SessionDetail({
       under={under && !phone}
       actions={
         <>
-          {stopped ? null : (
+          {stopped || onlyViews ? null : (
             <SessionControls
               at="head"
               session={detail}
@@ -755,6 +784,11 @@ export function SessionDetail({
               ) : null
             }
           />
+          <SessionCarried
+            key={`carried:${detail.id}`}
+            session={detail}
+            renderError={renderError}
+          />
           <SessionChat
             events={events.events}
             state={events.state}
@@ -816,6 +850,7 @@ export function SessionDetail({
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
             watching={watched}
+            settled={pending.data?.settled}
             handoffs={handoffs}
             ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
@@ -918,6 +953,8 @@ export function SessionDetail({
           {/* Words not sent yet stay in the field, to be copied. */}
           {foot === null ? null : foot === "handed" ? (
             <HandedComposer received={received} />
+          ) : foot === "viewer" ? (
+            viewer?.(detail, "foot")
           ) : foot === "closed" ? (
             <ClosedComposer session={detail} />
           ) : (
@@ -1089,7 +1126,7 @@ export function SessionDetail({
               ? undefined
               : first.source_deleted_at || first.message === ""
                 ? t("session.sourceDeleted")
-                : instructionOf(first)
+                : instructionOf(first, t)
           }
           share={share.data}
           shareFailure={shareFailure}
@@ -1109,10 +1146,11 @@ export function SessionDetail({
         {/* Start over and end stand apart at the tab's foot, pause in the
             head; a session stopped before its first answer has its two in the
             chat. */}
-        {stopped ? null : (
+        {stopped || onlyViews ? null : (
           <div className="border-t pt-3">
             <SessionControls
               at="tab"
+              beforeEnd={carryOn?.(detail, "tab")}
               session={detail}
               unavailable={unavailable}
               refusal={refusal}

@@ -10,6 +10,7 @@ product=true
 ui_pack=true
 compose_scenes=true
 web_e2e=true
+test_ops=true
 otel=true
 site=true
 quickstart=true
@@ -203,6 +204,24 @@ is_web_path() {
     *) return 1 ;;
   esac
 }
+# test-ops: scripts/test-ops.sh, the scripts and settings it runs or reads, and
+# the suite with what it imports itself. The core paths and the packages those
+# load are not here: a break from there is found by daily-suites.yml or the
+# release's own push, not by the pull request.
+is_test_ops_path() {
+  case "$1" in
+    scripts/test-ops.sh | scripts/verify-restore.sh | scripts/backup.sh | scripts/restore.sh | \
+      scripts/lib/backup-lib.sh | scripts/lib/test-ops.ts | scripts/lib/checkpoint-pins*.ts | \
+      scripts/lib/object-store-cli.ts | scripts/lib/decode-manifest.ts | \
+      scripts/lib/upgrade-migrations.ts | scripts/lib/database-login.ts | \
+      infra/compose*.yml | infra/localstack/init/* | infra/s3/* | infra/test-ops.* | \
+      apps/control-host/src/api/checkpoints.ts | apps/control-host/src/api/catalog-config.ts | \
+      apps/control-host/src/installation-profile.ts | \
+      tests/test-ops.test.ts | tests/compose-layers.ts | tests/fixtures/localstack-recreated.ts | \
+      tests/fixtures/settings/real-model.json) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 # What a main push also runs the kind jobs for (k8s-smoke, and chart-main in
 # images.yml): the rest of what the published images and chart are made of.
 # A pull request's selection stays is_k8s_path.
@@ -317,6 +336,7 @@ if [ -n "$base" ]; then
     ui_pack_path=false
     compose_path=false
     web_path=false
+    test_ops_path=false
     levels_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
@@ -343,6 +363,7 @@ if [ -n "$base" ]; then
       is_ui_pack_path "$path" && ui_pack_path=true
       is_compose_scenes_path "$path" && compose_path=true
       is_web_path "$path" && web_path=true
+      is_test_ops_path "$path" && test_ops_path=true
       is_k8s_levels_path "$path" && levels_path=true
       if is_k8s_path "$path" || { [ "$event" = push ] && is_publish_path "$path"; }; then
         k8s_path=true
@@ -362,6 +383,7 @@ if [ -n "$base" ]; then
       ui_pack=false
       compose_scenes=false
       web_e2e=false
+      test_ops=false
       otel=false
       quickstart=$guide
       helm=false
@@ -383,6 +405,7 @@ if [ -n "$base" ]; then
         helm=$helm_path
         compose_scenes=$compose_path
         web_e2e=$web_path
+        test_ops=$test_ops_path
         otel=false
       fi
       # A main push lists the web package.json among what the images build from.
@@ -409,6 +432,7 @@ if [ -n "$base" ]; then
         ui_pack=$ui_pack_path
         compose_scenes=$compose_path
         web_e2e=$web_path
+        test_ops=$test_ops_path
         otel=false
       fi
       # A pull request runs the integration domains that hold a test file its
@@ -566,6 +590,7 @@ if [ "$event" = push ]; then
   k8s_levels=false
   compose_scenes=false
   web_e2e=false
+  test_ops=false
   otel=false
   if release_pending; then
     echo "A release needs this commit; running every heavy job"
@@ -573,6 +598,7 @@ if [ "$event" = push ]; then
     k8s_levels=true
     compose_scenes=true
     web_e2e=true
+    test_ops=true
     otel=true
   fi
   [ "${PLAN_DROPPED:-}" != true ] || k8s=true
@@ -589,6 +615,7 @@ printf '%s\n' \
   "ui_pack=$ui_pack" \
   "compose_scenes=$compose_scenes" \
   "web_e2e=$web_e2e" \
+  "test_ops=$test_ops" \
   "otel=$otel" \
   "site=$site" \
   "quickstart=$quickstart" \
@@ -604,4 +631,4 @@ printf '%s\n' \
   "observed=$observed" \
   "planned_as=$event" >>"${GITHUB_OUTPUT:?}"
 [ -z "$files" ] || echo "files=$files" >>"$GITHUB_OUTPUT"
-echo "CI plan: planned_as=$event files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s k8s_levels=$k8s_levels domains=$domains selected=${selected:--} observed=${observed:--}"
+echo "CI plan: planned_as=$event files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e test_ops=$test_ops otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s k8s_levels=$k8s_levels domains=$domains selected=${selected:--} observed=${observed:--}"

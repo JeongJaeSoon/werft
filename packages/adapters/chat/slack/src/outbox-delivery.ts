@@ -3,6 +3,7 @@ import {
   SLACK_DM_THREAD_REQUIRED_CODE,
   SLACK_INPUT_MIRROR_EVENT_TYPE,
   SLACK_USER_CHANNEL_CODE,
+  type SlackSaid,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
 } from "@werft-ai/contracts";
@@ -46,7 +47,6 @@ import {
   slackOutboxGuard,
   slackOutboxPresentation,
   slackOutboxText,
-  slackWerftNoticeLine,
 } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { SLACK_REACTION_NAME } from "./slack-reaction.ts";
@@ -61,6 +61,7 @@ import {
   slackNamedPost,
   slackPostSender,
 } from "./slack-sender-name.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** The longest Retry-After the outbox honours before asking again. */
 export const SLACK_RETRY_AFTER_MAX_MS = 5 * 60_000;
@@ -291,12 +292,12 @@ async function guardedRow(
   };
 }
 
-/** A reply whose words give way to Werft's own line, as escaped mrkdwn. */
-export function slackReplyInstead(
-  line: string,
-  locale: SurfaceOutboxBody["locale"],
-): { text: string; blocks: unknown[] } {
-  return { text: line, blocks: [slackWerftNoticeLine(line, locale)] };
+/** A reply whose words give way to Werft's own notice, as escaped mrkdwn. */
+export function slackReplyInstead({ tells, text }: SlackSaid): {
+  text: string;
+  blocks: unknown[];
+} {
+  return { text, blocks: slackWerftSaid(tells, text) ?? [] };
 }
 
 /** A sent reply as it is drawn again, with the line it should carry now. */
@@ -741,9 +742,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     if (claim.kind === "reply" && foot?.link) delete body.link_url;
     // The text: the notification, and the post when blocks cannot carry it.
     const instead =
-      under?.instead === undefined
-        ? null
-        : slackReplyInstead(under.instead, body.locale);
+      under?.instead === undefined ? null : slackReplyInstead(under.instead);
     const { shown, label, text } =
       instead === null
         ? words(claim.kind, body, postedAs?.aiLabel)

@@ -1,7 +1,0 @@
-### Release that drops the API's former names and two env variables [#api의-옛-이름과-env-두-개를-빼는-릴리스]
-
-If a program that calls the agent API still reads the names changed in `v0.6.20` by their former ones, fix it before the upgrade. Answers no longer carry `active_release_id`, `previous_release_id`, `agent_release_id`, `release_id`, `active_release`, `releases`, `unreadable_releases`, `release`, or a field starting with `release_`; only the new names remain. `POST /v1/agents/{id}/releases` is gone, and `POST /v1/agents/{id}/activate` takes `settings_id` alone. The new names work from `v0.6.20` on. If you upgraded straight from `v0.6.19`, reload any console left open.
-
-The migrate Job no longer carries `TRACE_CONTENT_MODE` and `PACKAGES_MIN_RELEASE_AGE_DAYS`. An earlier release's migrate Job has already moved them into the console's Session rules. If one is still set, the Job log says `Ignored removed settings: <name>`; remove it from `config.limits` and `api.extraEnv`.
-
-No data changes, so you can go back to `vPREVIOUS`.

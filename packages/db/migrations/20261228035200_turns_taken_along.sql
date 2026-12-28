@@ -1,0 +1,1 @@
+ALTER TABLE "turns" ADD COLUMN "taken_along_by" integer;

@@ -147,6 +147,7 @@ export type MemoryActionResult =
         | "not_clean"
         | "not_quarantined"
         | "older_than_current"
+        | "name_taken"
         | "file_count"
         | "folder_size"
         | MemoryHarvestRefusalReason;

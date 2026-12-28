@@ -102,6 +102,8 @@ const BARE_ANSWER = "a mention and nothing else, right after the agent asked";
 const QUESTION_SHOWN_CHARS = 300;
 /** What the tag says of a post whose writer the agent asked back. */
 const ASKED_BACK = "the agent's last message here, to this writer";
+/** What the tag says of a post by whoever gave the task its thread is for. */
+const TASK_GIVER = "written by the one who gave the agent this task";
 /** How much of that message's end the tag shows: it may ask for several things. */
 const ASKED_BACK_SHOWN_CHARS = 1_500;
 
@@ -125,12 +127,14 @@ function namingTag(naming: PostNaming | undefined): string {
  * of work going on (`m1_to_task`) is also asked what it asks (`kind`).
  * `named`: whom the posts to judge name, as their tags say (`m1Data`).
  * `askedBack`: its tag gives what the agent asked the reply's writer.
+ * `byGiver`: its tag says the reply's writer gave the task.
  */
 export function m1System(
   instructions: string,
   grade?: JudgmentGrade,
   named: readonly PostNaming["names"][] = [],
   askedBack = false,
+  byGiver = false,
 ): string {
   const namesOthers = named.some(
     (names) => names !== "none" && names !== "bare_answer",
@@ -173,6 +177,11 @@ export function m1System(
     ...(task
       ? [
           "The [now] message is a reply in the thread of a task the agent is working on.",
+          ...(byGiver
+            ? [
+                `The [now] tag also says "${TASK_GIVER}": a fact. They steer the task without naming the agent, and often word it as an invitation, as people do to one another. When what the message proposes is done to the task itself (where its work goes on, whether it goes on, what it does next), only the agent can do it, so it is said to the agent, also right after someone else wrote: "speak", with "needs_agent" and "tell". When it proposes what the people do (where they talk, that they meet, look at it together or decide it between them), it is theirs: "quiet". To take a talk or a topic somewhere else moves the talk, not the task: "quiet", unless the message names the task's own work.`,
+              ]
+            : []),
           'With "speak", also say what it asks: "btw" (by the way) when it only asks something the agent can answer from what it can read (a question, where the task stands), without the task doing or changing anything; "tell" when it asks the task to do, change, stop or add something. When you are not sure, "tell".',
           'Answer with one JSON object and nothing else: {"decision": "speak" or "quiet", "reason": one reason above, "reply_to": the ts of the message to answer with "speak", null with "quiet", "kind": "btw" or "tell" with "speak", null with "quiet", "summary": the line or null}.',
         ]
@@ -209,14 +218,17 @@ export function m1System(
  * The fitted context as the one data block of the user message, each post
  * to judge tagged with its ts (`tsOf`), which a "speak" names, and with
  * whom it names when that is not the agent (`namingOf`). `askedBack`: what
- * the agent asked the writer of the one reply judged.
+ * the agent asked the writer of the one reply judged. `byGiver`: that writer
+ * gave the task its thread is for.
  */
 export function m1Data(
   fitted: Extract<FittedContext, { outcome: "fitted" }>,
   tsOf: (post: CurrentPost) => string | undefined = () => undefined,
   namingOf: (post: CurrentPost) => PostNaming | undefined = () => undefined,
   askedBack?: string,
+  byGiver = false,
 ): string {
+  const giver = byGiver ? `; ${TASK_GIVER}` : "";
   const asked =
     askedBack === undefined
       ? ""
@@ -225,7 +237,7 @@ export function m1Data(
     renderContext({ ...fitted, instructions: "" }, (post) => {
       const ts = tsOf(post);
       const tag = ts === undefined ? "now" : `now ts=${ts}`;
-      return `${tag}${namingTag(namingOf(post))}${asked}`;
+      return `${tag}${giver}${namingTag(namingOf(post))}${asked}`;
     }),
   );
 }
@@ -311,6 +323,8 @@ export type M1Subject = {
   topicId: ConversationTopicId | null;
   /** A reply's Slack thread; absent for a batch. */
   threadTs?: string;
+  /** The writer of a reply of work going on gave the agent that work. */
+  byGiver?: boolean;
   /** The batch id or the reply's input id: its call key's first part. */
   key: string;
   posts: readonly M1Post[];
@@ -585,6 +599,7 @@ export function createM1Judge(deps: Deps) {
         subject.grade,
         named,
         question !== null,
+        subject.byGiver,
       );
       const fitted = await deps.context.assemble(subject, {
         instructions: system,
@@ -617,6 +632,7 @@ export function createM1Judge(deps: Deps) {
             ({ inputId }) =>
               inputId === null ? undefined : naming.get(inputId),
             question?.text,
+            subject.byGiver,
           ),
         },
       ];

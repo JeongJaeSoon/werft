@@ -43,7 +43,7 @@ export const lastWoken = sql`(
   ORDER BY e.settled_at DESC LIMIT 1)`;
 
 /** Whether the turn `w` woke last did its work, so the wait is over. */
-export const wokenTurnDone = sql`(w.state = 'waking' AND coalesce(
+export const wokenTurnDone = () => sql`(w.state = 'waking' AND coalesce(
   CASE WHEN w.topic_id IS NOT NULL THEN (
     SELECT t.state = 'decided' FROM conversation_turns t
     WHERE t.id = ${lastWoken})
@@ -74,13 +74,13 @@ export async function holdWaitsOfStop<T>(
   const ended = await endTurns();
   await tx.execute(sql`
     UPDATE agent_waits w SET ${HOLD_FOR_STOP}
-    WHERE ${open} AND NOT ${wokenTurnDone}`);
+    WHERE ${open} AND NOT ${wokenTurnDone()}`);
   // One that follows reviews is not over with the one it dealt with.
   await tx.execute(sql`
     UPDATE agent_waits SET ${HOLD_FOR_STOP}, note = NULL,
       baseline = ${reviewDealtWith}
     WHERE id IN (SELECT w.id FROM agent_waits w
-      WHERE ${open} AND w.follows_reviews AND ${wokenTurnDone})`);
+      WHERE ${open} AND w.follows_reviews AND ${wokenTurnDone()})`);
   return ended;
 }
 

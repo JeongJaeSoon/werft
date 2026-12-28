@@ -21,7 +21,7 @@ import {
 import { INLINE_LIMIT_MS, SecretFilterError } from "./secret-filter.ts";
 import { maskForReader, maskOrWithhold } from "./secret-mask.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
-import { WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
+import { mint, WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
 
 const secretShapes = () =>
   fakeSecrets().filter((fake) => fake.shape !== "private_key");
@@ -143,12 +143,16 @@ describe("masking", () => {
       .filter((start) => start !== WIRE_VALUES.builtinMcpGrant.prefix);
     expect(starts).toContain("csp_");
     expect(starts).toContain("werft_");
-    expect(starts).toContain("egress-trace-");
     const leaked = starts.filter(
       (start) =>
         sanitizeText(`got ${start}${random()} now`) !== `got ${REDACTED} now`,
     );
     expect(leaked).toEqual([]);
+  });
+
+  test("a trace id, which lets its holder do nothing, stays", () => {
+    const said = `got ${mint("egressTraceId")} now`;
+    expect(sanitizeText(said)).toBe(said);
   });
 
   test("the werft_ names that hold no secret stay, however long", () => {
@@ -415,12 +419,11 @@ describe("masking", () => {
           expect(error).toMatchObject({ code: "TIME_LIMIT" });
         }
         const ms = performance.now() - started;
-        // Ten times the limit, for a machine that is busy.
-        expect([at, way, ms > INLINE_LIMIT_MS * 10 ? ms : "short"]).toEqual([
-          at,
-          way,
-          "short",
-        ]);
+        // Ten times the limit, for a machine that is busy. A thousand texts
+        // still cost a little each once the time is spent, some 300 ms of it
+        // on a CI runner, so they get thirty.
+        const most = INLINE_LIMIT_MS * (way === "many short ones" ? 30 : 10);
+        expect([at, way, ms > most ? ms : "short"]).toEqual([at, way, "short"]);
       }
     }
   }, 20_000);

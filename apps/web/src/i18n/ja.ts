@@ -60,6 +60,7 @@ import { preferencesJa } from "./preferences.ts";
 import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
 import { secretsJa } from "./secrets.ts";
+import { sessionCarryJa } from "./session-carry.ts";
 import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
@@ -206,7 +207,6 @@ export const slackJa = {
   "slack.activateFirst":
     "Slack アプリの作成前にエージェントを有効にしてください。",
   "slack.channels": "チャンネル",
-  "slack.sectionNav": "Slack セクション",
   "slack.creation": "Slack アプリの作成",
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
@@ -509,6 +509,7 @@ export const ja: Record<MessageKey, string> = {
   ...settingsJa,
   ...secretsJa,
   ...sessionsJa,
+  ...sessionCarryJa,
   ...sessionListJa,
   ...flowJa,
   ...linkedJa,

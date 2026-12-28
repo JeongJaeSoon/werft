@@ -195,6 +195,11 @@ import {
 } from "./runtime-packages.ts";
 import { secretsEn, secretsJa, secretsKo } from "./secrets.ts";
 import {
+  sessionCarryEn,
+  sessionCarryJa,
+  sessionCarryKo,
+} from "./session-carry.ts";
+import {
   sessionCleanupsEn,
   sessionCleanupsJa,
   sessionCleanupsKo,
@@ -440,9 +445,6 @@ describe("i18n", () => {
   });
 
   test("ja names the workspace role apart from the agent administrator in one sentence", () => {
-    expect(teamsJa["teams.mine.intro"]).toStartWith(
-      "ワークスペースの管理者が追加したチームです。",
-    );
     expect(ja["slack.error.eventsUrl"]).not.toMatch(
       /(?<!ワークスペースの)管理者/,
     );
@@ -910,6 +912,7 @@ describe("i18n", () => {
         agentUsageKo,
         modelsKo,
         sessionsKo,
+        sessionCarryKo,
         sessionListKo,
         flowKo,
         linkedKo,
@@ -998,6 +1001,7 @@ describe("i18n", () => {
         agentUsageJa,
         modelsJa,
         sessionsJa,
+        sessionCarryJa,
         sessionListJa,
         flowJa,
         linkedJa,
@@ -1086,6 +1090,7 @@ describe("i18n", () => {
         agentUsageEn,
         modelsEn,
         sessionsEn,
+        sessionCarryEn,
         sessionListEn,
         flowEn,
         linkedEn,

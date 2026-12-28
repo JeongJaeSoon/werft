@@ -209,7 +209,7 @@ async function openSection(
   name: string,
 ) {
   Element.prototype.scrollIntoView ??= () => {};
-  const nav = screen.getAllByRole("navigation", { name: "GitHub 구역" })[0];
+  const nav = screen.getAllByRole("navigation", { name: "이 쪽의 구역" })[0];
   if (!nav) throw new Error("no section nav");
   await user.click(within(nav).getByRole("link", { name }));
 }
@@ -273,7 +273,7 @@ describe("에이전트 GitHub 탭", () => {
         },
       });
       if (read === "github/activity") {
-        await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+        await screen.findByRole("heading", { name: "저장소" });
         await openSection(user, "최근 기록");
       }
       const alert = await screen.findByRole("alert");
@@ -524,7 +524,7 @@ describe("에이전트 GitHub 탭", () => {
       routesFor(server, TAB, { [ACCESS]: () => accessed() }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     const puts = () =>
       api.calls.filter((c) => c.path.endsWith("/repository-access"));
     await user.click(repoSwitch("werft-sandbox"));
@@ -551,7 +551,7 @@ describe("에이전트 GitHub 탭", () => {
         options: { ...TAB.options, repository_ceiling_unset: true },
       }),
     );
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     expect(screen.getByText(/저장하면 기본 허용 목록/)).toBeTruthy();
     expect(repoSwitch("werft-sandbox").disabled).toBe(false);
     expect(screen.queryByText(/저장소 범위 밖/)).toBeNull();
@@ -601,7 +601,7 @@ describe("에이전트 GitHub 탭", () => {
         },
       }),
     );
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     const rowOf = (name: string) =>
       switchNamed(name).closest('[role="row"], tr, li') as HTMLElement;
     const expectLocked = (name: string, text: RegExp) => {
@@ -773,7 +773,7 @@ describe("에이전트 GitHub 탭", () => {
         },
       }),
     );
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     const rowOf = (name: string) =>
       switchNamed(name).closest('[role="row"], tr, li') as HTMLElement;
     expect(
@@ -802,17 +802,17 @@ describe("에이전트 GitHub 탭", () => {
     const { server } = await activeAgent();
     renderAt(DETAIL, routesFor(server, TAB));
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     Element.prototype.scrollIntoView ??= () => {};
 
-    const nav = screen.getAllByRole("navigation", { name: "GitHub 구역" })[0];
+    const nav = screen.getAllByRole("navigation", { name: "이 쪽의 구역" })[0];
     if (!nav) throw new Error("no section nav");
     // The workspace's App integrations > GitHub names and order, then what only
     // an agent has; the danger zone sits under "manage" with the receipts.
     const sections = [
       ["GitHub", "github-overview"],
-      ["에이전트가 쓰는 저장소", "github-repositories"],
-      ["에이전트가 쓸 수 있는 기능", "github-features"],
+      ["저장소", "github-repositories"],
+      ["쓸 수 있는 기능", "github-features"],
       ["최근 기록", "github-activity"],
       ["위험 구역", "github-danger"],
     ] as const;
@@ -834,7 +834,7 @@ describe("에이전트 GitHub 탭", () => {
   test("구역은 워크스페이스 연동 화면의 순서대로 펼쳐져 있고, 위험한 동작은 맨 아래 위험 구역에 있다", async () => {
     const { server } = await activeAgent();
     renderAt(DETAIL, routesFor(server, TAB));
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     const ids = [
       "github-overview",
       "github-repositories",
@@ -860,7 +860,7 @@ describe("에이전트 GitHub 탭", () => {
     // Lists are tables. The 사용 switch is the last column, at the end with
     // its header, so the two end at one x; the repository starts.
     const repositories = screen.getByRole("table", {
-      name: "에이전트가 쓰는 저장소",
+      name: "저장소",
     });
     for (const row of within(repositories).getAllByRole("row"))
       expect(
@@ -914,7 +914,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await openSection(user, "최근 기록");
     const table = await screen.findByRole("table", { name: "최근 기록" });
     expect(within(table).getByText("GitHub 설정 저장")).toBeTruthy();
@@ -967,7 +967,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await openSection(user, "최근 기록");
     expect(await screen.findByText("later_reason")).toBeTruthy();
   });
@@ -988,7 +988,7 @@ describe("에이전트 GitHub 탭", () => {
       );
       const user = await setupUser();
       await screen.findByRole("heading", {
-        name: "에이전트가 쓸 수 있는 기능",
+        name: "쓸 수 있는 기능",
       });
       return { ...rendered, ...settings, user };
     }
@@ -1418,7 +1418,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     expect(repoSwitch("werft-sandbox").getAttribute("aria-checked")).toBe(
       "true",
     );
@@ -1456,7 +1456,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("docs-site"));
     const row = repoSwitch("docs-site").closest(
       '[role="row"], tr, li',
@@ -1492,7 +1492,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("docs-site"));
     const row = repoSwitch("docs-site").closest(
       '[role="row"], tr, li',
@@ -1514,7 +1514,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("docs-site"));
     const row = repoSwitch("docs-site").closest(
       '[role="row"], tr, li',
@@ -1546,7 +1546,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("werft-sandbox"));
     await waitFor(() => expect(bodies).toHaveLength(1));
     await user.click(repoSwitch("werft-sandbox"));
@@ -1586,7 +1586,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("werft-sandbox"));
     await user.click(repoSwitch("docs-site"));
     await waitFor(() => expect(bodies).toHaveLength(2));
@@ -1616,7 +1616,7 @@ describe("에이전트 GitHub 탭", () => {
       },
     });
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("docs-site"));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("불러오지 못했습니다");
@@ -1653,7 +1653,7 @@ describe("에이전트 GitHub 탭", () => {
       },
     });
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("docs-site"));
     await screen.findByRole("alert");
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("true");
@@ -1699,7 +1699,7 @@ describe("에이전트 GitHub 탭", () => {
       },
     });
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("docs-site"));
     await screen.findByRole("alert");
     await user.click(repoSwitch("docs-site"));
@@ -1862,7 +1862,7 @@ describe("에이전트 GitHub 탭", () => {
     );
     await screen.findByText(/보기만 할 수 있습니다/);
     const repositories = await screen.findByRole("table", {
-      name: "에이전트가 쓰는 저장소",
+      name: "저장소",
     });
     expect(within(repositories).queryByRole("switch")).toBeNull();
     const allowlist = screen.getByRole("table", { name: ALLOWLIST });
@@ -1879,7 +1879,7 @@ describe("에이전트 GitHub 탭", () => {
   test("저장소 행은 owner/repo 링크와 스위치 하나뿐이다", async () => {
     const { server } = await activeAgent();
     renderAt(DETAIL, routesFor(server, TAB));
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     const row = repoSwitch("docs-site").closest(
       '[role="row"], tr, li',
     ) as HTMLElement;
@@ -1893,9 +1893,9 @@ describe("에이전트 GitHub 탭", () => {
     expect(within(row).queryByText("안 씀")).toBeNull();
     // Repository URLs are not shown; the feature hints may name .github/.
     expect(
-      within(
-        screen.getByRole("table", { name: "에이전트가 쓰는 저장소" }),
-      ).queryByText(/\.git/),
+      within(screen.getByRole("table", { name: "저장소" })).queryByText(
+        /\.git/,
+      ),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /고르기/ })).toBeNull();
   });
@@ -1934,7 +1934,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     const danger = screen
       .getByRole("heading", { name: "위험 구역" })
       .closest("section") as HTMLElement;
@@ -2010,7 +2010,7 @@ describe("에이전트 GitHub 탭", () => {
       }),
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
+    await screen.findByRole("heading", { name: "저장소" });
     await openSection(user, "최근 기록");
     const rows = await screen.findByRole("table", { name: "최근 기록" });
     expect(within(rows).getByText("GitHub 설정 저장")).toBeTruthy();

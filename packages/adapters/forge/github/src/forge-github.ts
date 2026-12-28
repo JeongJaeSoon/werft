@@ -27,7 +27,6 @@ import {
   GitHubCallError,
   type GitHubConnection,
   type GitHubConnections,
-  GitHubGateError,
   type GitHubInstallationRepository,
   GitHubPermissionError,
   type GitHubPermissions,
@@ -35,7 +34,6 @@ import {
   type GitHubSkillRepository,
   type GitHubTreeEntry,
   type GitTreeEntry,
-  githubFailureOf,
   type RegisteredGitHubConnection,
   type RepoBundle,
   type RepoRef,
@@ -45,11 +43,11 @@ import {
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
 import { githubReason } from "./github-reason.ts";
-import { guardedWrites } from "./guarded-writes.ts";
+import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
-import { onceFailure, statusOf } from "./once-failure.ts";
+import { failure, onceFailure, statusOf } from "./once-failure.ts";
 import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
@@ -277,6 +275,18 @@ export function createGitHubConnection(
         throw failure(logger, what, error);
       }
     }
+    // One that reads before it writes counts as the write: which of the two
+    // went unanswered is not told apart.
+    async function writing<T>(
+      what: string,
+      send: () => Promise<T>,
+    ): Promise<T> {
+      try {
+        return await send();
+      } catch (error) {
+        throw failure(logger, what, error, true);
+      }
+    }
     // The work added with the gate: its errors keep GitHub's status and
     // request id only, never the body, which may echo what was sent.
     async function quiet<T>(what: string, send: () => Promise<T>): Promise<T> {
@@ -426,10 +436,15 @@ export function createGitHubConnection(
           // 422: an open pull request for this head already exists, as when
           // two callers race; answer that one.
           if (statusOf(error) === 422) {
-            const open = await findPullRequestForBranch(input.head);
+            const open = await findPullRequestForBranch(input.head).catch(
+              (unread) => {
+                if (mayBeDone(error)) return null;
+                throw unread;
+              },
+            );
             if (open?.state === "open") return { ...open, created: false };
           }
-          throw failure(logger, "pull request create", error);
+          throw failure(logger, "pull request create", error, true);
         }
       },
       async getPullRequest(number) {
@@ -478,7 +493,7 @@ export function createGitHubConnection(
         return { statuses, rateLimit };
       },
       async updatePullRequest(number, { title, state }, edit) {
-        return await call("pull request update", async () => {
+        return await writing("pull request update", async () => {
           const at = { ...target, pull_number: number, headers };
           const { data } = await client.request(
             "GET /repos/{owner}/{repo}/pulls/{pull_number}",
@@ -595,7 +610,7 @@ export function createGitHubConnection(
           };
         };
         if (marker === null) {
-          return await call("pull request comment", () => post(body));
+          return await writing("pull request comment", () => post(body));
         }
         const text = `${body}\n\n${marker}`;
         // Two first comments for one marker would both find none and both
@@ -603,7 +618,7 @@ export function createGitHubConnection(
         return await oneAtATime(
           `${repo.owner}/${repo.name}#${number}|${marker}`,
           () =>
-            call("pull request comment", async () => {
+            writing("pull request comment", async () => {
               let searched = false;
               for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
                 const { data } = await client.request(
@@ -1799,46 +1814,6 @@ export function createRegisteredGitHubConnections(
     },
   };
 }
-
-// The status, the error's class and GitHub's reason (githubReason), never the
-// error itself: an octokit error carries the request, whose headers hold the
-// JWT or the token.
-function failure(
-  logger: Logger | undefined,
-  what: string,
-  cause: unknown,
-): ForgeCredentialError | GitHubGateError {
-  if (
-    cause instanceof ForgeCredentialError ||
-    cause instanceof GitHubGateError
-  ) {
-    return cause;
-  }
-  const status = statusOf(cause);
-  const error = cause instanceof Error ? cause.name : "response";
-  logger?.warn("GitHub request failed", {
-    request: what,
-    ...(status === undefined ? {} : { status }),
-    error,
-    ...githubReason(cause),
-  });
-  return new ForgeCredentialError(
-    `GitHub ${what} failed${status === undefined ? ` (${error})` : ` (${status})`}`,
-    null,
-    mayMend(what, cause),
-  );
-}
-
-const mayMend = (what: string, cause: unknown): boolean =>
-  githubFailureOf(
-    new GitHubCallError(
-      what,
-      statusOf(cause) ?? null,
-      null,
-      null,
-      githubRetryAt(cause, new Date()),
-    ),
-  ).kind !== "permanent";
 
 /**
  * The connection behind each catalog repository: a GitHub App repository's

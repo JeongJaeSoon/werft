@@ -284,7 +284,11 @@ export function createChannelReads(deps: {
         ...sourceOf(post.ts),
         threadTs: post.threadTs,
       }));
-      let posts = found.map(shownPost);
+      const zone = await deps.timeZoneOf(turn.turnId);
+      let posts = found.map((post) => ({
+        ...shownPost(post),
+        at: zonedTimeText(timeOf(post.ts), zone),
+      }));
       let { earlierBefore } = page;
       let text: string;
       // Until what is said of the oldest post is said of the oldest kept.
@@ -293,8 +297,8 @@ export function createChannelReads(deps: {
           {
             read: "channel",
             channel: { id: place.id, name: page.name },
-            since: since.toISOString(),
-            until: until.toISOString(),
+            since: zonedTimeText(since, zone),
+            until: zonedTimeText(until, zone),
             ...(page.withheld === 0 ? {} : { withheld: page.withheld }),
             ...(earlierBefore === null
               ? {}

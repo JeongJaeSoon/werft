@@ -50,7 +50,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 
 | 이름 | 코드 이름 | 모양 | 만드는 곳 → 쓰는 곳 | 실리는 자리 | 저장과 수명 | 로그, 보이는 사람 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 외부 접속 추적 번호 (egress trace ID) | `egressTraceId` | `egress-trace-<43자>`. 읽기만: `wed_<43자>` | api → worker → proxy | proxy 주소의 사용자 이름 자리. 비밀번호 자리는 늘 `none`. 옛 모양은 비밀번호 자리 | 해시만. 시도 동안 | 가림. 내부 |
+| 외부 접속 추적 번호 (egress trace ID) | `egressTraceId` | `egress-trace-<43자>` | api → worker → proxy | proxy 주소의 사용자 이름 자리. 비밀번호 자리는 늘 `none` | 해시만. 시도 동안 | 보임. 내부 |
 
 ## 이용 token: 사람이나 사용자의 프로그램이 가짐
 

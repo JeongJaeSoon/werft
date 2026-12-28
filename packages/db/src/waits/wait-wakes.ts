@@ -106,6 +106,7 @@ import {
   type WaitNotices,
   type WaitRow,
 } from "./wait-store.ts";
+import { wokenSessionTurns } from "./woken-session-turns.ts";
 
 // What reads the waits on pull requests, and wakes those armed in sessions. A
 // wait read as happened is `waiting` with an event `received` and nothing more
@@ -741,9 +742,8 @@ export function createPostgresWaitReadStore(
 }
 
 /** A turn of the outer `w`'s wait that has not ended yet, in its session. */
-const wokenTurnUnfinished = sql`EXISTS (
-  SELECT 1 FROM turns t WHERE t.session_id = w.session_id
-    AND t.requester_auth ->> 'method' = 'wait'
+const wokenTurnUnfinished = () => sql`EXISTS (
+  SELECT 1 FROM ${wokenSessionTurns()} t WHERE t.session_id = w.session_id
     AND t.requester_auth ->> 'wait_id' = w.id::text
     AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
 
@@ -820,7 +820,7 @@ async function waitsToJudge(
         (w.expires_at <= ${timestamp(now)} AND w.state <> 'waking')
         OR s.admission_state IN ('closing', 'closed')
         OR s.source_deleted_at IS NOT NULL
-        OR (w.state = 'waking' AND NOT ${wokenTurnUnfinished})
+        OR (w.state = 'waking' AND NOT ${wokenTurnUnfinished()})
         OR (a.status = 'active' AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
           AND ((w.state = 'waiting' AND w.next_check_at IS NULL
               AND (w.author_check_at IS NULL OR w.author_check_at
@@ -916,9 +916,8 @@ async function lastWokenTurn(
   >(
     await tx.execute(sql`
       SELECT t.sequence, t.status, t.created_at, ${wokenTurnCause} AS cause
-      FROM turns t
+      FROM ${wokenSessionTurns()} t
       WHERE t.session_id = ${wait.place.sessionId}::uuid
-        AND t.requester_auth ->> 'method' = 'wait'
         AND (t.requester_auth ->> 'wait_id' = ${wait.id}
           OR (${wait.askerRoot === null}
             AND t.sequence = ${wait.place.armedTurnSequence}))

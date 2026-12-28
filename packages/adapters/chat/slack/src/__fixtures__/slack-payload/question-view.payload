@@ -178,6 +178,29 @@
           },
           "type": "modal"
         },
+        "besideDenied": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "This request was cancelled because another one waiting with it was denied",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "Cancel",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "Answer the question",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
         "closed": {
           "blocks": [
             {
@@ -504,6 +527,29 @@
           },
           "type": "modal"
         },
+        "besideDenied": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "同時に待っていたリクエストが拒否されたため取り消されたリクエストです",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "キャンセル",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "質問に回答",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
         "closed": {
           "blocks": [
             {
@@ -813,6 +859,29 @@
               "text": {
                 "emoji": false,
                 "text": "이미 승인된 push 요청이에요",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "취소",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "질문에 답하기",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
+        "besideDenied": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "함께 기다리던 요청이 거절되어 취소된 요청이에요",
                 "type": "plain_text"
               },
               "type": "section"

@@ -278,8 +278,8 @@ export function RepositoryList({
           }
         />
       ) : (
-        <TableContainer label={t("github.repos.title")} framed>
-          <Table aria-label={t("github.repos.title")}>
+        <TableContainer label={t("agentGitHub.section.repositories")} framed>
+          <Table aria-label={t("agentGitHub.section.repositories")}>
             <TableHeader>
               <TableRow>
                 <TableHead scope="col">

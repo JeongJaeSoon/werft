@@ -311,6 +311,7 @@ function setup(
         viewers.push(viewer);
         return options.session ?? null;
       },
+      carriedTurns: async () => [],
       listTurns: async () => ({
         items: options.turns ?? [],
         next_cursor: null,
@@ -319,6 +320,7 @@ function setup(
         options.turns?.find((turn) => turn.turn_id === turnId) ?? null,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
+      memoryFileShown: unreached,
       auditHiddenTitles: unreached,
       auditStoredTexts: unreached,
       auditToolCalls: unreached,
@@ -442,6 +444,33 @@ describe("a session pinned to an agent release", () => {
       ["hi", "derived"],
       ["the build is red", "derived"],
     ]);
+  });
+
+  test("[보안] a title names what its message mentions, but no private channel, even for its member", async () => {
+    const asked: (string | null)[] = [];
+    const { service, caller, accepted } = setup({
+      slackChannels: {
+        named: async ({ channelId, viewerUserId }) => {
+          asked.push(viewerUserId);
+          return channelId === "C0OPEN"
+            ? { name: "general", is_private: false }
+            : viewerUserId === null
+              ? { name: null, is_private: true }
+              : { name: "hiring", is_private: true };
+        },
+        botName: async () => null,
+        personName: async () => "Mina",
+      },
+    });
+    await service.createSession(caller, {
+      idempotencyKey: "k",
+      body,
+      titleFrom: "<@U0MINA> moves <#C0OPEN|> to <#C0PRIVATE|hiring>",
+    });
+    expect(accepted.map(({ title }) => title)).toEqual([
+      "@Mina moves #general to #…",
+    ]);
+    expect(asked).toEqual([null, null]);
   });
 
   test("a start by agent_id runs the agent's active release as it is at that start", async () => {
@@ -1529,7 +1558,6 @@ describe("a session pinned to an agent release", () => {
 describe("which policy a new session runs on", () => {
   const ROW: AgentGitHubSettingsRow = {
     repositories: ["app"],
-    pushApproval: true,
     features: { ...GITHUB_FEATURES_NONE },
     actionsAllow: [],
     startRepositoryId: "app",
@@ -1818,6 +1846,7 @@ describe("the Slack channel a session and its turns started in", () => {
     ({
       turn_id: turnId,
       session_id: SESSION,
+      message: "",
       slack_channel: null,
       slackPlace: slackPlace,
     }) as unknown as TurnRecord<TurnDetail>;

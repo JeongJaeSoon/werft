@@ -1,3 +1,5 @@
+import { githubRefusalStatus } from "@werft-ai/contracts";
+import { ForgeCredentialError } from "../action/ports/forge.ts";
 import { WorkerGatewayError } from "./worker-gateway-heartbeat.ts";
 
 // A catalog that moved since the claim (a setting edited in the console)
@@ -8,6 +10,22 @@ export function moved(what: string): never {
     409,
     "CATALOG_MISMATCH",
     `The ${what} changed in the catalog since this attempt was claimed`,
+  );
+}
+
+/**
+ * A credential that was not issued. Where no App may read the repository the
+ * proxy refuses git, so a restore stops and says so instead of asking again
+ * for good; anything else may mend by itself.
+ */
+export function forgeFailed(error: unknown): never {
+  if (!(error instanceof ForgeCredentialError && error.noAccess)) {
+    forgeUnavailable();
+  }
+  throw new WorkerGatewayError(
+    githubRefusalStatus(null),
+    "GITHUB_REFUSED",
+    "No GitHub App may read the repository",
   );
 }
 

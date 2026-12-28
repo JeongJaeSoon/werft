@@ -11,6 +11,7 @@ import type { ActingManager } from "./ports/identity-store.ts";
 import {
   AuthorizationUndecidedError,
   NOT_FOUND,
+  reasonCodeOf,
   SessionServiceError,
 } from "./service-errors.ts";
 
@@ -74,6 +75,37 @@ export async function wouldAllow(
   ...asked: Parameters<typeof wouldDecide>
 ): Promise<boolean> {
   return (await wouldDecide(...asked))?.outcome === "allow";
+}
+
+/**
+ * requirePermitted for an act that may first ask whether a private address is
+ * meant. `checks` is what the act settles before it sends or saves anything:
+ * a request that ends in that question did nothing, so its allow is not kept.
+ * However else they end, the decision is kept first.
+ */
+export async function requirePermittedOnceConfirmed<T>(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  action: AuthorizationAction,
+  resource: Omit<AuthorizationResource, "owner_scope">,
+  checks: () => Promise<T>,
+): Promise<T> {
+  const asked = [authorization, caller, action, resource] as const;
+  if (!(await wouldAllow(...asked))) {
+    await requirePermitted(...asked);
+    return checks();
+  }
+  const [checked] = await Promise.allSettled([checks()]);
+  if (
+    checked.status === "rejected" &&
+    checked.reason instanceof SessionServiceError &&
+    reasonCodeOf(checked.reason.details) === "private_address_unacknowledged"
+  ) {
+    throw checked.reason;
+  }
+  await requirePermitted(...asked);
+  if (checked.status === "rejected") throw checked.reason;
+  return checked.value;
 }
 
 /**

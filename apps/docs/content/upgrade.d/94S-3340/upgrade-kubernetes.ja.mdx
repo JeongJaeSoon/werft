@@ -1,3 +1,0 @@
-### migration の記録を 1 つのファイルにまとめたリリース [#migration-기록을-파일-하나로-합친-릴리스]
-
-`vPREVIOUS` より後の版の migrate Job は、`v0.6.21` まで上げた DB だけを受け付けます。**`v0.6.20` 以前からは先に `v0.6.21` へ上げます。** 飛ばすと Job は `Refusing to migrate, nothing was changed` を出して失敗し、DB と動いている release はそのままです。`v0.6.21` から上げたインストールは `v0.6.21` に戻せますが、この版で新しくインストールした DB では `v0.6.21` 以前の Pod が準備完了になりません。止まった理由ごとの対処は[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#migration-기록을-파일-하나로-합친-릴리스)を見てください。

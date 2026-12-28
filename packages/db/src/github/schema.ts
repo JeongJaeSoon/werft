@@ -25,7 +25,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { agents, receipts, sessions, users, workspaces } from "../schema.ts";
-import { bytea } from "../schema-shared.ts";
+import { bytea, retireColumns } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 /**
@@ -409,7 +409,9 @@ export const agentGitHubSettings = pgTable(
     agentId: uuid("agent_id").primaryKey(),
     workspaceId: uuid("workspace_id").notNull(),
     repositories: jsonb().$type<string[]>().notNull(),
-    pushApproval: boolean("push_approval").notNull(),
+    // Retired. v0.6.21 still reads it, and refuses a push where it is on, so
+    // the check below keeps every row at the value that version writes.
+    pushApproval: boolean("push_approval").notNull().default(false),
     features: jsonb().$type<GitHubFeatures>().notNull(),
     actionsAllow: jsonb("actions_allow").$type<unknown[]>().notNull(),
     // A session named no repository starts on this one.
@@ -444,8 +446,15 @@ export const agentGitHubSettings = pgTable(
       "agent_github_settings_push_attached_check",
       sql`${table.pushAttached} IS NULL OR ${table.pushAttached} IN ('allow','ask','deny')`,
     ),
+    // Nothing reads the column any more, so an approval turned on here would
+    // open pushes that it was meant to hold back.
+    check(
+      "agent_github_settings_push_approval_check",
+      sql`NOT ${table.pushApproval}`,
+    ),
   ],
 );
+retireColumns(agentGitHubSettings, "pushApproval");
 
 /** A value in `secret_values`, under the row's own `<kind>:<id>`. */
 export type SettingsCredentialSource = "stored";

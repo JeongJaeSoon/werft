@@ -92,7 +92,7 @@ export async function endWaitsOfRestart(
   await tx.execute(sql`
     UPDATE agent_waits SET note = NULL, baseline = ${reviewDealtWith}
     WHERE id IN (SELECT w.id FROM agent_waits w
-      WHERE ${which} AND w.follows_reviews AND ${wokenTurnDone})`);
+      WHERE ${which} AND w.follows_reviews AND ${wokenTurnDone()})`);
   await endOpenWaits(tx, which, "restarted", now);
 }
 

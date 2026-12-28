@@ -169,7 +169,7 @@ export function SideNav({
         <SheetContent
           title={label}
           closeLabel={closeLabel}
-          className="[&_[data-slot=side-nav-link]]:h-11"
+          className="[&_[data-slot=side-nav-link]]:min-h-11"
           // Handlers above the sheet in the page do not see its Escape.
           onKeyDown={(event) => {
             if (event.key === "Escape") event.stopPropagation();
@@ -246,7 +246,8 @@ export function SideNavLink({
       asChild
       variant="ghost"
       className={cn(
-        "w-full justify-start border-0 px-2.5 font-normal",
+        // A name longer than the list is wide goes on to a second line.
+        "h-auto min-h-[var(--werft-control-height)] w-full justify-start whitespace-normal border-0 px-2.5 py-1.5 text-left font-normal leading-5",
         current &&
           "bg-sidebar-selected font-medium text-sidebar-selected-text hover:bg-sidebar-selected hover:text-sidebar-selected-text",
         className,

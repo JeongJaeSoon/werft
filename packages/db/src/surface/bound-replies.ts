@@ -665,14 +665,22 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
           topicId: reply.topicId,
           channelId: reply.channelId,
           ts: reply.ts,
-          buffered: { body: reply.body, slackUserId: reply.slackUserId },
+          buffered: {
+            body: reply.body,
+            slackUserId: reply.slackUserId,
+            ...(reply.editedAt === undefined
+              ? {}
+              : { editedAt: reply.editedAt }),
+          },
           judgment: {
             grade: "m1_to_task",
             rule: reply.rule,
             workSessionId: reply.sessionId,
           },
         });
-        if (hold.outcome === "marked") return "session";
+        if (hold.outcome === "marked" || hold.outcome === "edited") {
+          return "session";
+        }
         const [still] = rowsOf(
           await tx.execute(sql`
             SELECT 1 FROM conversation_inputs i

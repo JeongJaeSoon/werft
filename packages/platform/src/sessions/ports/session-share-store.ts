@@ -3,6 +3,7 @@ import type {
   APPROVAL_PLACE_VALUES,
   ListAuditTargetsResponse,
   PendingRequestKind,
+  SessionShareAccess,
   SessionShareScope,
   SessionShareView,
   SessionStatus,
@@ -293,6 +294,17 @@ export interface SessionShareStore {
     requesterUserId: string | null,
   ): AsyncIterable<ApproverCandidate[]>;
   get(ownerId: string, sessionId: string): Promise<SessionShare | null>;
+  /**
+   * What each person and team named could do in the session were it shared with
+   * them, as `shareAccess` and their use of the agent have it now: a team
+   * continues only when everyone in it would. One that a share cannot name is
+   * left out.
+   */
+  accessOf(
+    ownerId: string,
+    sessionId: string,
+    of: { userIds: readonly string[]; teamIds: readonly string[] },
+  ): Promise<SessionShareAccess>;
   /** Wakes the session's open streams so each re-checks what it may see. */
   set(input: SetSessionShareInput): Promise<SetSessionShareResult>;
   /** Newest first, whatever each session's share. */

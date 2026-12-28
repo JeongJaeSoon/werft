@@ -132,8 +132,10 @@ export type SurfacePromptCard = {
  * `channel_scope_notice`: the one line telling a channel that turned public
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
- * operator run that widened them; and the one telling a channel that a guest
- * paused its agent account, keyed once per pause.
+ * operator run that widened them; the one telling a channel that a guest
+ * paused its agent account, keyed once per pause; and the one telling a
+ * private channel that a person moved memory learned in it out of its folder
+ * or back, keyed once per move and channel.
  * `listen_change`: Werft's own line, in the thread of a proposal, telling that
  * a person set its channel to "only when mentioned", with no session
  * (`body.binding_id` names the binding its [Undo] changes back). Keyed once
@@ -408,6 +410,8 @@ export type SurfaceOutboxBody = {
    * name or an address no one else may read, which `text` itself never holds.
    */
   for_members?: string;
+  /** The receipts that count this line as told, set right if it is not sent. */
+  receipt_ids?: string[];
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];
@@ -1037,10 +1041,9 @@ export type SurfaceOutboxSettle =
 
 /**
  * What a posted card shows: its buttons (`open`), only Reject for a push
- * that can no longer be approved (`reject_only`), either one with a
- * private channel push's requester gone from the channel
- * (`*_requester_left`), or how it ended (`done` for a turn's notice from
- * before the cards).
+ * that can no longer be approved (`reject_only`), either one with a private
+ * channel push's requester gone from it (`*_requester_left`), or how it ended
+ * (`done` for a turn's notice from before the cards).
  */
 export type SurfaceCardRendered =
   | CardChoice
@@ -1054,6 +1057,7 @@ export type SurfaceCardRendered =
   | "rejected"
   | "expired"
   | "waitEnded"
+  | "besideDenied"
   | "closed"
   | "stopped"
   | "workspaceStopped"

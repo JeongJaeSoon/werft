@@ -101,11 +101,20 @@ export function nextVersion(
 const CHOICE = ["<!-- 번호 고르기 -->", "<!-- 번호 고르기 끝 -->"] as const;
 const CONFIRM = ["<!-- 사람의 확인 -->", "<!-- 사람의 확인 끝 -->"] as const;
 const AUTOMATIC = "자동";
+const DEMO = "데모에서 확인했다";
 const CONFIRMATIONS = [
   "태그 전 확인 묶음을 이 PR이 담은 main에서 통과했다",
-  "데모에서 확인했다",
+  DEMO,
   "이 판에 함께 나가야 할 것이 모두 main에 있다",
 ];
+/** Ticked instead of `DEMO`, with every field under it filled. */
+const NO_DEMO = "데모에서 확인하지 못했다";
+const LINK_FIELD = "대신 본 것(링크)";
+const NO_DEMO_FIELDS = ["까닭", LINK_FIELD, "못 본 것"];
+const NO_DEMO_LINES = [
+  `- [ ] ${NO_DEMO}(데모를 볼 수 없을 때만 씁니다):`,
+  ...NO_DEMO_FIELDS.map((name) => `  - ${name}:`),
+].join("\n");
 
 /** The text a person writes between two markers of the body. */
 function between(
@@ -316,6 +325,13 @@ export function renderBody(
   sizes: { before: Sizes; now: Sizes },
 ): string {
   const choice = readChoice(old);
+  const kept =
+    between(old, CONFIRM) ||
+    CONFIRMATIONS.map((what) => `- [ ] ${what}:`).join("\n");
+  // A body written before the second demo line existed gets it at the end.
+  const confirm = new RegExp(`^- \\[[ x]\\] ${NO_DEMO}`, "im").test(kept)
+    ? kept
+    : `${kept}\n${NO_DEMO_LINES}`;
   const why = [...plan.fragments, ...plan.unpublished].flatMap(
     ({ name, kinds }) =>
       kinds
@@ -371,10 +387,12 @@ ${CHOICE[1]}
 
 ## 사람의 확인
 
-모두 표시해야 검사가 통과합니다. 줄 끝에 결과의 링크나 commit을 적습니다.
+데모 줄 둘은 하나만, 나머지는 모두 표시해야 검사가 통과합니다. 줄 끝에 결과의 링크나 commit을 적습니다.
+
+데모를 볼 수 없을 때만 "${NO_DEMO}"를 표시하고, 그 아래 세 칸을 같은 줄에 채웁니다.
 
 ${CONFIRM[0]}
-${between(old, CONFIRM) || CONFIRMATIONS.map((what) => `- [ ] ${what}:`).join("\n")}
+${confirm}
 ${CONFIRM[1]}
 
 ## 담은 것
@@ -392,11 +410,32 @@ ${sizeTable(plan.previous, sizes.before, sizes.now)}
 /** Why the pull request's text does not allow the release. */
 export function bodyProblems(plan: Plan, body: string): string[] {
   const lines = between(body, CONFIRM)?.split("\n") ?? [];
+  const ticked = (what: string) =>
+    lines.some((line) => /^- \[x\] /i.test(line) && line.includes(what));
+  // At the start only: a note after another line may name it.
+  const noDemo = lines.some((line) =>
+    new RegExp(`^- \\[x\\] ${NO_DEMO}`, "i").test(line),
+  );
+  const value = (name: string) =>
+    lines
+      .map((line) => line.trim())
+      .find((line) => line.startsWith(`- ${name}:`))
+      ?.slice(`- ${name}:`.length)
+      .trim() ?? "";
   return [
     ...(plan.refused === undefined ? [] : [plan.refused]),
+    ...(noDemo && ticked(DEMO)
+      ? [`"${DEMO}"와 "${NO_DEMO}" 가운데 하나만 표시합니다.`]
+      : []),
+    ...(noDemo
+      ? NO_DEMO_FIELDS.filter((name) =>
+          name === LINK_FIELD
+            ? !/https?:\/\/[^\s/]/.test(value(name))
+            : value(name) === "",
+        ).map((name) => `"${NO_DEMO}" 아래 "${name}" 칸을 채웁니다.`)
+      : []),
     ...CONFIRMATIONS.filter(
-      (what) =>
-        !lines.some((line) => /^- \[x\] /i.test(line) && line.includes(what)),
+      (what) => !(what === DEMO && noDemo) && !ticked(what),
     ).map((what) => `사람의 확인이 남았습니다: ${what}`),
   ];
 }

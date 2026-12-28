@@ -18,6 +18,7 @@ export const agentConversationsKo = {
   "agent.conversations.emptyHint":
     "Slack이나 웹에서 이 에이전트를 부르면 대화 턴이 여기에 쌓입니다.",
   "agent.conversations.initiator.label": "시작한 쪽",
+  "agent.conversations.initiator.any": "누가 시작했든",
   "agent.conversations.initiator.all": "전체",
   "agent.conversations.initiator.person": "사람",
   "agent.conversations.initiator.agent": "에이전트",
@@ -87,6 +88,7 @@ export const agentConversationsKo = {
   "agent.conversations.tool.read_turns": "지난 대화",
   "agent.conversations.tool.list_open_tasks": "열린 작업",
   "agent.conversations.tool.read_task_progress": "스레드 작업 진행",
+  "agent.conversations.tool.scheduled_work": "예약한 일",
   "agent.conversations.tool.list_repositories": "저장소 목록",
   "agent.conversations.tool.read_repository_tree": "저장소 폴더",
   "agent.conversations.tool.read_repository_file": "저장소 파일",
@@ -224,6 +226,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.emptyHint":
     "Conversation turns appear here once someone calls this agent in Slack or on the web.",
   "agent.conversations.initiator.label": "Started by",
+  "agent.conversations.initiator.any": "Started by anyone",
   "agent.conversations.initiator.all": "All",
   "agent.conversations.initiator.person": "Person",
   "agent.conversations.initiator.agent": "Agent",
@@ -294,6 +297,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.tool.read_turns": "Earlier turns",
   "agent.conversations.tool.list_open_tasks": "Open tasks",
   "agent.conversations.tool.read_task_progress": "Thread task progress",
+  "agent.conversations.tool.scheduled_work": "Scheduled work",
   "agent.conversations.tool.list_repositories": "Repository list",
   "agent.conversations.tool.read_repository_tree": "Repository folder",
   "agent.conversations.tool.read_repository_file": "Repository file",
@@ -435,6 +439,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.emptyHint":
     "Slackやウェブでこのエージェントを呼ぶと、会話ターンがここに表示されます。",
   "agent.conversations.initiator.label": "開始した側",
+  "agent.conversations.initiator.any": "誰が開始しても",
   "agent.conversations.initiator.all": "すべて",
   "agent.conversations.initiator.person": "人",
   "agent.conversations.initiator.agent": "エージェント",
@@ -503,6 +508,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.tool.read_turns": "過去の会話",
   "agent.conversations.tool.list_open_tasks": "開いている作業",
   "agent.conversations.tool.read_task_progress": "スレッドの作業の進捗",
+  "agent.conversations.tool.scheduled_work": "予約した仕事",
   "agent.conversations.tool.list_repositories": "リポジトリ一覧",
   "agent.conversations.tool.read_repository_tree": "リポジトリのフォルダ",
   "agent.conversations.tool.read_repository_file": "リポジトリのファイル",

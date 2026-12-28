@@ -1,4 +1,5 @@
 import type { UserLocale } from "@werft-ai/contracts";
+import { textLanguage } from "@werft-ai/system";
 import { LANGUAGE_NAMES } from "../agents/index.ts";
 import {
   ASKED_BACK_LINE,
@@ -7,7 +8,6 @@ import {
   STARTER_WORDS_LABEL,
   WOKEN_TASK_LINE,
 } from "../conversations/index.ts";
-import { textLanguage } from "../text-language.ts";
 import { EARLIER_POSTS_LABEL } from "./own-account-work.ts";
 
 /** What the platform puts after a person's words in the message of a turn. */

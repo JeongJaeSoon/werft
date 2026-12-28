@@ -240,7 +240,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
       authRevision: before.authRevision + 1,
       executionId: l.executionId,
       // The attempt's gateway credential, its four egress tokens and its
-      // refusal report token.
+      // egress trace ID.
       revokedCredentials: 6,
     });
     expect(await egressDenialsOf(db, claimed.attempt_id)).toMatchObject([

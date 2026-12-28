@@ -16,6 +16,7 @@ import {
   TASK_INTERPRETATION_TEXT_MAX,
   TASK_LIMITS_DEFAULT,
 } from "@werft-ai/contracts";
+import { textLanguage } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -36,7 +37,6 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
-import { textLanguage } from "../text-language.ts";
 import type { AnswerParts, AskedWords } from "./answer-words.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
 import { messageOrigin } from "./message-origin.ts";

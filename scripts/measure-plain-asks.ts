@@ -77,8 +77,8 @@ import {
   askedLanguage,
 } from "../packages/platform/src/surface/asked-language.ts";
 import { EARLIER_POSTS_LABEL } from "../packages/platform/src/surface/own-account-work.ts";
-import { textLanguage } from "../packages/platform/src/text-language.ts";
 import { waitTurnInput } from "../packages/platform/src/waits/wait-pass.ts";
+import { textLanguage } from "../packages/system/src/index.ts";
 import {
   git,
   nothingSeen,

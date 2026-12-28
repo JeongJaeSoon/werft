@@ -82,6 +82,12 @@ function harness(
     getBranchHead: async () => {
       throw new Error("not used");
     },
+    getTagTarget: async () => {
+      throw new Error("not used");
+    },
+    hasCommit: async () => {
+      throw new Error("not used");
+    },
     itemState: async () => {
       throw new Error("not used");
     },
@@ -502,6 +508,25 @@ describe("dispatching a workflow", () => {
     });
     expect(JSON.stringify(receipts)).not.toContain(SECRET_INPUT);
   });
+
+  test.each([
+    ["no answer came", null, false, true],
+    ["GitHub failed after it took it", 502, false, true],
+    ["GitHub refused it", 422, false, undefined],
+    ["it was never sent", null, true, undefined],
+  ])(
+    "the receipt of a run where %s says whether it may have started",
+    async (_, status, unsent, unanswered) => {
+      const { service, receipts } = harness({
+        fail: new GitHubCallError("run", status, null, null, null, unsent),
+      });
+      await refusal(
+        service.dispatch(actor, SESSION, { workflow: "ci.yml", ref: "main" }),
+      );
+      expect(receipts.at(-1)?.result).toMatchObject({ status });
+      expect(receipts.at(-1)?.result?.unanswered).toBe(unanswered);
+    },
+  );
 
   test.each([
     ["GitHub fails", { fail: new GitHubCallError("run", 502, "req-1") }],
