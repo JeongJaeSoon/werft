@@ -19,6 +19,7 @@ import {
 } from "@werft-ai/ui";
 import type { JSX, ReactElement, ReactNode } from "react";
 
+import type { Locale } from "../../messages/index.ts";
 import { useWerft } from "../../provider.tsx";
 import { shortSessionId } from "../session/session-overview.tsx";
 import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
@@ -131,6 +132,19 @@ export function CostReviewCard({
   );
 }
 
+/** A session's cost so far; nothing counted of an incomplete one is no $0. */
+function sessionCost(
+  locale: Locale,
+  { cost_usd, cost_complete }: UsageSessionsResponse["sessions"][number],
+): string {
+  const { format, unknownPrice } = OPERATIONS_MESSAGES[locale];
+  const usd = format.usd(cost_usd);
+  if (cost_complete) return usd;
+  return Number(cost_usd) > 0
+    ? COST_CARDS_MESSAGES[locale].topSessions.atLeast(usd)
+    : unknownPrice.noAmount;
+}
+
 export interface CostliestSessionsCardProps {
   /** `GET /v1/usage/sessions` `sessions`; undefined while it is read. */
   readonly sessions: UsageSessionsResponse["sessions"] | undefined;
@@ -191,10 +205,7 @@ export function CostliestSessionsCard({
                     (session.agent_hidden
                       ? messages.hiddenAgent
                       : words.noAgent);
-                  const usd = format.usd(session.cost_usd);
-                  const cost = session.cost_complete
-                    ? usd
-                    : messages.atLeast(usd);
+                  const cost = sessionCost(locale, session);
                   const runTime = format.elapsed(session.run_seconds * 1000);
                   const person = session.created_by;
                   const startedAt = (
@@ -274,7 +285,6 @@ export function CostliestSessionsList({
       className="m-0 flex list-none flex-col p-0"
     >
       {sessions?.slice(0, COSTLIEST_IN_DETAILS).map((session) => {
-        const usd = format.usd(session.cost_usd);
         return (
           <li
             key={session.session_id}
@@ -289,7 +299,7 @@ export function CostliestSessionsList({
               children: session.title ?? shortSessionId(session.session_id),
             })}
             <span className="text-right text-control tabular-nums">
-              {session.cost_complete ? usd : messages.atLeast(usd)}
+              {sessionCost(locale, session)}
             </span>
             <Text as="span" variant="meta" className="min-w-0 truncate">
               {session.agent?.name ??

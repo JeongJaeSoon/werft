@@ -351,7 +351,7 @@ export function UsageCostTrend({
             ...(hatch ? [hatch] : []),
             ...(unit === "week" ? [messages.weekNote] : []),
             messages.note,
-          ].join(" ")}
+          ].join(locale === "ja" ? "" : " ")}
         </p>
       )}
     </UsageCard>

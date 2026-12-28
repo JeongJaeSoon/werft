@@ -631,13 +631,31 @@ describe("UsageCostTable", () => {
             cost_usd: null,
             unknown_price: { call_count: 2, token_count: 45 },
           },
+          {
+            key: "m4",
+            label: "m4",
+            ...figures,
+            cost_usd: "0",
+            unknown_price: { call_count: 1, token_count: 45 },
+          },
         ]}
+        rest={{
+          count: 2,
+          sessionCount: 2,
+          tokenCount: 90,
+          costUsd: 0.25,
+          conversationUsd: 0,
+          unknownCalls: 4,
+          totalUsd: 4.75,
+        }}
       />,
     );
     expect(costs(table)).toEqual([
       ["$3.00", undefined],
       ["$1.50 이상", "단가 미상 3건"],
       ["금액 미상", "단가 미상 2건"],
+      ["금액 미상", "단가 미상 1건"],
+      ["$0.25 이상", "단가 미상 4건"],
     ]);
     expect(document.body.textContent).not.toContain("$0.00");
   });

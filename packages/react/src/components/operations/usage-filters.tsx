@@ -235,7 +235,8 @@ export function UsageFilters({
           ref={picks}
           data-slot="usage-picks"
           className={cn(
-            "flex min-w-0 gap-2 max-md:flex-1",
+            // Beside the scope while its text fits there, else on the next line.
+            "flex min-w-0 gap-2 max-md:grow",
             folds && "max-md:basis-full",
           )}
         >
