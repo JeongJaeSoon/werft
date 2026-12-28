@@ -56,7 +56,7 @@ export function storedServiceAccountKey(
 /** How the servers' store opens and seals a connection's secrets. */
 type Sealed<Keys> = {
   transaction<T>(work: (tx: Database, keys: Keys) => Promise<T>): Promise<T>;
-  write(
+  writeSecretInTx(
     tx: Database,
     keys: Keys,
     slot: ReturnType<typeof slotOf>,
@@ -82,7 +82,7 @@ type Sealed<Keys> = {
 
 export const serviceAccountWrites = <Keys>({
   transaction,
-  write,
+  writeSecretInTx,
   revocationOf,
   deleteSecrets,
 }: Sealed<Keys>): WorkspaceMcpServiceAccountStore => ({
@@ -133,7 +133,7 @@ export const serviceAccountWrites = <Keys>({
           JSON.stringify({ keyId: key.keyId, privateKey: key.privateKey }),
         ],
       ] as const) {
-        await write(
+        await writeSecretInTx(
           tx,
           keys,
           slotOf(ws, server.id, purpose, ref),

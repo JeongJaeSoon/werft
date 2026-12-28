@@ -1249,7 +1249,7 @@ export function createPostgresWorkspaceMcpStore(
     ...toolListWrites(db),
     ...serviceAccountWrites({
       transaction: (work) => secretTransaction(db, sealed(), work),
-      write: writeSecretInTx,
+      writeSecretInTx,
       revocationOf,
       deleteSecrets,
     }),

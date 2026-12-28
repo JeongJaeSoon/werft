@@ -81,6 +81,10 @@ const PLACES: Readonly<Record<string, Place>> = {
     32,
     "MCP servers' tokens, OAuth client secrets and service account keys",
   ),
+  "packages/db/src/extensions/mcp/workspace-mcp-service-account.ts": at(
+    1,
+    "stores the key an MCP server's service account signs in with, and its first token",
+  ),
   "packages/db/src/github/github-apps.ts": at(
     8,
     "GitHub Apps' private keys, webhook and client secrets",
