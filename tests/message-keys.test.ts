@@ -79,6 +79,7 @@ const BUILT = [
   "loginProviders.result.entry.*",
   "loginProviders.state.*",
   "loginProviders.stateHint.*",
+  "monitoring.content.*",
   "monitoring.credential.*",
   "monitoring.destination.*",
   "monitoring.failure.*",

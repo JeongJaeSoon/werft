@@ -25,6 +25,7 @@ export function ownProcessGrant(
         "service.instance.id": INSTANCE.test(instance) ? instance : service,
       },
     },
+    engine: null,
     fenced: false,
     ownProcess: true,
   };

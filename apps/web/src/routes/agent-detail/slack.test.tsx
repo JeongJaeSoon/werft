@@ -25,6 +25,9 @@ import { expectStackGap } from "../../test-support/stack-gap.ts";
 const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the module pulls in @werft-ai/ui, which needs the DOM.
 const { UNVERIFIED_POLL_MS } = await import("./slack/shared.ts");
+// The tab loads on its first open; loaded here, so that the first test's wait
+// for the screen does not pay for reading the modules.
+await import("./slack.tsx");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=slack`;
 const ID = "00000000-0000-4000-8000-000000000001";

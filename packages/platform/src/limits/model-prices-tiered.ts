@@ -16,8 +16,9 @@
  * `boundarySource`: where the page gives both
  * tiers' rates but not the length between them, the model maker's own page
  * that gives it, with the route's own page that says it uses the maker's
- * length where there is one. `until`: the last day a promotional price is
- * listed for; past it the card prices nothing, so a call is not charged the promotion.
+ * length where there is one. `until`: only for a price whose page fixes the
+ * day it ends, the last day it holds; past it the card prices nothing. A day
+ * the page guarantees the price through at least is not one.
  *
  * The cards are checked against `cardsSchema` when the module loads, so a
  * typo that would undercharge (a zero input or output rate, a tier cheaper
@@ -693,7 +694,7 @@ export const TIERED_CARDS: Readonly<Record<string, TieredCard>> =
       },
     ),
     ...cards(
-      { source: [OPENAI], until: "2026-12-31" },
+      { source: [OPENAI], checked: "2026-12-28" },
       {
         "gpt-6-astra-healthcare": [base(10, 50, 1), gt(272_000, 20, 75, 2)],
         "gpt-6-astra-law": [base(10, 50, 1), gt(272_000, 20, 75, 2)],
@@ -713,6 +714,19 @@ export const TIERED_CARDS: Readonly<Record<string, TieredCard>> =
         "gpt-6.2-sol-healthcare": [
           base(2, 10, 0.1, 2.5, 5),
           gt(272_000, 4, 15, 0.2, 5, 10),
+        ],
+        "gpt-6.2-cyber": [
+          base(40, 200, 2, 50, 100),
+          gt(272_000, 80, 300, 4, 100, 200),
+        ],
+      },
+    ),
+    ...cards(
+      { source: [OPENAI], checked: "2026-12-28", until: "2027-03-31" },
+      {
+        "gpt-6.3-astra-law": [
+          base(8, 40, 0.4, 10, 20),
+          gt(272_000, 16, 60, 0.8, 20, 40),
         ],
       },
     ),

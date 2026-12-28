@@ -86,7 +86,6 @@ import {
 import { sessionPackagesSwitch } from "@werft-ai/db/package-security";
 import {
   createLogger,
-  createTelemetryPolicy,
   parseTracingSettings,
   sanitizeText,
 } from "@werft-ai/observability";
@@ -243,7 +242,7 @@ import {
   runtimeVersionsFromEnv,
 } from "./catalog-config.ts";
 import {
-  archivedEventSource,
+  archivedObjectSource,
   assertCheckpointBucketEncryption,
   assertCheckpointBucketProtection,
   checkpointGitMemoryBytesFromEnv,
@@ -459,7 +458,7 @@ import {
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
 import { refuseUnseenAgents } from "./unseen-agents.ts";
-import { wireUsage, wireUsageRoutes } from "./usage-wiring.ts";
+import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The sessions API is storage-backed, so a process without a database would
@@ -469,7 +468,7 @@ const logger = createLogger();
 // A bad OTEL_* value throws here and stops the process at startup.
 const tracingSettings = parseTracingSettings(process.env);
 const monitoringPipeline = startMonitoring(process.env, tracingSettings);
-const { tracer } = monitoringPipeline;
+const { tracer, telemetry } = monitoringPipeline;
 const outbound = wireOutbound(tracer, process.env);
 const settings = (() => {
   try {
@@ -738,10 +737,11 @@ const agents = createAgentService({
   extensions: extensionDeps,
   fleet: createPostgresSessionFleet(db),
 });
+const archive = archivedObjectSource(checkpointStorage);
 const sessionReader = createPostgresSessionReader(db, {
   logger,
   neutralize,
-  archivedEvents: archivedEventSource(checkpointStorage),
+  archivedEvents: archive,
   line: installationConfig.lineRules(executionSeats),
 });
 const sessionControls = createPostgresSessionControl(db, {
@@ -768,16 +768,6 @@ const sessions = createSessionService({
 const sessionOutputs = createSessionOutputService({
   sessions,
   source: checkpoints.outputs,
-});
-// The same limits admission and dispatch run under, so what this reports is
-// what the gates enforce; the worker limits are what the next launch takes.
-const usage = wireUsage(db, {
-  authorization,
-  limits: async () => ({
-    executionSeats: await executionSeats(),
-    ...(await installationConfig.sessionLimits()),
-    ...(await installationConfig.workerLimits()),
-  }),
 });
 const { pendingRequests, ...inboxNotices } = wireInbox(db, authorization);
 const members = createMemberService({
@@ -1717,10 +1707,6 @@ const conversationTurns = createConversationRuntimeTurns({
 // Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read on
 // a clock of their own, so a listener that is down only adds latency.
 const notifier = startSessionNotifier(databaseUrl, db, logger);
-const telemetry = createTelemetryPolicy(
-  tracingSettings,
-  monitoringPipeline.pipeline.wants,
-);
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
   ...installedGatewayRuntimes,
@@ -2124,11 +2110,13 @@ const app = createApiApp({
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
-    wireUsageRoutes(router, usage, {
-      db,
+    wireUsageRoutes(router, db, {
+      archive,
       authorization,
       catalog,
       counters,
+      executionSeats,
+      installationConfig,
       startChannels: slackLookups.startChannels,
     });
     registerInstallationSettingsRoutes(router, settingsTransfer);
@@ -2318,6 +2306,7 @@ const ingestListener = startTelemetryIngest(
   {
     db,
     pipeline: monitoringPipeline.pipeline,
+    engine: monitoringPipeline.engine,
     logger: monitoringPipeline.local,
     guard: ambiguousPaths,
     conversationRuntime,

@@ -15,6 +15,7 @@
     "./scheduler-wake": "./src/sessions/scheduler-wake.ts",
     "./slack-wake": "./src/slack-wake.ts",
     "./turn-clock": "./src/surface/turn-clock.ts",
+    "./testing/archive-bucket": "./src/testing/archive-bucket.ts",
     "./testing/asking-session": "./src/testing/asking-session.ts",
     "./testing/checkpoints": "./src/testing/checkpoints.ts",
     "./testing/conversation-records": "./src/testing/conversation-records.ts",

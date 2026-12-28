@@ -87,11 +87,23 @@ const jsonWord = Buffer.from(
 const privateKey = fakeSecret("private-key");
 const host = "git.example.com/a";
 
-/** A UUID of enough different digits for the rule, which asks for some. */
+/** Shannon entropy in bits a character, what a rule's `entropy` is held to. */
+const entropyOf = (text: string): number => {
+  const counts = new Map<string, number>();
+  for (const char of text) counts.set(char, (counts.get(char) ?? 0) + 1);
+  return [...counts.values()].reduce(
+    (sum, count) =>
+      sum - (count / text.length) * Math.log2(count / text.length),
+    0,
+  );
+};
+
+/** A UUID as mixed as the rule asks, by the rule's own measure. */
 const uuid = (label: string): string => {
-  const hex = fakeBytes(label, 16).toString("hex");
-  if (new Set(hex).size < 13) return uuid(`${label}+`);
-  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+  const made = fakeBytes(label, 16)
+    .toString("hex")
+    .replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+  return entropyOf(made) < 3.5 ? uuid(`${label}+`) : made;
 };
 
 /** For each rule of ours, a text that only it reads. */

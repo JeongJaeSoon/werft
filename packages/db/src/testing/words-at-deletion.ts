@@ -181,6 +181,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Usage and cost.
   budget_adjustments: "call_id",
   budget_reservations: "call_id resolution",
+  model_call_archives: "object_key version_id sha256",
   model_call_day_hours: "connection_id model ended_as",
   model_call_day_sums: "connection_id model kind ended_as",
   model_calls:
@@ -208,7 +209,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   installation_config: "key value",
   installation_host_addresses: "host address",
   isolation_checks: "fingerprint reason_codes details node pod_uid",
-  monitoring_connections: "target signals environment_url",
+  monitoring_connections: "source target signals environment_url",
   monitoring_metric_turns: "source told",
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",

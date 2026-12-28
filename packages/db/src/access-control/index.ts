@@ -55,6 +55,7 @@ export {
 export { CLEANED_UP, sessionCleanupHid } from "./cleaned-sessions.ts";
 export {
   codeChannelAsked,
+  codeChannelOpenTo,
   codeChannelPlaces,
   codeChannelPrivateNow,
   originPrivateNow,
@@ -136,6 +137,7 @@ export {
 } from "./routine-writer.ts";
 export { workspaces } from "./schema.ts";
 export {
+  andOfGiver,
   approverCandidatePages,
   behindPrivateChannel,
   channelsToAnswer,
@@ -164,6 +166,7 @@ export {
 } from "./session-shares.ts";
 export {
   agentSpans,
+  openedToLiveTeam,
   openedToTeam,
   openToWorkspace,
   partOf,

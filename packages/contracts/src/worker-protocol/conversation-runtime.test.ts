@@ -415,6 +415,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "beats_at_once",
       "memory_folders",
       "telemetry",
+      "engine_telemetry",
       "later_field",
     ]);
     for (const takes of ["reads_first", [""], [7]]) {
@@ -636,6 +637,7 @@ describe("the repository read tools a conversation turn carries", () => {
       "beats_at_once",
       "memory_folders",
       "telemetry",
+      "engine_telemetry",
     ]);
   });
 });

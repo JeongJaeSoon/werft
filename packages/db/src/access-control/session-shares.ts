@@ -282,7 +282,7 @@ export function sessionVisibleTo(
  * handed work hands nothing on. A giver whose content is cleaned up lost its
  * share with it, so it lets nobody through.
  */
-const andOfGiver = (rule: SQL, giverRule: SQL): SQL =>
+export const andOfGiver = (rule: SQL, giverRule: SQL): SQL =>
   sql`(${rule} AND (${sessions}.handed_from_session_id IS NULL OR EXISTS (SELECT 1 FROM (SELECT giver.* FROM ${sessions} giver WHERE giver.id = ${sessions}.handed_from_session_id AND NOT ${sessionCleanedUp(sql`giver.id`)}) AS ${sql.identifier("sessions")} WHERE ${giverRule})))`;
 
 /**

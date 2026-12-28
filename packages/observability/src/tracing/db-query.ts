@@ -28,11 +28,12 @@ export const QUERY_TEXT_LENGTH = 256;
 // quote runs to the end, so a malformed statement shows none of its constant.
 const LITERALS = /'(?:[^']|'')*(?:'|$)|\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g;
 const SQLSTATE = /^[0-9A-Z]{5}$/;
-// Statements that only open or close a transaction draw a span when they fail.
-const QUIET_OPERATIONS: ReadonlySet<string | undefined> = new Set([
-  "BEGIN",
-  "COMMIT",
-]);
+/**
+ * From how long a statement gets a span of its own. A tenth of a second is
+ * about what a person begins to notice, and well past what a lookup by an
+ * index takes, so one that long is worth finding by itself.
+ */
+export const SLOW_QUERY_MS = 100;
 
 /**
  * The statement with every literal as `?`, through the log's redaction, cut
@@ -90,9 +91,8 @@ interface QueryTally {
 const tallies = new AsyncLocalStorage<QueryTally>();
 
 /**
- * Runs `work` with its statements summed onto `span` as a count and a total
- * time instead of drawing a span each. A failed statement still draws its
- * own, so a failure stays findable in the trace.
+ * Runs `work` with the statements under it summed onto `span`: how many, and
+ * how long they took together. Work that asked nothing adds nothing.
  */
 export async function countQueries<T>(
   span: Span,
@@ -102,27 +102,11 @@ export async function countQueries<T>(
   try {
     return await tallies.run(tally, work);
   } finally {
-    span.setAttribute(SPAN_ATTRIBUTES.dbQueryCount, tally.count);
-    span.setAttribute(SPAN_ATTRIBUTES.dbDurationMs, tally.durationMs);
+    if (tally.count > 0) {
+      span.setAttribute(SPAN_ATTRIBUTES.dbQueryCount, tally.count);
+      span.setAttribute(SPAN_ATTRIBUTES.dbDurationMs, tally.durationMs);
+    }
   }
-}
-
-function draw(
-  tracer: Tracer,
-  sql: string,
-  name: string | undefined,
-  since?: { parent: SpanContext; startTime: number },
-): Span {
-  // The statement only: the values pg sends beside it never reach the span.
-  return tracer.startSpan(name ?? DB_SYSTEM, {
-    kind: "client",
-    ...since,
-    attributes: {
-      "db.system.name": DB_SYSTEM,
-      "db.query.text": queryText(sql),
-      ...(name === undefined ? {} : { "db.operation.name": name }),
-    },
-  });
 }
 
 /** What settles one statement once pg answers, with its error if it failed. */
@@ -130,35 +114,43 @@ function watch(
   tracer: Tracer,
   sql: string,
   parent: SpanContext,
+  slowMs: number,
 ): (error?: unknown) => void {
-  const name = operation(sql);
   const tally = tallies.getStore();
-  if (tally === undefined && !QUIET_OPERATIONS.has(name)) {
-    const span = draw(tracer, sql, name);
-    return (error) => finish(span, error);
-  }
   const startTime = Date.now();
   const started = performance.now();
   return (error) => {
+    const tookMs = performance.now() - started;
     if (tally !== undefined) {
       tally.count += 1;
-      tally.durationMs += performance.now() - started;
+      tally.durationMs += tookMs;
     }
-    // Drawn late, so its parent and start are the ones the statement had.
-    if (failed(error)) {
-      finish(draw(tracer, sql, name, { parent, startTime }), error);
-    }
+    if (!failed(error) && tookMs < slowMs) return;
+    const name = operation(sql);
+    // Drawn late, so its parent and start are the ones the statement had. The
+    // statement only: the values pg sends beside it never reach the span.
+    const span = tracer.startSpan(name ?? DB_SYSTEM, {
+      kind: "client",
+      parent,
+      startTime,
+      attributes: {
+        "db.system.name": DB_SYSTEM,
+        "db.query.text": queryText(sql),
+        ...(name === undefined ? {} : { "db.operation.name": name }),
+      },
+    });
+    finish(span, error);
   };
 }
 
-function traced(tracer: Tracer, query: Query): Query {
+function traced(tracer: Tracer, query: Query, slowMs: number): Query {
   return function (this: unknown, ...args: unknown[]) {
     const parent = currentSpanContext();
     const sql = parent === undefined ? undefined : statement(args[0]);
     if (parent === undefined || sql === undefined) {
       return query.apply(this, args);
     }
-    const settle = watch(tracer, sql, parent);
+    const settle = watch(tracer, sql, parent, slowMs);
     const last = args[args.length - 1];
     if (typeof last === "function") {
       args[args.length - 1] = (error: unknown, result: unknown) => {
@@ -192,17 +184,18 @@ function traced(tracer: Tracer, query: Query): Query {
 }
 
 /**
- * `pool` drawing a CLIENT span for each statement run under the active span,
- * and none outside one. Every client the pool opens is wrapped once, so
- * `pool.query` and a transaction's statements alike draw one span each, but
- * for BEGIN and COMMIT and under countQueries, which draw one only on failure.
+ * `pool` drawing a CLIENT span for each statement under the active span that
+ * failed or took SLOW_QUERY_MS, and none for any other: those are counted on
+ * the span they ran under (`countQueries`). Every client the pool opens is
+ * wrapped once, for `pool.query` and a transaction's statements alike.
  */
 export function traceQueries<P extends QueryingPool>(
   pool: P,
   tracer: Tracer,
+  slowMs = SLOW_QUERY_MS,
 ): P {
   pool.on("connect", (client) => {
-    client.query = traced(tracer, client.query);
+    client.query = traced(tracer, client.query, slowMs);
   });
   return pool;
 }
