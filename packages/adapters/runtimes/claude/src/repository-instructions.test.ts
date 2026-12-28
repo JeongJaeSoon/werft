@@ -12,7 +12,11 @@ import {
   SESSION_TOOLS,
   systemPromptAppend,
   TMP_RUNS_NOTHING,
+  WHEN_SOMETHING_FAILS,
 } from "./repository-instructions.ts";
+
+/** What every run is told, a session's and a conversation turn's alike. */
+const EVERY_RUN = `${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}`;
 
 describe("the appended system prompt of a profile", () => {
   const PLATFORM = "platform words";
@@ -53,12 +57,10 @@ describe("the appended system prompt of a profile", () => {
 
   test("it is the platform's words and then the repository's", () => {
     expect(appended([{ text: PLATFORM }])).toBe(
-      `${PLATFORM}\n\n${hidingIsAskedFor()}\n\n${REPO_HEADING}\n\nrepo rules`,
+      `${PLATFORM}\n\n${EVERY_RUN}\n\n${REPO_HEADING}\n\nrepo rules`,
     );
-    expect(appended([])).toBe(
-      `${hidingIsAskedFor()}\n\n${REPO_HEADING}\n\nrepo rules`,
-    );
-    expect(appended([], null)).toBe(hidingIsAskedFor());
+    expect(appended([])).toBe(`${EVERY_RUN}\n\n${REPO_HEADING}\n\nrepo rules`);
+    expect(appended([], null)).toBe(EVERY_RUN);
   });
 });
 
@@ -90,9 +92,9 @@ describe("the words on hiding", () => {
 
 describe("systemPromptAppend", () => {
   test("adds nothing of the repository's unless the config lets it in", () => {
-    expect(systemPromptAppend({})).toBe(hidingIsAskedFor());
+    expect(systemPromptAppend({})).toBe(EVERY_RUN);
     expect(systemPromptAppend({ appendSystemPrompt: "platform" })).toBe(
-      `platform\n\n${hidingIsAskedFor()}`,
+      `platform\n\n${EVERY_RUN}`,
     );
   });
 
@@ -103,7 +105,7 @@ describe("systemPromptAppend", () => {
         repositoryClaudeMd: { contents: "repo rules" },
       }),
     ).toBe(
-      `platform\n\n${hidingIsAskedFor()}\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules`,
+      `platform\n\n${EVERY_RUN}\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules`,
     );
   });
 
@@ -115,11 +117,9 @@ describe("systemPromptAppend", () => {
         agentInstructions: "be brief",
       }),
     ).toStartWith(
-      `platform\n\n${hidingIsAskedFor()}\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
+      `platform\n\n${EVERY_RUN}\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
     );
-    expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBe(
-      hidingIsAskedFor(),
-    );
+    expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBe(EVERY_RUN);
   });
 
   test("a session with a shell is told its commands, and one without it is not", () => {
@@ -130,15 +130,15 @@ describe("systemPromptAppend", () => {
         mcpServers: { github: {} },
       }),
     ).toBe(
-      `platform\n\n${hidingIsAskedFor()}\n\n${SESSION_TOOLS}\n\n${GITHUB_TOOLS_NOT_GH}`,
+      `platform\n\n${EVERY_RUN}\n\n${SESSION_TOOLS}\n\n${GITHUB_TOOLS_NOT_GH}`,
     );
-    expect(systemPromptAppend({ tools: ["Read"] })).toBe(hidingIsAskedFor());
+    expect(systemPromptAppend({ tools: ["Read"] })).toBe(EVERY_RUN);
   });
 
   test("the word on /tmp is for a worker whose /tmp runs nothing, read from the mount seen there", () => {
     const told = (...mounts: string[]) =>
       systemPromptAppend({ tools: ["Bash"] }, mounts.join("\n")).replace(
-        `${hidingIsAskedFor()}\n\n`,
+        `${EVERY_RUN}\n\n`,
         "",
       );
     const root = "overlay / overlay ro,relatime 0 0";
@@ -150,18 +150,16 @@ describe("systemPromptAppend", () => {
     // Another path's option, and no mount of its own.
     expect(told(root, "tmpfs /tmp/x tmpfs rw,noexec 0 0")).toBe(SESSION_TOOLS);
     // Without a shell there is nothing to run.
-    expect(systemPromptAppend({ tools: ["Read"] }, docker)).toBe(
-      hidingIsAskedFor(),
-    );
+    expect(systemPromptAppend({ tools: ["Read"] }, docker)).toBe(EVERY_RUN);
   });
 
   test("an empty or missing file adds nothing", () => {
     expect(systemPromptAppend({ repositoryClaudeMd: { contents: null } })).toBe(
-      hidingIsAskedFor(),
+      EVERY_RUN,
     );
     expect(
       systemPromptAppend({ repositoryClaudeMd: { contents: "  \n" } }),
-    ).toBe(hidingIsAskedFor());
+    ).toBe(EVERY_RUN);
   });
 });
 

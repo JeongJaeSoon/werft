@@ -16,7 +16,10 @@ import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
-import { hidingIsAskedFor } from "./repository-instructions.ts";
+import {
+  hidingIsAskedFor,
+  WHEN_SOMETHING_FAILS,
+} from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { APPROVAL_BARRIER_MS, ClaudeSdkRun, InputStream } from "./run.ts";
 import {
@@ -490,7 +493,7 @@ describe("Claude SDK adapter options", () => {
     expect(options.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
-      append: `platform rules\n\n${hidingIsAskedFor()}`,
+      append: `platform rules\n\n${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}`,
       snapshot: true,
     });
     expect(options.plugins).toEqual([
