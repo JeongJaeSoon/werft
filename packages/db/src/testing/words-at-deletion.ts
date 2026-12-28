@@ -208,7 +208,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   installation_config: "key value",
   installation_host_addresses: "host address",
   isolation_checks: "fingerprint reason_codes details node pod_uid",
-  monitoring_connections: "target signals environment_url",
+  monitoring_connections: "source target signals environment_url",
   monitoring_metric_turns: "source told",
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",

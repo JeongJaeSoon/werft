@@ -5,6 +5,7 @@ import {
   textReply,
   toolReply,
 } from "@werft-ai/testkit/fake-anthropic";
+import { startFakeTelemetryRelay } from "@werft-ai/testkit/fakes/telemetry-relay";
 import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
@@ -15,11 +16,11 @@ const MODEL = "claude-sonnet-4-5";
 
 let isolated: IsolatedWorkspace | undefined;
 let model: FakeAnthropicServer | undefined;
-let relay: ReturnType<typeof Bun.serve> | undefined;
+let relay: Awaited<ReturnType<typeof startFakeTelemetryRelay>> | undefined;
 
 afterEach(async () => {
   model?.stop();
-  void relay?.stop(true);
+  relay?.stop();
   await isolated?.dispose();
   isolated = undefined;
   model = undefined;
@@ -37,18 +38,8 @@ test.each([
   async (_, answer) => {
     isolated = await createIsolatedWorkspace({ prefix: "telemetry-gone-" });
     const { home, workspace } = isolated;
-    let asked = 0;
-    relay = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      idleTimeout: 0,
-      fetch: () => {
-        asked += 1;
-        return answer?.() ?? new Response();
-      },
-    });
-    const endpoint = `${relay.url.origin}/key`;
-    if (answer === null) await relay.stop(true);
+    relay = await startFakeTelemetryRelay(answer);
+    const endpoint = `${relay.url}/key`;
     model = startFakeAnthropicServer((_request, index) =>
       index === 0
         ? // Longer than the engine waits between two sendings.
@@ -96,7 +87,7 @@ test.each([
     expect(ends).toMatchObject([
       { subtype: "success", is_error: false, result: "done" },
     ]);
-    if (answer !== null) expect(asked).toBeGreaterThan(0);
+    if (answer !== null) expect(relay.asked()).toBeGreaterThan(0);
   },
   60_000,
 );
