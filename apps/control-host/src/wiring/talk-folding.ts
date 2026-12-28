@@ -76,7 +76,7 @@ export function wireTalkFolding(
   );
 }
 
-export const foldingBeside =
+const foldingBeside =
   (folder: TalkFolder, logger: Pick<StructuredLogger, "info" | "warn">) =>
   (topicId: ConversationTopicId): void => {
     void folder.fold(topicId).then(

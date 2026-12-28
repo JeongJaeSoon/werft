@@ -58,7 +58,6 @@ export {
   type MoveTo,
 } from "./talk-move-menu.tsx";
 export {
-  PassedFromTalk,
   type RenderTalkLink,
   TalkLayout,
   type TalkLink,

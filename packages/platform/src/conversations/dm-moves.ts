@@ -95,10 +95,7 @@ const UNDO: Record<
   },
 };
 
-export function undoRequest(
-  locale: UserLocale | null,
-  words: string | null,
-): string {
+function undoRequest(locale: UserLocale | null, words: string | null): string {
   const copy = UNDO[locale ?? DEFAULT_USER_LOCALE];
   const line = words?.replace(/\s+/gu, " ").trim() ?? "";
   const chars = [...line];

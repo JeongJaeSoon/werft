@@ -113,7 +113,7 @@ export function ThreadLines({
  * Over a message in a thread: it was said in the conversation, and whether
  * the person has since moved it. Goes back to it there.
  */
-export function PassedFromTalk({
+function PassedFromTalk({
   moved,
   onSee,
 }: {
