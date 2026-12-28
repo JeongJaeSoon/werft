@@ -35,8 +35,10 @@
             }
           ],
           "from_environment": false,
+          "include_content": false,
           "updated_at": "2026-12-10T02:10:00.000Z"
-        }
+        },
+        "engines": []
       }
     },
     "/v1/auth/me": {

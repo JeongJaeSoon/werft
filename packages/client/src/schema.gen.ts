@@ -1806,7 +1806,7 @@ export interface paths {
         };
         /**
          * Where the server's logs, metrics and traces are sent
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. `connection` is null while nothing is sent. `has_credential` says whether a credential is stored; no answer, receipt or log holds it or any part of it. `state` is `connected`, `partly_failing` (the latest try of some signals failed) or `failing` (of all). Each signal gives when it last went through and why the latest try did not: `reason` is Werft's own word and `status` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. `from_environment` is true while the connection is the one carried over from the server's `OTEL_*` environment, still to that address, and sends traces alone. The connection is the whole installation's.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. `connection` is null while nothing is sent. `has_credential` says whether a credential is stored; no answer, receipt or log holds it or any part of it. `state` is `connected`, `partly_failing` (the latest try of some signals failed) or `failing` (of all). Each signal gives when it last went through and why the latest try did not: `reason` is Werft's own word and `status` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. `from_environment` is true while the connection is the one carried over from the server's `OTEL_*` environment, still to that address, and sends traces alone. The connections are the whole installation's. `engines` lists the engines whose own logs, metrics and traces can be sent, each through a connection of its own: `beta_signals` are those its maker calls a beta, and `include_content` is true while the words of conversations and code go too. It is never true of the server's own.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -1847,6 +1847,56 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["testMonitoring"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/engines/{engine}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Test where an engine's own logs, metrics and traces go, and store it when every test went
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. As `PUT /v1/monitoring`, for what the engine writes about itself in sessions and conversations. It has a connection and a credential of its own; the server's stays as it is. Engines started from then on send, and those running go on as they are. Each record carries the ids of its workspace and agent, and its session's or conversation's, as Werft knows them. With `include_content` the text of prompts and answers, commands, code and tool results is sent too, with registered secret values and those of a known format masked, but only from sessions every admin of the workspace may open and from public channels, as each stands when it is sent: a DM, a private channel, and a session its starter alone sees or that is shared with chosen people or teams send none; without it only names and values known beforehand leave. Turning it off holds for engines that are running and for what waits to be sent: at once in the api process that answered, within 5 seconds in others. No engine is given the address or the credential: it hands its data to Werft, which sends it.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        put: operations["connectEngineMonitoring"];
+        post?: never;
+        /**
+         * Stop sending an engine's own data and delete the stored credential
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Writes a `disconnect_monitoring` receipt; with no connection it changes nothing. It holds for engines that are running too, at once in the api process that answered and within 5 seconds in others. What was sent stays with the receiver.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        delete: operations["disconnectEngineMonitoring"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/engines/{engine}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test record through an engine's connection as it is stored
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. As `POST /v1/monitoring/test`, through the engine's connection.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["testEngineMonitoring"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9522,9 +9572,11 @@ export interface paths {
          * How a period's model calls went, and what each filter keeps
          * @description Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in `buckets` in order; a part picked with `from` and `to` is one bucket. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
          *
-         *     `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.
+         *     `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period, or as long a part of the time before it. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.
          *
-         *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters but `q`, `session_id` and `conversation_id`. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.
+         *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters but `q`, `session_id` and `conversation_id`. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9546,7 +9598,9 @@ export interface paths {
         };
         /**
          * The median time a period's model calls took
-         * @description The median time from sending a call to its end, to a tenth of a second, of the calls `GET /v1/usage/model-calls/summary` counts for the same query; null with none. It is a read of its own because it takes the longest. It changes nothing.
+         * @description The median time from sending a call to its end, to a tenth of a second, of the calls `GET /v1/usage/model-calls/summary` counts for the same query; null with none. It is a read of its own because it takes the longest.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9568,9 +9622,11 @@ export interface paths {
         };
         /**
          * How each model connection does
-         * @description How each connection did in a period, by every call the caller may see: neither a scope nor a filter narrows it. The workspace's admins are told every connection registered, one with no call too; anyone else only those with a call they may see. `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at.
+         * @description How each connection did in a period, by every call the caller may see: neither a scope nor a filter narrows it. The workspace's admins are told every connection registered, one with no call too; anyone else only those with a call they may see. `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period, or as long a part of the time before it. A call belongs to the time it ended at.
          *
-         *     `state` is the first of these that holds: `idle` with no call; `busy` when in one hour the provider turned a model away twice or more, and over one call in five; `recovered` when that model has succeeded five times since; `failing` when two or more calls, and over 10%, failed for another reason; `slow` when the median first response is three seconds or more; else `ok`. `call_count` and `failed_count` leave out the calls stopped by a person and those of an unknown end. `last_failed_at` and `succeeded_since`, how often the same model succeeded after it, are of the whole period. It changes nothing.
+         *     `state` is the first of these that holds: `idle` with no call; `busy` when in one hour the provider turned a model away twice or more, and over one call in five; `recovered` when that model has succeeded five times since; `failing` when two or more calls, and over 10%, failed for another reason; `slow` when the median first response is three seconds or more; else `ok`. `call_count` and `failed_count` leave out the calls stopped by a person and those of an unknown end. `last_failed_at` and `succeeded_since`, how often the same model succeeded after it, are of the whole period.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9616,7 +9672,9 @@ export interface paths {
         };
         /**
          * Find model calls by a number
-         * @description The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing. It changes nothing.
+         * @description The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing.
+         *
+         *     A call moved to file storage is found by its own number through the time it was charged. One with no cost, such as a call that failed, and any moved call by the provider's request id, are found only with `from` and `to`. So an answer that finds nothing and was given neither has `moved_through` when the workspace has moved calls: the last day (UTC) with any. A page may hold fewer calls than `limit` and still have a `next_cursor`. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9662,7 +9720,9 @@ export interface paths {
          * List a period's model calls
          * @description The calls `GET /v1/usage/model-calls/summary` counts for the same query, one page at a time. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
          *
-         *     `sort=recent` (the default) lists the latest to end first; `longest`, `slowest_first_response` and `most_tokens` leave out the calls without the figure they sort by. Read the next page with `next_cursor`, which is null on the last one; a cursor from another sort is 400. `turn_call` is which call of its turn it is, from 1. `tokens` is null unless a successful answer began. `place_label` is the session's title or the Slack channel's name as the caller may see it; `place_private` is there, with no label, for a private channel the caller is not in. It changes nothing.
+         *     `sort=recent` (the default) lists the latest to end first; `longest`, `slowest_first_response` and `most_tokens` leave out the calls without the figure they sort by. Read the next page with `next_cursor`, which is null on the last one; a cursor from another sort is 400. A page may hold fewer calls than `limit` and still have a next one. `turn_call` is which call of its turn it is, from 1. `tokens` is null unless a successful answer began. `place_label` is the session's title or the Slack channel's name as the caller may see it; `place_private` is there, with no label, for a private channel the caller is not in.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. `sort=recent` takes any part of the time. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9684,7 +9744,7 @@ export interface paths {
         };
         /**
          * Get one model call
-         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.
+         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session, or in its conversation on the same day (UTC).`cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does, and so does a call with no cost that was moved to file storage unless `from` and `to` name its day. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -10381,7 +10441,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10422,7 +10482,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10480,7 +10540,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10528,6 +10588,28 @@ export interface components {
             /** @default 50 */
             limit: number;
             cursor?: string;
+            /**
+             * Format: date-time
+             * @description Looks only from this time, with `to`, at most 24 hours later. A call moved to file storage that has no cost is found only with the two.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
+        };
+        ModelCallDetailQuery: {
+            /**
+             * Format: date-time
+             * @description Looks only from this time, with `to`, at most 24 hours later. A call moved to file storage that has no cost is found only with the two.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
         };
         ModelCallFileQuery: {
             /**
@@ -10542,7 +10624,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -11041,6 +11123,33 @@ export interface components {
             };
             signals: ("logs" | "metrics" | "traces")[];
             credential?: string | null;
+        };
+        ConnectEngineMonitoringRequest: {
+            target: {
+                /** @constant */
+                destination: "grafana_cloud";
+                endpoint: string;
+                instance_id: string;
+            } | {
+                /** @constant */
+                destination: "datadog";
+                /** @enum {string} */
+                site: "ap1.datadoghq.com" | "ap2.datadoghq.com" | "datadoghq.com" | "us3.datadoghq.com" | "us5.datadoghq.com" | "datadoghq.eu";
+            } | {
+                /** @constant */
+                destination: "langfuse";
+                /** @enum {string} */
+                region: "jp" | "us" | "eu";
+                project_id: string;
+            } | {
+                /** @constant */
+                destination: "custom";
+                endpoint: string;
+            };
+            signals: ("logs" | "metrics" | "traces")[];
+            credential?: string | null;
+            /** @default false */
+            include_content: boolean;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -17021,9 +17130,59 @@ export interface components {
                     } | null;
                 }[];
                 from_environment: boolean;
+                include_content: boolean;
                 /** Format: date-time */
                 updated_at: string;
             } | null;
+            engines: {
+                /** @enum {string} */
+                engine: "claude_agent_sdk" | "pi_coding_agent";
+                name: string;
+                beta_signals: ("logs" | "metrics" | "traces")[];
+                connection: {
+                    target: {
+                        /** @constant */
+                        destination: "grafana_cloud";
+                        endpoint: string;
+                        instance_id: string;
+                    } | {
+                        /** @constant */
+                        destination: "datadog";
+                        /** @enum {string} */
+                        site: "ap1.datadoghq.com" | "ap2.datadoghq.com" | "datadoghq.com" | "us3.datadoghq.com" | "us5.datadoghq.com" | "datadoghq.eu";
+                    } | {
+                        /** @constant */
+                        destination: "langfuse";
+                        /** @enum {string} */
+                        region: "jp" | "us" | "eu";
+                        project_id: string;
+                    } | {
+                        /** @constant */
+                        destination: "custom";
+                        endpoint: string;
+                    };
+                    has_credential: boolean;
+                    /** @enum {string} */
+                    state: "connected" | "partly_failing" | "failing";
+                    last_sent_at: string | null;
+                    signals: {
+                        /** @enum {string} */
+                        signal: "logs" | "metrics" | "traces";
+                        last_sent_at: string | null;
+                        failure: {
+                            /** @enum {string} */
+                            reason: "credential_refused" | "not_found" | "too_large" | "too_many_requests" | "redirected" | "request_refused" | "receiver_error" | "records_refused" | "unreachable" | "timed_out" | "address_not_allowed" | "https_required" | "credential_required" | "addresses_pending" | "credential_unreadable";
+                            status: number | null;
+                            /** Format: date-time */
+                            at: string;
+                        } | null;
+                    }[];
+                    from_environment: boolean;
+                    include_content: boolean;
+                    /** Format: date-time */
+                    updated_at: string;
+                } | null;
+            }[];
         };
         ConnectMonitoringResponse: {
             /** @constant */
@@ -17067,6 +17226,7 @@ export interface components {
                     } | null;
                 }[];
                 from_environment: boolean;
+                include_content: boolean;
                 /** Format: date-time */
                 updated_at: string;
             };
@@ -17139,6 +17299,7 @@ export interface components {
                     } | null;
                 }[];
                 from_environment: boolean;
+                include_content: boolean;
                 /** Format: date-time */
                 updated_at: string;
             };
@@ -19920,6 +20081,8 @@ export interface components {
                 duration_ms: number | null;
             }[];
             next_cursor: string | null;
+            /** Format: date */
+            moved_through?: string;
         };
         ModelCallDetailResponse: {
             call: {
@@ -40808,7 +40971,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The connection, and how the latest tries went. */
+            /** @description The connections, and how the latest tries went. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -40842,8 +41005,19 @@ export interface operations {
                      *           }
                      *         ],
                      *         "from_environment": false,
+                     *         "include_content": false,
                      *         "updated_at": "2026-01-01T00:00:00.000Z"
-                     *       }
+                     *       },
+                     *       "engines": [
+                     *         {
+                     *           "engine": "claude_agent_sdk",
+                     *           "name": "Claude Code",
+                     *           "beta_signals": [
+                     *             "traces"
+                     *           ],
+                     *           "connection": null
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["Monitoring"];
@@ -41061,7 +41235,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No connection. */
+            /** @description No connection for the server's own data. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -41070,7 +41244,17 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "connection": null
+                     *       "connection": null,
+                     *       "engines": [
+                     *         {
+                     *           "engine": "claude_agent_sdk",
+                     *           "name": "Claude Code",
+                     *           "beta_signals": [
+                     *             "traces"
+                     *           ],
+                     *           "connection": null
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["Monitoring"];
@@ -41199,6 +41383,7 @@ export interface operations {
                      *           }
                      *         ],
                      *         "from_environment": false,
+                     *         "include_content": false,
                      *         "updated_at": "2026-01-01T00:00:00.000Z"
                      *       }
                      *     }
@@ -41232,6 +41417,475 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. There is no connection (`details.reason_code: monitoring_connection_changed`). */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    connectEngineMonitoring: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The engine, as GET /v1/monitoring lists it. */
+                engine: "claude_agent_sdk" | "pi_coding_agent";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "target": {
+                 *         "destination": "langfuse",
+                 *         "region": "eu",
+                 *         "project_id": "<id>"
+                 *       },
+                 *       "signals": [
+                 *         "traces"
+                 *       ],
+                 *       "credential": "<secret key>",
+                 *       "include_content": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["ConnectEngineMonitoringRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored, or why not. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "outcome": "refused",
+                     *       "field": "credential",
+                     *       "reason": "credential_required"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ConnectMonitoringResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. This installation runs no such engine. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The connection was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    disconnectEngineMonitoring: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The engine, as GET /v1/monitoring lists it. */
+                engine: "claude_agent_sdk" | "pi_coding_agent";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No connection for this engine's data. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "connection": {
+                     *         "target": {
+                     *           "destination": "datadog",
+                     *           "site": "us5.datadoghq.com"
+                     *         },
+                     *         "has_credential": true,
+                     *         "state": "partly_failing",
+                     *         "last_sent_at": "2026-01-01T00:01:00.000Z",
+                     *         "signals": [
+                     *           {
+                     *             "signal": "logs",
+                     *             "last_sent_at": "2026-01-01T00:01:00.000Z",
+                     *             "failure": null
+                     *           },
+                     *           {
+                     *             "signal": "traces",
+                     *             "last_sent_at": "2026-01-01T00:00:00.000Z",
+                     *             "failure": {
+                     *               "reason": "too_many_requests",
+                     *               "status": 429,
+                     *               "at": "2026-01-01T00:01:00.000Z"
+                     *             }
+                     *           }
+                     *         ],
+                     *         "from_environment": false,
+                     *         "include_content": false,
+                     *         "updated_at": "2026-01-01T00:00:00.000Z"
+                     *       },
+                     *       "engines": [
+                     *         {
+                     *           "engine": "claude_agent_sdk",
+                     *           "name": "Claude Code",
+                     *           "beta_signals": [
+                     *             "traces"
+                     *           ],
+                     *           "connection": null
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Monitoring"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. This installation runs no such engine. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    testEngineMonitoring: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The engine, as GET /v1/monitoring lists it. */
+                engine: "claude_agent_sdk" | "pi_coding_agent";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How each signal went, and the connection after it. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "results": [
+                     *         {
+                     *           "signal": "logs",
+                     *           "failure": null
+                     *         },
+                     *         {
+                     *           "signal": "traces",
+                     *           "failure": {
+                     *             "reason": "too_many_requests",
+                     *             "status": 429
+                     *           }
+                     *         }
+                     *       ],
+                     *       "connection": {
+                     *         "target": {
+                     *           "destination": "datadog",
+                     *           "site": "us5.datadoghq.com"
+                     *         },
+                     *         "has_credential": true,
+                     *         "state": "partly_failing",
+                     *         "last_sent_at": "2026-01-01T00:01:00.000Z",
+                     *         "signals": [
+                     *           {
+                     *             "signal": "logs",
+                     *             "last_sent_at": "2026-01-01T00:01:00.000Z",
+                     *             "failure": null
+                     *           },
+                     *           {
+                     *             "signal": "traces",
+                     *             "last_sent_at": "2026-01-01T00:00:00.000Z",
+                     *             "failure": {
+                     *               "reason": "too_many_requests",
+                     *               "status": 429,
+                     *               "at": "2026-01-01T00:01:00.000Z"
+                     *             }
+                     *           }
+                     *         ],
+                     *         "from_environment": false,
+                     *         "include_content": false,
+                     *         "updated_at": "2026-01-01T00:00:00.000Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TestMonitoringResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. This installation runs no such engine. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
                         };
                     };
                 };
@@ -95529,6 +96183,8 @@ export interface operations {
                 limit?: number;
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
+                from?: string;
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -95877,7 +96533,10 @@ export interface operations {
     };
     getModelCall: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: string;
+                to?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -95974,6 +96633,21 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ModelCallDetailResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */

@@ -27,6 +27,45 @@ export const monitoringQuery = (client: ApiClient) =>
     refetchInterval: REFETCH_MS,
   });
 
+/** The Werft server's own data, or an engine's. */
+export type Source = {
+  /** Absent for the server. */
+  readonly engine?: MonitoringResponse["engines"][number]["engine"];
+  readonly beta: readonly MonitoringSignal[];
+};
+
+export function monitoringCalls(client: ApiClient, { engine }: Source) {
+  if (engine === undefined)
+    return {
+      connect: ({ include_content: _, ...body }: ConnectBody) =>
+        unwrap(client.PUT("/v1/monitoring", { body })),
+      disconnect: () => unwrap(client.DELETE("/v1/monitoring")),
+      test: () => unwrap(client.POST("/v1/monitoring/test")),
+    };
+  const path = "/v1/monitoring/engines/{engine}";
+  const params = { path: { engine } };
+  return {
+    connect: (body: ConnectBody) => unwrap(client.PUT(path, { params, body })),
+    disconnect: () => unwrap(client.DELETE(path, { params })),
+    test: () => unwrap(client.POST(`${path}/test`, { params })),
+  };
+}
+
+/** What the page shows, with one source's connection another. */
+export const withConnection = (
+  shown: MonitoringResponse,
+  { engine }: Source,
+  connection: MonitoringConnection | null,
+): MonitoringResponse =>
+  engine === undefined
+    ? { ...shown, connection }
+    : {
+        ...shown,
+        engines: shown.engines.map((one) =>
+          one.engine === engine ? { ...one, connection } : one,
+        ),
+      };
+
 // The web takes contracts as types only: these are held to the contract's
 // own table by their types.
 const ALL = [
@@ -107,6 +146,8 @@ export type Draft = {
   >;
   readonly credentials: Partial<Record<MonitoringDestination, string>>;
   readonly signals: readonly MonitoringSignal[];
+  /** An engine's alone: the words of the conversation and code too. */
+  readonly includeContent: boolean;
 };
 
 export function draftOf(connection: MonitoringConnection | null): Draft {
@@ -125,6 +166,7 @@ export function draftOf(connection: MonitoringConnection | null): Draft {
     fields,
     credentials: {},
     signals: connection?.signals.map(({ signal }) => signal) ?? ALL,
+    includeContent: connection?.include_content ?? false,
   };
 }
 
@@ -231,7 +273,7 @@ export function problemsOf(
 export type ConnectBody = Pick<
   ConnectMonitoringRequest,
   "target" | "signals"
-> & { credential?: string };
+> & { credential?: string; include_content: boolean };
 
 export function requestOf(draft: Draft): ConnectBody {
   const { destination } = draft;
@@ -247,6 +289,7 @@ export function requestOf(draft: Draft): ConnectBody {
       ),
     } as MonitoringTarget,
     signals: [...chosenSignals(draft)],
+    include_content: draft.includeContent,
     ...(credential === "" ? {} : { credential }),
   };
 }

@@ -6,6 +6,7 @@ import {
   countQueries,
   QUERY_TEXT_LENGTH,
   queryText,
+  SLOW_QUERY_MS,
   traceQueries,
 } from "./db-query.ts";
 import { DB_OPERATIONS, DB_SYSTEM } from "./names.ts";
@@ -93,8 +94,14 @@ class FakeClient {
   }
 }
 
-function tracedPool(tracer: Tracer, failWith?: unknown, delayMs = 0) {
-  const pool = traceQueries(new EventEmitter(), tracer);
+/** `slowMs` 0 draws every statement, as if each were slow. */
+function tracedPool(
+  tracer: Tracer,
+  failWith?: unknown,
+  delayMs = 0,
+  slowMs = 0,
+) {
+  const pool = traceQueries(new EventEmitter(), tracer, slowMs);
   const client = new FakeClient(failWith, delayMs);
   pool.emit("connect", client);
   return client;
@@ -105,7 +112,44 @@ function secretLooking(): string {
 }
 
 describe("traceQueries", () => {
-  test("one CLIENT span per statement under the active span, for a promise and a callback alike", async () => {
+  test("only a slow statement and a failed one get a span, each from the moment it began", async () => {
+    const { spans, tracer } = recording();
+    const request = recordedSpan();
+    const run = (client: FakeClient, sql: string) =>
+      Promise.resolve(client.query(sql)).catch(() => undefined);
+    const before = Date.now();
+    await runWithSpanContext(PARENT, () =>
+      countQueries(request.span, async () => {
+        for (const [failWith, delayMs, sql] of [
+          [undefined, 0, "SELECT 1"],
+          [undefined, SLOW_QUERY_MS + 20, "SELECT pg_sleep($1)"],
+          [new TypeError("gone"), 0, "UPDATE t SET a = $1"],
+          [undefined, 0, "COMMIT"],
+        ] as const)
+          await run(tracedPool(tracer, failWith, delayMs, SLOW_QUERY_MS), sql);
+      }),
+    );
+    expect(
+      spans.map(({ name, error, ended, parent }) => [
+        name,
+        error,
+        ended,
+        parent,
+      ]),
+    ).toEqual([
+      ["SELECT", undefined, true, PARENT],
+      ["UPDATE", "TypeError", true, PARENT],
+    ]);
+    expect(spans[0]?.attributes["db.query.text"]).toBe("SELECT pg_sleep($1)");
+    expect(spans[0]?.startTime).toBeLessThan(before + SLOW_QUERY_MS);
+    // The request still says how many there were and how long they took.
+    expect(request.attributes["werft.db.query_count"]).toBe(4);
+    expect(
+      request.attributes["werft.db.duration_ms"] as number,
+    ).toBeGreaterThanOrEqual(SLOW_QUERY_MS);
+  });
+
+  test("a slow statement is a CLIENT span under the active span, for a promise and a callback alike", async () => {
     const { spans, tracer } = recording();
     const client = tracedPool(tracer);
     await runWithSpanContext(PARENT, async () => {
@@ -127,6 +171,8 @@ describe("traceQueries", () => {
           "db.operation.name": "SELECT",
         },
         ended: true,
+        parent: PARENT,
+        startTime: expect.any(Number),
       },
       {
         name: "UPDATE",
@@ -137,6 +183,8 @@ describe("traceQueries", () => {
           "db.operation.name": "UPDATE",
         },
         ended: true,
+        parent: PARENT,
+        startTime: expect.any(Number),
       },
     ]);
   });
@@ -237,24 +285,6 @@ describe("traceQueries", () => {
     expect(spans[0]?.attributes["error.type"]).toBe("TypeError");
   });
 
-  test("BEGIN and COMMIT draw no span; ROLLBACK and the statements between do", async () => {
-    const { spans, tracer } = recording();
-    const client = tracedPool(tracer);
-    await runWithSpanContext(PARENT, async () => {
-      await client.query("BEGIN");
-      await client.query("SELECT 1");
-      await client.query("commit");
-      await client.query("ROLLBACK");
-    });
-    expect(spans.map((span) => span.name)).toEqual(["SELECT", "ROLLBACK"]);
-    expect(client.calls).toEqual([
-      ["BEGIN"],
-      ["SELECT 1"],
-      ["commit"],
-      ["ROLLBACK"],
-    ]);
-  });
-
   test("a failed COMMIT draws its span, with the error status, error.type, its parent and its start", async () => {
     const { spans, tracer } = recording();
     const failure = Object.assign(new Error("could not serialize"), {
@@ -294,9 +324,9 @@ function recordedSpan() {
 }
 
 describe("countQueries", () => {
-  test("statements under it draw no span and are summed onto the request span", async () => {
+  test("statements under it are summed onto the request span", async () => {
     const { spans, tracer } = recording();
-    const client = tracedPool(tracer, undefined, 20);
+    const client = tracedPool(tracer, undefined, 20, SLOW_QUERY_MS);
     const request = recordedSpan();
     await runWithSpanContext(PARENT, () =>
       countQueries(request.span, async () => {
@@ -319,13 +349,10 @@ describe("countQueries", () => {
     ]);
   });
 
-  test("a request with no statement says zero", async () => {
+  test("a request that asked nothing says nothing of it", async () => {
     const request = recordedSpan();
     await countQueries(request.span, async () => {});
-    expect(request.attributes).toEqual({
-      "werft.db.query_count": 0,
-      "werft.db.duration_ms": 0,
-    });
+    expect(request.attributes).toEqual({});
   });
 
   test("a failed statement under it still draws its own span with the error status and error.type, and is counted", async () => {
@@ -365,28 +392,18 @@ describe("countQueries", () => {
   });
 
   test("the request span still gets its sums when the work throws", async () => {
+    const client = tracedPool(recording().tracer);
     const request = recordedSpan();
     const thrown = new Error("handler failed");
     await expect(
-      countQueries(request.span, async () => {
-        throw thrown;
-      }),
+      runWithSpanContext(PARENT, () =>
+        countQueries(request.span, async () => {
+          await client.query("SELECT 1");
+          throw thrown;
+        }),
+      ),
     ).rejects.toBe(thrown);
-    expect(request.attributes["werft.db.query_count"]).toBe(0);
-  });
-
-  test("statements outside it draw their spans again", async () => {
-    const { spans, tracer } = recording();
-    const client = tracedPool(tracer);
-    await runWithSpanContext(PARENT, async () => {
-      await countQueries(recordedSpan().span, async () => {
-        await client.query("SELECT 1");
-      });
-      await client.query("SELECT 2");
-    });
-    expect(spans.map((span) => span.attributes["db.query.text"])).toEqual([
-      "SELECT 2",
-    ]);
+    expect(request.attributes["werft.db.query_count"]).toBe(1);
   });
 });
 
