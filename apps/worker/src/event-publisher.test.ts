@@ -550,7 +550,11 @@ describe("EventPublisher", () => {
     test("goes as parts that make it whole again, resent or not, and breaks no character", async () => {
       for (const text of [
         "가".repeat(60_000),
-        `a${"😀".repeat(40_000)}`,
+        // Of several beats, so that a cut falls inside a pair of some of them.
+        "😀".repeat(40_000),
+        "😀a".repeat(40_000),
+        "가😀a".repeat(20_000),
+        "😀😀a".repeat(20_000),
         "\u0001".repeat(30_000),
       ]) {
         const parts = await partsOf(text);
