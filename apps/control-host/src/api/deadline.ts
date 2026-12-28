@@ -32,6 +32,13 @@ export const CLOSING_IDLE_TIMEOUT_SECONDS = 1;
 
 const STREAM_MEDIA_TYPES = ["text/event-stream", AUDIT_EXPORT_MEDIA_TYPE];
 
+/** The largest file a message takes, at 1 Mbit/s and with its store's time. */
+export const FILE_UPLOAD_DEADLINE_MS = 10 * 60_000;
+
+/** The one route that reads its body itself, as it comes: no other may. */
+export const isFileUpload = ({ method, path }: Context["req"]) =>
+  method === "POST" && /^\/v1\/files\/?$/.test(path);
+
 export interface RequestDeadlineOptions {
   deadlineMs?: number;
   logger: StructuredLogger;
@@ -40,8 +47,12 @@ export interface RequestDeadlineOptions {
 }
 
 export function requestDeadline(options: RequestDeadlineOptions) {
-  const deadlineMs = options.deadlineMs ?? REQUEST_DEADLINE_MS;
   return async (context: Context<ApiEnvironment>, next: Next) => {
+    const deadlineMs =
+      options.deadlineMs ??
+      (isFileUpload(context.req)
+        ? FILE_UPLOAD_DEADLINE_MS
+        : REQUEST_DEADLINE_MS);
     const setIdleTimeout = context.env?.setIdleTimeout ?? (() => {});
     const deadline = new RequestDeadline(performance.now() + deadlineMs);
     context.set("handlerIdleSeconds", REQUEST_IDLE_TIMEOUT_SECONDS);

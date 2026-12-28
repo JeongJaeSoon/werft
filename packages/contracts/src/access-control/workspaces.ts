@@ -244,6 +244,11 @@ const workspaceSettingsFields = (
   shared_channel_calls: z.boolean().default(true),
   shared_channel_tools: z.boolean().default(false),
   shared_channel_files: z.boolean().default(false),
+  /**
+   * Whether an admin left the GitHub step out of the workspace's first steps,
+   * for every admin. It connects and disconnects nothing.
+   */
+  github_setup_skipped: z.boolean().default(false),
   achievement_judge: judge.prefault({}),
 });
 
@@ -343,6 +348,13 @@ export const newAgentPackagesRequestSchema = z
   .object({ new_agent_packages: z.boolean() })
   .strict();
 export const newAgentPackagesResponseSchema = newAgentPackagesRequestSchema
+  .extend({ receipt_id: receiptIdSchema })
+  .strict();
+
+export const githubSetupSkipRequestSchema = z
+  .object({ github_setup_skipped: z.boolean() })
+  .strict();
+export const githubSetupSkipResponseSchema = githubSetupSkipRequestSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 

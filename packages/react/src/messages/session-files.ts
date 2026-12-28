@@ -1,8 +1,33 @@
 /**
- * The files that came with a turn's message and its agent could not read.
- * `session.unreadFile.*` says why, by the reason the server gave.
+ * Attaching files to a message, the cards they are shown as, and the files a
+ * turn's agent could not read or post: `session.unreadFile.*` and
+ * `session.unsentFile.*` say why, by the reason the server gave.
  */
 export const sessionFilesKo = {
+  "attach.add": "파일 붙이기",
+  "attach.list": "붙인 파일",
+  "attach.made": "만든 파일",
+  "attach.drop": "여기에 파일을 놓으세요",
+  "attach.pasted": "붙여 넣은 그림.png",
+  "attach.uploading": "업로드 중 {percent}%",
+  "attach.remove": "{name} 빼기",
+  "attach.retry": "다시 시도",
+  "attach.retryNamed": "{name} 다시 시도",
+  "attach.download": "{name} 다운로드",
+  "attach.failed.too_large": "{max}MB보다 큽니다",
+  "attach.failed.failed": "업로드하지 못했습니다",
+  "attach.failed.unavailable": "이 Werft에서는 파일을 받지 않습니다",
+  "attach.tooMany": "한 메시지에 파일을 {count}개까지 붙일 수 있습니다.",
+  "attach.wait.uploading": "업로드가 끝나면 보낼 수 있습니다.",
+  "attach.wait.failed": "붙이지 못한 파일을 빼거나 다시 시도한 뒤 보내세요.",
+  "attach.wait.question": "질문에 답한 뒤에 파일을 붙일 수 있습니다.",
+  "attach.lost":
+    "붙인 파일을 서버에서 찾지 못했습니다. 다시 시도한 뒤 보내세요.",
+  "attach.ready": "{name} 파일을 붙였습니다.",
+  "attach.notReady": "{name} 파일을 붙이지 못했습니다. {reason}",
+  "attach.preparing": "준비하는 중",
+  "attach.keptTooLarge": "세션에 보관할 수 있는 크기보다 큽니다",
+  "attach.missing": "작업이 끝났을 때 파일이 없었습니다",
   "session.slack.channelUntold": "#이름을 볼 수 없는 채널",
   "session.slack.nameUntold": "@이름을 알 수 없는 사람",
   "session.unreadFiles.title": "읽지 못한 파일",
@@ -40,6 +65,31 @@ export const sessionFilesKo = {
 } as const;
 
 export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
+  "attach.add": "Attach files",
+  "attach.list": "Attached files",
+  "attach.made": "Files it made",
+  "attach.drop": "Drop files here",
+  "attach.pasted": "Pasted image.png",
+  "attach.uploading": "Uploading {percent}%",
+  "attach.remove": "Remove {name}",
+  "attach.retry": "Try again",
+  "attach.retryNamed": "Try {name} again",
+  "attach.download": "Download {name}",
+  "attach.failed.too_large": "Larger than {max} MB",
+  "attach.failed.failed": "Could not be uploaded",
+  "attach.failed.unavailable": "This Werft takes no files",
+  "attach.tooMany": "A message takes up to {count} files.",
+  "attach.wait.uploading": "You can send once the upload is done.",
+  "attach.wait.failed":
+    "Remove the files that could not be attached, or try them again, then send.",
+  "attach.wait.question": "You can attach files after you answer the question.",
+  "attach.lost":
+    "The server no longer has the attached files. Try them again, then send.",
+  "attach.ready": "Attached {name}.",
+  "attach.notReady": "Could not attach {name}. {reason}",
+  "attach.preparing": "Getting ready",
+  "attach.keptTooLarge": "too large to keep in the session",
+  "attach.missing": "not there when the work ended",
   "session.slack.channelUntold": "#a channel you can’t see the name of",
   "session.slack.nameUntold": "@someone whose name is unknown",
   "session.unreadFiles.title": "Files it could not read",
@@ -78,6 +128,32 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
 };
 
 export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
+  "attach.add": "ファイルを添付",
+  "attach.list": "添付したファイル",
+  "attach.made": "作成したファイル",
+  "attach.drop": "ここにファイルをドロップ",
+  "attach.pasted": "貼り付けた画像.png",
+  "attach.uploading": "アップロード中 {percent}%",
+  "attach.remove": "{name} を外す",
+  "attach.retry": "再試行",
+  "attach.retryNamed": "{name} を再試行",
+  "attach.download": "{name} をダウンロード",
+  "attach.failed.too_large": "{max}MB を超えています",
+  "attach.failed.failed": "アップロードできませんでした",
+  "attach.failed.unavailable": "この Werft ではファイルを受け取れません",
+  "attach.tooMany":
+    "1 件のメッセージに添付できるファイルは {count} 個までです。",
+  "attach.wait.uploading": "アップロードが終わると送信できます。",
+  "attach.wait.failed":
+    "添付できなかったファイルを外すか再試行してから送信してください。",
+  "attach.wait.question": "質問に答えたあとでファイルを添付できます。",
+  "attach.lost":
+    "添付したファイルがサーバーに見つかりませんでした。再試行してから送信してください。",
+  "attach.ready": "{name} を添付しました。",
+  "attach.notReady": "{name} を添付できませんでした。{reason}",
+  "attach.preparing": "準備中",
+  "attach.keptTooLarge": "セッションに保管できるサイズを超えています",
+  "attach.missing": "作業が終わったときにファイルがありませんでした",
   "session.slack.channelUntold": "#名前を表示できないチャンネル",
   "session.slack.nameUntold": "@名前がわからない人",
   "session.unreadFiles.title": "読めなかったファイル",

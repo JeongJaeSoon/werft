@@ -540,6 +540,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
           await refreshed;
           return tasks.spawn(turnId);
         },
+        spawnWeb: (turnId) => tasks.spawnWeb(turnId),
         route: (turnId) => tasks.route(turnId),
       },
       limit: 10,

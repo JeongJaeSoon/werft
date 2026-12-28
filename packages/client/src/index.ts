@@ -4,6 +4,7 @@ export {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   createApiClient,
+  uploadFile,
 } from "./client.ts";
 export {
   type ConsoleSubscribeOptions,
@@ -33,3 +34,9 @@ export {
 } from "./events.ts";
 export type { components, paths } from "./schema.gen.ts";
 export type { SessionEventFrame } from "./sse.ts";
+export {
+  fetchUpload,
+  type UploadedFile,
+  type UploadOptions,
+  type UploadTransport,
+} from "./upload.ts";

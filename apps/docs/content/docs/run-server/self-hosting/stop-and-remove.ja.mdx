@@ -57,6 +57,7 @@ scripts/test-ops.sh reset --yes
 | --- | --- | --- |
 | S3 bucket の `sessions/`、`session-archive/` | 会話の原文、checkpoint、成果物、保管したセッションイベント | 下の 1–3 |
 | S3 bucket の `workspaces/` | アップロードしたスキルと拡張バンドル | 下の 1–3 |
+| S3 bucket の `uploads/` | Webコンソールでメッセージに付けるためにアップロードしたファイル | 下の 1–3 |
 | S3 bucket の `deletions/` | 削除したことの記録。id、版の番号、時刻だけがあり、内容はありません | バックアップをすべて削除した後に削除します。この記録がないと、バックアップを復元したときに、すでに削除した内容が戻ることがあります |
 | 秘密の設定ファイル `/etc/werft/test-ops.env` | DB のパスワード、`PLATFORM_SECRET_KEY`、S3 key | 下の 4。S3 key はファイルを削除しても有効なので、AWS で別に失効させます |
 | 設定ドキュメント `/etc/werft/settings.json` | 最初に取り込んだ接続とリポジトリの設定 | 下の 4 |
@@ -81,7 +82,8 @@ docker exec -i "$POSTGRES_CONTAINER" sh -c \
   >"$REMOVE_DIR/prefixes" <<'SQL'
 SELECT 'sessions/' || id || '/' FROM sessions
 UNION ALL SELECT 'session-archive/' || id || '/' FROM sessions
-UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces;
+UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces
+UNION ALL SELECT 'uploads/' || id || '/' FROM workspaces;
 SQL
 wc -l "$REMOVE_DIR/prefixes"
 ```
@@ -95,7 +97,7 @@ set -o pipefail
 : >"$REMOVE_DIR/targets"
 while IFS= read -r prefix; do
   case "$prefix" in
-    sessions/* | session-archive/* | workspaces/* | deletions/*) ;;
+    sessions/* | session-archive/* | workspaces/* | uploads/* | deletions/*) ;;
     *) echo "skipped: $prefix" >&2; continue ;;
   esac
   aws s3api list-object-versions --bucket "$BUCKET" --prefix "$prefix" --output json |
@@ -138,7 +140,7 @@ rm -rI /var/lib/werft/test-ops/backups
 ```bash
 REMOVE_DIR="$HOME/werft-remove"
 install -d -m 700 "$REMOVE_DIR"
-printf '%s\n' sessions/ session-archive/ workspaces/ deletions/ >"$REMOVE_DIR/prefixes"
+printf '%s\n' sessions/ session-archive/ workspaces/ uploads/ deletions/ >"$REMOVE_DIR/prefixes"
 ```
 
 ### 2. Kubernetes の停止と削除 [#2-kubernetes-중지와-제거]

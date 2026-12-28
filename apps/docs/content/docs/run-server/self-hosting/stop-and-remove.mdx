@@ -57,6 +57,7 @@ scripts/test-ops.sh reset --yes
 | --- | --- | --- |
 | S3 bucket의 `sessions/`, `session-archive/` | 대화 원문, checkpoint, 성과물, 보관한 세션 이벤트 | 아래 1–3 |
 | S3 bucket의 `workspaces/` | 올린 스킬과 확장 묶음 | 아래 1–3 |
+| S3 bucket의 `uploads/` | 웹 콘솔에서 메시지에 붙이려고 올린 파일 | 아래 1–3 |
 | S3 bucket의 `deletions/` | 지운 일의 기록. id, 판 번호, 시각만 있고 내용은 없다 | 백업을 모두 지운 뒤에 지운다. 이 기록이 없으면 백업을 복원할 때 이미 지운 내용이 되살아날 수 있다 |
 | 비밀 설정 파일 `/etc/werft/test-ops.env` | DB 비밀번호, `PLATFORM_SECRET_KEY`, S3 key | 아래 4. S3 key는 파일을 지워도 유효하므로 AWS에서 따로 폐기한다 |
 | 설정 문서 `/etc/werft/settings.json` | 처음 가져온 연결과 저장소 설정 | 아래 4 |
@@ -81,7 +82,8 @@ docker exec -i "$POSTGRES_CONTAINER" sh -c \
   >"$REMOVE_DIR/prefixes" <<'SQL'
 SELECT 'sessions/' || id || '/' FROM sessions
 UNION ALL SELECT 'session-archive/' || id || '/' FROM sessions
-UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces;
+UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces
+UNION ALL SELECT 'uploads/' || id || '/' FROM workspaces;
 SQL
 wc -l "$REMOVE_DIR/prefixes"
 ```
@@ -95,7 +97,7 @@ set -o pipefail
 : >"$REMOVE_DIR/targets"
 while IFS= read -r prefix; do
   case "$prefix" in
-    sessions/* | session-archive/* | workspaces/* | deletions/*) ;;
+    sessions/* | session-archive/* | workspaces/* | uploads/* | deletions/*) ;;
     *) echo "skipped: $prefix" >&2; continue ;;
   esac
   aws s3api list-object-versions --bucket "$BUCKET" --prefix "$prefix" --output json |
@@ -138,7 +140,7 @@ rm -rI /var/lib/werft/test-ops/backups
 ```bash
 REMOVE_DIR="$HOME/werft-remove"
 install -d -m 700 "$REMOVE_DIR"
-printf '%s\n' sessions/ session-archive/ workspaces/ deletions/ >"$REMOVE_DIR/prefixes"
+printf '%s\n' sessions/ session-archive/ workspaces/ uploads/ deletions/ >"$REMOVE_DIR/prefixes"
 ```
 
 ### 2. Kubernetes 중지와 제거
