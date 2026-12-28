@@ -12,6 +12,9 @@ const LISTENS = [
   `LISTEN ${SESSION_EVENTS_CHANNEL}`,
   `LISTEN ${SESSION_EVENTS_PROOF_CHANNEL}`,
 ];
+/** What a proved connection says of its release (movedCallsUnread). */
+const NAMED =
+  "SELECT set_config('application_name', $1, false) werft:api-listen+moved-calls";
 
 // Enough of pg.Client for LISTEN: connect, queries, events, end.
 class FakeClient extends EventEmitter {
@@ -23,8 +26,8 @@ class FakeClient extends EventEmitter {
   async connect() {
     if (this.failConnect) throw new Error("ECONNREFUSED");
   }
-  async query(text: string) {
-    this.queries.push(text);
+  async query(text: string, values: string[] = []) {
+    this.queries.push([text, ...values].join(" "));
     return { rows: [] };
   }
   async end() {
@@ -80,7 +83,7 @@ describe("PostgresSessionNotifier", () => {
     const client = new FakeClient();
     const { instance } = notifier([client]);
     await instance.start();
-    expect(client.queries).toEqual(LISTENS);
+    expect(client.queries).toEqual([...LISTENS, NAMED]);
     expect(instance.listening).toBe(true);
 
     const a = instance.wait("session-a", new AbortController().signal);
@@ -103,6 +106,7 @@ describe("PostgresSessionNotifier", () => {
     await instance.start();
     await Bun.sleep(60);
     expect(instance.listening).toBe(false);
+    expect(client.queries).toEqual(LISTENS);
     // Streams still read again what a gap may have hidden.
     expect(heard).toEqual([null]);
     expect(
@@ -154,7 +158,7 @@ describe("PostgresSessionNotifier", () => {
     for (let i = 0; i < 50 && !instance.listening; i += 1) await Bun.sleep(5);
     expect(instance.listening).toBe(true);
     expect(await settled(waiting)).toBe(true);
-    expect(second.queries).toEqual(LISTENS);
+    expect(second.queries).toEqual([...LISTENS, NAMED]);
     expect(first.ended).toBe(true);
     expect(
       sink.records.some((record) =>
