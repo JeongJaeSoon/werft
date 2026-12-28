@@ -407,6 +407,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         (deps.confirms === undefined ||
           !(await useMcpAnswer(deps.confirms, fenced, {
             server: request.server,
+            url: state.url,
             reply: request.confirm,
             mark: account,
           })))

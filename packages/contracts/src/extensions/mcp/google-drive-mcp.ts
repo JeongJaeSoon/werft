@@ -24,6 +24,13 @@ const NO_PARTS: McpServerParts = {};
 export const isGoogleDriveMcp = (url: string): boolean =>
   URL.canParse(url) && new URL(url).href === GOOGLE_DRIVE_MCP.url;
 
+/** Whether the registered address is one of Google's own above. */
+export const isGoogleMcp = (url: string): boolean =>
+  URL.canParse(url) &&
+  [GOOGLE_DRIVE_MCP.url, ...Object.values(GOOGLE_DRIVE_MCP.parts)].some(
+    (known) => known === new URL(url).href,
+  );
+
 /**
  * The other servers a registered one stands for. Told by its whole address,
  * never by its name, which whoever registers it picks.

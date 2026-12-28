@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   GOOGLE_DRIVE_MCP,
+  isGoogleMcp,
   mcpPartsOf,
   mcpPartUrl,
 } from "./google-drive-mcp.ts";
@@ -21,6 +22,15 @@ describe("the servers a registered address stands for", () => {
     expect(mcpPartUrl(GOOGLE_DRIVE_MCP.url, "constructor")).toBeNull();
   });
 
+  test("each of the three is Google's", () => {
+    const { url, parts } = GOOGLE_DRIVE_MCP;
+    expect([url, parts.docs, parts.sheets].map(isGoogleMcp)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
   test.each([
     "https://drivemcp.googleapis.com.example.test/mcp/v1",
     "https://drivemcp.googleapis.com/mcp/v2",
@@ -30,6 +40,7 @@ describe("the servers a registered address stands for", () => {
     "https://mcp.example.test/mcp/v1",
     "not a url",
   ])("%s stands for itself alone", (url) => {
+    expect(isGoogleMcp(url)).toBe(false);
     expect(mcpPartsOf(url)).toEqual({});
     expect(mcpPartUrl(url, "docs")).toBeNull();
     expect(mcpPartUrl(url, undefined)).toBe(url);

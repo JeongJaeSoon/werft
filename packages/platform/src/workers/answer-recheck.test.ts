@@ -99,6 +99,7 @@ test("a choice an MCP server keeps is judged again with the account it is kept o
           contents: [],
           account: { owner: "agent" },
           mark: "mark",
+          google: true,
           call_sha256: "a".repeat(64),
         },
       },

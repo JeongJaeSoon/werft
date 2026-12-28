@@ -56,20 +56,26 @@ export const MCP_CHOICE_KINDS = ["once", "lasting", "refusal"] as const;
 
 const GOOGLE_CHOICE_FIELD = "approval_choice";
 
+/** `google`: the server is registered at one of Google's addresses. */
+type McpAsker = { google: boolean; field: string };
+
+const hasGoogleChoices = ({ google, field }: McpAsker) =>
+  google && field === GOOGLE_CHOICE_FIELD;
+
 /** How long the server keeps a choice that lasts, where that is known. */
-export const mcpChoiceDays = (field: string): number | undefined =>
-  field === GOOGLE_CHOICE_FIELD ? 90 : undefined;
+export const mcpChoiceDays = (asker: McpAsker): number | undefined =>
+  hasGoogleChoices(asker) ? 90 : undefined;
 
 /**
- * What an option of the server's does. Google's are known by their field and
- * value. Every other option is taken for one that lasts: what a server writes
- * on it does not settle what it does.
+ * What an option of the server's does. Google's are known by their value.
+ * Every other option is taken for one that lasts: what a server writes on it
+ * does not settle what it does.
  */
 export function mcpChoiceKind(
-  field: string,
+  asker: McpAsker,
   { value }: { value: string },
 ): (typeof MCP_CHOICE_KINDS)[number] {
-  if (field !== GOOGLE_CHOICE_FIELD) return "lasting";
+  if (!hasGoogleChoices(asker)) return "lasting";
   if (value === "ALLOW_ONCE") return "once";
   return /^DENY(?:_|$)/.test(value) ? "refusal" : "lasting";
 }

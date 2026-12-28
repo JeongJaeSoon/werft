@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { McpConfirmRequest } from "@werft-ai/contracts";
+import { GOOGLE_DRIVE_MCP, type McpConfirmRequest } from "@werft-ai/contracts";
 import type {
   Caller,
   WorkerGateway,
@@ -111,6 +111,8 @@ afterEach(async () => {
   await client.close();
 });
 
+const ELSEWHERE = "https://drive.example.test/mcp";
+
 const STATE_OF_SERVER: WorkspaceMcpSessionState = {
   ownerId: "owner-a",
   workspaceId: randomUUID(),
@@ -118,7 +120,7 @@ const STATE_OF_SERVER: WorkspaceMcpSessionState = {
   releaseId: "rel-1",
   serverId: randomUUID(),
   available: true,
-  url: "https://drive.example.test/mcp",
+  url: GOOGLE_DRIVE_MCP.url,
   network: null,
   connection: { state: "active", generation: 1 },
   authKind: "none",
@@ -238,6 +240,11 @@ async function sent(
 }
 const NOT_GIVEN = "mcp_answer_not_given";
 
+const kindsIn = (listed: unknown) =>
+  [...JSON.stringify(listed).matchAll(/"kind":"(once|refusal|lasting)"/g)].map(
+    ([, kind]) => kind,
+  );
+
 describe("an answer to a server's confirmation", () => {
   test("goes out with the call it was given for, once", async () => {
     const run = await started();
@@ -286,6 +293,22 @@ describe("an answer to a server's confirmation", () => {
     connected = { connection: { state: "active", generation: 2 } };
     expect(await sent(run)).toBe(NOT_GIVEN);
   });
+
+  test.each([
+    ["Google's to another", GOOGLE_DRIVE_MCP.url, ELSEWHERE],
+    ["another to Google's", ELSEWHERE, GOOGLE_DRIVE_MCP.url],
+  ])(
+    "no longer goes once the server's address went from %s",
+    async (_name, asked, now) => {
+      const run = await started();
+      connected = { url: asked };
+      expect(await answer(run, await ask(run), "ALLOW_ONCE", admin)).toBe("ok");
+      connected = { url: now };
+      expect(await sent(run)).toBe(NOT_GIVEN);
+      connected = { url: asked };
+      expect(await sent(run)).toBe("sent");
+    },
+  );
 
   test("no longer goes once who gave it may not answer any more", async () => {
     const run = await started();
@@ -410,25 +433,51 @@ describe("the choice", () => {
     ).toMatchObject([{ outcome: "allowed", choice: lasting }]);
   });
 
-  test("another server's is an admin's alone, whatever its words say", async () => {
+  test.each([
+    ["at another address than Google's", ELSEWHERE, FIELD],
+    ["of another question than Google's", GOOGLE_DRIVE_MCP.url, "decision"],
+  ])(
+    "one %s is an admin's alone, whatever its words say",
+    async (_name, url, field) => {
+      connected = { url };
+      const run = await started();
+      const asked = await ask(run, { confirm: { field } });
+      const listed = await createPostgresPendingRequests(db).listOpen(
+        world.workspaceId,
+        run.sessionId,
+      );
+      expect(kindsIn(listed)).toEqual(["lasting", "lasting", "lasting"]);
+      expect(JSON.stringify(listed)).not.toContain("lasting_days");
+      for (const { value } of OPTIONS) {
+        expect([value, await answer(run, asked, value)]).toEqual([
+          value,
+          "FORBIDDEN:lasting_choice",
+        ]);
+      }
+      expect(await answer(run, asked, "ALLOW_ONCE", admin)).toBe("ok");
+      expect(await sent(run, { field })).toBe("sent");
+    },
+  );
+
+  test("one at another address goes out with nothing once who gave it is no admin", async () => {
+    connected = { url: ELSEWHERE };
     const run = await started();
-    const asked = await ask(run, {
-      confirm: {
-        field: "decision",
-        options: [
-          { value: "ALLOW_ONCE", label: "Allow once" },
-          { value: "keep", label: "항상 허용" },
-        ],
-      },
-    });
-    for (const choice of ["ALLOW_ONCE", "keep"]) {
-      expect([choice, await answer(run, asked, choice)]).toEqual([
-        choice,
-        "FORBIDDEN:lasting_choice",
-      ]);
-    }
-    expect(await answer(run, asked, "ALLOW_ONCE", admin)).toBe("ok");
-    expect(await sent(run, { field: "decision" })).toBe("sent");
+    expect(await answer(run, await ask(run), "ALLOW_ONCE", admin)).toBe("ok");
+    // A workspace keeps one.
+    await toldPerson(db, world, "member", "admin");
+    await db
+      .update(memberships)
+      .set({ role: "member" })
+      .where(eq(memberships.userId, idOf(admin)));
+    expect(await sent(run)).toBe(NOT_GIVEN);
+  });
+
+  test("the worker cannot say whose server it is", async () => {
+    connected = { url: ELSEWHERE };
+    const run = await started();
+    const confirm = { google: true } as Partial<McpConfirmRequest>;
+    const asked = await ask(run, { confirm }).catch(refusalOf);
+    expect(await answer(run, asked, "ALLOW_ONCE")).not.toBe("ok");
   });
 
   test("a lasting one given by an admin who is one no more goes out with nothing", async () => {
@@ -453,11 +502,8 @@ describe("the choice", () => {
     );
     expect(JSON.stringify(open)).not.toContain("call_sha256");
     expect(JSON.stringify(open)).toContain('"account":{"owner":"workspace"}');
-    expect(
-      [
-        ...JSON.stringify(open).matchAll(/"kind":"(once|refusal|lasting)"/g),
-      ].map(([, kind]) => kind),
-    ).toEqual(["once", "refusal", "lasting"]);
+    expect(kindsIn(open)).toEqual(["once", "refusal", "lasting"]);
+    expect(JSON.stringify(open)).toContain('"lasting_days":90');
   });
 });
 

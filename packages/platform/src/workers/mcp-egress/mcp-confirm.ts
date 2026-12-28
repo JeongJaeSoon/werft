@@ -1,4 +1,8 @@
-import { type McpConfirmRequest, WORKSPACE_FILE } from "@werft-ai/contracts";
+import {
+  isGoogleMcp,
+  type McpConfirmRequest,
+  WORKSPACE_FILE,
+} from "@werft-ai/contracts";
 import { REDACTED, REPLACEMENT } from "@werft-ai/system";
 import {
   type McpConfirmReply,
@@ -80,7 +84,7 @@ export async function mcpConfirmToStore(
     ...attempt,
     server: confirm.server,
   });
-  if (state === null || !state.available) return null;
+  if (state === null || !state.available || state.url === null) return null;
   const used = await usedMcpConnection(state, deps);
   if (used === null) return null;
   return {
@@ -90,6 +94,7 @@ export async function mcpConfirmToStore(
         ? { owner: "user", user_id: used.subject.userId }
         : { owner: used.subject.kind },
     mark: usedConnectionMark(state.serverId, used),
+    google: isGoogleMcp(state.url),
     call_sha256: mcpCallSha256(
       tool.slice(prefix.length),
       input,
@@ -101,12 +106,13 @@ export async function mcpConfirmToStore(
 /**
  * Whether a person gave the answer a call carries to its server, for this
  * very call, state and account, and may still give it now. The allow is used
- * up by saying so.
+ * up by saying so. `url` is the server's registered address now: what its
+ * options do was told to the person by the one it had then.
  */
 export async function useMcpAnswer(
   deps: McpConfirmDeps,
   attempt: { sessionId: string; attemptId: string },
-  call: { server: string; reply: McpConfirmReply; mark: string },
+  call: { server: string; url: string; reply: McpConfirmReply; mark: string },
 ): Promise<boolean> {
   const { reply } = call;
   const given = await deps.store.given({
@@ -117,6 +123,7 @@ export async function useMcpAnswer(
     const same =
       confirm.server === call.server &&
       confirm.mark === call.mark &&
+      confirm.google === isGoogleMcp(call.url) &&
       confirm.key === reply.key &&
       confirm.field === reply.field &&
       confirm.state_sha256 === reply.state_sha256 &&
