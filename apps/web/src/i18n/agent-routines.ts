@@ -79,8 +79,6 @@ export const agentRoutinesKo = {
     "그 사이 루틴이 바뀌어 저장하지 않았습니다. 적은 글은 그대로 있습니다. 그래도 바꾸려면 아래의 지금 내용을 보고 다시 저장하세요.",
   "agent.routines.refused.agent_deleted":
     "에이전트가 삭제되어 이 루틴은 끝났습니다. 더는 고치거나 실행할 수 없습니다.",
-  "agent.routines.refused.agent_unassigned":
-    "이 에이전트는 담당 팀이 아직 정해지지 않았습니다. 그때까지는 자기가 만든 루틴을 멈추거나 삭제하는 것만 할 수 있습니다. 담당 팀이 정해지면 할 수 있습니다.",
   "agent.routines.refused.not_channel_member":
     "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 고치거나 실행하거나 다시 켤 수 있습니다.",
   "agent.routines.refused.no_run_left":
@@ -388,8 +386,6 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Not saved: the routine changed in the meantime. What you wrote is still here. To change it anyway, look at what it says now below and save again.",
   "agent.routines.refused.agent_deleted":
     "This routine ended because its agent was deleted. It can't be changed or run anymore.",
-  "agent.routines.refused.agent_unassigned":
-    "This agent has no managing team yet. Until it has one, you can only pause or delete the routines you created. You can do this once it has a managing team.",
   "agent.routines.refused.not_channel_member":
     "Only someone in this private channel can make, edit, run or turn on a routine here.",
   "agent.routines.refused.no_run_left":
@@ -701,8 +697,6 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "その間にルーティンが変わったため、保存しませんでした。入力した内容は残っています。それでも変えるには、下の今の内容を見てからもう一度保存してください。",
   "agent.routines.refused.agent_deleted":
     "エージェントが削除されたため、このルーティンは終了しました。変更や実行はもうできません。",
-  "agent.routines.refused.agent_unassigned":
-    "このエージェントは担当チームがまだ決まっていません。それまでは、自分が作成したルーティンの停止と削除だけができます。担当チームが決まるとできるようになります。",
   "agent.routines.refused.not_channel_member":
     "この非公開チャンネルに参加している人だけが、ここでルーティンを作成、編集、実行、再開できます。",
   "agent.routines.refused.no_run_left":

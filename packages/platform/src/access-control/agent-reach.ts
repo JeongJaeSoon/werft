@@ -82,8 +82,7 @@ const REACH: Record<ReachAct, Record<ReachPlace, Row>> = {
   list_manage: everywhere(row("ok", "not_found", "not_found")),
   list_callable: everywhere(row("ok", "ok", "not_found")),
   start: everywhere(row("ok", "ok", "agent_private")),
-  // A channel's routines, and how the agent listens there. For a routine the
-  // policy also refuses who only sees the agent (`team_viewer`).
+  // A channel's routines, and how the agent listens there.
   change_channel: everywhere(row("ok", "role", "agent_private")),
   continue: everywhere(row("ok", "ok", "agent_private")),
   view_session: ofSession("ok"),

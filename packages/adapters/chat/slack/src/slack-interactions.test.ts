@@ -2314,7 +2314,6 @@ describe("the [Pause] button on a routine run's first line", () => {
     ["already_paused", SLACK_NOTICE_MESSAGES.en.routineAlreadyPaused],
     ["deleted", SLACK_NOTICE_MESSAGES.en.routineDeleted],
     ["refused", SLACK_NOTICE_MESSAGES.en.routinePauseNoRight],
-    ["unassigned", SLACK_NOTICE_MESSAGES.en.routineUnassigned],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.routinePauseUnavailable],
   ] as const)(
     "a press the pauser answers %s tells the presser alone, once",
@@ -2431,7 +2430,6 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
     ["unlinked", SLACK_NOTICE_MESSAGES.en.routineResumeUnlinked, "connect"],
     ["inactive", SLACK_NOTICE_MESSAGES.en.routineResumeInactive, null],
     ["refused", SLACK_NOTICE_MESSAGES.en.routineResumeNoRight, null],
-    ["unassigned", SLACK_NOTICE_MESSAGES.en.routineUnassigned, null],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.routineResumeUnavailable, null],
   ] as const)(
     "a press the resumer answers %s tells the presser alone, once, with its link",
@@ -2592,7 +2590,6 @@ describe("the [Start] button on a routine draft the agent proposed", () => {
     ["expired", SLACK_NOTICE_MESSAGES.en.proposalExpired],
     ["already_started", SLACK_NOTICE_MESSAGES.en.routineProposalAlreadyStarted],
     ["refused", SLACK_NOTICE_MESSAGES.en.routineProposalNoRight],
-    ["unassigned", SLACK_NOTICE_MESSAGES.en.routineUnassigned],
     [
       "sharing_unconfirmed",
       SLACK_NOTICE_MESSAGES.en.routineProposalSharingUnconfirmed,

@@ -369,7 +369,6 @@ export const SLACK_NOTICE_KINDS = {
   routineProposalAlreadyStarted: own("note"),
   routineProposalNoRight: own("not_done"),
   routineProposalSharingUnconfirmed: own("not_done"),
-  routineUnassigned: own("not_done"),
   routineResumed: own("done"),
   routineAlreadyOn: own("note"),
   routineResumeNoRight: own("not_done"),

@@ -20,7 +20,6 @@ import {
   createConversationFollowUpService,
   createRoutineService,
   FOLLOW_UP_WAKING,
-  refusalReasonOf,
   SessionServiceError,
   type SessionStartChannels,
   type SurfaceBindingStore,
@@ -146,14 +145,13 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
 
     /**
      * `unchanged`: another press moved it there first. `refused` says
-     * neither why nor whether there is such a thing; `unassigned` is of a
-     * routine the person may move once the agent has a managing team.
+     * neither why nor whether there is such a thing.
      */
     async move(
       caller: Caller,
       agentId: string,
       { act, id }: HomeMove,
-    ): Promise<"moved" | "unchanged" | "refused" | "unassigned"> {
+    ): Promise<"moved" | "unchanged" | "refused"> {
       try {
         const { receipt_id } = await (act === "follow_up_stop"
           ? followUps.cancel(caller, agentId, id)
@@ -162,11 +160,8 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
             : routines.resume(caller, id));
         return receipt_id === null ? "unchanged" : "moved";
       } catch (error) {
-        if (!refusedBy(error, MOVE_REFUSALS)) throw error;
-        return act !== "follow_up_stop" &&
-          refusalReasonOf(error) === "agent_unassigned"
-          ? "unassigned"
-          : "refused";
+        if (refusedBy(error, MOVE_REFUSALS)) return "refused";
+        throw error;
       }
     },
   };

@@ -473,7 +473,7 @@ describe("the channel's stored binding (94S-177)", () => {
     expect(
       await judge(
         input(slackUser("U0Z"), {
-          resource: { ...start, channelChange: "routine" },
+          resource: { ...start, channelChange: true },
         }),
       ),
     ).toMatchObject({

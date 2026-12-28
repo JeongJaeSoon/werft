@@ -150,7 +150,7 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     // session; each run is judged when it runs.
     expect(judged[0]?.resource).toMatchObject({
       kind: "surface_binding",
-      channel_change: "routine",
+      channel_change: true,
     });
     const made = await routinesOf(stage.workspaceId);
     expect(made).toEqual([
@@ -315,30 +315,6 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     await wired.press(slackUserId, card.press);
     expect(await wired.results(1)).toEqual(["proposal:refused"]);
 
-    expect(await routinesOf(stage.workspaceId)).toEqual([]);
-    expect((await proposalOf(card.proposalId))?.state).toBe("open");
-  });
-
-  test("a presser who waits for the agent's managing team turns nothing on and is told so", async () => {
-    const stage = await proposalPressStage(db);
-    const { slackUserId } = await stage.member();
-    const card = await routineCard(stage);
-    const wired = wiredProposalPresses(
-      db,
-      stage,
-      () =>
-        ({
-          outcome: "deny",
-          reason_code: "agent_unassigned",
-          effective_scopes: [],
-        }) as unknown as AuthorizationDecision,
-    );
-
-    await wired.press(slackUserId, card.press);
-    expect(await wired.results(1)).toEqual(["proposal:unassigned"]);
-    expect(wired.ephemerals).toEqual([
-      { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en.routineUnassigned },
-    ]);
     expect(await routinesOf(stage.workspaceId)).toEqual([]);
     expect((await proposalOf(card.proposalId))?.state).toBe("open");
   });

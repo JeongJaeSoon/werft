@@ -409,11 +409,6 @@ export function createHomePress(
       });
       if (result === "refused") {
         await say(pressed, SLACK_HOME_MESSAGES[pressed.locale].refused.move);
-      } else if (result === "unassigned") {
-        await say(
-          pressed,
-          SLACK_NOTICE_MESSAGES[pressed.locale].routineUnassigned,
-        );
       }
       await drawAgain(home, pressed, person);
       return `${move}:${result}`;

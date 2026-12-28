@@ -44,8 +44,6 @@ const REFUSED: Record<ScheduledWorkRefusal, string> = {
     "it was not stopped: the person who asked has not linked their Slack account to Werft. Say so, and that they can ask again once it is linked.",
   no_right:
     "it was not stopped: the person who asked may not stop it. Say so, and that whoever made it, the agent's managing team or an admin can.",
-  agent_unassigned:
-    "it was not stopped: you have no managing team yet, and until then the person who asked may stop only the routines they made. Say so, and that they can once your managing team is set.",
   out_of_sight:
     "it was not stopped: the person who asked for this reminder can no longer see you, or the channel it is in. Say so, and that nothing more is needed: if that is still so at its time, it is closed and you do not come back.",
   already_stopped: "it is stopped already. Say so.",

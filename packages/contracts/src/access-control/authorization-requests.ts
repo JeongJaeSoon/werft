@@ -259,9 +259,6 @@ export const AUTHORIZATION_REASON_VALUES = [
   // A private agent used by someone outside its teams, admins and managers.
   // A start is answered as a missing release instead.
   "agent_private",
-  // A member of the holding team, for what a member of the agent's own team
-  // does with its routines: theirs once the agent has a managing team.
-  "agent_unassigned",
   "caller_limited",
   "disabled",
   "stale_link",
@@ -476,7 +473,7 @@ export const authorizationResourceSchema = z
      * there (a routine, its listening), which asks more of the person than
      * starting one session.
      */
-    channel_change: z.enum(["routine", "listening"]).optional(),
+    channel_change: z.literal(true).optional(),
     /**
      * What the act does to the session, where that is not its action's own: a
      * `session.control` that only stops the running turn, or pauses or ends

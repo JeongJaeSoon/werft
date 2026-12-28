@@ -66,14 +66,13 @@ export type SlackHome = {
   } | null>;
   /**
    * `unchanged`: it was so already. `refused` says neither why nor whether
-   * there is such a thing; `unassigned` is of a routine the person may move
-   * once the agent has a managing team.
+   * there is such a thing.
    */
   move(
     person: ConfirmedPerson,
     at: HomeAt,
     move: HomeMove,
-  ): Promise<"moved" | "unchanged" | "refused" | "unassigned">;
+  ): Promise<"moved" | "unchanged" | "refused">;
   /**
    * Unlinks an account of the person's own, for every agent. What they asked
    * for through it stops after, whatever comes of this call.
