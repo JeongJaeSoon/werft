@@ -1,3 +1,4 @@
+import { GITHUB_MCP_WAIT_SECONDS_MAX } from "@werft-ai/contracts";
 import { done, type ToolHandlers } from "./handler.ts";
 
 /**
@@ -40,12 +41,22 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
     });
   },
 
-  open_pull_request: async ({ services, actor, sessionId }, body) =>
-    done(
-      await services.pullRequests.open(actor, sessionId, {
-        readBody: async () => body,
-      }),
-    ),
+  open_pull_request: async (
+    { services, actor, sessionId, attemptId },
+    { wait_for_review = true, ...body },
+  ) => {
+    const opened = await services.pullRequests.open(actor, sessionId, {
+      readBody: async () => body,
+    });
+    if (opened.created && wait_for_review) {
+      const { repository_id, number } = opened.pull_request;
+      await services.followReviews(
+        { sessionId, attemptId },
+        { repositoryId: repository_id, pullRequestNumber: number },
+      );
+    }
+    return done(opened);
+  },
 
   update_pull_request: async (
     { services, actor, sessionId },
@@ -80,11 +91,35 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
       }),
     ),
 
+  read_merge_status: async (
+    { services, actor, sessionId, mergingHere },
+    { number, repository_id },
+  ) =>
+    done({
+      ...(await services.githubWork.mergeStatus(
+        actor,
+        sessionId,
+        number,
+        repository_id,
+      )),
+      merging_here: mergingHere,
+    }),
+
   dispatch_workflow: async ({ services, actor, sessionId }, args) =>
     done(await services.githubWork.dispatch(actor, sessionId, args)),
 
   rerun_workflow: async ({ services, actor, sessionId }, { run_id, ...body }) =>
     done(await services.githubWork.rerun(actor, sessionId, run_id, body)),
+
+  read_ci_log: async ({ services, actor, sessionId, waitLeft }, args) =>
+    done(
+      await services.githubWork.readCiLog(
+        actor,
+        sessionId,
+        args,
+        waitLeft(GITHUB_MCP_WAIT_SECONDS_MAX).waitMs ?? 0,
+      ),
+    ),
 
   submit_review: async ({ services, actor, sessionId }, { number, ...body }) =>
     done(await services.githubWork.review(actor, sessionId, number, body)),

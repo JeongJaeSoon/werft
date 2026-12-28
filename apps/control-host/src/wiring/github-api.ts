@@ -1,11 +1,17 @@
 // The API role's GitHub forge adapters, one builder per adapter: the role
 // builds each where its first consumer is, so creation order stays as it was
 // and every adapter is created exactly once.
-import { createPostgresGitHubGateStore, type Database } from "@werft-ai/db";
+import {
+  createPostgresGitHubGateStore,
+  createPostgresWaitArmStore,
+  type Database,
+} from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  createFollowReviews,
   createGitHubConnectionResolver,
   createGitHubGate,
+  createGitHubMcpServer,
   type GitHubAgentContextReader,
   type GitHubPinStore,
   type PushScanner,
@@ -130,7 +136,7 @@ export function wireGitPusher(deps: {
 // which can carry a connection string or GitHub's text. A kept allow that
 // cannot be judged is refused as unapproved; the warning tells a store fault
 // apart.
-export function githubMcpLogs(logger: StructuredLogger) {
+function githubMcpLogs(logger: StructuredLogger) {
   const fields = (
     error: unknown,
     call: { sessionId: string; requestId: string; tool?: string },
@@ -149,6 +155,36 @@ export function githubMcpLogs(logger: StructuredLogger) {
         fields(error, call),
       ),
   };
+}
+
+type GitHubMcpDeps = Parameters<typeof createGitHubMcpServer>[0];
+type GitHubMcpServices = ReturnType<GitHubMcpDeps["services"]>;
+
+/** The built-in `github` server; it has sessions follow the reviews of what they open. */
+export function wireGitHubMcp({
+  db,
+  logger,
+  services,
+  ...deps
+}: Pick<
+  GitHubMcpDeps,
+  "store" | "tools" | "authorization" | "consoleOrigin"
+> & {
+  db: Database;
+  logger: StructuredLogger;
+  services: (
+    ...bound: Parameters<GitHubMcpDeps["services"]>
+  ) => Omit<GitHubMcpServices, "followReviews">;
+}) {
+  const followReviews = createFollowReviews({
+    store: createPostgresWaitArmStore(db),
+    logger,
+  });
+  return createGitHubMcpServer({
+    ...deps,
+    ...githubMcpLogs(logger),
+    services: (...bound) => ({ ...services(...bound), followReviews }),
+  });
 }
 
 export type AppBotUsers = ReturnType<typeof createAppBotUsers>;

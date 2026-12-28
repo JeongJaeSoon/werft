@@ -19,6 +19,7 @@ import {
   CHANNEL_READ_INPUT_SCHEMAS,
   ConversationTools,
   DECISION_INPUT_SCHEMAS,
+  DECISION_TOOL_DESCRIPTIONS,
   PROPOSAL_FOLDED_FIELDS,
   REPOSITORY_READ_INPUT_SCHEMAS,
   REPOSITORY_READ_INSTRUCTIONS,
@@ -1152,6 +1153,20 @@ describe("a session's repository read tools", () => {
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
       "conversation-tools-12:reply,no_reply,propose_task;;;;",
+    );
+  });
+
+  test("a task is handed what the person said of how a change is made, and nothing they did not say", () => {
+    for (const told of [
+      "in the language of that message",
+      "what the person asked for and nothing they did not",
+      "name no commit, push, branch or pull request unless the person did",
+      'such as a branch, "no pull request" or "push it straight away", goes in as they said it',
+    ]) {
+      expect(DECISION_TOOL_DESCRIPTIONS.spawn_task).toContain(told);
+    }
+    expect(DECISION_TOOL_DESCRIPTIONS.reply).toContain(
+      "Never use it to say that you cannot see or reach something they ask about",
     );
   });
 

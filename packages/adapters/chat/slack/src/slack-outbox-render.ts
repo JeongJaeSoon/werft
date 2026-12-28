@@ -23,6 +23,7 @@ import {
 import { slackApprovalButton } from "./slack-approval-button.ts";
 import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { slackChartBlock } from "./slack-chart.ts";
+import { slackCutLine } from "./slack-cut-line.ts";
 import { withDockerActions } from "./slack-docker-block.ts";
 import { stripSlackGroupMentions } from "./slack-group-mentions.ts";
 import { slackListenChangeBlocks } from "./slack-listen-change.ts";
@@ -187,7 +188,9 @@ export function slackOutboxText(
   let room = SLACK_TEXT_MAX - link.length - 1 - reserve;
   if (text.length <= room + 1) return text + link;
   // Too long: the body is cut ahead of its last lines, which go whole.
+  const said = `\n\n${slackCutLine(body)}`;
   let after = link;
+  room -= said.length;
   if (body.tail !== undefined && body.text.endsWith(body.tail)) {
     const tail = `\n\n${escaped(markdownToSlackMrkdwn(body.tail))}`;
     text = escaped(
@@ -211,7 +214,7 @@ export function slackOutboxText(
     piece = escaped(text.slice(0, cut));
     cut -= piece.length - room;
   }
-  return `${piece}…${after}`;
+  return `${piece}…${said}${after}`;
 }
 
 /** An answer's words as the blocks its post shows; null when they do not fit. */

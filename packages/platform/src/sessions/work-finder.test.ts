@@ -190,6 +190,22 @@ describe("createWorkFinder", () => {
     expect(told.includes(token.slice(0, 8))).toBe(false);
   });
 
+  test("an answer kept in parts is one step, and a part whose start is not read is still told", async () => {
+    const part = (n: number, text: string) =>
+      event(n, "assistant", { type: "assistant", text, continues: true });
+    const steps = await world(workOf(), [
+      part(1, "the end of one"),
+      event(2, "tool_use", { tool_call: { name: "Bash" } }),
+      said(3, "a start"),
+      part(4, "more of it"),
+    ]).steps();
+    expect(steps).toMatchObject([
+      { kind: "said", text: "the end of one" },
+      { kind: "tool" },
+      { kind: "said", text: "a start" },
+    ]);
+  });
+
   test("is told though this thread has no time to check its texts", async () => {
     const w = world(workOf(), [said(1, "Deployed.")]);
     await whileChecksFail(async () => {

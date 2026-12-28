@@ -66,6 +66,7 @@ const DESCRIPTION = [
   WAIT_TOOL_WORDS,
   "When what is left depends on something others outside this session can see, such as CI, a review or a merge, start with this instead of holding the turn open, reading again or sleeping. After it answers that the wait is on, finish the turn: say what you did and what you are waiting for.",
   "`pr_checks` goes by `commit_sha`, the other two by `pull_request_number`. It works in the same turn you push in: once `git push` has gone through, give the commit you pushed, and only that commit's checks count, never those of the one before it. After a fix is pushed, call it with the new commit. Commits with no pull request take one wait a repository.",
+  "The reviews of a pull request this session opened are gone on with already, without this: call it for them only when the person asks now for more than answering the review, or asks again after it was turned off.",
   'For example: "fix CI until it passes", "address the review when it comes", "once this is merged, write the release note".',
 ].join(" ");
 

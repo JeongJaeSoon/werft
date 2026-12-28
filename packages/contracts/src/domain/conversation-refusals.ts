@@ -176,6 +176,7 @@ const wait: Record<ConversationWaitRefusal | "tool_call_limit", Teller> = {
     }),
   other_thread: () => agentError("THREAD_ELSEWHERE"),
   ci_read_disabled: (place) => agentError("WORKFLOWS_OFF", { place }),
+  task_follows_reviews: () => agentError("REVIEWS_FOLLOWED"),
   unavailable: () => agentError("GITHUB_NOT_READ"),
   cancelled_by_person: () =>
     agentError("PERSON_TURNED_OFF", { fill: { what: "wait" } }),

@@ -309,12 +309,18 @@ export function createToolDispatcher(deps: {
     if (unapproved !== null) return failed(unapproved);
     const actor = actorFor(state.ownerId, state.actor, requestId);
     const { sessionId } = grant;
+    const mergeOff = switchOff("merge", { github, ceiling }, place);
     const context: ToolContext = {
       services: deps.services(sessionId),
       actor,
       receiptActor: state.actor,
       sessionId,
       attemptId: grant.attemptId,
+      mergingHere: {
+        on: mergeOff === null,
+        ...(mergeOff?.who && { who: mergeOff.who }),
+        ...(mergeOff?.where && { where: mergeOff.where }),
+      },
       // The state read and the validation above are inside the wait. No wait
       // asked for (omitted or 0) leaves the option out; a spent budget is
       // `waitMs: 0`, which the services treat as a deadline already passed.

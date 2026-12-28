@@ -427,6 +427,9 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   READ_ELSEWHERE: asksRequester(
     "Nothing was sent: this turn read messages of another channel, which are not told on here, so nothing written after them goes out. The person can ask for this part on its own.",
   ),
+  REVIEWS_FOLLOWED: final(
+    "Nothing was set: the task in this thread that opened the pull request goes on with each review of it by itself, and its reply comes here. What more the person wants done with a review can be handed to that task.",
+  ),
   STARTED_BY_A_WAIT: asksRequester(
     "Nothing was handed on: something that was waited for started this turn, not a person.",
   ),

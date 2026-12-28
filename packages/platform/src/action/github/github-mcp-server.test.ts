@@ -206,7 +206,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    getMergeConditions: unused,
     listPullRequestReviews: unused,
+    reviewHasComments: unused,
+    replyToReviewComment: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
@@ -333,6 +336,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           return answer("merge", actor, sessionId, await readBody(), number);
         },
       },
+      followReviews: async () => {},
       githubWork: createGitHubWorkService({
         authorization,
         gate,
@@ -524,6 +528,7 @@ describe("tools/list", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "read_merge_status",
       "list_repositories",
       "attach_repository",
     ]);
@@ -536,6 +541,7 @@ describe("tools/list", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "read_merge_status",
       "dispatch_workflow",
       "rerun_workflow",
       "list_repositories",
@@ -1530,7 +1536,12 @@ describe("a session a routine opened", () => {
       }),
       readsOnly: true,
     });
-    const reads = new Set<string>(["list_repositories", "attach_repository"]);
+    const reads = new Set<string>([
+      "read_ci_log",
+      "read_merge_status",
+      "list_repositories",
+      "attach_repository",
+    ]);
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
       const { error } = payload(await h.call(tool, {})).body;
       const refused = error?.code === "look_around_reads_only";

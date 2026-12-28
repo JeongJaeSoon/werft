@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentId,
+  HANDOFF_TEXT_MAX,
   type HandoffId,
   listSessionsQuerySchema,
   SLACK_NOTICE_MESSAGES,
@@ -37,6 +38,7 @@ import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
 import { armedWait } from "@werft-ai/db/testing/waits";
 import { RETURNS_LATE_MS, SessionServiceError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -470,6 +472,23 @@ describe("what the receiver's turn came to", () => {
     const [, result] = await talkOf(db, id);
     expect(result?.body).toStartWith("I signed in with ");
     expect(result?.body).not.toContain(secret);
+  });
+
+  // Where no check is done within the time a request may take for it.
+  test("[보안] a very long answer ends the work on a slow server, a secret at its cut hidden", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    const secret = fakeSecret("github-pat");
+    const before = "x ".repeat((HANDOFF_TEXT_MAX - 60) / 2);
+    await endLastTurn(db, await receiverSessionOf(db, id), "completed", {
+      result: `${before}${secret} ${"y ".repeat(300_000)}`,
+    });
+    await whileChecksFail(() => pass());
+    expect(await stands(id)).toBe("ended: done");
+    const body = (await talkOf(db, id)).at(-1)?.body ?? "";
+    expect(body.length).toBeLessThanOrEqual(HANDOFF_TEXT_MAX);
+    expect(body).toEndWith("[The rest is left out: it was too long.]");
+    expect(body).not.toContain(secret.slice(0, 12));
   });
 
   test("a turn under way, in line or waiting on a person is not its end", async () => {

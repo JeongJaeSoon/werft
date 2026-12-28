@@ -118,7 +118,8 @@ wait_turn 1
 read_answers() {
   { curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" "${H[@]}" || true; } |
     awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' |
-    jq -r '.data.text // empty'
+    jq -rn 'reduce (inputs.data | select(.text)) as $part (null;
+      if . == null or $part.continues then . + $part.text else . + "\n" + $part.text end)'
 }
 read_answers
 ```

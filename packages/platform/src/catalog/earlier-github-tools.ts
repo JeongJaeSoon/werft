@@ -51,6 +51,7 @@ export const GITHUB_TOOL_CHANGES: readonly {
     ],
   },
   { added: ["close_other_pull_request", "check_github_switches"] },
+  { added: ["read_ci_log", "read_merge_status"] },
   { removed: ["check_github_switches"] },
 ];
 
@@ -74,16 +75,18 @@ export function earlierGitHubTools(features: Features | null): string[][] {
     return features === null || feature === null || features[feature];
   };
   const tools = new Set<string>();
-  const lists = GITHUB_TOOL_CHANGES.slice(0, -1).map(
-    ({ added = [], removed = [] }) => {
-      for (const tool of added) tools.add(tool);
-      for (const tool of removed) tools.delete(tool);
-      return [...tools]
-        .filter(exposed)
-        .map((tool) => `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`);
-    },
+  const lists = GITHUB_TOOL_CHANGES.map(({ added = [], removed = [] }) => {
+    for (const tool of added) tools.add(tool);
+    for (const tool of removed) tools.delete(tool);
+    return [...tools]
+      .filter(exposed)
+      .map((tool) => `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`);
+  });
+  // A change these switches do not show leaves the list as it is now.
+  const now = lists.pop()?.join();
+  return distinctToolLists(
+    lists.reverse().filter((list) => list.join() !== now),
   );
-  return distinctToolLists(lists.reverse());
 }
 
 export function distinctToolLists(lists: readonly string[][]): string[][] {

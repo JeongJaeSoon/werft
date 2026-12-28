@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
-import {
-  THREAD_POST_REQUEST_TOOL,
-  type ThreadPostHold,
-} from "@werft-ai/platform";
+import { THREAD_POST_REQUEST_TOOL } from "@werft-ai/platform";
 import { redactValue } from "@werft-ai/system";
 import { slackAnswerBlocks, slackOutboxGuard } from "./slack-outbox-render.ts";
 import type { SlackPrompt } from "./slack-prompts.ts";
@@ -55,7 +52,7 @@ const cardOf = (
   const card = slackThreadPostCard(prompt, {
     locale: "ko",
     threadTs: "1700000000.000100",
-    hold: "sensitive",
+    used: { slackUserId: "U0ASKED", servers: [] },
     linkUrl: WEB,
     guard,
     ...over,
@@ -84,7 +81,7 @@ const ANSWERED_HERE = [
 ];
 const ON_THE_WEB = ["thread_post.open"];
 const TOO_LONG =
-  "답이 길어서 여기에 담지 못했어요. 웹에서 모두 읽고 올릴지 정해 주세요.";
+  "답이 길어 여기에 다 보이지 않습니다. 웹에서 읽고 정해 주세요.";
 
 describe("the card of a call of the post tool", () => {
   test("names the tool as a request names it", () => {
@@ -104,19 +101,26 @@ describe("the card of a call of the post tool", () => {
     expect(elements[2]?.url).toBe(WEB);
   });
 
-  test.each([
-    ["sensitive", "민감해 보여서 먼저 보여 드려요."],
-    ["guest", "게스트가 있는 채널이라 먼저 보여 드려요."],
-    ["admin", "워크스페이스 설정에 따라 먼저 보여 드려요."],
-    ["chosen", "올리기 전에 먼저 보여 드려요."],
-  ] as [ThreadPostHold, string][])(
-    "says in a fixed line why it is shown first (%s), never in the classifier's words",
-    (hold, why) => {
-      const card = cardOf(asked({ text: "The summary." }), { hold });
-      expect(card.text).toBe(`이 답을 스레드에 올릴까요?\n${why}`);
-      expect(JSON.stringify(card)).not.toContain(REASON);
-    },
-  );
+  test("holds nothing of a classifier's words", () => {
+    const card = cardOf(asked({ text: "The summary." }));
+    expect(card.text).toBe("이 답을 스레드에 올릴까요?");
+    expect(JSON.stringify(card)).not.toContain(REASON);
+  });
+
+  test("shows the line the post will carry, of whose account it was made with", () => {
+    const { shown } = cardOf(asked({ text: "The summary." }), {
+      used: { slackUserId: "U0ASKED", servers: ["linear", "<!here>"] },
+    });
+    expect(shown.at(-1) as unknown).toEqual({
+      type: "context",
+      elements: [
+        {
+          type: "mrkdwn",
+          text: "<@U0ASKED> 님의 linear, &lt;!here&gt; 계정을 씀",
+        },
+      ],
+    });
+  });
 
   test.each([
     ["ko", "이 답을 채널에 올릴까요?", "채널에 올리기"],
@@ -129,14 +133,14 @@ describe("the card of a call of the post tool", () => {
         locale,
         threadTs: SLACK_CHANNEL_THREAD_TS,
       });
-      expect(text).toStartWith(`${question}\n`);
+      expect(text).toBe(question);
       expect(elements[0]).toMatchObject({ text: { text: post } });
     },
   );
 
   test("says who reads it once it is posted", () => {
     expect(JSON.stringify(cardOf(asked({ text: "x" })).blocks)).toContain(
-      "Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다",
+      "올리면 채널 사람과, 웹에서 이 에이전트를 쓸 수 있는 사람이 모두 봅니다.",
     );
   });
 
@@ -154,11 +158,11 @@ describe("the card of a call of the post tool", () => {
     ["ko", TOO_LONG],
     [
       "en",
-      "This answer is too long to show here. Read it all on the web, then choose whether to post it.",
+      "This answer is too long to show here. Read it on the web, then decide.",
     ],
     [
       "ja",
-      "回答が長く、ここに表示できませんでした。ウェブで全文を読んでから、投稿するかどうかを決めてください。",
+      "回答が長く、ここにはすべて表示できません。ウェブで読んでから決めてください。",
     ],
   ] as const)(
     "says where a post too long for the card would stand that it is, and where to read it (%s)",
@@ -248,7 +252,7 @@ describe("the card of a call of the post tool", () => {
     const options = {
       locale: "ko",
       threadTs: "1700000000.000100",
-      hold: "sensitive",
+      used: { slackUserId: "U0ASKED", servers: [] },
       linkUrl: WEB,
       guard,
     } as const;

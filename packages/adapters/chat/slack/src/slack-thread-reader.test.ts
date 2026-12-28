@@ -28,6 +28,7 @@ import {
 import {
   createSlackRoutineThreadFinder,
   createSlackThreadReader,
+  readOwnEarlierPosts,
 } from "./slack-thread-reader.ts";
 import { fakeSlackValue } from "./testing/slack-fakes.ts";
 
@@ -39,6 +40,60 @@ const asked = {
   thread,
   limit: 50,
 };
+
+describe("what a person wrote before a post of theirs in its thread", () => {
+  const at = {
+    channelId: "C0OPS",
+    threadTs: "100.0",
+    ts: "100.9",
+    slackUserId: "U0MINJI",
+  };
+  const post = (ts: string, over: Partial<SlackThreadMessage> = {}) =>
+    ({
+      ts,
+      user: "U0MINJI",
+      text: `said ${ts}`,
+      ...over,
+    }) as SlackThreadMessage;
+  const read = (...pages: SlackThreadMessage[][]) =>
+    readOwnEarlierPosts(
+      {
+        threadReplies: async (_token, input) => {
+          const page = Number(input.cursor ?? 0);
+          return {
+            messages: pages[page] ?? [],
+            nextCursor: page + 1 < pages.length ? String(page + 1) : null,
+          };
+        },
+      } as Parameters<typeof readOwnEarlierPosts>[0],
+      BOT,
+      at,
+    );
+
+  test("is theirs alone: no other person's, no bot's and no agent's answer", async () => {
+    expect(
+      await read([
+        post("100.0"),
+        post("100.1", { user: "U0OTHER" }),
+        post("100.2", { user: "U0AGENT", botId: "B0AGENT" }),
+        post("100.3", { botId: "B0APP" }),
+        post("100.4", { subtype: "channel_join" }),
+        post("100.5"),
+      ]),
+    ).toEqual([
+      { ts: "100.0", text: "said 100.0" },
+      { ts: "100.5", text: "said 100.5" },
+    ]);
+  });
+
+  test("ends before the post itself, and is the latest of them, over the thread's pages", async () => {
+    const many = Array.from({ length: 12 }, (_, n) => post(`100.${10 + n}`));
+    const found = await read(many.slice(0, 6), [...many.slice(6), post(at.ts)]);
+    expect(found.map(({ ts }) => ts)).toEqual(
+      many.slice(2).map(({ ts }) => ts),
+    );
+  });
+});
 
 function readerWith(options: {
   sharing?: SlackChannelSharing | null;

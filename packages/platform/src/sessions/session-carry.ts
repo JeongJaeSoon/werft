@@ -1,4 +1,5 @@
 import {
+  addEventText,
   type CarrySessionRequest,
   type CreateSessionResponse,
   eventText,
@@ -54,9 +55,10 @@ export function carriedWords(
     if (event !== "assistant" || data.turn_id == null) continue;
     const own = data.data as { parent_tool_use_id?: unknown } | null;
     if (own?.parent_tool_use_id != null) continue;
-    const text = eventText(data.data);
-    if (!text?.trim()) continue;
-    answers.set(data.turn_id, [...(answers.get(data.turn_id) ?? []), text]);
+    if (!eventText(data.data)?.trim()) continue;
+    const said = answers.get(data.turn_id) ?? [];
+    addEventText(said, data.data);
+    answers.set(data.turn_id, said);
   }
   return turns
     .filter((turn) => turn.source_deleted_at === null && turn.started_at)

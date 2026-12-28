@@ -1,4 +1,4 @@
-import type { SseEvent } from "@werft-ai/contracts";
+import { continuesText, type SseEvent } from "@werft-ai/contracts";
 import { breathe, checkedAside } from "@werft-ai/system";
 import type { FoundWork, WorkFinder } from "../extensions/index.ts";
 import { maskSecrets } from "../text-checks.ts";
@@ -151,6 +151,10 @@ export function createWorkFinder(deps: {
           stepOf(withoutBudgetAmounts(item)),
         );
         if (step === null) continue;
+        // The step before shows the start of the same answer.
+        if (continuesText(item.data.data) && steps.at(-1)?.kind === "said") {
+          continue;
+        }
         const said = "text" in step || "message" in step;
         steps.push(
           said && (work.wordless || deleted.includes(item.data.turn_id ?? ""))

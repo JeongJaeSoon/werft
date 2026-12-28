@@ -28,23 +28,14 @@ function posting(
     target?: ThreadPostTarget | null;
     outcome?: ThreadPostOutcome;
     sharing?: () => Promise<"internal" | "external" | null>;
-    /** How the session posts as the tool is listed; `allow` unless given. */
-    listed?: () => Promise<"allow" | "review">;
   } = {},
 ) {
   const posted: unknown[] = [];
   const asked: unknown[] = [];
-  const guestsAsked: unknown[] = [];
-  const listedFor: unknown[] = [];
-  const faults: unknown[] = [];
   const part = threadPostPart({
     posts: {
       target: async () =>
         options.target === undefined ? TARGET : options.target,
-      listed: async ({ sessionId, attemptId }) => {
-        listedFor.push({ sessionId, attemptId });
-        return (options.listed ?? (async () => "allow" as const))();
-      },
       post: async (input) => {
         posted.push(input);
         return options.outcome ?? "posted";
@@ -57,37 +48,9 @@ function posting(
           return (options.sharing ?? (async () => "internal"))();
         },
       },
-      guests: {
-        guestsIn: async (...of) => {
-          guestsAsked.push(of);
-          return "absent";
-        },
-      },
     },
   });
-  const handle = createWerftMcpServer({
-    parts: [part],
-    version: "v1",
-    onInternalError: (error, context) =>
-      faults.push([(error as Error).message, context.method, context.name]),
-  });
-  /** The post tool's `tools/list` entry, but for its description and schema. */
-  const entry = async () => {
-    const listed = (await handle(
-      GRANT,
-      { jsonrpc: "2.0", id: 1, method: "tools/list" },
-      "req-1",
-    )) as { result: { tools: Record<string, unknown>[] } };
-    const {
-      description: _,
-      inputSchema: __,
-      annotations: ___,
-      ...rest
-    } = listed.result.tools.find(
-      (tool) => tool.name === THREAD_POST_TOOL,
-    ) as Record<string, unknown>;
-    return rest;
-  };
+  const handle = createWerftMcpServer({ parts: [part], version: "v1" });
   const call = async (args: unknown) =>
     (
       (await handle(
@@ -106,17 +69,7 @@ function posting(
         };
       }
     ).result;
-  return {
-    part,
-    handle,
-    call,
-    entry,
-    posted,
-    asked,
-    guestsAsked,
-    listedFor,
-    faults,
-  };
+  return { part, handle, call, posted, asked };
 }
 
 test("a post waiting for an answer reads as one, with how it begins", () => {
@@ -152,44 +105,12 @@ describe("what an engine is told as it connects", () => {
   });
 });
 
-// [Security] While a session posts after its requester's review, the engine
-// asks them about every call: the tool's entry says so as it is listed.
+// [Security] The engine asks the requester about every call: the tool's entry
+// says so as it is listed.
 describe("the post tool as an engine lists it", () => {
-  test("carries no mark while the session posts as allowed, asked for the grant's session and attempt", async () => {
-    const { entry, listedFor } = posting();
-    expect(await entry()).toEqual({ name: "post_to_thread" });
-    expect(listedFor).toEqual([{ sessionId: "session-1", attemptId: "att_1" }]);
-  });
-
-  test("is marked for a person's approval of every call while the session posts after review", async () => {
-    const { entry } = posting({ listed: async () => "review" });
-    expect(await entry()).toEqual({
-      name: "post_to_thread",
-      _meta: { "anthropic/requiresUserInteraction": true },
-    });
-  });
-
-  test("is marked when the way the session posts cannot be read, and the fault is logged", async () => {
-    const { entry, faults } = posting({
-      listed: async () => {
-        throw new Error("the database is down");
-      },
-    });
-    expect(await entry()).toEqual({
-      name: "post_to_thread",
-      _meta: { "anthropic/requiresUserInteraction": true },
-    });
-    expect(faults).toEqual([
-      ["the database is down", "tools/list", "post_to_thread"],
-    ]);
-  });
-
-  test("leaves the tools that read only unmarked", async () => {
+  test("is marked for a person's approval of every call; the tools that read only are not", async () => {
     const handle = createWerftMcpServer({
-      parts: [
-        guidePart({ version: "v1" }),
-        posting({ listed: async () => "review" }).part,
-      ],
+      parts: [guidePart({ version: "v1" }), posting().part],
       version: "v1",
     });
     const listed = (await handle(
@@ -302,14 +223,6 @@ describe("the post tool of the werft server", () => {
     expect(listed.result.tools).toEqual([]);
     expect(await call({ text: "hello" })).toBeUndefined();
     expect([...posted, ...asked]).toEqual([]);
-  });
-
-  test("asks Slack who is in the channel before the way it posts is worked out, as it is listed and at every call", async () => {
-    const { call, entry, guestsAsked } = posting();
-    await entry();
-    await call({ text: "one" });
-    await call({ text: "two" });
-    expect(guestsAsked).toEqual(Array(3).fill(["ws-1", "agent-1", "C0ROOM"]));
   });
 
   for (const place of ["unconfirmed", "stale"] as const) {

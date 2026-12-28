@@ -4,6 +4,7 @@ import type { RuntimeStart } from "@werft-ai/runtime-core";
 import { claudeRuntimeModule, claudeStartConfig } from "./contract.ts";
 import {
   hidingIsAskedFor,
+  MEMORY_SEEN_FROM_HERE,
   WHEN_SOMETHING_FAILS,
 } from "./repository-instructions.ts";
 import { buildSdkOptions } from "./runtime.ts";
@@ -59,7 +60,7 @@ test("the words on hiding are as the start says its person asks, and outside the
       onPermission: async () => ({ behavior: "allow" }),
     }).systemPrompt,
   ).toMatchObject({
-    append: `Platform paragraph.\n\n${hidingIsAskedFor(hideAsk)}\n\n${WHEN_SOMETHING_FAILS}\n\n${REPO_HEADING}\n\nrepo rules`,
+    append: `Platform paragraph.\n\n${hidingIsAskedFor(hideAsk)}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}\n\n${REPO_HEADING}\n\nrepo rules`,
   });
   for (const scheme of [1, 2]) {
     expect(claudeRuntimeModule.fingerprint(asked, scheme)).toEqual(
@@ -71,10 +72,10 @@ test("the words on hiding are as the start says its person asks, and outside the
 describe("the agent's instructions", () => {
   test("sit in the system prompt between the platform's words and the repository's", () => {
     expect(appended("Review like a release manager.")).toMatchObject({
-      append: `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${AGENT_HEADING}\n\nReview like a release manager.\n\n${REPO_HEADING}\n\nrepo rules`,
+      append: `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}\n\n${AGENT_HEADING}\n\nReview like a release manager.\n\n${REPO_HEADING}\n\nrepo rules`,
     });
     expect(appended()).toMatchObject({
-      append: `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${REPO_HEADING}\n\nrepo rules`,
+      append: `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}\n\n${REPO_HEADING}\n\nrepo rules`,
     });
   });
 

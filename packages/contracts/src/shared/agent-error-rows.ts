@@ -337,6 +337,18 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["check_first", "fix_call"],
     actor: "werft",
   }),
+  CI_LOG_GONE: told("not_found", {
+    message:
+      "GitHub has the job but gave no log for it. Whether the job has not ended yet or its log is no longer kept is not known; the run's page on GitHub shows it.",
+    next: ["ask_person"],
+    who: "requester",
+    reason: "unknown",
+  }),
+  CI_LOG_LATE: told("unavailable", {
+    message:
+      "The log did not arrive from GitHub in the time one call has. The run's page on GitHub shows it too.",
+    next: ["retry_later"],
+  }),
   MERGE_HELD: told("conflict", {
     message: "Werft did not ask GitHub to merge the pull request. {why}",
     next: ["ask_person", "retry_later"],

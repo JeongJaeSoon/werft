@@ -2,6 +2,7 @@ import type {
   ActionResult,
   GITHUB_MCP_TOOL_ARGUMENTS,
   GitHubMcpTool,
+  ReadMergeStatusResponse,
   ReceiptActor,
 } from "@werft-ai/contracts";
 import type { z } from "zod";
@@ -18,9 +19,14 @@ export type GitHubMcpServices = {
   >;
   githubWork: Pick<
     GitHubWorkService,
-    "dispatch" | "hasBranch" | "rerun" | "review"
+    "dispatch" | "hasBranch" | "mergeStatus" | "readCiLog" | "rerun" | "review"
   >;
   attachments: Pick<RepositoryAttachmentService, "list" | "attach">;
+  /** Has the session go on with the reviews of a pull request it opened. */
+  followReviews: (
+    call: { sessionId: string; attemptId: string },
+    pullRequest: { repositoryId: string; pullRequestNumber: number },
+  ) => Promise<void>;
 };
 
 /** What a handler needs of one call; nothing in it is chosen by the model. */
@@ -30,6 +36,8 @@ export type ToolContext = {
   receiptActor: ReceiptActor;
   sessionId: string;
   attemptId: string;
+  /** Whether the agent may merge, as this call was judged. */
+  mergingHere: ReadMergeStatusResponse["merging_here"];
   /** What is left of `seconds` counted from the start of the whole call. */
   waitLeft: (seconds: number | undefined) => { waitMs?: number };
 };

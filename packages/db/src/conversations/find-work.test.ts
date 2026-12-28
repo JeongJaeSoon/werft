@@ -339,6 +339,28 @@ describe("an agent finds its own work", () => {
     });
   });
 
+  test("a long answer kept in parts is found and told whole", async () => {
+    const mark = `parts${randomUUID().slice(0, 8)}`;
+    const id = await work({ answer: "It starts here, " });
+    const [turn] = await db
+      .select()
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, id));
+    await db.insert(schema.events).values(
+      ["goes on, ", `and ends: ${mark}`].map((text) => ({
+        sessionId: id,
+        turnId: turn?.id,
+        attemptId: turn?.attemptId,
+        type: "assistant",
+        payload: { continues: true },
+        neutral: { text },
+      })) as never,
+    );
+    expect(await search({ words: [mark] })).toMatchObject([
+      { id, answer: `It starts here, goes on, and ends: ${mark}` },
+    ]);
+  });
+
   test("nor by an answer whose post was deleted", async () => {
     const mark = `unsaid${randomUUID().slice(0, 8)}`;
     const id = await work({ answer: mark });

@@ -22,7 +22,6 @@ import {
   GitHubGateError,
   GitHubUnavailableError,
 } from "../../github/ports/github-gate.ts";
-import { MERGE_STATE_FACTS } from "../change-request/pull-request-service.ts";
 import { ForgeCredentialError } from "../ports/forge.ts";
 
 const said = (error: AgentError, text: string | null | undefined) =>
@@ -153,14 +152,45 @@ const plainCodeOf = (reason: unknown): PlainAgentErrorCode | null => {
 export const gitHubRefusalError = (reason: string): AgentError =>
   agentError(plainCodeOf(reason) ?? "FORBIDDEN");
 
-/** Who can put it right, by the state GitHub reports of the pull request. */
-const BLOCKED_NEXT: Readonly<
-  Record<string, "fix_call" | "retry_later" | "ask_person">
-> = {
-  dirty: "fix_call",
-  behind: "fix_call",
-  unknown: "retry_later",
-};
+/** What holds a merge that the agent can put right with a push of its own. */
+const PUSHED_AWAY: ReadonlySet<unknown> = new Set(["conflicts", "behind"]);
+
+const listOf = (value: unknown): unknown[] =>
+  Array.isArray(value) ? value : [];
+
+/** All that GitHub waits for before a merge (`MergeStanding`), and who acts. */
+function mergeWaitsFor(details: Readonly<Record<string, unknown>>): {
+  why: string;
+  next: "fix_call" | "retry_later" | "ask_person";
+} {
+  const blockers = listOf(details.blockers).filter(isRecord);
+  const unseen = listOf(details.unknown).map(text);
+  const kinds = blockers.map(({ kind }) => kind);
+  return {
+    why: [
+      ...(blockers.length === 0
+        ? ["What it answers does not say why, so the cause is not known."]
+        : [
+            "It waits for all of this:",
+            ...blockers.map(({ what }) => text(what)),
+          ]),
+      ...(unseen.length === 0 ? [] : ["Not known:", ...unseen]),
+      ...(blockers.length === 0 && text(details.url) !== ""
+        ? [`The pull request: ${text(details.url)} .`]
+        : []),
+    ].join(" "),
+    next:
+      kinds.length === 0
+        ? details.mergeable_state === "unknown"
+          ? "retry_later"
+          : "ask_person"
+        : kinds.every((kind) => PUSHED_AWAY.has(kind))
+          ? "fix_call"
+          : kinds.every((kind) => kind === "checks_running")
+            ? "retry_later"
+            : "ask_person",
+  };
+}
 
 /** A refusal whose message names something of the call. */
 function filledError(
@@ -203,11 +233,11 @@ function filledError(
             })
           : agentError("MERGE_HELD", { ...common, fill: { why } });
       }
-      const state = text(details.mergeable_state);
+      const { why: waitsFor, next } = mergeWaitsFor(details);
       const blocked = agentError("PULL_REQUEST_MERGE_BLOCKED", {
         ...common,
-        fill: { why: MERGE_STATE_FACTS[state] ?? "It gave no further cause." },
-        next: BLOCKED_NEXT[state] ?? "ask_person",
+        fill: { why: waitsFor },
+        next,
       });
       return error.cause instanceof GitHubCallError
         ? said(blocked, error.cause.said)
@@ -216,7 +246,7 @@ function filledError(
     case "not_found":
       return agentError("NOT_FOUND", {
         ...common,
-        fill: { what: "session or repository of that id" },
+        fill: { what: "session, repository, workflow run or job of that id" },
       });
     case "pull_request_differs":
       return said(

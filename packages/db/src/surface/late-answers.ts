@@ -6,6 +6,8 @@ import {
   afterTurnResultOf,
   afterTurnResults,
   type Expression,
+  fromSessions,
+  sessionHidden,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { AFTER_TURN_CLOSED_LINK_GRACE } from "./link-posting.ts";
@@ -29,6 +31,19 @@ export const lateAnswer = (row: SQL, session: Expression) => sql`(
       AND et.sequence = ${row}.sources_turn
       AND e.source_sequence::text = split_part(${row}.dedupe_key, ':', 4)
       AND e.created_at <= now() - ${AFTER_TURN_CLOSED_LINK_GRACE}) END)`;
+
+/**
+ * Row `row` is what an engine said after a turn ended, of an agent turned off
+ * since or a session deleted since. It is closed, so neither turning the agent
+ * on nor restoring the session posts it late.
+ */
+export const lateOfGone = (row: SQL) => sql`(
+  ${row}.dedupe_key LIKE 'after_turn:%' AND (NOT EXISTS (
+    SELECT 1 FROM agents la
+    WHERE la.id = ${row}.agent_id AND la.status = 'active'
+  ) OR EXISTS (
+    SELECT 1 ${fromSessions("s")}
+    WHERE s.id = ${row}.session_id AND ${sessionHidden("s")})))`;
 
 /** Whether a send of a late answer had been tried, by its row's claims. */
 export const lateTried = (attempts: number): { late: "tried" | "untried" } => ({

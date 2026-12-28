@@ -142,24 +142,53 @@ describe("what Werft refused", () => {
   });
 
   test("a merge GitHub holds says what GitHub shows, with its words apart", () => {
-    const by = (mergeable_state: string) =>
+    const by = (
+      kinds: string[],
+      { unknown = [] as string[], mergeable_state = "blocked" } = {},
+    ) =>
       told(
         {
           refusal: "merge_blocked",
           held_by: "github",
           mergeable_state,
           reason: "GitHub refused the merge: 1 review is required.",
+          blockers: kinds.map((kind) => ({ kind, what: `Held by ${kind}.` })),
+          unknown,
+          url: "https://github.com/a/b/pull/7",
         },
         answered(405, "1 review is required."),
       );
-    expect(by("blocked")).toMatchObject({
+    const held = by(["approvals", "conflicts"], { unknown: ["Some rule."] });
+    expect(held).toMatchObject({
       code: "pull_request_merge_blocked",
+      message: expect.stringContaining(
+        "It waits for all of this: Held by approvals. Held by conflicts. Not known: Some rule.",
+      ),
       next: "ask_person",
       outside_text: "1 review is required.",
     });
-    expect(by("blocked")?.message).not.toContain("1 review is required");
-    expect(by("dirty")).toMatchObject({ next: "fix_call" });
-    expect(by("unknown")).toMatchObject({ next: "retry_later" });
+    expect(held?.message).not.toContain("1 review is required");
+    expect(by(["conflicts", "behind"])).toMatchObject({ next: "fix_call" });
+    expect(by(["checks_running"])).toMatchObject({ next: "retry_later" });
+    // With nothing named, the cause is not known and is said to be so.
+    expect(by([])).toMatchObject({
+      message: expect.stringMatching(/cause is not known.*pull\/7/),
+      next: "ask_person",
+    });
+    expect(by([], { mergeable_state: "unknown" })).toMatchObject({
+      next: "retry_later",
+    });
+  });
+
+  test("a CI log that is not to be had says what is known of it", () => {
+    expect(told({ reason_code: "ci_log_gone" })).toMatchObject({
+      code: "ci_log_gone",
+      reason: "unknown",
+    });
+    expect(told({ reason_code: "ci_log_late" })).toMatchObject({
+      code: "ci_log_late",
+      next: "retry_later",
+    });
   });
 
   test("a check that could not be made is retried, and an unknown failure is left to the server", () => {

@@ -870,20 +870,30 @@ const readField = (x: SQL, key: "text" | "tool_call") =>
   sql`coalesce(${x}.payload -> ${sql.raw(`'${key}'`)}, ${x}.neutral -> ${sql.raw(`'${key}'`)})`;
 /**
  * The last text the agent wrote in `turn`, an alias of `turns`: the engine's
- * end of a turn holds none. Null for one whose events are archived.
+ * end of a turn holds none. One kept in parts (`continuesText`) is read whole.
+ * Null for one whose events are archived.
  */
 export const lastTextOfTurn = (turn: SQL) => {
-  const w = sql.raw("w");
-  const text = sql`${readField(w, "text")} #>> '{}'`;
-  return sql<string | null>`(
-    SELECT ${text} FROM events w
-    WHERE w.session_id = ${turn}.session_id
-      AND w.turn_id = ${turn}.id AND w.attempt_id = ${turn}.attempt_id
-      AND w.type = 'assistant'
+  const textOf = (x: SQL) => sql`${readField(x, "text")} #>> '{}'`;
+  const goesOn = (x: SQL) =>
+    sql`coalesce(${x}.payload ->> 'continues' = 'true', false)`;
+  const said = (x: SQL) => sql`${x}.session_id = ${turn}.session_id
+      AND ${x}.turn_id = ${turn}.id AND ${x}.attempt_id = ${turn}.attempt_id
+      AND ${x}.type = 'assistant'
       -- Not a subagent's, nor what the engine said after the turn ended.
-      AND w.payload ->> 'parent_tool_use_id' IS NULL
-      AND (w.neutral ->> 'after_turn') IS NULL
-      AND ${text} <> ''
+      AND ${x}.payload ->> 'parent_tool_use_id' IS NULL
+      AND (${x}.neutral ->> 'after_turn') IS NULL
+      AND ${textOf(x)} <> ''`;
+  const [w, part, start] = [sql.raw("w"), sql.raw("part"), sql.raw("start")];
+  return sql<string | null>`(
+    SELECT CASE WHEN ${goesOn(w)} THEN (
+      SELECT string_agg(${textOf(part)}, '' ORDER BY part.id) FROM events part
+      WHERE ${said(part)} AND part.id <= w.id
+        AND part.id >= coalesce((
+          SELECT max(start.id) FROM events start
+          WHERE ${said(start)} AND start.id <= w.id AND NOT ${goesOn(start)}), 0)
+    ) ELSE ${textOf(w)} END
+    FROM events w WHERE ${said(w)}
     ORDER BY w.id DESC LIMIT 1)`;
 };
 // Event `x` is a tool call as eventToolCall reads one.
