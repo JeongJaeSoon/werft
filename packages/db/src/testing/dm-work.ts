@@ -25,6 +25,7 @@ import {
   createPostgresTalkToldStore,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
+import { attachMessageFiles } from "../sessions/message-files.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresWebTasks } from "../surface/web-tasks.ts";
 import type { dmTalkWorld } from "./dm-talk.ts";
@@ -171,9 +172,10 @@ export function dmWork(db: Database, world: World) {
     effects,
     threadsOf,
 
-    /** A web message whose work a thread of its own does. */
-    async askedFor(dm: Dm, text: string) {
+    /** A web message, sent with `files`, whose work a thread of its own does. */
+    async askedFor(dm: Dm, text: string, files: readonly string[] = []) {
       const { receipt, turnId } = await dm.writeOnWeb(text);
+      await attachMessageFiles(db, files, { inputId: receipt.inputId });
       await dm.askedForWork(turnId);
       await effects(dm).spawn(turnId);
       const thread = (await threadsOf(dm)).find(
