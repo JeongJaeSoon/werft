@@ -1423,8 +1423,7 @@ export type SlackNoticePart = Omit<SlackNotice, "message"> & {
   message: SlackNoticeWord;
 };
 
-// A name is written by its owner: as Slack text it must not read as a mention
-// or a link.
+// A name is its owner's own words: it must not read as a mention or a link.
 export const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
