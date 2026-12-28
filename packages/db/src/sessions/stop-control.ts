@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { TURN_CODE_CHANNEL_ARCHIVED_REASON } from "@werft-ai/contracts";
-import type {
-  SessionStops,
-  StopQueuedInput,
-  StopQueuedResult,
+import {
+  receiptActorOf,
+  type SessionStops,
+  type StopQueuedInput,
+  type StopQueuedResult,
 } from "@werft-ai/platform";
 import {
   and,
@@ -263,6 +264,9 @@ export function createPostgresSessionStops(
           });
         }
         const ownInputOf = writer.turnOnly();
+        // Its work stays stopped until the word it waits for (session-rest.ts).
+        const holds =
+          ownInputOf === null && !input.restart && input.archived === undefined;
         const waitingBefore = await inputWaitBefore(tx, session, now);
         const cancelled = await cancelQueuedInput(tx, {
           sessionId,
@@ -277,7 +281,8 @@ export function createPostgresSessionStops(
             message: "input cancelled by a stop before it ran",
           },
           now,
-          inputOnly: true,
+          // A turn that was to carry a parked one on is the work stopped.
+          ...(holds ? {} : { inputOnly: true }),
           ...(ownInputOf === null
             ? {}
             : { requestedBy: ownInputOf, alone: true as const }),
@@ -381,6 +386,12 @@ export function createPostgresSessionStops(
           ownInputOf,
           othersWait,
           askedBy: input.principal.actor?.userId ?? null,
+          heldBy:
+            holds && (running !== undefined || result.cancelled + waits > 0)
+              ? receiptActorOf(input.principal)
+              : null,
+          // By when turns were handed out before it or since.
+          createdAt: now,
         });
         if (input.archived !== undefined) {
           if (

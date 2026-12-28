@@ -67,7 +67,6 @@ export {
 } from "./cut-turn-retry.ts";
 export { cutRequestTrace } from "./cut-turn-trace.ts";
 export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
-export { sessionRests } from "./denial-rest.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -378,6 +377,7 @@ export {
   toldSession,
   workspaceOfSession,
 } from "./session-projections.ts";
+export { sessionRests } from "./session-rest.ts";
 export {
   idleSince,
   idleWorkerCondition,

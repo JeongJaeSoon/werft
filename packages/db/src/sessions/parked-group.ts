@@ -35,7 +35,6 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
-import { goesOnFromDenial } from "./denial-rest.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
   carryingSequence,
@@ -47,6 +46,7 @@ import { cancelParkedRequests } from "./pending-requests.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { moveToResuming } from "./resume-control.ts";
 import { recordInputWaitStage } from "./session-events.ts";
+import { goesOnFromHold } from "./session-rest.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
@@ -457,7 +457,7 @@ export async function closeParkedGroup(
       !(
         input.by === "execution_gone" &&
         groups.length === 0 &&
-        (await goesOnFromDenial(tx, session.id))
+        (await goesOnFromHold(tx, session.id))
       ))
   ) {
     return {
@@ -493,7 +493,7 @@ export async function closeParkedGroup(
  * session the platform's park holds paused with nothing of it still open:
  * each group carries on, its lapsed requests as denials, ahead of the input,
  * and the session goes `resuming`. False for a bot's, a key's or the
- * platform's input, but for what goes on from a denial (goesOnFromDenial),
+ * platform's input, but for what goes on from a denial or a stop (goesOnFromHold),
  * and when the park still waits on an answer or its workspace is being
  * reclaimed. The caller holds the session row lock.
  */
@@ -529,10 +529,7 @@ export async function wakeLapsedPark(
       ),
     )
     .limit(1);
-  if (
-    turn?.byPerson !== true &&
-    !(await goesOnFromDenial(tx, input.sessionId))
-  ) {
+  if (turn?.byPerson !== true && !(await goesOnFromHold(tx, input.sessionId))) {
     return false;
   }
   const woke = await closeParkedGroup(
@@ -544,6 +541,33 @@ export async function wakeLapsedPark(
       actor: input.actor,
       requestId: input.requestId,
     },
+    sources,
+  );
+  return woke.outcome === "ok" && woke.resumed;
+}
+
+/**
+ * What came while the park held the session, and goes on from a denial or a
+ * stop, runs now that nothing holds it: with no answer to carry the parked
+ * turn on, nothing else would wake it.
+ */
+export async function goesOnWithWaiting(
+  tx: Database,
+  sessionId: string,
+  by: { at: Date; actor: ReceiptActor | null; requestId: string | null },
+  sources: ContinuationSources,
+): Promise<boolean> {
+  if (!(await goesOnFromHold(tx, sessionId))) return false;
+  // The interrupt may have resumed it for another group's answer.
+  const [session] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (session === undefined) return false;
+  const woke = await closeParkedGroup(
+    tx,
+    session,
+    { by: "input", ...by },
     sources,
   );
   return woke.outcome === "ok" && woke.resumed;

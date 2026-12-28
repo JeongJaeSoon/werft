@@ -30,7 +30,7 @@ export async function queueHead(tx: Database, sessionId: string) {
 /**
  * The turn an attempt takes next, before it is handed out, with its session;
  * null when nothing waits. `prepended` is the failed turn before it, whose
- * input it may be delivered with (`cutOffInput`).
+ * input it may be delivered with (`cutOffRecord`).
  */
 export async function nextTurnOf(db: Database, sessionId: string) {
   const [next] = await db

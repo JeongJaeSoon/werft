@@ -30,12 +30,13 @@ import {
   cutRequestTokenHeld,
   cutRequestTrace,
 } from "./cut-turn-trace.ts";
-import { callDenied } from "./denial-rest.ts";
 import { confirmedOf, namedWork, unconfirmedOf } from "./ending-rows.ts";
 import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
+import { type CutOffBehind, readCutOffBehind } from "./put-first.ts";
 import { personWaitsOnTurn } from "./queue-keys.ts";
+import { type StoppedBy, turnStoppedBy } from "./session-rest.ts";
 import {
   lostWakeupLine,
   pendingWakeups,
@@ -53,10 +54,22 @@ export const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (
 export const CUT_OFF_INPUT_LINE =
   "The request before this one was cut off midway. It was:";
 
+/** The same of several, NEXT_REQUEST_LINE between two of them. */
+export const CUT_OFF_INPUTS_LINE =
+  "The requests before this one were cut off midway. They were, oldest first:";
+
 /** The same where a person refused a call of that turn before it was cut off:
  * the refusal stopped it, and it is there to be known, not to be done. */
 export const DENIED_INPUT_LINE =
   "The request before this one was stopped when a call of it was refused. Do not take it up again unless the new request asks for it. It was:";
+export const DENIED_INPUTS_LINE =
+  "The requests before this one were stopped when a call was refused. Do not take them up again unless the new request asks for it. They were, oldest first:";
+
+/** The same where a stop of that turn was asked for. */
+export const STOPPED_INPUT_LINE =
+  "The request before this one was stopped. Do not take it up again unless the new request asks for it. It was:";
+export const STOPPED_INPUTS_LINE =
+  "The requests before this one were stopped. Do not take them up again unless the new request asks for it. They were, oldest first:";
 
 /** The first line of a turn that starts a session over which stopped before
  * its first answer. */
@@ -194,7 +207,8 @@ export async function turnInputText(
 /**
  * The input handed to the worker for a turn: its own, with the input of the
  * cut-off turn right before it (its worker's lost lease, or its worker
- * gone) put first. A turn an
+ * gone) put first, and before that what that one had been handed first in its
+ * turn (put-first.ts), which a run of a cut-off turn again is handed too. A turn an
  * emergency stop cut off is never put first, nor one that left a trace of
  * reaching outside: what goes on from it is a person's continuation, so the
  * skip is recorded instead. One the guest setting keeps from running is
@@ -223,12 +237,14 @@ export async function deliveredTurnInput(
     input.turn.sessionId,
     input.turn.sequence,
   );
-  const { text, record, edited } = await cutOffInput(
+  const record = await cutOffRecord(
     tx,
     { ...input, leftBehind: over?.sequence ?? null },
     sources,
   );
   const first = record ?? input.turn;
+  const behind = await readCutOffBehind(tx, input.turn.sessionId, first);
+  const { given, edited } = await inputsPutFirst(tx, input, behind, sources);
   const stopped = await stoppedBackground(tx, input.turn);
   const lost = await lostWakeups(tx, input.turn);
   const moved = await onNewWorker(tx, input.turn, input.attemptId);
@@ -237,19 +253,16 @@ export async function deliveredTurnInput(
       ? await unsavedWork(
           tx,
           input.turn,
-          { ...input, putFirst: text === null ? null : first.prependedTurn },
+          { ...input, putFirst: given.map(({ sequence }) => sequence) },
           input.unsaved,
           sources,
         )
       : null;
-  const traced =
-    over === null
-      ? await tracedBefore(tx, { ...first, sessionId: input.turn.sessionId })
-      : first.prependSkipReason === "left_trace" && first.prependedTurn !== null
-        ? [first.prependedTurn]
-        : [];
   const leftTrace: string[] = [];
-  for (const sequence of traced) {
+  for (const { sequence, skipped, traced } of behind.toReversed()) {
+    if (!traced || !(skipped === null || skipped === "left_trace")) continue;
+    // What a session started over left behind is told of by its own line.
+    if (over !== null && sequence <= over.sequence) continue;
     // One that work's own lines quote is not quoted twice.
     if (unsaved !== null && sequence <= unsaved.through) continue;
     const { turn, workspaceId } = input;
@@ -264,15 +277,24 @@ export async function deliveredTurnInput(
       sessionId: input.turn.sessionId,
       sequence: first.prependedTurn,
     }));
-  const message = continuesTrace
-    ? `${CONTINUED_TRACE_LINE}\n\n${own}`
-    : text === null
-      ? edited
-        ? `${EDITED_INPUT_LINE}\n\n${NEW_REQUEST_LINE}\n\n${own}`
-        : quoted
-          ? `${NEW_REQUEST_LINE}\n\n${own}`
-          : own
-      : `${await putFirstLine(tx, input.turn.sessionId, first.prependedTurn)}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
+  const before = [
+    ...(edited ? [EDITED_INPUT_LINE] : []),
+    // Taken up again with the request that had been handed them.
+    ...(continuesTrace ? [] : putFirstLines(given)),
+  ];
+  const message = [
+    ...before,
+    ...(continuesTrace
+      ? [
+          CONTINUED_TRACE_LINE,
+          [...given.map(({ text }) => text), own].join(
+            `\n\n${NEXT_REQUEST_LINE}\n\n`,
+          ),
+        ]
+      : before.length > 0 || quoted
+        ? [NEW_REQUEST_LINE, own]
+        : [own]),
+  ].join("\n\n");
   const lines = [
     ...(unsaved === null ? [] : [unsaved.text]),
     ...(leftTrace.length === 0
@@ -289,14 +311,77 @@ export async function deliveredTurnInput(
   return { message: [...lines, message].join("\n\n"), record };
 }
 
-const putFirstLine = async (
+/** An input put before a turn's own, and whether it is only to be known. */
+type GivenInput = { sequence: number; text: string; stoppedBy: StoppedBy };
+
+const GIVEN_LINES = {
+  cut: [CUT_OFF_INPUT_LINE, CUT_OFF_INPUTS_LINE],
+  denied: [DENIED_INPUT_LINE, DENIED_INPUTS_LINE],
+  stopped: [STOPPED_INPUT_LINE, STOPPED_INPUTS_LINE],
+} as const;
+
+/** Those inputs, oldest first, each run of one kind under its line. */
+function putFirstLines(given: readonly GivenInput[]): string[] {
+  const runs: { kind: keyof typeof GIVEN_LINES; texts: string[] }[] = [];
+  for (const { text, stoppedBy } of given) {
+    const kind = stoppedBy ?? "cut";
+    const last = runs.at(-1);
+    if (last?.kind === kind) last.texts.push(text);
+    else runs.push({ kind, texts: [text] });
+  }
+  return runs.flatMap(({ kind, texts }) => [
+    GIVEN_LINES[kind][texts.length === 1 ? 0 : 1],
+    texts.join(`\n\n${NEXT_REQUEST_LINE}\n\n`),
+  ]);
+}
+
+/**
+ * The inputs of the cut-off turns behind a turn that go before its own, oldest
+ * first, as each can be read now: one deleted since is left out, and of one
+ * edited since the engine is told so. What was handed to a turn that was then
+ * stopped was stopped with it.
+ */
+async function inputsPutFirst(
   tx: Database,
-  sessionId: string,
-  sequence: number | null,
-): Promise<string> =>
-  sequence !== null && (await callDenied(tx, { sessionId, sequence }))
-    ? DENIED_INPUT_LINE
-    : CUT_OFF_INPUT_LINE;
+  { turn, workspaceId }: { turn: DeliveredTurn; workspaceId: string | null },
+  behind: readonly CutOffBehind[],
+  sources: InputSources,
+): Promise<{ given: GivenInput[]; edited: boolean }> {
+  const given: GivenInput[] = [];
+  let edited = false;
+  let stoppedBy: StoppedBy = null;
+  for (const { sequence, skipped, traced } of behind) {
+    if (skipped === "edited_source") edited = true;
+    if (skipped !== null || traced) continue;
+    const { sessionId } = turn;
+    stoppedBy = (await turnStoppedBy(tx, { sessionId, sequence })) ?? stoppedBy;
+    const [cut] = await tx
+      .select({
+        sessionId: turns.sessionId,
+        sequence: turns.sequence,
+        message: turns.message,
+        sources: turns.sources,
+        requesterKind: turns.requesterKind,
+        requesterId: turns.requesterId,
+        requesterAuth: turns.requesterAuth,
+      })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+    if (cut === undefined) continue;
+    if (
+      workspaceId !== null &&
+      (await routineTurnClosed(tx, workspaceId, cut))
+    ) {
+      continue;
+    }
+    // Deleted or edited since it was first handed out: what was given then
+    // stays given, but it is not given again.
+    const read = await readCutOff(tx, cut, workspaceId, sources);
+    if ("text" in read) given.push({ sequence, text: read.text, stoppedBy });
+    else if (read.skip === "edited_source") edited = true;
+  }
+  return { given: given.reverse(), edited };
+}
 
 /** The work a session goes on without: what comes after the turn `after` that
  * its last save holds, through `turn`; and whether there is such a save. */
@@ -334,14 +419,14 @@ export async function workLeftUnsaved(
  * What the new worker is told of that work: all a person asked for in it, and
  * its last request whoever made it, where that can still be read. A message
  * edited or deleted since is only left out: the work was done on it, and
- * nobody is to be asked for it again. So is the one the turn's own input puts
+ * nobody is to be asked for it again. So are those the turn's own input puts
  * first (`putFirst`). Of a session that was cut off, also what it was doing
  * outside that nobody could confirm.
  */
 async function unsavedWork(
   tx: Database,
   turn: DeliveredTurn,
-  input: { workspaceId: string | null; putFirst: number | null },
+  input: { workspaceId: string | null; putFirst: readonly number[] },
   unsaved: UnsavedWork,
   sources: InputSources,
 ): Promise<{ text: string; quotes: boolean; through: number }> {
@@ -372,7 +457,7 @@ async function unsavedWork(
     const again =
       (prependSkipReason === "continuation" || prependSkipReason === "retry") &&
       asked.some(({ sequence }) => sequence === prependedTurn);
-    if (again || one.sequence === input.putFirst) continue;
+    if (again || input.putFirst.includes(one.sequence)) continue;
     const read = await readCutOff(tx, one, input.workspaceId, sources);
     if ("text" in read) requests.push(read.text);
   }
@@ -454,35 +539,6 @@ const mayHaveReached = async (tx: Database, at: CutOffTurn): Promise<boolean> =>
   (await cutRequestTrace(tx, at)) !== null ||
   !(await cutRequestAfterRetrySince(tx, at)) ||
   !(await cutRequestTokenHeld(tx, at));
-
-/**
- * The cut-off turns that left a trace which this turn is to be told of, oldest
- * first: the one right before it, and those a cut-off turn before it was told
- * of or given, as the engine that heard of them is gone.
- */
-async function tracedBefore(
-  tx: Database,
-  given: Pick<
-    DeliveredTurn,
-    "sessionId" | "prependedTurn" | "prependSkipReason"
-  >,
-): Promise<number[]> {
-  const found = rowsOf<{ sequence: number }>(
-    await tx.execute(sql`
-      WITH RECURSIVE told(turn, skipped) AS (
-        SELECT ${given.prependedTurn}::integer, ${given.prependSkipReason}::text
-        UNION ALL
-        SELECT t.prepended_turn, t.prepend_skip_reason
-        FROM told JOIN turns t ON t.session_id = ${given.sessionId}::uuid
-          AND t.sequence = told.turn AND t.prepended_turn < t.sequence
-        WHERE told.skipped IS NULL
-          OR told.skipped IN ('continuation', 'retry', 'left_trace')
-      )
-      SELECT turn AS sequence FROM told WHERE skipped = 'left_trace'
-      ORDER BY turn`),
-  );
-  return found.map(({ sequence }) => sequence);
-}
 
 /** The input of the session's turn `sequence`, or null where it is not to be
  * read any more. */
@@ -674,7 +730,13 @@ export async function recordCutOff(
   await tx.update(turns).set(record).where(eq(turns.id, turnRowId));
 }
 
-async function cutOffInput(
+/**
+ * What a turn keeps of the cut-off turn before it, to be written with its first
+ * delivery; null where that is written, or none is put first. Nothing recorded
+ * on a redelivery: its first delivery found no cut-off turn to put first, or
+ * ran on an image from before the record.
+ */
+async function cutOffRecord(
   tx: Database,
   input: {
     turn: DeliveredTurn;
@@ -683,51 +745,17 @@ async function cutOffInput(
     leftBehind: number | null;
   },
   sources: InputSources,
-): Promise<{
-  text: string | null;
-  record: CutOffRecord | null;
-  /** Left out because its message was edited, which the engine is told. */
-  edited?: boolean;
-}> {
-  const none = { text: null, record: null };
-  const { turn } = input;
-  if (turn.prependedTurn !== null) {
-    if (turn.prependSkipReason !== null) {
-      return { ...none, edited: turn.prependSkipReason === "edited_source" };
-    }
-    const [cut] = await tx
-      .select({
-        sessionId: turns.sessionId,
-        sequence: turns.sequence,
-        message: turns.message,
-        sources: turns.sources,
-      })
-      .from(turns)
-      .where(
-        and(
-          eq(turns.sessionId, turn.sessionId),
-          eq(turns.sequence, turn.prependedTurn),
-        ),
-      );
-    if (cut === undefined) return none;
-    // Deleted or edited since the first delivery: what was given then stays
-    // given, but it is not given again.
-    const read = await readCutOff(tx, cut, input.workspaceId, sources);
-    return "text" in read
-      ? { text: read.text, record: null }
-      : { ...none, edited: read.skip === "edited_source" };
-  }
-  // Nothing recorded on a redelivery: its first delivery found no cut-off
-  // turn to put first, or ran on an image from before the record.
-  if (input.redelivery) return none;
-  return firstCutOffInput(tx, input, sources, turn.sequence);
+): Promise<CutOffRecord | null> {
+  return input.turn.prependedTurn !== null || input.redelivery
+    ? null
+    : firstCutOffRecord(tx, input, sources, input.turn.sequence);
 }
 
 /**
  * What a first delivery puts first, of the turns before `before`; of a
  * session started over, those since, and else the turn it left behind.
  */
-async function firstCutOffInput(
+async function firstCutOffRecord(
   tx: Database,
   input: {
     turn: DeliveredTurn;
@@ -736,12 +764,7 @@ async function firstCutOffInput(
   },
   sources: InputSources,
   before: number,
-): Promise<{
-  text: string | null;
-  record: CutOffRecord | null;
-  edited?: boolean;
-}> {
-  const none = { text: null, record: null };
+): Promise<CutOffRecord | null> {
   const { turn } = input;
   const [cut] = await tx
     .select({
@@ -778,21 +801,18 @@ async function firstCutOffInput(
     )
     .orderBy(desc(turns.sequence))
     .limit(1);
-  if (cut === undefined) return none;
+  if (cut === undefined) return null;
   const leftBehind = cut.sequence === input.leftBehind;
   if (
     !leftBehind &&
     (cut.status !== "failed" || !isCutOffTurnReason(cut.terminalReason))
   ) {
-    return none;
+    return null;
   }
   if (cut.terminalReason === TURN_EMERGENCY_STOPPED_REASON) {
     return {
-      text: null,
-      record: {
-        prependedTurn: cut.sequence,
-        prependSkipReason: TURN_EMERGENCY_STOPPED_REASON,
-      },
+      prependedTurn: cut.sequence,
+      prependSkipReason: TURN_EMERGENCY_STOPPED_REASON,
     };
   }
   // What reached outside would reach it again: only a person's [Continue]
@@ -805,10 +825,7 @@ async function firstCutOffInput(
     (!(await cutRequestAfterRetrySince(tx, cut)) ||
       (await cutRequestTrace(tx, cut)) !== null)
   ) {
-    return {
-      text: null,
-      record: { prependedTurn: cut.sequence, prependSkipReason: "left_trace" },
-    };
+    return { prependedTurn: cut.sequence, prependSkipReason: "left_trace" };
   }
   // One the guest setting keeps from running is passed over; what was cut off
   // before it still goes first. Only after the trace: it may have run that too.
@@ -817,17 +834,13 @@ async function firstCutOffInput(
     (await routineTurnClosed(tx, input.workspaceId, cut))
   ) {
     return leftBehind
-      ? none
-      : firstCutOffInput(tx, input, sources, cut.sequence);
+      ? null
+      : firstCutOffRecord(tx, input, sources, cut.sequence);
   }
   const read = await readCutOff(tx, cut, input.workspaceId, sources);
   return {
-    text: "text" in read ? read.text : null,
-    record: {
-      prependedTurn: cut.sequence,
-      prependSkipReason: "skip" in read ? read.skip : null,
-    },
-    edited: "skip" in read && read.skip === "edited_source",
+    prependedTurn: cut.sequence,
+    prependSkipReason: "skip" in read ? read.skip : null,
   };
 }
 

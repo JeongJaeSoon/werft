@@ -29,6 +29,7 @@ import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { nextTurnOf } from "./next-turn.ts";
 import { beforePostAuthors } from "./post-authors-since.ts";
+import { cutOffBehind } from "./put-first.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
 
@@ -602,9 +603,8 @@ const CARRIED_FROM = sql`CASE
  * whose input they carry. Three of them count a turn before: the agent's own
  * counts the last input before it that was not the agent's (`causeOfTurn`), one
  * that goes on from another (`carried_from`) counts that turn with all it was
- * delivered with, and one delivered with a cut-off turn's input first
- * (`cutOffInput`) counts that turn, whose own input it was given and not what
- * was put before it. So does one that took along what a rest had set aside
+ * delivered with, and one delivered with cut-off turns' inputs first
+ * (`cutOffBehind`) counts each of those turns, for its own input alone. So does one that took along what a rest had set aside
  * (`taken_along_by`). With `again`, one that takes a cut-off turn up again, by
  * a person's word or by itself, counts that turn too with all it was
  * delivered with.
@@ -623,12 +623,17 @@ function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
       JOIN turns t ON t.session_id = ${sessionId}
         AND t.sequence = counted.sequence
       CROSS JOIN LATERAL (
-        SELECT t.prepended_turn AS sequence,
-          t.prepend_skip_reason IS NOT NULL AS delivered
-        WHERE counted.delivered
+        SELECT t.prepended_turn AS sequence, true AS delivered
+        WHERE counted.delivered AND ${again}
           AND t.prepended_turn < t.sequence
-          AND (t.prepend_skip_reason IS NULL OR (${again}
-            AND t.prepend_skip_reason IN ('continuation', 'retry')))
+          AND t.prepend_skip_reason IN ('continuation', 'retry')
+        UNION ALL
+        SELECT first.sequence, false
+        FROM ${cutOffBehind(sql`t.session_id`, {
+          turn: sql`t.prepended_turn`,
+          skipped: sql`t.prepend_skip_reason`,
+        })} first
+        WHERE counted.delivered AND first.skipped IS NULL AND NOT first.traced
         UNION ALL
         SELECT along.sequence, false FROM turns along
         WHERE counted.delivered AND along.session_id = t.session_id

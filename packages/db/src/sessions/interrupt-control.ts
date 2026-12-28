@@ -26,6 +26,7 @@ import type { Database } from "../queries.ts";
 import {
   controlIntents,
   pendingRequests,
+  sessionStops,
   sessions,
   turnContinuations,
   turns,
@@ -37,7 +38,11 @@ import {
 } from "./control-observability.ts";
 import type { HandingSessionParticipation } from "./handed-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
-import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
+import {
+  type ContinuationSources,
+  closeParkedGroup,
+  goesOnWithWaiting,
+} from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import {
   insertIdempotencyKey,
@@ -46,6 +51,7 @@ import {
 } from "./receipt-writes.ts";
 import { announceInputWaitEnded, inputWaitBefore } from "./session-events.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
+import { settleRest } from "./taken-along.ts";
 import { interruptReceiptResult } from "./turn-interrupts.ts";
 
 const INTERRUPT = "interrupt";
@@ -318,6 +324,29 @@ export function createPostgresTurnInterrupts(
           },
           sources,
         );
+        // It stays stopped until the word it waits for (session-rest.ts); a
+        // stop of the whole session under this key holds it already.
+        if (!keepParked && scope.actor !== null && (open || parked)) {
+          await tx
+            .insert(sessionStops)
+            .values({
+              sessionId,
+              idempotencyKey: input.idempotencyKey,
+              kind: INTERRUPT,
+              cancelled: 0,
+              runningTurnId: String(turn.sequence),
+              askedBy: input.principal.actor?.userId ?? null,
+              heldBy: scope.actor,
+              createdAt: at,
+            })
+            .onConflictDoNothing();
+          await settleRest(tx, sessionId);
+          if (parked) {
+            const { actor, requestId } = scope;
+            const by = { at, actor, requestId: requestId ?? null };
+            await goesOnWithWaiting(tx, sessionId, by, sources);
+          }
+        }
         const response: ControlAcceptedResponse = {
           receipt_id: receiptId,
           receipt_status: open ? "accepted" : "succeeded",
