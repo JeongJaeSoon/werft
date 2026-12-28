@@ -320,7 +320,12 @@ async function relieved<W extends Awaited<ReturnType<typeof memberSession>>>(
   gateway: WorkerGateway,
   worker: W,
 ): Promise<W> {
-  const next = await gateway.nextInput(worker.principal, worker.scope);
+  let next = await gateway.nextInput(worker.principal, worker.scope);
+  // Asked once to go for someone who may not ask any more, and let go if it stays.
+  if (next.stop_background_for === "worker_change") {
+    expect(next.input).toBeNull();
+    next = await gateway.nextInput(worker.principal, worker.scope);
+  }
   expect(next).toMatchObject({ input: null, draining: true });
   await gateway.release(worker.principal, {
     ...worker.scope,
