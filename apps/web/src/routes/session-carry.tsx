@@ -351,7 +351,8 @@ export function SessionCarryScreen() {
       </PageFrame>
     );
   }
-  if (agentId !== undefined && agent.isPending) {
+  // A failed read is pending again when what is drawn below reads it too.
+  if (agentId !== undefined && !agent.isFetched) {
     return (
       <PageFrame>
         <StatusScreen kind="loading" />

@@ -276,9 +276,9 @@ function TeamDetail({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const managesTeams = useHasPermission("team.manage");
   const read = useQuery(teamQuery(client, row.id));
   const detail = read.data as GetTeamResponse | undefined;
-  const everyTeam = useHasPermission("team.manage");
   const principal = useMe()?.principal;
   const meId = principal?.kind === "user" ? principal.id : undefined;
   // The public view already leaves out whoever stopped using the workspace.
@@ -307,7 +307,7 @@ function TeamDetail({
         ) : null}
         {/* Whoever manages every team has the page's own button. */}
         {detail?.actions?.some((action) => TEAM_SETTINGS.has(action)) &&
-        !everyTeam ? (
+        !managesTeams ? (
           <Button
             asChild
             variant="outline"

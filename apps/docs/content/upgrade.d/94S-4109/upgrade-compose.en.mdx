@@ -1,9 +1,0 @@
-#### The release where turns carry on while the api restarts [#api가-다시-뜨는-동안-턴이-끊기지-않는-릴리스]
-
-Only an installation with a compose file it changed itself has something to do, before the upgrade. From this release on, the egress proxy holds the model calls, tools, git and package downloads that try to go out while the api restarts, and sends them once the api answers again and authorizes them. How it works is under [Upgrade and affected sessions](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션).
-
-- **With the bundle's compose files as they are, there is nothing to do.**
-- **With a compose file you changed yourself, set the `condition` of `api` under the `depends_on` of `scheduler`, `reconciler` and `slack` from `service_healthy` to `service_started`.** The new api is ready only after these three have reported their addresses. If they wait for a healthy api, the api waits the full 20 seconds before it is ready, and may answer outbound requests 503 for a short while after that. The three wait by themselves until the api has carried out the recorded deletions, so they may start first.
-- **If you set the api's healthcheck yourself, check that an api that is not ready for more than 20 seconds after it starts does not become unhealthy.** The bundle's values (`interval: 5s`, `retries: 12`) are fine.
-- **During this upgrade itself, turns may still be cut off as before,** because the egress proxy running at that time is `vPREVIOUS`. Turns carry on from the next upgrade.
-- You can roll back to `vPREVIOUS`. Nothing changes in the database.

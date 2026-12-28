@@ -27915,10 +27915,12 @@
       "AND t.prepended_turn < t.sequence",
       "WHERE told.skipped IS NULL",
       "OR told.skipped IN ('continuation',",
-      "'retry') )",
+      "'retry',",
+      "'left_trace') )",
       "SELECT turn AS sequence",
       "FROM told",
-      "WHERE skipped = 'left_trace'"
+      "WHERE skipped = 'left_trace'",
+      "ORDER BY turn"
     ]
   ]
 }

@@ -47,6 +47,12 @@ export type RemoteCommits = {
    * may have pushed what they hold, so leaving it out can lose it.
    */
   unsure?: string;
+  /**
+   * Past `commits`, the newest one on `branch` as just fetched that the
+   * session builds on. It may be the session's own push, so it is left out,
+   * and named, only where nothing that holds it fits.
+   */
+  pushed?: { commit: string; branch: string };
 };
 
 /**
@@ -66,8 +72,8 @@ export const leftToTheRemote = (
     : { commits: [unnamed], unsure: branch };
 
 /**
- * `leftToTheRemote` after a restore, where a whole checkpoint's commit is the
- * one the branch's tip, fetched just now, meets what was restored at.
+ * `leftToTheRemote` once a session goes on, where the unnamed commit, or the
+ * `pushed` one, is where the branch's tip, fetched just now, meets `head`.
  */
 export async function restoredRemote(input: {
   root: string;
@@ -78,7 +84,7 @@ export async function restoredRemote(input: {
   signal: AbortSignal;
 }): Promise<RemoteCommits> {
   const { named, tip, branch } = input;
-  if (named.length > 0 || tip === undefined) return { commits: named };
+  if (tip === undefined) return { commits: named };
   const git = localGit(
     input.root,
     input.signal,
@@ -87,11 +93,13 @@ export async function restoredRemote(input: {
       : { GIT_ALTERNATE_OBJECT_DIRECTORIES: tip.objects },
   );
   const met = await git(["merge-base", tip.commit, input.head]);
-  return leftToTheRemote(
-    named,
-    met.code === 0 ? met.stdout.trim() : undefined,
-    branch,
-  );
+  const commit = met.code === 0 ? met.stdout.trim() : undefined;
+  const left = leftToTheRemote(named, commit, branch);
+  if (named.length === 0 || commit === undefined) return left;
+  const past = await git(["rev-list", "-n", "1", commit, "--not", ...named]);
+  return past.code === 0 && past.stdout.trim() !== ""
+    ? { ...left, pushed: { commit, branch } }
+    : left;
 }
 
 /**
@@ -122,6 +130,13 @@ export async function storedChain(
 
 type CaptureInput = Parameters<typeof captureWorkspace>[0];
 
+/** Set for a light chain: what it holds of the remote's objects, and the
+ * remote's commits it needs. */
+export type LeftToRemote = {
+  carried?: readonly string[] | undefined;
+  needs?: readonly string[] | undefined;
+};
+
 /**
  * A capture that leaves out what the `remote` has, when it is given, onto a
  * chain of its own kind: a light bundle builds only on light ones and a whole
@@ -129,14 +144,15 @@ type CaptureInput = Parameters<typeof captureWorkspace>[0];
  *
  * Where the commits are not sure to be others', a whole bundle is taken for as
  * long as one `fits`. Past that the light one names them as `merged` too, so a
- * restore that finds them gone says so.
+ * restore that finds them gone says so. `pushed` goes the same way where the
+ * light one is too large, and stays left out from then on.
  */
 export async function captureOntoChain(
   capture: (
     extra: Pick<CaptureInput, "base" | "remoteBase">,
   ) => Promise<WorkspaceCaptureResult>,
   {
-    remote: { commits, unsure } = { commits: [] },
+    remote: { commits, unsure, pushed } = { commits: [] },
     history,
     previous,
     maxBundleBytes,
@@ -145,12 +161,10 @@ export async function captureOntoChain(
     remote: RemoteCommits | undefined;
     history?: SessionHistory;
     previous:
-      | {
+      | (LeftToRemote & {
           links: ReadonlyArray<{ bytes: number }>;
           tips: readonly string[];
-          /** Set for a light chain: what it holds of the remote's objects. */
-          carried?: readonly string[];
-        }
+        })
       | undefined;
     maxBundleBytes: number;
     /** Whether the checkpoint stays within what one may keep of a workspace. */
@@ -183,26 +197,55 @@ export async function captureOntoChain(
       return kept;
     }
   }
-  const told =
-    unsure === undefined
-      ? history
-      : {
-          ...history,
-          merged: [
-            ...(history?.merged ?? []).filter(
-              ({ commit }) => !commits.includes(commit),
-            ),
-            ...commits.map((commit) => ({ commit, branch: unsure })),
-          ],
-        };
-  const light = await capture({
-    remoteBase: {
-      commits,
-      ...(carried === undefined ? {} : { carried }),
+  const tooLarge = (result: WorkspaceCaptureResult) =>
+    result.status === "captured"
+      ? !fits(result.capture)
+      : result.overLimit === true;
+  const leaving = async (
+    left: readonly string[],
+    named: ReadonlyArray<{ commit: string; branch: string }>,
+  ) => {
+    const told =
+      named.length === 0
+        ? history
+        : {
+            ...history,
+            merged: [
+              ...(history?.merged ?? []).filter(
+                (one) => !named.some(({ commit }) => commit === one.commit),
+              ),
+              ...named,
+            ],
+          };
+    const remoteBase = {
+      commits: left,
       ...(told === undefined ? {} : { history: told }),
-    },
-    ...(carried === undefined ? {} : chain),
-  });
+    };
+    if (carried === undefined) return capture({ remoteBase });
+    const needs = previous?.needs;
+    const chained = await capture({
+      remoteBase: { ...remoteBase, carried, ...(needs && { needs }) },
+      ...chain,
+    });
+    // As above: one that stands alone drops what the chain holds.
+    return chained.status === "captured" &&
+      chained.capture.bundle.incremental &&
+      tooLarge(chained)
+      ? capture({ remoteBase })
+      : chained;
+  };
+  const named =
+    unsure === undefined
+      ? []
+      : commits.map((commit) => ({ commit, branch: unsure }));
+  // Once left out it stays so: what a chain needs keeps its name.
+  const already =
+    pushed !== undefined && previous?.needs?.includes(pushed.commit);
+  let light = already ? undefined : await leaving(commits, named);
+  if (pushed !== undefined && (light === undefined || tooLarge(light))) {
+    light = await leaving([...commits, pushed.commit], [...named, pushed]);
+  }
+  light ??= await leaving(commits, named);
   if (light.status === "refused") return light.overLimit ? whole() : light;
   // The workspace no longer holds any of the commits, so the bundle came out
   // whole, which cannot build on a light chain.

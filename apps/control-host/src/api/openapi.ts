@@ -183,6 +183,7 @@ import {
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   endingNoticeParamsSchema,
+  endSessionPushRequestSchema,
   eraseMemoryRevisionParamsSchema,
   eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
@@ -544,6 +545,7 @@ import {
   sessionGitHubAttributionSchema,
   sessionIdParamsSchema,
   sessionOutputParamsSchema,
+  sessionPushParamsSchema,
   sessionRepositorySchema,
   sessionShareAccessQuerySchema,
   sessionShareAccessSchema,
@@ -824,6 +826,7 @@ const requestComponents = {
   ResumeSessionRequest: resumeSessionRequestSchema,
   RestartSessionResponse: restartSessionResponseSchema,
   RecoveryDecisionRequest: recoveryDecisionRequestSchema,
+  EndSessionPushRequest: endSessionPushRequestSchema,
   OpenPullRequestRequest: openPullRequestRequestSchema,
   UpdatePullRequestRequest: updatePullRequestRequestSchema,
   CommentPullRequestRequest: commentPullRequestRequestSchema,
@@ -7665,7 +7668,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins, the members of its managing team and additional teams, and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer use the agent or the session) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins, the members of its managing team and additional teams, and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer use the agent or the session) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty, and `pushable` is false where a push to GitHub cannot keep the work, because the session has no repository or the work is too large). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -7803,7 +7806,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pushes & pull requests",
     summary: "List what the session pushed",
     description:
-      "Every branch and tag the session's own `git push` sent to GitHub, newest first, at most 200. A row is written before the send. `state` is `sent` until the end is known, and stays so when nobody learned it: the ref on GitHub says it then. It becomes `pushed`, or `refused` with GitHub's reason in `reason`. A push refused before it was sent has no row; its `push` receipt says why.\n\nA push an earlier version had taken to send later is here too, under the id it had, with `turn_id` null. An update ends the ones still waiting: `refused` with `reason` `server_updated` was not sent; `pushed` with `pull_request_not_opened` is on GitHub without its pull request; `pushed` with `pull_request_unknown` is on GitHub, and nobody learned whether its pull request is open.",
+      "Every branch and tag the session's own `git push` sent to GitHub, newest first, at most 200. A row is written before the send. `state` is `sent` until the end is known. It becomes `pushed`, or `refused` with GitHub's reason in `reason`. When the answer never came, GitHub is asked from five minutes on, for 30 days: a push it does not have becomes `refused` with `reason` `not_on_github`, and one it does not settle has `unconfirmed`. A push refused before it was sent has no row; its `push` receipt says why.\n\nA push an earlier version had taken to send later is here too, under the id it had, with `turn_id` null. An update ends the ones still waiting: `refused` with `reason` `server_updated` was not sent; `pushed` with `pull_request_not_opened` is on GitHub without its pull request; `pushed` with `pull_request_unknown` is on GitHub, and nobody learned whether its pull request is open.",
     scope: "read",
     success: {
       status: 200,
@@ -7812,6 +7815,33 @@ export const API_ROUTE_DECLARATIONS = [
       example: { items: [EXAMPLE_SESSION_PUSH] },
     },
     errors: [401, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/sessions/{id}/pushes/{push_id}/end",
+    operationId: "endSessionPush",
+    tag: "Pushes & pull requests",
+    summary: "Say how an unconfirmed push ended",
+    description:
+      "For a signed-in person who may send the session a message and looked at GitHub; API keys are refused. Ends a push whose list item has `unconfirmed` as `pushed` or `refused`, with `reason` `said_by_person`. Only the record changes and nothing is sent to GitHub. Leaves a `push` receipt that names the person, with `said_by_person`.",
+    auth: "session",
+    scope: "write",
+    idempotent: false,
+    body: "EndSessionPushRequest",
+    requestExample: { pushed: true },
+    success: {
+      status: 200,
+      schema: "ListSessionPushesResponse",
+      description: "The session's pushes after it.",
+      example: { items: [EXAMPLE_SESSION_PUSH] },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 403: ["FORBIDDEN"], 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      NOT_FOUND: "Also when `push_id` names no push of the session.",
+      REVISION_CONFLICT:
+        "The push's end is known by now, or GitHub is still to be asked.",
+    },
   },
   {
     method: "get",
@@ -17338,6 +17368,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.startsWith("/v1/sessions/{id}/pull-requests/{number}")) {
     return pullRequestParamsSchema;
   }
+  if (path.includes("{push_id}")) return sessionPushParamsSchema;
   if (path.includes("{run_id}")) return workflowRunParamsSchema;
   if (path === "/v1/sessions/{id}/github/pull-requests/{number}/reviews") {
     return pullRequestReviewParamsSchema;

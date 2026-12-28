@@ -466,6 +466,12 @@ describe("a worker asked to go", () => {
     await ran("guest");
     await queue("member");
     expect(await poll()).toMatchObject(ASKED);
+    // Kept apart from a stop over someone who may not ask any more.
+    const [stop] = await db
+      .select({ at: attempts.stopAskedAt })
+      .from(attempts)
+      .where(eq(attempts.id, worker.scope.attempt_id));
+    expect(stop).toEqual({ at: null });
     const handed = await poll();
     expect(handed.stop_background).toBeUndefined();
     expect(handed.input?.turn_id).toBe("2");

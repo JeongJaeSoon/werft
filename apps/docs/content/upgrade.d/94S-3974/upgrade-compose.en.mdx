@@ -1,7 +1,0 @@
-#### The release that can send Claude Code's monitoring data [#claude-code의-모니터링-자료를-보낼-수-있는-릴리스]
-
-Only an installation with environment variables that start with `OTEL_` on an API connection or in a repository settings file has something to do: rename them before the upgrade. From this release, [Monitoring](/run-server/self-hosting/observability#claude-code-연동) in the console has a **Claude Code** card. It sends nothing until you connect it. The connection you had stays on the **Werft server** card.
-
-- **Stop using environment variable names that start with `OTEL_`.** Werft uses these names now. An `OTEL_…` name already registered on an API connection is not given to new workers, and one in the `env` of a repository settings file is left out. Change the commands that read the value to another name.
-- **If you use a Compose file of your own**, Claude Code's data also comes in through `TRACE_INGEST_URL`. Check that `api` and `egress-proxy` have the same value.
-- **If you roll back to `vPREVIOUS`**, Claude Code's data is no longer sent. The stored connection stays, and sending goes on when you upgrade again. To leave nothing behind, disconnect it before you roll back.

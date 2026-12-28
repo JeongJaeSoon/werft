@@ -653,13 +653,21 @@ describe("a release that sends no worker away", () => {
       sessionId: due.sessionId,
       pointerRevision: 0,
       unsavedTurn: null,
-      repository: true,
+      pushable: true,
     };
     expect(await polled(due)).toEqual([{ ...stretch, tooLarge: false }]);
+    // A push is refused for the same size, and there is none with no repository.
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: "workspace_too_large" })
+      .where(eq(sessions.id, due.sessionId));
+    expect(await polled(due)).toEqual([
+      { ...stretch, tooLarge: true, pushable: false },
+    ]);
     await db
       .update(sessions)
       .set({
-        checkpointPendingReason: "workspace_too_large",
+        checkpointPendingReason: "publish_failed",
         repositoryMode: "none",
         repositoryId: null,
         repoUrl: null,
@@ -667,7 +675,7 @@ describe("a release that sends no worker away", () => {
       })
       .where(eq(sessions.id, due.sessionId));
     expect(await polled(due)).toEqual([
-      { ...stretch, tooLarge: true, repository: false },
+      { ...stretch, tooLarge: false, pushable: false },
     ]);
   });
 
@@ -693,7 +701,10 @@ describe("the release of a worker that went without its last save", () => {
     });
     expect(await gap(worker)).toBe(false);
     expect(await dropped(worker)).toEqual([
-      { savedAt: row.checkpointCommittedAt?.toISOString() ?? null },
+      {
+        savedAt: row.checkpointCommittedAt?.toISOString() ?? null,
+        leftFor: "saves_failing",
+      },
     ]);
     expect(
       logs.records.filter(
@@ -802,7 +813,9 @@ describe("the release of a worker that went without its last save", () => {
       .where(eq(sessions.id, worker.sessionId));
     await release(worker, "1");
 
-    expect(await dropped(worker)).toEqual([{ savedAt: null }]);
+    expect(await dropped(worker)).toEqual([
+      { savedAt: null, leftFor: "saves_failing" },
+    ]);
     // Nothing to resume from: it can be closed, not paused.
     const row = await rowOf(worker);
     expect(row.admissionState).toBe("active");
@@ -816,6 +829,122 @@ describe("the release of a worker that went without its last save", () => {
     );
     // A volume that is still there is taken as it is (GitWorkspace.prepare).
     expect(unsavedWorkLine(false)).toContain("check what is there first");
+  });
+
+  describe.each([
+    ["session_limit", "whose session reached its limit"],
+    ["worker_replaced", "asked to go for another"],
+  ] as const)("%s: a worker %s", (leftFor, _whose) => {
+    /** Sent away with its last turn just ended, and no one warned ahead. */
+    async function sentAway(saved: boolean): Promise<Worker> {
+      const worker = saved
+        ? await failing({ idleS: 0, toldS: null })
+        : await attached();
+      if (!saved) await turnEnds(worker, "1");
+      if (leftFor === "worker_replaced") {
+        await store().requestDrain(worker.ref, null);
+      } else {
+        await db
+          .update(sessions)
+          .set({ costUsd: 5 })
+          .where(eq(sessions.id, worker.sessionId));
+      }
+      return worker;
+    }
+    const goes = (worker: Worker, turnId: string) =>
+      testWorkerGateway(db, CATALOG, {
+        work: work(),
+        options: {
+          ...TEST_WORKER_OPTIONS,
+          sessionBudget: { costUsd: 5, tokens: null },
+        },
+      }).release(worker.principal, {
+        ...worker.scope,
+        reason: "gone",
+        unsaved: { turn_id: turnId, reason: "publish_failed" },
+      });
+
+    test.each([
+      [true, "2", ["go on"]],
+      [false, "1", ["first input"]],
+    ] as const)(
+      "leaves the session active with a save %p, says why, and tells the next turn",
+      async (saved, turnId, asked) => {
+        const worker = await sentAway(saved);
+        expect(await goes(worker, turnId)).toEqual({ released: true });
+
+        const row = await rowOf(worker);
+        expect(row).toMatchObject({
+          admissionState: "active",
+          unsavedTurnSequence: Number(turnId),
+        });
+        expect(await dropped(worker)).toEqual([
+          {
+            savedAt: saved
+              ? (row.checkpointCommittedAt?.toISOString() ?? null)
+              : null,
+            leftFor,
+          },
+        ]);
+
+        const next = await nextWorker(worker);
+        expect((await rowOf(worker)).admissionState).toBe("active");
+        expect(next.claimed.restore?.revision).toBe(saved ? 0 : undefined);
+        expect(next.input?.message).toStartWith(
+          `${unsavedWorkLine(saved)}\n${UNSAVED_REQUEST_LINE}\n\n${asked.join("")}\n\n`,
+        );
+      },
+    );
+
+    test("leaves the gap when a turn ran since, or one is open", async () => {
+      const since = await sentAway(true);
+      expect(await goes(since, "1")).toEqual({ released: true });
+      expect(await gap(since)).toBe(true);
+      expect(await dropped(since)).toEqual([]);
+
+      const open = await sentAway(true);
+      await db.insert(turns).values({
+        sessionId: open.sessionId,
+        sequence: 3,
+        message: "running",
+        status: "running",
+      });
+      expect(await goes(open, "2")).toEqual({ released: true });
+      expect(await dropped(open)).toEqual([]);
+    });
+
+    test("gives up nothing a checkpoint covers", async () => {
+      const worker = await sentAway(true);
+      await db
+        .update(turns)
+        .set({ status: "cancelled", deliveryStartedAt: null })
+        .where(
+          and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 2)),
+        );
+      expect(await gap(worker)).toBe(false);
+      expect(await goes(worker, "1")).toEqual({ released: true });
+      expect((await rowOf(worker)).unsavedTurnSequence).toBeNull();
+      expect(await dropped(worker)).toEqual([]);
+    });
+  });
+
+  test("a gateway that cannot read the session's limits leaves the gap", async () => {
+    const worker = await failing({ idleS: 0, toldS: null });
+    const released = await testWorkerGateway(db, CATALOG, {
+      work: work(),
+      options: {
+        ...TEST_WORKER_OPTIONS,
+        sessionBudget: async () => {
+          throw new Error("no answer");
+        },
+      },
+    }).release(worker.principal, {
+      ...worker.scope,
+      reason: "gone",
+      unsaved: { turn_id: "2", reason: "publish_failed" },
+    });
+    expect(released).toEqual({ released: true });
+    expect(await gap(worker)).toBe(true);
   });
 
   test("the metrics count it by its reason until it goes", async () => {

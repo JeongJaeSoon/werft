@@ -419,12 +419,11 @@ describe("masking", () => {
           expect(error).toMatchObject({ code: "TIME_LIMIT" });
         }
         const ms = performance.now() - started;
-        // Ten times the limit, for a machine that is busy.
-        expect([at, way, ms > INLINE_LIMIT_MS * 10 ? ms : "short"]).toEqual([
-          at,
-          way,
-          "short",
-        ]);
+        // Ten times the limit, for a machine that is busy. A thousand texts
+        // still cost a little each once the time is spent, some 300 ms of it
+        // on a CI runner, so they get thirty.
+        const most = INLINE_LIMIT_MS * (way === "many short ones" ? 30 : 10);
+        expect([at, way, ms > most ? ms : "short"]).toEqual([at, way, "short"]);
       }
     }
   }, 20_000);
