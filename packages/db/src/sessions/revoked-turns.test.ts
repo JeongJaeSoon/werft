@@ -346,6 +346,7 @@ describe("a worker whose asker may not ask any more", () => {
 
   test("goes before the next person's turn, which waits for a new worker however long this one stays", async () => {
     const sessionId = await running(member);
+    await fixtureSessionThread(db, sessionId);
     await ends.get(sessionId)?.(null);
     await use("private");
     await followUp(sessionId, admin);
@@ -356,6 +357,9 @@ describe("a worker whose asker may not ask any more", () => {
     await passes(sessionId, 120);
     expect(await poll(sessionId)).toMatchObject(STOP);
     await expectWaiting(sessionId);
+    // No save failed that anyone knows of, so nobody is told that one did.
+    expect(await waitsTold(sessionId)).toEqual([]);
+    expect(await shownWaiting(sessionId)).toBe(false);
   });
 
   test("is not told again once they may ask again", async () => {
