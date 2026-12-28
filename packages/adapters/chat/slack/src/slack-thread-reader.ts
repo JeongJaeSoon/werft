@@ -68,9 +68,18 @@ export async function readOwnReply(
     latest: reply.ts,
   });
   const post = messages.find((each) => each.ts === reply.ts);
+  return post === undefined ? null : ownText(post, reply.slackUserId);
+}
+
+/** The text of a post `slackUserId` wrote by hand; null for any other. */
+function ownText(
+  post: Awaited<
+    ReturnType<SlackThreadApi["threadReplies"]>
+  >["messages"][number],
+  slackUserId: string,
+): string | null {
   if (
-    post === undefined ||
-    post.user !== reply.slackUserId ||
+    post.user !== slackUserId ||
     post.botId !== undefined ||
     (post.subtype !== undefined && post.subtype !== "thread_broadcast")
   ) {
@@ -78,6 +87,44 @@ export async function readOwnReply(
   }
   const text = unescapeSlackText(post.text);
   return messageTextSchema.safeParse(text).success ? text : null;
+}
+
+/** How many of a person's own latest posts are read back, in how many pages. */
+const EARLIER_OWN_POSTS = 10;
+const EARLIER_PAGES = 5;
+
+/**
+ * What a person wrote themselves in a thread before `ts`, oldest first, as it
+ * is now: their latest posts there, so one they deleted is not among them,
+ * and nobody else's is, a person's, a bot's or the agent's. Slack's refusals
+ * are thrown.
+ */
+export async function readOwnEarlierPosts(
+  slack: SlackThreadApi,
+  botToken: string,
+  at: { channelId: string; threadTs: string; ts: string; slackUserId: string },
+): Promise<{ ts: string; text: string }[]> {
+  const own: { ts: string; text: string }[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < EARLIER_PAGES; page += 1) {
+    const read: Awaited<ReturnType<SlackThreadApi["threadReplies"]>> =
+      await slack.threadReplies(botToken, {
+        channelId: at.channelId,
+        threadTs: at.threadTs,
+        limit: 200,
+        latest: at.ts,
+        ...(cursor === null ? {} : { cursor }),
+      });
+    for (const post of read.messages) {
+      const text = ownText(post, at.slackUserId);
+      if (text !== null && Number(post.ts) < Number(at.ts)) {
+        own.push({ ts: post.ts, text });
+      }
+    }
+    cursor = read.nextCursor;
+    if (cursor === null) break;
+  }
+  return own.slice(-EARLIER_OWN_POSTS);
 }
 
 /**

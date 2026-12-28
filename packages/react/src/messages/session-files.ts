@@ -46,7 +46,7 @@ export const sessionFilesKo = {
     "누가 올렸는지 Slack에서 확인하지 못했습니다",
   "session.unsentFiles.title": "Slack에 올리지 못한 파일",
   "session.unsentFile.secret":
-    "이름이나 내용에 세션에 넣은 비밀 값이 들어 있습니다",
+    "이름이나 내용에 비밀 값으로 보이는 것이 있습니다. 자리표시라면 에이전트에게 <your-token>처럼 적어 달라고 하세요",
   "session.unsentFile.unchecked":
     "안을 열어 볼 수 없어 비밀 값이 있는지 확인하지 못했습니다",
   "session.unsentFile.too_large": "세션에 보관할 수 있는 크기보다 큽니다",
@@ -109,7 +109,7 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
     "Slack could not confirm who posted the file",
   "session.unsentFiles.title": "Files that could not be posted to Slack",
   "session.unsentFile.secret":
-    "its name or contents include a secret value given to the session",
+    "its name or contents include what looks like a secret. If it is only a placeholder, ask the agent to write it as <your-token>",
   "session.unsentFile.unchecked":
     "could not be opened to check for secret values",
   "session.unsentFile.too_large": "too large to keep in the session",
@@ -172,7 +172,7 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
     "誰が投稿したかを Slack で確認できませんでした",
   "session.unsentFiles.title": "Slack に投稿できなかったファイル",
   "session.unsentFile.secret":
-    "名前か内容に、セッションに渡したシークレットの値が含まれています",
+    "名前か内容に、シークレットと思われる値が含まれています。見本の値なら、エージェントに <your-token> のように書くよう依頼してください",
   "session.unsentFile.unchecked":
     "中を開けず、シークレットの値がないか確認できませんでした",
   "session.unsentFile.too_large": "セッションに保管できるサイズを超えています",

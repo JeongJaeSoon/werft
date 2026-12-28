@@ -132,6 +132,13 @@ const METHODS: {
     hasBranch: {
       read: ({ work }, actor) => work.hasBranch(actor, SESSION, "app", "main"),
     },
+    mergeStatus: {
+      read: ({ work }, actor) => work.mergeStatus(actor, SESSION, PULL, "app"),
+    },
+    readCiLog: {
+      read: ({ work }, actor) =>
+        work.readCiLog(actor, SESSION, { run_id: 42 }, 1_000),
+    },
     rerun: { write: ({ work }, actor) => work.rerun(actor, SESSION, 42, {}) },
     review: {
       write: ({ work }, actor) =>
@@ -163,7 +170,9 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   pullRequestsOpenedFrom: "read",
   isAncestor: "read",
   getPullRequest: "read",
+  getMergeConditions: "read",
   listPullRequestReviews: "read",
+  reviewHasComments: "read",
   getRepositoryPermission: "read",
   itemState: "read",
   lastChangedItem: "read",
@@ -183,6 +192,7 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   updatePullRequest: "write",
   mergePullRequest: "write",
   upsertComment: "write",
+  replyToReviewComment: "write",
   dispatchWorkflow: "write",
   rerunWorkflow: "write",
   submitReview: "write",
@@ -470,6 +480,7 @@ describe("what a caller writes to GitHub", () => {
       [`${ACTION}/change-request/pull-request-service.ts`]: [
         "createPullRequest",
         "mergePullRequest",
+        "replyToReviewComment",
         "updatePullRequest",
         "upsertComment",
       ],
@@ -480,6 +491,8 @@ describe("what a caller writes to GitHub", () => {
       ],
     });
     expect(granted.sort()).toEqual([
+      // Reads the checks a pull request waits for.
+      `${ACTION}/change-request/merge-standing.ts`,
       `${ACTION}/change-request/pull-request-service.ts`,
       // Pushes what a session's own git push holds, judged before it is sent.
       `${ACTION}/change-request/push-sender.ts`,

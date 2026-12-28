@@ -154,9 +154,9 @@ export type UnsolicitedTurnStart =
   // The rollout is not `on`: `shadow` records the judgment and no more.
   | { outcome: "rollout_off" }
   | { outcome: "channel_stopped" }
-  | { outcome: "unknown_agent" }
-  | { outcome: "unknown_conversation" }
-  | { outcome: "no_active_release" }
+  // A person handed the post to an agent since: that one answers it.
+  | { outcome: "handed" }
+  | { outcome: "unknown_agent" | "unknown_conversation" | "no_active_release" }
   | { outcome: "connection_unavailable" }
   | { outcome: "too_long" };
 

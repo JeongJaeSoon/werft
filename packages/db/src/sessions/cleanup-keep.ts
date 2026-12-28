@@ -43,7 +43,7 @@ export const cleanupKeep = (close: SessionCloseParticipation) => sql`CASE
     THEN 'running'
   WHEN s.admission_state = 'recovery_required' THEN 'recovery'
   WHEN ${close.keepsUnansweredInput("s")} THEN 'unanswered_input'
-  WHEN ${close.hasOpenWait("s")} OR ${close.isLookedBackAt("s")} THEN 'open_wait'
+  WHEN ${close.hasOpenWait("s", true)} OR ${close.isLookedBackAt("s")} THEN 'open_wait'
   ELSE 'none' END`;
 
 /** What keeps session `sessionId` from the cleanup; null for no such session. */

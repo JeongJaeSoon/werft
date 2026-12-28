@@ -136,7 +136,10 @@ function fakeApi(): GitHubApi {
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    getMergeConditions: unused,
     listPullRequestReviews: unused,
+    reviewHasComments: unused,
+    replyToReviewComment: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
@@ -782,11 +785,14 @@ describe("permission table", () => {
     });
   });
 
-  test("pull_request_read asks pull_requests:read alone, and goes through the agent's switch and scope (94S-1453)", async () => {
+  test("pull_request_read asks to read contents and pull requests alone, and goes through the agent's switch and scope (94S-1453)", async () => {
     const { grant } = harness();
     const read = await grant({ purpose: "pull_request_read" });
     expect(read?.role).toBe("author");
-    expect(read?.permissions).toEqual({ pull_requests: "read" });
+    expect(read?.permissions).toEqual({
+      contents: "read",
+      pull_requests: "read",
+    });
     expect(
       (
         await refused(
@@ -976,6 +982,25 @@ describe("refusals", () => {
       expect(ghes.issued).toEqual([]);
     });
   }
+
+  test("a CI read its caller does without leaves no receipt where the switch is off, and one for any other refusal", async () => {
+    const read = { purpose: "actions_read", optional: true } as const;
+    for (const [workflows, reason] of [
+      [false, "feature_off"],
+      [true, "over_workspace_ceiling"],
+    ] as const) {
+      const { grant, receipts, author } = harness({
+        github: settings({ features: features({ workflows }) }),
+        ceiling: { ...ALL_ON, workflows: !workflows },
+      });
+      expect(await refused(grant(read))).toEqual({ reason, receiptId: null });
+      expect(receipts).toEqual([]);
+      expect(author?.issued ?? []).toEqual([]);
+    }
+    const { grant, receipts } = harness({ repositoryId: null });
+    expect((await refused(grant(read))).receiptId).toBe("receipt-1");
+    expect(receipts).toHaveLength(1);
+  });
 
   test("app_permission_missing: GitHub refusing the permissions is a refusal with a receipt", async () => {
     const author = fakeConnection("author");
@@ -2363,12 +2388,15 @@ describe("another repository than the session's", () => {
           repositoryName: "acme/docs",
         });
         expect(head?.repo).toEqual({ owner: "acme", name: "docs" });
-        expect(head?.permissions).toEqual({ pull_requests: "read" });
+        expect(head?.permissions).toEqual({
+          pull_requests: "read",
+          contents: "read",
+        });
         // The service asks for the head by the id the CI read resolved.
         expect(
           (await grant({ purpose: "pull_request_read", repositoryId: "docs" }))
             ?.permissions,
-        ).toEqual({ pull_requests: "read" });
+        ).toEqual({ pull_requests: "read", contents: "read" });
         // Without a name it stays the session's repository, which it has not.
         expect((await refused(grant({ purpose: "actions_read" }))).reason).toBe(
           "workflow_review_need_session_repository",

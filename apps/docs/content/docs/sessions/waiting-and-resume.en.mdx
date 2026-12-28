@@ -227,6 +227,15 @@ Mention the agent in a channel thread and ask, for example, "tell me when CI fin
 
 Each time it carries on, the server checks again whether this may be done in the channel, whether the person who asked still has access, and whether the agent can read the repository. If any of these fails, the wait ends and the thread is told why, once.
 
+### Reviews of a PR the agent opened [#opened-reviews]
+
+When a session's agent opens a PR, it waits for reviews of that PR without being asked. One line about it is posted in the thread, with **Turn off** on it. For a session with no Slack thread, see **Watching** in the web console.
+
+- **Reviews it carries on from**: Those with comments, by someone who can write to the repository. An approval with no comment, a bot's review, and a review by someone who cannot write start nothing.
+- **What it does**: It reads the comments, fixes what they ask for, pushes to the same PR, answers each comment on GitHub, and writes in the thread what it changed. A comment it did not act on gets the reason. It does no other work a review asks for. An approving review does not make it merge the PR: a person asks for that in the conversation.
+- **The next review**: After a fix it waits for the next review. It ends when the PR is merged or closed, when someone presses **Turn off**, or on the end date (seven days). On the end date only that line changes, and nothing new is posted.
+- **When it does not wait**: If you say "don't wait for the review" when you ask, it does not. Once turned off for a PR, it stays off even when the same session pushes again. To start it again, ask for it. In a session that does not meet the [conditions above](#waits), it only opens the PR.
+
 ### When a wait stops or ends
 
 | Reason | To carry on |

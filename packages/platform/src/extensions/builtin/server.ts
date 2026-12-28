@@ -30,6 +30,10 @@ const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
  */
 export const USER_INTERACTION_MARK = "anthropic/requiresUserInteraction";
 
+/** Of a tool that writes: what failed may be the answer alone. */
+const MAY_BE_DONE =
+  "The Werft server could not answer this call, and what you asked for may be done already. Check whether it is before you call this again.";
+
 // JSON-RPC and MCP error codes.
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
@@ -256,7 +260,9 @@ export function createWerftMcpServer(deps: {
             content: [
               {
                 type: "text",
-                text: "The Werft server could not answer this call. Try it again.",
+                text: tool.writes
+                  ? MAY_BE_DONE
+                  : "The Werft server could not answer this call. Try it again.",
               },
             ],
           });
