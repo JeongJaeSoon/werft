@@ -26,6 +26,7 @@ export type ScheduledWorkThread = {
   agentId: string;
   teamId: string;
   channelId: string;
+  /** Empty in a DM's own talk. */
   threadTs: string;
 };
 
@@ -187,6 +188,8 @@ export function createPostgresScheduledWork(db: Database) {
             ...(stopped === undefined ? {} : { stopped }),
           }),
           locale,
+          ...(thread.threadTs === "" &&
+            thread.channelId.startsWith("D") && { in_talk: true as const }),
           // The answer to the person who stopped it; one that asks is a turn's.
           ...(stopped === undefined
             ? {}

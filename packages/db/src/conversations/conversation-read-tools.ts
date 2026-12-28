@@ -171,12 +171,12 @@ export const taskTitle = (s: SQL) =>
 /** The task's open thread in a conversation's channel or DM. */
 const threadHere = (
   s: SQL,
-  { installationId, place, thread }: ConversationToolTurn,
+  { installationId, place }: ConversationToolTurn,
 ) => sql`(SELECT l.thread_id FROM session_links l
   WHERE l.session_id = ${s}.id AND l.role = 'primary'
     AND l.closed_at IS NULL AND l.revoked_at IS NULL
     AND l.installation_id = ${installationId}::uuid
-    AND l.channel_id = ${place.kind === "channel" ? place.channelId : (thread?.channelId ?? null)}::text)`;
+    AND l.channel_id = ${(place.kind === "channel" ? place.channelId : place.channel?.channelId) ?? null}::text)`;
 
 /** How the newest pull request the task opened stands. */
 const newestPullRequest = (s: SQL) =>
@@ -662,7 +662,7 @@ export function createPostgresConversationReadToolStore(
         turn.place.kind === "dm"
           ? turn.installationId === null
             ? sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${privateSession(s)})`
-            : sql`(${unlinkedDmTaskOf(s, turn.conversationId)} OR (${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.installationId, turn.thread?.channelId ?? null)}))`
+            : sql`(${unlinkedDmTaskOf(s, turn.conversationId)} OR (${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.installationId, turn.place.channel?.channelId ?? null)}))`
           : sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND NOT ${leftItsThread(s)})`;
       const mine =
         person === null

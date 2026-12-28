@@ -28,6 +28,7 @@ import {
  */
 
 const CHANNEL = "C0PRESS";
+const DM_CHANNEL = "D0PRESS";
 const TEAM = "T0PRESS";
 const THREAD_TS = "1792700000.000500";
 const logger = new StructuredLogger({ sinks: [] });
@@ -150,14 +151,19 @@ async function said(
       : { kind: "slack_user", id: person.slackUserId },
     installationId: stage.installationId,
     place: dm
-      ? { kind: "dm", personUserId: person.userId }
+      ? {
+          kind: "dm",
+          personUserId: person.userId,
+          channel: { teamId: TEAM, channelId: DM_CHANNEL },
+        }
       : {
           kind: "channel",
           teamId: TEAM,
           channelId: CHANNEL,
           private: false,
         },
-    thread: { teamId: TEAM, channelId: CHANNEL, ts: THREAD_TS },
+    // A DM's own talk is in no thread.
+    thread: dm ? null : { teamId: TEAM, channelId: CHANNEL, ts: THREAD_TS },
   };
   return wired()
     .toolFor(turn, followUps)
@@ -673,7 +679,12 @@ describe("a look back", () => {
       const within = await told();
       expect(within).not.toHaveProperty("may_be_missing");
       expect(JSON.stringify(within)).toContain(id);
+      await lines();
       expect(await stop()).toEqual({ outcome: "stopped" });
+      // Said in the DM's own talk, so Werft's line stands there too.
+      expect(await lines()).toMatchObject([
+        { thread_ts: "", body: { in_talk: true } },
+      ]);
     } finally {
       await kind("public_channel");
       await client.query("DELETE FROM slack_channel_member_cache");

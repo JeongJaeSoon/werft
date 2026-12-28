@@ -26,6 +26,7 @@ import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
+import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { createPostgresDirectMessageReadStore } from "./direct-message-reads.ts";
 import { createPostgresDmTalkReadStore } from "./dm-talk-reads.ts";
 
@@ -419,4 +420,38 @@ describe("[보안] a DM's talk and threads", () => {
     });
     expect(linesOf(await talkOf(dm)).at(-1)).toBe("> null");
   });
+});
+
+test("a Slack message of the talk, in no thread, may go to the DM's own tasks, and to none of another DM's", async () => {
+  const dm = await world.person();
+  await dm.writeInSlack("so the DM is known");
+  const asked = await dm.writeOnWeb("look into it");
+  await dm.mirrored(asked.receipt.inputId);
+  await dm.askedForWork(asked.turnId);
+  await work.effects(dm).spawn(asked.turnId);
+  const [thread] = await work.threadsOf(dm);
+  const { turnId, topicId } = await dm.writeInSlack("how is it going?");
+  const store = createPostgresConversationReadToolStore(db);
+  const tasks = async () => {
+    const turn = await store.toolTurn(turnId);
+    if (turn === null) throw new Error("no turn");
+    const open = await store.openTasks({
+      turn,
+      viewer: {
+        userId: dm.userId,
+        apiKeyId: null,
+        agentIds: [],
+        privateChannels: [],
+      },
+      limit: 20,
+    });
+    return open.map((task) => String(task.sessionId));
+  };
+  expect(await tasks()).toEqual([thread?.session_id ?? "no work"]);
+  // The person's Slack account is another one now, and so is its DM.
+  await client.query(
+    "UPDATE conversation_topics SET slack_channel_id = 'D0OTHER' WHERE id = $1",
+    [topicId],
+  );
+  expect(await tasks()).toEqual([]);
 });

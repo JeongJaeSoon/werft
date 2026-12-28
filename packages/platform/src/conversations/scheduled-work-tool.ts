@@ -299,7 +299,7 @@ export function createScheduledWorkTool(deps: {
       }
       const { turn } = admitted;
       const { kind, id } = turn.requester;
-      if ((kind !== "user" && kind !== "slack_user") || turn.thread === null) {
+      if (kind !== "user" && kind !== "slack_user") {
         return refused("tool_not_allowed");
       }
       const { workspaceId, agentId, installationId, place } = turn;
