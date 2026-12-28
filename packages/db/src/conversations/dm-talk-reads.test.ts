@@ -21,7 +21,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
-import { asks, QUESTION } from "../testing/asking-session.ts";
+import { asks, PERMISSION, QUESTION } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { idOf, person } from "../testing/people.ts";
@@ -202,6 +202,21 @@ describe("a DM read as one talk", () => {
       [requestId],
     );
     expect((await talkOf(dm)).items[1]).toMatchObject({ open: false });
+  });
+
+  test("leaves what the work asks about a message of the thread to the thread", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "look into it");
+    const { requestId } = await asks(db, asked.sessionId, PERMISSION);
+    expect(linesOf(await talkOf(dm))).toEqual(["look into it", "? permission"]);
+    await work.saidInThread(dm, asked.sessionId, "and the third?");
+    await client.query(
+      `UPDATE pending_requests SET turn_id =
+         (SELECT id FROM turns WHERE session_id = $1 AND sequence = 2)
+       WHERE request_id = $2`,
+      [asked.sessionId, requestId],
+    );
+    expect(linesOf(await talkOf(dm))).toEqual(["look into it"]);
   });
 
   test("pages back through messages and answers with none lost or twice", async () => {
