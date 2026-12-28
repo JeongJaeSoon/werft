@@ -184,6 +184,7 @@ export function dmWork(db: Database, world: World) {
       if (thread === undefined) throw new Error("no thread");
       return {
         messageId: receipt.inputId,
+        turnId,
         topicId: thread.topic_id,
         sessionId: thread.session_id,
       };

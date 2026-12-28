@@ -237,6 +237,24 @@ describe("moving a message of the talk", () => {
     ]);
   });
 
+  test("[보안] to a new thread, which stays its person's own where the agent's notes of the talk were read for it", async () => {
+    const dm = await world.person({ linked: false });
+    const report = await work.askedFor(dm, "check the invoice");
+    await createPostgresTalkToldStore(db).keepTold(report.turnId, {
+      sources: { direct: [], inherited: [], overflow: false },
+      notes: true,
+    });
+    const { topic_id } = await move(dm, report.messageId, report.topicId, {
+      kind: "new_thread",
+    });
+    const { rows } = await client.query(
+      `SELECT s.stays_private FROM sessions s
+       JOIN conversation_topics th ON th.session_id = s.id WHERE th.id = $1`,
+      [topic_id],
+    );
+    expect(rows).toEqual([{ stays_private: true }]);
+  });
+
   test.each(["another thread", "a new thread"])(
     "to %s with its files, which the first thread keeps",
     async (where) => {
