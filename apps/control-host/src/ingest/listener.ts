@@ -14,12 +14,14 @@ import {
   logLinesOf,
   withoutWords,
 } from "@werft-ai/observability";
+import type { CompanyRules } from "@werft-ai/system";
 import { LOG_LINES_BYTES } from "@werft-ai/system/log-forward";
 import {
   type ListenerLogger,
   listenerProblem,
 } from "../api/listener-problem.ts";
 import { attemptLane } from "./attempt-lane.ts";
+import { lineByRules, recordByRules } from "./company-words.ts";
 import {
   conversationTurnLane,
   leaseOf,
@@ -40,6 +42,7 @@ import type {
   Clock,
   ConversationRuntimeLane,
   DropCounter,
+  EngineRecord,
   EngineSink,
   IngestGrant,
   IngestRefusal,
@@ -72,6 +75,8 @@ export interface IngestDeps {
   readonly spansWanted: () => boolean;
   /** Absent where no installed engine writes any. */
   readonly engine?: EngineSink | undefined;
+  /** A workspace's own masking rules; absent, Werft's are the only ones. */
+  readonly companyRules?: (workspaceId: string) => Promise<CompanyRules | null>;
   readonly drops: DropCounter;
   readonly limits: IngestLimits;
   /**
@@ -185,6 +190,12 @@ export function createIngestHandler(
     message: string,
     headers: Record<string, string> = {},
   ) => listenerProblem(deps.logger, status, code, message, headers);
+
+  // One that cannot be read refuses the request: nothing goes unchecked.
+  const rulesOf = async (workspaceId: unknown): Promise<CompanyRules | null> =>
+    typeof workspaceId === "string"
+      ? ((await deps.companyRules?.(workspaceId)) ?? null)
+      : null;
 
   const graceMs = limits.fencedGraceSec * 1000;
   const attempts = attemptLane({
@@ -346,6 +357,7 @@ export function createIngestHandler(
       "werft.session_id": sessionId,
       "werft.attempt_id": attemptId,
     } = span;
+    const rules = await rulesOf(workspaceId);
     for (const record of records) {
       const {
         workspace_id: _workspace,
@@ -353,7 +365,11 @@ export function createIngestHandler(
         attempt_id: _attempt,
         ...worded
       } = withoutWords(record);
-      const line = grant.ownProcess ? record : worded;
+      const line = await lineByRules(rules, grant.ownProcess ? record : worded);
+      if (line === null) {
+        deps.drops.dropped("unread_line", 1);
+        continue;
+      }
       deps.lines.write(
         {
           ...line,
@@ -434,14 +450,21 @@ export function createIngestHandler(
     if (!engine?.wanted(signal) || grant.engine === null)
       return new Response(null, { status: 204 });
     const rewritten = engineRecords(engine, models, grant.engine);
+    const rules = await rulesOf(grant.engine.ids["werft.workspace_id"]);
+    const checked = <T>(records: EngineRecord<T>[]) =>
+      Promise.all(records.map((record) => recordByRules(rules, record)));
     if (signal === "traces")
-      engine.spans(decodeTraceRequest(body).map(rewritten.span));
+      engine.spans(await checked(decodeTraceRequest(body).map(rewritten.span)));
     else if (signal === "logs")
-      for (const log of decodeLogsRequest(body)) engine.log(rewritten.log(log));
+      for (const log of await checked(
+        decodeLogsRequest(body).map(rewritten.log),
+      ))
+        engine.log(log);
     else {
       const { metrics, unread } = decodeMetricsRequest(body);
       if (unread > 0) deps.drops.dropped("unread_metric", unread);
-      for (const metric of metrics) engine.metric(rewritten.metric(metric));
+      for (const metric of await checked(metrics.map(rewritten.metric)))
+        engine.metric(metric);
     }
     return reply(200, {});
   }

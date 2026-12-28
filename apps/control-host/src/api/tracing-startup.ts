@@ -21,7 +21,11 @@ import {
 } from "../ingest/adapters.ts";
 import { withCallNumbers } from "../ingest/call-numbers.ts";
 import type { EngineSink, LineSink } from "../ingest/ports.ts";
-import { type IngestListener, startIngestListener } from "../ingest/start.ts";
+import {
+  type IngestListener,
+  type StartIngestDeps,
+  startIngestListener,
+} from "../ingest/start.ts";
 import type { MonitoringPipeline } from "../monitoring/pipeline.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { conversationRuntimeTokenOf } from "./conversation-runtime.ts";
@@ -84,6 +88,7 @@ export function startTelemetryIngest(
     /** Writes to stdout alone, so nothing said of a request here is sent on. */
     readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
     readonly guard: AmbiguousPathGuard;
+    readonly companyRules: NonNullable<StartIngestDeps["companyRules"]>;
     /** Whether the conversation runtime is on. */
     readonly conversationRuntime: boolean;
     /** Tells a runtime token's own process from another using it. */
@@ -117,6 +122,7 @@ export function startTelemetryIngest(
     engine:
       deps.engine &&
       engineTo({ ...deps.engine, models: () => registeredModels(db) }),
+    companyRules: deps.companyRules,
     drops: new LoggedDropCounter(logger),
     guard: deps.guard,
     logger,

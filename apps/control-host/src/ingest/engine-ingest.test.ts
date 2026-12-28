@@ -3,6 +3,8 @@ import type { MonitoringSignal } from "@werft-ai/contracts";
 import type { IngestSpan, OtlpLog, OtlpMetric } from "@werft-ai/observability";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import type { EngineTelemetry } from "@werft-ai/runtime-core";
+import type { CompanyRules } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import {
   attemptOf,
@@ -213,6 +215,7 @@ function setup(
     signals: options.signals ?? (["logs", "metrics", "traces"] as const),
     content: options.content ?? false,
     modelsRead: true,
+    rules: null as CompanyRules | null,
   };
   const got = {
     spans: [] as IngestSpan[],
@@ -253,6 +256,8 @@ function setup(
       serviceOf: async (token) => (token === "slack" ? "werft-slack" : null),
     },
     drops,
+    companyRules: async (workspaceId) =>
+      workspaceId === attemptOf().workspaceId ? state.rules : null,
     sizes: async () => ({
       maxRequestBytes: 1024 * 1024,
       maxBytesPerMinute: 1024 * 1024,
@@ -287,7 +292,37 @@ function setup(
       statuses.push(await send(signal, said(value)[signal], ...by));
     return statuses;
   };
-  return { state, got, server, lines, drops, turn, lease, send, sendAll };
+  /** A line of the worker's own log. */
+  const sendLine = async (event: string) =>
+    (
+      await handler(
+        new Request("http://ingest.test/v1/logs", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer tok",
+            "content-type": "application/x-ndjson",
+          },
+          body: JSON.stringify({
+            timestamp: "2026-12-28T00:00:00.000Z",
+            level: "info",
+            event,
+            message: "said",
+          }),
+        }),
+      )
+    ).status;
+  return {
+    state,
+    got,
+    server,
+    lines,
+    drops,
+    turn,
+    lease,
+    send,
+    sendAll,
+    sendLine,
+  };
 }
 type HeadersOf = Record<string, string>;
 
@@ -364,6 +399,54 @@ describe("whose it is", () => {
       mine as string,
       theirs as string,
     ]);
+  });
+});
+
+describe("the workspace's own masking rules", () => {
+  const kim = companyRules({ name: "name", regex: /Kim/g });
+  const failing: CompanyRules = {
+    names: new Set(),
+    find: () => Promise.reject(new Error("late")),
+  };
+
+  test("[보안] hide what they find in an engine's words, of every signal", async () => {
+    const at = setup({ content: true });
+    at.state.rules = kim;
+    expect(await at.sendAll()).toEqual([200, 200, 200]);
+    for (const [signal, sent] of Object.entries(at.got)) {
+      const text = JSON.stringify(sent);
+      expect([signal, text.includes("please refund the order of")]).toEqual([
+        signal,
+        true,
+      ]);
+      expect([signal, text.includes("Kim")]).toEqual([signal, false]);
+    }
+  });
+
+  test("[보안] that could not check a record send it without its words", async () => {
+    const at = setup();
+    at.state.rules = failing;
+    expect(await at.sendAll()).toEqual([200, 200, 200]);
+    expect(at.got.spans).toHaveLength(1);
+    at.state.content = true;
+    // The pipeline sends the bare record where the words throw.
+    expect(await at.sendAll()).toEqual([500, 500, 500]);
+  });
+
+  test("[보안] hide what they find in a worker's line, and one they could not check is dropped", async () => {
+    const at = setup();
+    at.state.rules = companyRules({ name: "staff", regex: /staff-\d+/g });
+    expect(await at.sendLine("worker.staff-17")).toBe(204);
+    expect(await at.sendLine("worker.ready")).toBe(204);
+    expect(at.lines).toMatchObject([
+      { level: "info", session_id: SESSION },
+      { event: "worker.ready", session_id: SESSION },
+    ]);
+    expect(JSON.stringify(at.lines)).not.toContain("staff-17");
+    at.state.rules = failing;
+    expect(await at.sendLine("worker.ready")).toBe(204);
+    expect(at.lines).toHaveLength(2);
+    expect(at.drops.counts).toMatchObject({ unread_line: 1 });
   });
 });
 

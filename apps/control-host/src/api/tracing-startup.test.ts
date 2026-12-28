@@ -45,6 +45,7 @@ describe("startTelemetryIngest", () => {
         }),
         logger: createLogger({ sinks: [sink] }),
         guard: ambiguousPathGuard({ info: () => {} }),
+        companyRules: async () => null,
         conversationRuntime: options.conversationRuntime,
         port: 0,
       },

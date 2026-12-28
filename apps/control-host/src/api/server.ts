@@ -2322,6 +2322,7 @@ const ingestListener = startTelemetryIngest(
     engine: monitoringPipeline.engine,
     logger: monitoringPipeline.local,
     guard: ambiguousPaths,
+    companyRules: (workspaceId) => companyMasking.rulesOf({ workspaceId }),
     conversationRuntime,
     runtimeEnrollment,
   },
