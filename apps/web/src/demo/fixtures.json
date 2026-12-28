@@ -38,14 +38,7 @@
           "include_content": false,
           "updated_at": "2026-12-10T02:10:00.000Z"
         },
-        "engines": [
-          {
-            "engine": "claude_agent_sdk",
-            "name": "Claude Code",
-            "beta_signals": ["traces"],
-            "connection": null
-          }
-        ]
+        "engines": []
       }
     },
     "/v1/auth/me": {
