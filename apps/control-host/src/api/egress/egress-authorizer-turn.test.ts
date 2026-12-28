@@ -48,7 +48,7 @@ import {
  */
 
 // Built here so no literal reads as a credential.
-const BEARER = ["conversation", "turn", "authorizer", "bearer"].join("-");
+const BEARER = crypto.randomUUID();
 const WORKSPACE = "00000000-0000-4000-8000-0000000000c4";
 const MODEL = TEST_MODEL;
 const LIMITS = { model: MODEL, maxTokens: 128, maxRequestBytes: 2_048 };

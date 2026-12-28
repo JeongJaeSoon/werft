@@ -7,7 +7,6 @@ import {
   test,
 } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import {
@@ -676,23 +675,6 @@ describe("settled turns read from their totals, as a count over every turn", () 
         [kept.rows[0]?.bytes ?? 0],
       );
     }
-  });
-
-  test("the migration's backfill counts the turns already there", async () => {
-    await everyKind(await session());
-    const folder = join(import.meta.dir, "../../migrations");
-    const file = readdirSync(folder).find((name) =>
-      name.endsWith("_turn_settled_totals.sql"),
-    );
-    const statement = readFileSync(join(folder, String(file)), "utf8")
-      .split("--> statement-breakpoint")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith('INSERT INTO "turn_settled_totals"'));
-    expect(statement).toBeDefined();
-    await client.exec("DELETE FROM turn_settled_totals");
-    expect(await fromTotals(BOUNDS)).toEqual([]);
-    await client.exec(String(statement));
-    await expectSame();
   });
 
   test("a bound the totals cannot answer exactly is refused, not read", async () => {

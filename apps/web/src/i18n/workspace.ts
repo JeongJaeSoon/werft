@@ -33,10 +33,13 @@ export const workspaceKo = {
   "workspace.channelReadingSaved": "Slack 채널 읽기를 저장했습니다.",
   "workspace.channelSearch": "공개 채널 검색",
   "workspace.channelSearchLabel": "들어가지 않은 공개 채널에서도 찾기",
+  "workspace.channelSearchDescription":
+    "Slack에서 에이전트를 부르면, 에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 들어간 채널의 글은 이 설정과 관계없이 읽습니다.",
   "workspace.channelSearchHint":
-    "Slack에서 멘션하거나 DM을 보내면 에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다. 에이전트마다 따로 끌 수도 있습니다.",
-  "workspace.channelSearchApproval":
-    "검색 권한이 없는 Slack 앱은 켠 뒤에 앱마다 한 번 더 승인해야 검색합니다. 승인하기 전에도 나머지 기능은 그대로 동작합니다.",
+    "끄면 모든 에이전트가 자기가 들어간 채널만 읽습니다. 다른 회사와 공유한 채널, 게스트의 글, 에이전트를 꺼 둔 채널은 켜도 찾지 않습니다.",
+  "workspace.channelSearchNeeds": "다시 승인해야 하는 앱 {count}개",
+  "workspace.channelSearchNeedsHint":
+    "{apps}. Slack에 검색 권한을 더해야 합니다. 승인하기 전에는 들어간 채널만 읽습니다.",
   "workspace.channelSearchSaved": "공개 채널 검색을 저장했습니다.",
   "workspace.switchOn": "켜짐",
   "workspace.switchOff": "꺼짐",
@@ -264,11 +267,14 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.channelReadingSaved": "Saved Slack channel reading.",
   "workspace.channelSearch": "Public channel search",
   "workspace.channelSearchLabel":
-    "Also search public channels agents are not in",
+    "Search public channels agents haven't joined",
+  "workspace.channelSearchDescription":
+    "When someone calls an agent in Slack, it can also find messages in public channels it hasn't joined. It reads the channels it has joined either way.",
   "workspace.channelSearchHint":
-    "Mentioned or sent a DM in Slack, an agent also finds posts in public channels it is not in. While off, agents read only the channels they are in. It can also be turned off for one agent.",
-  "workspace.channelSearchApproval":
-    "Once this is on, each Slack app without the search permission must be approved one more time before it searches. Everything else works as before until then.",
+    "When off, every agent reads only the channels it has joined. Even when on, it skips channels shared with other companies, guests' messages and channels where the agent is turned off.",
+  "workspace.channelSearchNeeds": "Apps that need approval again: {count}",
+  "workspace.channelSearchNeedsHint":
+    "{apps}. Slack needs to grant a search permission. Until then they read only the channels they have joined.",
   "workspace.channelSearchSaved": "Saved public channel search.",
   "workspace.switchOn": "On",
   "workspace.switchOff": "Off",
@@ -497,11 +503,14 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.channelReadingRange": "1から{max}までの整数で入力してください。",
   "workspace.channelReadingSaved": "Slack チャンネルの読み取りを保存しました。",
   "workspace.channelSearch": "公開チャンネルの検索",
-  "workspace.channelSearchLabel": "参加していない公開チャンネルからも探す",
+  "workspace.channelSearchLabel": "参加していない公開チャンネルも検索",
+  "workspace.channelSearchDescription":
+    "Slack でエージェントを呼び出すと、エージェントが参加していない公開チャンネルの投稿も探して回答します。参加しているチャンネルの投稿は、この設定に関係なく読みます。",
   "workspace.channelSearchHint":
-    "Slack でメンションするか DM を送ると、エージェントは参加していない公開チャンネルの投稿も探して答えます。オフにすると、参加しているチャンネルだけを読みます。エージェントごとにオフにすることもできます。",
-  "workspace.channelSearchApproval":
-    "検索の権限がない Slack アプリは、オンにしたあとにアプリごとにもう一度承認すると検索できます。承認前でも、ほかの機能はそのまま使えます。",
+    "オフにすると、すべてのエージェントが参加しているチャンネルだけを読みます。オンでも、他社と共有しているチャンネル、ゲストの投稿、エージェントをオフにしたチャンネルは検索しません。",
+  "workspace.channelSearchNeeds": "再承認が必要なアプリ {count} 件",
+  "workspace.channelSearchNeedsHint":
+    "{apps}。Slack で検索の権限を追加する必要があります。承認するまでは、参加しているチャンネルだけを読みます。",
   "workspace.channelSearchSaved": "公開チャンネルの検索を保存しました。",
   "workspace.switchOn": "オン",
   "workspace.switchOff": "オフ",

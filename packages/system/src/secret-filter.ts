@@ -1,0 +1,370 @@
+/**
+ * The one way Werft looks for secrets in a text. The rules and the search are
+ * `@94soon/secret-filter`'s, with Werft's own rules beside them; every place
+ * that hides or refuses a secret asks here and says what the answer is for.
+ *
+ * Imports only files beside it and the package, so the egress proxy, whose
+ * image holds no other package of the repository, copies them in.
+ */
+import {
+  Filter,
+  type FindOptions,
+  type Found,
+  SecretFilterError,
+} from "@94soon/secret-filter";
+import { WERFT_RULES } from "./secret-rules.ts";
+import { valuesAfterNames } from "./values-after-names.ts";
+
+export { type Found, SecretFilterError };
+export type SecretFilterErrorCode = SecretFilterError["code"];
+
+/**
+ * What the search is for, and so how sure a finding has to be:
+ *
+ * - `shapes`: a value that its shape alone gives away. For what an agent
+ *   reads, where `password: ...` in a document is prose.
+ * - `answer`: also the value of a setting with a telling name, and the random
+ *   ones that follow it. For what a person reads: the rest of the text stays
+ *   as it was written.
+ * - `log`: also what may be the login of an address or follow `Bearer`.
+ * - `code`: every shape, and whatever a rule of gitleaks finds. For what goes
+ *   to a repository or comes from one and is refused whole: a push, a pull
+ *   request, a skill. The value of a setting alone is no reason there:
+ *   `token: input.token` is code.
+ * - `file`: the same and the value of a setting. For a file an agent sends.
+ */
+export type SecretUse = "shapes" | "answer" | "log" | "file" | "code";
+
+export type FindSecretsOptions = {
+  /**
+   * Only for a file, and never the name its author gave it: the package skips
+   * some names as a whole, such as those of lock files.
+   */
+  readonly path?: string;
+  /** In place of `INLINE_LIMIT_MS`, where nothing else waits on the thread. */
+  readonly timeLimitMs?: number;
+};
+
+/**
+ * The most work one search, or all that `inOneLimit` holds, does on the thread
+ * it runs on. An ordinary text of 40 KB takes some 2 ms. Time the thread stood
+ * still, waiting for a CPU, is not counted: it says nothing of the text.
+ */
+export const INLINE_LIMIT_MS = 30;
+/** For a whole file or known values, on a thread that serves no requests. */
+export const FILE_LIMIT_MS = 5_000;
+/**
+ * No text this short takes long whatever it holds. One that does was held up
+ * by the machine, and is waited for.
+ */
+const SHORT_TEXT = 4 * 1024;
+const SHORT_TEXT_LIMIT_MS = 1_000;
+/** How often a search that was held up by the machine is made in all. */
+const TRIES = 4;
+/** What the package takes at most; to hand it more only costs the copy. */
+const MOST_LENGTH = 16 * 1024 * 1024;
+
+const USES: Record<SecretUse, (item: Found) => boolean> = {
+  shapes: (item) => item.class === "key",
+  answer: (item) => item.class !== "guess",
+  log: (item) => item.class !== "guess" || item.origin === "config",
+  file: (item) => item.origin === "gitleaks" || item.class !== "guess",
+  // `bearer-value` takes any characters, those of a pattern that reads the
+  // header included; the package's own `bearer-token` is there beside it.
+  code: (item) =>
+    item.origin === "gitleaks" ||
+    (item.class === "key" && item.rule !== "bearer-value"),
+};
+
+/**
+ * `item` under the name gitleaks finds it by. Parts of its `generic-api-key`
+ * are rules of their own here, and an ignore file knows the one name alone.
+ */
+const asOfGitleaks = (item: Found): Found =>
+  /^generic-(?:joined-|id-value$)/.test(item.rule)
+    ? { ...item, rule: "generic-api-key", origin: "gitleaks" }
+    : item;
+
+let held: Filter | undefined;
+let literalFilter: Filter | undefined;
+
+function filterOfWerft(): Filter {
+  if (held === undefined) {
+    held = new Filter(WERFT_RULES);
+    // A rule is prepared when a text first holds one of its words. The list of
+    // them has most, so that no text pays for it out of its own time.
+    held.find(WERFT_RULES);
+  }
+  return held;
+}
+
+let shared: { left: number } | undefined;
+
+/**
+ * Runs `run` with one limit for all the searches it makes that name none of
+ * their own, for a value of many texts. Past it they throw as one search does.
+ */
+export function inOneLimit<T>(run: () => T, limitMs = INLINE_LIMIT_MS): T {
+  if (shared !== undefined) return run();
+  shared = { left: limitMs };
+  try {
+    return run();
+  } finally {
+    shared = undefined;
+  }
+}
+
+function searchInline(text: string, options: FindOptions): Found[] {
+  if (text.length > MOST_LENGTH) {
+    throw new SecretFilterError("INPUT_TOO_LARGE", "the text is too long");
+  }
+  const by = filterOfWerft();
+  const budget = shared ?? { left: INLINE_LIMIT_MS };
+  for (let tries = 1; ; tries++) {
+    if (budget.left <= 0) {
+      throw new SecretFilterError("TIME_LIMIT", "no time is left for the text");
+    }
+    // The package goes by the clock on the wall, so a stop of the machine runs
+    // it out too. What the thread worked meanwhile tells the two apart.
+    const limit =
+      text.length <= SHORT_TEXT
+        ? Math.max(SHORT_TEXT_LIMIT_MS, budget.left)
+        : budget.left;
+    const before = threadWorkMs();
+    try {
+      return search(by, text, { ...options, timeLimitMs: limit });
+    } catch (error) {
+      const heldUp = ranOutOfTime(error) && threadWorkMs() - before < limit / 2;
+      if (!heldUp || tries === TRIES) throw error;
+    } finally {
+      budget.left -= threadWorkMs() - before;
+    }
+  }
+}
+
+function threadWorkMs(): number {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1_000;
+}
+
+export const ranOutOfTime = (error: unknown): boolean =>
+  error instanceof SecretFilterError && error.code === "TIME_LIMIT";
+
+/** One call of `findSecrets`, for another thread to make. */
+export type SecretQuery = {
+  readonly text: string;
+  readonly use: SecretUse;
+  readonly path?: string;
+};
+
+/** What another thread found, for `findSecrets` to answer from. */
+export class FoundElsewhere {
+  readonly #found = new Map<string, Found[]>();
+
+  #keyOf = ({ text, use, path = "" }: SecretQuery) =>
+    `${use}\n${path}\n${text}`;
+
+  add(query: SecretQuery, found: Found[]): void {
+    this.#found.set(this.#keyOf(query), found);
+  }
+
+  of(query: SecretQuery): Found[] | undefined {
+    return this.#found.get(this.#keyOf(query));
+  }
+}
+
+let elsewhere: { found: FoundElsewhere; missing: SecretQuery[] } | undefined;
+
+/**
+ * Runs `run` with every search it makes answered from `found`, and none made
+ * here. Gives its value only when `found` had them all; else what it lacks,
+ * and whatever `run` made of the gaps is dropped, an error included.
+ */
+export function answeredFrom<T>(
+  found: FoundElsewhere,
+  run: () => T,
+): { readonly value: T } | { readonly missing: readonly SecretQuery[] } {
+  const missing: SecretQuery[] = [];
+  const outer = elsewhere;
+  elsewhere = { found, missing };
+  try {
+    const value = run();
+    return missing.length === 0 ? { value } : { missing };
+  } catch (error) {
+    if (missing.length === 0) throw error;
+    return { missing };
+  } finally {
+    elsewhere = outer;
+  }
+}
+
+/**
+ * The secrets in `text`, by their place. A text that could not be checked
+ * throws `SecretFilterError`: it may hold secrets, so nobody may take that for
+ * an empty answer.
+ */
+export function findSecrets(
+  text: string,
+  use: SecretUse,
+  { path, timeLimitMs }: FindSecretsOptions = {},
+): Found[] {
+  // A rule may go by the path alone, whatever the file holds.
+  if (text === "" && path === undefined) return [];
+  const where: { path?: string } = path === undefined ? {} : { path };
+  if (elsewhere !== undefined && timeLimitMs === undefined) {
+    const query = { text, use, ...where };
+    const known = elsewhere.found.of(query);
+    if (known === undefined) elsewhere.missing.push(query);
+    return known ?? [];
+  }
+  const found = (
+    timeLimitMs === undefined
+      ? searchInline(text, where)
+      : search(filterOfWerft(), text, { ...where, timeLimitMs })
+  ).map(asOfGitleaks);
+  const tokens = byStart(found.filter(({ rule }) => NARROWER[rule]));
+  const taken = found.filter(
+    (item) => USES[use](item) && !echoes(item, tokens),
+  );
+  if (use !== "answer" && use !== "log") return taken;
+  const sorted = byStart(taken);
+  const others: Found[] = [];
+  let line = 1;
+  let lineEnd = text.indexOf("\n");
+  for (const place of valuesAfterNames(text, sorted)) {
+    while (lineEnd !== -1 && lineEnd < place.start) {
+      line += 1;
+      lineEnd = text.indexOf("\n", lineEnd + 1);
+    }
+    others.push({
+      ...place,
+      rule: "value-after-name",
+      name: "Random characters behind a secret name",
+      class: "assigned",
+      origin: "config",
+      line,
+    });
+  }
+  return others.length === 0 ? taken : byStart([...sorted, ...others]);
+}
+
+export const byStart = (found: readonly Found[]): Found[] =>
+  [...found].sort((a, b) => a.start - b.start);
+
+/** Those of `sorted` that start in `[start, end)`, without reading the rest. */
+export function* startingIn(
+  sorted: readonly Found[],
+  { start, end }: Place,
+): Generator<Found> {
+  let low = 0;
+  for (let high = sorted.length; low < high; ) {
+    const middle = (low + high) >> 1;
+    if ((sorted[middle]?.start ?? 0) < start) low = middle + 1;
+    else high = middle;
+  }
+  for (let at = low; at < sorted.length; at++) {
+    const item = sorted[at];
+    if (item === undefined || item.start >= end) return;
+    yield item;
+  }
+}
+
+/** For the tokens of Werft, the rules that may name a place inside theirs. */
+const NARROWER: Readonly<Record<string, readonly string[]>> = {
+  "werft-token": ["werft-token", "vendor-length"],
+  "werft-mcp-grant": ["werft-mcp-grant"],
+  "vendor-length": [],
+};
+
+/**
+ * Whether `item` is only the wider place of a token of Werft that `tokens` also
+ * has by itself. The package reads an encoded address a second time, decoded,
+ * and then names all of the address; the token reads the same in both. An npm
+ * token with `_` and a word behind it reads as one of Werft's to its end.
+ */
+function echoes(item: Found, tokens: readonly Found[]): boolean {
+  const narrower = NARROWER[item.rule] ?? [];
+  if (narrower.length === 0) return false;
+  for (const other of startingIn(tokens, item)) {
+    if (
+      narrower.includes(other.rule) &&
+      other.end <= item.end &&
+      other.end - other.start < item.end - item.start
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Where `text` holds one of `literals`, as given or encoded, and nothing by a
+ * rule. Throws as `findSecrets` does.
+ */
+export function findLiterals(
+  text: string,
+  literals: readonly string[],
+): Found[] {
+  if (text === "" || literals.length === 0) return [];
+  literalFilter ??= new Filter(["title = 'no rules'"]);
+  return search(literalFilter, text, {
+    literals: [...literals],
+    timeLimitMs: FILE_LIMIT_MS,
+  });
+}
+
+function search(by: Filter, text: string, options: FindOptions): Found[] {
+  try {
+    return by.find(text, options);
+  } catch (error) {
+    // The next call gets a new instance of the filter, so one more try is
+    // worth it. Any other error says the same again.
+    if (error instanceof SecretFilterError && error.code === "CRASH") {
+      return by.find(text, options);
+    }
+    throw error;
+  }
+}
+
+// The endings that a rule for certain files looks for.
+const RULE_ENDINGS = /(?:\.php|\.tf|\.hcl|\.ya?ml|\.p12|\.pfx|nuget\.config)$/i;
+
+/**
+ * The `path` to search a file by: a name of ours with the ending a rule may go
+ * by, and none for any other file. Its own name would let whoever wrote it
+ * choose one that the filter skips.
+ */
+export function rulePathOf(path: string): { path?: string } {
+  const ending = RULE_ENDINGS.exec(path)?.[0];
+  if (ending === undefined) return {};
+  return { path: ending.startsWith(".") ? `f${ending}` : ending };
+}
+
+export type Place = Pick<Found, "start" | "end">;
+
+/**
+ * `text` with each found secret replaced, those that overlap as one place. In
+ * place of the package's own `mask`, which is slower when there are many.
+ */
+export function replaceSecrets(
+  text: string,
+  found: readonly Found[],
+  replacement: (place: Place) => string,
+): string {
+  const places: { start: number; end: number }[] = [];
+  for (const { start, end } of byStart(found)) {
+    const last = places.at(-1);
+    if (last !== undefined && start < last.end) {
+      last.end = Math.max(last.end, end);
+    } else {
+      places.push({ start, end });
+    }
+  }
+  let shown = "";
+  let from = 0;
+  for (const place of places) {
+    shown += text.slice(from, place.start) + replacement(place);
+    from = place.end;
+  }
+  return shown + text.slice(from);
+}

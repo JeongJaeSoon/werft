@@ -11,7 +11,7 @@ import {
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { REDACTED, REPLACEMENT } from "@werft-ai/system";
+import { REPLACEMENT } from "@werft-ai/system";
 import { testCaller } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
@@ -1912,7 +1912,7 @@ describe("a call the engine asks a person for", () => {
       expect(h.control.approvalsAsked[0]?.shownHash).toBe(
         approvalInputHash("mcp__github__submit_review", {
           ...review,
-          body: `https://${REDACTED}@example.com/${REPLACEMENT}`,
+          body: `https://[Hidden value]:x@example.com/${REPLACEMENT}`,
         }),
       );
     });
@@ -1936,8 +1936,8 @@ describe("a call the engine asks a person for", () => {
         inputs: { target: value },
       });
       expect(h.control.approvalsAsked[0]?.shownHash).toBeNull();
+      expect(hint?.includes(value)).toBe(false);
       expect(hint).toMatch(/: inputs holds .*do not repeat it.*on GitHub/);
-      expect(hint).not.toContain(value);
       expect(h.dispatches).toEqual([]);
     });
   });

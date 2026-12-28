@@ -1,14 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync } from "node:fs";
 import {
-  type JournalEntry,
+  readBaseline,
   readJournal,
   stamp,
   stampOf,
 } from "./migration-journal.ts";
-
-/** The last migration that has a number; every later one is named by its time. */
-export const LAST_NUMBERED = "0734_session_found_by_search";
 
 const ADD = "make one with `bun run --cwd packages/db db:generate`";
 
@@ -18,56 +14,46 @@ export function migrationFolderProblems(
   now = new Date(),
 ): string[] {
   const problems: string[] = [];
+  const baseline = readBaseline(folder);
   const entries = readJournal(folder);
-  const files = readdirSync(folder)
-    .filter((file) => file.endsWith(".sql"))
-    .map((file) => file.slice(0, -".sql".length));
-  const listed = new Set(entries.map(({ tag }) => tag));
-  for (const tag of files.filter((tag) => !listed.has(tag))) {
+  const listed = new Set([
+    "baseline.json",
+    ...entries.map(({ tag }) => `${tag}.sql`),
+  ]);
+  for (const file of readdirSync(folder)) {
+    if (listed.has(file)) continue;
     problems.push(
-      `${tag}.sql: its name does not start with a time, and the numbered list is closed; ${ADD}`,
+      file.endsWith(".sql")
+        ? `${file}: its name does not start with a time; ${ADD}`
+        : `${file}: nothing reads it; ${ADD}`,
     );
   }
-  for (const file of readdirSync(join(folder, "meta"))) {
-    if (file !== "_journal.json") {
-      problems.push(`meta/${file}: nothing reads it; ${ADD}`);
-    }
+  if (!entries.some(({ tag }) => tag === baseline.tag)) {
+    problems.push(`${baseline.tag}: sql file is missing`);
   }
-
-  const { entries: numbered } = JSON.parse(
-    readFileSync(join(folder, "meta/_journal.json"), "utf8"),
-  ) as { entries: JournalEntry[] };
-  const last = numbered.at(-1);
-  if (last?.tag !== LAST_NUMBERED) {
-    problems.push(
-      `meta/_journal.json ends at ${last?.tag}, not at ${LAST_NUMBERED}: the numbered list is closed; ${ADD}`,
-    );
-  }
-  entries.forEach((entry, index) => {
+  const start = stampOf(baseline.tag) ?? Number.NaN;
+  entries.forEach(({ tag, when }, index) => {
     const previous = entries[index - 1];
-    if (!files.includes(entry.tag)) {
-      problems.push(`${entry.tag}: sql file is missing`);
-    }
-    // A build of the last numbered release takes the applied rows in the order
-    // of their times, its own first, so no later migration may sort among them.
-    if (previous && entry.when <= previous.when) {
+    if (when < start) {
+      // The databases that have the baseline's migrations on record would take
+      // it for one of them.
       problems.push(
-        `${entry.tag}: its time is not after ${previous.tag}'s; ${restamp(entry.tag, now)}`,
+        `${tag}: its time is before ${baseline.tag}'s, which every migration comes after; ${restamp(tag, now)}`,
+      );
+    } else if (when === previous?.when) {
+      problems.push(
+        `${tag}: its time is ${previous.tag}'s too; ${restamp(tag, now)}`,
       );
     }
-    const time = stampOf(entry.tag);
-    if (time === undefined) return;
-    if (!/^\d{14}_[a-z0-9_]+$/.test(entry.tag)) {
+    if (!/^\d{14}_[a-z0-9_]+$/.test(tag)) {
       problems.push(
-        `${entry.tag}: a name is a time and then lower-case letters, digits and _`,
+        `${tag}: a name is a time and then lower-case letters, digits and _`,
       );
     }
-    if (stamp(new Date(time)) !== entry.tag.slice(0, 14)) {
-      problems.push(`${entry.tag}: starts with a time that does not exist`);
-    } else if (time > now.getTime()) {
-      problems.push(
-        `${entry.tag}: its time has not come yet; ${restamp(entry.tag, now)}`,
-      );
+    if (stamp(new Date(when)) !== tag.slice(0, 14)) {
+      problems.push(`${tag}: starts with a time that does not exist`);
+    } else if (when > now.getTime()) {
+      problems.push(`${tag}: its time has not come yet; ${restamp(tag, now)}`);
     }
   });
   return problems;

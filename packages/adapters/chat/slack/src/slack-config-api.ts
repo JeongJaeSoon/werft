@@ -5,13 +5,35 @@ import {
   type SlackUser,
   type SurfaceChannelKind,
   slackChannelSharesOf,
-  slackPermalinkSchema,
 } from "@werft-ai/contracts";
 import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
 import { z } from "zod";
 import { rateLimitedBy, SlackApiError } from "./slack-api-error.ts";
+import {
+  botOf,
+  channelAboutAnswer,
+  channelHistoryAnswer,
+  channelMembersAnswer,
+  channelNamedAnswer,
+  conversationInfoAnswer,
+  listChannelsAnswer,
+  listPeopleAnswer,
+  listUsersAnswer,
+  namedConversationAnswer,
+  openedDmAnswer,
+  permalinkAnswer,
+  searchAnswer,
+  slackId,
+  slackMember,
+  threadRepliesAnswer,
+  userImageAnswer,
+  userInfoAnswer,
+  userOf,
+  userTimeZoneAnswer,
+} from "./slack-bot-answers.ts";
 import { threadOfPermalink } from "./slack-message-place.ts";
 import { postWithFiles } from "./slack-post-files.ts";
+import { slackMaskedCall } from "./slack-secret-mask.ts";
 import {
   type SlackThreadApi,
   type SlackThreadMessage,
@@ -91,7 +113,6 @@ export interface SlackInstallApi {
   botIdentity(botToken: string): Promise<SlackBotIdentity>;
 }
 
-const slackId = z.string().regex(/^[A-Z0-9]{1,64}$/);
 const opaque = z.string().regex(/^[\x21-\x7e]{1,4096}$/);
 
 const rotateAnswer = z.object({
@@ -204,6 +225,9 @@ export function slackCaller(options?: SlackApiOptions) {
   ): Promise<T> {
     const form = init.body instanceof FormData;
     const json = !form && !(init.body instanceof URLSearchParams);
+    const jsonBody = json
+      ? JSON.stringify(await slackMaskedCall(init.body))
+      : "";
     let response: Response;
     try {
       response = await fetchImpl(`${apiUrl}/${method}`, {
@@ -223,7 +247,7 @@ export function slackCaller(options?: SlackApiOptions) {
           init.body instanceof FormData
             ? init.body
             : json
-              ? JSON.stringify(init.body)
+              ? jsonBody
               : init.body.toString(),
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -289,7 +313,11 @@ function slackSender(options?: SlackApiOptions) {
     method: string,
     botToken: string,
     body: Record<string, unknown>,
+    personsWords = false,
   ): Promise<SlackSendResponse> {
+    const sent = JSON.stringify(
+      personsWords ? body : await slackMaskedCall(body),
+    );
     let response: Response;
     try {
       response = await fetchImpl(`${apiUrl}/${method}`, {
@@ -298,7 +326,7 @@ function slackSender(options?: SlackApiOptions) {
           Authorization: `Bearer ${botToken}`,
           "Content-Type": "application/json; charset=utf-8",
         },
-        body: JSON.stringify(body),
+        body: sent,
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
@@ -700,6 +728,8 @@ export interface SlackBotSender {
         event_type: string;
         event_payload: Record<string, string>;
       };
+      /** A person's own words, posted under their name and left as written. */
+      personsWords?: true;
     },
   ): Promise<SlackSendResponse>;
   /**
@@ -767,203 +797,6 @@ export type SlackSendResponse = {
   /** The parsed JSON body, or null when there was none or it did not parse. */
   body: unknown;
 };
-
-const userImageAnswer = z.object({
-  user: z.object({
-    profile: z.object({ image_48: z.url().optional() }).optional(),
-  }),
-});
-
-const userTimeZoneAnswer = z.object({
-  user: z.object({ tz: z.string().min(1).max(128).nullish() }),
-});
-
-const userInfoAnswer = z.object({
-  user: z.object({
-    id: slackId,
-    team_id: slackId,
-    is_restricted: z.boolean().optional(),
-    is_ultra_restricted: z.boolean().optional(),
-    is_stranger: z.boolean().optional(),
-    is_external: z.boolean().optional(),
-    is_bot: z.boolean().optional(),
-    deleted: z.boolean().optional(),
-  }),
-});
-
-/** The kind flags of a Slack user object, as Slack sent them. */
-const userOf = (user: z.infer<typeof userInfoAnswer>["user"]): SlackUser => ({
-  id: user.id,
-  team_id: user.team_id,
-  ...(user.is_restricted === undefined
-    ? {}
-    : { is_restricted: user.is_restricted }),
-  ...(user.is_ultra_restricted === undefined
-    ? {}
-    : { is_ultra_restricted: user.is_ultra_restricted }),
-  ...(user.is_stranger === undefined ? {} : { is_stranger: user.is_stranger }),
-  ...(user.is_external === undefined ? {} : { is_external: user.is_external }),
-  ...(user.is_bot === undefined ? {} : { is_bot: user.is_bot }),
-  ...(user.deleted === undefined ? {} : { deleted: user.deleted }),
-});
-
-const listPeopleAnswer = z.object({
-  members: z.array(userInfoAnswer.shape.user),
-  response_metadata: z
-    .object({ next_cursor: z.string().max(4096).optional() })
-    .optional(),
-});
-
-const slackMember = z.object({
-  id: slackId,
-  team_id: slackId,
-  name: z.string().min(1).max(255),
-  real_name: z.string().max(255).optional(),
-  profile: z
-    .object({ display_name: z.string().max(255).optional() })
-    .optional(),
-  is_bot: z.boolean().default(false),
-  deleted: z.boolean().default(false),
-});
-
-const botOf = (member: z.infer<typeof slackMember>): SlackWorkspaceBot => ({
-  id: member.id,
-  teamId: member.team_id,
-  name: member.profile?.display_name || member.real_name || member.name,
-  deleted: member.deleted,
-});
-
-const listUsersAnswer = z.object({
-  members: z.array(slackMember),
-  response_metadata: z
-    .object({ next_cursor: z.string().max(4096).optional() })
-    .optional(),
-});
-
-const conversationInfoAnswer = z.object({
-  channel: z.object({
-    is_im: z.boolean().optional(),
-    is_mpim: z.boolean().optional(),
-    is_private: z.boolean().optional(),
-    is_member: z.boolean().optional(),
-    is_archived: z.boolean().optional(),
-    is_ext_shared: z.boolean().optional(),
-    is_pending_ext_shared: z.boolean().optional(),
-    connected_team_ids: z.array(z.string()).optional().catch(undefined),
-    pending_connected_team_ids: z.array(z.string()).optional().catch(undefined),
-  }),
-});
-
-const channelNamedAnswer = z.object({
-  channel: z.object({
-    name: z.string().min(1).max(255),
-    is_private: z.boolean().default(true),
-    is_mpim: z.boolean().optional(),
-  }),
-});
-
-const namedConversationAnswer = z.object({
-  channel: channelNamedAnswer.shape.channel.extend({ id: slackId }),
-});
-
-const permalinkAnswer = z.object({ permalink: slackPermalinkSchema });
-
-const listChannelsAnswer = z.object({
-  channels: z.array(
-    z.object({
-      id: slackId,
-      name: z.string().min(1).max(255),
-      // A missing flag is private: it decides which names reach people who
-      // may not see a private channel.
-      is_private: z.boolean().default(true),
-      is_member: z.boolean().default(false),
-      is_archived: z.boolean().default(false),
-      is_ext_shared: z.boolean().default(false),
-      is_pending_ext_shared: z.boolean().default(false),
-    }),
-  ),
-  response_metadata: z
-    .object({ next_cursor: z.string().max(4096).optional() })
-    .optional(),
-});
-
-const channelMembersAnswer = z.object({
-  members: z.array(slackId).max(1000),
-  response_metadata: z
-    .object({ next_cursor: z.string().max(4096).optional() })
-    .optional(),
-});
-
-const channelHistoryAnswer = z.object({
-  messages: z
-    .array(
-      z.object({
-        ts: z.string().regex(/^[0-9]{1,20}\.[0-9]{1,20}$/),
-        thread_ts: z
-          .string()
-          .regex(/^[0-9]{1,20}\.[0-9]{1,20}$/)
-          .optional(),
-        user: slackId.optional(),
-        bot_id: z.string().max(64).optional(),
-        subtype: z.string().max(64).optional(),
-        text: z.string().optional(),
-      }),
-    )
-    .max(1000),
-  has_more: z.boolean().default(false),
-});
-
-const searchAnswer = z.object({
-  results: z.object({
-    messages: z
-      .array(
-        z.object({
-          team_id: slackId,
-          channel_id: slackId,
-          channel_name: z.string().min(1).max(255).optional(),
-          message_ts: z.string().regex(/^[0-9]{1,20}\.[0-9]{1,20}$/),
-          author_user_id: slackId.optional(),
-          is_author_bot: z.boolean().optional(),
-          content: z.string().optional(),
-          permalink: z.string().max(2048).optional(),
-        }),
-      )
-      .max(1000)
-      .default([]),
-  }),
-});
-
-const channelAboutAnswer = z.object({
-  channel: z.object({
-    name: z.string().min(1).max(255),
-    topic: z.object({ value: z.string() }).optional(),
-    purpose: z.object({ value: z.string() }).optional(),
-  }),
-});
-
-const openedDmAnswer = z.object({
-  channel: z.object({ id: z.string().regex(/^D[A-Z0-9]{2,40}$/) }),
-});
-
-const threadRepliesAnswer = z.object({
-  messages: z
-    .array(
-      z.object({
-        ts: z.string().regex(/^[0-9]{1,20}\.[0-9]{1,20}$/),
-        thread_ts: z.string().optional(),
-        user: slackId.optional(),
-        bot_id: z.string().max(64).optional(),
-        subtype: z.string().max(64).optional(),
-        text: z.string().default(""),
-        files: z.unknown().optional(),
-        x_files: z.unknown().optional(),
-      }),
-    )
-    .max(1000),
-  response_metadata: z
-    .object({ next_cursor: z.string().max(4096).optional() })
-    .optional(),
-});
 
 export function createSlackBotApi(
   options?: SlackApiOptions,
@@ -1413,7 +1246,7 @@ export function createSlackBotApi(
     },
 
     postMessage(botToken, input) {
-      return send("chat.postMessage", botToken, {
+      const body = {
         channel: input.channelId,
         ...slackThreadField(input.threadTs),
         text: input.text,
@@ -1424,7 +1257,8 @@ export function createSlackBotApi(
         link_names: false,
         unfurl_links: false,
         unfurl_media: false,
-      });
+      };
+      return send("chat.postMessage", botToken, body, input.personsWords);
     },
 
     editMessage(botToken, input) {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { slackNoticeVersionSchema } from "@werft-ai/contracts";
-import { type SurfaceOutboxEntry, textLanguage } from "@werft-ai/platform";
+import type { SurfaceOutboxEntry } from "@werft-ai/platform";
+import { textLanguage } from "@werft-ai/system";
 import {
   enqueueSlackChannelNotices,
   slackChannelNoticeDedupeKey,

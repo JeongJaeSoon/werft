@@ -1547,7 +1547,7 @@ describe("startCredentialProxy", () => {
     const server = proxy(withPort.url, up.port, {
       reportDenial: (denial) => reports.push(denial),
     });
-    const sent = ["call", crypto.randomUUID()].join("-");
+    const sent = crypto.randomUUID();
     const searching = JSON.stringify({
       model: "m",
       messages: [],
@@ -1594,7 +1594,7 @@ describe("startCredentialProxy", () => {
     const server = proxy(withPort.url, up.port, {
       reportDenial: (denial) => reports.push(denial),
     });
-    const own = ["call", crypto.randomUUID()].join("-");
+    const own = crypto.randomUUID();
     const refused = await messages(server.port, {
       headers: { "x-api-key": own, "content-encoding": "gzip" },
       body: '{"model":"m","messages":[]}',
@@ -1620,7 +1620,7 @@ describe("startCredentialProxy", () => {
     );
     const server = proxy(withPort.url, up.port);
     const response = await messages(server.port, {
-      headers: { "x-api-key": ["call", crypto.randomUUID()].join("-") },
+      headers: { "x-api-key": crypto.randomUUID() },
       body: JSON.stringify({
         model: "m",
         messages: [],
@@ -1659,7 +1659,7 @@ describe("startCredentialProxy", () => {
     );
     const server = proxy(withPort.url, up.port);
     const response = await messages(server.port, {
-      headers: { "x-api-key": ["call", crypto.randomUUID()].join("-") },
+      headers: { "x-api-key": crypto.randomUUID() },
     });
     expect(response.status).not.toBe(200);
     expect(up.seen).toHaveLength(0);
@@ -9050,14 +9050,15 @@ describe("startCredentialProxy", () => {
       expect(response.headers.get("www-authenticate")).toBeNull();
       expect(response.headers.get("x-account")).toBeNull();
       expect(response.headers.get("mcp-session-id")).toBeNull();
-      expect(JSON.stringify([...response.headers])).not.toContain(value);
+      const headers = JSON.stringify([...response.headers]);
+      expect(headers.includes(value)).toBe(false);
       const next = await call(server.port, TOOLS_CALL);
       expect(next.status).toBe(200);
       expect(await next.json()).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
       expect(up.seen).toHaveLength(2);
       const logged = lines.join("\n");
+      expect(logged.includes(value)).toBe(false);
       expect(logged).toContain('"status":401');
-      expect(logged).not.toContain(value);
     });
 
     test("an upstream 403, 404 or 500 is relayed as before: its status and body, no challenge, never the 401 mark", async () => {

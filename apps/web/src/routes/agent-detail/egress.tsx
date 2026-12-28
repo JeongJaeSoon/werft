@@ -50,6 +50,7 @@ import {
   secretName,
   useAgentSecrets,
 } from "../secrets-data.ts";
+import { dayText } from "../secrets-table.tsx";
 import {
   AllowedBadge,
   AllowRefused,
@@ -127,6 +128,28 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       .map(secretName);
     return names.length === 0 ? null : names.join(", ");
   };
+  // A secret's last use names no address, so only one that goes to this
+  // address alone tells its date.
+  const lastCarried = (host: { host: string; port: number }) =>
+    (secrets.data?.connections ?? [])
+      .filter(
+        ({ overridden, hosts: [only, ...others] }) =>
+          !overridden &&
+          only !== undefined &&
+          others.length === 0 &&
+          sameAddress(only, host),
+      )
+      .flatMap((secret) => secret.last_used_on ?? [])
+      .sort()
+      .at(-1) ?? null;
+  // The access log keeps the address, not which of its rows let a request out.
+  const sharesAddress = (row: EgressDestination) =>
+    items.some(
+      (other) =>
+        other.id !== row.id &&
+        other.kind !== "block" &&
+        (covers(other, row) || covers(row, other)),
+    );
   const scopeOf = (agentId: string | null) =>
     t(
       agentId === null
@@ -173,6 +196,9 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                 <TableHead scope="col">
                   {t("agentEgress.column.secret")}
                 </TableHead>
+                <TableHead scope="col" variant="nowrap">
+                  {t("agentEgress.column.lastUsed")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -182,6 +208,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                   address={addressOf(row.host, row.port)}
                   scope={scopeOf(row.agent_id)}
                   secret={attached((host) => covers(row, host))}
+                  lastUsedOn={row.last_used_on ?? null}
                   badges={
                     <>
                       {row.kind === "block" ? (
@@ -205,6 +232,11 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                     row={row}
                     unnarrowed={narrowsNothing(row, items, true)}
                   />
+                  {row.last_used_on && sharesAddress(row) ? (
+                    <Text as="span" variant="meta">
+                      {t("agentEgress.lastUsed.shared")}
+                    </Text>
+                  ) : null}
                 </AddressRow>
               ))}
               {withSecret.map((host) => (
@@ -213,6 +245,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                   address={addressOf(host.host, host.port)}
                   scope={t("secrets.openedWith")}
                   secret={attached((other) => sameAddress(other, host))}
+                  lastUsedOn={lastCarried(host)}
                 />
               ))}
               {cut.map((row) => (
@@ -221,6 +254,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                   address={addressOf(row.host, row.port)}
                   scope={t("agentEgress.scope.agent")}
                   secret={null}
+                  lastUsedOn={null}
                   badges={<CutBadge />}
                 />
               ))}
@@ -236,17 +270,21 @@ function AddressRow({
   address,
   scope,
   secret,
+  lastUsedOn,
   badges,
   children,
 }: {
   readonly address: string;
   readonly scope: string;
+  /** The date alone; null when no use is recorded. */
+  readonly lastUsedOn: string | null;
   /** The secrets that go with its requests. */
   readonly secret: string | null;
   readonly badges?: ReactNode;
   readonly children?: ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const lastUsed = lastUsedOn === null ? null : dayText(lastUsedOn, locale);
   return (
     <TableRow>
       <TableCell
@@ -256,6 +294,7 @@ function AddressRow({
             facts={[
               scope,
               secret === null ? null : t("secrets.attached", { names: secret }),
+              lastUsed && t("agentEgress.lastUsed", { last: lastUsed }),
             ]}
           />
         }
@@ -272,6 +311,7 @@ function AddressRow({
       <TableCell className="wrap-anywhere whitespace-normal">
         {secret === null ? "—" : <Code>{secret}</Code>}
       </TableCell>
+      <TableCell variant="nowrap">{lastUsed ?? "—"}</TableCell>
     </TableRow>
   );
 }

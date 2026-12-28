@@ -1,16 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import type { UsageSummaryFilter } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "../migrate.ts";
-import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentReleases } from "../schema.ts";
-import { migrationsThrough } from "../testing/migrations-through.ts";
 import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
@@ -350,53 +346,5 @@ describe("1-hour cache writes on the usage breakdown", () => {
     ).toBe(SAFE_MAX);
     expect(await fillCacheHourWrites(db)).toBeGreaterThanOrEqual(1);
     expect(await seed.storedHour(at.sessionId, model)).toBe(SAFE_MAX);
-  });
-});
-
-// The migration run over pairs written before it: they read null, and the
-// replaced trigger sums the 1-hour writes of new pairs. Found by name so a
-// renumbering restack does not break it.
-describe("session_model_usage 1-hour cache migration", () => {
-  let client: PGlite;
-  let before: string | undefined;
-  let through: string | undefined;
-
-  afterAll(async () => {
-    await client.close();
-    for (const folder of [before, through]) {
-      if (folder) rmSync(folder, { recursive: true, force: true });
-    }
-  });
-
-  test("leaves pairs from before it null for the start pass and counts the 1-hour writes of new calls", async () => {
-    const tag = readJournal(MIGRATIONS_FOLDER).find((entry) =>
-      entry.tag.endsWith("_session_model_usage_cache_1h"),
-    )?.tag;
-    if (!tag) throw new Error("1-hour cache migration not found");
-    client = new PGlite();
-    const db = drizzle(client, { schema }) as unknown as Database;
-    before = migrationsThrough(tag, { exclusive: true });
-    await migrate(db, { migrationsFolder: before });
-    await rollupOnly(client);
-    // The seed inserts through today's schema, which names these later columns.
-    await client.exec(
-      "ALTER TABLE sessions ADD COLUMN task_closed_at timestamptz, ADD COLUMN closed_unfinished boolean",
-    );
-    const seed = fixtures(client, db);
-    const owner = randomUUID();
-    const { releaseId } = await seed.release();
-    const userId = randomUUID();
-    const at = await seed.session({ ownerId: owner, userId, releaseId });
-    await seed.call(at, "old", 30, 12);
-
-    through = migrationsThrough(tag);
-    await migrate(db, { migrationsFolder: through });
-    expect(await seed.storedHour(at.sessionId, "old")).toBeNull();
-    await seed.call(at, "new", 30, 12);
-    await seed.call(at, "new", 5, 1);
-    expect(await seed.storedHour(at.sessionId, "new")).toBe(13);
-
-    expect(await fillCacheHourWrites(db)).toBe(1);
-    expect(await seed.storedHour(at.sessionId, "old")).toBe(12);
   });
 });

@@ -6,13 +6,13 @@ import {
   expect,
   test,
 } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  changedSinceTag,
+  changedSince,
   FOLDER,
-  journalChangedSince,
   newest,
   resolveBase,
 } from "../.github/scripts/shipped-migrations.ts";
@@ -22,19 +22,22 @@ const script = join(
   "../.github/scripts/shipped-migrations.ts",
 );
 const first = "0001_a.sql";
-const journalPath = join(FOLDER, "meta/_journal.json");
-const entries = [
-  { idx: 0, version: "7", when: 100, tag: "0001_a", breakpoints: true },
-  { idx: 1, version: "7", when: 200, tag: "0002_b", breakpoints: true },
-];
-
-function journal(list: unknown[]) {
-  writeFileSync(
-    join(dir, journalPath),
-    JSON.stringify({ version: "7", dialect: "postgresql", entries: list }),
-  );
-}
+const timed = "20270101000000_b.sql";
 const body = "-- one comment\nCREATE TABLE a (id int);";
+const second = "CREATE TABLE b (id int);";
+const later = "20270103000000_c.sql";
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+/** What baseline.json has to say of the two migrations v0.10.0 shipped. */
+const replaced = [
+  { tag: "0001_a", when: 100, hash: sha256(body) },
+  {
+    tag: "20270101000000_b",
+    when: Date.UTC(2027, 0, 1),
+    hash: sha256(second),
+  },
+];
 
 let dir: string;
 
@@ -50,43 +53,59 @@ function put(name: string, text: string) {
   writeFileSync(join(dir, FOLDER, name), text);
 }
 
+function remove(name: string) {
+  rmSync(join(dir, FOLDER, name), { recursive: true });
+}
+
 function run(...extra: string[]) {
   return Bun.spawnSync(["bun", script, dir, ...extra], { stderr: "pipe" });
 }
+
+/** Puts the baseline in place of the migrations v0.10.0 shipped. */
+function putBaseline(migrations: unknown[] = replaced) {
+  for (const old of [first, timed, "meta"]) remove(old);
+  put("20270102000000_baseline.sql", `${body}\n${second}`);
+  put(
+    "baseline.json",
+    JSON.stringify({ tag: "20270102000000_baseline", migrations }),
+  );
+}
+
+const problem = (path: string, what: string, ref: string) =>
+  `이미 실린 migration은 고치지 말고 새 migration을 더하라: ${FOLDER}/${path} (${what}) (기준 ${ref})`;
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "shipped-migrations-"));
   git("init", "-q");
   mkdirSync(join(dir, FOLDER, "meta"), { recursive: true });
-  put(first, body);
-  put("0002_b.sql", "CREATE TABLE b0 (id int);");
-  journal(entries);
+  put(first, "stale");
+  put(timed, second);
+  put(
+    "meta/_journal.json",
+    JSON.stringify({ entries: [{ idx: 0, when: 100, tag: "0001_a" }] }),
+  );
   git("add", ".");
   git("commit", "-q", "-m", "ship");
-  git("tag", "v0.9.0");
   // An older tag with other bytes must not be the one compared with.
-  put(first, "stale");
-  git("commit", "-qam", "stale");
-  git("tag", "v0.10.0");
+  git("tag", "v0.9.0");
   put(first, body);
-  git("commit", "-qam", "same again");
+  git("commit", "-qam", "ship again");
   git("tag", "v0.10.0-rc.1");
-  git("tag", "-d", "v0.10.0");
-  git("tag", "v0.10.0", "HEAD");
-  // main moved on past the tag: a file and a journal entry only main has.
-  put("0003_c.sql", "CREATE TABLE c (id int);");
-  journal([
-    ...entries,
-    { idx: 2, version: "7", when: 300, tag: "0003_c", breakpoints: true },
-  ]);
+  git("tag", "v0.10.0");
+  git("checkout", "-q", "-b", "before");
+  // main moved on past the tag: the baseline, and a file only main has.
+  git("checkout", "-q", "-b", "after");
+  putBaseline();
+  put(later, "CREATE TABLE c (id int);");
   git("add", ".");
   git("commit", "-q", "-m", "main past the tag");
-  git("branch", "main-base");
+  git("checkout", "-q", "before");
 });
 
 function reset() {
-  git("checkout", "-q", "--", ".");
+  git("reset", "-q", "--hard");
   git("clean", "-qfd");
+  git("checkout", "-q", "before");
 }
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -101,54 +120,109 @@ describe("shipped-migrations.ts", () => {
     expect(newest([])).toBeUndefined();
   });
 
-  test("passes while the shipped bytes are the same, and for a new file", () => {
-    put("0004_new.sql", "CREATE TABLE d (id int);");
-    expect(run().exitCode).toBe(0);
-    expect(run("--base", "main-base").exitCode).toBe(0);
-    expect(changedSinceTag(dir, "v0.10.0")).toEqual([]);
-  });
-
   test("one changed character in a comment fails, and restoring it passes", () => {
     put(first, body.replace("one", "two"));
     const red = run();
     expect(red.exitCode).toBe(1);
-    expect(red.stderr.toString()).toContain(
-      `이미 실린 migration은 고치지 말고 새 migration을 더하라: ${FOLDER}/${first}`,
+    expect(red.stderr.toString().trim()).toBe(
+      problem(first, "바이트가 다름", "v0.10.0"),
     );
-    expect(red.stderr.toString()).toContain("(기준 v0.10.0)");
     put(first, body);
     expect(run().exitCode).toBe(0);
   });
 
-  test("a trailing newline fails", () => {
+  test("a trailing newline and a deleted file fail", () => {
     put(first, `${body}\n`);
-    expect(changedSinceTag(dir, "v0.10.0")).toHaveLength(1);
+    remove(timed);
+    expect(changedSince(dir, "v0.10.0")).toEqual([
+      problem(first, "바이트가 다름", "v0.10.0"),
+      problem(timed, "삭제됨", "v0.10.0"),
+    ]);
   });
 
-  test("a deleted shipped file fails", () => {
-    rmSync(join(dir, FOLDER, first));
-    expect(changedSinceTag(dir, "v0.10.0")).toHaveLength(1);
-  });
+  describe("the baseline", () => {
+    test("may take the place of the files it lists", () => {
+      putBaseline();
+      expect(run("--base", "before").exitCode).toBe(0);
+    });
 
-  test("a file only the base has fails against the base, not the tag", () => {
-    put("0003_c.sql", "CREATE TABLE c (id bigint);");
-    expect(run().exitCode).toBe(0);
-    const red = run("--base", "main-base");
-    expect(red.exitCode).toBe(1);
-    expect(red.stderr.toString()).toContain(`${FOLDER}/0003_c.sql`);
-    expect(red.stderr.toString()).toContain("(기준 ");
-    reset();
-    expect(run("--base", "main-base").exitCode).toBe(0);
+    test("a file it does not list, or lists with another hash or time, fails", () => {
+      const [a, b] = replaced;
+      putBaseline([a]);
+      expect(changedSince(dir, "v0.10.0")).toEqual([
+        problem(timed, "삭제됨", "v0.10.0"),
+      ]);
+      reset();
+      putBaseline([
+        { ...a, when: 101 },
+        { ...b, when: 200 },
+      ]);
+      expect(changedSince(dir, "v0.10.0")).toEqual([
+        problem(first, "baseline.json의 when이 다름", "v0.10.0"),
+        problem(timed, "baseline.json의 when이 다름", "v0.10.0"),
+      ]);
+      reset();
+      putBaseline([{ ...a, hash: sha256("other") }, b]);
+      expect(changedSince(dir, "v0.10.0")).toEqual([
+        problem(first, "baseline.json의 hash가 다름", "v0.10.0"),
+      ]);
+    });
+
+    test("a listed file that is still there must keep its bytes", () => {
+      putBaseline();
+      put(first, "other");
+      expect(changedSince(dir, "v0.10.0")).toEqual([
+        problem(first, "바이트가 다름", "v0.10.0"),
+      ]);
+    });
+
+    test("once a base has it, neither it nor its list changes", () => {
+      git("checkout", "-q", "after");
+      put("20270104000000_d.sql", "CREATE TABLE d (id int);");
+      expect(run("--base", "after").exitCode).toBe(0);
+
+      put("20270102000000_baseline.sql", body);
+      put("baseline.json", "{}");
+      expect(changedSince(dir, "after")).toEqual([
+        problem("20270102000000_baseline.sql", "바이트가 다름", "after"),
+        problem("baseline.json", "바이트가 다름", "after"),
+      ]);
+    });
+
+    test("once a base has it, no later file can be put into it", () => {
+      git("checkout", "-q", "after");
+      remove(later);
+      const c = {
+        tag: later.replace(".sql", ""),
+        when: Date.UTC(2027, 0, 3),
+        hash: sha256("CREATE TABLE c (id int);"),
+      };
+      put(
+        "baseline.json",
+        JSON.stringify({
+          tag: "20270102000000_baseline",
+          migrations: [...replaced, c],
+        }),
+      );
+      // The tag has neither, so only the base can tell.
+      expect(run().exitCode).toBe(0);
+      expect(run("--base", "after").exitCode).toBe(1);
+      expect(changedSince(dir, "after")).toEqual([
+        problem(later, "삭제됨", "after"),
+        problem("baseline.json", "바이트가 다름", "after"),
+      ]);
+    });
   });
 
   test("the base can come from the environment, and an empty one is none", () => {
-    put("0003_c.sql", "CREATE TABLE c (id bigint);");
+    git("checkout", "-q", "after");
+    put(later, "CREATE TABLE c (id bigint);");
     const env = (value: string) =>
       Bun.spawnSync(["bun", script, dir], {
         stderr: "pipe",
         env: { ...process.env, SHIPPED_MIGRATIONS_BASE: value },
       });
-    expect(env("main-base").exitCode).toBe(1);
+    expect(env("after").exitCode).toBe(1);
     expect(env("").exitCode).toBe(0);
   });
 
@@ -185,55 +259,5 @@ describe("shipped-migrations.ts", () => {
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }
-  });
-
-  describe("journal", () => {
-    const moved = (i: number, field: string, value: unknown) =>
-      journal(entries.map((e, n) => (n === i ? { ...e, [field]: value } : e)));
-
-    test("a shipped entry's when changing fails, and restoring it passes", () => {
-      moved(1, "when", 201);
-      const red = run();
-      expect(red.exitCode).toBe(1);
-      expect(red.stderr.toString()).toContain("_journal.json");
-      expect(red.stderr.toString()).toContain("when");
-      reset();
-      expect(run().exitCode).toBe(0);
-    });
-
-    test("a shipped entry's tag changing fails", () => {
-      moved(0, "tag", "0001_z");
-      expect(journalChangedSince(dir, "v0.10.0")).toHaveLength(1);
-    });
-
-    test("a deleted shipped entry fails", () => {
-      journal(entries.slice(0, 1));
-      expect(journalChangedSince(dir, "v0.10.0")).toHaveLength(1);
-    });
-
-    test("swapping shipped entries fails", () => {
-      journal([entries[1], entries[0]]);
-      expect(journalChangedSince(dir, "v0.10.0").length).toBeGreaterThan(0);
-      expect(run().exitCode).toBe(1);
-    });
-
-    test("an entry added after the shipped ones passes", () => {
-      journal([
-        ...entries,
-        { idx: 2, version: "7", when: 300, tag: "0003_c", breakpoints: true },
-        { idx: 3, version: "7", when: 400, tag: "0004_d", breakpoints: true },
-      ]);
-      expect(run().exitCode).toBe(0);
-      expect(run("--base", "main-base").exitCode).toBe(0);
-    });
-
-    test("an entry only the base has fails against the base, not the tag", () => {
-      journal([
-        ...entries,
-        { idx: 2, version: "7", when: 301, tag: "0003_c", breakpoints: true },
-      ]);
-      expect(run().exitCode).toBe(0);
-      expect(run("--base", "main-base").exitCode).toBe(1);
-    });
   });
 });

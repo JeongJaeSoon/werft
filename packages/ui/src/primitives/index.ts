@@ -103,7 +103,7 @@ export {
   PopoverContent,
   PopoverTrigger,
 } from "./popover.tsx";
-export { RadioGroup, RadioGroupItem } from "./radio-group.tsx";
+export { RadioGroup, RadioGroupItem, RadioGroupTile } from "./radio-group.tsx";
 export { RelativeTime, type RelativeTimeProps } from "./relative-time.tsx";
 export { RemoveButton, type RemoveButtonProps } from "./remove-button.tsx";
 export {

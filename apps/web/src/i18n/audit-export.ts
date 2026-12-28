@@ -13,7 +13,7 @@ export const auditExportKo = {
   "auditExport.stopped.object_store_failed":
     "{since}부터 감사 기록의 사본을 만들지 못하고 있습니다. 파일 저장소에 저장하지 못했거나, 저장한 것을 확인하지 못했습니다. 까닭은 reconciler의 로그에 있습니다.",
   "auditExport.stopped.rows_failed":
-    "{since}부터 일부 감사 기록의 사본을 만들지 못하고 있습니다. 데이터베이스에서 기록을 읽지 못했거나, 사본을 만들었다고 적지 못했습니다. 까닭은 reconciler의 로그에 있습니다.",
+    "{since}부터 일부 감사 기록의 사본을 만들지 못하고 있습니다. 데이터베이스에서 기록을 읽지 못했거나, 비밀 값이 있는지 확인을 끝내지 못했거나, 사본을 만들었다고 적지 못했습니다. 까닭은 reconciler의 로그에 있습니다.",
   "auditExport.stopped.key_missing":
     "{since}부터 감사 기록의 사본을 만들지 못하고 있습니다. reconciler에 내보내기 키가 없습니다. 설치의 업그레이드 명령을 같은 버전으로 한 번 더 실행하세요.",
   "auditExport.stopped.key_differs":
@@ -44,7 +44,7 @@ export const auditExportEn: Record<keyof typeof auditExportKo, string> = {
   "auditExport.stopped.object_store_failed":
     "No copy of the audit log has been made since {since}. A copy could not be stored in file storage, or could not be checked there. The reconciler's log says why.",
   "auditExport.stopped.rows_failed":
-    "Some records of the audit log have had no copy made since {since}. They could not be read from the database, or their copy could not be recorded there. The reconciler's log says why.",
+    "Some records of the audit log have had no copy made since {since}. They could not be read from the database, the check for secrets in them was not finished, or their copy could not be recorded there. The reconciler's log says why.",
   "auditExport.stopped.key_missing":
     "No copy of the audit log has been made since {since}. The reconciler has no export key. Run the installation's upgrade command once more with the same version.",
   "auditExport.stopped.key_differs":
@@ -75,7 +75,7 @@ export const auditExportJa: Record<keyof typeof auditExportKo, string> = {
   "auditExport.stopped.object_store_failed":
     "{since} から監査記録のコピーを作れていません。ファイル保存先に保存できなかったか、保存したものを確認できませんでした。理由は reconciler のログにあります。",
   "auditExport.stopped.rows_failed":
-    "{since} から一部の監査記録のコピーを作れていません。データベースから記録を読めなかったか、コピーを作ったことを記録できませんでした。理由は reconciler のログにあります。",
+    "{since} から一部の監査記録のコピーを作れていません。データベースから記録を読めなかったか、秘密の値がないかの確認を終えられなかったか、コピーを作ったことを記録できませんでした。理由は reconciler のログにあります。",
   "auditExport.stopped.key_missing":
     "{since} から監査記録のコピーを作れていません。reconciler にエクスポート用のキーがありません。インストールのアップグレードコマンドを同じバージョンでもう一度実行してください。",
   "auditExport.stopped.key_differs":

@@ -9,6 +9,7 @@ import {
   type SessionId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { MASKED } from "../text-checks.ts";
 import type { HeldMemoryFolder } from "./memory-folders.ts";
 import type {
@@ -20,8 +21,7 @@ import type {
 } from "./ports/memory-store.ts";
 import { createMemoryService } from "./service.ts";
 
-// Built here, so no file holds a value shaped like a credential.
-const token = `gh${"p"}_${"A1b2C3d4".repeat(5)}`;
+const token = fakeSecret("github-pat");
 
 const workspaceId = "11111111-1111-4111-8111-111111111111" as WorkspaceId;
 const agentId = "22222222-2222-4222-8222-222222222222" as AgentId;
@@ -179,11 +179,11 @@ describe("the memory service", () => {
     expect(mounted.files.map((f) => `${f.directory}/${f.path}`)).toEqual([
       "team/notes/a.md",
     ]);
-    expect(mounted.index).toContain(`team/notes/a.md: the key is ${MASKED}`);
     for (const text of [mounted.index, mounted.files[0]?.body]) {
+      expect(text?.includes(token)).toBe(false);
       expect(text).toContain(MASKED);
-      expect(text).not.toContain(token);
     }
+    expect(mounted.index).toContain(`team/notes/a.md: the key is ${MASKED}`);
     const kept = "mount att_1 [everyone-folder,team-folder] 2";
     expect(on.asked).toEqual([kept]);
 
@@ -240,6 +240,7 @@ describe("the memory service", () => {
       topic_id: sessionId,
     });
     const read = await fakeStore().service.conversationFolders(turnId, scope);
+    expect(read?.files[0]?.body.includes(token)).toBe(false);
     expect(read?.files[0]?.body).toContain(MASKED);
     expect(read?.directories).toEqual(["everyone", "team"]);
     // What tells a runtime that the next turn's folders are the same ones.
