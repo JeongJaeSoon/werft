@@ -241,6 +241,7 @@ async function pass() {
     fetch: fetchSlack,
     secrets: secrets(),
     consoleOrigin: null,
+    company: { rulesOf: async () => null },
     logger,
   });
   await drainSlackOutbox({

@@ -157,6 +157,7 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
+import { wireCompanyMasking } from "../wiring/masking-rules.ts";
 import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
@@ -1188,6 +1189,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     if (drain.claimed > 0) logger.info("Slack inbox pass", drain);
     const secrets = createPostgresSecretStore(db, secretKey);
     const consoleOrigin = consoleOriginFrom(environment);
+    const company = wireCompanyMasking(db);
     const {
       api: slackApi,
       botToken,
@@ -1199,6 +1201,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
         apiUrl: calling.apiUrl,
         secrets,
         consoleOrigin,
+        company,
         logger,
       }),
       ...send,
@@ -1286,6 +1289,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
           slackCardToken(db, secretKey, { workspaceId, slackAppId }),
         delivery: tracedSlackDelivery(tracer, delivery),
         foot,
+        company,
         bindings: createPostgresSurfaceBindingStore(db),
         members,
         handoffLines: createPostgresHandoffLineStore(db),

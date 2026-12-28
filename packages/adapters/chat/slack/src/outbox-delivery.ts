@@ -49,7 +49,11 @@ import {
 } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { SLACK_REACTION_NAME } from "./slack-reaction.ts";
-import { slackMaskedRow } from "./slack-secret-mask.ts";
+import {
+  type SlackCompanyRules,
+  slackMaskedRow,
+  slackRowByRules,
+} from "./slack-secret-mask.ts";
 import {
   classifySlackSendResult,
   SLACK_SEND_MAX_ATTEMPTS,
@@ -160,6 +164,8 @@ export type RowDeliveryDeps = {
   consoleOrigin: string | null;
   /** The line under a reply or a question, read before each send. */
   foot?: SlackPostFootReader;
+  /** The workspaces' own masking rules; without it, Werft's alone. */
+  company?: SlackCompanyRules;
   /** Told of the Slack references a row's text lost to its scope. */
   logger?: Pick<SlackInboxLogger, "warn">;
 };
@@ -223,11 +229,16 @@ export const slackShowsNothing = (text: string, guard: SlackTextGuard) =>
  * render can join pieces), every way it goes out after.
  */
 async function guardedRow(
-  unmasked: Pick<SurfaceOutboxClaim, "kind" | "channelId" | "body"> & {
+  company: SlackCompanyRules | undefined,
+  unmasked: Pick<
+    SurfaceOutboxClaim,
+    "kind" | "channelId" | "body" | "workspaceId"
+  > & {
     conversationScope?: SurfaceOutboxClaim["conversationScope"];
   },
 ) {
-  const row = await checkedAside(() => slackMaskedRow(unmasked));
+  const byRules = await slackRowByRules(company, unmasked);
+  const row = await checkedAside(() => slackMaskedRow(byRules));
   const { guard: rowGuard, dropped } = slackOutboxGuard({
     ...row,
     conversationScope: row.conversationScope ?? null,
@@ -292,13 +303,14 @@ async function guardedRow(
 
 /** A sent reply as it is drawn again, with the line it should carry now. */
 export async function slackReplyAgain(
-  row: Pick<SurfaceOutboxClaim, "channelId" | "body"> & {
+  row: Pick<SurfaceOutboxClaim, "channelId" | "body" | "workspaceId"> & {
     conversationScope?: SurfaceOutboxClaim["conversationScope"];
   },
   foot: SurfaceOutboxBody["foot"] | null,
   aiLabel: SurfaceAiLabel | undefined,
+  company?: SlackCompanyRules,
 ): Promise<{ text: string; blocks: unknown[] }> {
-  const guarded = await guardedRow({ ...row, kind: "reply" });
+  const guarded = await guardedRow(company, { ...row, kind: "reply" });
   const { foot: _, link_url, ...said } = guarded.body;
   const linked =
     foot?.link || link_url === undefined ? said : { ...said, link_url };
@@ -627,7 +639,12 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
 
   const deliver = async (input: RowDeliveryInput): Promise<DeliveryOutcome> => {
     const { row, attempts } = input;
-    const { guard, dropped, body: said, words } = await guardedRow(row);
+    const {
+      guard,
+      dropped,
+      body: said,
+      words,
+    } = await guardedRow(deps.company, row);
     let claim = { ...row, body: said };
     const logDropped = () => {
       if (dropped.size === 0) return;

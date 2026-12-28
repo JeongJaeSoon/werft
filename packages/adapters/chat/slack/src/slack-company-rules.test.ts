@@ -1,0 +1,227 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  SurfaceCardClaim,
+  SurfaceCardSettleStore,
+  SurfaceOutboxClaim,
+  SurfaceOutboxKind,
+} from "@werft-ai/platform";
+import { SecretFilterError } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
+import { createRowDelivery } from "./outbox-delivery.ts";
+import { settleSlackCards } from "./slack-card-settle.ts";
+import {
+  type SlackCompanyRules,
+  slackRowByRules,
+} from "./slack-secret-mask.ts";
+
+const KEY = "사번-1234";
+const PERSONAL = "1700000000";
+const RULES = companyRules(
+  { name: "사번", regex: /사번-\d{4}/g },
+  // As wide as a customer's number gets: it matches the times of Slack too.
+  { name: "고객 번호", regex: /\d{10}/g, blocksPush: false },
+);
+const asked: unknown[] = [];
+const company: SlackCompanyRules = {
+  rulesOf: async (owner) => {
+    asked.push(owner);
+    return RULES;
+  },
+};
+const broken: SlackCompanyRules = {
+  rulesOf: async () => ({
+    names: new Set(),
+    find: () => Promise.reject(new Error("no search")),
+  }),
+};
+
+const rowOf = (
+  kind: SurfaceOutboxKind,
+  body: SurfaceOutboxClaim["body"],
+): SurfaceOutboxClaim => ({
+  id: "row-1",
+  claimToken: crypto.randomUUID(),
+  attempts: 1,
+  workspaceId: "ws-1",
+  agentId: "agent-1",
+  appId: "app-1",
+  installationId: "installation-1",
+  kind,
+  channelId: "C0ROOM",
+  threadTs: "1700000000.000100",
+  surfaceUserId: null,
+  sessionId: "session-1",
+  sessionLinkId: null,
+  body: { locale: "ko", ...body },
+  dedupeKey: "row:1",
+});
+
+async function posted(row: SurfaceOutboxClaim, by = company) {
+  const posts: { threadTs: string }[] = [];
+  let begun = false;
+  const outcome = await createRowDelivery({
+    slack: {
+      postMessage: async (_token: string, post: { threadTs: string }) => {
+        posts.push(post);
+        return {
+          httpStatus: 200,
+          retryAfterHeader: null,
+          body: { ok: true, ts: "1700000000.000200" },
+        };
+      },
+    } as never,
+    botToken: async () => crypto.randomUUID(),
+    consoleOrigin: null,
+    company: by,
+  })
+    .direct({
+      row,
+      attempts: 1,
+      begin: async () => {
+        begun = true;
+        return true;
+      },
+    })
+    .catch((error: unknown) => error);
+  return { outcome, posts, begun };
+}
+
+describe("a post goes out by its workspace's rules", () => {
+  test("with what any of them finds hidden, in the thread it was for", async () => {
+    asked.length = 0;
+    const { posts } = await posted(
+      rowOf("reply", { text: `${KEY} 그리고 ${PERSONAL}` }),
+    );
+    const said = JSON.stringify(posts);
+    expect(said).toContain("[가린 값: 사번] 그리고 [가린 값: 고객 번호]");
+    expect(said).not.toContain(KEY);
+    expect(posts[0]?.threadTs).toBe("1700000000.000100");
+    expect(asked).toEqual([{ workspaceId: "ws-1" }]);
+  });
+
+  test("a person's own words as they wrote them", async () => {
+    const own = rowOf("instruction", { text: KEY });
+    expect(await slackRowByRules(company, own)).toBe(own);
+  });
+
+  test("not at all while they cannot check it", async () => {
+    const { outcome, posts, begun } = await posted(
+      rowOf("reply", { text: "글" }),
+      broken,
+    );
+    expect(outcome).toBeInstanceOf(SecretFilterError);
+    expect({ posts, begun }).toEqual({ posts: [], begun: false });
+  });
+
+  test("a request that waits shows what the rules that let a push by find", async () => {
+    const { body } = await slackRowByRules(
+      company,
+      rowOf("input_notice", { text: `${KEY} 그리고 ${PERSONAL}` }),
+    );
+    expect(body.text).toBe(`[가린 값: 사번] 그리고 ${PERSONAL}`);
+  });
+
+  test("every part with words, and none that Werft or Slack reads back", async () => {
+    const { body } = await slackRowByRules(
+      company,
+      rowOf("channel_introduction", {
+        text: PERSONAL,
+        blocks: [
+          {
+            type: PERSONAL,
+            block_id: PERSONAL,
+            text: { type: "mrkdwn", text: PERSONAL },
+          },
+        ],
+        held_from_ts: PERSONAL,
+        looked_at: [PERSONAL],
+        proposals: [{ proposal_id: PERSONAL, title: PERSONAL, goal: PERSONAL }],
+      } as never),
+    );
+    const hidden = "[가린 값: 고객 번호]";
+    expect(body as unknown).toEqual({
+      locale: "ko",
+      text: hidden,
+      blocks: [
+        {
+          type: PERSONAL,
+          block_id: PERSONAL,
+          text: { type: "mrkdwn", text: hidden },
+        },
+      ],
+      held_from_ts: PERSONAL,
+      looked_at: [PERSONAL],
+      proposals: [{ proposal_id: PERSONAL, title: hidden, goal: hidden }],
+    });
+  });
+});
+
+describe("a card is drawn again by its workspace's rules", () => {
+  const words = `${KEY} 그리고 ${PERSONAL}`;
+  async function redrawn(over: Partial<SurfaceCardClaim>, by = company) {
+    const texts: string[] = [];
+    const claim: SurfaceCardClaim = {
+      id: crypto.randomUUID(),
+      claimToken: crypto.randomUUID(),
+      workspaceId: "ws-1",
+      appId: "app-1",
+      sessionId: "session-1",
+      channelId: "C0ROOM",
+      messageTs: "1700000000.000300",
+      dedupeKey: "prompt:1",
+      body: { locale: "ko", text: words },
+      rendered: null,
+      uncertainRev: 0,
+      uncertain: false,
+      inherited: false,
+      attempts: 0,
+      ...over,
+    };
+    const batches = [[claim], []];
+    await settleSlackCards({
+      store: {
+        expireInflight: async () => 0,
+        markDue: async () => 0,
+        claim: async () => batches.shift() ?? [],
+        proposal: async () => ({
+          state: "expired",
+          sessionId: null,
+          starterSlackUserId: null,
+        }),
+        turnWaits: async () => true,
+        beginSend: async () => new Date(0),
+        finish: async () => true,
+        skip: async () => true,
+        uncertain: async () => {},
+        defer: async () => true,
+        abandon: async () => true,
+      } as unknown as SurfaceCardSettleStore,
+      slack: {
+        updateMessage: async (_token: string, card: { text: string }) => {
+          texts.push(card.text);
+        },
+      } as never,
+      botToken: async () => crypto.randomUUID(),
+      logger: { info: () => {}, warn: () => {} },
+      consoleOrigin: null,
+      company: by,
+      batchSize: 10,
+      deadline: 1_000,
+      now: () => 0,
+    });
+    return texts.join("\n");
+  }
+
+  test("one that waits as it was posted, one that closed by all of them", async () => {
+    expect(await redrawn({ detached: true })).toContain(
+      `[가린 값: 사번] 그리고 ${PERSONAL}`,
+    );
+    expect(await redrawn({ dedupeKey: "task_proposal:1" })).toContain(
+      "[가린 값: 사번] 그리고 [가린 값: 고객 번호]",
+    );
+  });
+
+  test("not at all while they cannot check it", async () => {
+    expect(await redrawn({ dedupeKey: "task_proposal:1" }, broken)).toBe("");
+  });
+});

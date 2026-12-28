@@ -84,6 +84,7 @@ import {
   rowErrorWaitMs,
   SLACK_ROW_ERROR_MAX_MS,
 } from "./slack-row-errors.ts";
+import type { SlackCompanyRules } from "./slack-secret-mask.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 import {
   reconcileSlackThreadStatuses,
@@ -245,6 +246,8 @@ export async function drainSlackOutbox(
     delivery: RowDelivery;
     /** The line under a sent reply, to draw it again; see `RowDeliveryDeps`. */
     foot?: SlackPostFootReader;
+    /** For the cards drawn again; `delivery` has its own. */
+    company?: SlackCompanyRules;
     /** Told when Slack no longer finds a channel a row was sent to. */
     bindings?: Pick<SurfaceChannelLifecycle, "channelNotFound">;
     /**
@@ -914,6 +917,7 @@ export async function drainSlackOutbox(
           return forReaders(row, askReaders([row]));
         },
         ...(deps.foot === undefined ? {} : { foot: deps.foot }),
+        ...(deps.company === undefined ? {} : { company: deps.company }),
         consoleOrigin: deps.consoleOrigin,
         batchSize: SLACK_CARD_SETTLE_TIMING.batchSize,
         deadline: until,

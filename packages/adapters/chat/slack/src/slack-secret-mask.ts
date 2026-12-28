@@ -1,6 +1,11 @@
-import type { SurfaceOutboxBody, SurfaceOutboxClaim } from "@werft-ai/platform";
+import type {
+  CompanyMasking,
+  SurfaceOutboxBody,
+  SurfaceOutboxClaim,
+} from "@werft-ai/platform";
 import {
   checkedAside,
+  checkedWith,
   inOneLimit,
   maskAnswer,
   maskForReader,
@@ -87,13 +92,16 @@ export function slackMaskedBody(
   }));
 }
 
+const isPersonsWords = ({ kind }: Pick<SurfaceOutboxClaim, "kind">): boolean =>
+  kind === "instruction" || kind === "input_mirror";
+
 /** The same for a row, but for the kinds whose words are a person's own. */
 export const slackMaskedRow = <
   Row extends Pick<SurfaceOutboxClaim, "kind" | "body">,
 >(
   row: Row,
 ): Row =>
-  row.kind === "instruction" || row.kind === "input_mirror"
+  isPersonsWords(row)
     ? row
     : {
         ...row,
@@ -103,3 +111,135 @@ export const slackMaskedRow = <
           (row.kind === "thread_post" && !row.body.members_only) || undefined,
         ),
       };
+
+/**
+ * The parts of a body with words in them. A workspace's rule may match any run
+ * of digits: it is kept from the ids and the times Werft reads back.
+ */
+const HAS_WORDS: Readonly<Record<keyof SurfaceOutboxBody, boolean>> = {
+  text: true,
+  tail: true,
+  facts: true,
+  for_members: true,
+  blocks: true,
+  foot: true,
+  progress: true,
+  routine_proposal: true,
+  proposals: true,
+  notice: true,
+  publish: true,
+  files: true,
+  calls: true,
+  sender: false,
+  requested_by: false,
+  requested_with: false,
+  channels_read: false,
+  receipt_ids: false,
+  link_url: false,
+  locale: false,
+  mention_user_ids: false,
+  look: false,
+  from: false,
+  tells: false,
+  under_stop: false,
+  unasked: false,
+  progress_only: false,
+  held_from_ts: false,
+  held_turns: false,
+  held_kind: false,
+  thread_if_refused: false,
+  alone_in_channel: false,
+  by_dm: false,
+  remove_post: false,
+  proposal_id: false,
+  starts: false,
+  looked_at: false,
+  members_only: false,
+  routine_id: false,
+  binding_id: false,
+  wait_id: false,
+  opens_session: false,
+  work_session_id: false,
+  docker_agent_id: false,
+  channels_agent_id: false,
+  resume_routine_id: false,
+  stop_follow_up_id: false,
+  finished: false,
+  approver_as: false,
+  session_id: false,
+  member_of: false,
+  called: false,
+  moved_to_dm: false,
+  called_in: false,
+};
+
+/** Within those parts, what is no words by its name. */
+const NO_WORDS_IN_PART: ReadonlySet<string> = new Set([
+  ...NOT_WORDS,
+  "type",
+  "style",
+  "id",
+  "s",
+  "r",
+  "as",
+  "tells",
+  "stage",
+  "locale",
+  "kind",
+  "unread",
+  "proposal_id",
+  "user_id",
+  "slack_user_id",
+  "agent_id",
+  "channel_id",
+  "usergroup_id",
+  "thread_ts",
+  "time_zone",
+  "next_run_at",
+  "schedule",
+  "kept_to",
+  "found_by_search",
+]);
+
+function wordsMasked(value: unknown, mask: (text: string) => string): unknown {
+  if (typeof value === "string") return mask(value);
+  if (Array.isArray(value)) return value.map((item) => wordsMasked(item, mask));
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      NO_WORDS_IN_PART.has(key) ? item : wordsMasked(item, mask),
+    ]),
+  );
+}
+
+/** Where the rules of a row's workspace come from. */
+export type SlackCompanyRules = Pick<CompanyMasking, "rulesOf">;
+
+/**
+ * A row with what its workspace's own rules find in its words hidden, as it is
+ * before `slackMaskedRow`. A request that waits on a person still shows them
+ * what only the rules that let a push by find: they decide by it.
+ *
+ * Throws where the rules could not check it: the row is tried again.
+ */
+export async function slackRowByRules<
+  Row extends Pick<SurfaceOutboxClaim, "kind" | "body" | "workspaceId">,
+>(company: SlackCompanyRules | undefined, row: Row): Promise<Row> {
+  if (company === undefined || isPersonsWords(row)) return row;
+  const rules = await company.rulesOf({ workspaceId: row.workspaceId });
+  if (rules === null) return row;
+  const { locale } = row.body;
+  const pushBlockingOnly = row.kind === "input_notice";
+  return checkedWith({ rules, pushBlockingOnly }, () => ({
+    ...row,
+    body: Object.fromEntries(
+      Object.entries(row.body).map(([part, value]) => [
+        part,
+        HAS_WORDS[part as keyof SurfaceOutboxBody] === false
+          ? value
+          : wordsMasked(value, (text) => maskForReader(text, locale)),
+      ]),
+    ) as SurfaceOutboxBody,
+  }));
+}

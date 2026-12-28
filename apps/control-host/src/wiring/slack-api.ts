@@ -119,6 +119,7 @@ import {
   slackPublicUrlsOf,
   withEditedText,
 } from "./chat-slack.ts";
+import { wireCompanyMasking } from "./masking-rules.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { wireOwnAccountWork } from "./slack-account-asks.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
@@ -818,6 +819,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     gate: deps.gate,
     authorization: deps.authorization,
     agents: deps.agents,
+    company: wireCompanyMasking(deps.db),
     links,
     bindings: deps.bindings,
     pending: deps.pending,

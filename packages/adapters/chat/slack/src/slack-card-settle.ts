@@ -50,7 +50,11 @@ import {
   slackRoutineDraftOf,
   slackStartedRoutineProposalMessage,
 } from "./slack-routine-proposal.ts";
-import { slackMaskedBody } from "./slack-secret-mask.ts";
+import {
+  type SlackCompanyRules,
+  slackMaskedBody,
+  slackRowByRules,
+} from "./slack-secret-mask.ts";
 import { slackSettledResult } from "./slack-settled-result.ts";
 import {
   slackExpiredTaskProposalMessage,
@@ -111,8 +115,13 @@ async function drawChoice(
   row: SurfaceCardClaim,
   consoleOrigin: string | null,
   publicOnly: (channelIds: readonly string[]) => Promise<string[]>,
+  company: SlackCompanyRules | undefined,
 ): Promise<DrawnCard | "keep" | null> {
-  const body = await checkedAside(() => slackMaskedBody(row.body));
+  const kind = /^(?:prompt|push):/.test(row.dedupeKey)
+    ? "input_notice"
+    : "notice";
+  const byRules = await slackRowByRules(company, { ...row, kind });
+  const body = await checkedAside(() => slackMaskedBody(byRules.body));
   const claim = { ...row, body };
   // Redrawn in the scope the card was first drawn in.
   const { guard } = slackOutboxGuard({
@@ -316,13 +325,14 @@ async function drawChoice(
 async function drawReply(
   claim: SurfaceCardClaim,
   read: (() => ReturnType<SlackPostFootReader>) | undefined,
+  company: SlackCompanyRules | undefined,
 ): Promise<DrawnCard | "keep" | null> {
   const now = await read?.();
   if (now === undefined) return "keep";
   if (now === null) return null;
   return {
     rendered: now.rendered,
-    ...(await slackReplyAgain(claim, now.foot, claim.aiLabel)),
+    ...(await slackReplyAgain(claim, now.foot, claim.aiLabel, company)),
     whole: true,
   };
 }
@@ -380,6 +390,8 @@ export async function settleSlackCards(deps: {
   forReaders?: (claim: SurfaceCardClaim) => Promise<SurfaceCardClaim>;
   /** The line under a reply or an open question; without it, none is redrawn. */
   foot?: SlackPostFootReader;
+  /** The workspaces' own masking rules; without it, Werft's alone. */
+  company?: SlackCompanyRules;
   /** For a started proposal's session link; none without it. */
   consoleOrigin?: string | null;
   batchSize: number;
@@ -501,7 +513,11 @@ export async function settleSlackCards(deps: {
         }
         const drawn =
           claim.reply === true
-            ? await drawReply(claim, foot && (() => foot(post, botToken)))
+            ? await drawReply(
+                claim,
+                foot && (() => foot(post, botToken)),
+                deps.company,
+              )
             : await drawChoice(
                 store,
                 may === "yes"
@@ -509,6 +525,7 @@ export async function settleSlackCards(deps: {
                   : { ...claim, detached: true },
                 deps.consoleOrigin ?? null,
                 (ids) => publicChannelsOf(deps.slack, botToken, ids),
+                deps.company,
               );
         if (drawn === null) {
           deps.logger.warn("Slack card's request is gone; left as it is", ids);

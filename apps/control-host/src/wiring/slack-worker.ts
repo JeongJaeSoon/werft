@@ -315,6 +315,7 @@ export interface SlackOutboundDeps {
   fetch?: typeof fetch;
   secrets: Parameters<typeof slackBotToken>[0];
   consoleOrigin: string | null;
+  company: NonNullable<Param<typeof createRowDelivery>["company"]>;
   logger: NonNullable<Param<typeof createRowDelivery>["logger"]>;
 }
 
@@ -341,6 +342,7 @@ export function wireSlackOutbound(deps: SlackOutboundDeps): SlackOutbound {
       foot,
       botToken,
       consoleOrigin: deps.consoleOrigin,
+      company: deps.company,
     }),
   };
 }

@@ -135,6 +135,7 @@ import {
   type RoutinePauser,
   type RoutinePress,
 } from "./slack-routine-notice.ts";
+import type { SlackCompanyRules } from "./slack-secret-mask.ts";
 import { postWerftEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 import { noticeToReader, startFreshPressNotice } from "./slack-stopped-work.ts";
@@ -158,6 +159,8 @@ export type SlackInteractionDeps = WorkPressDeps & {
   authorization: AuthorizationPolicy &
     Required<Pick<AuthorizationPolicy, "refuse">>;
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
+  /** The workspaces' own masking rules, for a card drawn again. */
+  company?: SlackCompanyRules;
   links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
   bindings: Pick<
     SurfaceBindingLookup,
@@ -378,6 +381,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           slack: deps.slack,
           botToken: async () => pressed.botToken,
           logger: deps.logger,
+          ...(deps.company === undefined ? {} : { company: deps.company }),
           // Who is there takes Slack to say: the next pass asks, and draws it.
           codeChannels: {
             ofRow: async (id) =>
