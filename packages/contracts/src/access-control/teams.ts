@@ -7,6 +7,7 @@ import {
   paginationQuerySchema,
   photoUrlSchema,
   receiptIdSchema,
+  TEAM_SLACK_CHANNEL_ID,
   timestampSchema,
   userIdSchema,
   workspaceIdSchema,
@@ -36,7 +37,7 @@ export const teamMemberParamsSchema = z
   .object({ team_id: teamIdSchema, user_id: userIdSchema })
   .strict();
 
-/** A Slack channel's id (`C…`, `G…`); a direct message (`D…`) is no channel. */
+/** A saved managing channel: ids shorter than one named now were taken before. */
 export const teamSlackChannelIdSchema = z
   .string()
   .regex(/^[CG][A-Z0-9]{1,63}$/);
@@ -108,7 +109,7 @@ export const createTeamRequestSchema = z
 export const updateTeamRequestSchema = createTeamRequestSchema;
 /** `null` takes the channel off. */
 export const setTeamManagingChannelRequestSchema = z
-  .object({ channel_id: teamSlackChannelIdSchema.nullable() })
+  .object({ channel_id: z.string().regex(TEAM_SLACK_CHANNEL_ID).nullable() })
   .strict();
 export const addTeamMemberRequestSchema = z
   .object({ user_id: userIdSchema })

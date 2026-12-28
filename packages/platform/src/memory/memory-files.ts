@@ -35,6 +35,7 @@ import {
   wouldAllow,
 } from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
+import { hasFrontMatter } from "./delete-lines.ts";
 import { checkMemoryFile } from "./harvest-checks.ts";
 import type { MemoryHeldReader } from "./memory-refusal-list.ts";
 import type { MemoryReaders } from "./ports/memory-readers.ts";
@@ -141,6 +142,7 @@ const EDIT_REFUSALS: Record<MemoryEditRefusal, string> = {
   folder_size: "The folder has no room for the text",
   check_failed: "The text could not be checked, so it is not saved",
   no_such_line: "That is no line of the file's text",
+  head: "The name and description at the top must sit between two --- lines",
 };
 
 const REFUSED = (reason: MemoryEditRefusal) =>
@@ -317,6 +319,13 @@ export function createMemoryFileService(deps: {
             ? verdict.reason
             : "check_failed",
         );
+      }
+      if (!hasFrontMatter(input.body)) {
+        const held = await store.read(reader, documentId);
+        // One written since is told as that, by `edit`.
+        if (held?.revision === input.revision && hasFrontMatter(held.body)) {
+          throw REFUSED("head");
+        }
       }
       const { revision } = written(await store.edit(reader, documentId, input));
       return { document_id: documentId, revision };

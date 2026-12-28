@@ -69,6 +69,7 @@ const REFUSED: Readonly<Record<string, MessageKey>> = {
   folder_size: "agent.memory.files.refused.folder_size",
   check_failed: "agent.memory.files.refused.check_failed",
   no_such_line: "agent.memory.files.refused.no_such_line",
+  head: "agent.memory.files.badHead",
   deletion_record_not_written: "agent.memory.held.eraseNotRecorded",
   deletion_record_unconfirmed: "agent.memory.held.eraseUnconfirmed",
 };

@@ -226,6 +226,16 @@ test("a connection is listed with its own refusals; a key saved for it, or an ad
   expect((await store.retryConnection("missing", owner)).outcome).toBe(
     "not_found",
   );
+
+  await db.delete(schema.providerRefusals);
+  await refuse();
+  const before = await shown();
+  expect((await store.disable(target, owner)).outcome).toBe("done");
+  expect(await store.retryConnection(connectionId, owner)).toEqual({
+    outcome: "conflict",
+    reason: "disabled",
+  });
+  expect(await shown()).toEqual(before);
 });
 
 describe("a provider's refusal of a call the platform wrote", () => {

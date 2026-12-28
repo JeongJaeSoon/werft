@@ -18,6 +18,10 @@ export {
   githubRefNamesAgentBranch,
 } from "@werft-ai/contracts/github-rules";
 export {
+  API_CONNECTION_HOST,
+  TEAM_SLACK_CHANNEL_ID,
+} from "@werft-ai/contracts/input-rules";
+export {
   administeredAgentsQuery,
   agentAdminsQuery,
   agentCountsQuery,

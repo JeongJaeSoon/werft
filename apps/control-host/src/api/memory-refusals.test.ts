@@ -653,6 +653,22 @@ describe("an agent's memory refusals over the real policy and store", () => {
         ),
       ).toMatchObject({ code: "BAD_REQUEST", details: { reason_code } });
     }
+    // The console and the API take the same text: a name and description at
+    // its top stay between their two rules.
+    const head = "---\nname: mine\ndescription: what I like\n---\n";
+    const write = (revision: number, body: string) =>
+      memory.editMemoryFile(member, agents.a, mine, async () => ({
+        revision,
+        body,
+      }));
+    expect(await write(2, `${head}- one\n`)).toMatchObject({ revision: 3 });
+    expect(
+      await said(write(3, "name: mine\ndescription: what I like\n- one\n")),
+    ).toMatchObject({ code: "BAD_REQUEST", details: { reason_code: "head" } });
+    expect(await said(write(2, "- late\n"))).toMatchObject({
+      code: "REVISION_CONFLICT",
+    });
+    expect(await write(3, `${head}- two\n`)).toMatchObject({ revision: 4 });
     await pool.query(
       "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
       [ids.member],
