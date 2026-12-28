@@ -25,7 +25,8 @@ export const settingsTransferKo = {
     "파일을 건네기 전에 모델 연결, 저장소(GitHub API 주소 포함), MCP 서버 주소의 경로, API 연결과 허용 주소의 경로 규칙, API 연결에 정한 가짜 키의 앞부분을 확인하세요.",
   "settingsTransfer.out": "들어가지 않는 것",
   "settingsTransfer.out.secrets": "등록한 키, 토큰, 로그인 정보",
-  "settingsTransfer.out.secrets.hint": "가져온 설치에서 다시 넣습니다.",
+  "settingsTransfer.out.secrets.hint":
+    "가져온 설치에서 다시 넣습니다. 모델 연결의 키는 끝 네 자리가 파일에 적힙니다.",
   "settingsTransfer.out.query": "MCP 서버 주소의 ? 뒤",
   "settingsTransfer.out.query.hint":
     "가져온 설치에서 서버를 연결할 때 넣습니다.",
@@ -227,7 +228,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.out": "Not in the file",
   "settingsTransfer.out.secrets": "Saved keys, tokens and sign-ins",
   "settingsTransfer.out.secrets.hint":
-    "Enter them again on the installation that imports the file.",
+    "Enter them again on the installation that imports the file. The last four characters of a model connection's key are written in the file.",
   "settingsTransfer.out.query": "What follows the ? in an MCP server's address",
   "settingsTransfer.out.query.hint":
     "Enter it when you connect the server on the installation that imports the file.",
@@ -439,7 +440,7 @@ export const settingsTransferJa: Record<
   "settingsTransfer.out": "ファイルに入らないもの",
   "settingsTransfer.out.secrets": "登録したキー、トークン、ログイン情報",
   "settingsTransfer.out.secrets.hint":
-    "取り込んだインストール環境で入力し直します。",
+    "取り込んだインストール環境で入力し直します。モデル接続のキーは、末尾4文字がファイルに記載されます。",
   "settingsTransfer.out.query": "MCP サーバーのアドレスの ? より後ろ",
   "settingsTransfer.out.query.hint":
     "取り込んだインストール環境でサーバーを接続するときに入力します。",

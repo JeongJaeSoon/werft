@@ -212,7 +212,7 @@ export const slackKo = {
   "slack.revoke": "연결 해제",
   "slack.revokeTitle": "Slack 연결 해제",
   "slack.revokeWarning":
-    "Slack의 글을 더 받지 않습니다. 앱은 남아 다시 설치할 수 있습니다.",
+    "채널 연결도 모두 해지되고, Slack의 글을 더 받지 않습니다. 앱은 남지만, 다시 설치하면 채널을 새로 연결해야 합니다.",
   "slack.revoked": "Slack 연결을 해제했습니다.",
   "slack.activateFirst": "에이전트를 먼저 켠 뒤 Slack 앱을 만들 수 있습니다.",
   "slack.channels": "채널",

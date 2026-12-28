@@ -187,13 +187,11 @@ function EmergencyStopDialog({
           <>
             <StopScope agentId={agent.id} />
             <p>{t("agent.estop.cancelled")}</p>
+            <p>{t("agent.estop.again")}</p>
             <Fold label={t("common.more")}>
-              <p>{t("agent.estop.again")}</p>
-              <p className="mt-1.5">
-                {t("agent.estop.notice", {
-                  text: t("agent.estop.noticeText"),
-                })}
-              </p>
+              {t("agent.estop.notice", {
+                text: t("agent.estop.noticeText"),
+              })}
             </Fold>
           </>
         ) : (

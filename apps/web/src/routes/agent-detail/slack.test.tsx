@@ -3320,11 +3320,15 @@ describe("Slack management", () => {
     });
     expect(revoke.textContent).toBe("연결 해제");
     await user.click(revoke);
-    await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "연결 해제",
-      }),
-    );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog
+        .getByText(
+          "채널 연결도 모두 해지되고, Slack의 글을 더 받지 않습니다. 앱은 남지만, 다시 설치하면 채널을 새로 연결해야 합니다.",
+        )
+        .closest("details"),
+    ).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "연결 해제" }));
     const result = await screen.findByText("Slack 연결을 해제했습니다.");
     await waitFor(() => expect(document.activeElement === result).toBe(true));
     // No active bot is left to invite into a channel.

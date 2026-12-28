@@ -19,7 +19,7 @@ export const apiKeysKo = {
   "apiKeys.personalIntro": "내 권한으로 API를 부르는 키입니다.",
   "apiKeys.agentTitle": "에이전트 키",
   "apiKeys.agentIntro":
-    "에이전트 하나에 속한 키입니다. 발급한 사람이 떠나도 계속 동작합니다.",
+    "에이전트 하나에 속하고 그 에이전트의 세션에만 닿는 키입니다. 발급한 사람이 떠나도 계속 동작합니다.",
   "apiKeys.orgTitle": "조직 API 키",
   "apiKeys.orgIntro":
     "사람에 묶이지 않는 조직 소유 키입니다. Terraform·CI·SCIM 같은 자동화가 워크스페이스 관리 API를 부를 때 씁니다.",
@@ -124,7 +124,7 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.personalIntro": "Keys that call the API with your permissions.",
   "apiKeys.agentTitle": "Agent keys",
   "apiKeys.agentIntro":
-    "Keys that belong to one agent. They keep working after their issuer leaves.",
+    "Keys that belong to one agent and reach that agent's sessions only. They keep working after their issuer leaves.",
   "apiKeys.orgTitle": "Organization API keys",
   "apiKeys.orgIntro":
     "Keys the organization owns, tied to no person, for automation such as Terraform, CI or SCIM that calls the workspace admin API.",
@@ -230,7 +230,7 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.personalIntro": "自分の権限で API を呼び出すキーです。",
   "apiKeys.agentTitle": "エージェントキー",
   "apiKeys.agentIntro":
-    "1つのエージェントに属するキーです。発行した人が離れても動作し続けます。",
+    "1つのエージェントに属し、そのエージェントのセッションにのみアクセスできるキーです。発行した人が離れても動作し続けます。",
   "apiKeys.orgTitle": "組織 API キー",
   "apiKeys.orgIntro":
     "人に紐づかない、組織が所有するキーです。Terraform・CI・SCIM などの自動化がワークスペース管理 API を呼び出すときに使います。",
