@@ -535,6 +535,7 @@ export function createPostgresSessionUnitOfWork(
         });
         await writeStartShare(tx, {
           sessionId,
+          agentReleaseId: input.agentReleaseId,
           ownerId: scope.principal,
           actor,
           scope: handed ? "private" : input.shareScope,

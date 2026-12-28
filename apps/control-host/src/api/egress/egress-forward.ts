@@ -238,13 +238,19 @@ export function createEgressForwardHandler(deps: {
       const marked = await Promise.race([marking(), late]);
       // A shared address names no session, so its refusal is this line
       // alone, on no session's denial list.
-      if (marked === "stale" || marked === "shared_address") {
+      if (
+        marked === "stale" ||
+        marked === "shared_address" ||
+        marked === "closed"
+      ) {
         deps.logger.info("Forward mark refused", {
           host,
           port,
           reason: marked,
         });
-        return Response.json({ decision: "deny", reason: marked });
+        // The proxy reads two reasons, and refuses alike for either.
+        const reason = marked === "closed" ? "stale" : marked;
+        return Response.json({ decision: "deny", reason });
       }
       // Whose request it was seen as, for the proxy's "Egress allowed" line.
       return Response.json({ decision: "allow", marked });

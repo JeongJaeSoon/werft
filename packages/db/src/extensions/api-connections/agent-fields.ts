@@ -11,6 +11,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { notOfAssistant } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   apiConnectionFields,
@@ -247,6 +248,8 @@ function fieldsOf(
       and(
         eq(apiConnections.workspaceId, of.workspaceId),
         kept(id),
+        // The assistant works with its person's accounts, never a company key.
+        notOfAssistant(sql`${of.agentId}::uuid`),
         or(
           and(
             isNull(apiConnections.agentId),

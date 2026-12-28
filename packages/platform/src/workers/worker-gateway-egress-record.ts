@@ -118,11 +118,15 @@ export function withWebSearch<T extends object>(
 /**
  * The claim's fields for the engine's own web tools. An older worker refuses
  * each field: without `web_fetch_preflight` it runs with the check on, and
- * without `permission_rules` it leaves WebSearch in, which the proxy refuses
- * a call to all the same.
+ * without `permission_rules` it leaves the denied tools in, which the proxy
+ * refuses a call to all the same.
  */
 export function webToolsConfigOf(
-  binding: { skipWebFetchPreflight?: boolean; webSearchOff?: boolean },
+  binding: {
+    skipWebFetchPreflight?: boolean;
+    webFetchOff?: boolean;
+    webSearchOff?: boolean;
+  },
   capabilities:
     | {
         web_fetch_preflight?: boolean | undefined;
@@ -130,13 +134,17 @@ export function webToolsConfigOf(
       }
     | undefined,
 ): { skip_web_fetch_preflight?: true; disallowed_tools?: string[] } {
+  const denied = [
+    ...(binding.webFetchOff === true ? ["WebFetch"] : []),
+    ...(binding.webSearchOff === true ? ["WebSearch"] : []),
+  ];
   return {
     ...(binding.skipWebFetchPreflight === true &&
     capabilities?.web_fetch_preflight === true
       ? { skip_web_fetch_preflight: true as const }
       : {}),
-    ...(binding.webSearchOff === true && capabilities?.permission_rules === true
-      ? { disallowed_tools: ["WebSearch"] }
+    ...(denied.length > 0 && capabilities?.permission_rules === true
+      ? { disallowed_tools: denied }
       : {}),
   };
 }

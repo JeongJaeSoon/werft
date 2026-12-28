@@ -21,6 +21,7 @@ import {
   uuidV5,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
+import { releaseOfAssistant } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -61,6 +62,16 @@ export async function sessionGitHubMcpOf(
   session: { agentReleaseId: string | null; githubPolicySource: string },
 ): Promise<SessionGitHubMcp | null> {
   if (session.agentReleaseId === null) return null;
+  // The server works in the App's name, which the assistant never does.
+  const [release] = await executor
+    .select({
+      pin: sql<unknown>`${agentReleases.policyPins} -> 'github'`,
+      ofAssistant: releaseOfAssistant(sql`${session.agentReleaseId}`),
+    })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, session.agentReleaseId))
+    .limit(1);
+  if (release?.ofAssistant) return null;
   if (githubPolicySourceOf(session.githubPolicySource) !== "release") {
     return {
       releaseId: session.agentReleaseId,
@@ -68,11 +79,6 @@ export async function sessionGitHubMcpOf(
       earlierTools: earlierGitHubTools(null),
     };
   }
-  const [release] = await executor
-    .select({ pin: sql<unknown>`${agentReleases.policyPins} -> 'github'` })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, session.agentReleaseId))
-    .limit(1);
   if (!release) return null;
   const { settings } = effectiveGitHubPolicy({
     source: "release",

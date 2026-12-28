@@ -32,7 +32,7 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
-import { releaseMcpOf } from "../agents/index.ts";
+import { releaseMcpOf, releaseOfAssistant } from "../agents/index.ts";
 import {
   agentBlockedToolsOf,
   checkedServer,
@@ -446,6 +446,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           createdByApiKeyId: sessions.createdByApiKeyId,
           workspaceMcpStart: sessions.workspaceMcpStart,
           parentConversationId: sessions.parentConversationId,
+          ofAssistant: releaseOfAssistant(sessions.agentReleaseId),
         })
         .from(sessions)
         .where(eq(sessions.id, input.sessionId))
@@ -622,7 +623,12 @@ export function createPostgresWorkspaceMcpEgressStore(
           row === undefined
             ? null
             : {
-                state: row.state ?? "none",
+                // The assistant calls with its person's own account or none:
+                // only a server that takes no account is there without one.
+                state:
+                  session.ofAssistant && row.authKind !== "none"
+                    ? "none"
+                    : (row.state ?? "none"),
                 generation: row.generation ?? 0,
               },
         authKind: row?.authKind ?? "none",

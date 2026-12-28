@@ -18,8 +18,11 @@ export type EgressForwardFinding =
   | { outcome: "invalid_token" }
   /** The attempt ended, lost its lease, or no longer holds its session. */
   | { outcome: "stale" }
-  /** No allow for the session's agent or its workspace, or `blocked`: an admin's block row shuts it. */
-  | { outcome: "unlisted"; blocked?: true }
+  /**
+   * No allow for the session's agent or its workspace. `blocked`: an admin's
+   * block row shuts it. `closed`: the assistant's session, which nothing opens.
+   */
+  | { outcome: "unlisted"; blocked?: true; closed?: true }
   | {
       outcome: "listed";
       workspaceId: string;
@@ -120,6 +123,8 @@ export type EgressBoundAttempt = {
   attemptId: string;
   /** The attempt still holds its session, as `find` judges it. */
   holds: boolean;
+  /** The assistant's session, which reaches no address. */
+  closed?: true;
 };
 
 export type EgressTokenIdentity = {

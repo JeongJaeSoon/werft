@@ -30,7 +30,7 @@ import {
   recordEgressStopRefusal,
   workspaceStoppedOf,
 } from "../access-control/index.ts";
-import { agentIdOfRelease } from "../agents/index.ts";
+import { agentIdOfRelease, releaseOfAssistant } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
 import { attemptReadsOnly, sessionGitHubApi } from "../github/index.ts";
@@ -302,6 +302,7 @@ export function createPostgresEgressForwardRead(
           owns: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
           workspaceId: sessions.workspaceId,
           agentId: agentIdOfRelease(sessions.agentReleaseId),
+          ofAssistant: releaseOfAssistant(sessions.agentReleaseId),
           stopped: workspaceStoppedOf(sql`${sessions.workspaceId}`),
           publicWebRead: publicWebReadOf(
             sessions.workspaceId,
@@ -335,7 +336,9 @@ export function createPostgresEgressForwardRead(
         });
         return { outcome: "stale" };
       }
-      // A session of no workspace has no allowed addresses.
+      // A session of no workspace has no allowed addresses. The assistant's
+      // go nowhere out of the worker, whatever is allowed.
+      if (token.ofAssistant) return { outcome: "unlisted", closed: true };
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
       const workspaceId = token.workspaceId;
@@ -489,12 +492,13 @@ export function createPostgresEgressForwardRead(
     async boundAt({ client }) {
       // The address index holds live rows alone and leaves `expires_at` out,
       // which every heartbeat moves; expiry is read off the rows it finds.
-      return db
+      const found = await db
         .select({
           sessionId: attempts.sessionId,
           attemptId: attempts.id,
           // Not while its workspace is emergency-stopped.
           holds: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))} AND NOT ${workspaceStoppedOf(sql`${sessions.workspaceId}`)}`,
+          closed: releaseOfAssistant(sessions.agentReleaseId),
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -509,6 +513,9 @@ export function createPostgresEgressForwardRead(
         )
         .orderBy(attempts.id)
         .limit(2);
+      return found.map(({ closed, ...attempt }) =>
+        closed ? { ...attempt, closed } : attempt,
+      );
     },
   };
 }

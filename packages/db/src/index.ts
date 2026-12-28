@@ -21,6 +21,7 @@ import {
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
+import { createPostgresAssistantStore as createAssistantStoreWith } from "./agents/assistant-store.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import {
   dropFollowUpsOfRestart,
@@ -64,6 +65,7 @@ import {
   withoutUnseenCalls,
   withoutUnseenWords,
 } from "./handoffs/index.ts";
+import { saveBudgetLimit, toStoredCost } from "./limits/budget-accounts.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
   budgetChoiceOfCall,
@@ -250,7 +252,6 @@ export * from "./action/retired-pushes.ts";
 export * from "./action/session-pushes.ts";
 export * from "./agents/agents.ts";
 export { agentDoorOf } from "./agents/assistant.ts";
-export { createPostgresAssistantStore } from "./agents/assistant-store.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
 export { applyDeletionRecords } from "./apply-deletion-records.ts";
@@ -1195,6 +1196,13 @@ export const settleDeadUnknownBudget = (
     { conversationTurnEnded, settleSessionCall: settleAtHeldIn },
     input,
   );
+
+export const createPostgresAssistantStore = (db: Database) =>
+  createAssistantStoreWith(db, {
+    stored: toStoredCost,
+    save: (tx, workspaceId, agentId, costUsd) =>
+      saveBudgetLimit(tx, workspaceId, { kind: "agent", agentId }, { costUsd }),
+  });
 
 export {
   credentialLifetimesSection,

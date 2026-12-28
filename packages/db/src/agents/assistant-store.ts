@@ -4,7 +4,6 @@ import type { AssistantStore } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { agentUsable, lockManager } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
-import { saveBudgetLimit, toStoredCost } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -26,7 +25,22 @@ const assistantOf = (workspaceId: string) =>
     notDeleted(agents),
   );
 
-export function createPostgresAssistantStore(db: Database): AssistantStore {
+/** The agent's monthly budget, written by the module that keeps budgets. */
+export type AssistantBudget = {
+  /** The amount as a budget keeps it. */
+  stored(usd: number): number;
+  save(
+    tx: Database,
+    workspaceId: string,
+    agentId: string,
+    usd: number,
+  ): Promise<unknown>;
+};
+
+export function createPostgresAssistantStore(
+  db: Database,
+  budget: AssistantBudget,
+): AssistantStore {
   return {
     async find(workspaceId, userId) {
       const [row] = await db
@@ -86,6 +100,8 @@ export function createPostgresAssistantStore(db: Database): AssistantStore {
             name: ASSISTANT_NAMES[owner?.locale ?? DEFAULT_USER_LOCALE],
             ...(await newCharacter(tx, { workspaceId }, agentId)),
             managingTeamId: null,
+            githubEnabled: false,
+            packagesEnabled: false,
             dockerPolicy: "blocked",
             memoryAccess: "read_write",
             createdBy: userId,
@@ -93,14 +109,9 @@ export function createPostgresAssistantStore(db: Database): AssistantStore {
           .onConflictDoNothing()
           .returning({ id: agents.id });
         if (inserted.length === 0) return { outcome: "already_on" };
-        const budgetUsd = toStoredCost(input.monthlyBudgetUsd);
+        const budgetUsd = budget.stored(input.monthlyBudgetUsd);
         if (budgetUsd > 0) {
-          await saveBudgetLimit(
-            tx,
-            workspaceId,
-            { kind: "agent", agentId },
-            { costUsd: budgetUsd },
-          );
+          await budget.save(tx, workspaceId, agentId, budgetUsd);
         }
         await tx.insert(agentVersions).values({
           id: randomUUID(),

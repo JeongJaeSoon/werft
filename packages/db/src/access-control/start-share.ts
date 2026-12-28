@@ -1,28 +1,8 @@
 import type { NewSessionShareScope } from "@werft-ai/contracts";
 import { and, eq } from "drizzle-orm";
+import { isAssistantRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentReleases,
-  agents,
-  memberships,
-  sessionShares,
-  sessions,
-} from "../schema.ts";
-
-/** Whether the session is one of the workspace's assistant. */
-export async function ofAssistant(
-  db: Database,
-  sessionId: string,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ id: sessions.id })
-    .from(sessions)
-    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(and(eq(sessions.id, sessionId), eq(agents.kind, "assistant")))
-    .limit(1);
-  return row !== undefined;
-}
+import { memberships, sessionShares } from "../schema.ts";
 
 /**
  * The share a new session starts with, and its creator's choice for the
@@ -33,6 +13,7 @@ export async function writeStartShare(
   tx: Database,
   start: {
     sessionId: string;
+    agentReleaseId: string | undefined;
     ownerId: string;
     actor: { workspaceId: string | null; userId: string | null } | undefined;
     scope: "private" | "private_channel" | undefined;
@@ -41,9 +22,10 @@ export async function writeStartShare(
 ): Promise<void> {
   const { actor } = start;
   // The assistant's sessions are the person's alone, whatever was asked for.
-  const scope = (await ofAssistant(tx, start.sessionId))
-    ? "private"
-    : start.scope;
+  const ofAssistant =
+    start.agentReleaseId !== undefined &&
+    (await isAssistantRelease(tx, start.agentReleaseId));
+  const scope = ofAssistant ? "private" : start.scope;
   if (scope !== undefined) {
     if (!actor?.workspaceId) {
       throw new Error("a share scope needs the session's workspace");

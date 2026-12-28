@@ -1463,7 +1463,9 @@ export function createWorkerGateway(
         "FORBIDDEN",
         stopped
           ? WORKSPACE_STOPPED_MESSAGE
-          : "The attempt this token belongs to no longer owns its session",
+          : result.outcome === "closed_to_assistant"
+            ? "The assistant's sessions reach no repository and no package registry"
+            : "The attempt this token belongs to no longer owns its session",
         undefined,
         stopped ? WORKSPACE_STOPPED_REASON : undefined,
       );

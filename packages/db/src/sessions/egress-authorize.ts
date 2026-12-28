@@ -13,6 +13,7 @@ import {
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, workerCredentials } from "../schema.ts";
+import { isAssistantSession } from "./assistant-session.ts";
 import {
   egressStopped,
   type LastHandedTurn,
@@ -114,6 +115,12 @@ async function workspaceStoppedRefusal(
   };
 }
 
+// The company's repositories and the package registries.
+const CLOSED_TO_ASSISTANT: ReadonlySet<EgressPurpose> = new Set([
+  "repository",
+  "packages",
+]);
+
 // The egress check under the session row lock, for the call that moves an
 // attempt out of `allocated`.
 async function authorizeEgressLocked(
@@ -173,6 +180,18 @@ function authorizeEgressFenced(
 
 /** The egress check of a worker's proxy token: whether its call may go out. */
 export async function authorizeEgress(
+  db: Database,
+  input: { tokenHash: Uint8Array; purpose: EgressPurpose },
+): Promise<EgressAuthorization> {
+  const found = await authorizeAttempt(db, input);
+  return found.outcome === "ok" &&
+    CLOSED_TO_ASSISTANT.has(input.purpose) &&
+    (await isAssistantSession(db, found.sessionId))
+    ? { outcome: "closed_to_assistant" }
+    : found;
+}
+
+async function authorizeAttempt(
   db: Database,
   input: { tokenHash: Uint8Array; purpose: EgressPurpose },
 ): Promise<EgressAuthorization> {
