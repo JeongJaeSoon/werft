@@ -1133,7 +1133,7 @@ use_settings_password() {
 # writers stopped and pending.json written, and a refusal there would leave
 # the installation down. The settings go by stdin: they hold the password.
 check_migration_record() {
-  local applied port status=0
+  local applied port said status=0
   port="$(published_port "$PROJECT" postgres 5432)" \
     || die "upgrade: postgres of '$PROJECT' publishes no port; nothing was upgraded"
   applied="$(mktemp)"
@@ -1143,8 +1143,12 @@ check_migration_record() {
     rm -f "$applied"
     die "upgrade: could not read which migrations the database has (above); nothing was upgraded"
   fi
-  printf '%s' "$RENDER" | bun run "${REPO_ROOT}/scripts/lib/upgrade-migrations.ts" "$applied" "$port" >/dev/null 2> >(cat >&2) || status=$?
-  rm -f "$applied"
+  said="$(mktemp)"
+  printf '%s' "$RENDER" | bun run "${REPO_ROOT}/scripts/lib/upgrade-migrations.ts" "$applied" "$port" >/dev/null 2>"$said" || status=$?
+  # From a file, not through a cat this run may end before: what it says is
+  # what the operator has to do.
+  cat "$said" >&2
+  rm -f "$applied" "$said"
   if [ "$status" = 0 ]; then
     use_settings_password
     return 0
