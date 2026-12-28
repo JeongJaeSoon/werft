@@ -53,11 +53,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import {
-  agentAdminDmHolds,
-  approvalDmRecipientHolds,
-} from "../access-control/index.ts";
-import { pushRequestWaiting } from "../action/index.ts";
+import { agentAdminDmHolds } from "../access-control/index.ts";
 import { releaseSuperseded } from "../agents/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
@@ -68,7 +64,6 @@ import {
   markMirrorUnconfirmed,
   outboxSources,
   postSubject,
-  proposalStateOfTurn,
   servedTitle,
   unmirroredWebInputs,
 } from "../conversations/index.ts";
@@ -90,8 +85,6 @@ import {
   afterTurnResultOf,
   afterTurnResultSays,
   afterTurnResults,
-  answerableRequest,
-  answerableTurnAt,
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
@@ -139,7 +132,6 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { aiLabelFor, aiLabelOf } from "./ai-label.ts";
-import { approvalRowHolds } from "./approval-wait-notices.ts";
 import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
@@ -228,7 +220,6 @@ import {
 } from "./slack-owner-prompts.ts";
 import {
   cardReadsOf,
-  noWaitEnded,
   pressedCardOf,
   promptCardOf,
   stopUntold,
@@ -244,6 +235,7 @@ import {
   createPostgresSlackThreadStatusStore,
   touchSlackThreadStatus,
 } from "./slack-thread-status.ts";
+import { rowStands } from "./standing-rows.ts";
 
 const t = slackOutbox;
 
@@ -302,13 +294,6 @@ const workLocale = sessionNoticeLocale(
   sql`${sessionLinks.createdBy}`,
 );
 
-// The request id of a card's key: whatever follows the link id, or the session
-// id, neither of which holds a colon (slackPromptDedupeKey).
-const promptRequestId = (row: SQL, prefix: `${string}:`) => {
-  const from = prefix.length + 1;
-  return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
-};
-
 // Row `row` is what an engine said after a turn ended, of an agent turned off
 // since or a session deleted since. It is closed, so neither turning the agent
 // on nor restoring the session posts it late.
@@ -334,7 +319,7 @@ export const addressed = (
 ) => {
   const row = outboxRow(alias);
   return sql`(
-  ${requestWaits(db, alias)}
+  ${rowStands(db, alias)}
   AND EXISTS (
     SELECT 1 FROM slack_installations i
     WHERE i.id = ${row}.installation_id AND i.status <> 'revoked'
@@ -395,31 +380,6 @@ const outboxRow = (alias: OutboxAlias) =>
         ? sql.raw("c")
         : sql.raw('"slack_outbox"');
 
-// An input notice's request still waits on a person: a card's own request,
-// or, for a turn's notice from before the cards, any of its turn's. The
-// same rule the card's buttons stay up under (design slack-approval-ui §4).
-// A task or routine proposal's [Start] stays up until it expired; a started
-// one's post is marked by the start itself, once it opened its work.
-const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
-  const row = outboxRow(alias);
-  return sql`(
-  CASE WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'prompt:%' THEN EXISTS (
-    ${answerableRequest(db, promptRequestId(row, "prompt:"), sql`${row}.session_id`)}
-  ) WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'push:%' THEN EXISTS (
-    ${pushRequestWaiting(promptRequestId(row, "push:"), sql`${row}.session_id`)}
-  ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
-    ${answerableTurnAt(db, alias)}
-  ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
-    ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
-  ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalRowHolds(db, row, alias === "o")}
-  WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN ${approvalDmRecipientHolds(db, row)}
-  WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
-    sql`${row}.conversation_turn_id`,
-  )} IS DISTINCT FROM 'expired'
-  ELSE ${noWaitEnded(row)} END
-)`;
-};
-
 // Every CardChoice, and `waitStopped`: the card still waits on its request.
 const CHOICES = sql.raw(
   "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped')",
@@ -465,7 +425,7 @@ function createPostgresSlackCardSettleStore(
     async markDue() {
       const cards = await markDueWhere(
         sql`o.settle_state IS NULL AND ${SHOWS_CHOICE}
-          AND (NOT ${requestWaits(db, "o")} OR ${stopUntold})`,
+          AND (NOT ${rowStands(db, "o")} OR ${stopUntold})`,
       );
       return cards + (await markFeetDue(db));
     },
@@ -616,7 +576,7 @@ function createPostgresSlackCardSettleStore(
 
     async turnWaits(claim) {
       const [row] = await rowsOf<Raw>(
-        await db.execute(sql`SELECT ${requestWaits(db, "o")} AS waits
+        await db.execute(sql`SELECT ${rowStands(db, "o")} AS waits
           FROM slack_outbox o WHERE o.id = ${claim.id}`),
       );
       return Boolean(row?.waits);
