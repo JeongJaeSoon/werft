@@ -50,8 +50,11 @@ export const wokenTurnDone = () => sql`(w.state = 'waking' AND coalesce(
     WHERE t.id = ${lastWoken})
   ELSE ${lastWokenTurnOf(sql.raw("w"), didItsWork)} END, false))`;
 
-/** Held from now; once it goes on, its writers are asked of anew too. */
-const HOLD_FOR_STOP = sql`state = 'held',
+/**
+ * Held from now; once it goes on, its writers are asked of anew too. Built at
+ * each use, as an import cycle can load this file before `wait-store.ts`.
+ */
+const holdForStop = () => sql`state = 'held',
   held_reason = 'emergency_stopped', held_at = clock_timestamp(),
   ${nextLookColumns(null)}, author_check_at = NULL, author_checks = 0`;
 
@@ -74,11 +77,11 @@ export async function holdWaitsOfStop<T>(
     SELECT 1 FROM agent_waits w WHERE ${open} ORDER BY w.id FOR UPDATE`);
   const ended = await endTurns();
   await tx.execute(sql`
-    UPDATE agent_waits w SET ${HOLD_FOR_STOP}
+    UPDATE agent_waits w SET ${holdForStop()}
     WHERE ${open} AND NOT ${wokenTurnDone()}`);
   // One that follows reviews is not over with the one it dealt with.
   await tx.execute(sql`
-    UPDATE agent_waits SET ${HOLD_FOR_STOP}, note = NULL,
+    UPDATE agent_waits SET ${holdForStop()}, note = NULL,
       baseline = ${reviewDealtWith}
     WHERE id IN (SELECT w.id FROM agent_waits w
       WHERE ${open} AND w.follows_reviews AND ${wokenTurnDone()})`);
@@ -96,7 +99,7 @@ export async function holdWaitsGivenUp(
 ): Promise<void> {
   if (turnIds.length === 0) return;
   await tx.execute(sql`
-    UPDATE agent_waits w SET ${HOLD_FOR_STOP}
+    UPDATE agent_waits w SET ${holdForStop()}
     WHERE w.state = 'waking' AND w.id IN (
       SELECT e.target_id FROM inbound_events e
       WHERE e.target_kind = 'wait'
