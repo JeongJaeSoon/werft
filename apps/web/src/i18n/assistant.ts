@@ -266,7 +266,7 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
   "assistant.settings.deleteWhat":
     "アシスタントを使う全員の会話が止まり、それぞれのルーティンも終わります。",
   "assistant.settings.slackHint":
-    "Slack ではアシスタントと1対1の会話だけをします。チャンネルには入りません。アプリの名前は、作るときのプライマリーオーナーの表示言語になります。別の言語で作るには、先にプライマリーオーナーがマイアカウントで言語を変えます。",
+    "Slack ではアシスタントと1対1の会話だけをします。チャンネルには入りません。アプリの名前は、作るときのプライマリーオーナーの表示言語になります。別の言語で作るには、先にプライマリーオーナーが「アカウント」で言語を変えます。",
   "assistant.settings.spent": "今月の利用",
   "assistant.settings.spentNote":
     "会話、メモリ、ルーティンの内容は本人だけが見られます。",
