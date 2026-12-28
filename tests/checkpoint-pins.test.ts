@@ -2530,6 +2530,20 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
     });
   });
 
+  test("a database of a release from before model calls were moved is read without their table", async () => {
+    await withDir(async (dir) => {
+      const w = await scenario(dir, null);
+      try {
+        await w.pg.exec("DROP TABLE model_call_archives");
+        const run = await runCli(["repin", dir], w);
+        expect(run.exitCode).toBe(0);
+        expect(JSON.parse(run.stdout[0] ?? "")).toMatchObject({ archives: 2 });
+      } finally {
+        await w.pg.close();
+      }
+    });
+  });
+
   /** repin, then verify-restore.sh --image's plans with --record, on the same restored bucket. */
   async function restoredAndChecked(cleanup: Cleanup, withFallback = false) {
     let checked:

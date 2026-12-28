@@ -167,6 +167,18 @@ integration("moving old model calls on PostgreSQL", () => {
     });
   }, 60_000);
 
+  test("an api whose notices do not arrive, as through a pooler, is not taken for one that reads them", async () => {
+    const notifier = new PostgresSessionNotifier(database.url, quiet, {
+      tell: async () => {},
+    });
+    await notifier.start();
+    opened.push(() => notifier.close());
+    expect(await names()).toContain(API_LISTENER);
+    const kept = await run();
+    expect(kept).toMatchObject(KEPT);
+    expect(kept.reason).toStartWith("no api that reads");
+  }, 60_000);
+
   test("a DATABASE_URL with a name of its own is still known by its ending", async () => {
     await api();
     const named = new URL(database.url);
