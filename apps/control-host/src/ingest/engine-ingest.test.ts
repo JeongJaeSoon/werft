@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { fake } from "@94soon/secret-filter/fake";
 import type { MonitoringSignal } from "@werft-ai/contracts";
 import type { IngestSpan, OtlpLog, OtlpMetric } from "@werft-ai/observability";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import type { EngineTelemetry } from "@werft-ai/runtime-core";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import {
   attemptOf,
   authenticatorOf,
@@ -450,8 +450,7 @@ describe("the words of a conversation, code and tools", () => {
   ])(
     "[보안] with them a value shaped like a secret is masked, wherever it stands: %s",
     async (rule) => {
-      // One seed: some others make a token whose parts are too short to be real.
-      const { value } = fake(rule, 1);
+      const value = fakeSecret(rule);
       const at = setup({ content: true });
       for (const signal of ["logs", "metrics", "traces"] as const)
         expect(
