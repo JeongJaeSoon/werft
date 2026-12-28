@@ -21,7 +21,7 @@ async function openTimeIn(db: Database, { agentId, topicId }: Thread) {
       SELECT w.id, w.workspace_id, w.due_at, w.asked_by_kind, w.asked_by_id
       FROM agent_waits w
       WHERE w.session_id = ${threadWorkSession(sql`${agentId}::uuid`, sql`${topicId}::uuid`)}
-        AND w.target_kind = 'time' AND w.state <> 'ended'`),
+        AND w.due_at IS NOT NULL AND w.state <> 'ended'`),
   );
   return open ?? null;
 }

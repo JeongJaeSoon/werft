@@ -167,7 +167,7 @@ async function listedOf(
       connectionRefused: row.connection_refused,
       heldCause: row.held_cause,
       target: {
-        kind: row.target_kind,
+        kind: row.due_at === null ? row.target_kind : "time",
         ...targetNames(row),
         dueAt: row.due_at === null ? null : new Date(row.due_at),
         commitSha: row.commit_sha,

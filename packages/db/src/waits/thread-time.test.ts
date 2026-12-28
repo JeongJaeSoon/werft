@@ -120,7 +120,7 @@ async function toCome() {
       SELECT (SELECT count(*)::int FROM conversation_follow_ups
           WHERE state IN ('pending', 'held')) AS conversation,
         (SELECT count(*)::int FROM agent_waits
-          WHERE target_kind = 'time' AND state <> 'ended') AS session`),
+          WHERE due_at IS NOT NULL AND state <> 'ended') AS session`),
   );
   return open;
 }

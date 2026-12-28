@@ -407,7 +407,7 @@ export function createPostgresWaitReadStore(
               OR (w.due_at IS NOT NULL AND w.next_check_at IS NOT NULL
                 AND w.due_check_at <= ${timestamp(now)}))
             -- A reply is no reading of GitHub's (topic-wakes.ts).
-            AND w.target_kind <> 'slack_reply'
+            AND (w.target_kind <> 'slack_reply' OR w.due_at IS NOT NULL)
             AND w.expires_at > ${timestamp(now)}
             AND a.status = 'active'
             AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}

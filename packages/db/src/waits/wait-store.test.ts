@@ -670,7 +670,7 @@ describe("agent waits", () => {
       outcome(db.insert(schema.agentWaits).values(row(overrides) as never));
 
     const push = { pushIntentId: randomUUID(), pushBranch: "agent/x" };
-    const time = { ...TIME_WAIT_NAMES, targetKind: "time", dueAt: NOW };
+    const time = { ...TIME_WAIT_NAMES, pullRequestNumber: null, dueAt: NOW };
 
     test("a row of the plain shape is accepted, so each refusal below is its own value", async () => {
       expect(await insert()).toBe("accepted");
@@ -906,7 +906,12 @@ describe("agent waits", () => {
       [
         "agent_waits_target_check",
         "a time that names a pull request",
-        () => ({ ...time, repositoryId: "acme/web", pullRequestNumber: 1 }),
+        () => ({ ...time, pullRequestNumber: 1 }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a time in a thread of its own",
+        () => ({ ...time, slackThreadKey: "A1:C1:1.1" }),
       ],
       [
         "agent_waits_target_check",
@@ -919,7 +924,7 @@ describe("agent waits", () => {
         }),
       ],
       [
-        "agent_waits_due_check",
+        "agent_waits_target_check",
         "a pull request with a time",
         () => ({ dueAt: NOW }),
       ],

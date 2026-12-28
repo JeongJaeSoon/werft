@@ -543,15 +543,65 @@ describe("beside the version before", () => {
     expect(await claimedBefore()).toEqual([]);
   });
 
-  test("it reads the row as a pull request's, so turning it off, starting over and closing the session do not stop at it", async () => {
+  /**
+   * The row as that version's list and inbox answer it, read as they read it;
+   * their response schemas refuse a whole page for one value out of place.
+   */
+  async function answeredBefore(id: WaitId) {
+    const [row] = rowsOf<{
+      target_kind: string;
+      repository: string | null;
+      pull_request_number: number | null;
+      slack_thread_key: string | null;
+      event_kinds: string[];
+    }>(
+      await db.execute(sql`
+        SELECT w.target_kind, w.pull_request_number, w.slack_thread_key,
+          coalesce(r.owner || '/' || r.name, w.repository_id) AS repository,
+          ARRAY(SELECT e.kind FROM inbound_events e
+            WHERE e.target_id = w.id) AS event_kinds
+        FROM agent_waits w
+        LEFT JOIN catalog_repositories r ON r.id = w.repository_id
+        WHERE w.id = ${id}::uuid`),
+    );
+    if (row === undefined) throw new Error("no wait");
+    const number = row.pull_request_number || null;
+    const kinds = ["pr_checks", "pr_review", "pr_merged", "slack_reply"];
+    return {
+      // `z.enum(WAIT_TARGET_KIND_VALUES)` and `z.enum(INBOUND_KIND_VALUES)`
+      kindsKnown: [row.target_kind, ...row.event_kinds].every((kind) =>
+        kinds.includes(kind),
+      ),
+      // `z.number().int().positive().nullable()`
+      numberFits: number === null || number > 0,
+      // The inbox's `z.string()`.
+      repositoryNamed: row.repository !== null,
+      // Its `targetOf` throws at a row that names neither.
+      targetRead:
+        row.target_kind === "slack_reply"
+          ? row.slack_thread_key !== null
+          : row.repository !== null && number !== null,
+      events: row.event_kinds.length,
+    };
+  }
+
+  test("its list and inbox answer with a time in them: open, come, held and ended", async () => {
+    const answered = {
+      kindsKnown: true,
+      numberFits: true,
+      repositoryNamed: true,
+      targetRead: true,
+    };
     const { id } = await set();
-    const [row] = await db
-      .select()
-      .from(agentWaits)
-      .where(eq(agentWaits.id, id));
-    expect(row?.repositoryId).toBeTruthy();
-    expect(row?.pullRequestNumber || null).not.toBeNull();
-    expect(row?.commitSha).toBeNull();
-    expect(row?.pushIntentId).toBeNull();
+    expect(await answeredBefore(id)).toEqual({ ...answered, events: 0 });
+    await timeCame(id);
+    await look();
+    await setWaitBudget(db, world, 0);
+    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
+    expect(await answeredBefore(id)).toEqual({ ...answered, events: 1 });
+    await timeCame(id, WAIT_TIME_GRACE_MS + 1_000);
+    expect(await wake()).toEqual({ ...NOTHING, ended: 1 });
+    expect((await waitOf(id)).endReason).toBe("expired");
+    expect(await answeredBefore(id)).toEqual({ ...answered, events: 1 });
   });
 });

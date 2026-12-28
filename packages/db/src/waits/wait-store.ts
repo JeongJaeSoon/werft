@@ -10,7 +10,6 @@ import type {
   WaitId,
   WaitNotice,
   WaitState,
-  WaitTargetKind,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import { WAIT_STATE_VALUES } from "@werft-ai/contracts";
@@ -18,7 +17,11 @@ import { type PullRequestWaitKind, waitMoveAllowed } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
-import { textArrayLiteral } from "../schema-shared.ts";
+import {
+  type StoredWaitKind,
+  storedWaitKind,
+  textArrayLiteral,
+} from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TIME_WAIT_NAMES } from "./schema.ts";
 
@@ -137,7 +140,8 @@ export type WaitRow = {
   topic_id: ConversationTopicId | null;
   armed_turn_id: ConversationTurnId | null;
   source_ts: string | null;
-  target_kind: WaitTargetKind;
+  /** A reply's for a time too (`due_at`). */
+  target_kind: StoredWaitKind;
   repository_id: string | null;
   pull_request_number: number | null;
   commit_sha: string | null;
@@ -189,15 +193,12 @@ function placeOf(row: WaitRow): WaitPlace {
 }
 
 function targetOf(row: WaitRow): WaitTarget {
+  if (row.due_at !== null) return { kind: "time", dueAt: at(row.due_at) };
   if (row.target_kind === "slack_reply") {
     if (row.slack_thread_key === null) {
       throw new Error(`wait ${row.id} has no thread`);
     }
     return { kind: "slack_reply", slackThreadKey: row.slack_thread_key };
-  }
-  if (row.target_kind === "time") {
-    if (row.due_at === null) throw new Error(`wait ${row.id} has no time`);
-    return { kind: "time", dueAt: at(row.due_at) };
   }
   const { repository_id: repositoryId, commit_sha: commitSha } = row;
   // 0 is a commit with no pull request (schema.ts).
@@ -337,23 +338,18 @@ export async function armWait(
   const sequence = "sessionId" in place ? place.armedTurnSequence : null;
   const topic = "topicId" in place ? place : null;
   const pullRequest = pullRequestOf(target);
-  const thread = target.kind === "slack_reply" ? target.slackThreadKey : null;
   const dueAt = target.kind === "time" ? target.dueAt : null;
+  const thread =
+    target.kind === "slack_reply"
+      ? target.slackThreadKey
+      : dueAt && TIME_WAIT_NAMES.slackThreadKey;
+  const repositoryId =
+    pullRequest?.repositoryId ?? (dueAt && TIME_WAIT_NAMES.repositoryId);
   // 0 for a commit with no pull request (schema.ts).
-  const { repositoryId, number } =
-    dueAt === null
-      ? {
-          repositoryId: pullRequest?.repositoryId ?? null,
-          number:
-            pullRequest?.pullRequestNumber ??
-            (pullRequest?.commitSha ? 0 : null),
-        }
-      : {
-          repositoryId: TIME_WAIT_NAMES.repositoryId,
-          number: TIME_WAIT_NAMES.pullRequestNumber,
-        };
+  const number =
+    pullRequest?.pullRequestNumber ?? (pullRequest?.commitSha ? 0 : null);
   const conflict =
-    repositoryId === null
+    thread !== null
       ? sql`(coalesce(session_id, topic_id), slack_thread_key)
           WHERE state <> 'ended' AND slack_thread_key IS NOT NULL`
       : number === null
@@ -373,7 +369,7 @@ export async function armWait(
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${session}::uuid, ${sequence}::integer,
         ${topic?.topicId ?? null}::uuid, ${topic?.armedTurnId ?? null}::uuid,
-        ${topic?.sourceTs ?? null}, ${target.kind}, ${repositoryId},
+        ${topic?.sourceTs ?? null}, ${storedWaitKind(target.kind)}, ${repositoryId},
         ${number}::integer, ${pullRequest?.commitSha ?? null},
         ${pullRequest?.push?.intentId ?? null}::uuid,
         ${pullRequest?.push?.branch ?? null}, ${thread},

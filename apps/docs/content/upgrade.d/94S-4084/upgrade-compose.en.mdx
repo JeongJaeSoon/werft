@@ -3,4 +3,4 @@
 Ask a work session to look again in three hours, and the server keeps the time and carries on the same session then. There is nothing to do when you upgrade.
 
 - It adds two columns (`due_at`, `due_check_at`) and an index to the `agent_waits` table, and the time a person renamed a session (`title_renamed_at`) to `sessions`. Existing rows are not changed.
-- You can roll back to `vPREVIOUS`. Leave the columns as they are. The earlier release does not wake what was set in this one. If you upgrade again within 24 hours of the set time, the session still looks, late. After that it ends without looking, and the person who asked is told.
+- You can roll back to `vPREVIOUS`. Leave the columns as they are. The earlier release does not wake what was set in this one. Its screens show it as waiting for a reply in the thread, and it cannot be turned off there. If you upgrade again within 24 hours of the set time, the session still looks, late. After that it ends without looking, and the person who asked is told.
