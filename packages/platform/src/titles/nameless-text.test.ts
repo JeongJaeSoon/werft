@@ -87,3 +87,55 @@ test("a text that names no one is as it is", () => {
   ])
     expect(chatTextWithoutNames(text)).toBe(text);
 });
+
+test.each([
+  [`로그인 오류 담당은 ${A}인데 결제도 고쳐줘`, "로그인 오류, 결제도 고쳐줘"],
+  [
+    `ログイン画面の担当は${A}さんですが、請求書も直して`,
+    "ログイン画面, 請求書も直して",
+  ],
+  [`The checkout page fails when the owner is ${A}`, "The checkout page fails"],
+])(
+  "a clause that says more than a name keeps what it says: %s",
+  (text, said) => {
+    expect(chatTextWithoutNames(text)).toBe(said);
+  },
+);
+
+test.each([
+  "the quick brown fox jumps over it ",
+  " in the",
+  " to",
+  " is",
+  " ",
+  "a",
+  "결제 오류를 고쳐 ",
+  "の件について",
+  "-",
+  ",",
+  ";:",
+  "( ",
+  "\n ",
+  "<!date^",
+  "<@U0A|",
+  "<https://a",
+  `${A} 님이 `,
+  `${A}, and `,
+])(
+  "a title's text is read in time that grows with its length: %j",
+  (unit) => {
+    const took = (length: number) => {
+      const text = `${A} ${unit.repeat(Math.ceil(length / unit.length))} x`;
+      return Math.min(
+        ...[1, 2, 3].map(() => {
+          const from = performance.now();
+          deriveSessionTitle(text);
+          return performance.now() - from;
+        }),
+      );
+    };
+    took(1_000);
+    expect(took(32_000)).toBeLessThan(3 * took(16_000) + 10);
+  },
+  60_000,
+);
