@@ -36,15 +36,13 @@ export const sessionListKo = {
   "sessionList.admin.duration": "걸린 시간",
   "sessionList.admin.cost": "비용",
   "sessionList.admin.costSum": "비용 합계",
-  "sessionList.admin.pageCount": "이 쪽 {count}개",
   "sessionList.source.routine": "루틴",
   "mySessions.intro": "내가 시작한 세션입니다.",
   "mySessions.tab.ended": "끝남",
   "mySessions.watching": "지켜보는 중",
   "mySessions.watching.hint":
-    "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나 기다리던 답글이 달리면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다.",
+    "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나, 기다리던 답글이 달리거나, 스레드를 다시 보기로 한 때가 되면 이어서 합니다.",
   "mySessions.stopped": "사람이 볼 일",
-  "mySessions.count": "{count}개",
   "mySessions.when": "시각",
   "mySessions.empty":
     "아직 세션이 없습니다. 에이전트에게 일을 맡기거나, 대화하다 길어지는 일을 세션으로 이어 갈 수 있습니다.",
@@ -71,6 +69,8 @@ export const sessionListKo = {
     "어드민이 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
   "session.controlWithheld":
     "세션을 시작한 사람이나 이 에이전트의 담당 팀과 관리자가 할 수 있습니다.",
+  "session.viewOnly":
+    "지금 볼 수 없는 기억 폴더를 읽은 세션이라 보기만 할 수 있습니다. 새 세션을 시작하세요.",
   "session.shareChange": "변경",
   "session.shareChange.label": "누가 보나 변경",
   "session.shareChange.title": "누가 보나",
@@ -154,15 +154,13 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.duration": "Duration",
   "sessionList.admin.cost": "Cost",
   "sessionList.admin.costSum": "Total cost",
-  "sessionList.admin.pageCount": "{count} on this page",
   "sessionList.source.routine": "Routine",
   "mySessions.intro": "Sessions you started.",
   "mySessions.tab.ended": "Ended",
   "mySessions.watching": "Watching",
   "mySessions.watching.hint":
-    "What agents set for themselves while working. They go on when a pull request has news or a reply they wait for comes. For a thread one said it would look at again, Werft for now only records when the time comes.",
+    "What agents set for themselves while working. They go on when a pull request has news, a reply they wait for comes, or it is time to look at a thread again.",
   "mySessions.stopped": "Needs a look",
-  "mySessions.count": "Total {count}",
   "mySessions.when": "When",
   "mySessions.empty":
     "No sessions yet. Start a session with an agent, or continue a longer conversation as a session.",
@@ -190,6 +188,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "An admin stopped this session, so it cannot go on. Start a new session.",
   "session.controlWithheld":
     "The person who started the session, or this agent's responsible team and admins, can do this.",
+  "session.viewOnly":
+    "This session read a memory folder you can't see now, so you can only view it. Start a new session.",
   "session.shareChange": "Change",
   "session.shareChange.label": "Change who can see it",
   "session.shareChange.title": "Who can see it",
@@ -273,15 +273,13 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.duration": "所要時間",
   "sessionList.admin.cost": "費用",
   "sessionList.admin.costSum": "費用合計",
-  "sessionList.admin.pageCount": "このページ {count}件",
   "sessionList.source.routine": "ルーティン",
   "mySessions.intro": "自分が開始したセッションです。",
   "mySessions.tab.ended": "終了",
   "mySessions.watching": "見守り中",
   "mySessions.watching.hint":
-    "エージェントが作業の途中で見守ると決めたものです。PRに動きがあるか、待っていた返信が来れば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。",
+    "エージェントが作業の途中で見守ると決めたものです。PRに動きがあったとき、待っていた返信が来たとき、スレッドをもう一度見る時刻になったときに続けます。",
   "mySessions.stopped": "人の確認が必要",
-  "mySessions.count": "{count}件",
   "mySessions.when": "日時",
   "mySessions.empty":
     "セッションはまだありません。エージェントに作業を依頼するか、長くなる会話をセッションとして続けられます。",
@@ -310,6 +308,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "管理者が終了したセッションのため、続けられません。新しいセッションを開始してください。",
   "session.controlWithheld":
     "セッションを開始した人、またはこのエージェントの担当チームと管理者が操作できます。",
+  "session.viewOnly":
+    "今は見られないメモリフォルダを読んだセッションのため、閲覧のみできます。新しいセッションを開始してください。",
   "session.shareChange": "変更",
   "session.shareChange.label": "表示できる人を変更",
   "session.shareChange.title": "表示できる人",

@@ -39,14 +39,16 @@ export type ThreadPostTarget = {
  * posted this text to its thread before, and nothing more goes.
  * `undelivered`: the session posted this text before and it never got to the
  * thread; one that surely never got to Slack goes again once its requester
- * approves the text anew. `unsure`: the session posted this text before and
+ * approves the text anew, and one an emergency stop ended also from a later
+ * turn, where posts need no approval. `unsure`: the session posted this text before and
  * Slack never confirmed it; it is not sent again. `not_attached`: the session
  * is attached to no thread, or its requester is gone. `fenced`: the attempt no longer runs the session.
  * `external`: another organization shares the thread's channel.
  * `unconfirmed`: Slack never said, or said too long ago, that none does.
  * `unreviewed`: an earlier release listed the tool to the attempt's engine as
- * one nobody approves, so nobody was asked about this call. `masked`: part of the text is hidden wherever a person is
- * shown it (`redactValue`), so nobody could read all that would be posted.
+ * one nobody approves, so nobody was asked about this call. `masked`: part of
+ * the text is hidden wherever a person is shown it (`maskForReader`), so nobody
+ * could read all that would be posted.
  * `unseen`: the text holds characters a person does not see, or that change
  * the order they read it in (`holdsUnseen`).
  * `unapproved`: no approval of the requester's for this text is left to use.

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import type { UserId, WorkspaceId } from "@werft-ai/contracts";
 import {
-  createMemoryService,
   type DeletionRecordStore,
   deletionRecord,
   type MemoryDeletionRecord,
@@ -18,7 +17,11 @@ import { createPostgresMemoryStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deletionBucket as bucket } from "../testing/deletion-bucket.ts";
-import { agentOf, type MemorySceneHarness } from "../testing/memory-scenes.ts";
+import {
+  agentOf,
+  type MemorySceneHarness,
+  teamMemory,
+} from "../testing/memory-scenes.ts";
 import { eraseMemoryRevision } from "./memory-store.ts";
 
 const put = (
@@ -52,6 +55,11 @@ describe("deletions of agent memory and a database restored from an older backup
       "INSERT INTO users (id, email, display_name) VALUES ($1, 'person@example.invalid', 'person')",
       [userId],
     );
+    // A workspace admin is told of every team's files.
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      [workspaceId, userId],
+    );
     migrated = await client.dumpDataDir("none");
     await client.close();
   }, 120_000);
@@ -64,7 +72,7 @@ describe("deletions of agent memory and a database restored from an older backup
     const client = await PGlite.create({ loadDataDir: from });
     open.push(client);
     const db = drizzle(client, { schema }) as unknown as Database;
-    const memory = createMemoryService(createPostgresMemoryStore(db, store));
+    const memory = teamMemory(db, createPostgresMemoryStore(db, store));
     const h: MemorySceneHarness = {
       memory,
       db,
@@ -85,6 +93,7 @@ describe("deletions of agent memory and a database restored from an older backup
         documentId,
         revision,
         erasedBy: userId,
+        viewer: { userId, apiKeyId: null, agentIds: [] },
       });
     /** What the API's start does; the keys it could not read. */
     const start = async () => {

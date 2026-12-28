@@ -17,6 +17,7 @@ import {
   WorkerGatewayError,
   type WorkerPrincipal,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
   createTempDatabase,
@@ -84,7 +85,7 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const HASH_A = "a".repeat(64);
+const HASH_A = approvalInputHash("Bash", { command: "ls" });
 const HASH_B = "b".repeat(64);
 
 async function until(
@@ -1842,7 +1843,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(carried?.message).toContain("Bash call: allowed");
     expect(carried?.message).not.toContain("The approver's instruction");
     expect(carried?.message).toContain(
-      "Bash call: denied. Reason: not that one",
+      'Bash call: denied. Reason: "not that one"',
     );
     // The admin answered, yet the turn that carries the parked one on stays
     // the requester's.
@@ -1899,7 +1900,7 @@ integration("parked pending requests on PostgreSQL", () => {
         request_id: allowed,
         turn_id: String(carried?.sequence),
         tool: "Bash",
-        input_hash: "0".repeat(64),
+        input_hash: HASH_A,
       },
     ]);
     expect((await receipt(last.receipt_id))?.status).toBe("succeeded");
@@ -2070,7 +2071,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(message).not.toContain("[cut to fit]");
     const lines = message.split("\n");
     const shown = lines.filter((line) =>
-      line.startsWith("- Your Bash call: denied. Reason: r"),
+      line.startsWith('- Your Bash call: denied. Reason: "r"'),
     ).length;
     expect(shown).toBeGreaterThan(0);
     expect(lines.at(-1)).toBe(`… ${3001 - shown} more answers cut`);

@@ -17,7 +17,7 @@ import type { ApiKeyStore } from "./keys.ts";
 import { INTERNAL_ROUTE_RANKS, V1_ROUTE_RANKS } from "./line-ranks.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 
-const RUNTIME_BEARER = ["runtime", "bearer", "rank", "probe"].join("-");
+const RUNTIME_BEARER = crypto.randomUUID();
 
 // Every call any family makes is refused, after noting the rank it ran in.
 function internalApp(seen: LineRank[]) {
@@ -155,7 +155,7 @@ describe("the pool line's rank of every route", () => {
 
   test("the egress authorizer decides as finishing", async () => {
     const seen: LineRank[] = [];
-    const bearer = ["authorizer", "rank", "probe"].join("-");
+    const bearer = crypto.randomUUID();
     const authorize = createEgressAuthorizer({
       gateway: {} as WorkerGateway,
       logger: createLogger({ sinks: [] }),

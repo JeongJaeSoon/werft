@@ -114,38 +114,32 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     ).toBeTruthy();
 
     const installed = within(rows[0] as HTMLElement);
-    expect(installed.getByText("Release Notes 앱")).toBeTruthy();
-    expect(installed.getByText("연결됨")).toBeTruthy();
-    expect(installed.getByText("@release-notes")).toBeTruthy();
+    const [appCell, stateCell] = installed.getAllByRole("cell");
+    expect(appCell?.textContent).toStartWith("Release Notes A07PLACEHLD");
+    expect(stateCell?.textContent).toBe("연결됨@release-notes");
     expect(
       installed
-        .getByRole("link", { name: "Release Notes" })
-        .getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}`);
-    expect(
-      installed
-        .getByRole("link", { name: /^자세히\s?: Release Notes 앱$/ })
+        .getByRole("link", { name: /^자세히\s?: Release Notes$/ })
         .getAttribute("href"),
     ).toBe(`/agents/${AGENT_ID}?tab=slack`);
 
-    // A narrow table drops the agent and time columns; the app cell says them.
     expect(
       within(table)
         .getAllByRole("columnheader")
-        .filter((head) => head.classList.contains("max-md:hidden"))
         .map((head) => head.textContent),
-    ).toEqual(["에이전트", "갱신"]);
-    const [appCell] = installed.getAllByRole("cell");
-    const narrow = appCell?.querySelector("[class~='md:hidden']");
-    expect(narrow?.textContent).toStartWith("Release Notes · ");
+    ).toEqual(["앱", "상태", "갱신", "자세히"]);
+    // A phone drops the state and time columns; the app cell says them.
+    const narrow = appCell?.querySelector("[data-slot=table-summary]");
+    expect(narrow?.textContent).toContain("연결됨");
     expect(narrow?.querySelector("time")?.getAttribute("datetime")).toBe(
       "2026-10-23T12:48:00.000Z",
     );
 
-    expect(within(rows[1] as HTMLElement).getByText("설치 전")).toBeTruthy();
-    const creating = within(rows[2] as HTMLElement);
-    expect(creating.getByText("만드는 중")).toBeTruthy();
-    expect(creating.getByText("앱 ID 없음")).toBeTruthy();
+    const stateOf = (row: number) =>
+      within(rows[row] as HTMLElement).getAllByRole("cell")[1]?.textContent;
+    expect(stateOf(1)).toBe("설치 전");
+    expect(stateOf(2)).toBe("만드는 중");
+    expect(within(rows[2] as HTMLElement).getByText("앱 ID 없음")).toBeTruthy();
   });
 
   test("에이전트가 없어진 앱도 남아 있고 설치 전으로 본다", async () => {
@@ -161,7 +155,11 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
 
     const table = await screen.findByRole("table", { name: "앱 목록" });
     const [orphan] = within(table).getAllByRole("row").slice(1);
-    expect(within(orphan as HTMLElement).getByText("설치 전")).toBeTruthy();
+    expect(
+      within(orphan as HTMLElement)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent)[1],
+    ).toBe("설치 전");
   });
 
   test("삭제된 에이전트의 앱은 에이전트로 가는 링크 없이 보이고, 그 줄에서 확인을 거쳐 삭제한다", async () => {
@@ -197,15 +195,16 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
       },
     });
     const table = await screen.findByRole("table", { name: "앱 목록" });
-    expect(within(table).getByText("에이전트 삭제됨")).toBeTruthy();
-    expect(within(table).queryByText("설치 전")).toBeNull();
+    // In its own cell, and in the line a phone shows in its place.
+    expect(within(table).getAllByText("에이전트 삭제됨")).toHaveLength(2);
+    expect(within(table).queryAllByText("설치 전")).toEqual([]);
     expect(within(table).queryAllByRole("link")).toEqual([]);
 
     await user.click(
-      within(table).getByRole("button", { name: "앱 삭제: 번역 도우미 앱" }),
+      within(table).getByRole("button", { name: "앱 삭제: 번역 도우미" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "번역 도우미 앱을 삭제할까요?",
+      name: "번역 도우미의 앱을 삭제할까요?",
     });
     expect(deleted).toBe(0);
     await user.click(within(dialog).getByRole("button", { name: "앱 삭제" }));
@@ -266,16 +265,22 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
         .getAllByRole("heading", { level: 3 })
         .map((heading) => heading.textContent),
     ).toEqual([
-      "Slack 앱 생성",
+      "Slack 앱을 만드는 토큰",
       "Slack 앱에 넣을 주소",
-      "이벤트 입구 주소",
+      "Slack 알림을 받는 주소",
       "자동으로 만든 Slack 앱",
     ]);
     expect(
       screen
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
-    ).toEqual(["Slack", "Slack 채널 읽기", "Slack 채널 검색", "위험 구역"]);
+    ).toEqual([
+      "Slack",
+      "Slack 채널 읽기",
+      "공개 채널 검색",
+      "다른 조직과 함께 쓰는 채널",
+      "위험 구역",
+    ]);
     expectStackGap(
       document.querySelector("[data-slot=danger-zone]"),
       "var(--werft-space-section)",
@@ -351,7 +356,9 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
         }),
     });
     const table = await screen.findByRole("table");
-    expect(within(table).getByText("확인 필요")).toBeTruthy();
+    expect(within(table).getAllByRole("cell")[1]?.textContent).toBe(
+      "확인 필요",
+    );
     expect(within(table).queryByText("만드는 중")).toBeNull();
     expect(within(table).getByRole("link", { name: /^자세히/ })).toBeTruthy();
   });

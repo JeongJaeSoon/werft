@@ -29,6 +29,7 @@ import {
   events,
   executions,
   receipts,
+  sessionPushes,
   sessions,
   turns,
   unassignedSessions,
@@ -154,6 +155,8 @@ integration("context gap on PostgreSQL", () => {
       thenQueue?: string;
       /** Reported by the worker before it finalizes, as a failed publish is. */
       pendingReason?: "publish_failed";
+      /** The transcript is broken as the worker goes: no save is trusted. */
+      mirrorFails?: true;
     },
   ) {
     const l = await launch(session);
@@ -204,6 +207,12 @@ integration("context gap on PostgreSQL", () => {
       ...scopeOf(claimed),
       reason: "idle_timeout",
     });
+    if (options.mirrorFails) {
+      await db
+        .update(sessions)
+        .set({ checkpointPendingReason: "mirror_error" })
+        .where(eq(sessions.id, session.session_id));
+    }
     await confirmExecutionGone(db, l.executionId);
     return { claimed, turnId, queued };
   }
@@ -357,8 +366,8 @@ integration("context gap on PostgreSQL", () => {
     });
   });
 
-  test("a turn whose publish failed is shown as it ran and is a gap when the worker goes", async () => {
-    const session = await queuedSession("publish-failed-gap");
+  test("a session with a save older than its last turn goes on from there when the worker goes, with what waits in line", async () => {
+    const session = await queuedSession("goes-on");
     await runOneTurn(session, {
       checkpoint: checkpointAt(0),
       thenQueue: "second input",
@@ -369,24 +378,35 @@ integration("context gap on PostgreSQL", () => {
       thenQueue: "third input",
     });
 
-    const row = await sessionRow(session.session_id);
-    expect(row.admissionState).toBe("recovery_required");
-    expect(row.checkpointPendingReason).toBe("publish_failed");
+    expect(await sessionRow(session.session_id)).toMatchObject({
+      admissionState: "active",
+      status: "queued",
+      checkpointRevision: 0,
+      checkpointPendingReason: null,
+      unsavedTurnSequence: 2,
+    });
+    expect(await signalled(session.session_id)).toBe(true);
     const detail = await reader().getSession(
       session.ownerId,
       session.session_id,
     );
-    // Advisory: it did not hold the turn back, and it says why the pointer
-    // stopped at turn 1 when the operator is asked to decide.
-    expect(detail?.durability.checkpoint_pending_reason).toBe("publish_failed");
-    expect(detail?.attention).toEqual({
-      code: "CONTEXT_GAP",
-      last_ran_turn_id: "2",
-      checkpointed_turn_id: "1",
+    expect(detail?.attention).toBeNull();
+    expect(detail?.continues_from_save).toMatchObject({
+      waits: false,
+      unconfirmed_work: [],
     });
+    // The next worker restores that save, and runs what waited, not turn 2.
+    const next = await claim(await launch(session));
+    expect(next.restore).toEqual(checkpointAt(0));
+    await gateway.ready(principalOf(next), {
+      ...scopeOf(next),
+      restored_revision: 0,
+    });
+    const { input } = await gateway.nextInput(principalOf(next), scopeOf(next));
+    expect(input?.turn_id).toBe("3");
   });
 
-  test("a checkpoint older than the last turn is a gap too, and names the turn it covers", async () => {
+  test("a checkpoint older than the last turn is a gap too when it cannot be trusted, and is not named as covering any turn", async () => {
     const session = await queuedSession("stale-gap");
     await runOneTurn(session, {
       checkpoint: checkpointAt(0),
@@ -395,7 +415,11 @@ integration("context gap on PostgreSQL", () => {
     expect((await sessionRow(session.session_id)).admissionState).toBe(
       "active",
     );
-    await runOneTurn(session, { checkpoint: null, thenQueue: "third input" });
+    await runOneTurn(session, {
+      checkpoint: null,
+      thenQueue: "third input",
+      mirrorFails: true,
+    });
 
     const row = await sessionRow(session.session_id);
     expect(row.admissionState).toBe("recovery_required");
@@ -407,13 +431,13 @@ integration("context gap on PostgreSQL", () => {
     expect(detail?.attention).toEqual({
       code: "CONTEXT_GAP",
       last_ran_turn_id: "2",
-      checkpointed_turn_id: "1",
+      checkpointed_turn_id: null,
     });
     expect((await auditOf(session.session_id)).at(-1)?.payload).toMatchObject({
       subtype: "context_gap_detected",
       last_ran_turn_id: "2",
-      checkpointed_turn_id: "1",
-      checkpoint_revision: 0,
+      checkpointed_turn_id: null,
+      checkpoint_revision: null,
     });
   });
 
@@ -572,7 +596,11 @@ integration("context gap on PostgreSQL", () => {
       checkpoint: checkpointAt(0),
       thenQueue: "second input",
     });
-    await runOneTurn(session, { checkpoint: null, thenQueue: "third input" });
+    await runOneTurn(session, {
+      checkpoint: null,
+      thenQueue: "third input",
+      mirrorFails: true,
+    });
     const held = await sessionRow(session.session_id);
     expect(held.admissionState).toBe("recovery_required");
 
@@ -626,7 +654,7 @@ integration("context gap on PostgreSQL", () => {
       target_turn_id: null,
       context_reset_turn_id: "2",
       retired_checkpoint_revision: 0,
-      cleared_checkpoint_pending_reason: null,
+      cleared_checkpoint_pending_reason: "mirror_error",
     });
     const detail = await reader().getSession(
       session.ownerId,
@@ -728,7 +756,18 @@ integration("context gap on PostgreSQL", () => {
       });
     }
     await gateway.nextInput(principalOf(claimed), scopeOf(claimed));
-    // Its worker could not say what turn 2 did, and went.
+    // Its worker could not say what turn 2 did, a push among it, and went.
+    await db.insert(sessionPushes).values({
+      id: crypto.randomUUID(),
+      ownerId: unknown.ownerId,
+      sessionId: unknown.session_id,
+      turnSequence: 2,
+      requestId: crypto.randomUUID(),
+      actor: {},
+      repositoryId: "acme/api",
+      ref: "refs/heads/agent/fix",
+      commit: "a".repeat(40),
+    });
     await gateway.finalize(principalOf(claimed), {
       ...scopeOf(claimed, "2"),
       turn_id: "2",

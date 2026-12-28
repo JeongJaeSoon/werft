@@ -393,6 +393,35 @@ export function answerableRequest(
 }
 
 /**
+ * The same, for any request of the parked turn the outer statement names. A
+ * parked request outlives its asker, so no attempt is read.
+ */
+export function answerableInParkedTurn(
+  db: Database,
+  turnRowId: SQL,
+  sessionId: SQL,
+) {
+  return db
+    .select({ one: sql`1` })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .where(
+      and(
+        sql`${pendingRequests.sessionId} = ${sessionId}`,
+        sql`${pendingRequests.turnId} = ${turnRowId}`,
+        isNotNull(pendingRequests.parkedAt),
+        or(
+          and(
+            isNull(pendingRequests.resolvedAt),
+            gt(pendingRequests.expiresAt, STATEMENT_NOW),
+          ),
+          heldAfterExpiry(STATEMENT_NOW),
+        ),
+      ),
+    );
+}
+
+/**
  * What a client can answer now, for a statement that joins the request's
  * session, attempt and turn itself.
  */

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -20,15 +21,17 @@ import {
   summaryOf,
   threeDaysOver,
 } from "../.github/scripts/ci-budget";
+import { readJobs } from "../.github/scripts/integration-jobs";
 
 const root = join(import.meta.dir, "..");
 const script = join(root, ".github", "scripts", "ci-budget.ts");
 
 const budgets: Budgets = {
-  unit_file_seconds: 10,
-  integration_file_seconds: 60,
+  unit_file_seconds: 120,
+  integration_file_seconds: 330,
   unit_part_minutes: 10,
-  shard_test_minutes: 9,
+  shard_test_minutes: 7,
+  run_test_minutes: 240,
   e2e_shard_minutes: 10,
   kind_job_minutes: 20,
   pr_check_wall_minutes: 10,
@@ -174,20 +177,20 @@ describe("over budget", () => {
       ...none,
       budgets,
       files: [
-        { file: "u.test.ts", seconds: 10.5, layer: "unit" },
-        { file: "u2.test.ts", seconds: 10, layer: "unit" },
-        { file: "i.test.ts", seconds: 59, layer: "integration" },
-        { file: "i2.test.ts", seconds: 61, layer: "integration" },
+        { file: "u.test.ts", seconds: 120.5, layer: "unit" },
+        { file: "u2.test.ts", seconds: 120, layer: "unit" },
+        { file: "i.test.ts", seconds: 329, layer: "integration" },
+        { file: "i2.test.ts", seconds: 331, layer: "integration" },
       ],
       shards: [
-        { name: "storage-1-1", seconds: 541 },
-        { name: "worker-1-1", seconds: 540 },
+        { name: "storage-1-1", seconds: 421 },
+        { name: "worker-1-1", seconds: 420 },
       ],
     });
     expect(over).toEqual([
-      { what: "unit file u.test.ts", took: "10.5 s", budget: "10 s" },
-      { what: "integration file i2.test.ts", took: "61.0 s", budget: "60 s" },
-      { what: "tests of storage-1-1", took: "9.0 min", budget: "9 min" },
+      { what: "unit file u.test.ts", took: "120.5 s", budget: "120 s" },
+      { what: "integration file i2.test.ts", took: "331.0 s", budget: "330 s" },
+      { what: "tests of storage-1-1", took: "7.0 min", budget: "7 min" },
     ]);
   });
 
@@ -247,11 +250,41 @@ describe("over budget", () => {
     ).toEqual([]);
   });
 
+  // How 2026-12-24 to 12-27 grew: more files, dealt to more shards, no file
+  // and no shard over its own budget.
+  test("a run whose tests grew is over, however many shards share them", () => {
+    const run = (files: number, shards: number) => {
+      const seconds = 40;
+      return overBudget({
+        ...none,
+        budgets,
+        files: Array.from({ length: files }, (_, i) => ({
+          file: `${i}.integration.test.ts`,
+          seconds,
+          layer: "integration" as const,
+        })),
+        shards: Array.from({ length: shards }, (_, i) => ({
+          name: `db-${i + 1}-1`,
+          seconds: (files * seconds) / shards / 4,
+        })),
+      });
+    };
+    const most = (budgets.run_test_minutes * 60) / 40;
+    expect(run(most, 14)).toEqual([]);
+    expect(run(most * 1.5, 28)).toEqual([
+      {
+        what: "all test files of the run",
+        took: `${(budgets.run_test_minutes * 1.5).toFixed(1)} min`,
+        budget: `${budgets.run_test_minutes} min`,
+      },
+    ]);
+  });
+
   // Each budget at exactly its value is in budget; past it is over.
   test.each([
-    ["integration file", 60],
-    ["unit file", 10],
-    ["shard", 9 * 60],
+    ["integration file", 330],
+    ["unit file", 120],
+    ["shard", 7 * 60],
     ["check (unit: tests)", 10],
     ["e2e (scenario 1/3)", 10],
     ["k8s-smoke", 20],
@@ -327,8 +360,8 @@ describe("the command", () => {
       await writeFile(
         join(directory, "junit", "junit-storage-1-1", "junit.xml"),
         junit(560, [
-          ["tests/not-in-the-tree.integration.test.ts", 70],
-          ["tests/also-not.test.ts", 11],
+          ["tests/not-in-the-tree.integration.test.ts", 340],
+          ["tests/also-not.test.ts", 121],
         ]),
       );
       await writeFile(
@@ -367,17 +400,68 @@ describe("the command", () => {
       expect(run.exitCode).toBe(0);
       expect(run.stdout.toString()).toBe(
         [
-          "::warning title=ci-budget::integration file tests/not-in-the-tree.integration.test.ts took 70.0 s, over 60 s",
-          "::warning title=ci-budget::unit file tests/also-not.test.ts took 11.0 s, over 10 s",
-          "::warning title=ci-budget::tests of storage-1-1 took 9.3 min, over 9 min",
+          "::warning title=ci-budget::integration file tests/not-in-the-tree.integration.test.ts took 340.0 s, over 330 s",
+          "::warning title=ci-budget::unit file tests/also-not.test.ts took 121.0 s, over 120 s",
+          "::warning title=ci-budget::tests of storage-1-1 took 9.3 min, over 7 min",
           "3 over budget",
           "",
         ].join("\n"),
       );
       expect(await readFile(summary, "utf8")).toContain(
-        "| tests of storage-1-1 | 9.3 min | 9 min |",
+        "| tests of storage-1-1 | 9.3 min | 7 min |",
       );
-      expect(await readFile(output, "utf8")).toBe("over=3\n");
+      // One domain is not the suite: no count for a later streak to read.
+      expect(existsSync(output)).toBe(false);
+    }));
+
+  test("only a run of every domain gives the count a streak reads", () =>
+    inTemp(async (directory) => {
+      const domains = readJobs(
+        await readFile(join(root, ".github/integration-domains.yml"), "utf8"),
+      ).map(({ domain }) => domain);
+      await writeFile(join(directory, "jobs.json"), '{"jobs":[]}');
+      await writeFile(
+        join(directory, "run.json"),
+        JSON.stringify({ event: "push", created_at: at(0) }),
+      );
+      const counted = async (reported: string[]) => {
+        const reports = await mkdtemp(join(directory, "junit-"));
+        for (const domain of reported) {
+          await mkdir(join(reports, `junit-${domain}-1-1`));
+          await writeFile(
+            join(reports, `junit-${domain}-1-1`, "junit.xml"),
+            junit(600, []),
+          );
+        }
+        const output = join(reports, "output");
+        await writeFile(output, "");
+        const run = Bun.spawnSync(
+          [
+            "bun",
+            script,
+            "check",
+            "--junit",
+            reports,
+            "--jobs",
+            join(directory, "jobs.json"),
+            "--run",
+            join(directory, "run.json"),
+          ],
+          {
+            env: {
+              ...process.env,
+              GITHUB_STEP_SUMMARY: "",
+              GITHUB_OUTPUT: output,
+            },
+          },
+        );
+        expect(run.exitCode).toBe(0);
+        return readFile(output, "utf8");
+      };
+      expect(await counted(domains)).toBe(`over=${domains.length}\n`);
+      expect(await counted(domains.slice(1))).toBe("");
+      // A main push that reuses its pull request's results.
+      expect(await counted([])).toBe("");
     }));
 
   test("check reads a reported file's text: a PGlite file without .integration in its name has the integration budget", () =>
@@ -389,7 +473,7 @@ describe("the command", () => {
       });
       await writeFile(
         join(directory, "junit", "junit-db-1-4", "junit.xml"),
-        junit(30, [[file, 30]]),
+        junit(200, [[file, 200]]),
       );
       await writeFile(join(directory, "jobs.json"), '{"jobs":[]}');
       await writeFile(
@@ -730,7 +814,7 @@ test("only a main push's streak step can open the ci-budget issue", async () => 
     /\bstreak\b|upsert-ci-issue|gh issue/.test(step.run ?? ""),
   );
   expect(issueSteps.map((step) => step.if)).toEqual([
-    "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+    "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.budget.outputs.over != ''",
   ]);
   expect(Object.keys(workflow.on)).not.toContain("pull_request_target");
 });

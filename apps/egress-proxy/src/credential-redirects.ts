@@ -7,7 +7,6 @@ import {
   REDIRECT_STATUSES,
 } from "./credential-route.ts";
 import type { ProxyLogger } from "./logger.ts";
-import { messageOf } from "./message-of.ts";
 import type { EgressPolicy } from "./policy.ts";
 
 type Dialing = ReturnType<typeof createDialing>;
@@ -131,7 +130,7 @@ export function createRedirects({
           ...who,
           host: judged.host,
           port: judged.port,
-          error: messageOf(error),
+          error,
         });
         return {
           refused: reply(502, "upstream connection failed", "packages"),
@@ -209,7 +208,7 @@ export function createRedirects({
         ...who,
         host: judged.host,
         port: judged.port,
-        error: messageOf(error),
+        error,
       });
       return { refused: reply(502, "upstream connection failed") };
     }

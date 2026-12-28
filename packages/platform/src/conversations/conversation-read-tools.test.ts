@@ -16,6 +16,7 @@ import {
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import {
   type GitHubConversationReadGate,
   GitHubGateError,
@@ -1346,7 +1347,7 @@ describe("read_task_progress", () => {
   });
 
   test("a secret-shaped value in what the task said, its error or its name is masked", async () => {
-    const token = ["ghp", crypto.randomUUID().replaceAll("-", "")].join("_");
+    const token = fakeSecret("github-pat");
     const s = setup(btw());
     s.state.threadTask = taskOf({ title: `use ${token}` });
     s.state.events = [
@@ -1355,7 +1356,7 @@ describe("read_task_progress", () => {
     ];
     const answered = await s.call("read_task_progress");
     if (answered.outcome !== "read") throw new Error("not read");
-    expect(answered.text).not.toContain(token);
+    expect(answered.text.includes(token)).toBe(false);
     expect(JSON.parse(answered.text)).toMatchObject({
       task: { name: "use [REDACTED]" },
       events: [
@@ -1385,7 +1386,7 @@ describe("read_task_progress", () => {
   });
 
   test("a secret across the 500-character cut is masked before the cut, so no piece of it is left", async () => {
-    const token = ["ghp", crypto.randomUUID().replaceAll("-", "")].join("_");
+    const token = fakeSecret("github-pat");
     // The secret starts at character 491: cut first, its first ten
     // characters would stay, too short for its shape to be masked.
     const before = `${"a".repeat(489)} `;
@@ -1397,9 +1398,9 @@ describe("read_task_progress", () => {
     ];
     const answered = await s.call("read_task_progress");
     if (answered.outcome !== "read") throw new Error("not read");
-    expect(answered.text).not.toContain("ghp_");
-    expect(answered.text).not.toContain(token.slice(4, 10));
-    expect(answered.text).not.toContain(token.slice(-6));
+    for (const piece of ["ghp_", token.slice(4, 10), token.slice(-6)]) {
+      expect(answered.text.includes(piece)).toBe(false);
+    }
     expect(JSON.parse(answered.text).events).toMatchObject([
       { kind: "said", text: `${"a".repeat(489)} [REDACTED]` },
       { kind: "error", message: `${"a".repeat(489)} [REDACTED]` },

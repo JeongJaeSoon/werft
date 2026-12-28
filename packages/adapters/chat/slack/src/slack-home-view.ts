@@ -16,7 +16,10 @@ import {
   type SlackPromptMessageOptions,
   slackPromptMessage,
 } from "./slack-prompts.ts";
-import { routineScheduleWords } from "./slack-routine-proposal.ts";
+import {
+  routineLocalTime,
+  routineScheduleWords,
+} from "./slack-routine-proposal.ts";
 
 /** Where a piece of work was asked for, as its row says it. */
 export type HomePlace =
@@ -59,6 +62,7 @@ export type HomeScheduled =
       name: string;
       channelId: string;
       schedule: RoutineSchedule;
+      timeZone: string;
       paused: boolean;
       may: { pause: boolean; resume: boolean };
     }
@@ -125,7 +129,12 @@ type HomeMessages = Readonly<{
   untitled: string;
   permissionFor: (title: string) => string;
   lookBack: string;
+  /** Ends a look back for good, where a routine is only paused. */
+  turnOff: string;
   once: (at: string) => string;
+  everyHours: (hours: number) => string;
+  /** One whose first run is still to come. */
+  everyHoursFrom: (day: string, time: string, hours: number) => string;
   queued: string;
   elapsed: Readonly<
     Record<"now" | "minutes" | "hours" | "days", (count: number) => string>
@@ -196,8 +205,11 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     web: "웹",
     untitled: "제목 없는 작업",
     permissionFor: (title) => `‘${title}’ 작업이 허락을 기다려요`,
-    lookBack: "한 번 다시 보기",
+    lookBack: "리마인드",
+    turnOff: "끄기",
     once: (at) => `${at}, 한 번`,
+    everyHours: (hours) => `${hours}시간마다`,
+    everyHoursFrom: (day, time, hours) => `${day} ${time}부터 ${hours}시간마다`,
     queued: "차례를 기다리고 있어요",
     elapsed: {
       now: () => "방금 시작했어요",
@@ -231,7 +243,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
           "Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절돼요.",
         routines: "내가 만든 루틴은 멈추지 않고 계속돼요.",
         looksBack:
-          "비공개 채널에서 한 번 다시 보기로 한 일은 그때까지 다시 연결하지 않으면 취소돼요.",
+          "비공개 채널의 리마인드는 그때까지 다시 연결하지 않으면 취소돼요.",
         again: "모든 에이전트에서 해제돼요. 다시 연결하면 새로 맡길 수 있어요.",
       },
       github: {
@@ -280,8 +292,11 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     web: "Web",
     untitled: "無題の作業",
     permissionFor: (title) => `「${title}」の作業が許可を待っています`,
-    lookBack: "一度だけの見直し",
+    lookBack: "リマインド",
+    turnOff: "オフにする",
     once: (at) => `${at}、一度だけ`,
+    everyHours: (hours) => `${hours}時間ごと`,
+    everyHoursFrom: (day, time, hours) => `${day} ${time}から${hours}時間ごと`,
     queued: "順番を待っています",
     elapsed: {
       now: () => "開始したばかりです",
@@ -316,7 +331,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
           "Slackから依頼した作業のうち実行中のものは停止し、回答待ちのリクエストは拒否されます。",
         routines: "あなたが作成したルーティンは、引き続き実行されます。",
         looksBack:
-          "非公開チャンネルで一度だけ見直す予定の作業は、その時刻までに連携し直さないと取り消されます。",
+          "非公開チャンネルのリマインドは、その時刻までに連携し直さないと取り消されます。",
         again:
           "すべてのエージェントで解除されます。連携し直すと、新しく依頼できます。",
       },
@@ -369,8 +384,13 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     web: "Web",
     untitled: "Untitled work",
     permissionFor: (title) => `“${title}” is waiting for permission`,
-    lookBack: "One-time follow-up",
+    lookBack: "Reminder",
+    turnOff: "Turn off",
     once: (at) => `${at}, once`,
+    everyHours: (hours) =>
+      hours === 1 ? "Every hour" : `Every ${hours} hours`,
+    everyHoursFrom: (day, time, hours) =>
+      `${hours === 1 ? "Every hour" : `Every ${hours} hours`} from ${day} at ${time}`,
     queued: "Waiting for its turn",
     elapsed: {
       now: () => "Just started",
@@ -405,7 +425,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
           "Work you started from Slack stops, and requests waiting for an answer are declined.",
         routines: "Routines you created keep running.",
         looksBack:
-          "One-time follow-ups in private channels are cancelled unless you link your account again before they are due.",
+          "Reminders in private channels are cancelled unless you link your account again before they are due.",
         again:
           "It is unlinked for every agent. Link it again to ask for new work.",
       },
@@ -538,7 +558,48 @@ function runningRow(row: HomeRunning, m: HomeMessages, now: Date) {
   );
 }
 
-function scheduledRow(row: HomeScheduled, m: HomeMessages, locale: UserLocale) {
+/** A day or a clock's time in words, as Slack's own dates beside it read. */
+const inWords = (
+  local: string,
+  locale: UserLocale,
+  parts: Intl.DateTimeFormatOptions,
+) =>
+  new Intl.DateTimeFormat(locale, { ...parts, timeZone: "UTC" })
+    .format(Date.parse(`${local}Z`))
+    .replaceAll("\u202f", " ");
+const clockWords = (time: string, locale: UserLocale) =>
+  inWords(`2026-01-01T${time}`, locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+
+function scheduleWords(
+  { schedule, timeZone }: Extract<HomeScheduled, { kind: "routine" }>,
+  m: HomeMessages,
+  locale: UserLocale,
+  now: Date,
+): string {
+  if (schedule.kind !== "once" && schedule.kind !== "every_hours") {
+    return routineScheduleWords(schedule, locale, (time) =>
+      clockWords(time, locale),
+    );
+  }
+  const { date, time } = schedule;
+  const day = inWords(date, locale, { month: "short", day: "numeric" });
+  const clock = clockWords(time, locale);
+  if (schedule.kind === "once") return m.once(`${day} ${clock}`);
+  return `${date} ${time}` > routineLocalTime(now.getTime(), timeZone)
+    ? m.everyHoursFrom(day, clock, schedule.hours)
+    : m.everyHours(schedule.hours);
+}
+
+function scheduledRow(
+  row: HomeScheduled,
+  m: HomeMessages,
+  locale: UserLocale,
+  now: Date,
+) {
   const place =
     row.channelId !== null && SLACK_ID.test(row.channelId)
       ? ` · <#${row.channelId}>`
@@ -547,7 +608,7 @@ function scheduledRow(row: HomeScheduled, m: HomeMessages, locale: UserLocale) {
     return section(
       `${words(row.note ?? m.lookBack)}\n${m.once(slackDateTime(row.dueAt))}${place}`,
       button(
-        m.stop,
+        m.turnOff,
         SLACK_INTERACTION_ACTIONS.homeFollowUpStop,
         JSON.stringify({ t: row.id }),
       ),
@@ -555,7 +616,7 @@ function scheduledRow(row: HomeScheduled, m: HomeMessages, locale: UserLocale) {
   }
   const value = JSON.stringify({ t: row.id });
   return section(
-    `${words(row.name)}\n${row.paused ? m.paused : routineScheduleWords(row.schedule, locale)}${place}`,
+    `${words(row.name)}\n${row.paused ? m.paused : scheduleWords(row, m, locale, now)}${place}`,
     row.paused
       ? row.may.resume
         ? button(m.resume, SLACK_INTERACTION_ACTIONS.homeRoutineResume, value)
@@ -579,7 +640,7 @@ function rowsOf(
     case "running":
       return work.running.map((row) => runningRow(row, m, now));
     case "scheduled":
-      return work.scheduled.map((row) => scheduledRow(row, m, locale));
+      return work.scheduled.map((row) => scheduledRow(row, m, locale, now));
   }
 }
 
@@ -594,22 +655,25 @@ export const HOME_LISTS: readonly HomeList[] = [
   "scheduled",
 ];
 
+const DIVIDER = { type: "divider" };
+
 /** The lists of the person's work, each left out when it is empty, and what they leave out. */
 function workBlocks(work: HomeWork, locale: UserLocale, now: Date): unknown[] {
   const m = SLACK_HOME_MESSAGES[locale];
-  const lists = HOME_LISTS.flatMap((list) => {
-    const rows = rowsOf(work, list, locale, now);
-    if (rows.length === 0) return [];
-    return [
-      section(
-        `*${m.lists[list]}*`,
-        rows.length > SHOWN_ROWS
-          ? button(m.showAll, SLACK_INTERACTION_ACTIONS.homeShowAll, list)
-          : undefined,
-      ),
-      ...rows.slice(0, SHOWN_ROWS),
-    ];
-  });
+  const shown = HOME_LISTS.map((list) => ({
+    list,
+    rows: rowsOf(work, list, locale, now),
+  })).filter(({ rows }) => rows.length > 0);
+  const lists = shown.flatMap(({ list, rows }, index) => [
+    ...(index === 0 ? [] : [DIVIDER]),
+    section(
+      `*${m.lists[list]}*`,
+      rows.length > SHOWN_ROWS
+        ? button(m.showAll, SLACK_INTERACTION_ACTIONS.homeShowAll, list)
+        : undefined,
+    ),
+    ...rows.slice(0, SHOWN_ROWS),
+  ]);
   return work.unread ? [...lists, context(m.unread)] : lists;
 }
 
@@ -793,8 +857,9 @@ export function slackHomeUnlinkView(input: {
 /**
  * The Home tab as one person sees it. Their own work and accounts are drawn
  * for a confirmed person alone; anyone else reads of the agent, and a member
- * who has not linked their account is asked to. Only public channels are
- * named: every member of the workspace can open the tab.
+ * who has not linked their account is asked to. A line parts each titled group
+ * from the one above it. Only public channels are named: every member of the
+ * workspace can open the tab.
  */
 export function slackAppHomeView(input: {
   locale: UserLocale;
@@ -827,6 +892,7 @@ export function slackAppHomeView(input: {
             `*${m.names.slack}*\n${viewer.kind === "stale" ? m.linkSlackAgain : m.linkSlack}`,
             linkTo(m.link, connectUrl),
           ),
+          DIVIDER,
         ]
       : []),
     section(`*${m.call}*`),
@@ -841,6 +907,9 @@ export function slackAppHomeView(input: {
       ...(viewer.kind === "confirmed"
         ? [
             ...workBlocks(viewer.work, locale, input.now),
+            ...(HOME_LISTS.some((list) => viewer.work[list].length > 0)
+              ? [DIVIDER]
+              : []),
             ...accountBlocks(viewer.accounts, locale, connectUrl),
           ]
         : introduction),

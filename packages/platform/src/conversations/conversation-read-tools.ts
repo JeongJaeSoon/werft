@@ -25,6 +25,7 @@ import type {
   ConversationRepositoryRead,
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
+import { breathe } from "@werft-ai/system";
 import { repositoryIdOf } from "../catalog/index.ts";
 import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
@@ -46,7 +47,7 @@ import type { ChannelReads } from "./channel-reads.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
 import type {
   ConversationRepositoryReads,
-  turnChannelSharingNow,
+  TurnChannelSharingNow,
 } from "./conversation-repository-reads.ts";
 import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 import type {
@@ -292,7 +293,7 @@ export function createConversationReadTools(deps: {
    */
   timeZoneOf?: (turn: ConversationToolTurn) => Promise<string | null>;
   /** Whether another organization shares the turn's channel, as of now. */
-  sharingOf: ReturnType<typeof turnChannelSharingNow>;
+  sharingOf: TurnChannelSharingNow;
   /** The reads of the chat's other channels; absent, a turn has none. */
   channels?: Pick<ChannelReadGate, "recheck"> &
     Pick<ChannelReads, "call" | "searchCopied">;
@@ -682,17 +683,21 @@ export function createConversationReadTools(deps: {
             sessionId,
             turnIds: turnIds.filter((id) => !deleted.includes(id)),
           });
-    const steps = items.flatMap((item) => {
+    const steps: Record<string, unknown>[] = [];
+    for (const item of items) {
+      await breathe();
       // Said on to a channel, whose readers may not all see the budget.
       const step = stepOf(withoutBudgetAmounts(item));
-      if (step === null) return [];
+      if (step === null) continue;
       const words = step.text ?? step.message;
       const told =
         typeof words !== "string" ||
         (!deleted.includes(item.data.turn_id ?? "") &&
           (posted === null || posted.some((reply) => reply.includes(words))));
-      return [told ? step : { at: step.at, kind: step.kind, withheld: true }];
-    });
+      steps.push(
+        told ? step : { at: step.at, kind: step.kind, withheld: true },
+      );
+    }
     const text = fittedReadResult(
       {
         read: "task_progress",
@@ -902,7 +907,7 @@ export function createConversationReadTools(deps: {
           return { outcome: "refused", reason: "bad_schedule" };
         }
         if (decision.sources !== undefined) {
-          const sharing = await deps.sharingOf(turn);
+          const sharing = await deps.sharingOf(turn, "listen");
           if (sharing !== "internal") {
             return {
               outcome: "refused",

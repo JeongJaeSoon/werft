@@ -13,6 +13,7 @@ import {
   type Caller,
   callerFor,
   createAuthorizationPolicy,
+  KeyServiceError,
 } from "@werft-ai/platform";
 import { refusal } from "@werft-ai/platform/testing/refusal";
 import {
@@ -343,9 +344,71 @@ test.each([
   },
 );
 
+test.each([
+  ["is refused", true],
+  ["is lost after Slack took it", false],
+])(
+  "a new app has its message menu once it is finalized, also when the first try %s, and asks for no approval",
+  async (_, refused) => {
+    const ctx = await setup({
+      eventsPublicUrl: "https://events.example.test/",
+      bots: true,
+    });
+    const { service, slack } = ctx;
+    const made = await service.createAgentApp(user("admin"), AGENT, {
+      replace_uncertain: false,
+    });
+    const { id, app_id: appId } = made.slack_app;
+    if (!appId) throw new Error("the app has no Slack app id");
+    const menu = () => {
+      const { features, settings } = manifestOf(slack, appId);
+      return [features.shortcuts?.length, settings.interactivity?.is_enabled];
+    };
+    expect(menu()).toEqual([undefined, undefined]);
+    const botToken = crypto.randomUUID();
+    slack.install.botTokens.set(botToken, appId);
+    slack.install.tokenScopes.set(botToken, [...BOT_SCOPES]);
+    await ctx.apps.store.storeBotToken({
+      actor: null,
+      workspaceId: WORKSPACE,
+      slackAppId: id,
+      botToken,
+      scopes: BOT_SCOPES,
+    });
+
+    const update = slack.api.updateApp;
+    slack.api.updateApp = async (...args) => {
+      if (!refused) await update(...args);
+      throw new SlackApiError("apps.manifest.update", "fatal_error", refused);
+    };
+    await refusal(service.updateAgentAppManifest(WORKSPACE, id, SAME_URL));
+    slack.api.updateApp = update;
+    expect(
+      (await service.recheckAgentAppEvents(user("admin"), AGENT))
+        .reinstall_required,
+    ).toBe(false);
+    expect(menu()).toEqual([3, true]);
+
+    ctx.advance(SLACK_MANIFEST_CHECK_STALE_MS + 1);
+    expect(await service.syncAgentAppManifests()).toEqual({
+      checked: 1,
+      sent: 0,
+      failed: 0,
+    });
+    expect(await service.getAgentApp(user("admin"), AGENT)).toMatchObject({
+      reauthorization: null,
+      missing_features: [],
+    });
+  },
+);
+
 type ExportedManifest = {
+  features: { shortcuts?: unknown[] };
   oauth_config: { scopes: { bot: string[] } };
-  settings: { event_subscriptions?: { bot_events: string[] } };
+  settings: {
+    event_subscriptions?: { bot_events: string[] };
+    interactivity?: { is_enabled: boolean };
+  };
 };
 
 function manifestOf(
@@ -556,6 +619,13 @@ describe("manifest check at a start of the API", () => {
     },
   );
 
+  test("a finalized app without its message menu is sent it", async () => {
+    const { service, slack, appId } = await subscribedApp();
+    delete manifestOf(slack, appId).features.shortcuts;
+    expect((await service.syncAgentAppManifests()).sent).toBe(1);
+    expect(manifestOf(slack, appId).features.shortcuts).toHaveLength(3);
+  });
+
   test("an app whose manifest cannot be read is sent none", async () => {
     const { service, slack, calls, sync } = await subscribedApp();
     const updates = calls("apps.manifest.update");
@@ -696,23 +766,34 @@ describe("manifest check at a start of the API", () => {
     expect((await sync())?.error).toBe("config_token_inactive");
   });
 
-  test("without an events address the app needs an update", async () => {
-    const ctx = await subscribedApp();
-    dropEvent(ctx.slack, ctx.appId);
-    const bare = createSlackAppService({
-      authorization: createAuthorizationPolicy({ agents: agentAuthority }),
-      apps: ctx.apps.store,
-      tokens: createSlackConfigTokens({
-        store: ctx.tokenStore.store,
+  test.each([
+    ["an event", dropEvent],
+    [
+      "its message menu",
+      (slack: Parameters<typeof dropEvent>[0], appId: string) => {
+        delete manifestOf(slack, appId).features.shortcuts;
+      },
+    ],
+  ])(
+    "without an events address an app that lacks %s needs an update",
+    async (_, drop) => {
+      const ctx = await subscribedApp();
+      drop(ctx.slack, ctx.appId);
+      const bare = createSlackAppService({
+        authorization: createAuthorizationPolicy({ agents: agentAuthority }),
+        apps: ctx.apps.store,
+        tokens: createSlackConfigTokens({
+          store: ctx.tokenStore.store,
+          api: ctx.slack.api,
+        }),
         api: ctx.slack.api,
-      }),
-      api: ctx.slack.api,
-      consoleOrigin: ORIGIN,
-      eventsPublicUrl: async () => null,
-    });
-    expect((await bare.syncAgentAppManifests()).failed).toBe(1);
-    expect((await ctx.sync())?.error).toBe("events_url_unset");
-  });
+        consoleOrigin: ORIGIN,
+        eventsPublicUrl: async () => null,
+      });
+      expect((await bare.syncAgentAppManifests()).failed).toBe(1);
+      expect((await ctx.sync())?.error).toBe("events_url_unset");
+    },
+  );
 
   test("a refused update is recorded, and a recheck that sends it clears the mark", async () => {
     const { service, slack, appId, sync } = await subscribedApp();
@@ -1266,6 +1347,20 @@ describe("Slack app service", () => {
     expect(apps.cleanups.size).toBe(0);
     expect((await create()).slack_app.app_id).toBe("A0FAKE2");
     expect([...slack.state.apps.keys()]).toEqual(["A0FAKE2"]);
+  });
+
+  test("an app whose secrets the key service cannot seal is taken out of Slack, and the key service is named", async () => {
+    const { service, apps, slack } = await setup();
+    apps.store.finishCreate = () =>
+      Promise.reject(new KeyServiceError("key_disabled"));
+    const failed = await service
+      .createAgentApp(user("admin"), AGENT, { replace_uncertain: false })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(failed).toBeInstanceOf(KeyServiceError);
+    expect([...slack.state.apps.keys()]).toEqual([]);
   });
 
   test("an app that cannot be recorded with the database away is still taken out of Slack, and its row stays uncertain", async () => {

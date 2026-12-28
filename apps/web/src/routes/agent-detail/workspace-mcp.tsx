@@ -20,17 +20,27 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   Code,
+  cn,
   EmptyState,
   MoreLink,
   RowLines,
-  RowListItem,
   SettingsSection,
   type StatusDotStatus,
   StatusText,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableFacts,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
+  TOUCH_CLASS,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import {
   permissionReason,
@@ -210,58 +220,77 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
       description={t("agentWorkspaceMcp.description")}
       actions={
         managesWorkspace ? (
-          <MoreLink asChild size="control">
+          <MoreLink asChild size="control" arrow>
             <Link to="/settings/workspace/mcp-servers">
               {t("agentWorkspaceMcp.settings")}
             </Link>
           </MoreLink>
         ) : null
       }
-      rows={
-        items.length === 0
-          ? null
-          : items.map((server) => (
-              <ServerRow
-                key={server.server_id}
-                server={server}
-                cut={
-                  server.agent_connection?.state === "none" &&
-                  cut?.mcp_servers.some(
-                    (one) => one.server_id === server.server_id,
-                  )
-                }
-                locked={!manages}
-                busy={busy}
-                onToggle={(on) => save.mutate({ server, on })}
-                onBlock={(tool, blocked) =>
-                  block.mutate({ server, tool, blocked })
-                }
-                connection={
-                  server.agent_connection ? (
-                    <AgentConnection
-                      agentId={agentId}
-                      server={server}
-                      connection={server.agent_connection}
-                      manages={manages}
-                      onServers={(next) =>
-                        cache.setQueryData<AgentWorkspaceMcpServerList>(
-                          agentWorkspaceMcpKey(client, agentId),
-                          next,
-                        )
-                      }
-                      onRefused={() => void servers.refetch()}
-                      onOutcome={setOutcome}
-                    />
-                  ) : null
-                }
-              />
-            ))
-      }
     >
       <OutcomeLine outcome={outcome} live />
       {items.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentWorkspaceMcp.empty")} />
-      ) : null}
+      ) : (
+        <TableContainer label={title} framed>
+          <Table aria-label={title} stackOnPhone>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">
+                  {t("workspaceMcp.column.server")}
+                </TableHead>
+                <TableHead scope="col">
+                  {t("workspaceMcp.column.state")}
+                </TableHead>
+                <TableHead scope="col">
+                  {t("workspaceMcp.column.tools")}
+                </TableHead>
+                <TableHead scope="col" variant="switch">
+                  {t("agentWorkspaceMcp.column.on")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((server) => (
+                <ServerRow
+                  key={server.server_id}
+                  server={server}
+                  cut={
+                    server.agent_connection?.state === "none" &&
+                    cut?.mcp_servers.some(
+                      (one) => one.server_id === server.server_id,
+                    )
+                  }
+                  locked={!manages}
+                  busy={busy}
+                  onToggle={(on) => save.mutate({ server, on })}
+                  onBlock={(tool, blocked) =>
+                    block.mutate({ server, tool, blocked })
+                  }
+                  connection={
+                    server.agent_connection ? (
+                      <AgentConnection
+                        agentId={agentId}
+                        server={server}
+                        connection={server.agent_connection}
+                        manages={manages}
+                        onServers={(next) =>
+                          cache.setQueryData<AgentWorkspaceMcpServerList>(
+                            agentWorkspaceMcpKey(client, agentId),
+                            next,
+                          )
+                        }
+                        onRefused={() => void servers.refetch()}
+                        onOutcome={setOutcome}
+                      />
+                    ) : null
+                  }
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
     </SettingsSection>
   );
 }
@@ -292,6 +321,27 @@ function ServerRow({
 }) {
   const { t } = useI18n();
   const blocked = server.tools.filter((tool) => tool.agent_blocked).length;
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const detailId = useId();
+  // What asks for a person opens by itself.
+  const open =
+    toggled ?? (cut || server.agent_connection?.state === "needs_reauth");
+  const opens =
+    connection !== null ||
+    server.connected_by !== null ||
+    (!server.unchecked && server.tools.length > 0);
+  const name = <Code className="wrap-anywhere">{server.name}</Code>;
+  const state = server.unchecked ? (
+    <StatusText status="wait">{t("workspaceMcp.unchecked.check")}</StatusText>
+  ) : (
+    <StatusText status={STATE_DOT[server.state]}>
+      {t(`workspaceMcp.state.${server.state}`)}
+    </StatusText>
+  );
+  const blockedText =
+    blocked > 0
+      ? ` · ${t("agentWorkspaceMcp.tools.blockedCount", { count: blocked })}`
+      : "";
   const caveat = server.unchecked
     ? t("workspaceMcp.unchecked.agent")
     : // The agent's own account brings its tools without the workspace's.
@@ -303,65 +353,102 @@ function ServerRow({
           ? t("agentWorkspaceMcp.needsReauth")
           : null;
   return (
-    <RowListItem>
-      <RowLines>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Text as="span" weight="medium" className="wrap-anywhere">
-            <Code size="inherit">{server.name}</Code>
-          </Text>
-          {server.unchecked ? (
-            <StatusText status="wait">
-              {t("workspaceMcp.unchecked.check")}
-            </StatusText>
-          ) : (
-            <StatusText status={STATE_DOT[server.state]}>
-              {t(`workspaceMcp.state.${server.state}`)}
-            </StatusText>
-          )}
-          {cut ? <CutBadge /> : null}
-        </div>
-        <Text as="span" variant="meta" className="wrap-anywhere">
+    <>
+      <TableRow>
+        <TableCell
+          className="py-2 whitespace-normal"
+          summary={
+            <TableFacts
+              facts={[
+                state,
+                server.unchecked
+                  ? t("workspaceMcp.unchecked.toolsUnread")
+                  : `${t("workspaceMcp.tools", { count: String(server.tool_count) })}${blockedText}`,
+              ]}
+            />
+          }
+        >
+          <RowLines>
+            <span className="flex flex-wrap items-center gap-2">
+              {opens ? (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={open ? detailId : undefined}
+                  className={cn(
+                    "inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-control border-0 bg-transparent p-0 text-left text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
+                    TOUCH_CLASS,
+                  )}
+                  onClick={() => setToggled(!open)}
+                >
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={cn(
+                      "size-4 flex-none text-subtle-foreground transition-transform motion-reduce:transition-none",
+                      open && "rotate-90",
+                    )}
+                  />
+                  {name}
+                </button>
+              ) : (
+                <span className="pl-5.5">{name}</span>
+              )}
+              {cut ? <CutBadge /> : null}
+            </span>
+            {caveat ? (
+              <Text as="span" variant="meta">
+                {caveat}
+              </Text>
+            ) : null}
+            {server.on && server.session_left_out ? (
+              <Text as="span" variant="meta">
+                {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
+              </Text>
+            ) : null}
+          </RowLines>
+        </TableCell>
+        <TableCell>{state}</TableCell>
+        <TableCell className="whitespace-normal">
           {server.unchecked
             ? t("workspaceMcp.unchecked.toolsUnread")
-            : t("workspaceMcp.tools", { count: String(server.tool_count) })}
-          {blocked > 0
-            ? ` · ${t("agentWorkspaceMcp.tools.blockedCount", { count: blocked })}`
-            : ""}
-          {server.connected_by
-            ? ` · ${t("agentWorkspaceMcp.actingAs", {
-                name: server.connected_by.display_name,
-              })}`
-            : ""}
-        </Text>
-        {caveat ? (
-          <Text as="span" variant="meta">
-            {caveat}
-          </Text>
-        ) : null}
-        {server.on && server.session_left_out ? (
-          <Text as="span" variant="meta">
-            {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
-          </Text>
-        ) : null}
-        {connection}
-        {server.unchecked ? null : (
-          <AgentWorkspaceMcpTools
-            server={server}
-            locked={locked}
-            busy={busy}
-            onBlock={onBlock}
+            : `${server.tool_count}${blockedText}`}
+        </TableCell>
+        <TableCell variant="switch" keepOnPhone>
+          <Switch
+            aria-label={t("agentWorkspaceMcp.toggle", { name: server.name })}
+            checked={server.on}
+            disabled={locked}
+            aria-disabled={busy || undefined}
+            onCheckedChange={(next) => {
+              if (!busy) onToggle(next);
+            }}
           />
-        )}
-      </RowLines>
-      <Switch
-        aria-label={t("agentWorkspaceMcp.toggle", { name: server.name })}
-        checked={server.on}
-        disabled={locked}
-        aria-disabled={busy || undefined}
-        onCheckedChange={(next) => {
-          if (!busy) onToggle(next);
-        }}
-      />
-    </RowListItem>
+        </TableCell>
+      </TableRow>
+      {open && opens ? (
+        <TableRow id={detailId}>
+          <TableCell colSpan={4} className="whitespace-normal py-3">
+            <div className="flex flex-col gap-3">
+              {server.connected_by ? (
+                <Text as="span" variant="meta" className="wrap-anywhere">
+                  {t("agentWorkspaceMcp.actingAs", {
+                    name: server.connected_by.display_name,
+                  })}
+                </Text>
+              ) : null}
+              {connection}
+              {server.unchecked ? null : (
+                <AgentWorkspaceMcpTools
+                  server={server}
+                  locked={locked}
+                  busy={busy}
+                  onBlock={onBlock}
+                />
+              )}
+            </div>
+          </TableCell>
+        </TableRow>
+      ) : null}
+    </>
   );
 }

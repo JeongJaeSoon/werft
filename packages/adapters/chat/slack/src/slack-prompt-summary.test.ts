@@ -37,7 +37,7 @@ describe("summarizeToolRequest", () => {
       verb: "명령 실행",
       target: "Run the tests",
       excerpt: null,
-      details: [{ label: "까닭", value: "Run the tests" }],
+      details: [{ label: "이유", value: "Run the tests" }],
     });
     expect(
       summarizeToolRequest(

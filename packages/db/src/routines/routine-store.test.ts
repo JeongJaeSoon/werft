@@ -1333,6 +1333,9 @@ describe("routine store", () => {
       ...second.runs.map((r) => r.id),
     ]).toEqual(all);
     expect(second.nextCursor).toBeNull();
+    // The whole routine's runs, not the page's nor what is left.
+    expect([first.total, second.total]).toEqual([3, 3]);
+    expect((await store.runPage((await created()).id, page)).total).toBe(0);
     await expect(
       store.runPage(routine.id, { ...page, cursor: "x" }),
     ).rejects.toBeInstanceOf(InvalidCursorError);

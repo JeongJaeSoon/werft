@@ -142,6 +142,8 @@ export function createHandoffConfirmationStore(
       const approval = await spendCallApproval(db, {
         ...call,
         ...asked,
+        // A text a card would mask or alter was refused before this.
+        shownHash: asked.inputHash,
         askedInAuto: true,
       });
       // One kept for the session's later calls was not given this one.

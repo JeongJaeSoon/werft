@@ -4,16 +4,16 @@ import {
   mcpServerIdSchema,
 } from "@werft-ai/contracts";
 import {
-  derivedSecretKey,
   GITHUB_MCP_UPSTREAM_PATH,
   hashToken,
   InstallationConfigUnavailableError,
   PACKAGE_REGISTRY_NAMES,
-  type SecretKey,
+  type SecretBox,
   WERFT_MCP_UPSTREAM_PATH,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { asFinishing } from "../line-ranks.ts";
+import { problemResponse } from "../listener-problem.ts";
 import { answerWithinDeadline } from "./answer.ts";
 import {
   BILLING_REF,
@@ -149,18 +149,16 @@ export function egressAuthorizerConfigFromEnv(
  * of the master key, which every API replica holds and the proxy that carries
  * the grants does not.
  */
-export function githubMcpGrantKeyOf(masterKey: SecretKey): Buffer {
-  return derivedSecretKey(masterKey, "github-mcp-grant");
-}
+export const githubMcpGrantKeyOf = (box: SecretBox) => () =>
+  box.useKey("github-mcp-grant");
 
 /**
  * The key the built-in `werft` MCP server's grants are signed with, derived
  * the same way for its own use: a grant for one built-in server does not open
  * the other.
  */
-export function werftMcpGrantKeyOf(masterKey: SecretKey): Buffer {
-  return derivedSecretKey(masterKey, "werft-mcp-grant");
-}
+export const werftMcpGrantKeyOf = (box: SecretBox) => () =>
+  box.useKey("werft-mcp-grant");
 
 const tokenSchema = z.string().min(1).max(512);
 
@@ -317,7 +315,13 @@ export function createEgressAuthorizer(
         expected,
       )
     ) {
-      return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
+      // Named, so the proxy tells it from a refusal of the worker's token.
+      return problemResponse(
+        401,
+        "UNAUTHORIZED",
+        "Egress authorizer token required",
+        { details: { reason_code: "proxy_token_refused" } },
+      );
     }
     const declared = Number(request.headers.get("content-length") ?? "0");
     if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {

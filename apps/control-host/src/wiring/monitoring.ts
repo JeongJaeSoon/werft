@@ -1,0 +1,165 @@
+// Where the server's logs, metrics and traces leave from: the pipeline the
+// api's logger and tracer are built on, and the console's connection behind
+// it.
+import { randomUUID } from "node:crypto";
+import * as schema from "@werft-ai/db";
+import {
+  createPostgresMonitoringStore,
+  type Database,
+  type MonitoringStore,
+} from "@werft-ai/db";
+import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
+import {
+  consoleLogSink,
+  createLogger,
+  imageVersion,
+  processResource,
+  setProcessLogSink,
+  type TracingSettings,
+} from "@werft-ai/observability";
+import { createOtelTracer } from "@werft-ai/observability/otel";
+import {
+  type AuthorizationPolicy,
+  SECRET_STORE_OFF,
+  type SecretBox,
+} from "@werft-ai/platform";
+import { drizzle } from "drizzle-orm/node-postgres";
+import {
+  createEgressLogHandler,
+  routeEgressLogs,
+} from "../api/egress/egress-logs.ts";
+import { sayingHeld } from "../api/installation/connection-network.ts";
+import { freshLookup } from "../api/installation/installation-hosts.ts";
+import { createProviderRequest } from "../api/oidc/provider-http.ts";
+import { linesTo } from "../api/tracing-startup.ts";
+import type { Family } from "../metrics/families.ts";
+import { readPlatformFamilies } from "../metrics/platform-families.ts";
+import {
+  createDeliver,
+  type EndpointNetworkCheck,
+} from "../monitoring/delivery.ts";
+import {
+  carryOverEnvironmentCollector,
+  environmentCollector,
+} from "../monitoring/environment.ts";
+import { createMonitoringPipeline } from "../monitoring/pipeline.ts";
+import { createMonitoringService } from "../monitoring/service.ts";
+import type { installationConfigOf } from "./installation-config.ts";
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+/**
+ * Has this process's loggers and tracer hand what they write to the pipeline
+ * from here on; what comes before `connectMonitoring` is held. A bad
+ * OTEL_EXPORTER_* value throws, so the process stops at its start as it did.
+ */
+export function startMonitoring(
+  env: Environment,
+  tracing: Pick<TracingSettings, "serviceName" | "sampler">,
+) {
+  const service = tracing.serviceName;
+  const version = imageVersion(env as NodeJS.ProcessEnv);
+  const instanceId = randomUUID();
+  /** Writes to stdout alone. */
+  const local = createLogger({ sinks: [consoleLogSink()] });
+  const environment = environmentCollector(env);
+  const pipeline = createMonitoringPipeline({
+    local,
+    resource: processResource({ service, version, instanceId }),
+    sharedResource: processResource({ service: "werft", version }),
+  });
+  setProcessLogSink(pipeline.logSink);
+  const tracer = createOtelTracer({
+    serviceName: service,
+    sampler: tracing.sampler,
+    exporter: pipeline.spanExporter,
+    exportOnEnd: true,
+    wanted: () => pipeline.wants("traces"),
+    resourceAttributes: { "service.instance.id": instanceId },
+  });
+  return { pipeline, local, environment, tracer };
+}
+
+/**
+ * The connection the console makes, read by the pipeline and changed by its
+ * service. The api starts without waiting for that read: until it is done,
+ * the pipeline holds what it is handed.
+ */
+export function connectMonitoring(deps: {
+  db: Database;
+  databaseUrl: string;
+  monitoring: ReturnType<typeof startMonitoring>;
+  secretKey: SecretBox | null;
+  authorization: AuthorizationPolicy;
+  installationConfig: ReturnType<typeof installationConfigOf>;
+  network: EndpointNetworkCheck;
+  own: () => Promise<ReadonlySet<string> | null>;
+  ownFamilies: () => Family[];
+}) {
+  const { db, secretKey } = deps;
+  const { pipeline, local, environment, tracer } = deps.monitoring;
+  // Said on stdout alone: this is asked of each address that is sent to.
+  const network = sayingHeld(deps.network, local);
+  const store: MonitoringStore = createPostgresMonitoringStore(db, () => {
+    if (secretKey === null) throw SECRET_STORE_OFF();
+    return secretKey;
+  });
+  // Apart from the api's own pool: reading every figure takes a moment, and
+  // no request waits for it.
+  const figuresPool = createEnforcedPool(
+    deps.databaseUrl,
+    local,
+    "api-monitoring",
+    JOB_POOL_TIMEOUTS,
+    { readOnly: true, max: 1 },
+  );
+  const figures = drizzle(figuresPool, { schema });
+  void pipeline.start({
+    store,
+    deliver: createDeliver({
+      request: createProviderRequest({ lookup: freshLookup }),
+      network,
+      own: deps.own,
+      environment,
+    }),
+    environment,
+    sharedFamilies: () =>
+      readPlatformFamilies(figures, deps.installationConfig),
+    ownFamilies: deps.ownFamilies,
+  });
+  void carryOverEnvironmentCollector({
+    environment,
+    store,
+    canStoreSecrets: secretKey !== null,
+    carried: pipeline.refresh,
+    logger: local,
+  });
+  return {
+    service: createMonitoringService({
+      authorization: deps.authorization,
+      store,
+      secretStoreOn: secretKey !== null,
+      pipeline,
+      network,
+    }),
+    /** `rest`, with the log lines of whoever bears `token` taken off the front. */
+    withEgressLogs: <Listener extends unknown[]>(
+      { token }: { token: string },
+      rest: (request: Request, ...listener: Listener) => Promise<Response>,
+    ) =>
+      routeEgressLogs(
+        createEgressLogHandler({
+          lines: linesTo(pipeline),
+          logger: local,
+          token,
+        }),
+        rest,
+      ),
+    async close() {
+      await tracer.shutdown();
+      await pipeline.close();
+      setProcessLogSink(undefined);
+      await figuresPool.end();
+    },
+  };
+}

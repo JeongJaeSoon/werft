@@ -454,6 +454,35 @@ describe("who cancels an agent's follow-up", () => {
     expect(cancelled.map((input) => input.userId)).toEqual([ASKER]);
   });
 
+  test("one who asked and may not see the agent, only where it is, lists and cancels their own, and nobody else's", async () => {
+    const own = { askedBy: { kind: "user" as const, id: OUTSIDER } };
+    const mine = listed(PUBLIC, own);
+    const left = listed(PRIVATE, own);
+    const { followUps, cancelled } = service(
+      [mine, left, listed(PUBLIC)],
+      [`conversation.view ${PUBLIC} ${OUTSIDER}`],
+    );
+    const outsider = person(OUTSIDER);
+    const page = await followUps.list(
+      outsider,
+      AGENT,
+      { limit: 50 },
+      { own: true },
+    );
+    expect(page.items.map((item) => item.id)).toEqual([mine.id]);
+    expect(page.pending_count).toBe(1);
+    expect(
+      codeOf(
+        await followUps
+          .cancel(outsider, AGENT, left.id)
+          .catch((error: unknown) => error),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(cancelled).toEqual([]);
+    await followUps.cancel(outsider, AGENT, mine.id);
+    expect(cancelled.map((input) => input.id)).toEqual([mine.id]);
+  });
+
   test("anyone else who sees the agent is 403, and one who does not is 404; neither cancels", async () => {
     const row = listed(PUBLIC);
     const { followUps, cancelled } = service([row]);

@@ -13,8 +13,14 @@ import {
   endingNoticeText,
   InboxContext,
   InboxRequest,
+  InboxRowAnswer,
+  RequestTitle,
 } from "@werft-ai/react/blocks";
-import { shortSessionId, useMinute } from "@werft-ai/react/components";
+import {
+  AgentFace,
+  shortSessionId,
+  useMinute,
+} from "@werft-ai/react/components";
 import {
   Badge,
   Button,
@@ -22,17 +28,11 @@ import {
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
+  FieldError,
   formatTableDateTime,
   KeyValueList,
   Page,
   Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -49,12 +49,13 @@ import {
 import {
   type JSX,
   type MouseEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { AgentTile, HiddenAgentTile } from "../components/agent-avatar.tsx";
+import { HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
 import {
   SLACK_APPROVALS_PATH,
@@ -68,6 +69,7 @@ import {
 } from "../components/stopped-wait.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
+import { useOpened } from "../components/window-steps.tsx";
 import {
   useInboxDockerNotices,
   useInboxSetups,
@@ -78,7 +80,6 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { objectParticle } from "../i18n/korean-particle.ts";
 import { type InboxProposal, ProposalInboxDetail } from "./inbox-proposal.tsx";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
@@ -239,7 +240,9 @@ function Inbox() {
           ? t(
               ending.cause === "closed"
                 ? "inbox.ending.unseen"
-                : "inbox.ending.unseenCut",
+                : ending.cause === "saves_failing"
+                  ? "inbox.ending.unseenUnsaved"
+                  : "inbox.ending.unseenCut",
             )
           : (ending.session?.title ?? shortSessionId(ending.session_id)),
       agent: ending.agent_name ?? t("session.agent.hidden"),
@@ -313,8 +316,9 @@ function Inbox() {
   const tab = asked !== undefined && present.has(asked) ? asked : "all";
   const listed = items.filter((item) => tab === "all" || item.kind === tab);
 
-  const [pickedId, setPickedId] = useState<string | undefined>();
-  const [sheet, setSheet] = useState(false);
+  const opened = useOpened("request");
+  const [ownPick, setPickedId] = useState(opened.id);
+  const pickedId = opened.open ? opened.id : ownPick;
   // The request an answer is on its way for: gone from the lists, still here.
   const [going, setGoing] = useState<{
     readonly id: string;
@@ -322,6 +326,11 @@ function Inbox() {
   } | null>(null);
   // Where the pick goes once the answer is taken: the row after, else before.
   const nextRef = useRef<string | undefined>(undefined);
+  // The row whose answer, given in the list, was refused, and why.
+  const [refused, setRefused] = useState<{
+    readonly id: string;
+    readonly why: string;
+  } | null>(null);
   const [focusId, setFocusId] = useState<string | null | undefined>();
   const emptyRef = useRef<HTMLParagraphElement>(null);
 
@@ -417,29 +426,175 @@ function Inbox() {
   const leave = (next: string | undefined) => {
     setGoing(null);
     setPickedId(next);
-    setSheet(false);
+    opened.setOpen(false);
     setFocusId(next ?? null);
   };
   const waited = (item: Row) =>
     item.proposal ? (
-      <span>{received(item.proposal)}</span>
-    ) : item.since === null ? (
-      <>
-        <span aria-hidden="true">—</span>
-        <span className="sr-only">{t("inbox.setup.noWait")}</span>
-      </>
-    ) : (
+      <span className="flex-none">{received(item.proposal)}</span>
+    ) : item.since === null ? null : (
       <span
-        className={cn(isLate(item.since, now) && LATE)}
+        className={cn("flex-none", isLate(item.since, now) && LATE)}
         data-late={isLate(item.since, now) || undefined}
       >
         {waitText(item.since, now)}
       </span>
     );
+  /** An approval is named by what it asks, the rest by their own titles. */
+  const titleOf = (item: Row) =>
+    item.kind === "approval" && item.request ? (
+      <RequestTitle request={item.request.request} />
+    ) : (
+      item.title
+    );
 
   const pick = (id: string) => {
     setPickedId(id);
-    setSheet(true);
+    opened.show(id);
+  };
+  const openRow = (id: string) => {
+    pick(id);
+    // The sheet hands the keyboard back to what held it: the row's title.
+    document
+      .querySelector<HTMLElement>(`[data-inbox-link="${CSS.escape(id)}"]`)
+      ?.focus();
+  };
+
+  /** The end of a row that asks for an approval; the picked one leaves it to its detail. */
+  const answers = (item: Row) => {
+    const { request } = item;
+    if (request?.request.kind !== "permission") return null;
+    return (
+      <span
+        data-slot="row-answers"
+        className={cn(
+          "flex flex-none gap-2 empty:hidden",
+          item.id === effectiveId && "beside:hidden",
+        )}
+      >
+        <InboxRowAnswer
+          sessionId={request.session_id}
+          request={request.request}
+          unavailable={unavailable}
+          refusal={(error) => t(errorKey(error.code))}
+          onOpen={() => openRow(item.id)}
+          onSend={() => {
+            setRefused(null);
+            nextRef.current = nextAfter(item.id);
+          }}
+          onSettled={(taken, why) => {
+            // The row went with its button: the keyboard goes on to the next,
+            // or back to a refused one, unless it has moved on by itself.
+            const lost = document.activeElement === document.body;
+            if (taken) notify(t("inbox.answered"));
+            else setRefused({ id: item.id, why: why ?? "" });
+            if (lost) setFocusId(taken ? (nextRef.current ?? null) : item.id);
+          }}
+        />
+      </span>
+    );
+  };
+  const row = (item: Row) => {
+    const { id, request } = item;
+    const linkProps = {
+      "data-inbox-link": id,
+      "aria-current": id === effectiveId || undefined,
+      className:
+        // On a phone the whole row is the link's to press.
+        "line-clamp-2 font-medium text-foreground text-control leading-5 break-keep wrap-anywhere hover:underline focus-visible:underline max-md:before:absolute max-md:before:inset-0 max-md:before:content-['']",
+      // The title picks the row; where it leads is the detail's link.
+      onClick: (event: MouseEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        pick(id);
+      },
+    };
+    return (
+      // biome-ignore lint/a11y/useKeyWithClickEvents: the title inside is the row's link, for the keyboard
+      <li
+        key={id}
+        data-selected={id === effectiveId || undefined}
+        className={cn(
+          "relative -mx-3 flex cursor-pointer items-center gap-3 rounded-row px-3 py-2.5 after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-border hover:bg-hover max-md:py-3",
+          id === effectiveId && "beside:bg-picked beside:hover:bg-picked",
+        )}
+        onClick={(event) => {
+          if (!(event.target as HTMLElement).closest("button")) openRow(id);
+        }}
+      >
+        <RowAgentTile row={item} size="lg" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          {request ? (
+            <Link
+              to="/sessions/$id"
+              params={{ id: request.session_id }}
+              {...linkProps}
+            >
+              {titleOf(item)}
+            </Link>
+          ) : item.stopped ? (
+            <Link
+              to="/sessions/$id"
+              params={{ id: item.stopped.session_id }}
+              {...linkProps}
+            >
+              {item.title}
+            </Link>
+          ) : item.ending ? (
+            <Link
+              {...(item.ending.session_id === null
+                ? { to: "/inbox", search: { tab: "stopped" } as never }
+                : {
+                    to: "/sessions/$id",
+                    params: { id: item.ending.session_id },
+                  })}
+              {...linkProps}
+            >
+              {item.title}
+            </Link>
+          ) : item.proposal ? (
+            <Link
+              to="/inbox"
+              search={{ tab: "suggestion" } as never}
+              {...linkProps}
+            >
+              {item.title}
+            </Link>
+          ) : item.setup ? (
+            <Link {...setupTarget(item.setup)} {...linkProps}>
+              {item.title}
+            </Link>
+          ) : item.docker ? (
+            <Link {...dockerTarget(item.docker.agentId)} {...linkProps}>
+              {item.title}
+            </Link>
+          ) : item.approvals ? (
+            <Link to={SLACK_APPROVALS_PATH} {...linkProps}>
+              {item.title}
+            </Link>
+          ) : null}
+          <Facts>
+            {/* On a phone an approval's row has room for who asks and how long. */}
+            <span
+              className={cn(
+                "flex-none",
+                item.kind === "approval" && "max-md:hidden",
+              )}
+            >
+              {kindWord(item.kind)}
+            </span>
+            {/* Whose it is stays whole beside a long session title. */}
+            <span className="max-w-1/2 flex-none truncate">{item.agent}</span>
+            {item.kind === "approval" ? (
+              <span className="truncate max-md:hidden">{item.title}</span>
+            ) : null}
+            {waited(item)}
+          </Facts>
+          {refused?.id === id ? <FieldError>{refused.why}</FieldError> : null}
+        </div>
+        {answers(item)}
+      </li>
+    );
   };
 
   let body: JSX.Element;
@@ -452,158 +607,18 @@ function Inbox() {
   } else {
     body = (
       <>
-        <Tabs value={tab} onValueChange={(value) => goToTab(value as InboxTab)}>
-          {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
-          <TabsList
-            variant="line"
-            aria-label={t("inbox.tabs")}
-            className="w-auto justify-start gap-4.5 border-b max-md:-mx-4 max-md:px-4 md:w-full"
-          >
-            {TABS.filter((name) => present.has(name)).map((name) => (
-              <TabsTrigger
-                key={name}
-                value={name}
-                count={counts[name]}
-                className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:pb-2 group-data-[variant=line]/tabs-list:leading-5 group-data-[orientation=horizontal]/tabs:after:inset-x-0"
-              >
-                {t(TAB_LABEL[name])}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
         {listed.length === 0 ? (
-          <p ref={emptyRef} tabIndex={-1} className={cn(EMPTY, "md:mt-2")}>
+          <p ref={emptyRef} tabIndex={-1} className={EMPTY}>
             {t("inbox.nothing")}
           </p>
         ) : (
-          <TableContainer label={t("inbox.list")} className="md:mt-2">
-            <Table stackOnPhone>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col" ratio={3}>
-                    {t("inbox.col.request")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={1}>
-                    {t("inbox.col.agent")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={0.8}>
-                    {t("inbox.col.waited")}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {listed.map((item) => {
-                  const id = item.id;
-                  const linkProps = {
-                    "data-inbox-link": id,
-                    "aria-current": id === effectiveId || undefined,
-                    className:
-                      "min-w-0 truncate font-medium text-foreground hover:underline focus-visible:underline",
-                    // The title picks the row; where it leads is the detail's link.
-                    onClick: (event: MouseEvent) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      pick(id);
-                    },
-                  };
-                  return (
-                    <TableRow
-                      key={id}
-                      selected={id === effectiveId}
-                      className="cursor-pointer"
-                      onClick={(event) => {
-                        pick(id);
-                        // The sheet hands the keyboard back to what held it: the row's title.
-                        event.currentTarget
-                          .querySelector<HTMLElement>("[data-inbox-link]")
-                          ?.focus();
-                      }}
-                    >
-                      <TableCell
-                        summary={
-                          <>
-                            {item.agent}
-                            <span aria-hidden="true" className="mx-1.5">
-                              ·
-                            </span>
-                            {waited(item)}
-                          </>
-                        }
-                      >
-                        <span className="inline-flex max-w-full items-center gap-2 align-middle">
-                          <KindTag kind={item.kind}>
-                            {kindWord(item.kind)}
-                          </KindTag>
-                          {item.request ? (
-                            <Link
-                              to="/sessions/$id"
-                              params={{ id: item.request.session_id }}
-                              {...linkProps}
-                            >
-                              {item.title}
-                            </Link>
-                          ) : item.stopped ? (
-                            <Link
-                              to="/sessions/$id"
-                              params={{ id: item.stopped.session_id }}
-                              {...linkProps}
-                            >
-                              {item.title}
-                            </Link>
-                          ) : item.ending ? (
-                            <Link
-                              {...(item.ending.session_id === null
-                                ? {
-                                    to: "/inbox",
-                                    search: { tab: "stopped" } as never,
-                                  }
-                                : {
-                                    to: "/sessions/$id",
-                                    params: { id: item.ending.session_id },
-                                  })}
-                              {...linkProps}
-                            >
-                              {item.title}
-                            </Link>
-                          ) : item.proposal ? (
-                            <Link
-                              to="/inbox"
-                              search={{ tab: "suggestion" } as never}
-                              {...linkProps}
-                            >
-                              {item.title}
-                            </Link>
-                          ) : item.setup ? (
-                            <Link {...setupTarget(item.setup)} {...linkProps}>
-                              {item.title}
-                            </Link>
-                          ) : item.docker ? (
-                            <Link
-                              {...dockerTarget(item.docker.agentId)}
-                              {...linkProps}
-                            >
-                              {item.title}
-                            </Link>
-                          ) : item.approvals ? (
-                            <Link to={SLACK_APPROVALS_PATH} {...linkProps}>
-                              {item.title}
-                            </Link>
-                          ) : null}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="inline-flex items-center gap-2 align-middle">
-                          <RowAgentTile row={item} />
-                          {item.agent}
-                        </span>
-                      </TableCell>
-                      <TableCell>{waited(item)}</TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
+          <ul
+            data-slot="inbox-list"
+            aria-label={t("inbox.list")}
+            className="m-0 flex list-none flex-col p-0"
+          >
+            {listed.map(row)}
+          </ul>
         )}
         {read.data.more ? (
           <p className="m-0 text-caption text-muted-foreground">
@@ -636,180 +651,217 @@ function Inbox() {
   }
 
   return (
-    <Page title={t("nav.inbox")} description={t("inbox.desc")}>
-      <DetailPanelRoot open={sheet} onOpenChange={setSheet}>
-        <DetailLayout>
-          <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
-            {body}
-          </div>
-          <DetailPanel
-            label={t("inbox.panel")}
-            closeLabel={t("inbox.panelClose")}
-          >
-            {picked === undefined ? (
-              read.data && <p className={EMPTY}>{t("inbox.nothing")}</p>
-            ) : (
-              <div className="flex min-w-0 flex-col gap-3">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <KindTag kind={picked.kind}>
-                      {kindWord(picked.kind)}
-                    </KindTag>
-                    <h2 className="m-0 min-w-0 font-medium text-body leading-5 [overflow-wrap:anywhere]">
-                      {picked.title}
-                    </h2>
-                  </div>
-                  <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground">
-                    <span className="inline-flex items-center gap-1.5">
-                      <RowAgentTile row={picked} />
-                      {picked.agent}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    {picked.proposal ? (
-                      <>
-                        <span>{received(picked.proposal)}</span>
-                        {picked.proposal.routine ? (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              {t("inbox.proposal.routine", {
-                                routine: picked.proposal.routine.name,
-                              })}
-                            </span>
-                          </>
-                        ) : null}
-                      </>
-                    ) : picked.since === null ? (
-                      <span>{t("inbox.setup.role")}</span>
-                    ) : (
-                      <span className={cn(isLate(picked.since, now) && LATE)}>
-                        {t(
-                          picked.kind === "stopped"
-                            ? "inbox.stopped.since"
-                            : "inbox.waitedSuffix",
-                          { wait: waitText(picked.since, now) },
-                        )}
+    <Page title={t("nav.inbox")}>
+      <DetailPanelRoot
+        open={opened.open && picked?.id === opened.id}
+        onOpenChange={opened.setOpen}
+      >
+        <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+          {read.data === undefined ? null : (
+            <Tabs
+              value={tab}
+              onValueChange={(value) => goToTab(value as InboxTab)}
+            >
+              {/* The rule runs the page's width; the kit's bar, 1px past each tab, sits on it. */}
+              <TabsList
+                variant="line"
+                aria-label={t("inbox.tabs")}
+                className="w-auto justify-start gap-4.5 border-b max-md:-mx-4 max-md:max-w-none max-md:px-4 md:w-full"
+              >
+                {TABS.filter((name) => present.has(name)).map((name) => (
+                  <TabsTrigger
+                    key={name}
+                    value={name}
+                    count={counts[name]}
+                    className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:pb-2 group-data-[variant=line]/tabs-list:leading-5 group-data-[orientation=horizontal]/tabs:after:inset-x-0"
+                  >
+                    {t(TAB_LABEL[name])}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          )}
+          <DetailLayout reading>
+            <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
+              {body}
+            </div>
+            <DetailPanel
+              label={t("inbox.panel")}
+              closeLabel={t("inbox.panelClose")}
+              className="p-5"
+            >
+              {picked === undefined ? (
+                read.data && <p className={EMPTY}>{t("inbox.nothing")}</p>
+              ) : (
+                <div data-window-body className="flex min-w-0 flex-col gap-3">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex min-w-0 items-baseline gap-2">
+                      <KindTag kind={picked.kind}>
+                        {kindWord(picked.kind)}
+                      </KindTag>
+                      <h2 className="m-0 min-w-0 font-semibold text-part break-keep wrap-anywhere">
+                        {titleOf(picked)}
+                      </h2>
+                    </div>
+                    <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground">
+                      <span className="inline-flex items-center gap-1.5">
+                        <RowAgentTile row={picked} />
+                        {picked.agent}
                       </span>
-                    )}
-                    {picked.request?.request.kind === "permission" ? (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {t("inbox.answerUntil", {
-                            time: formatTableDateTime(
-                              picked.request.request.expires_at,
-                              locale,
-                              { now, inSentence: true },
-                            ),
-                          })}
+                      <span aria-hidden="true">·</span>
+                      {/* The title says what is asked, so which session asks is
+                        said here: a phone's row has no room for it. */}
+                      {picked.kind === "approval" ? (
+                        <>
+                          <span className="wrap-anywhere">{picked.title}</span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      ) : null}
+                      {picked.proposal ? (
+                        <>
+                          <span>{received(picked.proposal)}</span>
+                          {picked.proposal.routine ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {t("inbox.proposal.routine", {
+                                  routine: picked.proposal.routine.name,
+                                })}
+                              </span>
+                            </>
+                          ) : null}
+                        </>
+                      ) : picked.since === null ? (
+                        <span>{t("inbox.setup.role")}</span>
+                      ) : (
+                        <span className={cn(isLate(picked.since, now) && LATE)}>
+                          {t(
+                            picked.kind === "stopped"
+                              ? "inbox.stopped.since"
+                              : "inbox.waitedSuffix",
+                            { wait: waitText(picked.since, now) },
+                          )}
                         </span>
-                      </>
-                    ) : null}
-                  </p>
-                </div>
-                {picked.request ? (
-                  <>
-                    <InboxRequest
+                      )}
+                      {picked.request?.request.kind === "permission" ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {t("inbox.answerUntil", {
+                              time: formatTableDateTime(
+                                picked.request.request.expires_at,
+                                locale,
+                                { now, inSentence: true },
+                              ),
+                            })}
+                          </span>
+                        </>
+                      ) : null}
+                    </p>
+                  </div>
+                  {picked.request ? (
+                    <>
+                      <InboxRequest
+                        key={picked.id}
+                        sessionId={picked.request.session_id}
+                        request={picked.request.request}
+                        unavailable={unavailable}
+                        refusal={(error) => t(errorKey(error.code))}
+                        onSend={() => {
+                          setRefused(null);
+                          nextRef.current = nextAfter(picked.id);
+                          setPickedId(picked.id);
+                          setGoing({ id: picked.id, item: picked });
+                        }}
+                        onSettled={(taken) => {
+                          // The person may have gone on to another meanwhile.
+                          const here = viewingRef.current === picked.id;
+                          if (taken) notify(t("inbox.answered"));
+                          if (taken && here) leave(nextRef.current);
+                          else
+                            setGoing((now) =>
+                              now?.id === picked.id ? null : now,
+                            );
+                        }}
+                      />
+                      <InboxContext
+                        key={`${picked.id}:context`}
+                        sessionId={picked.request.session_id}
+                        before={picked.request.request.created_at}
+                        heading={t("inbox.context")}
+                        viewLabel={t("inbox.viewInSession")}
+                        speakers={{
+                          agent:
+                            picked.request.agent_name ??
+                            t("inbox.speakerAgent"),
+                          you: t("inbox.speakerYou"),
+                        }}
+                        clock={(at) => formatTableDateTime(at, locale, { now })}
+                      />
+                    </>
+                  ) : picked.stopped ? (
+                    <StoppedWait wait={picked.stopped} />
+                  ) : picked.ending ? (
+                    <EndingDetail ending={picked.ending} />
+                  ) : picked.proposal ? (
+                    <ProposalInboxDetail
                       key={picked.id}
-                      sessionId={picked.request.session_id}
-                      request={picked.request.request}
-                      unavailable={unavailable}
-                      refusal={(error) => t(errorKey(error.code))}
-                      labels={{
-                        allow: t("inbox.allow"),
-                        deny: t("inbox.deny"),
-                        showInput: t("inbox.showInput"),
-                      }}
-                      onSend={() => {
-                        nextRef.current = nextAfter(picked.id);
+                      proposal={picked.proposal}
+                      onPressed={(sessionId) => {
+                        if (viewingRef.current !== picked.id) return;
+                        if (sessionId !== undefined) {
+                          void navigate({
+                            to: "/sessions/$id",
+                            params: { id: sessionId },
+                          });
+                          return;
+                        }
                         setPickedId(picked.id);
                         setGoing({ id: picked.id, item: picked });
                       }}
-                      onSettled={(taken) => {
-                        if (!taken) {
-                          setGoing(null);
-                          return;
-                        }
-                        notify(t("inbox.answered"));
-                        leave(nextRef.current);
+                      onSkipped={() => {
+                        if (viewingRef.current === picked.id)
+                          leave(nextAfter(picked.id));
                       }}
                     />
-                    <InboxContext
-                      key={`${picked.id}:context`}
-                      sessionId={picked.request.session_id}
-                      before={picked.request.request.created_at}
-                      heading={t("inbox.context")}
-                      viewLabel={t("inbox.viewInSession")}
-                      speakers={{
-                        agent:
-                          picked.request.agent_name ?? t("inbox.speakerAgent"),
-                        you: t("inbox.speakerYou"),
-                      }}
-                      clock={(at) => formatTableDateTime(at, locale, { now })}
-                    />
-                  </>
-                ) : picked.stopped ? (
-                  <StoppedWait wait={picked.stopped} />
-                ) : picked.ending ? (
-                  <EndingDetail ending={picked.ending} />
-                ) : picked.proposal ? (
-                  <ProposalInboxDetail
-                    key={picked.id}
-                    proposal={picked.proposal}
-                    onPressed={(sessionId) => {
-                      if (viewingRef.current !== picked.id) return;
-                      if (sessionId !== undefined) {
-                        void navigate({
-                          to: "/sessions/$id",
-                          params: { id: sessionId },
-                        });
-                        return;
-                      }
-                      setPickedId(picked.id);
-                      setGoing({ id: picked.id, item: picked });
-                    }}
-                    onSkipped={() => {
-                      if (viewingRef.current === picked.id)
-                        leave(nextAfter(picked.id));
-                    }}
-                  />
-                ) : picked.setup ? (
-                  <SetupDetail setup={picked.setup} />
-                ) : picked.docker ? (
-                  <>
-                    <p className="m-0 [overflow-wrap:anywhere]">
-                      {t("inbox.docker.detail", {
-                        repository: picked.docker.repository,
-                      })}
-                    </p>
-                    <div>
-                      <Button asChild size="sm">
-                        <Link {...dockerTarget(picked.docker.agentId)}>
-                          {t("inbox.docker.open")}
-                          <ArrowRight aria-hidden="true" />
-                        </Link>
-                      </Button>
-                    </div>
-                  </>
-                ) : picked.approvals ? (
-                  <>
-                    <p className="m-0 [overflow-wrap:anywhere]">
-                      {picked.approvals} {t("slackApprovals.todoOnePerson")}
-                    </p>
-                    <div>
-                      <Button asChild size="sm">
-                        <Link to={SLACK_APPROVALS_PATH}>
-                          {t("slackApprovals.go")}
-                          <ArrowRight aria-hidden="true" />
-                        </Link>
-                      </Button>
-                    </div>
-                  </>
-                ) : null}
-              </div>
-            )}
-          </DetailPanel>
-        </DetailLayout>
+                  ) : picked.setup ? (
+                    <SetupDetail setup={picked.setup} />
+                  ) : picked.docker ? (
+                    <>
+                      <p className="m-0 [overflow-wrap:anywhere]">
+                        {t("inbox.docker.detail", {
+                          repository: picked.docker.repository,
+                        })}
+                      </p>
+                      <div data-window-answers>
+                        <Button asChild size="sm">
+                          <Link {...dockerTarget(picked.docker.agentId)}>
+                            {t("inbox.docker.open")}
+                            <ArrowRight aria-hidden="true" />
+                          </Link>
+                        </Button>
+                      </div>
+                    </>
+                  ) : picked.approvals ? (
+                    <>
+                      <p className="m-0 [overflow-wrap:anywhere]">
+                        {picked.approvals} {t("slackApprovals.todoOnePerson")}
+                      </p>
+                      <div data-window-answers>
+                        <Button asChild size="sm">
+                          <Link to={SLACK_APPROVALS_PATH}>
+                            {t("slackApprovals.go")}
+                            <ArrowRight aria-hidden="true" />
+                          </Link>
+                        </Button>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              )}
+            </DetailPanel>
+          </DetailLayout>
+        </div>
       </DetailPanelRoot>
     </Page>
   );
@@ -824,8 +876,34 @@ const dockerTarget = (agentId: string) =>
     search: { tab: "settings" },
   }) as const;
 
-const RowAgentTile = ({ row }: { readonly row: Row }) =>
-  row.agentHidden ? <HiddenAgentTile /> : <AgentTile name={row.agent} />;
+/** A row's quiet second line: its parts with a dot between two that are shown. */
+const Facts = ({ children }: { readonly children: ReactNode }) => (
+  <span
+    data-slot="row-facts"
+    className="flex min-w-0 items-center text-description text-subtle-foreground [&>*+*]:before:mx-1.5 [&>*+*]:before:text-subtle-foreground [&>*+*]:before:content-['·'] [&>.max-md\:hidden:first-child+*]:max-md:before:content-none"
+  >
+    {children}
+  </span>
+);
+
+const RowAgentTile = ({
+  row,
+  size,
+}: {
+  readonly row: Row;
+  readonly size?: "lg";
+}) =>
+  row.agentHidden ? (
+    <HiddenAgentTile size={size} />
+  ) : (
+    <AgentFace
+      size={size}
+      agent={{
+        id: row.setup?.agent.id ?? row.docker?.agentId,
+        name: row.agent,
+      }}
+    />
+  );
 
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({
@@ -849,9 +927,9 @@ function setupTarget({
 
 /**
  * That a session the reader asked for was closed, or cut off by an expired
- * request, on work outside nobody could confirm, in the words its Slack
- * notice has. Someone who cannot see the
- * session now has nothing to open.
+ * request, on work outside nobody could confirm, or that it cannot be saved,
+ * in the words its Slack notice has. Someone who cannot see the session now
+ * has nothing to open.
  */
 function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
   const { t, locale } = useI18n();
@@ -874,7 +952,7 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
         })}
       </p>
       {ending.session === null || ending.session_id === null ? (
-        <div>
+        <div data-window-answers>
           <Button type="button" size="sm" onClick={() => seen.mutate()}>
             {t("inbox.ending.seen")}
           </Button>
@@ -897,19 +975,16 @@ function SetupDetail({
     readonly action: AgentSlackAction;
   };
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { agent, action } = setup;
   return (
     <>
       <p className="m-0 [overflow-wrap:anywhere]">
         {knownCodeLabel(t, "home.todo.effect", action, {
-          agent:
-            locale === "ko"
-              ? `${agent.name}${objectParticle(agent.name)}`
-              : agent.name,
+          agent: agent.name,
         })}
       </p>
-      <div>
+      <div data-window-answers>
         <Button asChild size="sm">
           <Link {...setupTarget(setup)}>
             {t(

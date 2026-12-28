@@ -66,8 +66,8 @@ import { conversationAgentText } from "../packages/platform/src/conversations/ag
 import { withReading } from "../packages/platform/src/conversations/conversation-tasks.ts";
 import { dataBlock } from "../packages/platform/src/data-block.ts";
 import { EARLIER_POSTS_LABEL } from "../packages/platform/src/surface/own-account-work.ts";
-import { textLanguage } from "../packages/platform/src/text-language.ts";
 import { waitTurnInput } from "../packages/platform/src/waits/wait-pass.ts";
+import { textLanguage } from "../packages/system/src/text-language.ts";
 import {
   git,
   nothingSeen,

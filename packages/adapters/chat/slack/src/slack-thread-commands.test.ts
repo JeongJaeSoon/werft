@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SLACK_INBOUND_MAX_ATTEMPTS } from "@werft-ai/contracts";
 import { SessionServiceError } from "@werft-ai/platform";
-import { slackAiLabelBlock } from "./slack-ai-label.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import {
   continueOnMention,
@@ -46,6 +45,34 @@ describe("slackWorkStatus", () => {
       expect(rest).toEqual([]);
     },
   );
+
+  test("work that waits at its last save says when that was, not that a decision is needed", () => {
+    const savedAt = new Date(1_000);
+    expect(
+      slackWorkStatus(
+        {
+          admission_state: "recovery_required",
+          pause_reason: null,
+          continues_from_save: {
+            saved_at: savedAt.toISOString(),
+            waits: true,
+            unconfirmed_work: [],
+          },
+          pending_request_count: 0,
+          last_turn_cut_off: false,
+          current_turn_id: null,
+          queued_turn_count: 1,
+        },
+        {
+          on: null,
+          lastEndedAt: new Date(0),
+          lastInterrupted: false,
+          muted: false,
+        },
+        new Date(2_000),
+      ),
+    ).toEqual([{ message: "statusWaitsAtSave", time: savedAt }]);
+  });
 
   test.each([
     [false, "statusCutOff"],
@@ -419,6 +446,7 @@ describe("`!restart`", () => {
 
   test.each([
     ["not_permitted", "restartNotPermitted"],
+    ["view_only", "workViewOnly"],
     ["restricted", "restrictedByAdmin"],
     ["closed", "restartClosed"],
     ["recovery_required", "needsPersonRecovery"],
@@ -666,6 +694,12 @@ describe("continueOnMention", () => {
         "continueEdited",
       ],
       [new SessionServiceError("SOURCE_DELETED", "deleted"), "continueDeleted"],
+      [
+        new SessionServiceError("FORBIDDEN", "view", undefined, {
+          reason_code: "share_view_only",
+        }),
+        "workViewOnly",
+      ],
     ] as const) {
       const { seen, done } = await bareMention({ refusal });
       await done;
@@ -684,7 +718,7 @@ describe("continueOnMention", () => {
     expect(seen.notices).toEqual([]);
   });
 
-  test("the redrawn notice says why the turn was cut off, keeps the AI line, and links the console where there is one", async () => {
+  test("the redrawn notice says why the turn was cut off, names who asked, and links the console where there is one", async () => {
     for (const [connectUrl, link] of [
       // Only the console's origin goes into the link, no userinfo or path.
       [
@@ -710,8 +744,16 @@ describe("continueOnMention", () => {
         {
           channelId: "C0OPS",
           ts: "100.000150",
-          text: `${words.text}\n\nAI agent · Werft`,
-          blocks: [...words.blocks, slackAiLabelBlock("en", "Ada")],
+          text: words.text,
+          blocks: [
+            ...words.blocks,
+            {
+              type: "context",
+              elements: [
+                { type: "plain_text", text: "Requested by Ada", emoji: false },
+              ],
+            },
+          ],
         },
       ]);
     }

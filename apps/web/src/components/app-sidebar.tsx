@@ -23,6 +23,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import {
+  Activity,
   ArrowLeft,
   ArrowLeftRight,
   Book,
@@ -118,6 +119,7 @@ type NavPath =
   | "/settings/workspace/api-keys"
   | "/settings/workspace/login"
   | "/settings/workspace/limits"
+  | "/settings/workspace/monitoring"
   | "/settings/workspace/runtime/packages"
   | "/settings/workspace/permissions"
   | "/settings/workspace/model-connections"
@@ -363,6 +365,11 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
           match: "/settings/workspace/runtime/packages",
           label: "limits.nav",
           icon: Server,
+        },
+        installationManage && {
+          to: "/settings/workspace/monitoring",
+          label: "monitoring.title",
+          icon: Activity,
         },
         installationManage &&
           RESPONSE_SERVERS_PATH in routesByPath && {
@@ -754,7 +761,7 @@ const THEME_ICONS: Record<Theme, LucideIcon> = {
 
 const ICON = "size-4 shrink-0";
 const MENU_CARD =
-  "absolute z-20 flex flex-col rounded-card border bg-popover p-1 text-popover-foreground shadow-pop";
+  "absolute z-20 flex flex-col rounded-card bg-popover p-1 text-popover-foreground shadow-pop";
 const MENU_ICON = cn(ICON, "text-muted-foreground");
 const MENU_RULE = "-mx-1 my-1 border-0 border-t";
 

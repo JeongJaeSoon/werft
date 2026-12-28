@@ -1,6 +1,8 @@
 export const workspaceKo = {
   "workspace.description": "워크스페이스 전체에 적용되는 설정입니다.",
   "workspace.name": "워크스페이스 이름",
+  "workspace.nameHint":
+    "콘솔에 보이는 이름입니다. 워크스페이스 ID는 바뀌지 않습니다.",
   "workspace.id": "워크스페이스 ID",
   "workspace.idHint": "API와 CLI에서 이 워크스페이스를 가리킬 때 씁니다.",
   "workspace.idCopied": "워크스페이스 ID를 복사했습니다.",
@@ -29,13 +31,16 @@ export const workspaceKo = {
     "한 번에 이만큼 읽습니다. 더 필요하면 이어서 읽습니다.",
   "workspace.channelReadingRange": "1부터 {max}까지의 정수로 정하세요.",
   "workspace.channelReadingSaved": "Slack 채널 읽기를 저장했습니다.",
-  "workspace.channelSearch": "Slack 채널 검색",
-  "workspace.channelSearchLabel": "모든 공개 채널에서 찾기",
+  "workspace.channelSearch": "공개 채널 검색",
+  "workspace.channelSearchLabel": "들어가지 않은 공개 채널에서도 찾기",
+  "workspace.channelSearchDescription":
+    "Slack에서 에이전트를 부르면, 에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 들어간 채널의 글은 이 설정과 관계없이 읽습니다.",
   "workspace.channelSearchHint":
-    "Slack에서 멘션하거나 DM을 보내면 에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다. 에이전트마다 따로 끌 수도 있습니다.",
-  "workspace.channelSearchApproval":
-    "검색 권한이 없는 Slack 앱은 켠 뒤에 앱마다 한 번 더 승인해야 검색합니다. 승인하기 전에도 나머지 기능은 그대로 동작합니다.",
-  "workspace.channelSearchSaved": "Slack 채널 검색을 저장했습니다.",
+    "끄면 모든 에이전트가 자기가 들어간 채널만 읽습니다. 다른 회사와 공유한 채널, 게스트의 글, 에이전트를 꺼 둔 채널은 켜도 찾지 않습니다.",
+  "workspace.channelSearchNeeds": "다시 승인해야 하는 앱 {count}개",
+  "workspace.channelSearchNeedsHint":
+    "{apps}. Slack에 검색 권한을 더해야 합니다. 승인하기 전에는 들어간 채널만 읽습니다.",
+  "workspace.channelSearchSaved": "공개 채널 검색을 저장했습니다.",
   "workspace.switchOn": "켜짐",
   "workspace.switchOff": "꺼짐",
   "workspace.webFetchLabel": "WebFetch 전에 Anthropic에 도메인 확인하기",
@@ -54,9 +59,9 @@ export const workspaceKo = {
   "integrations.tab.github": "GitHub",
   "workspace.basics": "기본 정보",
   "workspace.slackDescription":
-    "에이전트를 Slack에서 쓸 수 있게 이 콘솔이 Slack 앱을 만들 때 쓰는 연결입니다. 에이전트마다 앱 설치와 채널은 에이전트의 Slack 탭에서 정합니다.",
+    "에이전트가 쓰는 Slack과 GitHub의 연결입니다. 에이전트마다의 설정은 그 에이전트의 Slack, GitHub 탭에서 합니다.",
   "workspace.slackCardHint":
-    "이 콘솔이 계정 연결 앱과 에이전트마다 쓸 Slack 앱을 만듭니다. 앱을 만들려면 Slack의 App Configuration Token이 있어야 합니다.",
+    "이 콘솔이 Werft 앱 하나와 에이전트마다 쓸 Slack 앱을 만듭니다. 앱을 만들려면 Slack의 App Configuration Token이 있어야 합니다.",
   "workspace.slackCount": "앱 {count}개",
   "workspace.slackNone": "연결 없음",
   "workspace.slackOverdue.title": "Slack 기록 삭제가 기한을 지났습니다",
@@ -68,18 +73,15 @@ export const workspaceKo = {
   "workspace.slackEmpty": "아직 등록된 토큰이 없습니다",
   "workspace.slackEmptyHint":
     "Slack에서 App Configuration Token을 만들어 등록하세요. 등록하면 에이전트의 Slack 탭에서 그 에이전트의 앱을 만들고 설치할 수 있습니다.",
-  "workspace.tokenMenu": "App Configuration Token 메뉴",
   "workspace.slackApps": "자동으로 만든 Slack 앱",
   "workspace.slackAppsList": "앱 목록",
   "workspace.slackAppsHint":
     "설치, 연결 해제, 삭제는 그 에이전트의 Slack 탭에서 합니다. 에이전트가 삭제된 앱은 여기서 삭제합니다.",
   "workspace.slackAppsEmpty": "이 콘솔이 만든 Slack 앱이 아직 없습니다.",
   "workspace.slackAppsApp": "앱",
-  "workspace.slackAppsAgent": "에이전트",
   "workspace.slackAppsState": "상태",
   "workspace.slackAppsUpdated": "갱신",
   "workspace.slackAppsMore": "자세히",
-  "workspace.slackAppsAgentApp": "{name} 앱",
   "workspace.slackAppsNoId": "앱 ID 없음",
   "workspace.slackAppsNoAgent": "없음",
   "workspace.slackAppsConnected": "연결됨",
@@ -87,7 +89,7 @@ export const workspaceKo = {
   "workspace.slackAppsCreating": "만드는 중",
   "workspace.slackAppsDeleting": "삭제 중",
   "workspace.slackAppsAgentDeleted": "에이전트 삭제됨",
-  "workspace.slackAppsDeleteTitle": "{name}을 삭제할까요?",
+  "workspace.slackAppsDeleteTitle": "{name}의 앱을 삭제할까요?",
   "workspace.slackAppsDeleteWarning":
     "Slack에서 앱을 삭제하고 Werft에 남은 앱의 인증 정보도 삭제합니다. 되돌릴 수 없습니다.",
   "workspace.tokenSubmit": "등록",
@@ -95,18 +97,16 @@ export const workspaceKo = {
     "만들어진 두 값 중 Refresh Token(xoxe-1-로 시작)을 복사해 아래에 붙여 넣습니다. Access Token이 아닙니다.",
   "workspace.tokenStepGenerate":
     "Your App Configuration Tokens에서 이 Slack 워크스페이스의 Generate Token을 누릅니다.",
-  "workspace.tokenStepOpen": "{url}를 엽니다.",
+  "workspace.tokenStepOpen": "{url} 주소를 엽니다.",
   "workspace.tokenReenter": "토큰 재등록",
   "workspace.tokenUnsetHint":
     "이미 만든 앱은 계속 동작합니다. 새 앱을 만들려면 토큰을 등록하세요.",
-  "workspace.tokenSection": "Slack 앱 생성",
+  "workspace.tokenSection": "Slack 앱을 만드는 토큰",
   "workspace.tokenSectionHint":
-    "이 콘솔이 Slack 앱을 만들 때 쓰는 토큰입니다. 워크스페이스에 하나만 둡니다.",
+    "이 콘솔이 Slack 앱을 만들 때 씁니다. 워크스페이스에 하나만 둡니다.",
   "workspace.token": "App Configuration Token",
-  "workspace.tokenHint":
-    "마지막 토큰 확인은 등록이나 자동 갱신 때 Slack이 토큰을 받은 시각입니다.",
   "workspace.tokenUnset": "등록 안 됨",
-  "workspace.tokenActive": "토큰 확인됨",
+  "workspace.tokenActive": "확인됨",
   "workspace.tokenNeedsReentry": "재등록 필요",
   "workspace.tokenNeedsReentryHint":
     "저장된 토큰을 사용할 수 없습니다. 새 토큰을 등록해 주세요. 등록할 때까지 새 Slack 앱을 만들 수 없습니다. 이미 만든 앱은 계속 동작합니다.",
@@ -127,8 +127,8 @@ export const workspaceKo = {
   "workspace.delete": "삭제",
   "workspace.tokenIssuer": "발급자 {id}",
   "workspace.tokenTeam": "팀 {id}",
-  "workspace.tokenCheckedAt": "마지막 토큰 확인 {at}",
-  "workspace.tokenRegisteredBy": "마지막 등록자 {by}",
+  "workspace.tokenCheckedAt": "마지막 확인 {at}",
+  "workspace.tokenRegisteredBy": "등록한 사람 {by}",
   "workspace.tokenVerified":
     "Slack이 토큰을 확인했습니다. 팀 {team}, 발급자 {user}.",
   "workspace.tokenIssuerChanged":
@@ -138,41 +138,45 @@ export const workspaceKo = {
   "workspace.tokenDeleted": "App Configuration Token을 삭제했습니다.",
   "workspace.addressesTitle": "Slack 앱에 넣을 주소",
   "workspace.addressesHint":
-    "콘솔의 공개 주소(CONSOLE_ORIGIN)에서 계산한 주소입니다. 이벤트 입구 주소를 저장했으면 이벤트 주소는 그것을 씁니다. 콘솔이 만드는 앱에는 자동으로 들어가므로, Slack 앱을 직접 만들었을 때만 복사해서 넣으세요.",
-  "workspace.addressRedirect": "Sign in with Slack 리디렉션 URL",
-  "workspace.addressEvents": "이벤트 요청 URL",
+    "Slack 앱을 직접 만들었다면 이 주소를 Slack의 앱 설정에 넣습니다.",
+  "workspace.addressRedirect": "Slack 로그인 뒤 돌아올 주소",
+  "workspace.addressRedirectHint": "Slack의 Redirect URLs 칸에 넣습니다.",
+  "workspace.addressEvents": "Slack이 알림을 보낼 주소",
   "workspace.addressEventsHint":
-    "에이전트마다 다릅니다. {agent_id} 자리에 에이전트 ID를 넣으세요.",
+    "Slack의 Request URL 칸에 넣습니다. {agent_id} 자리에는 에이전트 ID를 적습니다.",
   "workspace.addressCopy": "복사",
   "workspace.addressCopied": "주소를 복사했습니다.",
   "workspace.addressCopyFailed":
-    "복사하지 못했습니다. 칸의 주소를 직접 선택해 복사하세요.",
+    "복사하지 못했습니다. 주소를 직접 선택해 복사하세요.",
   "workspace.addressNoConsole":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 주소를 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "workspace.addressNoHttps":
     "Slack은 https 주소만 부릅니다. 콘솔의 공개 주소가 https가 아니어서 이벤트 주소를 만들 수 없습니다.",
-  "workspace.eventsTitle": "이벤트 입구 주소",
+  "workspace.eventsTitle": "Slack 알림을 받는 주소",
   "workspace.eventsHint":
-    "Slack의 이벤트·버튼 요청이 콘솔과 다른 입구(인터넷 쪽 Ingress, 터널 등)로 들어올 때만 적습니다. 비우면 콘솔의 공개 주소(CONSOLE_ORIGIN)를 씁니다. 이 설치의 모든 워크스페이스에 적용됩니다.",
-  "workspace.eventsLabel": "입구의 https 주소 (선택)",
+    "Slack의 알림이 콘솔과 다른 주소로 들어올 때만 적습니다. 비워 두면 콘솔 주소를 씁니다.",
+  "workspace.eventsLabel": "https 주소",
+  "workspace.eventsScope": "이 설치의 모든 워크스페이스에 적용됩니다.",
+  "workspace.eventsConsole": "콘솔 주소 사용",
+  "workspace.eventsChange": "변경",
   "workspace.eventsComputed": "비워 두면 쓰는 주소: {url}",
   "workspace.eventsComputedNone":
     "비워 두면 쓸 주소가 없습니다. 콘솔의 공개 주소(CONSOLE_ORIGIN)가 없거나 https가 아닙니다.",
   "workspace.eventsInvalid":
     "https 주소여야 하고 ?·#·계정 정보는 넣을 수 없습니다. 경로(/werft 등)는 넣을 수 있습니다.",
-  "workspace.eventsPreview": "저장하면 Slack에 보낼 이벤트 요청 URL",
+  "workspace.eventsPreview": "저장하면 Slack에 알려 줄 주소",
   "workspace.eventsPreviewNone":
     "보낼 주소가 없어 새로 설치하는 앱은 이벤트를 받지 못합니다.",
   "workspace.eventsSave": "저장",
   "workspace.eventsClear": "비우기",
-  "workspace.eventsSaved": "이벤트 입구 주소를 저장했습니다.",
-  "workspace.eventsCleared": "이벤트 입구 주소를 비웠습니다.",
+  "workspace.eventsSaved": "Slack 알림을 받는 주소를 저장했습니다.",
+  "workspace.eventsCleared": "Slack 알림을 받는 주소를 비웠습니다.",
   "workspace.eventsSavedApps":
-    "이벤트 입구 주소를 저장하고 앱 {count}개에 새 주소를 보냈습니다.",
+    "Slack 알림을 받는 주소를 저장하고 앱 {count}개에 새 주소를 보냈습니다.",
   "workspace.eventsClearedApps":
-    "이벤트 입구 주소를 비우고 앱 {count}개에 콘솔의 공개 주소를 보냈습니다.",
+    "Slack 알림을 받는 주소를 비우고 앱 {count}개에 콘솔 주소를 보냈습니다.",
   "workspace.eventsClearedNone":
-    "이벤트 입구 주소를 비웠습니다. 보낼 주소가 없어 이미 만든 앱은 예전 주소를 그대로 씁니다.",
+    "Slack 알림을 받는 주소를 비웠습니다. 보낼 주소가 없어 이미 만든 앱은 예전 주소를 그대로 씁니다.",
   "workspace.eventsResults": "앱별 결과",
   "workspace.eventsUpdated": "보냄",
   "workspace.eventsFailed": "보내지 못함",
@@ -225,6 +229,8 @@ export const workspaceKo = {
 export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "Settings that apply to the whole workspace.",
   "workspace.name": "Workspace name",
+  "workspace.nameHint":
+    "The name shown in the console. The workspace ID stays the same.",
   "workspace.id": "Workspace ID",
   "workspace.idHint":
     "Use this ID to identify the workspace in the API and CLI.",
@@ -254,13 +260,17 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "It reads this many at once, and goes on when it needs more.",
   "workspace.channelReadingRange": "Enter a whole number from 1 to {max}.",
   "workspace.channelReadingSaved": "Saved Slack channel reading.",
-  "workspace.channelSearch": "Slack channel search",
-  "workspace.channelSearchLabel": "Search every public channel",
+  "workspace.channelSearch": "Public channel search",
+  "workspace.channelSearchLabel":
+    "Search public channels agents haven't joined",
+  "workspace.channelSearchDescription":
+    "When someone calls an agent in Slack, it can also find messages in public channels it hasn't joined. It reads the channels it has joined either way.",
   "workspace.channelSearchHint":
-    "Mentioned or sent a DM in Slack, an agent also finds posts in public channels it is not in. While off, agents read only the channels they are in. It can also be turned off for one agent.",
-  "workspace.channelSearchApproval":
-    "Once this is on, each Slack app without the search permission must be approved one more time before it searches. Everything else works as before until then.",
-  "workspace.channelSearchSaved": "Saved Slack channel search.",
+    "When off, every agent reads only the channels it has joined. Even when on, it skips channels shared with other companies, guests' messages and channels where the agent is turned off.",
+  "workspace.channelSearchNeeds": "Apps that need approval again: {count}",
+  "workspace.channelSearchNeedsHint":
+    "{apps}. Slack needs to grant a search permission. Until then they read only the channels they have joined.",
+  "workspace.channelSearchSaved": "Saved public channel search.",
   "workspace.switchOn": "On",
   "workspace.switchOff": "Off",
   "workspace.webFetchLabel": "Check the domain with Anthropic before WebFetch",
@@ -279,9 +289,9 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "integrations.tab.github": "GitHub",
   "workspace.basics": "Basics",
   "workspace.slackDescription":
-    "The Slack connection this console uses to make Slack apps, so agents can be used from Slack. Each agent's app install and channels are set in its own Slack tab.",
+    "The Slack and GitHub connections agents use. Each agent's own settings are in its Slack and GitHub tabs.",
   "workspace.slackCardHint":
-    "This console makes the account linking app and a Slack app for each agent. Making them takes a Slack App Configuration Token.",
+    "This console makes one Werft app and a Slack app for each agent. Making them takes a Slack App Configuration Token.",
   "workspace.slackCount": "Apps: {count}",
   "workspace.slackNone": "Not connected",
   "workspace.slackOverdue.title":
@@ -294,18 +304,15 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackEmpty": "No token registered yet",
   "workspace.slackEmptyHint":
     "Make an App Configuration Token in Slack and register it here. Then each agent's Slack tab can make and install that agent's app.",
-  "workspace.tokenMenu": "App Configuration Token menu",
   "workspace.slackApps": "Slack apps made here",
   "workspace.slackAppsList": "Apps",
   "workspace.slackAppsHint":
     "Install, disconnect and delete an agent's app in that agent's Slack tab. The app of a deleted agent is deleted here.",
   "workspace.slackAppsEmpty": "This console has not made a Slack app yet.",
   "workspace.slackAppsApp": "App",
-  "workspace.slackAppsAgent": "Agent",
   "workspace.slackAppsState": "Status",
   "workspace.slackAppsUpdated": "Updated",
   "workspace.slackAppsMore": "Details",
-  "workspace.slackAppsAgentApp": "{name} app",
   "workspace.slackAppsNoId": "No app ID",
   "workspace.slackAppsNoAgent": "None",
   "workspace.slackAppsConnected": "Connected",
@@ -313,7 +320,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsCreating": "Creating",
   "workspace.slackAppsDeleting": "Deleting",
   "workspace.slackAppsAgentDeleted": "Agent deleted",
-  "workspace.slackAppsDeleteTitle": "Delete {name}?",
+  "workspace.slackAppsDeleteTitle": "Delete the app of {name}?",
   "workspace.slackAppsDeleteWarning":
     "Deletes the app in Slack along with its credentials left in Werft. This can't be undone.",
   "workspace.tokenSubmit": "Register",
@@ -325,14 +332,12 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenReenter": "Re-register token",
   "workspace.tokenUnsetHint":
     "Apps already made keep working. Register a token to make new ones.",
-  "workspace.tokenSection": "Slack app creation",
+  "workspace.tokenSection": "Token that makes Slack apps",
   "workspace.tokenSectionHint":
-    "The token this console uses to create Slack apps. A workspace holds one.",
+    "This console uses it to make Slack apps. A workspace holds one.",
   "workspace.token": "App Configuration Token",
-  "workspace.tokenHint":
-    "Last token check is when Slack last accepted the token, on registering or an automatic refresh.",
   "workspace.tokenUnset": "Not registered",
-  "workspace.tokenActive": "Token verified",
+  "workspace.tokenActive": "Verified",
   "workspace.tokenNeedsReentry": "Re-register needed",
   "workspace.tokenNeedsReentryHint":
     "The stored token can no longer be used. Register a new token. No new Slack app can be made until then. Apps already made keep working.",
@@ -353,8 +358,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.delete": "Delete",
   "workspace.tokenIssuer": "Issuer {id}",
   "workspace.tokenTeam": "Team {id}",
-  "workspace.tokenCheckedAt": "Last token check {at}",
-  "workspace.tokenRegisteredBy": "Last registered by {by}",
+  "workspace.tokenCheckedAt": "Last check {at}",
+  "workspace.tokenRegisteredBy": "Registered by {by}",
   "workspace.tokenVerified":
     "Slack verified the token. Team {team}, issuer {user}.",
   "workspace.tokenIssuerChanged":
@@ -364,41 +369,45 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenDeleted": "Deleted the App Configuration Token.",
   "workspace.addressesTitle": "Addresses for a Slack app",
   "workspace.addressesHint":
-    "Computed from the console's public address (CONSOLE_ORIGIN); the events address uses the events entrance when one is saved. Apps the console makes get them automatically; copy them only for a Slack app you made yourself.",
-  "workspace.addressRedirect": "Sign in with Slack redirect URL",
-  "workspace.addressEvents": "Events Request URL",
+    "If you made a Slack app yourself, put these addresses in its settings in Slack.",
+  "workspace.addressRedirect": "Address Slack returns to after sign-in",
+  "workspace.addressRedirectHint": "Goes in Slack's Redirect URLs field.",
+  "workspace.addressEvents": "Address Slack sends notifications to",
   "workspace.addressEventsHint":
-    "One per agent. Put the agent's ID where {agent_id} stands.",
+    "Goes in Slack's Request URL field. Put the agent's ID where {agent_id} stands.",
   "workspace.addressCopy": "Copy",
   "workspace.addressCopied": "Address copied.",
   "workspace.addressCopyFailed":
-    "Could not copy. Select the address in the field and copy it yourself.",
+    "Could not copy. Select the address and copy it yourself.",
   "workspace.addressNoConsole":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no address can be made. Ask the operator to set it.",
   "workspace.addressNoHttps":
     "Slack only calls https addresses. The console's public address is not https, so no events address can be made.",
-  "workspace.eventsTitle": "Events entrance",
+  "workspace.eventsTitle": "Address for Slack notifications",
   "workspace.eventsHint":
-    "Fill this in only when Slack's event and button requests enter apart from the console (an internet-facing ingress, a tunnel). Empty, the console's public address (CONSOLE_ORIGIN) is used. It applies to every workspace of this installation.",
-  "workspace.eventsLabel": "The entrance's https address (optional)",
+    "Fill this in only when Slack's notifications come in at another address than the console's. Left empty, the console's address is used.",
+  "workspace.eventsLabel": "https address",
+  "workspace.eventsScope": "Applies to every workspace of this installation.",
+  "workspace.eventsConsole": "Uses the console address",
+  "workspace.eventsChange": "Change",
   "workspace.eventsComputed": "Used while empty: {url}",
   "workspace.eventsComputedNone":
     "Nothing is used while empty: the console's public address (CONSOLE_ORIGIN) is unset or not https.",
   "workspace.eventsInvalid":
     "Use an https address without ?, # or account details. A path (such as /werft) is fine.",
-  "workspace.eventsPreview": "Events Request URL Slack is sent once saved",
+  "workspace.eventsPreview": "Address Slack is told once saved",
   "workspace.eventsPreviewNone":
     "No address to send, so apps installed from now on get no events.",
   "workspace.eventsSave": "Save",
   "workspace.eventsClear": "Clear",
-  "workspace.eventsSaved": "Saved the events entrance.",
-  "workspace.eventsCleared": "Cleared the events entrance.",
+  "workspace.eventsSaved": "Saved the address for Slack notifications.",
+  "workspace.eventsCleared": "Cleared the address for Slack notifications.",
   "workspace.eventsSavedApps":
-    "Saved the events entrance and sent the new address to {count} apps.",
+    "Saved the address for Slack notifications and sent it to {count} apps.",
   "workspace.eventsClearedApps":
-    "Cleared the events entrance and sent {count} apps the console's public address.",
+    "Cleared the address for Slack notifications and sent {count} apps the console's address.",
   "workspace.eventsClearedNone":
-    "Cleared the events entrance. There is no address to send, so apps made before keep their old one.",
+    "Cleared the address for Slack notifications. There is no address to send, so apps made before keep their old one.",
   "workspace.eventsResults": "Result per app",
   "workspace.eventsUpdated": "Sent",
   "workspace.eventsFailed": "Not sent",
@@ -453,6 +462,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
 export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "ワークスペース全体に適用される設定です。",
   "workspace.name": "ワークスペース名",
+  "workspace.nameHint":
+    "コンソールに表示される名前です。ワークスペース ID は変わりません。",
   "workspace.id": "ワークスペース ID",
   "workspace.idHint": "API や CLI でこのワークスペースを指すときに使います。",
   "workspace.idCopied": "ワークスペース ID をコピーしました。",
@@ -481,13 +492,16 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "一度にこの数だけ読みます。さらに必要なら続けて読みます。",
   "workspace.channelReadingRange": "1から{max}までの整数で入力してください。",
   "workspace.channelReadingSaved": "Slack チャンネルの読み取りを保存しました。",
-  "workspace.channelSearch": "Slack チャンネルの検索",
-  "workspace.channelSearchLabel": "すべての公開チャンネルから探す",
+  "workspace.channelSearch": "公開チャンネルの検索",
+  "workspace.channelSearchLabel": "参加していない公開チャンネルも検索",
+  "workspace.channelSearchDescription":
+    "Slack でエージェントを呼び出すと、エージェントが参加していない公開チャンネルの投稿も探して回答します。参加しているチャンネルの投稿は、この設定に関係なく読みます。",
   "workspace.channelSearchHint":
-    "Slack でメンションするか DM を送ると、エージェントは参加していない公開チャンネルの投稿も探して答えます。オフにすると、参加しているチャンネルだけを読みます。エージェントごとにオフにすることもできます。",
-  "workspace.channelSearchApproval":
-    "検索の権限がない Slack アプリは、オンにしたあとにアプリごとにもう一度承認すると検索できます。承認前でも、ほかの機能はそのまま使えます。",
-  "workspace.channelSearchSaved": "Slack チャンネルの検索を保存しました。",
+    "オフにすると、すべてのエージェントが参加しているチャンネルだけを読みます。オンでも、他社と共有しているチャンネル、ゲストの投稿、エージェントをオフにしたチャンネルは検索しません。",
+  "workspace.channelSearchNeeds": "再承認が必要なアプリ {count} 件",
+  "workspace.channelSearchNeedsHint":
+    "{apps}。Slack で検索の権限を追加する必要があります。承認するまでは、参加しているチャンネルだけを読みます。",
+  "workspace.channelSearchSaved": "公開チャンネルの検索を保存しました。",
   "workspace.switchOn": "オン",
   "workspace.switchOff": "オフ",
   "workspace.webFetchLabel": "WebFetch の前に Anthropic でドメインを確認",
@@ -506,9 +520,9 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "integrations.tab.github": "GitHub",
   "workspace.basics": "基本情報",
   "workspace.slackDescription":
-    "エージェントを Slack で使えるように、このコンソールが Slack アプリを作るときに使う連携です。エージェントごとのアプリのインストールとチャンネルは、エージェントの Slack タブで設定します。",
+    "エージェントが使う Slack と GitHub の接続です。エージェントごとの設定は、そのエージェントの Slack・GitHub タブで行います。",
   "workspace.slackCardHint":
-    "このコンソールがアカウント連携アプリとエージェントごとの Slack アプリを作成します。作成には Slack の App Configuration Token が必要です。",
+    "このコンソールが Werft アプリ 1 つとエージェントごとの Slack アプリを作成します。作成には Slack の App Configuration Token が必要です。",
   "workspace.slackCount": "アプリ {count} 件",
   "workspace.slackNone": "未接続",
   "workspace.slackOverdue.title": "Slack の記録の削除が期限を過ぎています",
@@ -521,7 +535,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackEmpty": "登録されたトークンはまだありません",
   "workspace.slackEmptyHint":
     "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack タブでそのエージェントのアプリを作成してインストールできます。",
-  "workspace.tokenMenu": "App Configuration Token のメニュー",
   "workspace.slackApps": "自動で作った Slack アプリ",
   "workspace.slackAppsList": "アプリ一覧",
   "workspace.slackAppsHint":
@@ -529,11 +542,9 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsEmpty":
     "このコンソールが作った Slack アプリはまだありません。",
   "workspace.slackAppsApp": "アプリ",
-  "workspace.slackAppsAgent": "エージェント",
   "workspace.slackAppsState": "状態",
   "workspace.slackAppsUpdated": "更新",
   "workspace.slackAppsMore": "詳細",
-  "workspace.slackAppsAgentApp": "{name} アプリ",
   "workspace.slackAppsNoId": "アプリ ID なし",
   "workspace.slackAppsNoAgent": "なし",
   "workspace.slackAppsConnected": "接続済み",
@@ -541,7 +552,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsCreating": "作成中",
   "workspace.slackAppsDeleting": "削除中",
   "workspace.slackAppsAgentDeleted": "エージェント削除済み",
-  "workspace.slackAppsDeleteTitle": "{name}を削除しますか？",
+  "workspace.slackAppsDeleteTitle": "{name}のアプリを削除しますか？",
   "workspace.slackAppsDeleteWarning":
     "Slack からアプリを削除し、Werft に残っているアプリの認証情報も削除します。元に戻せません。",
   "workspace.tokenSubmit": "登録",
@@ -553,14 +564,12 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenReenter": "トークンを再登録",
   "workspace.tokenUnsetHint":
     "作成済みのアプリはそのまま動作します。新しいアプリを作成するにはトークンを登録してください。",
-  "workspace.tokenSection": "Slack アプリの作成",
+  "workspace.tokenSection": "Slack アプリを作るトークン",
   "workspace.tokenSectionHint":
-    "このコンソールが Slack アプリを作るときに使うトークンです。ワークスペースに 1 つだけ置きます。",
+    "このコンソールが Slack アプリを作るときに使います。ワークスペースに 1 つだけ置きます。",
   "workspace.token": "App Configuration Token",
-  "workspace.tokenHint":
-    "最終トークン確認は、登録または自動更新で Slack がトークンを受け付けた日時です。",
   "workspace.tokenUnset": "未登録",
-  "workspace.tokenActive": "トークン確認済み",
+  "workspace.tokenActive": "確認済み",
   "workspace.tokenNeedsReentry": "再登録が必要",
   "workspace.tokenNeedsReentryHint":
     "保存済みのトークンは使用できません。新しいトークンを登録してください。登録するまで新しい Slack アプリは作成できません。作成済みのアプリはそのまま動作します。",
@@ -581,8 +590,8 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.delete": "削除",
   "workspace.tokenIssuer": "発行者 {id}",
   "workspace.tokenTeam": "チーム {id}",
-  "workspace.tokenCheckedAt": "最終トークン確認 {at}",
-  "workspace.tokenRegisteredBy": "最終登録者 {by}",
+  "workspace.tokenCheckedAt": "最終確認 {at}",
+  "workspace.tokenRegisteredBy": "登録した人 {by}",
   "workspace.tokenVerified":
     "Slack がトークンを確認しました。チーム {team}、発行者 {user}。",
   "workspace.tokenIssuerChanged":
@@ -592,41 +601,46 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenDeleted": "App Configuration Token を削除しました。",
   "workspace.addressesTitle": "Slack アプリに入れるアドレス",
   "workspace.addressesHint":
-    "コンソールの公開アドレス(CONSOLE_ORIGIN)から計算したアドレスです。イベントの入口アドレスを保存していれば、イベントのアドレスはそれを使います。コンソールが作るアプリには自動で入ります。Slack アプリを自分で作った場合だけ、コピーして入れてください。",
-  "workspace.addressRedirect": "Sign in with Slack のリダイレクト URL",
-  "workspace.addressEvents": "イベントのリクエスト URL",
+    "Slack アプリを自分で作った場合は、このアドレスを Slack のアプリ設定に入れます。",
+  "workspace.addressRedirect": "Slack ログイン後に戻るアドレス",
+  "workspace.addressRedirectHint": "Slack の Redirect URLs 欄に入れます。",
+  "workspace.addressEvents": "Slack が通知を送るアドレス",
   "workspace.addressEventsHint":
-    "エージェントごとに異なります。{agent_id} の部分にエージェント ID を入れてください。",
+    "Slack の Request URL 欄に入れます。{agent_id} の部分にはエージェント ID を入れます。",
   "workspace.addressCopy": "コピー",
   "workspace.addressCopied": "アドレスをコピーしました。",
   "workspace.addressCopyFailed":
-    "コピーできませんでした。欄のアドレスを選択して、自分でコピーしてください。",
+    "コピーできませんでした。アドレスを選択して、自分でコピーしてください。",
   "workspace.addressNoConsole":
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が設定されていないため、アドレスを作れません。運用者に設定を依頼してください。",
   "workspace.addressNoHttps":
     "Slack は https のアドレスにしか接続しません。コンソールの公開アドレスが https ではないため、イベントのアドレスを作れません。",
-  "workspace.eventsTitle": "イベントの入口アドレス",
+  "workspace.eventsTitle": "Slack の通知を受け取るアドレス",
   "workspace.eventsHint":
-    "Slack のイベント・ボタンのリクエストがコンソールとは別の入口(インターネット側の Ingress、トンネルなど)から入るときだけ入力します。空のままならコンソールの公開アドレス(CONSOLE_ORIGIN)を使います。このインストールのすべてのワークスペースに適用されます。",
-  "workspace.eventsLabel": "入口の https アドレス(任意)",
+    "Slack の通知がコンソールとは別のアドレスに届くときだけ入力します。空のままならコンソールのアドレスを使います。",
+  "workspace.eventsLabel": "https アドレス",
+  "workspace.eventsScope":
+    "このインストールのすべてのワークスペースに適用されます。",
+  "workspace.eventsConsole": "コンソールのアドレスを使用",
+  "workspace.eventsChange": "変更",
   "workspace.eventsComputed": "空のときに使うアドレス: {url}",
   "workspace.eventsComputedNone":
     "空のときに使うアドレスがありません。コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定か、https ではありません。",
   "workspace.eventsInvalid":
     "https のアドレスにしてください。?・#・アカウント情報は入れられません。パス(/werft など)は入れられます。",
-  "workspace.eventsPreview": "保存すると Slack に送るイベントのリクエスト URL",
+  "workspace.eventsPreview": "保存すると Slack に知らせるアドレス",
   "workspace.eventsPreviewNone":
     "送るアドレスがないため、これからインストールするアプリはイベントを受け取れません。",
   "workspace.eventsSave": "保存",
   "workspace.eventsClear": "クリア",
-  "workspace.eventsSaved": "イベントの入口アドレスを保存しました。",
-  "workspace.eventsCleared": "イベントの入口アドレスをクリアしました。",
+  "workspace.eventsSaved": "Slack の通知を受け取るアドレスを保存しました。",
+  "workspace.eventsCleared": "Slack の通知を受け取るアドレスをクリアしました。",
   "workspace.eventsSavedApps":
-    "イベントの入口アドレスを保存し、{count} 個のアプリに新しいアドレスを送りました。",
+    "Slack の通知を受け取るアドレスを保存し、{count} 個のアプリに新しいアドレスを送りました。",
   "workspace.eventsClearedApps":
-    "イベントの入口アドレスをクリアし、{count} 個のアプリにコンソールの公開アドレスを送りました。",
+    "Slack の通知を受け取るアドレスをクリアし、{count} 個のアプリにコンソールのアドレスを送りました。",
   "workspace.eventsClearedNone":
-    "イベントの入口アドレスをクリアしました。送るアドレスがないため、作成済みのアプリは前のアドレスのままです。",
+    "Slack の通知を受け取るアドレスをクリアしました。送るアドレスがないため、作成済みのアプリは前のアドレスのままです。",
   "workspace.eventsResults": "アプリごとの結果",
   "workspace.eventsUpdated": "送信済み",
   "workspace.eventsFailed": "送れませんでした",

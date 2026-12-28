@@ -24,7 +24,7 @@ Only admins see the workspace settings. The sidebar lists them in the groups **O
 
 Every agent has a monthly budget. It is $0 until an admin sets one, and **an agent with a budget of $0 does not run for anyone.** New sessions, existing sessions, Slack mentions and direct messages, API key calls and routines all stop before the model is called. The agent runs as soon as you set a budget.
 
-The person who called the agent is told why it does not run and who can set a budget. In a Slack channel, only that person sees the message. Guests, and anyone in a channel shared with another organization, see only "Not available right now." The API answers `409 AGENT_NOT_RUNNABLE` with `details.reason_code: agent_budget_zero`. A routine skips that run, and the skip does not count as a consecutive failure.
+The person who called the agent is told why it does not run and who can set a budget. In a Slack channel, only that person sees this. Everyone in the thread sees only "This request could not be answered". Guests, and anyone in a channel shared with another organization, see only "Not available right now." The API answers `409 AGENT_NOT_RUNNABLE` with `details.reason_code: agent_budget_zero`. A routine skips that run, and the skip does not count as a consecutive failure.
 
 All of the agent's model calls count against its budget. Months follow the **Budget month time zone** in **Session rules** (UTC by default).
 
@@ -109,7 +109,7 @@ Changes to session cost and token limits take effect within 10 seconds: lowered 
 
 ### Response servers screen
 
-A response server is the program that writes an agent's answers in Slack channels and one-to-one chats. Open the screen with **Response servers** under **System** in the workspace settings menu; it needs the permission to manage installation settings. Each server shows how it enrolled, when it enrolled, when it last asked for work, its turns at once and its turns in progress.
+A response server is the program that writes an agent's answers in Slack channels and one-to-one chats. Open the screen with **Response servers** under **System** in the workspace settings menu; it needs the permission to manage installation settings. Each server shows how it enrolled, when it enrolled, when it last asked for work, its turns at once and its turns in progress. Servers that are not responding and last asked for work more than a day ago are folded into one line, "Servers not responding: n"; click it to open them. Folding does not disconnect them or take them off the list.
 
 - **Disconnect**: use it when you see a server you do not know, or suspect a server was broken into. The server gets no more turns and its turns in progress end. It stops, and the same Pod or container cannot enroll again. Start a new Pod or container to run it again.
 - **Remove**: removes a disconnected server with no turn in progress from the list. The audit record stays.
@@ -140,29 +140,29 @@ One agent's usage (the 30-day cost on **Manage agents**, `scope=agent`) is for a
 
 When a session goes on after the responsible team changed, its cost, tokens and run time are split between the teams by when they were used. The session itself counts for the team it was started under. A session's screen shows everything that session cost, so it can differ from a team's total.
 
-The **Totals for the period** card sums up the whole period in six tiles.
+Four tiles at the top sum up the whole period.
 
 | Tile | Meaning |
 | --- | --- |
-| Cost | Price-table estimate for sessions and conversations (calls to models of unknown price are noted separately with their count and tokens) |
 | Sessions | Sessions started during the period |
 | Run time | Turn start to end time, including waits for answers |
 | Tokens | Total tokens across all model calls |
-| Cost per session | Session cost ÷ sessions (conversation cost left out; `—` when there are no sessions) |
 | Cache use | Input tokens read from cache ÷ (cache reads + fresh input + cache writes) (`—` when nothing was input or the per-model figures could not be read) |
 
-Click the value of **Tokens** or **Cache use** to open the [Model calls](#model-calls) tab for the same period. The longest period that tab offers is 30 days, so 90 days opens as 30.
+Press **Tokens** or **Cache use** to open the [Model calls](#model-calls) tab for the same period. The longest period that tab offers is 30 days, so 90 days opens as 30.
 
-The **Sessions** (bars) and **Run time** (line) trend cards show the total and how it moved over the period. 7 and 30 days show one slot a day; 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days; its x-axis label is a range such as `11/13–11/19`, and only as many labels as fit the card are shown. Each slot's value is also in a table that screen readers read. If the trend cannot be read, only these two cards show the failure and **Try again**; the other cards stay.
+Press **Sessions** or **Run time** to open a panel with the total, the average, the busiest day and how it moved over the period. From two weeks on, it also shows the average of each weekday.
 
-A chart and a table split the cost by agent, model, person or team, whichever you pick. A cost in the table adds sessions and conversations. Hover over it, move to it with the keyboard or tap it to see the two apart. Split by model, the table holds session costs only. **Who started it** shows conversation costs by kind. The other cards are:
+**Cost over time** shows the period's cost as one figure and as bars. The cost is a price-table estimate for sessions and conversations; calls to models of unknown price are noted separately with their count. The cost per session is the session cost ÷ sessions, with conversation cost left out. 24 hours show one bar an hour, 7 and 30 days one a day, and 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days. A hatched bar is a stretch that is not full yet, or whose cost has not all been reported. On a phone the bars are put together into a few, each with its amount.
+
+The cost is split by agent, model, person or team, whichever you pick. The bars stack the five largest names and the rest; press a name to bring out its part. **Details** shows each name's own bars on one scale and ends with the four costliest sessions. Press a bar to open that day's cost split by name; press the same bar again in the panel to go back to the whole period. A bar of several days narrows to those days first, then to one of them. The picked day stays in the address, so you can share it as a link. Switch to **Table** for every name's sessions, tokens and cost. A cost in the table adds sessions and conversations. Hover over it, move to it with the keyboard or tap it to see the two apart. Split by model, the table holds session costs only. **Who started it** shows conversation costs by kind. The other cards are:
 
 | Card | What it shows |
 | --- | --- |
 | Costliest sessions | The sessions started in the period, highest cost first. It lists only the sessions you may open and whose cost you may see. The cost runs from the start of the session to now. **At least** marks a session with unreported cost or with calls to a model without a price |
 | Who started it | Cost of the work people started, and of the work agents started on their own |
 | Worth a look | Calls to models without a price, and calls to models an admin set to $0, with the names of the models (**Whole installation** only) |
-| Seat hours by execution isolation level, Seat hours by team | How long sessions held execution seats. One seat used for an hour is one hour (**Whole installation** only) |
+| Seat hours | How long sessions held execution seats, for each team and execution isolation level. One seat used for an hour is one hour (**Whole installation** only) |
 | Most one session may use | The cost and tokens one session may use (**My usage** only) |
 
 Under the card grid, one line gives the scope, the period (UTC) and the counting rule: a session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
@@ -226,7 +226,7 @@ The file has one row for each call of the period, the filters and the time picke
 
 ### Tool activity
 
-**Usage > Tool activity** shows the calls, failures and time of each tool agents used. Pick the last 24 hours, or 7, 30 or 90 days. The graph has one bar an hour over 24 hours, and one a day or week over longer periods. The filter row ends with the time the figures were read, in UTC. Click a tool's name to see its calls, each with its session, and with **View model call** where the model call that asked for the tool is known. The open tool stays in the address.
+**Usage > Tool activity** shows the calls, failures and time of each tool agents used. Pick the last 24 hours, or 7, 30 or 90 days. The graph has one bar an hour over 24 hours, and one a day or week over longer periods. Of the three cards at the top, the failure rate is chosen among tools called at least 5 times, and the two of time leave out the tool that waits for a person's answer. The table below lists every tool. The filter row ends with the time the figures were read, in UTC. Click a tool's name to see its calls, each with its session, and with **View model call** where the model call that asked for the tool is known. The open tool stays in the address.
 
 ## When a budget stops a call (`403 budget_exceeded`)
 
@@ -234,7 +234,7 @@ Before forwarding a model call from a session, the egress proxy reserves its est
 
 API callers do not receive this `403` directly. The blocked turn fails, the session displays a `BUDGET_EXCEEDED` notice, and new messages queue without starting new turns. Whether the session limit or a budget account refused the call, the turn's `terminal_reason` is `budget_exceeded` and its input receipt's error code is `BUDGET_EXCEEDED`. The engine reads this `403` as an authentication failure, but the turn is not recorded as one.
 
-When a spent budget ends a worker that still has background commands running, it stops them, tries one save and exits. It exits even if the save fails: changes made after the last save are gone and the session waits for a [recovery decision](/sessions/lifecycle).
+When a spent budget ends a worker that still has background commands running, it stops them, tries one save and exits. It exits even if the save fails: changes made after the last save are gone, and once there is budget again the session [goes on from that save](/sessions/lifecycle#turn-states). If it was never saved, it waits for a [recovery decision](/sessions/close#recovery-decision).
 
 | Cause | Session · API indicator | How it lifts |
 | --- | --- | --- |

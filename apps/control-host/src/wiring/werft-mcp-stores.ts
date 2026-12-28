@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/platform";
 import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
+import type { wireSlackFiles } from "./session-files.ts";
 import {
   type SlackTimeZoneDeps,
   waitAskerTimeZoneOf,
@@ -40,21 +41,25 @@ export function wireLookAroundTargetReader(
 
 /** What the built-in `werft` server's parts read, and who allows a call. */
 export function werftMcpStores(
-  reads: Omit<SlackTimeZoneDeps, "slack"> & { logger: StructuredLogger },
-  slack: SlackTimeZoneDeps["slack"],
+  reads: SlackTimeZoneDeps & {
+    logger: StructuredLogger;
+    access: Pick<WerftMcpPartDeps, "authorization">;
+  },
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
     Parameters<typeof waitReaderOf>[1],
-  access: Pick<WerftMcpPartDeps, "authorization">,
+  tools: Parameters<typeof waitReaderOf>[2],
   sharing: WerftMcpPartDeps["channels"]["sharing"],
+  files: ReturnType<typeof wireSlackFiles>["tool"],
 ): WerftMcpPartDeps {
-  const { db, logger } = reads;
-  const waitTimeZoneOf = waitAskerTimeZoneOf({ ...reads, slack });
+  const { access, db, logger } = reads;
+  const waitTimeZoneOf = waitAskerTimeZoneOf(reads);
   return {
+    ...files,
     authorization: access.authorization,
     channels: { sharing },
     ...wireWerftMcpStores(db),
-    waitReader: waitReaderOf(db, github),
+    waitReader: waitReaderOf(db, github, tools),
     waitEndTextOf: waitEndTextIn(waitTimeZoneOf),
     waitTimeZoneOf,
     waitTimeTextOf: waitTimeText,

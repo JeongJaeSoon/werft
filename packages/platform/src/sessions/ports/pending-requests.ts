@@ -14,6 +14,7 @@ import {
   type SurfaceKind,
   TURN_AGENT_DELETED_REASON,
   TURN_CONVERSATION_HIDDEN_REASON,
+  type TurnFileHeld,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import type {
@@ -80,7 +81,9 @@ export type AnswerPost = {
     | { kind: "slack_user"; id: string }
     | { kind: "bot"; id: string | null; userId?: string | undefined }
     | { kind: "unknown" };
-  files?: { id: string; name: string | null }[] | undefined;
+  files?:
+    | { id: string; name: string | null; held?: TurnFileHeld | undefined }[]
+    | undefined;
 };
 
 export type AnswerRequestInput = {
@@ -163,7 +166,12 @@ export type PendingRequestOutcome =
  * repository's catalog name, or the agent written to. The input carries an id
  * at most.
  */
-export type ToolSummaryContext = { repository?: string; agent?: string };
+export type ToolSummaryContext = {
+  repository?: string;
+  agent?: string;
+  /** Null: outside the session's workspace. */
+  folder?: string | null;
+};
 
 /** A request a person can still settle, as a card asks it. */
 export type AskedRequest =
@@ -483,6 +491,8 @@ export type SessionAllowInput = {
   allow: "session" | "grant";
   /** The call's input hash: a grant allows only the call it was asked for. */
   inputHash: string;
+  /** Where the call is made: a grant that names its folder allows it there. */
+  folder?: string | null;
   /**
    * An older worker's /session-allow, which asks before the report of a
    * grant it spent lands: only a grant it gave up keeps a parked allow from

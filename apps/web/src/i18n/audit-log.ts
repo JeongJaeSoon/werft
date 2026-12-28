@@ -77,6 +77,8 @@ export const auditLogKo = {
   "auditLog.refusal.restricted_by_admin": "어드민이 막은 권한",
   "auditLog.refusal.surface_ceiling": "이 채널에서 허용하지 않는 동작",
   "auditLog.refusal.surface_mismatch": "누른 메시지와 대상이 다름",
+  "auditLog.refusal.shared_channel_off":
+    "다른 조직과 함께 쓰는 채널에서 부르지 못하게 설정함",
   "auditLog.refusal.agent_ceiling": "에이전트에 허용하지 않는 동작",
   "auditLog.refusal.agent_private": "이 에이전트를 쓸 수 없는 사람",
   "auditLog.refusal.caller_limited": "호출자 제한에 걸림",
@@ -95,6 +97,7 @@ export const auditLogKo = {
   "auditLog.refusal.private_channel_key":
     "비공개 채널의 세션은 키로 볼 수 없음",
   "auditLog.refusal.cleaned_up": "정리된 세션",
+  "auditLog.refusal.share_view_only": "보기만 할 수 있는 세션",
   "auditLog.refusal.self_protected": "자기 자신에게는 할 수 없음",
   "auditLog.refusal.last_admin": "마지막 어드민",
   "auditLog.refusal.emergency_admin": "비상 어드민",
@@ -228,6 +231,8 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.surface_ceiling": "Not allowed in this channel",
   "auditLog.refusal.surface_mismatch":
     "The target is not the one on the message",
+  "auditLog.refusal.shared_channel_off":
+    "Agents cannot be called in channels shared with other organizations",
   "auditLog.refusal.agent_ceiling": "Not allowed for this agent",
   "auditLog.refusal.agent_private": "This person cannot use the agent",
   "auditLog.refusal.caller_limited": "Stopped by a caller limit",
@@ -251,6 +256,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.private_channel_key":
     "A key cannot see a private channel's session",
   "auditLog.refusal.cleaned_up": "The session was cleaned up",
+  "auditLog.refusal.share_view_only": "They may only view the session",
   "auditLog.refusal.self_protected": "Not possible on yourself",
   "auditLog.refusal.last_admin": "The last admin",
   "auditLog.refusal.emergency_admin": "The emergency admin",
@@ -388,6 +394,8 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.restricted_by_admin": "管理者が禁止した権限",
   "auditLog.refusal.surface_ceiling": "このチャンネルでは許可されていない操作",
   "auditLog.refusal.surface_mismatch": "押したメッセージと対象が異なる",
+  "auditLog.refusal.shared_channel_off":
+    "他の組織と共有するチャンネルでは呼び出せない設定",
   "auditLog.refusal.agent_ceiling": "エージェントに許可されていない操作",
   "auditLog.refusal.agent_private": "このエージェントを使えない人",
   "auditLog.refusal.caller_limited": "呼び出し元制限による拒否",
@@ -408,6 +416,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.private_channel_key":
     "非公開チャンネルのセッションはキーでは表示不可",
   "auditLog.refusal.cleaned_up": "整理済みのセッション",
+  "auditLog.refusal.share_view_only": "閲覧のみできるセッション",
   "auditLog.refusal.self_protected": "自分自身には実行できない操作",
   "auditLog.refusal.last_admin": "最後の管理者",
   "auditLog.refusal.emergency_admin": "緊急用の管理者",

@@ -72,7 +72,7 @@ export function createListedMark(options: {
           : forwardAllow.mark({ token, ...destination, client }),
         left(),
         "marking timed out",
-      ).catch(() => "unread" as const);
+      ).catch(() => "unanswered" as const);
     }
     if (marked === "open") return { kind: "open" };
     if (marked === "token" || marked === "address" || marked === "none") {
@@ -80,7 +80,7 @@ export function createListedMark(options: {
     }
     // Any other value is no answer that can be acted on.
     const refused = marked === "stale" || marked === "shared_address";
-    logger.warn("Egress denied", {
+    logger[refused ? "info" : "warn"]("Egress denied", {
       ...loggedHost(request.host, {
         reason: refused ? marked : "the turn could not be marked",
       }),
@@ -99,6 +99,7 @@ export function createListedMark(options: {
           status: 503,
           message: UNREAD,
           head: "retry-after: 1\r\n",
+          ...(marked === "unanswered" ? { unanswered: true as const } : {}),
         };
   };
 }

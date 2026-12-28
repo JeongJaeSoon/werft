@@ -13,6 +13,8 @@ import {
   yaml,
 } from "../.github/scripts/shard-weights.ts";
 
+const processes = new Map([["d", 4]]);
+
 const xml = `<testsuites>
   <testsuite name="a.test.ts" file="a.test.ts" time="12.5" hostname="x">
     <testsuite name="inner" file="a.test.ts" time="3" hostname="x">
@@ -34,14 +36,22 @@ test("uses the fewest shards whose slowest stays within the target", () => {
     ["mid.test.ts", 60],
     ["small.test.ts", 40],
   ]);
-  const p = plan(seconds, 100, 120);
+  const p = plan(seconds, 1, 100, 120);
   expect(p.shards).toBe(2);
   expect(p.worst).toBe(100);
   expect(p.ok).toBe(true);
 });
 
+test("processes share a shard's files, and none is quicker than its longest file", () => {
+  const even = new Map(["a", "b", "c", "d"].map((file) => [file, 100]));
+  expect(plan(even, 4, 100, 120)).toMatchObject({ shards: 1, worst: 100 });
+  expect(plan(even, 2, 100, 120)).toMatchObject({ shards: 2, worst: 100 });
+  const long = new Map([...even, ["e", 300]]);
+  expect(plan(long, 4, 300, 360)).toMatchObject({ shards: 1, worst: 300 });
+});
+
 test("a file longer than the limit cannot be split and is reported", () => {
-  const p = plan(new Map([["huge.test.ts", 500]]), 300, 360);
+  const p = plan(new Map([["huge.test.ts", 500]]), 4, 300, 360);
   expect(p.ok).toBe(false);
 });
 
@@ -51,11 +61,12 @@ test("only files at the weight floor get a weight, rounded", () => {
       ["at.test.ts", 15.4],
       ["under.test.ts", 14.9],
     ]),
+    4,
     300,
     360,
   );
   expect(p.weights).toEqual({ "at.test.ts": 15 });
-  const exact = plan(new Map([["at.test.ts", 15]]), 300, 360);
+  const exact = plan(new Map([["at.test.ts", 15]]), 4, 300, 360);
   expect(exact.weights).toEqual({ "at.test.ts": 15 });
 });
 
@@ -69,13 +80,13 @@ test("a suite without time is skipped and a file's top-level suites add up", () 
 });
 
 test("a worst shard exactly at the max is still ok", () => {
-  const p = plan(new Map([["f.test.ts", 360]]), 300, 360);
+  const p = plan(new Map([["f.test.ts", 360]]), 4, 300, 360);
   expect(p.worst).toBe(360);
   expect(p.ok).toBe(true);
 });
 
 test("a domain without files reports no slowest shard and is not an error", () => {
-  const r = render(new Map([["d", [new Map()]]]), 300, 360);
+  const r = render(new Map([["d", [new Map()]]]), processes, 300, 360);
   expect(r.err).toEqual([]);
   expect(r.out[0]).toBe("# d: 0s of tests in 0 files, slowest shard ~0s");
 });
@@ -123,15 +134,15 @@ test("domainReports reads junit.xml from each artifact directory", () => {
   }
 });
 
-test("never uses more shards than there are files", () => {
+test("adds no shard once the longest file alone is the slowest", () => {
   const seconds = new Map([
     ["a.test.ts", 200],
     ["b.test.ts", 50],
     ["c.test.ts", 50],
     ["d.test.ts", 50],
   ]);
-  const p = plan(seconds, 100, 120);
-  expect(p.shards).toBe(4);
+  const p = plan(seconds, 1, 100, 120);
+  expect(p.shards).toBe(2);
   expect(p.worst).toBe(200);
   expect(p.ok).toBe(false);
 });
@@ -148,26 +159,19 @@ test("domain median takes the middle of an odd count and the mean of an even one
   expect(med([100, 9, 10])).toBe(10);
 });
 
-test("yaml lists weights only for a split domain that has some", () => {
+test("yaml lists weights only for a domain that has some", () => {
   const weighted = { "a.test.ts": 40 };
-  const split = yaml("d", { shards: 2, weights: weighted, worst: 1, ok: true });
-  expect(split).toBe("d:\n  shards: 2\n  weights:\n    a.test.ts: 40");
-  const single = yaml("d", {
-    shards: 1,
-    weights: weighted,
-    worst: 1,
-    ok: true,
-  });
-  expect(single).toBe("d:\n  shards: 1");
+  const some = yaml("d", { shards: 1, weights: weighted, worst: 1, ok: true });
+  expect(some).toBe("d:\n  shards: 1\n  weights:\n    a.test.ts: 40");
   const empty = yaml("d", { shards: 2, weights: {}, worst: 1, ok: true });
   expect(empty).toBe("d:\n  shards: 2");
 });
 
 test("render fails only when some domain cannot get under the limit", () => {
   const run = (s: number) => new Map([["d", [new Map([["f.test.ts", s]])]]]);
-  const bad = render(run(500), 300, 360);
+  const bad = render(run(500), processes, 300, 360);
   expect(bad.err).toEqual(["d: no split gets under 360s (slowest 500s)"]);
-  const good = render(run(20), 300, 360);
+  const good = render(run(20), processes, 300, 360);
   expect(good.err).toEqual([]);
   expect(good.out[0]).toBe("# d: 20s of tests in 1 files, slowest shard ~20s");
 });

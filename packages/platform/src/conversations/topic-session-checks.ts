@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
+  CONVERSATION_TURN_TEXT_MAX,
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
   type ConversationTopicId,
@@ -42,8 +43,8 @@ type Seen = {
   instructions: { digest: string; sure: boolean };
   /** The session may hold what only an internal channel's turn is given. */
   internal: boolean;
-  /** The session may hold the agent's memory: its last turn was handed it. */
-  memory: boolean;
+  /** The `key` of the memory folders the session was started with; "" for none. */
+  memory: string;
   /** The session may hold how a task goes: its last turn could read one. */
   tasks: boolean;
 };
@@ -93,9 +94,9 @@ function instructionsNotice(
  * read tools goes on only while its agent may read what it could when the
  * topic's last turn was handed out: a session that read a repository since
  * taken from the agent is not gone on in, nor is one of an internal channel
- * once the channel is no longer known to be, nor one of a turn handed the
- * agent's memory folder by a turn handed none, nor one of a turn told how
- * tasks go by a turn told only what its thread shows. A session whose agent's
+ * once the channel is no longer known to be, nor one of a turn handed other
+ * folders of the agent's memory, nor one of a turn told how tasks go by a turn
+ * told only what its thread shows. A session whose agent's
  * instructions changed since is told the new ones in the turn; it starts
  * anew only for a runtime that takes no such notice, or for one too long to
  * carry. Whatever cannot be told is `drop`. A runtime that holds no session of the
@@ -125,6 +126,8 @@ export function createTopicSessionChecks(deps: {
   repositoryReads?: (turn: ConversationRuntimeTurn) => Promise<string>;
   /** What of its tasks the turn is told; unread, no more than its thread shows. */
   progress: (turnId: ConversationTurnId) => Promise<TurnProgress>;
+  /** What the turn is told of the time now. Absent, or unread, nothing. */
+  clockNote?: (turnId: ConversationTurnId) => Promise<string>;
   now?: () => number;
   idleMs?: number;
 }) {
@@ -152,14 +155,14 @@ export function createTopicSessionChecks(deps: {
     runtimeId: ConversationRuntimeId,
     recordsDeletedAt: number | null,
     repositoryReads: string | null,
-    memory: boolean,
+    memory: string,
   ): Promise<SourceKey[] | null> {
     // A turn still out is one that never reported: its session is gone.
     if (entry === undefined || entry.endedAt === null || entry.overflow) {
       return null;
     }
     if (entry.runtimeId !== runtimeId) return null;
-    if (entry.memory && !memory) return null;
+    if (entry.memory !== memory) return null;
     // Null, unread either time, is equal to nothing.
     if (repositoryReads === null || repositoryReads !== entry.repositoryReads) {
       return null;
@@ -234,7 +237,7 @@ export function createTopicSessionChecks(deps: {
           : await (deps.repositoryReads?.(turn) ?? Promise.resolve(null)).catch(
               () => null,
             );
-      const memory = turn.memory !== undefined;
+      const memory = turn.memory_folders?.key ?? "";
       const held = await goesOnWith(
         entry,
         turn.turn_id,
@@ -267,11 +270,21 @@ export function createTopicSessionChecks(deps: {
       for (const [turnId, topic] of out)
         if (topic === topicId) out.delete(turnId);
       out.set(turn.turn_id, topicId);
+      const clock = await deps.clockNote?.(turn.turn_id).catch(() => undefined);
+      // Told in the turn's own words' place, which is bounded: words that
+      // leave no room for it start a session anew, whose text has some.
+      const timed =
+        clock === undefined
+          ? turn.input.text
+          : `${clock}\n\n${turn.input.text}`;
+      const timedFits = timed.length <= CONVERSATION_TURN_TEXT_MAX;
+      const input = timedFits ? { ...turn.input, text: timed } : turn.input;
       const assembled = await deps.contexts
         .assemble(topic, {
           instructions: instructions ?? "",
           threadOnly,
           room,
+          ...(clock === undefined ? {} : { clock }),
           current: {
             inputId: null,
             body: turn.input.text,
@@ -284,6 +297,7 @@ export function createTopicSessionChecks(deps: {
       const keep =
         held !== null &&
         instructions !== null &&
+        timedFits &&
         (notice === undefined ||
           (takesInstructionsNotice &&
             conversationFreshTextExcess(notice, room) <= 0)) &&
@@ -344,7 +358,8 @@ export function createTopicSessionChecks(deps: {
         });
         return {
           ...turn,
-          fresh_input: { ...turn.fresh_input, text: turn.input.text },
+          input,
+          fresh_input: { ...turn.fresh_input, text: timed },
           topic_session: "drop",
         };
       }
@@ -372,6 +387,7 @@ export function createTopicSessionChecks(deps: {
       });
       return {
         ...turn,
+        input,
         fresh_input: { ...turn.fresh_input, text: assembled.text },
         topic_session: goesOn ? "keep" : "drop",
         ...(room > 0 ? { instructions_bytes: room } : {}),

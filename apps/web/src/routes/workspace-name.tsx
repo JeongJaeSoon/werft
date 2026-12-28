@@ -5,7 +5,14 @@ import type {
   RenameWorkspaceResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { Field, FieldLabel, Input, RowAction, SettingRow } from "@werft-ai/ui";
+import {
+  Field,
+  FieldLabel,
+  Input,
+  RowAction,
+  SettingRow,
+  Text,
+} from "@werft-ai/ui";
 import { useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
@@ -57,22 +64,26 @@ export function WorkspaceNameRow() {
   return (
     <>
       <SettingRow
+        stackOnPhone
         title={t("workspace.name")}
-        description={
-          <span className="wrap-anywhere">{workspace?.name ?? ""}</span>
-        }
+        description={t("workspace.nameHint")}
         actions={
-          <RowAction
-            aria-label={t("workspace.rename.title")}
-            disabled={workspace === undefined}
-            onClick={(event) => {
-              rename.reset();
-              setOpener(event.currentTarget);
-              setReplacing(workspace?.name ?? "");
-            }}
-          >
-            {t("workspace.rename.action")}
-          </RowAction>
+          <>
+            <Text as="span" className="max-w-80 wrap-anywhere">
+              {workspace?.name ?? ""}
+            </Text>
+            <RowAction
+              aria-label={t("workspace.rename.title")}
+              disabled={workspace === undefined}
+              onClick={(event) => {
+                rename.reset();
+                setOpener(event.currentTarget);
+                setReplacing(workspace?.name ?? "");
+              }}
+            >
+              {t("workspace.rename.action")}
+            </RowAction>
+          </>
         }
       />
       <FormDialog

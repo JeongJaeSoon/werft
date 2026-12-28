@@ -9,6 +9,7 @@ import { WORKER_TIMEOUTS } from "../config.ts";
 export type ConversationRuntimeEnvironment = {
   CONVERSATION_STATUS_FILE?: string | undefined;
   CONVERSATION_TOPICS_DIR?: string | undefined;
+  LOG_FORMAT?: string | undefined;
   LOG_LEVEL?: string | undefined;
   WORKER_EGRESS_CREDENTIAL_URL?: string | undefined;
   WORKER_GATEWAY_URL?: string | undefined;

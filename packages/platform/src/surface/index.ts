@@ -2,8 +2,10 @@
 // only the names other domains use, not a barrel over the directory.
 export {
   type ChannelSharingNow,
+  type ChannelSharingNowDeps,
   channelSharingNow,
   type HeardChannel,
+  type SharedChannelSwitchReader,
 } from "./channel-sharing-now.ts";
 export {
   type InboundContext,

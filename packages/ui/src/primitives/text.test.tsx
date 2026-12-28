@@ -16,19 +16,16 @@ function classesOf(props: TextProps): string[] {
 }
 
 describe("Text", () => {
-  test("variant마다 v4 크기·줄·색 유틸리티를 고른다", () => {
+  test("variant마다 크기·줄·색 유틸리티를 고른다", () => {
     const cases: [TextProps["variant"], string[]][] = [
       ["body", ["text-control", "leading-5", "text-foreground"]],
-      ["sub", ["text-control", "leading-5", "text-muted-foreground"]],
-      ["meta", ["text-caption", "leading-normal", "text-subtle-foreground"]],
-      ["2xs", ["text-2xs", "text-subtle-foreground"]],
+      ["sub", ["text-description", "leading-5", "text-muted-foreground"]],
+      ["meta", ["text-description", "leading-5", "text-subtle-foreground"]],
     ];
     for (const [variant, expected] of cases) {
       const classes = classesOf({ variant });
       for (const name of expected) expect(classes).toContain(name);
       expect(classes).toContain("font-normal");
-      // v4 "body" is 13px; the `text-body` key is 14px.
-      expect(classes).not.toContain("text-body");
     }
     expect(classesOf({})).toEqual(classesOf({ variant: "body" }));
   });
@@ -47,26 +44,23 @@ describe("Text", () => {
 
   test("weight=medium은 500과 본문 색으로 variant 색을 대신한다", () => {
     const classes = classesOf({ variant: "meta", weight: "medium" });
-    for (const name of ["font-medium", "text-foreground", "text-caption"])
+    for (const name of ["font-medium", "text-foreground", "text-description"])
       expect(classes).toContain(name);
     for (const name of ["font-normal", "text-subtle-foreground"])
       expect(classes).not.toContain(name);
   });
 
-  test("mono는 12px mono로 크기만 바꾸고 variant의 줄과 색을 둔다", () => {
-    const classes = classesOf({ variant: "sub", mono: true });
+  test("mono는 13px mono로 크기만 바꾸고 variant의 줄과 색을 둔다", () => {
+    const classes = classesOf({ variant: "body", mono: true });
     for (const name of [
       "font-mono",
-      "text-caption",
+      "text-description",
       "leading-5",
-      "text-muted-foreground",
+      "text-foreground",
       "font-normal",
     ])
       expect(classes).toContain(name);
     expect(classes).not.toContain("text-control");
-
-    const meta = classesOf({ variant: "meta", mono: true });
-    expect(meta).toContain("leading-normal");
   });
 
   test("numeric·truncate를 함께 붙인다", () => {
@@ -97,10 +91,10 @@ describe("Text", () => {
 
   test("호출자의 크기 클래스가 variant의 줄을 지우지 않고, 호출자의 leading은 그것을 대신한다", () => {
     const meta = classesOf({ variant: "meta", className: "text-caption" });
-    expect(meta).toContain("leading-normal");
-    const own = classesOf({ variant: "meta", className: "leading-5" });
-    expect(own).toContain("leading-5");
-    expect(own).not.toContain("leading-normal");
+    expect(meta).toContain("leading-5");
+    const own = classesOf({ variant: "meta", className: "leading-6" });
+    expect(own).toContain("leading-6");
+    expect(own).not.toContain("leading-5");
     for (const className of [
       "text-lg/8",
       "text-[15px]/6",
@@ -116,10 +110,10 @@ describe("Text", () => {
   test("변형이 붙은 leading과 색 투명도는 기본 줄을 지우지 않는다", () => {
     const responsive = classesOf({
       variant: "meta",
-      className: "md:leading-5",
+      className: "md:leading-6",
     });
-    expect(responsive).toContain("md:leading-5");
-    expect(responsive).toContain("leading-normal");
+    expect(responsive).toContain("md:leading-6");
+    expect(responsive).toContain("leading-5");
     const hover = classesOf({ className: "hover:leading-6" });
     expect(hover).toContain("leading-5");
     for (const className of [

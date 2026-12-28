@@ -4,6 +4,7 @@ import {
   type CodeChannelAsker,
   codeChannelPart,
   docsPart,
+  type FileSender,
   guidePart,
   type LookAroundChangeReader,
   type LookAroundProposalStore,
@@ -14,10 +15,13 @@ import {
   progressPart,
   type RepositoryCommandStore,
   repositoryCommandsPart,
+  sendFilesPart,
   statusPart,
+  type ThreadFileLister,
   type ThreadPeopleReader,
   type ThreadPostChannels,
   type ThreadPostStore,
+  threadFilesPart,
   threadPeoplePart,
   threadPostPart,
   WAITS,
@@ -40,6 +44,9 @@ export type WerftMcpPartDeps = {
   threadPeople: ThreadPeopleReader;
   codeChannels: CodeChannelAsker;
   repositoryCommands: RepositoryCommandStore;
+  /** Absent where the install keeps no copies of a session's files. */
+  fileSender?: FileSender;
+  threadFiles?: ThreadFileLister;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
@@ -89,6 +96,11 @@ export function werftMcpParts(
     threadPeoplePart(deps.threadPeople),
     // Where a person had the work moved to.
     codeChannelPart(deps.codeChannels),
+    // The files of the session's Slack thread, in and out.
+    ...(deps.threadFiles === undefined
+      ? []
+      : [threadFilesPart(deps.threadFiles)]),
+    ...(deps.fileSender === undefined ? [] : [sendFilesPart(deps.fileSender)]),
 
     // A look-around run's proposals: seen and called in such a run alone.
     lookAroundPart({

@@ -3,6 +3,11 @@
 
 export { dataBlock } from "../data-block.ts";
 export {
+  type CodeChannelJudge,
+  keptFromCodeChannel,
+} from "./code-channel-work.ts";
+export type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
+export {
   type ConversationTaskDraft,
   type ConversationTurnSurfaceSubject,
   callerOf,

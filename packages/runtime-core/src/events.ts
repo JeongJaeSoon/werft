@@ -64,6 +64,12 @@ export type RuntimeEventBody =
        * the run knows them. Absent when neither says.
        */
       inputs?: readonly string[];
+      /**
+       * How many values shaped like a credential the run masked out of the
+       * engine message behind this event; on its first event alone, and
+       * absent when none was.
+       */
+      maskedSecrets?: number;
     }
   /**
    * Only for an engine message that projects no public event yet names the

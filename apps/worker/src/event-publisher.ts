@@ -9,7 +9,12 @@ import {
 import { isRetryable, type WorkerGatewayClient } from "@werft-ai/runtime-core";
 
 type Queued = { event: WorkerEvent; turnId: string | null };
-type QueuedAudit = { report: ToolDecisionReport; turnId: string };
+type QueuedAudit = {
+  report: ToolDecisionReport;
+  turnId: string;
+  /** Resolves, always, once `report` is whole. */
+  whole?: Promise<void>;
+};
 
 export type EventPublisherOptions = {
   gateway: Pick<WorkerGatewayClient, "appendEvents">;
@@ -96,10 +101,15 @@ export class EventPublisher {
     return this.nextSequence - 1;
   }
 
-  publish(events: SessionEvent[], turnId: string | null): void {
+  /** `maskedSecrets`: how many credential-shaped values these had masked. */
+  publish(
+    events: SessionEvent[],
+    turnId: string | null,
+    maskedSecrets?: number,
+  ): void {
     if (this.failure !== undefined) return;
     const occurredAt = this.now().toISOString();
-    for (const event of events) {
+    for (const [index, event] of events.entries()) {
       // The projection's own `id` is a per-frame cursor, not this stream's;
       // the gateway assigns the public cursor when it stores the event.
       const { id: _cursor, ...payload } = event;
@@ -108,6 +118,9 @@ export class EventPublisher {
           ...payload,
           occurred_at: occurredAt,
           source_sequence: this.nextSequence,
+          ...(index > 0 || maskedSecrets === undefined
+            ? {}
+            : { masked_secrets: maskedSecrets }),
         }),
         turnId,
       });
@@ -117,9 +130,30 @@ export class EventPublisher {
     this.kick();
   }
 
-  audit(report: ToolDecisionReport, turnId: string): void {
+  /**
+   * `rest` is what `report` still lacks. The append that carries the report
+   * waits for it, since a turn's last append is the last that can; whoever
+   * gives it bounds the wait. The report goes without it if it fails.
+   */
+  audit(
+    report: ToolDecisionReport,
+    turnId: string,
+    rest?: Promise<Partial<ToolDecisionReport>>,
+  ): void {
     if (this.failure !== undefined) return;
-    this.audits.push({ report, turnId });
+    const audit: QueuedAudit = { report, turnId };
+    if (rest !== undefined) {
+      audit.whole = rest.then(
+        (more) => {
+          audit.report = { ...report, ...more };
+          delete audit.whole;
+        },
+        () => {
+          delete audit.whole;
+        },
+      );
+    }
+    this.audits.push(audit);
     if (this.audits.length > AUDITS_QUEUED_MAX) {
       this.audits.shift();
       this.onAuditsDropped(1);
@@ -266,6 +300,11 @@ export class EventPublisher {
           : this.audits
               .filter((audit) => audit.turnId === turnId)
               .slice(0, TOOL_DECISIONS_PER_APPEND_MAX);
+      if (carried.some((audit) => audit.whole !== undefined)) {
+        await Promise.all(carried.map((audit) => audit.whole));
+        // Abandoned meanwhile: nothing more is written.
+        if (this.failure !== undefined) return;
+      }
       try {
         const response = await this.gateway.appendEvents({
           ...this.scope(),

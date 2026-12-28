@@ -633,7 +633,7 @@ describe("an introduction's turn and post", () => {
       surfaceUserId: null,
       sessionLinkId: null,
       sessionId: null,
-      body: { text: NOTICE },
+      body: { tells: "channel.reads", text: NOTICE },
       dedupeKey: noticeKey(w),
     });
     await decided(turn.turnId, placed.topicId, "introduce");
@@ -817,7 +817,7 @@ describe("an introduction's turn and post", () => {
         surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
-        body: { text: NOTICE },
+        body: { tells: "channel.reads", text: NOTICE },
         dedupeKey: noticeKey(w),
       });
       expect(await store().greetAtomic(await w.due(), "en")).toBe("greeted");
@@ -885,6 +885,7 @@ describe("an introduction's turn and post", () => {
     test.each([
       ["an agent that does not speak first", { proactiveEnabled: false }],
       ["a channel set to mentions only", { listen: "mention" as const }],
+      ["a channel another organization shares", { externalShared: true }],
     ])(
       "%s is greeted by a whole pass with no channel read and no turn asked",
       async (_name, off) => {
@@ -922,26 +923,32 @@ describe("an introduction's turn and post", () => {
       },
     );
 
-    test("a turn that ran while the agent was switched off posts nothing and offers no task: the greeting takes its place", async () => {
-      const w = await world();
-      const { placed, turn } = await woken(w);
-      await decided(turn.turnId, placed.topicId, "introduce");
-      await speaksFirst(w, false);
-      expect(await store().postAtomic(await w.due())).toBe("quiet");
-      expect(await outboxOf(w.installationId)).toEqual([]);
-      expect((await w.row())?.state).toBe("turn_queued");
-      expect(await store().greetAtomic(await w.due(), "en")).toBe("greeted");
-      const [post, ...others] = await outboxOf(w.installationId);
-      expect(others).toEqual([]);
-      expect([post?.kind, post?.text, post?.notice, post?.proposals]).toEqual([
-        "channel_introduction",
-        "Hello, agent (en)",
-        null,
-        null,
-      ]);
-      expect((await w.row())?.state).toBe("greeted");
-      expect(await proposalsOf(turn.turnId)).toEqual([]);
-    });
+    test.each([
+      ["the agent was switched off", (w: World) => speaksFirst(w, false)],
+      [
+        "another organization came in",
+        (w: World) => w.setBinding({ externalShared: true }),
+      ],
+    ])(
+      "a turn that ran while %s posts nothing and offers no task: the greeting takes its place",
+      async (_name, change) => {
+        const w = await world();
+        const { placed, turn } = await woken(w);
+        await decided(turn.turnId, placed.topicId, "introduce");
+        await change(w);
+        expect(await store().postAtomic(await w.due())).toBe("quiet");
+        expect(await outboxOf(w.installationId)).toEqual([]);
+        expect((await w.row())?.state).toBe("turn_queued");
+        expect(await store().greetAtomic(await w.due(), "en")).toBe("greeted");
+        const [post, ...others] = await outboxOf(w.installationId);
+        expect(others).toEqual([]);
+        expect([post?.kind, post?.text, post?.notice, post?.proposals]).toEqual(
+          ["channel_introduction", "Hello, agent (en)", null, null],
+        );
+        expect((await w.row())?.state).toBe("greeted");
+        expect(await proposalsOf(turn.turnId)).toEqual([]);
+      },
+    );
 
     test("a post already written stays when the agent is switched off after, and its tasks are opened", async () => {
       const w = await world();
@@ -1381,7 +1388,7 @@ describe("an introduction's turn and post", () => {
           surfaceUserId: null,
           sessionId: null,
           sessionLinkId: null,
-          body: { text: "published" },
+          body: { tells: "published.team" as const, text: "published" },
           dedupeKey: publishNoticeKey(w.agentId),
         }),
       ).toBe("enqueued");
@@ -1423,7 +1430,7 @@ describe("an introduction's turn and post", () => {
         surfaceUserId: null,
         sessionId: null,
         sessionLinkId: null,
-        body: { text: "published" },
+        body: { tells: "published.team" as const, text: "published" },
         dedupeKey: publishNoticeKey(w.agentId),
       };
       expect(await notices().enqueueAtomic(entry)).toBe("carried");

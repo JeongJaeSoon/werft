@@ -14,6 +14,7 @@ import {
 import {
   type AuditChatTextSettingStore,
   type AuditRetentionStore,
+  type AuthorizationPolicy,
   type ChannelReadingSettingStore,
   createAuthorizationPolicy,
   type DecisionLog,
@@ -21,6 +22,7 @@ import {
   type NewAgentPackagesSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
+  type SharedChannelsSettingStore,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
   type WebSearchSettingStore,
@@ -157,6 +159,14 @@ const channelReading: ChannelReadingSettingStore = {
   },
 };
 
+const sharedChannelsWrites: unknown[] = [];
+const sharedChannels: SharedChannelsSettingStore = {
+  async setSharedChannels({ workspaceId, setting }) {
+    sharedChannelsWrites.push({ workspaceId, setting });
+    return PUBLIC_WEB_READ_RECEIPT;
+  },
+};
+
 const names = new Map<string, string>();
 const RENAME_RECEIPT = "019a0000-0000-7000-8000-00000000f004";
 const workspaceName: WorkspaceNameStore = {
@@ -192,6 +202,7 @@ const app = createApiApp({
       publicWebRead,
       newAgentPackages,
       channelReading,
+      sharedChannels,
     }),
 });
 
@@ -889,6 +900,100 @@ test("[보안] only an admin sets how the workspace's agents read Slack channels
     receipt_id: PUBLIC_WEB_READ_RECEIPT,
   });
   expect(channelReadingWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
+});
+
+test("only an admin sets what agents do in channels shared with another organization, naming each switch", async () => {
+  sharedChannelsWrites.length = 0;
+  const setting = {
+    shared_channel_calls: true,
+    shared_channel_tools: true,
+    shared_channel_files: false,
+  };
+  const set = (
+    headers: Record<string, string>,
+    body: unknown,
+    workspaceId = WORKSPACE,
+  ) =>
+    app.request(`/v1/workspaces/${workspaceId}/shared-channels`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        "Content-Type": "application/json",
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const admin = { Cookie: cookieFor("admin") };
+  const refusals = [
+    // Refused before the body is read.
+    await set({ Cookie: cookieFor("member") }, "not json"),
+    await set({ Authorization: `Bearer ${key.plaintext}` }, setting),
+    await set({}, setting),
+    await set(admin, setting, OTHER_WORKSPACE),
+    await set(admin, { shared_channel_tools: true }),
+    await set(admin, { ...setting, shared_channel_calls: "yes" }),
+    await set(admin, `{"a":"${" ".repeat(REQUEST_BODY_MAX_BYTES)}"}`),
+  ];
+  expect(refusals.map(({ status }) => status)).toEqual([
+    403, 403, 401, 404, 400, 400, 413,
+  ]);
+  expect(sharedChannelsWrites).toEqual([]);
+
+  expect(await (await set(admin, setting)).json()).toEqual({
+    ...setting,
+    receipt_id: PUBLIC_WEB_READ_RECEIPT,
+  });
+  expect(sharedChannelsWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
+});
+
+test("an API key is refused the shared channels' switches even by a policy that allows it, so the actor stays a person", async () => {
+  const allowing: AuthorizationPolicy = {
+    authorize: async () => ({
+      outcome: "allow",
+      reason_code: "ok",
+      effective_scopes: [],
+      policy_version: "test",
+      decision_id: crypto.randomUUID(),
+    }),
+  };
+  const permissive = createApiApp({
+    identity,
+    keyStore,
+    registerRoutes: (router) =>
+      registerWorkspaceRoutes(router, {
+        authorization: allowing,
+        workspaceName,
+        retention,
+        auditSlackText,
+        slackGuests,
+        webFetchPreflight,
+        webSearch,
+        publicWebRead,
+        newAgentPackages,
+        channelReading,
+        sharedChannels,
+      }),
+  });
+  sharedChannelsWrites.length = 0;
+  const response = await permissive.request(
+    `/v1/workspaces/${WORKSPACE}/shared-channels`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key.plaintext}`,
+        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        shared_channel_calls: true,
+        shared_channel_tools: true,
+        shared_channel_files: true,
+      }),
+    },
+  );
+  expect(response.status).toBe(403);
+  expect(await errorCode(response)).toBe("FORBIDDEN");
+  expect(sharedChannelsWrites).toEqual([]);
 });
 
 function rename(

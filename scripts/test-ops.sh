@@ -11,7 +11,10 @@
 #       [--conversation-runtime | --no-conversation-runtime]
 #                                              preflight, then move to another release, with the
 #                                              conversation runtime turned on or off (also when an
-#                                              upgrade that stopped is run again). A worker image
+#                                              upgrade that stopped is run again). Refused, with
+#                                              nothing stopped, when the release cannot migrate the
+#                                              database from the one it is on, or its owner has a
+#                                              blank or default password. A worker image
 #                                              change is refused while a session has an uncollected
 #                                              checkpoint the new image cannot restore (every session with
 #                                              one when that cannot be checked), unless <file> lists
@@ -876,9 +879,15 @@ in_use_by_others() {
 }
 
 # What stop_writers stopped, started again as it was: nothing is recreated.
+# Without the apps' dependencies compose would run the old migrate container
+# again too, with the database password it was made with.
 reopen() {
+  local under=(postgres egress-proxy)
+  [ "$STORE" != localstack ] || under+=(localstack)
   log "reopening"
-  start_apps --no-recreate
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate "${under[@]}" \
+    || start_failed "${under[@]}"
+  start_apps --no-recreate --no-deps
 }
 
 # Back to the release current.json names, after an upgrade stopped short:
@@ -1111,6 +1120,48 @@ refill_bucket() {
   log "upgrade: $restored object(s) back in $bucket"
 }
 
+# The owner's password in the settings, for every checkpoint_pins from here
+# on, those of the scripts this one runs included. The running postgres may
+# have been made before the password was changed.
+use_settings_password() {
+  SETTINGS_PG_PASSWORD="$(rendered postgres POSTGRES_PASSWORD)"
+  export SETTINGS_PG_PASSWORD
+}
+
+# Whether the target's migrate will take this database and its owner's
+# password, asked while everything still runs: migrate itself runs with the
+# writers stopped and pending.json written, and a refusal there would leave
+# the installation down. The settings go by stdin: they hold the password.
+check_migration_record() {
+  local applied port said status=0
+  port="$(published_port "$PROJECT" postgres 5432)" \
+    || die "upgrade: postgres of '$PROJECT' publishes no port; nothing was upgraded"
+  applied="$(mktemp)"
+  if ! ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -At -F ' ' \
+    -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)" \
+    -c 'SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY created_at' </dev/null > "$applied"; then
+    rm -f "$applied"
+    die "upgrade: could not read which migrations the database has (above); nothing was upgraded"
+  fi
+  said="$(mktemp)"
+  printf '%s' "$RENDER" | bun run "${REPO_ROOT}/scripts/lib/upgrade-migrations.ts" "$applied" "$port" >/dev/null 2>"$said" || status=$?
+  # From a file, not through a cat this run may end before: what it says is
+  # what the operator has to do.
+  cat "$said" >&2
+  rm -f "$applied" "$said"
+  if [ "$status" = 0 ]; then
+    use_settings_password
+    return 0
+  fi
+  [ "$status" = "$EXIT_REFUSED" ] || die "upgrade: could not check whether migrate takes the database (above); nothing was upgraded"
+  if [ -e "$PENDING" ]; then
+    log "upgrade: an earlier run of this upgrade did not finish, and the installation may be stopped. To go to another release first, check out its source_commit, copy its release file over $PENDING, and run upgrade with that file"
+  else
+    log "upgrade: the installation still runs the release it had"
+  fi
+  exit "$EXIT_REFUSED"
+}
+
 upgrade() {
   local from_worker from_settings affected approved_list="" status=0 bucket="" pending_before=0
   take_lock
@@ -1124,13 +1175,19 @@ upgrade() {
   if [ "$STORE" = localstack ]; then
     bucket="$(rendered api S3_BUCKET)"
     if [ -d "$CARRY" ]; then
-      # A run of this upgrade copied the bucket out and stopped before it was
-      # back. The gate below reads the bucket, so it is refilled first.
-      stop_writers
-      refill_bucket "$bucket"
+      # The database answers the check below; it may be down since that run.
+      ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate postgres \
+        || die "upgrade: postgres did not come up; run the same upgrade again"
     elif bucket_lost "$bucket"; then
       lost_bucket_refusal "$bucket"
     fi
+  fi
+  check_migration_record
+  if [ "$STORE" = localstack ] && [ -d "$CARRY" ]; then
+    # A run of this upgrade copied the bucket out and stopped before it was
+    # back. The gate below reads the bucket, so it is refilled first.
+    stop_writers
+    refill_bucket "$bucket"
   fi
   affected="${STATE_DIR}/upgrade-$(date -u +%Y%m%dT%H%M%SZ).sessions"
   gate() {
@@ -1294,12 +1351,18 @@ setup_link() {
 }
 
 backup() {
-  local bucket
+  local bucket port
   take_lock
   load_current
   render
   check_identity
   bucket="$(rendered api S3_BUCKET)"
+  # Where the database does not take the settings' password, the one the
+  # container was made with is what is left to try.
+  if port="$(published_port "$PROJECT" postgres 5432)" \
+    && printf '%s' "$RENDER" | bun run "${REPO_ROOT}/scripts/lib/database-login.ts" "$port" >/dev/null 2>&1; then
+    use_settings_password
+  fi
   if [ "$STOP" = 1 ]; then
     log "backup: writers stay stopped (--stop); after the restart, run reseed with this backup"
   else

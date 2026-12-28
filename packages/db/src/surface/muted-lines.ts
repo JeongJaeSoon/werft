@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
-  slackNoticeText,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -13,7 +13,7 @@ import {
   type StoredSourceSet,
   UNSAVED_DRAIN_NOTICE_KEY_PREFIX,
 } from "@werft-ai/platform";
-import { and, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -21,7 +21,6 @@ import { rowsOf } from "../statement-rows.ts";
 import { endHiddenPost } from "./hidden-threads.ts";
 import {
   MENTION_LATE_NOTICE_KEY_PREFIX,
-  MENTION_RESUMED_NOTICE_KEY_PREFIX,
   MENTION_RETRY_NOTICE_KEY_PREFIX,
   MENTION_WAIT_NOTICE_KEY_PREFIX,
 } from "./ports/mentions-waiting.ts";
@@ -40,8 +39,8 @@ const REMOVED_LINE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}removed:`;
 
 /**
  * Outbox row `row` is a line about a turn's progress: a mention's (waiting,
- * late, picked up, trying again), or a task's cut-off turn run again by
- * itself. Never an answer or how a turn ended.
+ * late, trying again), or a task's cut-off turn run again by itself. Never an
+ * answer or how a turn ended.
  */
 const progressLine = (row: SQL) => sql`(
   (${row}.kind = 'conversation_reply'
@@ -84,12 +83,14 @@ export const mutedWorkTakes = (row: SQL) => sql`(
     OR ${row}.dedupe_key LIKE 'checkpoint-not-saved:%'
     OR ${row}.dedupe_key LIKE 'checkpoint-failing:%'
     OR ${row}.dedupe_key LIKE 'checkpoint-unsaved:%'
+    OR ${row}.dedupe_key LIKE 'checkpoint-waits:%'
     OR ${row}.dedupe_key LIKE 'requests-cancelled:%'
     OR ${row}.dedupe_key LIKE 'remote-base-refused:%'))
   OR (${row}.kind = 'failure_notice'
     AND (${row}.dedupe_key LIKE 'needs_person:%'
       OR ${row}.dedupe_key LIKE 'no_approver:%'
       OR ${row}.dedupe_key LIKE 'outside_stop:%'
+      OR ${row}.dedupe_key LIKE 'everyone:failure:%'
       OR (${row}.dedupe_key LIKE 'failure:%'
         AND ${row}.body ->> 'progress_only' IS NULL
         AND NOT EXISTS (
@@ -142,13 +143,16 @@ export async function beginMuted(
   const drop = () => update({ status: "failed", errorCode: "not_addressed" });
   const later = () =>
     update({ nextAttemptAt: sql`now() + interval '1 second'` });
-  // The removal of a line: its post once Slack has it, whatever the mute.
-  if (row.dedupeKey.startsWith(REMOVED_LINE_KEY_PREFIX)) {
+  // The new words or the removal of a mention's line: its post once Slack has
+  // it. A mute writes the line's close after it, which overtakes the words.
+  if (
+    row.progressKey?.startsWith(MENTION_RETRY_NOTICE_KEY_PREFIX) &&
+    !row.dedupeKey.startsWith(CLOSED_LINE_KEY_PREFIX)
+  ) {
     const [line] = await tx
       .select({ status: t.status, ts: t.slackTs })
       .from(t)
-      // A removal's progress key is the dedupe key of the line it takes down.
-      .where(eq(t.dedupeKey, row.progressKey ?? ""));
+      .where(eq(t.dedupeKey, row.progressKey));
     if (line?.status === "pending" || line?.status === "sending") {
       return later();
     }
@@ -212,31 +216,61 @@ export async function beginMuted(
 }
 
 /**
- * Takes down the progress lines of the mention input that are out, or may
- * still go: none is left promising an answer that will not come. Each is a
- * row of its own, so a delete Slack refuses changes nothing else. Its text is
+ * The mention input's progress lines with a post of their own that is out, or
+ * may still go. One that changed another's words has none.
+ */
+const mentionLinesUp = (db: Database, inputId: string) =>
+  db
+    .select()
+    .from(slackOutbox)
+    .where(
+      and(
+        inArray(
+          slackOutbox.dedupeKey,
+          [
+            MENTION_WAIT_NOTICE_KEY_PREFIX,
+            MENTION_LATE_NOTICE_KEY_PREFIX,
+            MENTION_RETRY_NOTICE_KEY_PREFIX,
+          ].map((prefix) => `${prefix}${inputId}`),
+        ),
+        isNull(slackOutbox.progressKey),
+        inArray(slackOutbox.status, ["pending", "sending", "sent"]),
+      ),
+    );
+
+/**
+ * The key of the mention input's line whose words the next one takes over, so
+ * a thread has one: none where a mute closed it, or it was taken down.
+ */
+export async function mentionLineToChange(
+  db: Database,
+  inputId: string,
+): Promise<string | null> {
+  const [line] = await mentionLinesUp(db, inputId);
+  if (line === undefined) return null;
+  const [ended] = await db
+    .select({ id: slackOutbox.id })
+    .from(slackOutbox)
+    .where(
+      inArray(slackOutbox.dedupeKey, [
+        `${CLOSED_LINE_KEY_PREFIX}${line.id}`,
+        `${REMOVED_LINE_KEY_PREFIX}${line.id}`,
+      ]),
+    );
+  return ended === undefined ? line.dedupeKey : null;
+}
+
+/**
+ * Takes down the progress lines of the mention input, once it waits no more:
+ * none is left beside its answer, or promising one that will not come. Each is
+ * a row of its own, so a delete Slack refuses changes nothing else. Its text is
  * what an older sender, which edits instead, leaves on the post.
  */
 export async function removeMentionLines(
   db: Database,
   inputId: string,
 ): Promise<void> {
-  const keys = [
-    MENTION_WAIT_NOTICE_KEY_PREFIX,
-    MENTION_LATE_NOTICE_KEY_PREFIX,
-    MENTION_RESUMED_NOTICE_KEY_PREFIX,
-    MENTION_RETRY_NOTICE_KEY_PREFIX,
-  ].map((prefix) => `${prefix}${inputId}`);
-  const lines = await db
-    .select()
-    .from(slackOutbox)
-    .where(
-      and(
-        inArray(slackOutbox.dedupeKey, keys),
-        inArray(slackOutbox.status, ["pending", "sending", "sent"]),
-      ),
-    );
-  for (const line of lines) {
+  for (const line of await mentionLinesUp(db, inputId)) {
     const locale = (line.body as { locale?: UserLocale }).locale;
     await db
       .insert(slackOutbox)
@@ -254,7 +288,7 @@ export async function removeMentionLines(
           sessionId: null,
           body: {
             ...asWerftNotice({
-              text: slackNoticeText(locale ?? DEFAULT_USER_LOCALE, {
+              ...slackNoticeSaid(locale ?? DEFAULT_USER_LOCALE, {
                 message: "mentionExpiredShort",
               }),
               locale: locale ?? DEFAULT_USER_LOCALE,
@@ -292,8 +326,7 @@ export async function closeProgressLines(
     JOIN conversation_turn_queue q ON q.topic_id = p.id
     CROSS JOIN (VALUES (${MENTION_RETRY_NOTICE_KEY_PREFIX}::text),
       (${MENTION_WAIT_NOTICE_KEY_PREFIX}),
-      (${MENTION_LATE_NOTICE_KEY_PREFIX}),
-      (${MENTION_RESUMED_NOTICE_KEY_PREFIX})) k (prefix)
+      (${MENTION_LATE_NOTICE_KEY_PREFIX})) k (prefix)
     WHERE p.agent_id = ${thread.agentId}::uuid
       AND p.slack_channel_id = ${thread.channelId}
       AND p.slack_thread_ts = ${thread.threadTs})`;
@@ -328,7 +361,8 @@ export async function closeProgressLines(
         o.installation_id, o.channel_id, o.thread_ts, o.sources,
         o.body ->> 'locale' AS locale
       FROM slack_outbox o
-      WHERE (o.dedupe_key = ANY (${mentionKeys}) ${ofLink})
+      WHERE ((o.dedupe_key = ANY (${mentionKeys}) AND o.progress_key IS NULL)
+          ${ofLink})
         AND (o.progress_key IS NOT NULL OR ${progressLine(sql.raw("o"))})
         AND o.status IN ('pending', 'sending', 'sent')`),
   );
@@ -350,7 +384,7 @@ export async function closeProgressLines(
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
-            text: slackNoticeText(locale, { message: "mentionMuted" }),
+            ...slackNoticeSaid(locale, { message: "mentionMuted" }),
             locale,
           }),
           progressKey: line.edits,

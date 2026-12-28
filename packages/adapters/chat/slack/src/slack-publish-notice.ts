@@ -196,7 +196,7 @@ export function publishDmEntry(target: PublishDmTarget): SurfaceOutboxEntry {
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: card(target, "publisher", null),
+    body: { tells: "published.person", ...card(target, "publisher", null) },
     dedupeKey: publishDmKey(target.agentId),
   };
 }
@@ -216,7 +216,7 @@ export function publishNoticeEntry(
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: publishNoticeBody(target),
+    body: { tells: "published.team", ...publishNoticeBody(target) },
     dedupeKey: publishNoticeKey(target.agentId),
   };
 }
@@ -341,7 +341,7 @@ export function createSlackPublishNotice(deps: {
         } catch (error) {
           deps.logger.warn("Publish notice failed", {
             agent_id: target.agentId,
-            error: error instanceof Error ? error.message : "error",
+            error,
           });
           outcome = "waiting";
         }
@@ -395,7 +395,7 @@ export function createSlackPublishDm(deps: {
         } catch (error) {
           deps.logger.warn("Publish DM failed", {
             agent_id: target.agentId,
-            error: error instanceof Error ? error.message : "error",
+            error,
           });
         }
       }

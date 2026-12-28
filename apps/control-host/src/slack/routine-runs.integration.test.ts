@@ -98,15 +98,11 @@ import {
   settingsDocument,
 } from "../testing/settings.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
+import { slackOutboxSharing } from "../wiring/channel-reading.ts";
 import { slackRoutinePauser } from "../wiring/slack-routine-pause.ts";
 import { createChannelIntroductionWakes } from "./channel-introductions.ts";
 import { slackFollowUpPlaces } from "./follow-up-wakes.ts";
-import {
-  slackCatalog,
-  slackOutboxSharing,
-  slackRoutineRuns,
-  slackSessionHandler,
-} from "./main.ts";
+import { slackCatalog, slackRoutineRuns, slackSessionHandler } from "./main.ts";
 
 // A routine's runs through the `slack` role's own step: the real stores, the
 // real session service and policy, the outbox drained to a stand-in Slack.
@@ -778,7 +774,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await channelHeard(fixture)).toEqual([false, true]);
   });
 
-  test("a look-around whose channel another organization shares since it was turned on opens no run from its next time, and the share is kept", async () => {
+  test("a look-around whose channel another organization shares since it was turned on is stopped at its next time with no run, and the share is kept", async () => {
     const fixture = await agentInSlack();
     const routine = await lookAroundOf(fixture);
     // Heard as not shared, longer ago than a word of it holds.
@@ -787,10 +783,14 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       .set({ externalSharedAt: new Date(Date.now() - 6 * 60_000) })
       .where(eq(surfaceBindings.id, fixture.bindingId));
     slack.channels.set(CHANNEL, { isExtShared: true });
-    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-    expect((await stateOf(fixture, routine.id)).runs).toEqual([
-      ["skipped", "channel_shared"],
-    ]);
+    expect(await pass()).toEqual(NOTHING);
+    expect(await runsOf(routine.id)).toEqual([]);
+    expect(
+      await createPostgresRoutineStore(db).find(
+        fixture.workspaceId,
+        routine.id,
+      ),
+    ).toMatchObject({ state: "paused", pausedReason: "channel_shared" });
     expect(await sessionsOf(fixture)).toEqual([]);
     expect(await channelHeard(fixture)).toEqual([true, true]);
   });
@@ -856,7 +856,11 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         },
       };
     };
-    const posted = () => slack.messages.map((message) => message.threadTs);
+    // In the channel: a share also tells the agent's admins, in their DMs.
+    const posted = () =>
+      slack.messages
+        .filter((message) => message.channelId === CHANNEL)
+        .map((message) => message.threadTs);
 
     test("a channel still internal takes the card", async () => {
       const run = await proposed("one");

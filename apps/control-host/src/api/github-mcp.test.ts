@@ -85,6 +85,7 @@ import {
   PUSHED,
   pullRequestWorld,
 } from "@werft-ai/platform/testing/pull-request-world";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REDACTED, sanitizeText } from "@werft-ai/system";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
@@ -262,6 +263,7 @@ beforeEach(async () => {
       grantKey: CHECKING.github,
       handle: createGitHubMcpServer({
         store,
+        tools: openTools,
         authorization,
         services: (bound) =>
           realServices?.(bound) ?? {
@@ -751,6 +753,10 @@ describe("the built-in github MCP server on stored rows", () => {
         overrides: {
           attemptId?: string;
           tool?: string;
+          /** What its digest is taken over, where that is not `args`. */
+          input?: Record<string, unknown>;
+          /** What its card showed, where that is not the call's input. */
+          shown?: Record<string, unknown>;
           /** Kept for the session, given by this person. */
           keptBy?: string;
           decision?: "deny";
@@ -827,10 +833,15 @@ describe("the built-in github MCP server on stored rows", () => {
             overrides.attemptId ??
             (over ? `att-${randomUUID()}` : seed.claim.attempt_id),
           kind: "permission",
-          payload: {},
+          payload: {
+            kind: "permission",
+            tool: overrides.tool ?? MERGE,
+            input: overrides.shown ?? args(id, overrides.tool),
+            remember_offer: [{ tool_name: overrides.tool ?? MERGE }],
+          },
           inputHash: approvalInputHash(
             overrides.tool ?? MERGE,
-            args(id, overrides.tool),
+            overrides.input ?? args(id, overrides.tool),
           ),
           tool: overrides.tool ?? MERGE,
           expiresAt: new Date(Date.now() + 60_000),
@@ -900,6 +911,96 @@ describe("the built-in github MCP server on stored rows", () => {
       await allow(id, { attemptId: `att-${randomUUID()}` });
       await allow(id, { tool: "mcp__github__submit_review" });
       expect(outcome(await merge(token, id))).toBe("approval_missing");
+    });
+
+    test("an allow given on a card that showed another input runs nothing, however often it is asked", async () => {
+      const { token, allow } = await asking();
+      const id = randomUUID();
+      for (let asked = 0; asked < 2; asked += 1) {
+        await allow(id, { shown: { ...args(id), number: 8 } });
+        expect(outcome(await merge(token, id))).toBe("approval_unconfirmed");
+      }
+      await allow(id);
+      expect(outcome(await merge(token, id))).toBe("internal_error");
+    });
+
+    describe("of a value the card masks", () => {
+      const CLOSE = "mcp__github__close_other_pull_request";
+      const run = (
+        token: unknown,
+        tool: string,
+        input: Record<string, unknown>,
+      ) =>
+        relay(token, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: tool.replace("mcp__github__", ""),
+            arguments: input,
+          },
+        });
+      const credentialed = () => `https://${randomUUID()}@example.com/`;
+      const withValue = (tool: string, value: string) =>
+        tool === CLOSE
+          ? { number: 7, title: value, opened_by: "octocat" }
+          : {
+              ...args(randomUUID(), tool),
+              ...(tool === REVIEW ? { body: value } : { title: value }),
+            };
+      const ways: [string, { moved?: { consumed?: true } }][] = [
+        ["on its own turn", {}],
+        ["carried on by the next worker", { moved: {} }],
+        ["carried on and reported as taken", { moved: { consumed: true } }],
+      ];
+
+      for (const tool of [MERGE, CLOSE, REVIEW]) {
+        for (const [way, given] of ways) {
+          test(`${tool} runs the text its card showed, mask and all, ${way}`, async () => {
+            const { token, allow } = await asking();
+            const input = withValue(tool, `Fix ${REDACTED}`);
+            await allow("", { tool, input, shown: input, ...given });
+            expect([
+              "approval_missing",
+              "approval_unconfirmed",
+              "approval_changed",
+            ]).not.toContain(outcome(await run(token, tool, input)) ?? "");
+            expect(outcome(await run(token, tool, input))).toBe(
+              "approval_missing",
+            );
+          });
+        }
+      }
+
+      for (const tool of [MERGE, CLOSE]) {
+        for (const [way, given] of ways) {
+          test(`${tool} runs nothing when its card masked the value, ${way}`, async () => {
+            const { token, allow } = await asking();
+            const input = withValue(tool, `Fix ${credentialed()}`);
+            const shown = {
+              ...input,
+              title: `Fix https://${REDACTED}@example.com/`,
+            };
+            await allow("", { tool, input, shown, ...given });
+            expect(outcome(await run(token, tool, input))).toBe(
+              "approval_unconfirmed",
+            );
+          });
+        }
+
+        test(`${tool} runs nothing on an allow kept under the digest of its card`, async () => {
+          const { token, allow } = await asking();
+          const input = withValue(tool, `Fix ${credentialed()}`);
+          const shown = {
+            ...input,
+            title: `Fix https://${REDACTED}@example.com/`,
+          };
+          await allow("", { tool, input: shown, shown });
+          expect(outcome(await run(token, tool, input))).toBe(
+            "approval_missing",
+          );
+        });
+      }
     });
 
     test("a denial, or an allow from before who allowed was recorded, lets nothing run", async () => {
@@ -2916,6 +3017,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
         title: "Try it",
         body: "",
         state: "open",
+        created_at: new Date().toISOString(),
         merged_at: null,
         closed_at: null,
         author_app_id: 0,

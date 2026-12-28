@@ -10,6 +10,7 @@ import {
   type PostSessionAnswerRequest,
   pendingQuestionSchema,
   questionAnswerMismatch,
+  quotedText,
   type RegisterPendingRequest,
   type RepositoryAttachOrder,
   type RepositoryAttachResult,
@@ -235,6 +236,8 @@ export class PendingRequestRegistry {
   // the field; one it took says the server also takes a `not_now` decline.
   private offersTimedPark = true;
   private timedParkTaken = false;
+  // Requests name their folder until a server older than it refuses the field.
+  private sendsFolder = true;
   // The turn whose boundary stop this worker declined, until a poll says so.
   private stopDeclined: string | undefined;
 
@@ -713,6 +716,7 @@ export class PendingRequestRegistry {
               : { policy_digest: this.options.policyDigest }),
           }
         : { kind: "question", questions: shown ?? [] };
+    const folder = request.kind === "permission" ? request.folder : undefined;
     const turnId = this.options.scope().turn_id;
     if (turnId === null) {
       this.close(requestId, {
@@ -744,13 +748,15 @@ export class PendingRequestRegistry {
       sent = true;
       const carried = checkpoint();
       const timedPark = this.offersTimedPark;
+      const placed =
+        body.kind === "permission" && folder !== undefined && this.sendsFolder;
       try {
         const response = await this.options.gateway.registerPending({
           ...this.options.scope(),
           turn_id: turnId,
           request_id: requestId,
           input_hash: request.inputHash,
-          request: body,
+          request: placed ? { ...body, folder } : body,
           // Hands the question event to the gateway, so it needs one that
           // reads `announce`: the API ships before the worker image that
           // sends it (the request schema is strict).
@@ -798,14 +804,16 @@ export class PendingRequestRegistry {
           on.refused();
           continue;
         }
-        // A server older than `timed_park` refuses the strict body and
-        // wrote nothing: this worker asks without it from now on.
+        // A server older than `folder` or `timed_park` refuses the strict body
+        // and wrote nothing: this worker asks without it from now on, the
+        // newer field first.
         if (
-          timedPark &&
+          (placed || timedPark) &&
           error instanceof WorkerGatewayRequestError &&
           error.status === 400
         ) {
-          this.offersTimedPark = false;
+          if (placed) this.sendsFolder = false;
+          else this.offersTimedPark = false;
           continue;
         }
         // Only a request the gateway answered as refused wrote no request row.
@@ -1084,7 +1092,15 @@ export class PendingRequestRegistry {
     }
     this.close(
       answer.request_id,
-      { kind: "answered", answers: answer.answers },
+      {
+        kind: "answered",
+        // Before Werft's own line on the files that came with them.
+        answers: answer.answers.map((item) =>
+          item.free_text === undefined
+            ? item
+            : { ...item, free_text: quotedText(item.free_text) },
+        ),
+      },
       surface,
       undefined,
       files,

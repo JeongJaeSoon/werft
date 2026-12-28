@@ -14,6 +14,7 @@ import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
 } from "@werft-ai/db/testing/follow-ups";
+import { idOf } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
   ANSWER_HANDOFF_TOOL,
@@ -143,8 +144,10 @@ async function pass(outcome?: "uncertain" | "failed"): Promise<Post[]> {
       notifiable: { notify: send },
       approvable: { requestDecision: send },
     } as unknown as RowDelivery,
-    sharingOf: async () =>
-      slack.shared === null ? null : slack.shared ? "external" : "internal",
+    sharingOf: async (_row, use) =>
+      use === "call" || slack.shared === false
+        ? "internal"
+        : slack.shared && "external",
     members: wireSlackChannelMembers({
       ...deps,
       store: schema.createPostgresChannelMemberStore(w.db),
@@ -642,23 +645,159 @@ describe("the line of handed-on work", () => {
     for (const post of unsure) tellsNothing(post);
   });
 
-  test("is not written in a channel that holds an emergency stop, and is once it is lifted", async () => {
+  describe.each(["channel", "workspace"] as const)(
+    "[보안] under an emergency stop of its %s",
+    (reach) => {
+      const stopped = (on: boolean) =>
+        reach === "workspace"
+          ? sql(
+              `UPDATE workspaces SET
+                 settings = jsonb_set(settings, '{kill_switch}', to_jsonb($1::boolean))`,
+              on,
+            )
+          : sql(
+              `UPDATE surface_bindings SET mode = $2,
+                 emergency_stopped_at = CASE WHEN $3 THEN now() END,
+                 emergency_stop_reason = CASE WHEN $3 THEN 'a leak suspected' END
+               WHERE id = $1`,
+              w.place.bindingId,
+              on ? "off" : "on",
+              on,
+            );
+
+      test("one not up yet does not go up, then or once it is lifted", async () => {
+        await handedOn();
+        await h.apiPass();
+        await stopped(true);
+        expect(plansOf(await pass())).toEqual([]);
+        expect(plansOf(await after(2 * MINUTE))).toEqual([]);
+        await stopped(false);
+        expect(plansOf(await after(2 * MINUTE))).toEqual([]);
+        expect(plansOf(await after(2 * HOUR))).toEqual([]);
+        expect(await lines()).toMatchObject([{ live: false, shown: [] }]);
+      });
+
+      test("nor one queued as the stop came", async () => {
+        await handedOn();
+        await h.apiPass();
+        const store = schema.createPostgresHandoffLineStore(w.db);
+        const [id] = await store.due(10);
+        expect(await store.look(id as string)).toEqual({ outcome: "queued" });
+        await stopped(true);
+        expect(plansOf(await after(MINUTE))).toEqual([]);
+        await stopped(false);
+        for (const time of [MINUTE, HOUR, 2 * HOUR]) {
+          expect(plansOf(await after(time))).toEqual([]);
+        }
+      });
+
+      /** Stopped and turned on again before any pass. */
+      const overAtOnce = async () => {
+        const by = {
+          principal: w.admin,
+          workspaceId: w.world.workspaceId,
+          reason: "a drill",
+        };
+        const ofChannel = {
+          ...by,
+          agentId: w.world.agentId,
+          bindingId: w.place.bindingId,
+        };
+        const ofWorkspace = { ...by, actorUserId: idOf(w.admin) };
+        const channels = schema.createPostgresSurfaceBindingStore(w.db);
+        const workspaces = schema.createPostgresWorkspaceEmergencyStopStore(
+          w.db,
+        );
+        const [stop, turnOn] =
+          reach === "workspace"
+            ? [
+                await workspaces.stop(ofWorkspace),
+                await workspaces.reenable(ofWorkspace),
+              ]
+            : [
+                await channels.emergencyStop(ofChannel),
+                await channels.endEmergencyStop(ofChannel),
+              ];
+        expect([stop.outcome, turnOn.outcome]).toEqual([
+          "stopped",
+          reach === "workspace" ? "reenabled" : "ended",
+        ]);
+      };
+
+      const neverUp = async () => {
+        for (const time of [MINUTE, HOUR, 2 * HOUR]) {
+          expect(plansOf(await after(time))).toEqual([]);
+        }
+        expect(await lines()).toMatchObject([{ live: false, shown: [] }]);
+      };
+
+      test("nor one of work it met before a look at the line", async () => {
+        await handedOn();
+        await overAtOnce();
+        await neverUp();
+      });
+
+      test("nor one it met queued, over before the next look", async () => {
+        await handedOn();
+        await h.apiPass();
+        const store = schema.createPostgresHandoffLineStore(w.db);
+        const [id] = await store.due(10);
+        expect(await store.look(id as string)).toEqual({ outcome: "queued" });
+        await overAtOnce();
+        await neverUp();
+      });
+
+      test("one it met as it was being sent is still put right once Slack holds it", async () => {
+        const { id } = await handedOn();
+        await h.apiPass();
+        const store = schema.createPostgresHandoffLineStore(w.db);
+        const [due] = await store.due(10);
+        expect(await store.look(due as string)).toEqual({ outcome: "queued" });
+        const outbox = schema.createPostgresSlackOutboxStore(w.db);
+        const claimed = await outbox.claim({ limit: 10, leaseMs: 60_000 });
+        const row = claimed.find(({ kind }) => kind === "handoff_line");
+        if (row === undefined) throw new Error("no line");
+        expect(await outbox.beginSend(row)).not.toBe(false);
+        await overAtOnce();
+        // Looked at before Slack answered.
+        expect(plansOf(await soon())).toEqual([]);
+        await outbox.settle(row, { status: "sent", slackTs: "900.1" });
+        await sql(
+          `UPDATE agent_handoffs SET state = 'ended',
+             end_reason = 'giver_stopped', ended_at = now() WHERE id = $1`,
+          id,
+        );
+        const line = only(await after(2 * HOUR));
+        expect(line.edits).toBe("900.1");
+      });
+
+      test("one Slack holds is still put right in its place", async () => {
+        const { id, post } = await working();
+        await stopped(true);
+        await sql(
+          `UPDATE agent_handoffs SET state = 'ended',
+             end_reason = 'giver_stopped', ended_at = now() WHERE id = $1`,
+          id,
+        );
+        const line = only(await soon());
+        expect(line.edits).toBe(post.edits);
+        expect(line.title).toContain("stopped");
+      });
+    },
+  );
+
+  test("[보안] goes up though the agent the work was handed to is stopped in an emergency before a look at it", async () => {
     await handedOn();
+    const stops = schema.createPostgresAgentEmergencyStopStore(w.db);
+    const { outcome } = await stops.stop({
+      principal: w.admin,
+      workspaceId: w.world.workspaceId,
+      agentId: receiver,
+      reason: "a drill",
+    });
+    expect(outcome).toBe("stopped");
     await h.apiPass();
-    await sql(
-      `UPDATE surface_bindings SET emergency_stopped_at = now(),
-         emergency_stop_reason = 'a leak suspected', mode = 'off'
-       WHERE id = $1`,
-      w.place.bindingId,
-    );
-    expect(await pass()).toEqual([]);
-    await sql(
-      `UPDATE surface_bindings SET emergency_stopped_at = NULL,
-         emergency_stop_reason = NULL, mode = 'on'
-       WHERE id = $1`,
-      w.place.bindingId,
-    );
-    only(await after(2 * MINUTE));
+    expect(plansOf(await after(2 * MINUTE))).toHaveLength(1);
   });
 
   test("is left as it stands in a thread an admin hid, and put right once it is restored", async () => {

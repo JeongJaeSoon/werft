@@ -45,7 +45,7 @@ export function createPushSender(deps: {
   gate: GitHubGate;
   pusher: Pushable;
   branches: Pick<AgentPushedBranches, "markPushed">;
-  logger: Pick<PushLogger, "warn">;
+  logger: PushLogger;
 }) {
   /** What the gate gives a push for `purpose`, or why it gives nothing. */
   async function granted(
@@ -181,7 +181,7 @@ export function createPushSender(deps: {
     });
     if (since.refused !== undefined) {
       const { refusal, reasonCode } = since.refused;
-      deps.logger.warn("Push refused", {
+      deps.logger.info("Push refused", {
         ...fields,
         refusal,
         ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
@@ -215,7 +215,7 @@ export function createPushSender(deps: {
             : grant.workflowsOff === "both"
               ? "workflows_both_off"
               : "workflows_off";
-    deps.logger.warn("Push refused", {
+    deps.logger.info("Push refused", {
       ...fields,
       refusal: pushed.refusal,
       detail: pushed.detail,

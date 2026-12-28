@@ -48,7 +48,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { bytea } from "../schema-shared.ts";
+import { bytea, retireColumns } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { receipts, sessions, turns } from "./schema.ts";
 
@@ -371,6 +371,8 @@ export const attempts = pgTable(
     reportsRepositoryCommands: boolean("reports_repository_commands")
       .notNull()
       .default(false),
+    /** Its worker checks the files the agent picks to send (`file_check`). */
+    checksFiles: boolean("checks_files").notNull().default(false),
     executionGeneration: integer("execution_generation").notNull(),
     authRevision: integer("auth_revision").notNull(),
     state: text().notNull(),
@@ -396,6 +398,9 @@ export const attempts = pgTable(
     // empty one too. Null for an attempt handed none: its turns hand nothing
     // in.
     memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
+    // The memory folders (`memory_folders`) it was handed then, as a record.
+    // A turn that reads others is never handed to its worker.
+    memoryFolderIds: uuid("memory_folder_ids").array(),
     // The package list digest this attempt's claim announced: the only list
     // its worker may hand in. Null when the image announced none.
     imagePackagesDigest: text("image_packages_digest"),
@@ -513,7 +518,7 @@ export const providerUsage = pgTable(
     // nothing (a connection that declared `billing: none`), not because the
     // model has no list price. False in every row from before.
     adminZeroed: boolean("admin_zeroed").notNull().default(false),
-    // Unused: model_calls has it. Kept while an older image may write it.
+    // Unused: model_calls has it. Kept while an older image names it.
     firstHeaderMs: integer("first_header_ms"),
     recordedAt: timestamp("recorded_at", { withTimezone: true })
       .notNull()
@@ -532,6 +537,8 @@ export const providerUsage = pgTable(
     check("provider_usage_cost_usd_nonneg", sql`${table.costUsd} >= 0`),
   ],
 );
+
+retireColumns(providerUsage, "firstHeaderMs");
 
 // The one launch registry: a row is the reserved slot, and it carries the
 // hash of the one-time nonce the worker trades for its binding. The row is
@@ -1221,6 +1228,9 @@ export const egressCas = pgTable(
     keyVersion: integer("key_version"),
     keyNonce: bytea("key_nonce"),
     keyCiphertext: bytea("key_ciphertext"),
+    /** As `secret_values.wrapped_key` and `key_ref`. */
+    wrappedKey: text("wrapped_key"),
+    keyRef: text("key_ref"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1234,6 +1244,10 @@ export const egressCas = pgTable(
     check(
       "egress_cas_value_check",
       sql`${table.state} IN ('current', 'next', 'retired') AND (${table.state} = 'retired') = (${table.retiredAt} IS NOT NULL) AND (${table.state} = 'retired') = (${table.keyCiphertext} IS NULL) AND (${table.keyCiphertext} IS NULL) = (${table.keyNonce} IS NULL) AND (${table.keyCiphertext} IS NULL) = (${table.keyVersion} IS NULL)`,
+    ),
+    check(
+      "egress_cas_wrapped_key_check",
+      sql`(${table.wrappedKey} IS NULL) = (${table.keyRef} IS NULL) AND (${table.keyCiphertext} IS NOT NULL OR ${table.wrappedKey} IS NULL)`,
     ),
   ],
 );
@@ -1264,6 +1278,23 @@ export const installationComponentAddresses = pgTable(
       sql`${table.component} IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack', 'inspected')`,
     ),
   ],
+);
+
+// What the installation's own host names answered the API processes with, and
+// when each address last came. Held off every upstream registered as on the
+// internal network for five minutes after, by every API process: one that just
+// started has not asked before, and what a name answered another a moment ago
+// may still be the installation's (installation-hosts.ts).
+export const installationHostAddresses = pgTable(
+  "installation_host_addresses",
+  {
+    host: text().notNull(),
+    address: text().notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.host, table.address] })],
 );
 
 // Nothing reads or writes it any more. It stays one release so an API from the
@@ -1317,8 +1348,7 @@ export const providerConnections = pgTable(
     modelFamilies: jsonb("model_families").$type<Record<string, unknown>>(),
     /**
      * Unused: the operator's old judgement of the engine's auto mode
-     * classifier over this connection. Nothing reads or writes it any more;
-     * kept so no migration drops data.
+     * classifier over this connection. Kept while an older image names it.
      */
     autoMode: text("auto_mode")
       .$type<"supported" | "unsupported" | "unknown">()
@@ -1379,6 +1409,8 @@ export const providerConnections = pgTable(
   ],
 );
 
+retireColumns(providerConnections, "autoMode");
+
 /**
  * One row per request refused at once because no one may answer it where it
  * was asked. Its notice to the people went out with the row, so the same
@@ -1397,6 +1429,25 @@ export const noApproverNotices = pgTable(
   },
   (table) => [primaryKey({ columns: [table.sessionId, table.requestId] })],
 );
+
+/**
+ * What the agent's admins are told of when it comes often in one session, as
+ * counted since the session's window opened (signal-windows.ts). One row a
+ * session, started over by the first signal after the window ends. Counts
+ * alone: what was refused or masked is never here.
+ */
+export const sessionSignalWindows = pgTable("session_signal_windows", {
+  sessionId: uuid("session_id")
+    .primaryKey()
+    .references(() => sessions.id),
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+  /** Requests the egress proxy or an API connection refused. */
+  egress: integer().notNull(),
+  /** Tool calls refused by the auto mode or for not being permitted. */
+  refused: integer().notNull(),
+  /** Values shaped like a credential masked out of what the engine wrote. */
+  masked: integer().notNull(),
+});
 
 /**
  * The sessions whose event stream says their retired catalog server was left

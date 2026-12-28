@@ -162,6 +162,22 @@ describe("session titles (94S-804)", () => {
     });
   });
 
+  test("a later message leaves the first one's title", async () => {
+    const id = await create({ message: "Fix the checkout test" });
+    const added = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+      principal: OWNER,
+      sessionId: id,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message: "and the login one",
+      limits: { storageLimitBytes: 1e15 },
+    });
+    expect(added.outcome).toBe("accepted");
+    expect((await service().getSession(OWNER, id)).title).toBe(
+      "Fix the checkout test",
+    );
+  });
+
   test("a row from before the column reads null", async () => {
     const id = await create({ message: "hello" });
     await db.update(sessions).set({ title: null }).where(eq(sessions.id, id));

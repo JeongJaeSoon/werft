@@ -5,7 +5,11 @@ import {
   listenChangedText,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { Principal, SurfaceOutboxBody } from "@werft-ai/platform";
+import {
+  type Principal,
+  type SurfaceOutboxBody,
+  surfaceOutboxSaid,
+} from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockAgentToChange } from "../agents/index.ts";
 import { dropUnlistenedBuffer } from "../conversations/index.ts";
@@ -247,21 +251,25 @@ async function queueMentionOnlyLine(
     agentId: input.agentId,
     slackAppId: thread.slackAppId,
     installationId: thread.installationId,
-    kind: "listen_change",
+    ...surfaceOutboxSaid({
+      kind: "listen_change",
+      body: {
+        tells: "listenChanged",
+        text: listenChangedText(input.locale, {
+          person: `<@${input.slackUserId}>`,
+          bot: `<@${bot}>`,
+        }),
+        locale: input.locale,
+        under_stop: "goes",
+        mention_user_ids: [input.slackUserId, bot],
+        binding_id: bindingId,
+      },
+    }),
     channelId: input.channelId,
     threadTs: thread.ts,
     slackUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: {
-      text: listenChangedText(input.locale, {
-        person: `<@${input.slackUserId}>`,
-        bot: `<@${bot}>`,
-      }),
-      locale: input.locale,
-      mention_user_ids: [input.slackUserId, bot],
-      binding_id: bindingId,
-    },
     dedupeKey: listenChangeKey(bindingId, at),
   });
   await wakeSlack(tx, "outbox");

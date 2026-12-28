@@ -27,7 +27,7 @@ function audienceWith(
     slack: {
       channelSharing: async (_token, channelId) => {
         calls.push(`conversations.info ${channelId}`);
-        return sharing();
+        return { sharing: await sharing(), organizations: [] };
       },
       userInfo: async (_token, userId) => {
         calls.push(`users.info ${userId}`);
@@ -209,7 +209,7 @@ describe("createSlackAudience", () => {
     expect(
       await audience.channelSharing({
         ...question,
-        heard: { sharing: "external", askedAt },
+        heard: { sharing: "external", organizations: ["T2"], askedAt },
       }),
     ).toBe("external");
     expect(calls).toEqual([]);
@@ -220,7 +220,11 @@ describe("createSlackAudience", () => {
     expect(
       await audience.channelSharing({
         ...question,
-        heard: { sharing: "internal", askedAt: new Date(4) },
+        heard: {
+          sharing: "internal",
+          organizations: [],
+          askedAt: new Date(4),
+        },
       }),
     ).toBe("internal");
     expect(recorded.at(-1)).toEqual(["C0OPS", false, 4]);

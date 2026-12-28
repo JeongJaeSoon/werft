@@ -7,26 +7,17 @@ audience: "初回設置担当者"
 outcome: "運用環境に合った設置経路を選ぶ"
 ---
 
-初回設置担当者がチームで使う Werft サーバーの設置方式（単一サーバーまたは Kubernetes）を選び、事前要件と設置後のコンソール基本設定を確認します。
+チームで使う Werft サーバーを単一サーバーと Kubernetes のどちらに設置するかを選び、設置後にコンソールの設定を確認します。
 
 ## 設置方法を選ぶ [#설치-방식-고르기]
 
 Werft サーバーは API（Webコンソール含む）、scheduler、reconciler、egress proxy、PostgreSQL、S3 互換 object store で構成されます。Git サーバーは含まれないため、セッションが使う GitHub リポジトリはコンソールまたは設定ドキュメントで接続します。どちらの方式でも `ghcr.io` からサインインなしで公開パッケージを取得できる必要があります。
 
-| 方式 | 実行基盤 | 主な前提 | ガイド |
-| --- | --- | --- | --- |
-| 単一サーバー | Linux 1 台、Docker Compose（セッションごとに worker コンテナ） | Docker 28+、Compose 2.24.6+、XFS `prjquota`、永続 AWS S3 | [単一サーバー設置](/run-server/self-hosting/single-server) |
-| Kubernetes | 公開 Helm chart（セッションごとに worker Pod） | `helm` 3、NetworkPolicy 対応 CNI、PostgreSQL 16、S3 互換ストレージ | [Kubernetes 設置](/run-server/self-hosting/kubernetes) |
+**単一サーバー**は Linux 一台の Docker Compose で動かし、`scripts/test-ops.sh` で運用します。セッションごとに worker コンテナが 1 つ起動します。Docker 28+、Compose 2.24.6+、`prjquota` で mount した XFS ディスク、永続 AWS S3 が必要です。ほかの S3 互換 endpoint と高可用性（HA）には対応しません。[単一サーバー設置](/run-server/self-hosting/single-server)に従います。
 
-サーバー 1 台を `scripts/test-ops.sh` で運用するなら単一サーバー、既存のクラスター・PostgreSQL・object store があり高可用性やカスタム S3 endpoint が必要なら Kubernetes を選びます。単一サーバー経路は永続 AWS S3 のみをサポートし、HA は対象外です。Kubernetes の設置にリポジトリの checkout は不要です。
+**Kubernetes** は公開 Helm chart で設置し、セッションごとに worker Pod が 1 つ起動します。既存のクラスター・PostgreSQL・object store がある場合や、高可用性、カスタム S3 endpoint が必要な場合に選びます。`helm` 3、NetworkPolicy を強制する CNI、PostgreSQL 16、S3 互換ストレージが必要です。[Kubernetes 設置](/run-server/self-hosting/kubernetes)に従います。設置にリポジトリの checkout は不要です。
 
-| 目的 | 最初に読むページ |
-| --- | --- |
-| Linux サーバー 1 台に本番設置 | [単一サーバー設置](/run-server/self-hosting/single-server) |
-| 既存クラスターに本番設置 | [Kubernetes 設置](/run-server/self-hosting/kubernetes) |
-| ローカルで kind・LocalStack を使って試用 | [ローカル試用設置](/run-server/self-hosting/try-locally) |
-| XFS ディスクと checkpoint bucket の準備 | [ストレージの準備](/run-server/self-hosting/prepare-storage) |
-| 設置から Slack の初回応答まで一気に進める | [初回設置から Slack 応答まで](/run-server/self-hosting/first-install) |
+本番設置の前に kind や LocalStack で試すには [ローカル試用設置](/run-server/self-hosting/try-locally)を参照します。XFS ディスクと checkpoint bucket は [ストレージの準備](/run-server/self-hosting/prepare-storage)で用意し、設置から Slack の初回応答までの流れは [初回設置から Slack 応答まで](/run-server/self-hosting/first-install)で進めます。
 
 既存設置を新しいバージョンへ上げる場合は [Compose アップグレード](/run-server/self-hosting/upgrade-compose) または [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes) に従います。
 
@@ -84,7 +75,7 @@ LLM サービスのアドレスを許可アドレスに追加しても、アプ�
 
 `litellm` 接続でモデル ID が Claude の Claude セッションは `auto` で動きます。判定する分類器も同じ接続で呼ぶ Claude モデルのため、LiteLLM はエンジンの審査リクエスト（beta）とその結果を通す必要があります。gateway が原因コードのない `403` を返すと、エンジンは審査 beta が拒否されたと解釈し、そのプロセスはサーバー判定を要求しなくなります。
 
-LiteLLM は、リクエストの `anthropic-beta` ヘッダーと `safeguards` 本文、レスポンスの `safeguard_results` を通す必要があります。egress proxy はこの三つを削除も変更もしません（コードで確認）。参考として、社内の LiteLLM を経由した Claude モデルのセッションで auto mode が動くことは、オーナーが実測したことがあります。インストールごとの確認と、LiteLLM を変更または更新した後の確認は、次の手順で行います。この手順は Claude Code を LiteLLM に直接接続するため、Werft のセッションと egress proxy を通る経路は確認しません。
+LiteLLM は、リクエストの `anthropic-beta` ヘッダーと `safeguards` 本文、レスポンスの `safeguard_results` を通す必要があります。egress proxy はこの三つを削除も変更もしません（コードで確認）。参考として、Werft の開発側の LiteLLM を経由した Claude モデルのセッションで、auto mode が動くことを確認したことがあります。インストールごとの確認と、LiteLLM を変更または更新した後の確認は、次の手順で行います。この手順は Claude Code を LiteLLM に直接接続するため、Werft のセッションと egress proxy を通る経路は確認しません。
 
 1. LiteLLM のキーを持つ人が Claude Code `2.1.345` 以上を社内の LiteLLM に接続し、`claude --permission-mode auto` で起動します。
 2. シェルコマンドを一つ実行させ、応答の後で `/status` の `Auto mode server` が `Enabled` かを確認します。

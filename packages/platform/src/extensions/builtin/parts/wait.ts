@@ -8,6 +8,7 @@ import {
   type WaitId,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import { SharedToolsError } from "../../../access-control/index.ts";
 import { ForgeCredentialError } from "../../../action/ports/forge.ts";
 import { dataBlock } from "../../../data-block.ts";
 import {
@@ -144,6 +145,7 @@ function readFailure(error: unknown): string | null {
   if (error instanceof GitHubGateError) {
     return `Refused: ${GITHUB_REFUSED[error.reasonCode] ?? `GitHub settings do not allow it (${error.reasonCode}).`}`;
   }
+  if (error instanceof SharedToolsError) return `Refused: ${error.message}`;
   // GitHub answers the checks of a commit it does not hold with 422.
   if (
     error instanceof GitHubCallError &&

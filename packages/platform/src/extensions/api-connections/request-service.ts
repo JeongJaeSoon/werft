@@ -4,16 +4,16 @@ import {
   type EntryVerdict,
   judgeEntryRequest,
 } from "@werft-ai/system/entry-rules";
+import type { SessionToolsGate } from "../../access-control/index.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
-import type { SecretKey } from "../../secrets/index.ts";
-import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
+import type { SecretBox } from "../../secrets/index.ts";
 import {
   type AttemptRequesters,
   attemptRequesterRefusal,
 } from "../../workers/index.ts";
 import type { EgressClientAddress } from "../../workers/ports/egress-forward.ts";
 import type { WorkspaceMcpSessionState } from "../../workers/ports/workspace-mcp-egress.ts";
-import { apiConnectionStandIn } from "./stand-in.ts";
+import { apiConnectionStandIn, apiConnectionStandInKey } from "./stand-in.ts";
 
 /**
  * The egress proxy's question about one request to an API connection's
@@ -64,7 +64,6 @@ export type ApiConnectionCaller = {
   requesterSlackKind: WorkspaceMcpSessionState["requesterSlackKind"];
   /** Who asked for every turn the attempt has run. */
   attemptRequesters: AttemptRequesters;
-  place: WorkspaceMcpSessionState["place"];
   /** A look-around run: no connection's key is used in it. */
   readOnly: boolean;
 };
@@ -191,9 +190,9 @@ export const isGitHubApi = (of: { host: string; port: number }) =>
   of.host === "api.github.com" && of.port === 443;
 
 /** The session's `GH_TOKEN`: swapped for the App's on the way out. */
-export const githubStandIn = (key: SecretKey, sessionId: string): string =>
+export const githubStandIn = (standInKey: Buffer, sessionId: string): string =>
   apiConnectionStandIn(
-    key,
+    standInKey,
     { sessionId, connectionId: "github", fieldNo: 1 },
     { fakePrefix: "", fakeLength: null },
   );
@@ -251,19 +250,6 @@ type Refuse = (
   kept?: { reason: ApiConnectionDenialReason | undefined },
 ) => Promise<ApiConnectionAnswer>;
 
-/**
- * Whether a request may carry a key: not where another organization or a guest
- * takes part, or where that is not known.
- */
-const takesKey = (
-  of: Pick<
-    ApiConnectionCaller,
-    "place" | "requesterSlackKind" | "attemptRequesters"
-  >,
-) =>
-  of.place === "internal" &&
-  attemptRequesterRefusal(of, { connecting: false }) === null;
-
 const BEARER = /^bearer /i;
 
 /** The header a field's stand-in travels in; null where none is swapped yet. */
@@ -279,12 +265,9 @@ export const apiConnectionHeaderOf = (field: {
 
 export function createApiConnectionRequestService(deps: {
   store: ApiConnectionRequestStore;
-  /** Asks Slack again about channels whose word has grown old. */
-  observePlace: SessionPlaceObserver;
-  /** How long a request waits for that ask; the proxy gives the answer 4 s. */
-  placeWaitMs?: number;
+  tools: SessionToolsGate;
   /** The installation's key; throws where there is none. */
-  secretKey: () => SecretKey;
+  secretKey: () => SecretBox;
   /** `token` when the attempt's token is live and held to `client`. */
   holds: (question: {
     tokenHash: Uint8Array;
@@ -302,23 +285,26 @@ export function createApiConnectionRequestService(deps: {
     reason,
   });
 
-  /** One ask at a time for a session, however many of its requests wait. */
-  const asking = new Map<string, Promise<void>>();
-  const askPlace = async (sessionId: string): Promise<void> => {
-    let asked = asking.get(sessionId);
-    if (asked === undefined) {
-      asked = deps.observePlace
-        .observe({ sessionId }, { asked: [], staleOnly: true })
-        .catch(() => undefined)
-        .finally(() => asking.delete(sessionId));
-      asking.set(sessionId, asked);
+  /**
+   * Whether a request may carry a key: not where a guest takes part, or where
+   * the session's channel keeps it from connected tools. In a channel another
+   * organization shares, only the workspace's own key goes.
+   */
+  const takesKey = async (
+    tokenHash: Uint8Array,
+    { sessionId }: ApiConnectionCaller,
+    level: ApiConnectionKeyLevel,
+  ): Promise<boolean> => {
+    const tools = await deps.tools({ sessionId });
+    if (tools.refused !== null || (tools.shared && level === "agent")) {
+      return false;
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const waited = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, deps.placeWaitMs ?? 2_000);
-    });
-    await Promise.race([asked, waited]);
-    clearTimeout(timer);
+    // Read again: a guest's turn may have started while Slack was asked.
+    const now = await deps.store.caller(tokenHash);
+    return (
+      now !== null &&
+      attemptRequesterRefusal(now, { connecting: false }) === null
+    );
   };
 
   /**
@@ -343,7 +329,10 @@ export function createApiConnectionRequestService(deps: {
         ? question.path
         : pathOnGitHubCom(enterpriseRoot, question.path);
     if (path === null) return refuse("github_api_only");
-    const standIn = githubStandIn(deps.secretKey(), sessionId);
+    const standIn = githubStandIn(
+      await apiConnectionStandInKey(deps.secretKey()),
+      sessionId,
+    );
     const sent = (headers.authorization ?? "").replace(/^(bearer|token) /i, "");
     if (enterpriseRoot !== null && sent !== standIn) {
       return refuse("github_api_only");
@@ -351,7 +340,7 @@ export function createApiConnectionRequestService(deps: {
     let token: string | null = null;
     if (sent === standIn) {
       if (!onlyReads(methods, path)) return refuse("github_read_only");
-      if (attemptRequesterRefusal(caller, { connecting: false }) !== null) {
+      if (!(await takesKey(question.tokenHash, caller, "workspace"))) {
         return refuse("place");
       }
       const refusal = await github.refusal(caller);
@@ -433,6 +422,7 @@ export function createApiConnectionRequestService(deps: {
       return refuse("not_connected");
     }
 
+    const standInKey = await apiConnectionStandInKey(deps.secretKey());
     let recordedPath = question.recordedPath;
     const matched = new Map<string, ApiConnectionRequestField>();
     const slots = new Map<string, ApiConnectionRequestField[]>();
@@ -441,7 +431,7 @@ export function createApiConnectionRequestService(deps: {
       if (header === null) continue;
       slots.set(header, [...(slots.get(header) ?? []), field]);
       const standIn = apiConnectionStandIn(
-        deps.secretKey(),
+        standInKey,
         { sessionId: caller.sessionId, ...field },
         field,
       );
@@ -532,15 +522,8 @@ export function createApiConnectionRequestService(deps: {
     let key: ApiConnectionRequestRecord["key"] = null;
     if (matched.size > 0) {
       if (caller.readOnly) return refuse("look_around");
-      let from = caller;
-      if (from.place === "stale") {
-        await askPlace(from.sessionId);
-        const again = await deps.store.caller(tokenHash);
-        if (again === null) return deny("stale");
-        from = again;
-      }
-      if (!takesKey(from)) return refuse("place");
       const level = chosen.agentId === null ? "workspace" : "agent";
+      if (!(await takesKey(tokenHash, caller, level))) return refuse("place");
       const found = await deps.store.key({
         workspaceId,
         agentId,

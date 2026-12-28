@@ -31,6 +31,11 @@ export type SessionCloseParticipation = {
    * for counts only while it is at work, or `unaskedToo`.
    */
   hasOpenWait(session: "s", unaskedToo?: boolean): SQL;
+  /**
+   * Whether the agent is still to look at the session's thread again
+   * (boolean), which the cleanup leaves the session for.
+   */
+  isLookedBackAt(session: "s"): SQL;
   /** Whether the session was handed to no thread of its own (boolean). */
   notHandedOff(session: "s"): SQL;
   /** When it was handed to its first thread of its own (null for never). */
@@ -46,6 +51,9 @@ export const closeWithoutSurface: SessionCloseParticipation = {
     return sql`FALSE`;
   },
   hasOpenWait() {
+    return sql`FALSE`;
+  },
+  isLookedBackAt() {
     return sql`FALSE`;
   },
   notHandedOff() {
@@ -64,6 +72,7 @@ export function refuseCloseWithoutSurface(
     typeof close?.threadActivityAt !== "function" ||
     typeof close.keepsUnansweredInput !== "function" ||
     typeof close.hasOpenWait !== "function" ||
+    typeof close.isLookedBackAt !== "function" ||
     typeof close.notHandedOff !== "function" ||
     typeof close.handedOffAt !== "function"
   ) {

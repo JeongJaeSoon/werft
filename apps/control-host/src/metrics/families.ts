@@ -14,6 +14,7 @@ import {
   SCHEDULER_PASS_DURATION_BUCKETS,
   SCHEDULER_PASS_PHASES,
 } from "@werft-ai/platform";
+import type { FamilyName } from "./otel-names.ts";
 
 /** The one place the metric prefix is set. */
 export const METRIC_PREFIX = "werft";
@@ -116,8 +117,9 @@ export function firstSeen(
 
 type Labels = Record<string, string>;
 type Sample = { suffix?: string; labels: Labels; value: number | string };
-type Family = {
-  name: string;
+export type Family = {
+  /** Its name over OTLP stands beside this one in otel-names.ts. */
+  name: FamilyName;
   type: "gauge" | "counter" | "histogram";
   help: string;
   samples: Sample[];
@@ -387,6 +389,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       })),
     },
     {
+      name: "turns_failed_total",
+      type: "counter",
+      help: "Turns that ended failed, by their error code; they add up to turns_total's failed. code none is a turn without one: a failure no code names, or one from before turns had them.",
+      samples: snapshot.failedTurns.map((row) => ({
+        labels: { code: row.code },
+        value: row.count,
+      })),
+    },
+    {
       name: "turn_duration_seconds",
       type: "histogram",
       help: "Wall-clock time from start to end of the turns in turns_total that started.",
@@ -537,6 +548,24 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
         snapshot.launchQueue === null
           ? []
           : [{ labels: {}, value: snapshot.launchQueue.oldestWaitSeconds }],
+    },
+    {
+      name: "package_advisory_list_age_seconds",
+      type: "gauge",
+      help: "How long ago the list of known malicious packages in use was made. A newer one is looked for every six hours. No sample while there is none.",
+      samples:
+        snapshot.packageAdvisoryListAt === null
+          ? []
+          : [
+              {
+                labels: {},
+                value: Math.max(
+                  0,
+                  (Date.now() - snapshot.packageAdvisoryListAt.getTime()) /
+                    1000,
+                ),
+              },
+            ],
     },
     {
       name: "seat_handover_requested_total",
@@ -708,7 +737,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "tool_denials_last_10m",
       type: "gauge",
-      help: "Tool calls refused in the last ten minutes, by the audit record's basis: not_permitted (the agent's tool policy), hook_deny, approval_denied, approval_expired or approval_cancelled.",
+      help: "Tool calls refused in the last ten minutes, by the audit record's basis: not_permitted (the agent's tool policy), hook_deny (the platform's own checks, and calls auto mode blocked without asking a person), approval_denied, approval_expired or approval_cancelled.",
       samples: snapshot.recentToolDenials.map((row) => ({
         labels: { basis: row.basis },
         value: row.count,
@@ -761,8 +790,12 @@ function escapeLabel(value: string): string {
 }
 
 export function renderMetrics(snapshot: PlatformMetricsSnapshot): string {
+  return renderFamilies(metricFamilies(snapshot));
+}
+
+export function renderFamilies(families: readonly Family[]): string {
   const lines: string[] = [];
-  for (const family of metricFamilies(snapshot)) {
+  for (const family of families) {
     const name = `${METRIC_PREFIX}_${family.name}`;
     lines.push(
       `# HELP ${name} ${family.help}`,

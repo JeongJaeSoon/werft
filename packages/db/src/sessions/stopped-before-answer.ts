@@ -5,8 +5,10 @@ import type { Database } from "../queries.ts";
 import { queueMessages, receipts, type sessions, turns } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
-import { cutTurnTrace } from "./cut-turn-trace.ts";
+import {
+  cutRequestAfterRetrySince,
+  cutRequestTrace,
+} from "./cut-turn-trace.ts";
 import { START_FRESH_REASON } from "./status-sets.ts";
 import { cancelledFor } from "./turn-stops.ts";
 import { contextOf, nothingSaved, unanswered } from "./unanswered.ts";
@@ -76,15 +78,12 @@ export async function stoppedBeforeAnswer(
   const turn = last ?? open.find((row) => row.status === "queued");
   if (turn === undefined) return null;
   let outsideUnknown = false;
-  for (const { id, sequence, status } of delivered) {
+  for (const { sequence, status } of delivered) {
     if (status === "completed") continue;
+    const at = { sessionId: session.id, sequence };
     outsideUnknown ||=
-      !(await cutTurnAfterRetrySince(tx, id)) ||
-      (await cutTurnTrace(tx, {
-        ownerId: session.ownerId,
-        sessionId: session.id,
-        turnSequence: sequence,
-      })) !== null;
+      !(await cutRequestAfterRetrySince(tx, at)) ||
+      (await cutRequestTrace(tx, at)) !== null;
   }
   return {
     turn,
@@ -104,6 +103,8 @@ type TurnDecision = {
   decision: string;
   evidence_ref: string | null;
   reason: string;
+  /** When a turn that had already ended was decided on (turnClock). */
+  decided_at?: string;
   /** A start_fresh's, read by the first delivery and answer after it. */
   outside_unknown?: boolean;
 };

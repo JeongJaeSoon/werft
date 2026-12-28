@@ -9,20 +9,16 @@ import type { Database, InstallationConfigStore } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import { createEnforcedPool } from "@werft-ai/db/pool";
-import {
-  createLogger,
-  createTelemetryPolicy,
-  parseTracingSettings,
-} from "@werft-ai/observability";
+import { createLogger } from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle as drizzlePool } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import {
-  carryInstallationConfig,
   createInstallationConfigSource,
   INSTALLATION_CONFIG_TIMING,
   installationConfigOf,
+  removedSettingsIn,
 } from "./installation-config.ts";
 import {
   migrateStep,
@@ -31,7 +27,7 @@ import {
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
-  const calls = { readAll: 0, importValue: 0 };
+  const calls = { readAll: 0 };
   let failing = false;
   const store: InstallationConfigStore = {
     async readAll() {
@@ -46,7 +42,6 @@ function memoryStore(initial: Record<string, unknown> = {}) {
     allowedAddresses: async () => [],
     budgetTimeZoneChange: async () => null,
     async importValue(key, value) {
-      calls.importValue++;
       if (failing) throw new Error("database is down");
       if (key in saved) return false;
       saved[key] = value;
@@ -63,101 +58,30 @@ function memoryStore(initial: Record<string, unknown> = {}) {
   };
 }
 
-describe("carryInstallationConfig", () => {
+describe("removedSettingsIn", () => {
   const REMOVED = INSTALLATION_CONFIG_KEYS.flatMap(
     (key) => installationConfigRemovedEnvOf(key) ?? [],
   );
-  const CARRIED = ["TRACE_CONTENT_MODE", "PACKAGES_MIN_RELEASE_AGE_DAYS"];
 
-  test("every variable carried no more is named as ignored in one line, whatever it holds, and its value is not", async () => {
+  test("every old variable set is named as ignored in one line, whatever it holds, and its value is not", () => {
     for (const raw of ["0", "metadata", "-1", "objects.example.com:443"]) {
-      const memory = memoryStore();
       const env = Object.fromEntries(REMOVED.map((name) => [name, raw]));
-      expect(
-        await carryInstallationConfig(
-          { ...env, QUEUED_INPUT_LIMIT: "5" },
-          memory.store,
-        ),
-      ).toEqual([`Ignored removed settings: ${REMOVED.join(", ")}`]);
-      expect(memory.saved).toEqual({});
+      expect(removedSettingsIn({ ...env, QUEUED_INPUT_LIMIT: "5" })).toEqual([
+        `Ignored removed settings: ${REMOVED.join(", ")}`,
+      ]);
     }
   });
 
-  test("one unset or blank, as Compose hands an unset one on, is neither named nor carried", async () => {
-    const memory = memoryStore();
-    expect(await carryInstallationConfig({}, memory.store)).toEqual([]);
+  test("one unset or blank, as Compose hands an unset one on, is not named", () => {
+    expect(removedSettingsIn({})).toEqual([]);
     for (const raw of ["", " ", "\t"]) {
       expect(
-        await carryInstallationConfig(
-          Object.fromEntries(
-            [...REMOVED, ...CARRIED].map((name) => [name, raw]),
-          ),
-          memory.store,
+        removedSettingsIn(
+          Object.fromEntries(REMOVED.map((name) => [name, raw])),
         ),
       ).toEqual([]);
     }
-    expect(memory.calls.importValue).toBe(0);
   });
-
-  test("the trace content mode and the package age are carried in once; after that they are only named", async () => {
-    const memory = memoryStore();
-    const env = {
-      TRACE_CONTENT_MODE: " metadata ",
-      PACKAGES_MIN_RELEASE_AGE_DAYS: " 0030 ",
-    };
-    expect(await carryInstallationConfig(env, memory.store)).toEqual(
-      CARRIED.map(
-        (name) =>
-          `${name} was carried into Settings > System > Session rules and is no longer read; remove it`,
-      ),
-    );
-    expect(memory.saved).toEqual({
-      trace_content_mode: "metadata",
-      packages_min_release_age_days: 30,
-    });
-    expect(await carryInstallationConfig(env, memory.store)).toEqual([
-      `Ignored removed settings: ${CARRIED.join(", ")}`,
-    ]);
-  });
-
-  test("a saved value wins over its old variable, whatever that holds", async () => {
-    const saved = { trace_content_mode: "full" };
-    const memory = memoryStore(saved);
-    for (const raw of ["metadata", "nonsense"]) {
-      expect(
-        await carryInstallationConfig(
-          { TRACE_CONTENT_MODE: raw },
-          memory.store,
-        ),
-      ).toEqual(["Ignored removed settings: TRACE_CONTENT_MODE"]);
-      expect(memory.saved).toEqual(saved);
-    }
-  });
-
-  test.each([
-    ["TRACE_CONTENT_MODE", "trace_content_mode", "FULL"],
-    ["TRACE_CONTENT_MODE", "trace_content_mode", "partial"],
-    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "-1"],
-    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "7d"],
-    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "00007"],
-    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "3651"],
-  ] as const)(
-    "%s, as %s, blocks its key on %p until a value is saved, and the warning never carries it",
-    async (name, key, raw) => {
-      const memory = memoryStore();
-      const warnings = await carryInstallationConfig(
-        { [name]: raw },
-        memory.store,
-      );
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toStartWith(`${name} was not carried in`);
-      expect(warnings[0]).not.toContain(raw);
-      expect(memory.saved).toEqual({ [key]: { refused_env: name } });
-      await expect(sourceOver(memory).source.get(key)).rejects.toBeInstanceOf(
-        InstallationConfigUnavailableError,
-      );
-    },
-  );
 });
 
 function sourceOver(memory: ReturnType<typeof memoryStore>) {
@@ -488,37 +412,22 @@ describe("createInstallationConfigSource", () => {
     });
   });
 
-  test("the trace content and ingest sizes each come from one read, and a blocked one refuses only its own group", async () => {
-    const memory = memoryStore({
-      trace_content_mode: "metadata",
-      trace_ingest_request_bytes: 1024,
-    });
+  test("the ingest sizes come from one read, and a blocked one refuses only its own group", async () => {
+    const memory = memoryStore({ trace_ingest_request_bytes: 1024 });
     const { source, advance } = sourceOver(memory);
-    expect(await source.traceContent()).toEqual({
-      mode: "metadata",
-      maxBytes: 32_768,
-    });
     expect(await source.ingestSizes()).toEqual({
       maxRequestBytes: 1024,
       maxBytesPerMinute: 33_554_432,
-      maxBytesPerTrace: 20_971_520,
     });
     expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
-    memory.saved.trace_content_bytes = {
-      refused_env: "TRACE_CONTENT_MAX_BYTES",
-    };
-    memory.saved.trace_bytes_per_trace = {
-      refused_env: "TRACE_MAX_BYTES_PER_TRACE",
+    memory.saved.trace_ingest_bytes_per_minute = {
+      refused_env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
     };
     advance(10_000);
-    const content = await source.traceContent().catch((error) => error);
-    expect(content).toBeInstanceOf(InstallationConfigUnavailableError);
-    expect((content as InstallationConfigUnavailableError).key).toBe(
-      "trace_content_bytes",
-    );
     const sizes = await source.ingestSizes().catch((error) => error);
+    expect(sizes).toBeInstanceOf(InstallationConfigUnavailableError);
     expect((sizes as InstallationConfigUnavailableError).key).toBe(
-      "trace_bytes_per_trace",
+      "trace_ingest_bytes_per_minute",
     );
     expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
   });
@@ -526,18 +435,14 @@ describe("createInstallationConfigSource", () => {
   // The read itself ends on the pool's connect and query timeouts; a store
   // that rejects is what the source then sees.
   test("with the database gone the replay page and trace settings keep the last read for 60 s, then refuse, and come back with it", async () => {
-    const memory = memoryStore({ trace_content_mode: "metadata" });
+    const memory = memoryStore({ trace_ingest_request_bytes: 1024 });
     const { source, advance } = sourceOver(memory);
     await source.started;
     memory.fail(true);
     advance(59_999);
-    expect(await source.traceContent()).toEqual({
-      mode: "metadata",
-      maxBytes: 32_768,
-    });
+    expect((await source.ingestSizes()).maxRequestBytes).toBe(1024);
     advance(1);
     for (const read of [
-      () => source.traceContent(),
       () => source.ingestSizes(),
       () => source.get("event_replay_batch_bytes"),
     ]) {
@@ -546,33 +451,7 @@ describe("createInstallationConfigSource", () => {
     }
     memory.fail(false);
     expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
-    expect((await source.traceContent()).mode).toBe("metadata");
-  });
-
-  // The claim path, as the API wires it: not a loop pass, so a blocked
-  // content key closes the claim to metadata rather than failing it.
-  test("a blocked trace content key gives each claim and next input metadata with no content, and tracing stays on", async () => {
-    const memory = memoryStore({
-      trace_content_mode: { refused_env: "TRACE_CONTENT_MODE" },
-    });
-    const { source } = sourceOver(memory);
-    await source.started;
-    const tracing = parseTracingSettings({
-      OTEL_TRACES_EXPORTER: "otlp",
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
-      TRACE_INGEST_URL: "http://api.internal:4319",
-    });
-    if (tracing === undefined) throw new Error("tracing should be on");
-    const policy = createTelemetryPolicy(tracing, source);
-    await expect(source.traceContent()).rejects.toBeInstanceOf(
-      InstallationConfigUnavailableError,
-    );
-    expect(await policy.claim("full")).toMatchObject({
-      enabled: true,
-      content_mode: "metadata",
-      content_max_bytes: 1,
-    });
-    expect(await policy.contentMode("full")).toBe("metadata");
+    expect((await source.ingestSizes()).maxRequestBytes).toBe(1024);
   });
 
   test("a saved value that breaks the key's rule blocks the key instead of running on the default", async () => {
@@ -811,18 +690,12 @@ describe("migrateStep", () => {
     const client = await migratedPGlite();
     try {
       const db = drizzle(client, { schema }) as unknown as schema.Database;
-      // An old variable carried no more gets its key no row; one still
-      // carried does.
-      await migrateStep(
-        db,
-        { TRACE_CONTENT_MODE: "metadata", TRACE_CONTENT_MAX_BYTES: "1000" },
-        false,
-      );
+      // An old variable still set gets its key no row.
+      expect(
+        await migrateStep(db, { TRACE_CONTENT_MODE: "metadata" }, false),
+      ).toEqual(["Ignored removed settings: TRACE_CONTENT_MODE"]);
       const rows = await db.select().from(schema.installationConfig);
-      expect(rows.map(({ key }) => key).sort()).toEqual([
-        "model_rates_carried",
-        "trace_content_mode",
-      ]);
+      expect(rows.map(({ key }) => key)).toEqual(["model_rates_carried"]);
       await db.insert(schema.providerConnections).values(litellm);
       expect(await migrateStep(db, {}, true)).toEqual([]);
     } finally {

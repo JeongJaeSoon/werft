@@ -191,7 +191,8 @@ export function createPostgresChannelIntroductionTurns(
             ci.topic_id,
             (SELECT ${hearsEmoji(sql`sa`)} FROM slack_apps sa
               WHERE sa.app_id = i.app_id AND sa.agent_id = ci.agent_id) AS emoji,
-            coalesce(${heardListen("b")} <> 'free', false) AS quiet,
+            coalesce(b.external_shared OR ${heardListen("b")} <> 'free', false)
+              AS quiet,
             ${noticeLocale(
               sql`(SELECT a.active_release_id FROM agents a WHERE a.id = ci.agent_id)`,
               sql`NULL`,

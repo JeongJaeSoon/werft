@@ -8,6 +8,7 @@ import {
   type WorkerFence,
   type WorkerGateway,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -70,7 +71,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const HASH = "a".repeat(64);
+const HASH = approvalInputHash("Bash", { command: "git status" });
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -162,7 +163,10 @@ async function allowedRequest(
     refusedCall = false,
     decision = "allow",
     channelId,
+    folder,
   }: {
+    /** Where the call was made, as a worker that says so names it. */
+    folder?: string | null;
     /** The request is about a call auto mode refused. */
     refusedCall?: boolean;
     decision?: "allow" | "deny";
@@ -203,6 +207,7 @@ async function allowedRequest(
       kind: "permission",
       tool: "Bash",
       input: { command: "git status" },
+      ...(folder === undefined ? {} : { folder }),
       ...(refusedCall
         ? { classifier: { verdict: "blocked" as const, reason: "Risky" } }
         : {}),
@@ -232,8 +237,13 @@ async function allowedRequest(
       ...(remember ? { remember } : {}),
     },
   });
-  const check = (allow: AllowCheckRequest["allow"], inputHash = HASH) =>
+  const check = (
+    allow: AllowCheckRequest["allow"],
+    inputHash = HASH,
+    madeIn?: string | null,
+  ) =>
     judging.allowCheck(principal, {
+      ...(madeIn === undefined ? {} : { folder: madeIn }),
       ...scope,
       turn_id: turnId,
       allow,
@@ -689,6 +699,28 @@ describe("a grant judged again on /allow-check", () => {
     await grantIt();
     expect(await check("grant", "b".repeat(64))).toEqual({ allowed: false });
     expect(await check("grant")).toEqual({ allowed: true });
+  });
+
+  test("a grant allows the call only in the folder its person was shown; one for a place outside the workspace, nowhere", async () => {
+    const shown = await allowedRequest(undefined, { folder: "api" });
+    await shown.grantIt();
+    for (const madeIn of ["web", ".", null, undefined]) {
+      expect(await shown.check("grant", HASH, madeIn)).toEqual({
+        allowed: false,
+      });
+    }
+    expect(await shown.check("grant", HASH, "api")).toEqual({ allowed: true });
+
+    const outside = await allowedRequest(undefined, { folder: null });
+    await outside.grantIt();
+    expect(await outside.check("grant", HASH, null)).toEqual({
+      allowed: false,
+    });
+
+    // Kept for the session, the allow is of its rules, wherever the call is.
+    const kept = await allowedRequest("session", { folder: "api" });
+    await kept.grantIt();
+    expect(await kept.check("grant", HASH, "web")).toEqual({ allowed: true });
   });
 
   test("a grant written for another turn allows nothing on this one", async () => {

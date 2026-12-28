@@ -19,8 +19,10 @@ import {
   CUT_OFF_INPUT_LINE,
   OUTSIDE_UNKNOWN_LINE,
   START_OVER_LINE,
+  WENT_ON_LINE,
 } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
+import { continuesFromSave } from "./cut-turn-wait.ts";
 
 /**
  * A session that stopped before it answered anything goes on with a person's
@@ -84,7 +86,7 @@ const stateOf = async (tx: Database, session: LifecycleSession) => {
   return {
     admission: row.admissionState,
     turns: await turnsOf(tx, session),
-    ...(await availableActions(tx, row, 0)),
+    ...(await availableActions(tx, row, 0, await continuesFromSave(tx, row))),
   };
 };
 
@@ -163,25 +165,19 @@ test("a session left stopped, its interrupted turn never saved, says so and wait
   }));
 
 test.each(["failed", "interrupted"] as const)(
-  "a session with a saved answer keeps that context when its last turn %s: no message is offered, and one sent is refused",
+  "a session with a saved answer keeps that context when its last turn %s: it goes on from there with the next message, and that turn is not run again",
   (status) =>
     inScene(
-      [
-        ...RUNS,
-        "turn_ended",
-        "input",
-        "input_taken",
-        "turn_failed",
-        "worker_gone",
-      ],
-      async (tx, session) => {
+      [...RUNS, "turn_ended", "input", "input_taken", "turn_failed"],
+      async (tx, ran) => {
         // Set by hand: what interrupts a turn saves it as well.
         await tx
           .update(turns)
           .set({ status })
           .where(
-            and(eq(turns.sessionId, session.sessionId), eq(turns.sequence, 2)),
+            and(eq(turns.sessionId, ran.sessionId), eq(turns.sequence, 2)),
           );
+        const session = await then(tx, ran, "worker_gone");
         const context = async () => {
           const row = await lifecycle.rowOf(tx, session.sessionId);
           return {
@@ -192,18 +188,19 @@ test.each(["failed", "interrupted"] as const)(
         };
         const before = await stateOf(tx, session);
         expect(before).toMatchObject({
-          admission: "recovery_required",
+          admission: "active",
           stopped_before_answer: null,
+          turns: ["completed: first input", `${status}: more`],
         });
-        expect(before.available_actions).not.toContain("message");
-        expect(await context()).toEqual({
-          saved: 0,
-          resetTurn: null,
-          resetCheckpoint: null,
-        });
-        const sent = await lifecycle.fire(tx, "input", session);
-        expect(sent.observed?.refused).not.toBeNull();
-        expect(await stateOf(tx, session)).toEqual(before);
+        expect(before.available_actions).toContain("message");
+        const next = await handedOver(tx, await then(tx, session, "input"));
+        expect(next.text).toStartWith(WENT_ON_LINE);
+        expect(next.text).toEndWith("more");
+        expect(await turnsOf(tx, session)).toEqual([
+          "completed: first input",
+          `${status}: more`,
+          "running: more",
+        ]);
         expect(await context()).toEqual({
           saved: 0,
           resetTurn: null,

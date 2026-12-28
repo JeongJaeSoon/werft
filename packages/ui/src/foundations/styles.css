@@ -6,9 +6,22 @@
 
 @import "./fonts.css";
 @import "./tokens.css";
+@import "./character.css";
 
 /* Rules live in the `werft` layer; tokens.css explains its place in the cascade. */
 @layer werft {
+  /* Lengths, so the edge fade below can move between two of them. */
+  @property --werft-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+  @property --werft-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+
   /*
    * Widths here are outer widths. Without this, the dialog's padding and
    * border pushed its 360px cap out to 378px and scrolled the page sideways —
@@ -118,6 +131,92 @@
     color: var(--werft-color-subtle-foreground);
   }
 
+  /*
+   * A table on the page (TableContainer without `framed`) hangs its edge
+   * padding outside the words, so a row's ground has round ends there while
+   * the words keep the title's edge. The thin line under a row is drawn, not a
+   * border, so it can end where the words end, and it gives way to a ground on
+   * either side of it. A phone's stacked rows keep their own line (table.tsx).
+   * A card whose table goes edge to edge sets --werft-table-line-inset and
+   * --werft-table-row-radius to 0.
+   */
+  @media (min-width: 48rem) {
+    [data-slot="table-container"]:not([data-framed])
+      > [data-slot="table"]
+      > :is(thead, tbody)
+      > tr {
+      > :is(th, td) {
+        border-bottom-color: transparent;
+        background-image: linear-gradient(
+          var(--werft-color-border),
+          var(--werft-color-border)
+        );
+        background-position: 0 100%;
+        background-repeat: no-repeat;
+        background-size: 100% 1px;
+      }
+      > :first-child {
+        background-position-x: var(
+          --werft-table-line-inset,
+          var(--werft-table-padding-x)
+        );
+      }
+      > :last-child {
+        background-size: calc(
+            100% -
+            var(--werft-table-line-inset, var(--werft-table-padding-x))
+          )
+          1px;
+      }
+      > :only-child {
+        background-position: 50% 100%;
+        background-size: calc(
+            100% -
+            2 *
+            var(--werft-table-line-inset, var(--werft-table-padding-x))
+          )
+          1px;
+      }
+      > td:first-child {
+        border-start-start-radius: var(
+          --werft-table-row-radius,
+          var(--werft-radius-row)
+        );
+        border-end-start-radius: var(
+          --werft-table-row-radius,
+          var(--werft-radius-row)
+        );
+      }
+      > td:last-child {
+        border-start-end-radius: var(
+          --werft-table-row-radius,
+          var(--werft-radius-row)
+        );
+        border-end-end-radius: var(
+          --werft-table-row-radius,
+          var(--werft-radius-row)
+        );
+      }
+    }
+    [data-slot="table-container"]:not([data-framed])
+      > [data-slot="table"]
+      > tbody
+      > :is(tr:hover, tr:has(+ tr:hover), tr:last-child)
+      > td {
+      background-image: none;
+    }
+  }
+  /* As wide as the detail panel's column needs: only there is a row picked. */
+  @container (min-width: 70rem) {
+    [data-slot="table-container"]:not([data-framed])
+      > [data-slot="table"]
+      > tbody
+      > :is(tr[data-selected], tr:has(+ tr[data-selected]))
+      > td {
+      background-image: none;
+    }
+  }
+
   .werft-visually-hidden {
     position: absolute;
     width: 1px;
@@ -219,9 +318,9 @@
     flex-direction: column;
     gap: var(--werft-space-2);
     padding: var(--werft-space-4);
-    border: 1px solid var(--werft-color-border);
     border-radius: var(--werft-radius-card);
     background: var(--werft-color-surface);
+    box-shadow: var(--werft-shadow-card);
     font-family: var(--werft-font-sans);
     color: var(--werft-color-foreground);
     font-size: var(--werft-text-sm);
@@ -387,7 +486,7 @@
   .werft-state__title {
     margin: 0;
     color: var(--werft-color-foreground);
-    font-size: var(--werft-text-label);
+    font-size: var(--werft-text-sm);
     font-weight: var(--werft-weight-medium);
   }
 
@@ -488,7 +587,6 @@
     overflow-y: auto;
     padding: var(--werft-space-4);
     transform: translate(-50%, -50%);
-    border: 1px solid var(--werft-color-border);
     border-radius: var(--werft-radius-card);
     background: var(--werft-color-surface);
     box-shadow: var(--werft-shadow-pop);
@@ -502,8 +600,8 @@
 
   .werft-dialog__title {
     margin: 0;
-    font-size: var(--werft-text-label);
-    font-weight: var(--werft-weight-medium);
+    font-size: var(--werft-text-sm);
+    font-weight: var(--werft-weight-strong);
   }
 
   .werft-dialog__consequence {
@@ -542,6 +640,265 @@
     from {
       opacity: 0;
       transform: translate(-50%, calc(-50% + var(--werft-space-2)));
+    }
+  }
+
+  /*
+   * Tabs wider than a phone fade at an edge with more past it. With nothing to
+   * slide the timeline is inactive, so nothing fades; a browser without scroll
+   * timelines draws them plain.
+   */
+  @media (width < 48rem) {
+    @supports (animation-timeline: scroll(self inline)) {
+      [data-slot="tabs-list"][data-variant="line"],
+      [data-slot="link-tabs"] {
+        mask-image: linear-gradient(
+          to right,
+          transparent,
+          var(--werft-color-foreground) var(--werft-fade-start),
+          var(--werft-color-foreground) calc(100% - var(--werft-fade-end)),
+          transparent
+        );
+        animation: werft-edge-fade linear both;
+        animation-timeline: scroll(self inline);
+      }
+    }
+  }
+
+  @keyframes werft-edge-fade {
+    from {
+      --werft-fade-start: 0px;
+      --werft-fade-end: var(--werft-space-6);
+    }
+    10%,
+    90% {
+      --werft-fade-start: var(--werft-space-6);
+      --werft-fade-end: var(--werft-space-6);
+    }
+    to {
+      --werft-fade-start: var(--werft-space-6);
+      --werft-fade-end: 0px;
+    }
+  }
+
+  /*
+   * A stacked row (table.tsx) on a phone opens wherever it is pressed: the
+   * link or plain button that names it, in its first cell, reaches over the
+   * whole row, and what else can be pressed in the row lies above it. A second
+   * link beside the name says so with `z-1`.
+   */
+  @media (width < 48rem) {
+    [data-stack] tr {
+      position: relative;
+    }
+    /* Words end in "…" sideways; a small link's 44px reaches out up and down. */
+    [data-stack] td:not([data-keep]) {
+      overflow: clip visible;
+    }
+    [data-stack] td :is(a[href], button, [data-slot="switch"]) {
+      position: relative;
+      z-index: 2;
+    }
+    [data-stack]
+      td:first-child
+      :is(
+        a[href],
+        button:not([role], [aria-haspopup], [data-werft-button])
+      ):not(.z-1, [data-slot="table-summary"] *) {
+      position: static;
+
+      &::after {
+        content: "";
+        position: absolute;
+        z-index: 1;
+        inset: 0;
+        height: auto;
+        transform: none;
+      }
+    }
+
+    /* A choice and its words, one of a list: a thumb apart from the next. */
+    [data-slot="field"][data-orientation="horizontal"]:has(
+        > :is([role="checkbox"], [role="radio"])
+      ) {
+      min-height: 2.75rem;
+    }
+    [data-slot="radio-group"]:has(> [data-slot="field"]) {
+      row-gap: 0;
+    }
+  }
+
+  /*
+   * Windows on a phone ------------------------------------------------------
+   * Every dialog and sheet, whatever its own classes say: what is done rises
+   * from the bottom, as tall as what is in it; what is looked at covers the
+   * screen. The behaviour is in phone-window.ts.
+   */
+  @media (width < 48rem) {
+    [data-phone-window] {
+      --werft-window-foot: max(
+        var(--werft-space-4),
+        env(safe-area-inset-bottom, 0px)
+      );
+      inset: auto 0 0;
+      width: 100%;
+      max-width: none;
+      max-height: calc(100dvh - var(--werft-space-6));
+      margin: 0;
+      padding-bottom: var(--werft-window-foot);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      /* What takes the focus scrolls clear of the head and the buttons. */
+      scroll-padding-block: 4rem 5.5rem;
+      transform: none;
+      border-radius: var(--werft-radius-sheet) var(--werft-radius-sheet) 0 0;
+      outline: none;
+    }
+    [data-phone-window="sheet"] {
+      animation: werft-sheet-in var(--werft-motion-slow)
+        var(--werft-motion-ease-panel);
+    }
+    [data-phone-window="page"] {
+      display: flex;
+      flex-direction: column;
+      inset: 0;
+      height: 100dvh;
+      max-height: none;
+      padding-top: 0;
+      border-radius: 0;
+      animation: werft-page-in var(--werft-motion-normal)
+        var(--werft-motion-ease-panel);
+    }
+    [data-phone-window="page"] > * {
+      flex: none;
+    }
+    [data-phone-window="sheet"][data-keyboard] {
+      bottom: var(--werft-keyboard);
+      height: calc(var(--werft-seen) - var(--werft-space-2));
+      max-height: calc(var(--werft-seen) - var(--werft-space-2));
+      animation: none;
+    }
+    /* One window at a time: the one it came from waits, with what is in it. */
+    [data-phone-window][data-covered],
+    [data-slot="dialog-overlay"]:has(+ [data-covered]) {
+      visibility: hidden;
+    }
+    [data-phone-window] textarea {
+      resize: none;
+    }
+
+    [data-slot="window-back"] {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: var(--werft-space-1);
+      min-height: 3.5rem;
+      margin-inline: calc(-1 * var(--werft-space-4));
+      padding-inline: var(--werft-space-1) var(--werft-space-4);
+      background: var(--werft-color-surface);
+    }
+
+    /* A window with nothing to cancel: the title keeps clear of its ×. */
+    [data-slot="window-close"] {
+      position: absolute;
+      top: var(--werft-space-1);
+      right: var(--werft-space-1);
+    }
+    [data-phone-window]:has(> [data-slot="window-close"])
+      > [data-slot="dialog-header"] {
+      padding-right: var(--werft-space-8);
+    }
+
+    /* The buttons stay at the window's foot while what is above scrolls. */
+    [data-phone-window]
+      :is(
+        [data-slot="dialog-footer"],
+        [data-window-foot],
+        [data-window-body] [data-window-answers]
+      ) {
+      position: sticky;
+      bottom: calc(-1 * var(--werft-window-foot));
+      z-index: 2;
+      display: flex;
+      flex-flow: row wrap;
+      gap: var(--werft-space-2);
+      margin: auto calc(-1 * var(--werft-space-4))
+        calc(-1 * var(--werft-window-foot));
+      padding: var(--werft-space-3) var(--werft-space-4)
+        var(--werft-window-foot);
+      background: var(--werft-color-surface);
+    }
+    [data-phone-window="page"]
+      :is(
+        [data-slot="dialog-footer"],
+        [data-window-foot],
+        [data-window-body] [data-window-answers]
+      ) {
+      border-top: 1px solid var(--werft-color-border);
+    }
+    /*
+     * What is opened to be answered (`data-window-body`): the answers stand at
+     * the foot, wherever the column beside a wide list has them. The parts
+     * between the two lay nothing out, so all is one column.
+     */
+    [data-phone-window="page"] > [data-window-body] {
+      flex: 1 0 auto;
+    }
+    [data-phone-window] [data-window-body] [data-window-part] {
+      display: contents;
+    }
+    [data-phone-window] [data-window-body] [data-window-answers] {
+      order: 1;
+      flex-flow: column nowrap;
+    }
+    /* What was typed or refused is read above the buttons. */
+    [data-phone-window] [data-window-body] [data-window-buttons] {
+      order: 1;
+      width: 100%;
+
+      & > div {
+        flex: 1 1 auto;
+        align-items: stretch;
+      }
+    }
+    [data-phone-window] [data-window-body] [data-window-answers] button,
+    [data-phone-window] [data-window-body] [data-window-answers] a {
+      &[data-werft-button] {
+        flex: 1 1 auto;
+        align-self: stretch;
+        height: 2.75rem;
+      }
+    }
+    /* Its arrow at the top closes it already. */
+    [data-phone-window="page"] [data-slot="dialog-footer"][data-close-only] {
+      display: none;
+    }
+    [data-phone-window]
+      :is([data-slot="dialog-footer"], [data-window-foot])
+      > [data-werft-button] {
+      flex: 1 1 auto;
+      height: 2.75rem;
+    }
+    [data-phone-window]
+      :is([data-slot="dialog-footer"], [data-window-foot])
+      > [data-werft-button][data-variant="ghost"] {
+      box-shadow: var(--werft-shadow-control);
+      color: var(--werft-color-foreground);
+    }
+  }
+
+  @keyframes werft-sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes werft-page-in {
+    from {
+      opacity: 0;
+      transform: translateX(var(--werft-space-6));
     }
   }
 
@@ -611,7 +968,11 @@
     .werft-button__spinner,
     .werft-skeleton[data-animated="true"] .werft-skeleton__bar,
     .werft-dialog__overlay,
-    .werft-dialog {
+    .werft-dialog,
+    [data-phone-window="sheet"],
+    [data-phone-window="page"],
+    [data-slot="tabs-list"][data-variant="line"],
+    [data-slot="link-tabs"] {
       animation: none;
     }
 

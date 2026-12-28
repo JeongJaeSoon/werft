@@ -1,0 +1,32 @@
+import type { NextInputResponse, SessionId } from "@werft-ai/contracts";
+import { memoryOnWire } from "./memory-wire.ts";
+import type { WorkerSessionFiles } from "./ports/session-files.ts";
+import type { DeliveredInput } from "./ports/worker-unit-of-work.ts";
+
+type TurnTold = Pick<
+  NonNullable<NextInputResponse["input"]>,
+  "files" | "clock_note" | "memory_access" | "memory_folder"
+>;
+
+/**
+ * What a turn is handed beside its message: its files, the time now, and what
+ * it may do with the agent's memory.
+ */
+export async function turnTold(
+  deps: {
+    sessionFiles?: WorkerSessionFiles;
+    clockNote?: (sessionId: string, turnId: string) => Promise<string>;
+  },
+  sessionId: string,
+  input: DeliveredInput,
+): Promise<TurnTold> {
+  const [files, clock] = await Promise.all([
+    deps.sessionFiles?.upToTurn(sessionId as SessionId, Number(input.turnId)),
+    deps.clockNote?.(sessionId, input.turnId),
+  ]);
+  return {
+    ...memoryOnWire(input),
+    ...(files?.length ? { files } : {}),
+    ...(clock === undefined ? {} : { clock_note: clock }),
+  };
+}

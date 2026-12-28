@@ -17,7 +17,7 @@ export const sessionRestartsKo = {
   "session.restart.wait.unknown": "알 수 없음",
   "session.restart.on.pr_checks": "CI가 끝나면",
   "session.restart.on.pr_review": "리뷰가 달리면",
-  "session.restart.on.pr_merged": "머지되면",
+  "session.restart.on.pr_merged": "병합되면",
   "session.restart.on.slack_reply": "스레드에 답글이 오면",
   "session.restart.on.time": "한 번 다시 보기",
   "session.restart.followUp": "스레드 다시 확인",
@@ -28,7 +28,7 @@ export const sessionRestartsKo = {
   "session.restart.block.past": "기한이 지나 다시 걸 수 없습니다",
   "session.restart.block.pastLook": "볼 때가 지나 다시 걸 수 없습니다",
   "session.restart.block.pull_request_closed":
-    "이미 머지되거나 닫힌 PR이라 다시 걸 수 없습니다",
+    "이미 병합되거나 닫힌 PR이라 다시 걸 수 없습니다",
   "session.restart.block.taken": "같은 것을 이미 기다리고 있습니다",
   "session.restart.block.note_deleted":
     "이어서 할 일을 적은 메모가 지워져 다시 걸 수 없습니다",

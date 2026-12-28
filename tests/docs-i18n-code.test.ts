@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { readDocsPage } from "./docs-page.ts";
 import destinations from "./fixtures/self-hosting-language-status.json";
 import approvedPages from "./fixtures/self-hosting-pages.json";
 
@@ -46,7 +47,7 @@ function pageBlocks(name: string, locale?: string): string[] {
       entry.locales[locale as "en" | "ja"] === "fallback",
   );
   const source = fallback ? `${name}.mdx` : file;
-  return fencedBlocks(readFileSync(join(docsRoot, source), "utf8"));
+  return fencedBlocks(readDocsPage(join(docsRoot, source)));
 }
 
 describe("translated pages keep the Korean code blocks", () => {

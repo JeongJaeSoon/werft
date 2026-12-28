@@ -41,6 +41,8 @@ const METHODS: Record<
   getRepository: "read",
   getBranchHead: "read",
   hasBranch: "read",
+  history: "read",
+  pullRequestsOpenedFrom: "read",
   readTree: "read",
   readBlob: "read",
   findPullRequestForBranch: "read",

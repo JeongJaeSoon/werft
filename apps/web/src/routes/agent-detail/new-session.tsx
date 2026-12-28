@@ -486,11 +486,11 @@ export function NewSessionButton({
                     buttonVariants({ variant: "outline", size: "sm" }),
                     "border-border-strong",
                   )
-                : buttonVariants()
+                : buttonVariants({ variant: "outline" })
           }
           reason={reason}
         >
-          {inBand ? <SquarePen aria-hidden="true" /> : null}
+          {continuing ? null : <SquarePen aria-hidden="true" />}
           {t(
             continuing
               ? "agent.newSession.continue"

@@ -15,6 +15,8 @@ import {
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 
 import type { WorkerTimeouts } from "./config.ts";
+import { createConsoleLogger } from "./console-logger.ts";
+import { createWorkerLogLines } from "./telemetry/log-lines.ts";
 import {
   createIngestTelemetry,
   type TelemetryFactory,
@@ -70,8 +72,6 @@ function recording() {
     const tracer = createOtelTracer({
       serviceName: "werft-worker",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       resourceAttributes: {
         "werft.execution_id": execution.id,
         "werft.attempt_id": claim.attempt_id,
@@ -528,6 +528,45 @@ describe("WorkerHost spans", () => {
     await until(() => bodies.length > 0, "the ingest post");
 
     expect(bodies.join("")).toContain("from the adapter");
+  });
+
+  test("[보안] the process's log lines go where its spans go, from before the claim to the end, without a word that was said", async () => {
+    const run = new ScriptedRun();
+    answerEvery(run, "from the adapter");
+    const asked: { url: string; authorization: string; body: string }[] = [];
+    const { lines, forward } = createWorkerLogLines();
+    const logger = createConsoleLogger({ write: () => {}, forward });
+    logger.info("worker.started", { message: "said before the claim" });
+    const factory = createIngestTelemetry({
+      requestTimeoutMs: 1_000,
+      logLines: lines,
+      fetch: async (url, init) => {
+        const headers = new Headers(init.headers);
+        asked.push({
+          url,
+          authorization: headers.get("authorization") ?? "",
+          body: String(init.body),
+        });
+        return new Response(null, { status: 200 });
+      },
+    });
+    const { gateway, worker } = build(run, ON, factory);
+    gateway.enqueue("hi");
+    await worker.runLoop();
+    logger.error("worker.after", { message: "after the end" });
+    const logs = asked.filter(({ url }) => url.endsWith("/v1/logs"));
+    expect(logs.length).toBeGreaterThan(0);
+    const body = logs.map((one) => one.body).join("");
+    expect(body).toContain('"event":"worker.started"');
+    expect(body).not.toContain("said before the claim");
+    expect(body).not.toContain("worker.after");
+    expect(new Set(logs.map((one) => one.authorization))).toEqual(
+      new Set(
+        asked
+          .filter(({ url }) => url.endsWith("/v1/traces"))
+          .map((one) => one.authorization),
+      ),
+    );
   });
 
   test("a telemetry factory or session that throws costs the spans, not the turns", async () => {

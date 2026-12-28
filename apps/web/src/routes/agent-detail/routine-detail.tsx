@@ -28,7 +28,6 @@ import {
   Alert,
   AlertActions,
   AlertDescription,
-  Badge,
   Button,
   ConfirmDialog,
   DangerZone,
@@ -121,6 +120,7 @@ const RUN_STATE_UNKNOWN: StateView = {
 const PAUSED_REASON = {
   person: "agent.routines.paused.person",
   managing_team_changed: "agent.routines.paused.managing_team_changed",
+  channel_shared: "agent.routines.paused.channel_shared",
   misses: "agent.routines.paused.misses",
   ignored: "agent.routines.paused.ignored",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
@@ -225,6 +225,7 @@ function RoutinePage({
       people={pages.data?.pages[0]?.people}
       month={pages.data?.pages[0]?.this_month}
       runs={pages.data?.pages.flatMap((page) => page.runs) ?? []}
+      runsTotal={pages.data?.pages[0]?.runs_total}
       runsState={pages}
     />
   );
@@ -330,6 +331,7 @@ function RoutineView({
   people,
   month,
   runs,
+  runsTotal,
   runsState,
 }: {
   readonly agent: Agent;
@@ -338,6 +340,7 @@ function RoutineView({
   /** None for a `task` routine, nor from an older server. */
   readonly month: RoutineDetail["this_month"];
   readonly runs: readonly RoutineRun[];
+  readonly runsTotal: number | undefined;
   readonly runsState: {
     readonly error: Error | null;
     readonly hasNextPage: boolean;
@@ -457,6 +460,7 @@ function RoutineView({
           ? t("slack.home")
           : t("agent.routines.place.home", { channel: channelOf(home) })}
       </span>
+      <span>{t("agent.routines.place.inbox")}</span>
       <Text variant="meta" className="whitespace-normal">
         {t("agent.routines.place.homeWhy")}
       </Text>
@@ -739,6 +743,15 @@ function RoutineView({
       ) : null}
       <Section
         title={t("agent.routines.runs")}
+        badge={
+          // An older server does not count them.
+          runsTotal === undefined ? undefined : (
+            <ItemCount
+              count={runsTotal.toLocaleString(locale)}
+              countLabel={undefined}
+            />
+          )
+        }
         description={t(
           routine.kind === "look_around"
             ? "agent.routines.detail.runsAbout.look_around"
@@ -908,9 +921,8 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
   return (
     <>
       <RowLines>
-        <span className="flex min-w-0 items-start gap-2 font-medium">
-          <Badge>{t("agent.routines.proposals.kind")}</Badge>
-          <span className="min-w-0 wrap-anywhere">{proposal.title}</span>
+        <span className="min-w-0 font-medium wrap-anywhere">
+          {proposal.title}
         </span>
         <Text variant="meta" className="whitespace-normal wrap-anywhere">
           <TableTime value={proposal.opened_at} locale={locale} />

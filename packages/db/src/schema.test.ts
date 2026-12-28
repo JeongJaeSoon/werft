@@ -9,6 +9,7 @@ import {
   RECEIPT_STATUS_VALUES,
   SESSION_STATUS_VALUES,
 } from "@werft-ai/contracts";
+import { SURFACE_OUTBOX_KIND_VALUES } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
@@ -50,6 +51,36 @@ describe("database schema", () => {
   test("uses the contract admission and receipt status values", () => {
     expect(admissionState.enumValues).toEqual([...ADMISSION_STATE_VALUES]);
     expect(receiptStatus.enumValues).toEqual([...RECEIPT_STATUS_VALUES]);
+  });
+
+  test("the Slack outbox takes a row of every kind and of no other", async () => {
+    const { client } = await migratedDatabase();
+    // The rows a post names are not what is under test.
+    await client.exec("SET session_replication_role = replica");
+    const post = (kind: string) =>
+      client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+           installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+           slack_user_id, input_id, progress_key, conversation_turn_id)
+         VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+           gen_random_uuid(), gen_random_uuid(), $1::text, 'C0ROOM',
+           CASE WHEN $1 = 'channel_introduction' THEN '' ELSE '1.1' END,
+           '{"text":"x"}', $1,
+           CASE WHEN $1 = 'notice' THEN 'U0PERSON' END,
+           CASE WHEN $1 = 'input_mirror' THEN gen_random_uuid() END,
+           CASE WHEN $1 IN ('progress', 'handoff_line') THEN 'line' END,
+           CASE WHEN $1 IN ('conversation_reply', 'task_proposal',
+             'routine_proposal') THEN gen_random_uuid() END)`,
+        [kind],
+      );
+    for (const kind of SURFACE_OUTBOX_KIND_VALUES) await post(kind);
+    const { rows } = await client.query<{ kind: string }>(
+      "SELECT kind FROM slack_outbox",
+    );
+    expect(rows.map(({ kind }) => kind).sort()).toEqual(
+      [...SURFACE_OUTBOX_KIND_VALUES].sort(),
+    );
+    await expect(post("other")).rejects.toThrow("slack_outbox_kind_check");
   });
 
   test("grants hold only actions the contract defines", () => {
@@ -211,11 +242,13 @@ describe("database schema", () => {
       "inbound_events",
       "installation_component_addresses",
       "installation_config",
+      "installation_host_addresses",
       "invites",
       "isolation_checks",
       "judgment_batches",
       "judgment_buffer_overflows",
       "judgment_channel_tallies",
+      "key_custody",
       "launch_plans",
       "linked_accounts",
       "login_methods",
@@ -233,6 +266,7 @@ describe("database schema", () => {
       "memory_derivations",
       "memory_documents",
       "memory_dropped_paths",
+      "memory_folders",
       "memory_harvest_answers",
       "memory_harvest_refusals",
       "memory_index_lines",
@@ -247,9 +281,14 @@ describe("database schema", () => {
       "model_call_day_places",
       "model_call_day_sums",
       "model_calls",
+      "monitoring_connections",
+      "monitoring_metric_turns",
+      "monitoring_signal_states",
       "neutral_field_progress",
       "no_approver_notices",
       "outcome_refresh_quotas",
+      "package_advisory_list",
+      "package_versions",
       "password_resets",
       "pending_deletion_records",
       "pending_requests",
@@ -287,15 +326,19 @@ describe("database schema", () => {
       "session_forks",
       "session_links",
       "session_model_usage",
+      "session_opened_files",
       "session_outcomes",
+      "session_package_versions",
       "session_pre_metering_cost",
       "session_progress_notes",
       "session_pushes",
       "session_repository_attachments",
       "session_repository_commands",
       "session_repository_pins",
+      "session_sent_files",
       "session_share_targets",
       "session_shares",
+      "session_signal_windows",
       "session_stops",
       "session_title_requests",
       "session_unread_files",
@@ -315,6 +358,7 @@ describe("database schema", () => {
       "slack_config_tokens",
       "slack_emoji_asks",
       "slack_finish_tells",
+      "slack_held_files",
       "slack_inbound_events",
       "slack_install_states",
       "slack_installations",
@@ -336,6 +380,7 @@ describe("database schema", () => {
       "task_proposal_sources",
       "task_proposals",
       "task_thread_mirrors",
+      "telemetry_sender_tokens",
       "thread_personal_sessions",
       "tool_call_audits",
       "tool_call_days",
@@ -344,6 +389,7 @@ describe("database schema", () => {
       "tool_calls",
       "tool_descriptions",
       "turn_continuations",
+      "turn_failed_totals",
       "turn_settled_totals",
       "turns",
       "unassigned_sessions",

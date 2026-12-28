@@ -18,9 +18,7 @@ import {
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
-  formatElapsed,
   formatRelativeTime,
-  ItemCount,
   MoreLink,
   Section,
   Text,
@@ -34,6 +32,7 @@ import {
   scopedKey,
 } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
+import { useInstallationStatusRead } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   SLACK_APPROVALS_PATH,
@@ -43,7 +42,6 @@ import {
 import { useSlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useInboxCount } from "../components/work-nav.tsx";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
-import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
 import { expiryState } from "./api-keys.tsx";
 import {
   openEgressRequestsQuery,
@@ -92,11 +90,20 @@ export function useAgentCosts() {
 /**
  * The longest wait and how many sessions have waited long. Both stay unknown
  * unless one page holds every waiting session and every list answered: a
- * partial read would name the wrong request.
+ * partial read would name the wrong request. With `agentId`, that agent's alone.
  */
-export function useWaits(now: number, live = true) {
+export function useWaits(now: number, live = true, agentId?: string) {
   const { client } = useWerft();
-  const waiting = useQuery(waitingSessionsQuery(client));
+  const waiting = useQuery({
+    ...waitingSessionsQuery(client),
+    select: (page) =>
+      agentId === undefined
+        ? page
+        : {
+            ...page,
+            items: page.items.filter((item) => item.agent?.id === agentId),
+          },
+  });
   // A failed refetch keeps the old page in data, so it must have succeeded.
   const complete = waiting.isSuccess && waiting.data.next_cursor === null;
   return useQueries({
@@ -203,6 +210,7 @@ export function useHomeTodos(now: number, live = true) {
   const egressRead = useQuery(openEgressRequestsQuery(client, manages));
   const limits = useInstallationLimits(operator);
   const overdue = useSlackOverduePurges();
+  const installation = useInstallationStatusRead();
   const connections = useQuery(
     settingsConnectionsQuery(
       client,
@@ -282,6 +290,26 @@ export function useHomeTodos(now: number, live = true) {
       ),
     });
 
+  const keyTrouble =
+    manages && !installation.isError
+      ? installation.data?.key_service_trouble
+      : undefined;
+  if (keyTrouble)
+    todos.push({
+      id: "key-service",
+      title: t("home.todo.keyService"),
+      note: t("home.todo.keyServiceSince", {
+        since: formatRelativeTime(keyTrouble.since, locale, now, {
+          inSentence: true,
+        }),
+      }),
+      link: (
+        <Link to="/settings/workspace/model-connections">
+          {t("home.todo.toConnections")}
+        </Link>
+      ),
+    });
+
   for (const { id, state, refusals = [] } of connections.isError
     ? []
     : (connections.data?.items ?? [])) {
@@ -314,9 +342,7 @@ export function useHomeTodos(now: number, live = true) {
     todos.push({
       id: "stale-wait",
       title: t("home.todo.staleWait", { count: waits.stale }),
-      note: t("home.todo.staleWaitNote", {
-        age: formatElapsed(waits.oldest, locale, now),
-      }),
+      note: t("home.todo.staleWaitNote"),
       link: (
         <Link to="/sessions" search={{ status: "needs_input" }}>
           {t("home.todo.toSessions")}
@@ -344,11 +370,7 @@ export function useHomeTodos(now: number, live = true) {
       note: t("home.todo.note", {
         agent: names,
         effect: knownCodeLabel(t, "home.todo.effect", action, {
-          // Korean marks the name as the object with a particle it decides.
-          agent:
-            locale === "ko"
-              ? `${agent.name}${objectParticle(agent.name)}`
-              : agent.name,
+          agent: agent.name,
         }),
       }),
       link:
@@ -434,10 +456,7 @@ export function useHomeTodos(now: number, live = true) {
             ? "home.todo.budgetOut"
             : "home.todo.budgetStopped",
         {
-          agent:
-            locale === "ko"
-              ? `${agent.name}${subjectParticle(agent.name)}`
-              : agent.name,
+          agent: agent.name,
           percent: Math.floor((spent / limit) * 100),
         },
       ),
@@ -594,6 +613,7 @@ export function useHomeTodos(now: number, live = true) {
     keys,
     linked,
     overdue.read,
+    installation,
     connections,
     costs,
     alerts,
@@ -640,21 +660,8 @@ export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
   const { todos, unread, pending, morePages } = list;
   const complete = !morePages.sessions && !morePages.agents;
   return (
-    <Section
-      className="min-w-0"
-      title={t("home.todo.title")}
-      badge={
-        <ItemCount
-          count={todoCount(list)}
-          countLabel={undefined}
-          tone="attention"
-        />
-      }
-    >
-      <ul
-        aria-label={t("home.todo.title")}
-        className="m-0 list-none divide-y divide-border border-border border-t p-0"
-      >
+    <Section className="min-w-0" title={t("home.todo.title")}>
+      <ul aria-label={t("home.todo.title")} className="m-0 list-none p-0">
         {todos.map((todo) => (
           <li key={todo.id} className="grid min-w-0 gap-1 py-3">
             <Text className="font-medium">{todo.title}</Text>
@@ -705,7 +712,7 @@ export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
           }}
         />
       ) : null}
-      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[var(--werft-radius-control)] bg-surface-sunken px-3 py-2.5">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <Text variant="meta">
           {inbox === undefined
             ? t("home.todo.mine")

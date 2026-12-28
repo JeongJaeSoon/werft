@@ -24,7 +24,7 @@ import {
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests, sessions, turns } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -140,8 +140,8 @@ async function timelineSessionEvents(
   const cursor =
     window.cursor === undefined ? null : decodeTimelineCursor(window.cursor);
   const rows = rowsOf<EventRow>(
-    await db
-      .execute(sql`
+    await withoutJit(db, (tx) =>
+      tx.execute(sql`
       SELECT e.kind, e.id, ${microsecondText(sql`e.at`)} AS at_text,
         e.session_id::text AS session_id,
         ${agentIdOfRelease(sql`e.release_id`)}::text AS agent_id,
@@ -150,8 +150,8 @@ async function timelineSessionEvents(
         (SELECT ${places.servedTitle("s", { db, viewer: window.viewer })} FROM sessions s WHERE s.id = e.session_id) AS session_title
       FROM (${sql.join(branches(db, places, window, cursor), sql` UNION ALL `)}) e
       ORDER BY e.at DESC, e.kind COLLATE "C" DESC, e.id COLLATE "C" DESC
-      LIMIT ${window.limit}`)
-      .catch(rethrowCursorCastError),
+      LIMIT ${window.limit}`),
+    ).catch(rethrowCursorCastError),
   );
   const named = await agentsNamedInSessions(
     db,

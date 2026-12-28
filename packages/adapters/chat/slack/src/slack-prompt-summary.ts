@@ -3,6 +3,7 @@ import {
   type ToolDetailName,
   type ToolVerb,
   type UserLocale,
+  WORKSPACE_ROOT,
 } from "@werft-ai/contracts";
 import type { ToolSummaryContext } from "@werft-ai/platform";
 
@@ -84,7 +85,7 @@ const SLACK_DETAIL_LABELS: Readonly<
 > = {
   ko: {
     change: "바뀌는 것",
-    reason: "까닭",
+    reason: "이유",
     title: "제목",
     openedBy: "연 사람",
   },
@@ -99,6 +100,26 @@ const SLACK_DETAIL_LABELS: Readonly<
     reason: "Why",
     title: "Title",
     openedBy: "Opened by",
+  },
+};
+
+const SLACK_FOLDER_COPY: Readonly<
+  Record<UserLocale, { label: string; root: string; outside: string }>
+> = {
+  ko: {
+    label: "작업 폴더",
+    root: "작업 공간의 맨 위 폴더",
+    outside: "작업 공간 밖",
+  },
+  ja: {
+    label: "作業フォルダ",
+    root: "作業スペースの一番上のフォルダ",
+    outside: "作業スペースの外",
+  },
+  en: {
+    label: "Folder",
+    root: "Top folder of the workspace",
+    outside: "Outside the workspace",
   },
 };
 
@@ -155,15 +176,31 @@ export function summarizeToolRequest(
     // A replacer function: a tool name holding "$&" must stay literal.
     verb = verb.replace(`{${key}}`, () => value);
   }
+  const { folder } = presented;
+  const copy = SLACK_FOLDER_COPY[locale];
+  const details = [
+    ...(folder === undefined
+      ? []
+      : [
+          {
+            label: copy.label,
+            value:
+              folder === null
+                ? copy.outside
+                : folder === WORKSPACE_ROOT
+                  ? copy.root
+                  : folder,
+          },
+        ]),
+    ...(presented.details ?? []).map(({ name, value }) => ({
+      label: SLACK_DETAIL_LABELS[locale][name],
+      value,
+    })),
+  ];
   return {
     verb: clip(verb, VERB_MAX),
     target: presented.target,
     excerpt: presented.excerpt,
-    ...(presented.details && {
-      details: presented.details.map(({ name, value }) => ({
-        label: SLACK_DETAIL_LABELS[locale][name],
-        value,
-      })),
-    }),
+    ...(details.length === 0 ? {} : { details }),
   };
 }

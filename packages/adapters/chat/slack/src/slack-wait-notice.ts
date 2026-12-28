@@ -2,6 +2,7 @@ import {
   SLACK_INTERACTION_ACTIONS,
   SLACK_WAIT_MESSAGES,
   type SlackBlockActionsPayload,
+  type SlackNoticeName,
   type SlackWaitValue,
   slackWaitValueSchema,
   type UserLocale,
@@ -26,11 +27,11 @@ export type WaitTurner = {
 export function slackWaitArmedBlocks(input: {
   locale: UserLocale;
   waitId: WaitId;
-  line: unknown;
+  said: unknown[];
 }): unknown[] {
   const value: SlackWaitValue = { w: input.waitId };
   return [
-    input.line,
+    ...input.said,
     {
       type: "actions",
       elements: [
@@ -43,6 +44,15 @@ export function slackWaitArmedBlocks(input: {
     },
   ];
 }
+
+const TURN_OFF_TELLS = {
+  turned_off: "wait.turned_off",
+  turned_off_at_work: "wait.turned_off",
+  already_ended: "wait.already_ended",
+  unlinked: "wait.not_turned_off",
+  refused: "wait.not_turned_off",
+  unavailable: "wait.not_turned_off",
+} as const satisfies Record<WaitTurnOffResult, SlackNoticeName>;
 
 /**
  * [Turn off], from the service it is pressed in: answered at once, then the
@@ -92,7 +102,10 @@ export function createWaitPress(
       }
       await host.tell(
         pressed,
-        SLACK_WAIT_MESSAGES[locale].told[result],
+        {
+          tells: TURN_OFF_TELLS[result],
+          text: SLACK_WAIT_MESSAGES[locale].told[result],
+        },
         result === "unlinked"
           ? deps.connectUrl
           : // Slack cannot tell an agent's admin apart; the console, where

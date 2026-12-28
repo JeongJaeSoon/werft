@@ -42,81 +42,55 @@ for (const pid of readdirSync("/proc").filter((d) => /^[0-9]+$/.test(d))) {
 console.log(zombies);
 '
 
-# The skill gate's secret scanner (apps/control-host/src/wiring/gitleaks.ts)
-# on the image's own gitleaks: a clean skill has no finding, and a planted
-# token is found although the skill carries the ways gitleaks offers to
-# switch itself off (an allow comment, an ignore file, a config file) and
-# hides copies under names the default config's global allowlist skips
-# (go.sum, a path with gitleaks.toml in it), or text that starts like a
-# binary gitleaks would skip (%PDF-, a zip header, the ISO 9660 mark at
-# byte 32769). The token is made here at run
-# time and never stored; the result must not carry it. Prints how long the
-# first and the second scan took.
-gitleaks_probe='
-const { gitleaksScanner } = await import("/app/apps/control-host/src/wiring/gitleaks.ts");
-const scanner = gitleaksScanner();
+# The secret scanner (apps/control-host/src/wiring/secret-scan.ts) as the image
+# runs it: on the server's thread for a small skill, on a thread of its own for
+# a large one and for a push, whose files are on disk. A clean skill has no
+# finding, and a token made here at run time is found in each, which the
+# answer must not carry. What the scanner heeds in a file is
+# secret-scan.test.ts's. Prints how long the scans took.
+secret_scan_probe='
+const { pushSecretScanner, skillSecretScanner } = await import("/app/apps/control-host/src/wiring/secret-scan.ts");
 const enc = (s) => new TextEncoder().encode(s);
 const alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const value = "gh" + "p_" + Array.from(crypto.getRandomValues(new Uint8Array(36)), (b) => alnum[b % 62]).join("");
-const clean = [{ path: "SKILL.md", bytes: enc("---\nname: s\ndescription: d\n---\nhello\n") }];
-const planted = [
-  ...clean,
-  { path: "scripts/run.sh", bytes: enc(`export TOKEN=${value}\n`) },
-  { path: "scripts/allowed.sh", bytes: enc(`export TOKEN=${value} # gitleaks:allow\n`) },
-  { path: ".gitleaksignore", bytes: enc("scripts/run.sh:github-pat:1\n") },
-  { path: ".gitleaks.toml", bytes: enc("[allowlist]\npaths = [\".*\"]\n") },
-  { path: "refs/go.sum", bytes: enc(`token ${value}\n`) },
-  { path: "scripts/gitleaks.toml", bytes: enc(`token = "${value}"\n`) },
-  { path: "docs/pdf.md", bytes: enc(`%PDF-1.4\nexport TOKEN=${value}\n`) },
-  { path: "docs/zip.md", bytes: enc(`PK${String.fromCharCode(3, 4)}\nexport TOKEN=${value}\n`) },
-  { path: "docs/iso.md", bytes: enc(`${"x".repeat(32769)}CD001\nexport TOKEN=${value}\n`) },
-];
-const timed = async (files) => {
+const value = `ghp_${Array.from(crypto.getRandomValues(new Uint8Array(36)), (b) => alnum[b % 62]).join("")}`;
+const small = { path: "scripts/run.sh", bytes: enc(`export TOKEN=${value}\n`) };
+const large = { path: "docs/long.md", bytes: enc(`${"word ".repeat(100_000)}\nTOKEN=${value}\n`) };
+const onDisk = `/tmp/${crypto.randomUUID()}`;
+await Bun.write(onDisk, large.bytes);
+const skill = skillSecretScanner();
+const push = pushSecretScanner();
+for (const [what, scan, expected] of [
+  ["a clean skill", () => skill.scan([{ path: "SKILL.md", bytes: enc("---\nname: s\ndescription: d\n---\nhello\n") }]), []],
+  ["a small skill", () => skill.scan([small]), [1]],
+  ["a large skill", () => skill.scan([large]), [2]],
+  ["a push", () => push.scan([{ path: large.path, from: onDisk }]), [2]],
+]) {
   const start = performance.now();
-  const result = await scanner.scan(files);
-  return [result, Math.round(performance.now() - start)];
-};
-const [first, firstMs] = await timed(clean);
-const [second, secondMs] = await timed(clean);
-const [found] = await timed(planted);
-for (const r of [first, second]) {
-  if (r.kind !== "scanned" || r.findings.length !== 0) throw new Error("clean skill: " + JSON.stringify(r));
+  const result = await scan();
+  const ms = Math.round(performance.now() - start);
+  if (JSON.stringify(result).includes(value)) throw new Error(`the answer to ${what} carries the token`);
+  const lines = result.kind === "scanned" ? result.findings.map((f) => f.line) : result.reason;
+  if (JSON.stringify(lines) !== JSON.stringify(expected)) throw new Error(`${what}: ${JSON.stringify(result)}`);
+  console.log(`secret scan of ${what}: ${lines.length} found, ${ms} ms`);
 }
-const paths = found.kind === "scanned" ? [...new Set(found.findings.map((f) => f.path))].sort() : [];
-if (JSON.stringify(paths) !== JSON.stringify(["docs/iso.md", "docs/pdf.md", "docs/zip.md", "refs/go.sum", "scripts/allowed.sh", "scripts/gitleaks.toml", "scripts/run.sh"])) {
-  throw new Error("planted token: " + JSON.stringify(found));
-}
-if (JSON.stringify(found).includes(value)) throw new Error("the result carries the token");
-for (const p of ["docs/iso.md", "docs/pdf.md", "docs/zip.md"]) {
-  const lines = found.findings.filter((f) => f.path === p).map((f) => f.line).join();
-  if (lines !== "2") throw new Error(`${p}: line ${lines}, not 2`);
-}
-console.log(`gitleaks scans: first ${firstMs} ms, second ${secondMs} ms; planted token found in ${paths.join(", ")}`);
-// The scan of a push reads the same files off the disk, and binary ones too.
-const { gitleaksPushScanner } = await import("/app/apps/control-host/src/wiring/gitleaks.ts");
-const { mkdtempSync, writeFileSync } = await import("node:fs");
-const dir = mkdtempSync("/tmp/push-");
-const binary = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4, 0, 0xff, 10]), enc(`TOKEN=${value}\n`)]);
-// gitleaks reads 100,000 bytes at a time: this one lies across the first end.
-const long = enc(`${"word ".repeat(19_996)}TOKEN=${value} ${"word ".repeat(20_000)}`);
-const wide = Buffer.from(`\uFEFFfirst\nTOKEN=${value}\n`, "utf16le");
-const others = [["data.bin", binary], ["long.txt", long], ["wide.txt", wide]];
-const pushed = [...planted, ...others.map(([path, bytes]) => ({ path, bytes }))].map(({ path, bytes }, at) => {
-  writeFileSync(`${dir}/${at}`, bytes);
-  return { from: `${dir}/${at}`, path };
-});
-const push = await gitleaksPushScanner().scan(pushed);
-// A skill of the same files is answered the same.
-const skill = await scanner.scan([...planted, ...others.map(([path, bytes]) => ({ path, bytes }))]);
-for (const [what, scan, pathOf] of [["a push", push, (f) => pushed[f.at].path], ["a skill", skill, (f) => f.path]]) {
-  if (JSON.stringify(scan).includes(value)) throw new Error(`the answer to ${what} carries the token`);
-  const holding = scan.kind === "scanned" ? [...new Set(scan.findings.map(pathOf))].sort() : [];
-  if (JSON.stringify(holding) !== JSON.stringify([...paths, ...others.map(([path]) => path)].sort())) {
-    throw new Error(`token in ${what}: ${scan.kind} ${holding.join(", ")}`);
-  }
-  console.log(`the scan of ${what} finds it in ${holding.join(", ")}`);
-}
+process.exit(0);
 '
+
+# The secret filter in every image: it loads and finds a key, its licenses are
+# there, and what makes fake secrets for tests is not.
+assert_secret_filter() {
+  local image="$1" package=node_modules/@94soon/secret-filter/dist
+  docker run --rm "$image" test -s "$package/LICENSE"
+  docker run --rm "$image" test -s "$package/THIRD_PARTY_NOTICES"
+  docker run --rm --entrypoint sh "$image" -c "! ls $package | grep -i fake"
+  docker run --rm "$image" bun -e '
+const { maskSecretShapes } = await import("@werft-ai/system/redaction");
+const value = `ghp_${crypto.randomUUID().replaceAll("-", "")}abcd`;
+if (maskSecretShapes(`a ${value} b`) !== "a [REDACTED] b") throw new Error("the secret filter found no key");
+console.log("secret filter: finds a key");
+'
+}
+assert_secret_filter "$image"
 
 # The skill gate in its child process (apps/control-host/src/wiring/skill-gate.ts)
 # as the image runs it: started by the image's user with no environment, it
@@ -177,6 +151,54 @@ const missing = [
 ];
 if (missing.length > 0) throw new Error("the list leaves out " + missing.join(", "));
 console.log(`image packages: ${Object.keys(list.python).length} Python, ${Object.keys(list.system).length} Debian, ${list.commands.length} commands, ${list.python_modules.length} Python modules, ${read.text.length} bytes, digest ${read.digest}`);
+'
+
+# What the worker makes of files the image's own libraries write, before a
+# session's file goes to Slack: a PDF's text is read by the image's poppler, one
+# that carries another file is not checked, and an Office file is opened.
+sent_files_make='
+import io, os
+import docx, openpyxl, pptx
+from pypdf import PdfReader, PdfWriter
+from reportlab.pdfgen import canvas
+folder, word = "/tmp/sent", "smokeword"
+os.mkdir(folder)
+page = io.BytesIO()
+drawn = canvas.Canvas(page)
+drawn.drawString(72, 720, word)
+drawn.save()
+open(folder + "/plain.pdf", "wb").write(page.getvalue())
+carries = PdfWriter(clone_from=PdfReader(page))
+carries.add_attachment("other.txt", b"other")
+carries.write(folder + "/carries.pdf")
+book = openpyxl.Workbook()
+book.active["A1"] = word
+book.save(folder + "/book.xlsx")
+text = docx.Document()
+text.add_paragraph(word)
+text.save(folder + "/text.docx")
+slides = pptx.Presentation()
+slides.slides.add_slide(slides.slide_layouts[0]).shapes.title.text = word
+slides.save(folder + "/slides.pptx")
+'
+sent_files_probe='
+const { pdfText } = await import("/app/apps/worker/src/sent-files.ts");
+const { scanFile } = await import("/app/apps/worker/src/file-scan.ts");
+const [folder, word] = ["/tmp/sent", "smokeword"];
+const bytesOf = (name) => Bun.file(`${folder}/${name}`).bytes();
+const bounds = () => ({ maxBytes: 1024 * 1024, deadline: performance.now() + 30_000 });
+const read = await pdfText(await bytesOf("plain.pdf"), bounds());
+if (!read?.includes(word)) throw new Error(`the text of a PDF was not read: ${read}`);
+if (await pdfText(await bytesOf("carries.pdf"), bounds()) !== null) throw new Error("a PDF that carries a file was read");
+const seen = [];
+for (const name of ["plain.pdf", "carries.pdf", "book.xlsx", "text.docx", "slides.pptx"]) {
+  for (const looked of [word, "not in any of them"]) {
+    seen.push(await scanFile({ name, bytes: await bytesOf(name) }, { finds: (text) => text.includes(looked), pdfText, deadline: performance.now() + 30_000 }));
+  }
+}
+const expected = "secret clear unchecked unchecked secret clear secret clear secret clear";
+if (seen.join(" ") !== expected) throw new Error(`sent files: ${seen.join(" ")}, expected ${expected}`);
+console.log(`sent files: ${seen.join(" ")}`);
 '
 
 # The tools a session runs, in the environment the engine gives them, each
@@ -522,6 +544,7 @@ case "$app" in
     docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v'
     "$(dirname "$0")/image-tools.sh" "$image"
     docker run --rm "$image" bun -e "$image_packages_probe"
+    docker run --rm "$image" sh -c 'python3 -c "$1" && bun -e "$2"' sh "$sent_files_make" "$sent_files_probe"
     docker run --rm --network none "$image" bun -e "$egress_trace_probe"
     docker run --rm "$image" python3 -c "$skill_copy_probe" patched
     docker run --rm "$image" python3 -S -c "$skill_copy_probe" unpatched
@@ -563,14 +586,7 @@ case "$app" in
     assert_writable_paths "$image"
     # git: the checkpoint bundle verifier spawns it.
     docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && test ! -e node_modules/@anthropic-ai && git --version && bun --version'
-    # gitleaks: the pinned build and its licenses (THIRD_PARTY_NOTICES.md).
-    gitleaks_version="$(docker run --rm "$image" gitleaks version)"
-    echo "gitleaks version: $gitleaks_version"
-    [ "$gitleaks_version" = 8.30.1 ] || { echo "expected gitleaks 8.30.1" >&2; exit 1; }
-    docker run --rm "$image" test -s /usr/local/share/doc/gitleaks/LICENSE
-    docker run --rm "$image" test -s /usr/local/share/doc/gitleaks/GO-LICENSE
-    docker run --rm "$image" test -s /usr/local/share/doc/gitleaks/modules/github.com/andybalholm/brotli@v1.2.7/LICENSE
-    docker run --rm "$image" bun -e "$gitleaks_probe"
+    docker run --rm "$image" bun -e "$secret_scan_probe"
     docker run --rm "$image" bun -e "$skill_gate_probe"
     api_init_smoke "$image"
     # The docs the built-in `werft` MCP server answers from, in all three

@@ -38,6 +38,8 @@ const ADMIN_ROWS = [
   ["워크스페이스 설정조직, 연결·도구, 시스템", "/more/settings"],
 ];
 
+const ACCOUNT_NOTE = "언어·테마, 계정 연결, 로그인한 기기, 개인 API 키";
+
 describe("More", () => {
   test("an admin sees every admin row, then the account: who (leading to it), their teams, logout", async () => {
     setViewport({ width: 390, height: 844 });
@@ -45,7 +47,7 @@ describe("More", () => {
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() => expect(rows(section("관리"))).toEqual(ADMIN_ROWS));
     expect(rows(section("내 계정"))).toEqual([
-      ["OWOwnerowner@example.com어드민", "/account"],
+      [`OWOwnerowner@example.com${ACCOUNT_NOTE}어드민`, "/account"],
       ["내 팀", "/teams"],
       ["로그아웃", null],
     ]);
@@ -59,7 +61,7 @@ describe("More", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     expect(rows(section("내 계정"))[0]).toEqual([
-      "OWOwnerowner@example.com프라이머리 오너",
+      `OWOwnerowner@example.com${ACCOUNT_NOTE}프라이머리 오너`,
       "/account",
     ]);
   });

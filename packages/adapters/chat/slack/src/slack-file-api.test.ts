@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { TURN_FILE_MAX_BYTES } from "@werft-ai/contracts";
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
-import { createSlackFileReader } from "./slack-file-api.ts";
+import { createSlackBotApi } from "./slack-config-api.ts";
+import {
+  createSlackFileReader,
+  createSlackFileUploader,
+} from "./slack-file-api.ts";
 
 const FILE = "F0FILE";
 const DOWNLOAD = `https://files.slack.com/files-pri/T0-${FILE}/download/a`;
@@ -47,6 +52,13 @@ describe("a file of a Slack message", () => {
     ["pdf", bytesOf("%PDF-1.7\n\0")],
     ["txt", bytesOf("2026-12-25 12:00 ERROR timed out\n")],
     ["txt", bytesOf("")],
+    ["txt", bytesOf("name,sum\nkim,3\n")],
+    // Excel, Word, PowerPoint and zip start alike.
+    ["bin", bytesOf("PK\x03\x04\x14\0\x06\0")],
+    ["bin", bytesOf("\x1f\x8b\x08\0")],
+    ["bin", bytesOf("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1\0")],
+    // Starts as UTF-16 does and is none.
+    ["bin", bytesOf("\xff\xfe\x00\xd8\x41\x00")],
   ] as const) {
     test(`is read as ${kind} by its ${body.length} bytes, whatever Slack calls it`, async () => {
       const { read } = slack(
@@ -73,12 +85,22 @@ describe("a file of a Slack message", () => {
     ).toContain("가나");
   });
 
-  test("of another kind is not read, though it is named as text", async () => {
+  test("of 64 MB is read", async () => {
+    expect(TURN_FILE_MAX_BYTES).toBe(64 * 1024 * 1024);
     const { read } = slack(
-      uploaded({ mimetype: "text/plain", name: "a.txt" }),
-      () => new Response(bytesOf("PK\x03\x04\0\0")),
+      uploaded(),
+      () => new Response(new Uint8Array(TURN_FILE_MAX_BYTES)),
     );
-    expect(await read()).toEqual({ outcome: "unread", reason: "unsupported" });
+    const answer = await read();
+    expect(answer.outcome).toBe("read");
+    const over = slack(
+      uploaded(),
+      () => new Response(new Uint8Array(TURN_FILE_MAX_BYTES + 1)),
+    );
+    expect(await over.read()).toEqual({
+      outcome: "unread",
+      reason: "too_large",
+    });
   });
 
   test("at the size limit is read, and one byte over is not", async () => {
@@ -173,7 +195,26 @@ describe("a file Slack does not give", () => {
   });
 });
 
-test("the stand-in for Slack gives a file to an app's token, and to no other", async () => {
+test("[보안] a file's bytes go to no address but Slack's own", async () => {
+  const urls: string[] = [];
+  const upload = createSlackFileUploader({
+    fetch: (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return Response.json({
+        ok: true,
+        file_id: FILE,
+        upload_url: "https://files.slack.com.example/upload/v1/a",
+      });
+    }) as typeof fetch,
+  });
+  const file = { name: "a.csv", bytes: new Uint8Array(1) };
+  await expect(upload(BOT, file)).rejects.toMatchObject({
+    code: "unexpected_answer",
+  });
+  expect(urls).toEqual(["https://slack.com/api/files.getUploadURLExternal"]);
+});
+
+function standIn() {
   const slack = createFakeSlackWebApi();
   slack.apps.set("A0FILES", {
     appId: "A0FILES",
@@ -186,7 +227,35 @@ test("the stand-in for Slack gives a file to an app's token, and to no other", a
   const send = async (input: string | URL | Request, init?: RequestInit) =>
     (await slack.handle(new Request(input, init))) ??
     new Response("", { status: 404 });
-  const origin = "http://mock-slack:4020";
+  return { slack, send, origin: "http://mock-slack:4020" };
+}
+
+test("the stand-in for Slack shows an uploaded file once a post names it", async () => {
+  const { slack, send, origin } = standIn();
+  const options = { apiUrl: `${origin}/api`, fetch: send as typeof fetch };
+  const bytes = new TextEncoder().encode("a,b");
+  const id = await createSlackFileUploader(options)(BOT, {
+    name: "보고서.csv",
+    bytes,
+  });
+  expect(slack.messages).toEqual([]);
+  const answer = await createSlackBotApi(options).postFiles?.(BOT, {
+    channelId: "C0HERE",
+    threadTs: "100.000100",
+    files: [{ id, title: "보고서.csv" }],
+  });
+  expect(answer?.body).toMatchObject({ ok: true });
+  expect(slack.messages).toMatchObject([
+    { channelId: "C0HERE", threadTs: "100.000100", text: "보고서.csv" },
+  ]);
+  expect(await createSlackFileReader(options).read(BOT, id)).toMatchObject({
+    outcome: "read",
+    bytes: Buffer.from(bytes),
+  });
+});
+
+test("the stand-in for Slack gives a file to an app's token, and to no other", async () => {
+  const { send, origin } = standIn();
   await send(`${origin}/fake/files/${FILE}`, { method: "PUT", body: "hello" });
 
   const reader = createSlackFileReader({

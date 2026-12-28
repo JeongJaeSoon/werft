@@ -12,6 +12,7 @@ import {
   createPendingRequestService,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -130,7 +131,7 @@ async function asking(call?: AskedCall) {
 /** What the request is about; an ordinary card's without `classifier`. */
 type AskedCall = {
   classifier?: { verdict: "blocked"; reason: string };
-  inputHash?: string;
+  command?: string;
   /** What the verifier reads from a light checkpoint's manifest. */
   remoteBaseCommit?: string;
   tool?: string;
@@ -157,7 +158,7 @@ async function register(
   },
   revision: number,
   {
-    inputHash = "a".repeat(64),
+    command = "ls",
     remoteBaseCommit,
     tool = "Bash",
     ...refused
@@ -168,11 +169,11 @@ async function register(
   const body: RegisterPendingRequest = {
     ...scope,
     request_id: requestId,
-    input_hash: inputHash,
+    input_hash: approvalInputHash(tool, { command }),
     request: {
       kind: "permission",
       tool,
-      input: { command: "ls" },
+      input: { command },
       ...refused,
     },
     announce: { tool_use_id: `toolu_${requestId}`, tool },
@@ -816,8 +817,8 @@ describe("a posted card, when a park moves its request's expiry", () => {
 
 describe("what the turn that carries a park on is told stays refused", () => {
   const classifier = { verdict: "blocked" as const, reason: "Looks risky" };
-  const HASH_A = "a".repeat(64);
-  const HASH_B = "b".repeat(64);
+  const HASH_A = approvalInputHash("Bash", { command: "ls" });
+  const HASH_B = approvalInputHash("Bash", { command: "pwd" });
 
   async function nextOf(worker: Awaited<ReturnType<typeof resumedWorker>>) {
     const { input } = await gateway().nextInput(worker.principal, worker.scope);
@@ -896,7 +897,7 @@ describe("what the turn that carries a park on is told stays refused", () => {
     const turn = await parked({ classifier });
     await answerCode(turn.sessionId, turn.requestId, "deny");
     const worker = await resumedWorker(turn.sessionId);
-    const again = await ask(worker, 1, { classifier, inputHash: HASH_B });
+    const again = await ask(worker, 1, { classifier, command: "pwd" });
     await parkDueRequests(db, PASS);
     await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
       executionId: worker.executionId,
@@ -906,10 +907,11 @@ describe("what the turn that carries a park on is told stays refused", () => {
 
     expect(
       (await nextOf(await resumedWorker(turn.sessionId))).refused_calls,
-    ).toEqual([
-      { input_hash: HASH_A, outcome: "denied" },
-      { input_hash: HASH_B, outcome: "denied" },
-    ]);
+    ).toEqual(
+      [HASH_A, HASH_B]
+        .sort()
+        .map((input_hash) => ({ input_hash, outcome: "denied" })),
+    );
   });
 });
 
@@ -964,8 +966,8 @@ describe("a park every request of which expired unanswered", () => {
       const turn = await asking({ tool: CONFIRMED_HAND_OFF_REQUEST_TOOL });
       const requests = [turn.requestId];
       for (const [index, tool] of beside.entries()) {
-        const inputHash = String(index).repeat(64);
-        requests.push(await register(turn, 0, { tool, inputHash }));
+        const command = `echo ${index}`;
+        requests.push(await register(turn, 0, { tool, command }));
       }
       await parkDueRequests(db, PASS);
       await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
@@ -1259,7 +1261,7 @@ describe("a park every request of which expired unanswered", () => {
 
     expect((await admission(turn.sessionId))?.admission).toBe("resuming");
     expect(await carriedOn(turn.turnRowId)).toEqual([
-      expect.stringContaining("Bash call: denied. Reason: not this one"),
+      expect.stringContaining('Bash call: denied. Reason: "not this one"'),
     ]);
   });
 

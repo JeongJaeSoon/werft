@@ -11,6 +11,9 @@ import {
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
+  allowCoversFolder,
+  CONVERSATION_TOOL_SERVER,
+  dependsOnFolder,
   THREAD_POST_REQUEST_TOOL,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
@@ -19,10 +22,13 @@ import type {
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
 import {
+  ALLOWED_ELSEWHERE,
   allowedNote,
+  blockedNote,
   CARRIED,
   ClassifierGrants,
   classifierOf,
+  ELSEWHERE,
   heldAsk,
   refusedAtLimit,
   refusedByPeople,
@@ -64,6 +70,12 @@ import {
 import { ToolDecisions } from "./tool-decisions.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 import { WAKEUP_TOOL } from "./wakeups.ts";
+import { workingFolder } from "./working-folder.ts";
+import {
+  RULES_SIZE,
+  refusedFileNames,
+  rulesSize,
+} from "./workspace-permissions.ts";
 
 const MIN_BUDGET_USD = 0.000001;
 
@@ -182,6 +194,21 @@ const ADMISSION_GUARD_REFUSED =
 
 const SKILL_SET_UNCONFIRMED =
   "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.";
+
+export const RULES_NOT_LOADED =
+  "This session could not start: the permission rules that guard it could not be loaded, so no tool runs in it. This is not a user decision, and another tool or another try will be refused too. Tell the user, in the language you answer in, that the session could not start and that they should let their admin know.";
+
+export function refusedFileNote(
+  call: { tool_name: string; tool_use_id: string },
+  names: readonly string[],
+): string {
+  const note = `${call.tool_name} (${call.tool_use_id}) was refused because of a file name: ${names.map((name) => JSON.stringify(name)).join(", ")}. A file with such a name holds secrets, so no tool opens or writes it here. When you tell the user, name the file.`;
+  return call.tool_name === "Bash" ? `${note} ${CODE_AND_NO_FILE}` : note;
+}
+
+/** A shell line is matched as text, so code in it can read as such a name. */
+const CODE_AND_NO_FILE =
+  "Only if that text is code in your command and names no file: edit the source file that holds the code with the file editing tool, or look for the code with the built-in search. If it does name a file, do not try to reach that file or its contents in any other way.";
 
 const CLASSIFIER_ALLOW_REASON =
   "A person allowed this call once after auto mode refused it";
@@ -347,6 +374,18 @@ function approverNote(note: string): string {
   return `The user approved this tool call and gave you this instruction with the approval. Follow it from here on:\n${note}`;
 }
 
+const SUBAGENT_TOOL = "Agent";
+
+/**
+ * What the engine adds by itself to a subagent's tools, whatever `tools` says:
+ * in auto mode a subagent's report reaches its caller through this call alone.
+ */
+const SUBAGENT_OWN_TOOLS = ["SubagentHandback"];
+
+const startsSubagents = (config: ClaudeRuntimeConfig) =>
+  config.tools.includes(SUBAGENT_TOOL) &&
+  config.disallowedTools?.includes(SUBAGENT_TOOL) !== true;
+
 export function buildSdkOptions(
   config: ClaudeRuntimeConfig,
   hooks: RuntimeHooks,
@@ -365,11 +404,22 @@ export function buildSdkOptions(
   const permittedTools = new Set([...config.tools, ...servedTools]);
   const engineTools = [
     ...werftResources,
-    ...([...permittedTools].some((tool) => tool.startsWith("mcp__"))
+    // A conversation is short and each of its tools is one it may need at
+    // once, so its definitions are all sent.
+    ...([...permittedTools].some(
+      (tool) =>
+        tool.startsWith("mcp__") &&
+        !tool.startsWith(`mcp__${CONVERSATION_TOOL_SERVER}__`),
+    )
       ? [TOOL_SEARCH_TOOL]
       : []),
   ];
-  for (const tool of engineTools) permittedTools.add(tool);
+  for (const tool of [
+    ...engineTools,
+    ...(startsSubagents(config) ? SUBAGENT_OWN_TOOLS : []),
+  ]) {
+    permittedTools.add(tool);
+  }
   // The platform's own tools pass the engine's permission stage by these
   // exact allow rules, never by a hook's allow. Plan mode gets none.
   const ruleAllowed = new Set(
@@ -408,10 +458,21 @@ export function buildSdkOptions(
         : { resourceServer: WERFT_MCP_SERVER }),
     }),
   };
+  // Outside auto the engine judges by the rules itself and sends them nowhere.
+  const rulesNotLoaded =
+    config.permissionMode === "auto" &&
+    "permissions" in settings &&
+    rulesSize(settings.permissions) > RULES_SIZE;
   const disallowed = [...(config.disallowedTools ?? [])];
   const notes = new Map<string, string>();
+  // Where each call that has not settled was made. The ask itself does not
+  // say: the engine names it to the hooks alone.
+  const folders = new Map<string, string | null>();
+  const folderOf = (cwd: string | undefined) =>
+    cwd === undefined ? undefined : workingFolder(config.cwd, cwd);
   const settle: HookCallback = async (input) => {
     if (!("tool_use_id" in input)) return {};
+    folders.delete(input.tool_use_id);
     ledger.toolSettled(input.tool_use_id);
     decisions.ran(input.tool_use_id);
     // Only the main thread wakes on its own; a subagent's call is not
@@ -459,9 +520,11 @@ export function buildSdkOptions(
     };
   };
   const grants = new ClassifierGrants();
-  // Calls people answered whose batch has not reached the model yet: null
-  // for one allowed, else how they refused it.
-  const untold = new Map<string, string | null>();
+  // Calls auto mode refused whose batch has not reached the model yet: null
+  // for one a person allowed, how they refused it, or BLOCKED if nobody
+  // answered.
+  const BLOCKED = Symbol("blocked");
+  const untold = new Map<string, string | null | typeof BLOCKED>();
   ledger.onResult(() => {
     grants.turnEnded({ unprompted: ledger.endedUnprompted() });
     untold.clear();
@@ -478,13 +541,30 @@ export function buildSdkOptions(
     ) {
       return {};
     }
+    untold.set(input.tool_use_id, BLOCKED);
     // The call a person's allow went to was refused anyway: that allow is
     // spent, and the refusal stands without asking again.
-    if (grants.dropReserved(input.tool_use_id)) return {};
+    const spent = grants.dropReserved(input.tool_use_id);
     const tool = input.tool_name;
     const toolInput = recordOf(input.tool_input);
+    // A judged refusal goes back to the model with its reason, and the
+    // engine asks a person itself once they keep coming (`refusedAtLimit`).
+    // One its check gave no verdict on, the engine never asks about.
+    const classifier = classifierOf(input.reason);
+    if (classifier.verdict === "blocked") {
+      decisions.decide({
+        toolUseId: input.tool_use_id,
+        tool,
+        input: toolInput,
+        decision: "deny",
+        basis: "hook_deny",
+        classifierBlocked: true,
+      });
+      return {};
+    }
     const key = grants.keyOf(tool, toolInput, input.agent_id);
     if (
+      spent ||
       key === null ||
       grants.refusalOf(key) !== undefined ||
       !permittedTools.has(tool)
@@ -494,13 +574,15 @@ export function buildSdkOptions(
     // The engine holds the refusal until this returns, and the model hears
     // of it only then: until then the call waits on a person.
     ledger.refusalWaiting(input.tool_use_id, input.agent_id);
+    const folder = folderOf(input.cwd);
     const decision = await hooks.onPermission({
+      ...(folder === undefined ? {} : { folder }),
       input: toolInput,
       requestId: `permission-denied:${input.tool_use_id}`,
       signal,
       tool,
       toolUseId: input.tool_use_id,
-      classifier: classifierOf(input.reason),
+      classifier,
     });
     if (decision.behavior === "deny" && decision.interrupt === true) {
       // Set aside for a park, not refused by anyone. The refusal is held
@@ -518,7 +600,11 @@ export function buildSdkOptions(
       grants.refuse(key);
       return {};
     }
-    grants.allow(key, decision.approval);
+    grants.allow(
+      key,
+      decision.approval,
+      dependsOnFolder(tool, toolInput) ? folder : undefined,
+    );
     untold.set(input.tool_use_id, null);
     return {
       hookSpecificOutput: {
@@ -529,6 +615,7 @@ export function buildSdkOptions(
   };
   const settleRefused: HookCallback = async (input, toolUseId, options) => {
     if (!("tool_use_id" in input)) return {};
+    folders.delete(input.tool_use_id);
     if (notes.delete(input.tool_use_id)) {
       hooks.noteSettled?.(input.tool_use_id, false);
     }
@@ -542,18 +629,28 @@ export function buildSdkOptions(
   };
   // The engine's retry note leaves the retry to whether the user asked for
   // the call, and its refusal does not say people were asked: the model
-  // hears from this what they answered.
+  // hears from this what they answered, and how to speak of a refusal to the
+  // user. Nor does a rule's refusal say which file it was about.
   const tellAnswered: HookCallback = async (input) => {
     if (input.hook_event_name !== "PostToolBatch") return {};
     const allowed: typeof input.tool_calls = [];
+    const blocked: typeof input.tool_calls = [];
     const told: string[] = [];
     for (const call of input.tool_calls) {
+      // No hook of its own ends a call that a rule refused.
+      folders.delete(call.tool_use_id);
       const said = untold.get(call.tool_use_id);
-      if (said === undefined) continue;
+      if (said === undefined) {
+        const names = refusedFileNames(call);
+        if (names.length > 0) told.push(refusedFileNote(call, names));
+        continue;
+      }
       untold.delete(call.tool_use_id);
       if (said === null) allowed.push(call);
+      else if (said === BLOCKED) blocked.push(call);
       else told.push(refusedNote(call, said));
     }
+    if (blocked.length > 0) told.push(blockedNote(blocked));
     if (allowed.length > 0) told.unshift(allowedNote(allowed));
     if (told.length === 0) return {};
     return {
@@ -590,7 +687,11 @@ export function buildSdkOptions(
       // refused the same call.
       const key = grants.keyOf(tool, toolInput, options.agentID);
       const granted = grants.take(options.toolUseID, key);
-      if (granted !== undefined && granted !== CARRIED) {
+      if (
+        granted !== undefined &&
+        granted !== CARRIED &&
+        granted !== ELSEWHERE
+      ) {
         decisions.decide({
           toolUseId: options.toolUseID,
           tool,
@@ -614,17 +715,21 @@ export function buildSdkOptions(
         // The engine says a rule would grant more than this ask's own verb.
         // An allow carried for a refused call is for that call alone.
         const suggestedRules =
-          options.suppressAlwaysAllowRule || granted === CARRIED
+          options.suppressAlwaysAllowRule || granted !== undefined
             ? []
             : offerableRules(options.suggestions, permittedTools, {
                 tool,
                 input: toolInput,
               });
         const classifier =
-          config.classifierApproval === true
-            ? refusedAtLimit(options)
-            : undefined;
+          granted === ELSEWHERE
+            ? ALLOWED_ELSEWHERE
+            : config.classifierApproval === true
+              ? refusedAtLimit(options)
+              : undefined;
+        const folder = folders.get(options.toolUseID);
         const decision = await hooks.onPermission({
+          ...(folder === undefined ? {} : { folder }),
           input: toolInput,
           requestId: options.requestId,
           signal: options.signal,
@@ -632,7 +737,9 @@ export function buildSdkOptions(
           toolUseId: options.toolUseID,
           ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
           ...(classifier === undefined ? {} : { classifier }),
-          ...(heldAsk(options) ? { held: true as const } : {}),
+          ...(granted === ELSEWHERE || heldAsk(options)
+            ? { held: true as const }
+            : {}),
           ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
         });
         allowed = decision.behavior === "allow";
@@ -660,6 +767,7 @@ export function buildSdkOptions(
         }
         return { ...engine, toolUseID: options.toolUseID };
       } finally {
+        folders.delete(options.toolUseID);
         ledger.permissionSettled(options.toolUseID);
         if (!allowed) ledger.toolSettled(options.toolUseID);
       }
@@ -706,6 +814,7 @@ export function buildSdkOptions(
                   },
                 };
               };
+              if (rulesNotLoaded) return deny(RULES_NOT_LOADED, "hook_deny");
               if (!(await ledger.startConfirmed)) {
                 return deny(SKILL_SET_UNCONFIRMED, "hook_deny");
               }
@@ -766,12 +875,17 @@ export function buildSdkOptions(
               const admission = ledger.toolStarting(input.tool_use_id);
               if (!admission.allowed)
                 return deny(admission.message, "hook_deny");
+              const folder = folderOf(input.cwd);
+              if (folder !== undefined) folders.set(input.tool_use_id, folder);
               // A person allowed this call once after auto mode refused it:
               // asking sends it to canUseTool, which spends the allow, in
               // place of the check that refused it. Rules still come first.
+              // Made in another folder, it is asked of a person there.
               if (
                 grantKey !== null &&
-                grants.reserve(grantKey, input.tool_use_id)
+                grants.reserve(grantKey, input.tool_use_id, (given) =>
+                  allowCoversFolder(toolName, toolInput, given, folder),
+                )
               ) {
                 return {
                   hookSpecificOutput: {
@@ -811,9 +925,7 @@ export function buildSdkOptions(
             : {}),
         },
       ],
-      ...(config.classifierApproval === true
-        ? { PostToolBatch: [{ hooks: [tellAnswered] }] }
-        : {}),
+      PostToolBatch: [{ hooks: [tellAnswered] }],
     },
     ...(config.maxBudgetUsd === undefined
       ? {}
@@ -935,7 +1047,7 @@ function spawnEngine(
   if (guard === undefined) sendKey();
   else {
     void waitForEngineGuard(child.pid).then(sendKey, (error: Error) => {
-      console.error("Claude engine protection failed:", error.message);
+      processObserver?.onUnprotected?.(error);
       child.kill();
     });
   }

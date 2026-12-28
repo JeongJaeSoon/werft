@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import {
   MCP_TOOL_METHODS,
   WorkspaceMcpRemoteError,
 } from "../../extensions/index.ts";
+import { openTools } from "../../testing/session-tools.ts";
 import type { McpRefusalCap } from "../ports/mcp-egress.ts";
 import type {
   WorkspaceMcpCallRecord,
@@ -37,7 +39,6 @@ const state: WorkspaceMcpSessionState = {
   tools: ["mcp__docs__search"],
   toolBlocks: {},
   turnId: "7",
-  place: "internal",
   requesterSlackKind: null,
   attemptRequesters: "inside",
   actor: null,
@@ -67,12 +68,10 @@ function egress(
     credentialError?: unknown;
     // The turn already holds its cap of refusal receipts.
     full?: boolean;
-    // Slack asked again about the session's channels: the place it reads
-    // after; absent, nothing is there to ask with.
-    observed?: Partial<WorkspaceMcpSessionState>;
+    // Why the session's channels keep it from connected tools.
+    toolsRefused?: SharedToolsRefusal;
   } = {},
 ) {
-  const observations: unknown[] = [];
   const recorded: Parameters<WorkspaceMcpEgressStore["recordRefusal"]>[0][] =
     [];
   const caps: McpRefusalCap[] = [];
@@ -82,13 +81,7 @@ function egress(
   const store: WorkspaceMcpEgressStore = {
     async sessionState(input) {
       asked.push({ server: input.server });
-      return current === null
-        ? null
-        : {
-            ...state,
-            ...current,
-            ...(observations.length > 0 ? options.observed : {}),
-          };
+      return current === null ? null : { ...state, ...current };
     },
     async recordRefusal(record, cap) {
       if (options.failRecord) throw new Error("db down");
@@ -122,15 +115,10 @@ function egress(
     ...(options.publicGate === undefined
       ? {}
       : { publicUpstream: options.publicGate }),
-    ...(options.observed === undefined
-      ? {}
-      : {
-          observePlace: {
-            observe: async (of, input) => {
-              observations.push({ ...of, ...input });
-            },
-          },
-        }),
+    tools:
+      options.toolsRefused === undefined
+        ? openTools
+        : async () => ({ refused: options.toolsRefused as SharedToolsRefusal }),
     onReceiptError: (error) => errors.push(error),
   });
   return {
@@ -141,7 +129,6 @@ function egress(
     asked,
     credentialCalls,
     errors,
-    observations,
   };
 }
 
@@ -489,13 +476,18 @@ describe("createWorkspaceMcpEgress", () => {
     [
       string,
       Partial<WorkspaceMcpSessionState>,
-      "mcp_place_external" | "mcp_place_unconfirmed",
+      "mcp_place_external" | "mcp_place_unconfirmed" | SharedToolsRefusal,
     ]
   > = [
     [
-      "a session in a channel shared with another organization",
-      { place: "external" },
-      "mcp_place_external",
+      "a session whose workspace has tools off in shared channels",
+      {},
+      "shared_tools_workspace_off",
+    ],
+    [
+      "a session whose shared channel has tools off, between turns too",
+      { turnId: null },
+      "shared_tools_channel_off",
     ],
     [
       "a turn a Slack guest asked for",
@@ -509,8 +501,8 @@ describe("createWorkspaceMcpEgress", () => {
     ],
     [
       "a session in a channel Slack never said is shared or not",
-      { place: "unconfirmed" },
-      "mcp_place_unconfirmed",
+      {},
+      "shared_tools_unconfirmed",
     ],
     [
       "a turn that did not keep who its Slack requester is",
@@ -520,7 +512,12 @@ describe("createWorkspaceMcpEgress", () => {
   ];
   for (const [what, current, reason] of places) {
     test(`${what}: every exchange, the handshake and tools/list too, is refused with ${reason}, before the credential is read`, async () => {
-      const { decide, recorded, calls, credentialCalls } = egress(current);
+      const { decide, recorded, calls, credentialCalls } = egress(
+        current,
+        reason.startsWith("shared_tools_")
+          ? { toolsRefused: reason as SharedToolsRefusal }
+          : {},
+      );
       for (const request of [
         call("search"),
         call(null, "initialize"),
@@ -649,7 +646,6 @@ describe("createWorkspaceMcpEgress", () => {
         true,
         true,
       ],
-      [{ place: "external" }, "mcp_place_external", true, false],
       [{ available: false }, "workspace_server_unavailable", true, false],
     ] as const) {
       const { decide, recorded } = egress({ ...current, actor, routine });
@@ -710,31 +706,6 @@ describe("createWorkspaceMcpEgress", () => {
     expect(credentialCalls).toEqual([]);
   });
 
-  test("the place is judged alike in a turn, between turns and before the first", async () => {
-    for (const when of [
-      { turnId: "7", requesterSlackKind: "member" as const },
-      { turnId: null },
-      { turnId: null, attemptRequesters: "none" as const },
-    ]) {
-      for (const [place, reason] of [
-        ["external", "mcp_place_external"],
-        ["unconfirmed", "mcp_place_unconfirmed"],
-        ["stale", "mcp_place_unconfirmed"],
-      ] as const) {
-        const { decide, recorded } = egress({ ...when, place });
-        for (const method of ["initialize", "tools/list"]) {
-          expect((await decide(fenced, call(null, method)))?.kind).toBe(
-            "refused",
-          );
-        }
-        expect(recorded.map((record) => record.result.reason)).toEqual([
-          reason,
-          reason,
-        ]);
-      }
-    }
-  });
-
   test("a server the agent has off is refused alike in a turn and between turns", async () => {
     for (const turnId of ["7", null]) {
       const { decide, recorded } = egress({ turnId, available: false });
@@ -743,82 +714,35 @@ describe("createWorkspaceMcpEgress", () => {
     }
   });
 
-  test("a channel Slack told is not shared longer ago than that word holds is asked about again before any exchange, between turns too: granted while it is still not shared", async () => {
-    for (const turnId of ["7", null]) {
-      const { decide, recorded, observations } = egress(
-        { place: "stale", turnId },
-        { observed: { place: "internal" } },
-      );
-      expect((await decide(fenced, call("search")))?.kind).toBe("granted");
-      expect(observations).toEqual([
-        { sessionId: "sess-1", asked: [], staleOnly: true },
-      ]);
-      expect(recorded).toEqual([]);
-    }
-  });
-
-  test("an old word asked about again: shared since is refused as shared, no answer as unconfirmed, before the credential is read", async () => {
-    for (const [after, reason] of [
-      ["external", "mcp_place_external"],
-      ["unconfirmed", "mcp_place_unconfirmed"],
-      ["stale", "mcp_place_unconfirmed"],
-    ] as const) {
-      const { decide, recorded, credentialCalls, observations } = egress(
-        { place: "stale" },
-        { observed: { place: after } },
-      );
-      expect(await decide(fenced, call("search"))).toMatchObject({
-        kind: "refused",
-        code: "CREDENTIAL_UNBOUND",
-      });
-      expect(observations).toHaveLength(1);
-      expect(recorded.map((record) => record.result.reason)).toEqual([reason]);
-      expect(credentialCalls).toEqual([]);
-    }
-  });
-
-  test("an old word with nothing to ask Slack with is unconfirmed; a fresh one is not asked about", async () => {
-    const old = egress({ place: "stale" });
-    expect(await old.decide(fenced, call("search"))).toMatchObject({
-      kind: "refused",
-      code: "CREDENTIAL_UNBOUND",
-    });
-    expect(old.recorded[0]?.result.reason).toBe("mcp_place_unconfirmed");
-    expect(old.credentialCalls).toEqual([]);
-    const fresh = egress({}, { observed: { place: "external" } });
-    expect((await fresh.decide(fenced, call("search")))?.kind).toBe("granted");
-    expect(fresh.observations).toEqual([]);
-  });
-
-  test("a gone server in a shared channel is refused for its place first", async () => {
-    const { decide, recorded } = egress({
-      place: "external",
-      available: false,
-      url: null,
-      connection: null,
-    });
+  test("a gone server in a shared channel with tools off is refused for its channel first", async () => {
+    const { decide, recorded } = egress(
+      { available: false, url: null, connection: null },
+      { toolsRefused: "shared_tools_channel_off" },
+    );
     await decide(fenced, call("search"));
-    expect(recorded[0]?.result.reason).toBe("mcp_place_external");
+    expect(recorded[0]?.result.reason).toBe("shared_tools_channel_off");
   });
 
-  test("a place refusal comes before the method and tool decision", async () => {
-    for (const place of [
-      { place: "external" as const },
-      { requesterSlackKind: "guest" as const },
-      { place: "unconfirmed" as const },
-    ]) {
-      const { decide, recorded, caps } = egress(place);
+  test("a refusal for who asked or for the channel comes before the method and tool decision", async () => {
+    for (const [current, options, reason] of [
+      [
+        {},
+        { toolsRefused: "shared_tools_channel_off" },
+        "shared_tools_channel_off",
+      ],
+      [{ requesterSlackKind: "guest" }, {}, "mcp_place_external"],
+    ] as const) {
+      const { decide, recorded, caps } = egress(current, options);
       for (const request of [call("delete_everything"), call(null, "x/y")]) {
         expect(await decide(fenced, request)).toMatchObject({
           kind: "refused",
           code: "CREDENTIAL_UNBOUND",
         });
       }
-      expect(
-        recorded
-          .map((record) => record.result.reason)
-          .every((reason) => reason.startsWith("mcp_place_")),
-      ).toBe(true);
+      expect(recorded.map((record) => record.result.reason)).toEqual([
+        reason,
+        reason,
+      ]);
       expect(caps).toEqual([]);
     }
   });

@@ -9,7 +9,7 @@ outcome: "Check retention scope and stop, restart, or remove a Compose or Kubern
 
 ## What you will do [#무엇을-하게-되나]
 
-Cleanly drain running sessions, then stop, restart, or reset a Docker Compose installation—or uninstall a Kubernetes Helm release—while verifying which data and resources remain.
+Cleanly drain running sessions, then stop, restart, or reset a Docker Compose installation, or uninstall a Kubernetes Helm release. Then check what remains.
 
 ## Before you begin [#준비물]
 
@@ -20,7 +20,7 @@ Cleanly drain running sessions, then stop, restart, or reset a Docker Compose in
 
 ### 1. Stop, restart, or reset Compose [#1-compose-중지재시작제거]
 
-1. Run `scripts/test-ops.sh status` to check service health and uncollected checkpoints (never treat unavailable counts as 0).
+1. Run `scripts/test-ops.sh status` to check service health and uncollected checkpoints. Never read a count that could not be fetched as 0.
 2. Use `stop` to shut down while keeping data, and `start` to bring the installation back up on the same volumes or apply edited env values.
 
 ```bash
@@ -28,11 +28,20 @@ scripts/test-ops.sh stop
 scripts/test-ops.sh start
 ```
 
-`stop` removes the api, slack, scheduler, reconciler, maintenance, and worker containers and networks while preserving DB and workspace volumes. `start` brings up the release recorded in `current.json` and waits for healthchecks. On an already deployed host, `deploy` is rejected, and if `pending.json` remains, `start` is also rejected—resolve it by re-running `upgrade` with the same release file.
+`stop` removes the api, slack, scheduler, reconciler, maintenance, and worker containers and networks and keeps the DB and workspace volumes. `start` brings up the release recorded in `current.json` and waits for healthchecks.
 
-Across a host reboot, containers with `restart: unless-stopped` start automatically with Docker; if you stopped them first, bring them up with `start`. Because LocalStack test installations store S3 in memory, follow the [planned restart procedure](/run-server/self-hosting/try-locally#자주-막히는-곳) to keep session context.
+On an already deployed host, `deploy` is rejected. If `pending.json` remains, `start` is rejected too: run `upgrade` again with the same release file to clear it.
 
-Right after install, 1 hour later, and before end of day, check `status`, logs, disk and inode headroom (act before dropping below 20%), automated backups and [GC dry-run](/run-server/self-hosting/backup-and-restore), [key revocation contacts](/run-server/self-hosting/users-and-keys), [session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default session cost 25 USD), and [Datadog monitoring](/run-server/self-hosting/observability#3-datadog-agent-감시-구성).
+After a host reboot, containers with `restart: unless-stopped` start automatically with Docker. If you stopped them first, bring them up with `start`. LocalStack test installations keep objects in memory and lose them on a restart. To keep session context, follow the [planned restart procedure](/run-server/self-hosting/try-locally#자주-막히는-곳).
+
+Right after install, 1 hour later, and before the end of the day, check the following.
+
+- `status` and logs
+- Disk and inode headroom. Act before it drops below 20%
+- Automated backups and the [GC dry-run](/run-server/self-hosting/backup-and-restore)
+- [Key revocation contacts](/run-server/self-hosting/users-and-keys)
+- [Session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default session cost 25 USD)
+- [Datadog monitoring](/run-server/self-hosting/observability#3-datadog-agent-감시-구성)
 
 3. **Remove the installation (`reset`)**: `reset` is not a stop command. It deletes this installation's containers, networks, and volumes. The sessions, conversations, and API keys in the DB, the workspaces, and the objects in LocalStack go with them, and this cannot be undone. Run it only after confirming a [backup](/run-server/self-hosting/backup-and-restore) and a separate restore drill.
 
@@ -55,7 +64,11 @@ scripts/test-ops.sh reset --yes
 | The rest of `/var/lib/werft/test-ops/` | Records of deployments, upgrades, and restore drills | Delete it if you do not need it. The `reset-<timestamp>.json` used to deploy again is also here |
 | Pulled images | The Werft programs | Check that no other installation uses them, then delete them with `docker image rm` |
 
-**The commands below cannot be undone.** The objects listed in step 2 are gone with all their earlier versions. Decide first whether to keep a backup to restore from. Steps 1–3 need the `aws` CLI, `jq`, and AWS credentials that may list this bucket's versions, release legal holds, and delete versions. Run steps 1–3 one after another in the same shell. If you changed `TEST_OPS_PROJECT`, `TEST_OPS_ENV_FILE`, or `TEST_OPS_STATE_DIR`, change the names and paths in the commands to match.
+**The commands below cannot be undone.** The objects listed in step 2 are gone with all their earlier versions. Decide first whether to keep a backup to restore from.
+
+- Steps 1–3 need the `aws` CLI, `jq`, and AWS credentials that may list this bucket's versions, release legal holds, and delete versions.
+- Run steps 1–3 one after another in the same shell.
+- If you changed `TEST_OPS_PROJECT`, `TEST_OPS_ENV_FILE`, or `TEST_OPS_STATE_DIR`, change the names and paths in the commands to match.
 
 1. **Before you run `reset`**, list what to delete from this installation's sessions and workspaces. Object names do not carry the installation's name, only the ids of sessions and workspaces. Once `reset` has deleted the DB, this list can no longer be made. If new sessions were started after you made the list, make it again. **Do not use the commands in steps 1–3 if this DB was moved to another server and that installation still uses the same bucket.** It keeps the same session and workspace ids, so this list is exactly the places it is using now.
 
@@ -130,7 +143,7 @@ printf '%s\n' sessions/ session-archive/ workspaces/ deletions/ >"$REMOVE_DIR/pr
 
 ### 2. Stop and remove Kubernetes [#2-kubernetes-중지와-제거]
 
-1. Stop accepting new sessions and let active turns finish. Removing the scheduler alone does not stop worker Pods, so confirm sessions are closed or checkpointed and no workers remain.
+1. Stop accepting new sessions and let active turns finish. Removing the scheduler alone does not stop worker Pods. First confirm that sessions are closed or checkpointed and that no workers remain.
 2. Uninstall the Helm release.
 
 ```bash

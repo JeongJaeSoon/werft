@@ -5,7 +5,14 @@ import {
   personalMcpConnectionSchema,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, EMPTY_ACCOUNT, json, me } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  EMPTY_ACCOUNT,
+  json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
+  me,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { markMcpSignIn, mcpSignInOf } from "./mcp-sign-in-mark.ts";
 
@@ -203,6 +210,24 @@ describe("내 계정 연결의 MCP 서버", () => {
     expect((await rowOf("docs")).textContent).toContain(token.slice(-4));
     expect(writes(api.calls).map(({ body }) => body)).toEqual([{ token }]);
     expect(services.queryClient.getMutationCache().getAll()).toEqual([]);
+  });
+
+  test("a sign-in the key service stopped says so in the dialog", async () => {
+    renderAt("/account", {
+      ...routes([server()]),
+      [`POST ${LIST}/${DOCS}/oauth/start`]: () => keyServiceError(),
+    });
+    const user = await setupUser();
+    await user.click(
+      within(await rowOf("docs")).getByRole("button", {
+        name: "docs에 내 계정으로 로그인",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "동의하고 로그인" }),
+    );
+    expect(await within(dialog).findByText(KEY_SERVICE_SAID)).toBeTruthy();
   });
 
   test("a refusal keeps the dialog and says why in the person's words", async () => {

@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { MAX_REPORTED_ADDRESSES } from "@werft-ai/db";
+import { MAX_REPORTED_ADDRESSES } from "@werft-ai/db/component-addresses";
 import { z } from "zod";
 import { addressKey } from "../oidc/registered-network.ts";
 

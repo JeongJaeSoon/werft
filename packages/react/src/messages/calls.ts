@@ -1,0 +1,55 @@
+/** A tool call wherever one is shown: its command, what it printed, its code. */
+export const callsKo = {
+  "code.command": "명령",
+  "code.code": "코드",
+  "code.copyCommand": "명령 복사",
+  "code.copyOutput": "출력 복사",
+  "code.copyCode": "코드 복사",
+  "code.copied": "복사했습니다",
+  "code.showAll": "모두 보기 · {lines}줄",
+  "code.showAllBefore": "앞의 {lines}줄까지 모두 보기",
+  "code.showLess": "접기",
+  "code.noOutput": "출력 없음",
+  "code.exitCode": "종료 코드 {code}",
+  "code.failed": "실패",
+  "code.cut": "여기서 {characters}자가 기록에서 빠졌습니다",
+  "call.tool": "도구",
+  "call.took": "걸린 시간",
+} as const;
+type CallsKey = keyof typeof callsKo;
+
+export const callsEn: Readonly<Record<CallsKey, string>> = {
+  "code.command": "Command",
+  "code.code": "Code",
+  "code.copyCommand": "Copy command",
+  "code.copyOutput": "Copy output",
+  "code.copyCode": "Copy code",
+  "code.copied": "Copied",
+  "code.showAll": "Show all {lines} lines",
+  "code.showAllBefore": "Show all {lines} lines",
+  "code.showLess": "Show less",
+  "code.noOutput": "No output",
+  "code.exitCode": "Exit code {code}",
+  "code.failed": "Failed",
+  "code.cut": "{characters} characters left out of the record here",
+  "call.tool": "Tool",
+  "call.took": "Took",
+};
+
+export const callsJa: Readonly<Record<CallsKey, string>> = {
+  "code.command": "コマンド",
+  "code.code": "コード",
+  "code.copyCommand": "コマンドをコピー",
+  "code.copyOutput": "出力をコピー",
+  "code.copyCode": "コードをコピー",
+  "code.copied": "コピーしました",
+  "code.showAll": "{lines}行をすべて表示",
+  "code.showAllBefore": "{lines}行をすべて表示",
+  "code.showLess": "折りたたむ",
+  "code.noOutput": "出力なし",
+  "code.exitCode": "終了コード {code}",
+  "code.failed": "失敗",
+  "code.cut": "ここで{characters}文字が記録から省かれています",
+  "call.tool": "ツール",
+  "call.took": "所要時間",
+};

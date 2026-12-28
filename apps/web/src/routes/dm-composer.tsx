@@ -7,6 +7,7 @@ import { Composer } from "@werft-ai/react/components";
 import { Button, Link, Text } from "@werft-ai/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { linkedAccountsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
+import { KEY_SERVICE_UNUSABLE } from "../api/retry.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { retryWaitMs, type SendFailure, sendFailure } from "./dm-state.ts";
 
@@ -275,7 +276,7 @@ export function DmComposer({
         messages={{
           label: t("dm.composer.label"),
           send: t("dm.composer.send"),
-          hint: t("dm.composer.hint"),
+          keys: t("dm.composer.hint"),
           queued: t("dm.composer.label"),
         }}
         value={text}
@@ -356,6 +357,8 @@ export function DmOffNotice() {
 }
 
 function failureKey(failure: SendFailure, error: unknown): MessageKey {
+  if (isApiError(error, KEY_SERVICE_UNUSABLE))
+    return errorKey(KEY_SERVICE_UNUSABLE);
   if (failure === "retry") return "dm.composer.failed";
   if (failure === "dmOff") return "dm.notStarted.dmOff";
   if (failure === "budgetZero") return "dm.ended.budgetZero";

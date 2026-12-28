@@ -13,7 +13,7 @@ async function agentStep(
     if (count > 0) logger.info(says.done, { agents: count });
   } catch (error) {
     logger.warn(says.failed, {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }

@@ -48,7 +48,11 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 
 `reason` is one of a fixed list: `secret_exposed` when secrets or personal data came out, `unwanted_work` when the session is doing something it was not asked to do, and `stop_other` for anything else. The audit log keeps who stopped which session, when and why.
 
-In one transaction it does everything a terminate does, revokes every worker token of the session (the next request is `401`), and keeps the session from being launched again until an admin restores it. Until then, resume and `start_fresh` are refused. It does not touch the session's owner or any other session. `200` with the time of the revocation (`revoked_at`) means it is revoked, and the session record gets an `execution_revoked` event and a receipt. For a session already revoked, `receipt_id` is null. A closed session is covered too while an execution is bound to it. One whose execution is already gone has nothing to revoke and answers `409 SESSION_CLOSED`.
+A revocation is a stop that can be lifted, and it **does not close the session**. In one transaction it refuses the current worker's writes, revokes every worker token of the session (the next request is `401`), takes the execution down, cancels queued input, and closes open questions and approval requests. Questions and approval requests parked to be answered later remain. The session is not launched again until an admin restores it, and until then resume and `start_fresh` are refused. It does not touch the session owner's account or API keys, or any other session, and it does not revert anything already done outside.
+
+**A revocation does not replace a terminate.** A session that an emergency stop halted and that is not closed yet goes through steps 3 and 4 after the revocation and is closed in step 5.
+
+`200` with the time of the revocation (`revoked_at`) means it is revoked, and the session record gets an `execution_revoked` event and a receipt. For a session already revoked, `receipt_id` is null. A closed session is covered too while an execution is bound to it. One whose execution is already gone has nothing to revoke and answers `409 SESSION_CLOSED`.
 
 ### 3. Cut allowed addresses, MCP and keys [#3-허용-주소-mcp-키-끊기]
 
@@ -89,7 +93,7 @@ curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > tur
 curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
-The egress proxy log exists only on the process's stdout. Save it to a file before it rotates away. Allowed connections (`Egress allowed`) and calls to models, repositories, and MCP servers (`Credential route` and similar lines) carry a session id; refused or cut connections do not. Make two files: one filtered by session id, and one collecting the lines that have none. A model call's lines also carry its call ID in `fields.exchange_id`.
+The egress proxy log exists only on the process's stdout. Save it to a file before it rotates away. Allowed connections (`Egress allowed`) and calls to models, repositories, and MCP servers (`Credential route` and similar lines) carry a session id; refused or cut connections do not. Make two files: one filtered by session id, and one collecting the lines that have none. A model call's lines also carry its call ID in `exchange_id`.
 
 ```bash
 SESSION='<suspect-session-id>'

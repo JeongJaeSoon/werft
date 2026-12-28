@@ -49,8 +49,10 @@ export type ModelCallFilter = {
   slow?: boolean;
   sessionId?: string;
   conversationId?: string;
-  /** In the name of its model, connection, agent, session or channel. */
+  /** In the name of its model, connection, agent or session. */
   text?: string;
+  /** Beside `text`, the conversations whose channel's name has it. */
+  channelsNamed?: readonly string[];
 };
 
 export type ModelCallRow = {
@@ -209,8 +211,8 @@ export type ModelCallTool = {
 export type ModelCallNames = {
   agentName: string | null;
   sessionTitle: string | null;
-  /** Null too for a channel never renamed: the platform has not its name. */
-  channelName: string | null;
+  /** Where a channel's call was made; the store does not know its name. */
+  channel: { agentId: string; channelId: string } | null;
   conversationKind: "channel" | "dm" | null;
   executionId: string | null;
   conversationTurnId: string | null;
@@ -246,6 +248,14 @@ export type ModelCallStore = {
     workspaceId: string,
     viewer: SessionViewer,
   ): Promise<readonly string[]>;
+  /**
+   * The channel conversations the viewer may see with a call in the period:
+   * what each is named to them is not the store's to say.
+   */
+  channelsCalling(
+    reader: ModelCallReader,
+    period: ModelCallPeriod,
+  ): Promise<{ id: string; agentId: string; channelId: string }[]>;
   /** `UsageReader.agentSpans`. */
   agentSpans(workspaceId: string, userId: string): Promise<AgentUsageSpan[]>;
   /** The names of those of `ids` the workspace has. */

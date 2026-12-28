@@ -154,7 +154,7 @@ describe("a conversation runtime's service account token", () => {
     for (const token of [
       "",
       "wrt_not-a-service-account-token",
-      ["wsc", "a-session-credential"].join("_"),
+      `wsc_${crypto.randomUUID()}`,
       "a.b.c",
       `${part([])}.${part({})}.AAAA`,
       `${mint(cluster, runtimeClaims())}.extra`,

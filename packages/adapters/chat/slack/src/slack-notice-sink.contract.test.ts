@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import {
+  SLACK_NOTICE_MESSAGES,
+  slackPublicLineText,
+} from "@werft-ai/contracts";
 import type {
   SurfaceOutboxEntry,
   SurfaceOutboxStore,
@@ -125,6 +128,64 @@ describeSlackNoticeSinkContract("the outbox notice sink", () => {
           slackUserId: row.surfaceUserId ?? "",
         })),
   };
+});
+
+test("a refusal the thread hears of says there only that it was not done, once, and nothing in a direct message", async () => {
+  const { outbox, rows } = memoryOutbox();
+  const sink = createOutboxSlackNoticeSink(outbox);
+  const refused = {
+    ...notice("U0A"),
+    notice: { message: "storageLimit" as const },
+  };
+  await sink.record(refused);
+  await sink.record(refused);
+  await sink.record({ ...refused, channelId: "D0DM", onceKey: "dm" });
+  await sink.record({ ...notice("U0A"), onceKey: "of one person alone" });
+  const said = [...rows.values()].map((row) => [
+    row.channelId,
+    row.surfaceUserId,
+    row.body.tells,
+  ]);
+  const { channelId } = refused;
+  expect(said).toEqual([
+    [channelId, null, "everyone.taskNotStarted"],
+    [channelId, "U0A", "storageLimit"],
+    ["D0DM", "U0A", "storageLimit"],
+    [channelId, "U0A", notice("U0A").notice.message],
+  ]);
+  const [everyone, alone] = [...rows.values()].map(({ body }) => body.text);
+  expect(alone).not.toBe(everyone);
+  expect(everyone).toBe(slackPublicLineText("en", "taskNotStarted"));
+});
+
+test("[보안] a line is marked by what an emergency stop of its agent makes of it", async () => {
+  const { outbox, rows } = memoryOutbox();
+  const sink = createOutboxSlackNoticeSink(outbox);
+  const thread = (
+    message: "muteOn" | "agentInactive" | "workspaceStopped",
+  ) => ({
+    ...notice("U0A"),
+    sessionId: null,
+    sessionLinkId: null,
+    notice: { message },
+    onceKey: message,
+  });
+  await sink.record(notice("U0A"));
+  await sink.recordInThread(thread("muteOn"));
+  await sink.recordInThread(thread("agentInactive"));
+  await sink.recordInThread(thread("workspaceStopped"));
+  await sink.recordInThread({
+    ...thread("muteOn"),
+    onceKey: "unasked",
+    unasked: true,
+  });
+  expect([...rows.values()].map(({ body }) => body.under_stop)).toEqual([
+    "goes",
+    "goes",
+    "only",
+    "only",
+    undefined,
+  ]);
 });
 
 test("a refusal to a reader of no Werft language, a person of another organization, is in the language the agent's card fixes", async () => {

@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import {
   callerFor,
   type IdentityReader,
@@ -12,7 +10,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresMemberStore } from "../index.ts";
-import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { receipts, setupLinks, workspaces } from "../schema.ts";
@@ -133,100 +130,6 @@ describe("the primary owner column", () => {
         "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
         [workspaceId, next],
       );
-    });
-  });
-});
-
-describe("the upgrade that adds the primary owner", () => {
-  let client: PGlite;
-  let upgrade: string;
-
-  beforeEach(async () => {
-    const files = (await readdir(MIGRATIONS_FOLDER))
-      .filter((file) => file.endsWith(".sql"))
-      .sort();
-    // Found by name, so a renumbered migration still runs.
-    const found = files.find((file) =>
-      file.endsWith("_workspace_primary_owner.sql"),
-    );
-    if (!found) throw new Error("workspace_primary_owner migration missing");
-    upgrade = found;
-    client = new PGlite();
-    for (const file of files.filter((file) => file < upgrade)) {
-      await apply(file);
-    }
-  });
-
-  // As migrate() runs them on PGlite: in a transaction, a concurrent index
-  // build made a plain one.
-  const apply = async (file: string) => {
-    const text = await Bun.file(join(MIGRATIONS_FOLDER, file)).text();
-    await client.exec("BEGIN");
-    for (const statement of text.split("--> statement-breakpoint")) {
-      if (statement.trim().length === 0) continue;
-      await client.exec(
-        statement.replaceAll(/\bINDEX CONCURRENTLY\b/g, "INDEX"),
-      );
-    }
-    await client.exec("COMMIT");
-  };
-
-  afterEach(async () => {
-    await client.close();
-  });
-
-  const receipt = (
-    workspaceId: string,
-    operation: string,
-    userId: string,
-    daysAgo: number,
-  ) =>
-    client.query(
-      "INSERT INTO receipts (id, owner_id, operation, target_ref, status, result, created_at) VALUES ($1, $2, $3, '{}', 'succeeded', jsonb_build_object('user_id', $4::text), now() - make_interval(days => $5))",
-      [randomUUID(), workspaceId, operation, userId, daysAgo],
-    );
-
-  test("start value picks the bootstrap admin, else the oldest live admin, else none", async () => {
-    // The last recovery's account, over the older bootstrap and join dates.
-    const recovered = await newWorkspace(client);
-    const first = await newPerson(client, recovered, { joinedDaysAgo: 9 });
-    const last = await newPerson(client, recovered);
-    await receipt(recovered, "bootstrap_owner", first, 9);
-    await receipt(recovered, "recover_admin", last, 1);
-    // That account is off: the oldest live admin.
-    const gone = await newWorkspace(client);
-    const booted = await newPerson(client, gone, {
-      accountOff: true,
-      joinedDaysAgo: 9,
-    });
-    await newPerson(client, gone, { membershipOff: true, joinedDaysAgo: 8 });
-    await newPerson(client, gone, { role: "member", joinedDaysAgo: 7 });
-    const oldest = await newPerson(client, gone, { joinedDaysAgo: 5 });
-    await newPerson(client, gone);
-    await receipt(gone, "bootstrap_admin", booted, 9);
-    // No live admin at all.
-    const nobody = await newWorkspace(client);
-    await newPerson(client, nobody, { role: "member" });
-
-    await apply(upgrade);
-
-    const rows = await client.query<{
-      id: string;
-      primary_owner_user_id: string | null;
-    }>("SELECT id, primary_owner_user_id FROM workspaces");
-    expect(
-      Object.fromEntries(
-        rows.rows.map((row) => [row.id, row.primary_owner_user_id]),
-      ),
-    ).toEqual({ [recovered]: last, [gone]: oldest, [nobody]: null });
-    const kept = await client.query<{ owner_id: string; result: unknown }>(
-      "SELECT owner_id, result FROM receipts WHERE operation = 'set_primary_owner'",
-    );
-    expect(
-      Object.fromEntries(kept.rows.map((row) => [row.owner_id, row.result])),
-    ).toEqual({
-      [recovered]: { user_id: last, via: "upgrade" },
-      [gone]: { user_id: oldest, via: "upgrade" },
     });
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { SharedToolsRefusal } from "../access-control/index.ts";
 import { repositoryBinding } from "../catalog/bindings.ts";
 import type { CatalogRepository } from "../catalog/catalog.ts";
 import {
@@ -88,6 +89,7 @@ function gateway(
     github?: GitHubGate;
     packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>;
     githubPackages?: GitHubPackagesStore;
+    toolsRefused?: SharedToolsRefusal;
   } = {},
 ) {
   const rows: EgressAccess[] = [];
@@ -109,6 +111,11 @@ function gateway(
     ...(options.githubPackages === undefined
       ? {}
       : { githubPackages: { store: options.githubPackages } }),
+    connectedToolsRefusal: async ({ sessionId, attemptId }, asks) => {
+      expect([sessionId, attemptId]).toEqual([SESSION, ATTEMPT]);
+      expect(asks).toBe(started === "packages" ? "packages" : "repository");
+      return options.toolsRefused ?? null;
+    },
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -247,6 +254,21 @@ describe("a repository's grant and the access log", () => {
     }
   });
 
+  test("a channel that keeps connected tools off clones and fetches no repository, and the gate is not asked", async () => {
+    for (const { started, asked } of REPOSITORIES) {
+      const { instance, rows } = gateway(started, {
+        toolsRefused: "shared_tools_channel_off",
+        github: gate(new GitHubGateError("repository_not_allowed", null)),
+      });
+      await expect(fetchRepository(instance, asked)).rejects.toMatchObject({
+        status: 409,
+        code: "GITHUB_REFUSED",
+        reasonCode: "shared_tools_channel_off",
+      });
+      expect(rows).toEqual([]);
+    }
+  });
+
   test("each request asks the log again with the same key", async () => {
     const { instance, rows } = gateway("own");
     await fetchRepository(instance, {});
@@ -262,8 +284,8 @@ describe("a public registry's grant and the access log", () => {
     keyof typeof PUBLIC_PACKAGE_REGISTRIES
   >;
 
-  test("each of the six registries writes its row before the grant, under its own name", async () => {
-    expect(REGISTRIES).toHaveLength(6);
+  test("each registry writes its row before the grant, under its own name", async () => {
+    expect(REGISTRIES).toHaveLength(9);
     const { instance, rows } = gateway("packages");
     for (const registry of REGISTRIES) {
       await instance.authorizePackagesEgress({
@@ -356,7 +378,7 @@ describe("a public registry's grant and the access log", () => {
       repository_id: null,
       agent_id: null,
     };
-    const { instance, rows } = gateway("packages", {
+    const served = {
       githubPackages: {
         sessionState: async () => ({
           ownerId: "owner",
@@ -371,16 +393,22 @@ describe("a public registry's grant and the access log", () => {
           receipts.push(record);
         },
       } as unknown as GitHubPackagesStore,
+    };
+    const { instance, rows } = gateway("packages", served);
+    const off = gateway("packages", {
+      ...served,
+      toolsRefused: "shared_tools_channel_off",
     });
     for (const [registry, path] of [
       ["github-npm", "/@acme%2fui"],
       ["npm", "/download/@acme/ui/1.0.0/abcdef01"],
     ] as const) {
-      const grant = await instance.authorizePackagesEgress({
-        token: "wek",
-        registry,
-        path,
-      });
+      const request = { token: "wek", registry, path };
+      // A channel that keeps connected tools off reads none of GitHub's.
+      await expect(
+        off.instance.authorizePackagesEgress(request),
+      ).rejects.toMatchObject({ reasonCode: "shared_tools_channel_off" });
+      const grant = await instance.authorizePackagesEgress(request);
       expect(grant.upstream.headers).toEqual([
         ["authorization", "Bearer fake-bot-credential"],
       ]);

@@ -145,10 +145,10 @@ function ownerNotice(
     surfaceUserId: "U0OWNER",
     sessionId: session,
     sessionLinkId: null,
-    body: { text: "card", blocks: [] },
+    body: { tells: "account.hold", text: "card", blocks: [] },
     dedupeKey: `owner_prompt:${session}:req-mine`,
     ...over,
-  };
+  } as SurfaceOutboxEntry;
 }
 
 async function claimed() {

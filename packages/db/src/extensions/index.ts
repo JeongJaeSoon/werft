@@ -17,6 +17,7 @@ export {
   accountAskCarriedOut,
   chooseAsBefore,
   dropAccountNeed,
+  dropAccountNeedsOf,
   dropOldAccountNeeds,
   insertAccountNeed,
   openAccountAsk,

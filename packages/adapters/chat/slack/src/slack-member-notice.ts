@@ -22,6 +22,7 @@ import { SLACK_TOKEN_REVOKED_CODES } from "./slack-token-gone.ts";
 const SETTINGS_PATH = "/settings/workspace/integrations/slack";
 const LOGIN_METHODS_PATH = "/account#login-methods";
 const MEMBERS_PATH = "/members";
+const APPROVALS_PATH = "/agents/slack-approvals";
 
 export type NoticeWords = {
   title: string;
@@ -144,6 +145,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack 설정 열기",
             path: SETTINGS_PATH,
           };
+        case "slack_apps_to_approve":
+          return {
+            title: "승인할 Slack 앱이 있습니다",
+            body: `새 버전의 Werft에 Slack 권한이 더 필요합니다. 회원님이 승인할 앱은 ${notice.facts.count}개입니다. 승인하기 전에는 새 기능만 꺼져 있고 나머지는 그대로 움직입니다.`,
+            link: "Slack 앱 승인 열기",
+            path: APPROVALS_PATH,
+          };
         case "test":
           return {
             title: "시험 알림입니다",
@@ -234,6 +242,18 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Open Slack settings",
             path: SETTINGS_PATH,
           };
+        case "slack_apps_to_approve": {
+          const { count } = notice.facts;
+          return {
+            title:
+              count === 1
+                ? "A Slack app is waiting for your approval"
+                : "Slack apps are waiting for your approval",
+            body: `The new version of Werft needs more Slack permissions. You have ${count === 1 ? "1 app" : `${count} apps`} to approve. Until then, only the new features are off and everything else keeps working.`,
+            link: "Open Slack app approvals",
+            path: APPROVALS_PATH,
+          };
+        }
         case "test":
           return {
             title: "This is a test notice",
@@ -323,6 +343,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             body: `${notice.facts.by_name} さんが${workspace}の Werft アプリを Slack から解除しました。このアプリからの最後の通知です。アプリを再インストールするまで、セキュリティ通知はコンソールにのみ表示されます。心当たりがない場合は、本人か別の管理者に確認してください。`,
             link: "Slack 設定を開く",
             path: SETTINGS_PATH,
+          };
+        case "slack_apps_to_approve":
+          return {
+            title: "承認待ちの Slack アプリがあります",
+            body: `新しいバージョンの Werft には Slack の権限の追加が必要です。あなたが承認するアプリは ${notice.facts.count} 個です。承認するまでは新機能だけがオフになり、ほかはそのまま動作します。`,
+            link: "Slack アプリの承認を開く",
+            path: APPROVALS_PATH,
           };
         case "test":
           return {
@@ -508,7 +535,7 @@ export function createSlackLastNotice(
     await deps.store.settle(claim, result).catch((error: unknown) =>
       deps.logger.warn("Slack member notice not settled", {
         id: claim.id,
-        error: error instanceof Error ? error.message : "error",
+        error,
       }),
     );
   };
@@ -547,6 +574,12 @@ export function createSlackMemberNotices(
       deadline: number;
     }): Promise<{ sent: number; unsent: number }> {
       await deps.store.collect(options.limit);
+      // Tried again on the next pass; the other notices go out meanwhile.
+      await deps.store.collectScopeAsks().catch((error: unknown) =>
+        deps.logger.warn("Slack approval notices not queued", {
+          error: error instanceof Error ? error.message : "error",
+        }),
+      );
       const swept = { sent: 0, unsent: 0 };
       for (let taken = 0; taken < options.limit; taken += 1) {
         if (Date.now() >= options.deadline) break;

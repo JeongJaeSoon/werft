@@ -732,12 +732,11 @@ async function listedRequest(
           ...(row.held ? { expired: true as const } : {}),
         };
   if (item.kind !== "permission") return item;
-  const context = await toolSummaryContext(
-    db,
-    row.sessionId,
-    item.tool,
-    item.input,
-  );
+  const context = await toolSummaryContext(db, row.sessionId, {
+    tool: item.tool,
+    input: item.input,
+    folder: (row.payload as { folder?: unknown }).folder,
+  });
   return {
     ...item,
     summary: presentPendingRequest(item.tool, item.input, context),
@@ -836,6 +835,7 @@ export function createPostgresPendingRequests(
         input?: unknown;
         questions?: unknown;
         classifier?: unknown;
+        folder?: unknown;
       };
       const answer = row.answer as {
         decision?: unknown;
@@ -896,7 +896,11 @@ export function createPostgresPendingRequests(
           kind: "permission",
           tool: payload.tool,
           input,
-          context: await toolSummaryContext(db, sessionId, payload.tool, input),
+          context: await toolSummaryContext(db, sessionId, {
+            tool: payload.tool,
+            input,
+            folder: payload.folder,
+          }),
           ...(classifier === undefined ? {} : { classifier }),
         };
       }

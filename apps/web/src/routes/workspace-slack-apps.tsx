@@ -9,31 +9,30 @@ import { unwrap } from "@werft-ai/client";
 import type { ListWorkspaceSlackAppsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   Button,
+  buttonVariants,
   Code,
   ConfirmDialog,
-  cn,
   EmptyState,
   FieldError,
-  linkVariants,
-  RelativeTime,
   RowAction,
-  RowLines,
   RowList,
   RowListItem,
   SettingsSection,
   Skeleton,
+  StatusText,
   Table,
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
+  TableTime,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -287,24 +286,16 @@ function AppTable({
   const { t, locale } = useI18n();
   return (
     <TableContainer label={t("workspace.slackAppsList")} framed>
-      <Table aria-label={t("workspace.slackAppsList")}>
+      <Table stackOnPhone aria-label={t("workspace.slackAppsList")}>
         <TableHeader>
           <TableRow>
             <TableHead scope="col" ratio={1.4}>
               {t("workspace.slackAppsApp")}
             </TableHead>
-            <TableHead scope="col" ratio={1} className="max-md:hidden">
-              {t("workspace.slackAppsAgent")}
-            </TableHead>
-            <TableHead scope="col" ratio={0} variant="nowrap">
+            <TableHead scope="col" ratio={1}>
               {t("workspace.slackAppsState")}
             </TableHead>
-            <TableHead
-              scope="col"
-              ratio={0}
-              variant="nowrap"
-              className="max-md:hidden"
-            >
+            <TableHead scope="col" ratio={1}>
               {t("workspace.slackAppsUpdated")}
             </TableHead>
             <TableHead scope="col" ratio={0} variant="actions">
@@ -314,64 +305,41 @@ function AppTable({
         </TableHeader>
         <TableBody>
           {items.map((item) => {
-            const name = t("workspace.slackAppsAgentApp", {
-              name: item.agent?.name ?? t("workspace.slackAppsNoAgent"),
-            });
+            const name = item.agent?.name ?? t("workspace.slackAppsNoAgent");
             const updated = (
-              <RelativeTime
+              <TableTime
                 value={item.slack_app.updated_at}
                 locale={locale}
-                className="whitespace-nowrap"
+                dateAlone
               />
             );
+            const appId = item.slack_app.app_id;
             return (
               <TableRow key={item.slack_app.id}>
-                <TableCell className="whitespace-normal py-2">
-                  <RowLines>
-                    <Text
-                      as="span"
-                      weight="medium"
-                      className="[overflow-wrap:anywhere]"
-                    >
-                      {name}
-                    </Text>
-                    <Code className="text-muted-foreground">
-                      {item.slack_app.app_id ?? t("workspace.slackAppsNoId")}
-                    </Code>
-                    {/* Plain text: the row's details link already opens the agent.
-                    A phone drops those two columns. */}
-                    <Text as="span" variant="meta" className="md:hidden">
-                      {item.agent?.name ?? t("workspace.slackAppsNoAgent")}
-                      {" · "}
-                      {updated}
-                    </Text>
-                  </RowLines>
-                </TableCell>
-                <TableCell className="whitespace-normal text-muted-foreground max-md:hidden">
-                  {item.agent && !item.agent.deleted ? (
-                    <Link
-                      to="/agents/$id"
-                      params={{ id: item.agent.id }}
-                      className={cn(linkVariants(), "[overflow-wrap:anywhere]")}
-                    >
-                      {item.agent.name}
-                    </Link>
+                <TableCell
+                  summary={
+                    <TableFacts
+                      facts={[
+                        <AppState key="state" item={item} />,
+                        <Fragment key="updated">{updated}</Fragment>,
+                      ]}
+                    />
+                  }
+                >
+                  {name}{" "}
+                  {appId ? (
+                    <Code className="text-muted-foreground">{appId}</Code>
                   ) : (
-                    <span className="[overflow-wrap:anywhere]">
-                      {item.agent?.name ?? t("workspace.slackAppsNoAgent")}
-                    </span>
+                    <Text as="span" variant="meta">
+                      {t("workspace.slackAppsNoId")}
+                    </Text>
                   )}
                 </TableCell>
-                <TableCell variant="nowrap" className="max-w-48">
+                <TableCell>
                   <AppState item={item} />
                 </TableCell>
-                <TableCell
-                  variant="nowrap"
-                  className="text-caption text-muted-foreground max-md:hidden"
-                >
-                  {updated}
-                </TableCell>
-                <TableCell variant="actions">
+                <TableCell>{updated}</TableCell>
+                <TableCell variant="actions" keepOnPhone>
                   {item.agent?.deleted ? (
                     item.slack_app.state === "created" ? (
                       <DeleteApp
@@ -385,7 +353,10 @@ function AppTable({
                       to="/agents/$id"
                       params={{ id: item.agent.id }}
                       search={{ tab: "slack" }}
-                      className={linkVariants()}
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "sm",
+                      })}
                     >
                       {t("workspace.slackAppsMore")}
                       <span className="sr-only">: {name}</span>
@@ -406,25 +377,33 @@ function AppState({ item }: { readonly item: MadeApp }) {
   const { state } = item.slack_app;
   const connected = state === "created" && !!item.agent?.installed;
   return (
-    <RowLines>
+    <>
       {item.agent?.deleted ? (
-        <Badge>{t("workspace.slackAppsAgentDeleted")}</Badge>
+        <StatusText status="idle">
+          {t("workspace.slackAppsAgentDeleted")}
+        </StatusText>
       ) : item.slack_app.uncertain ? (
-        <Badge variant="amber">{t("slack.state.uncertain")}</Badge>
+        <StatusText status="wait">{t("slack.state.uncertain")}</StatusText>
       ) : state === "creating" ? (
-        <Badge>{t("workspace.slackAppsCreating")}</Badge>
+        <StatusText status="run">{t("workspace.slackAppsCreating")}</StatusText>
       ) : state === "deleting" ? (
-        <Badge variant="red">{t("workspace.slackAppsDeleting")}</Badge>
+        <StatusText status="failed">
+          {t("workspace.slackAppsDeleting")}
+        </StatusText>
       ) : connected ? (
-        <Badge variant="green">{t("workspace.slackAppsConnected")}</Badge>
+        <StatusText status="done">
+          {t("workspace.slackAppsConnected")}
+        </StatusText>
       ) : (
-        <Badge>{t("workspace.slackAppsNotInstalled")}</Badge>
+        <StatusText status="idle">
+          {t("workspace.slackAppsNotInstalled")}
+        </StatusText>
       )}
       {connected ? (
-        <Text as="span" variant="meta" truncate className="max-w-full">
+        <Text as="span" variant="meta" className="ml-1.5">
           @{item.agent?.slug}
         </Text>
       ) : null}
-    </RowLines>
+    </>
   );
 }

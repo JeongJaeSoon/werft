@@ -75,7 +75,7 @@ async function enqueue(name: string, more: Partial<SurfaceOutboxEntry> = {}) {
       body: { text: name },
       dedupeKey: name,
       ...more,
-    }),
+    } as SurfaceOutboxEntry),
   ).toBe("enqueued");
 }
 

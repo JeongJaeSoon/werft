@@ -5,6 +5,7 @@ import type {
   ConversationTurnId,
   UserLocale,
 } from "@werft-ai/contracts";
+import { resolvedTimeZone, zonedTimeText } from "../routines/index.ts";
 import type {
   ChannelReadGate,
   ChannelReadGateRefusal,
@@ -66,9 +67,11 @@ export function createChannelReads(deps: {
     "record" | "historyOf" | "searchOf" | "teamOf" | "localeOf"
   >;
   /** Opens the sealed pass a turn may search with; null when it cannot. */
-  openPass(agentId: string, sealed: string): string | null;
+  openPass(agentId: string, sealed: string): Promise<string | null>;
   turns: Pick<ConversationReadToolStore, "addDirectSources" | "withheldAmong">;
   posts: ChannelPostReader;
+  /** The zone the turn was told its "today" in; null for UTC. */
+  timeZoneOf(turnId: ConversationTurnId): Promise<string | null>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -141,7 +144,8 @@ export function createChannelReads(deps: {
     if (may.rateLimited) return no("search_rate_limited");
     const refusal = await deps.gate.searchRefusal(turn);
     if (refusal !== null) return no(refusal);
-    const pass = may.pass === null ? null : deps.openPass(agentId, may.pass);
+    const pass =
+      may.pass === null ? null : await deps.openPass(agentId, may.pass);
     const teamId = await deps.store.teamOf(turn);
     if (pass === null || teamId === null) return no("search_call_again");
     let only: string | null = null;
@@ -191,12 +195,14 @@ export function createChannelReads(deps: {
       named.filter(({ channel }) => open.has(channel.id)),
       placeOf,
     );
+    const zone =
+      resolvedTimeZone((await deps.timeZoneOf(turn.turnId)) ?? "") ?? "UTC";
     const text = fittedReadResult(
-      { read: "search" },
+      { read: "search", days_in: zone },
       "posts",
       posts.map((post) => {
         const { ts, ...said } = shownPost(post);
-        const day = timeOf(ts).toISOString().slice(0, 10);
+        const day = zonedTimeText(timeOf(ts), zone).slice(0, 10);
         return { channel: post.channel, day, ...said };
       }),
       // The nearest are first.

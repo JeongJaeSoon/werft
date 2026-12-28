@@ -209,8 +209,13 @@ export function runtimeEnvironment(
     HOME: config.home,
     LANG: host.LANG ?? "en_US.UTF-8",
     // Last, so what a session installs for its user hides no command of the
-    // image: pip's and Go's own directories for commands.
-    PATH: [host.PATH, `${config.home}/.local/bin`, `${config.home}/go/bin`]
+    // image: pip's, Go's and cargo's own directories for commands.
+    PATH: [
+      host.PATH,
+      `${config.home}/.local/bin`,
+      `${config.home}/go/bin`,
+      `${config.home}/.cargo/bin`,
+    ]
       .filter((directory) => directory !== undefined)
       .join(":"),
     TMPDIR: config.tmpDir ?? host.TMPDIR ?? tmpdir(),

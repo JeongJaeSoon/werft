@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ApiClient } from "@werft-ai/client";
 import type { InstallationLimitsResponse } from "@werft-ai/contracts";
 import type {
@@ -6,6 +7,7 @@ import type {
   ExecutionQueueFlow,
   SeatSession,
 } from "@werft-ai/contracts/execution-queue";
+import { withQueryScope } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 
@@ -14,17 +16,24 @@ const { WerftProvider } = await import("../../provider.tsx");
 const { AgentsNowCard, QueueLineCard, SeatSessionsCard, StorageCard } =
   await import("./running-now.tsx");
 
+const client = withQueryScope({} as ApiClient, {
+  actor: "user:u-1",
+  workspace: "w-1",
+});
+
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
-    <WerftProvider
-      client={{} as ApiClient}
-      locale={locale}
-      renderLink={({ children, ...link }) => (
-        <a href={"id" in link ? `/sessions/${link.id}` : "/"}>{children}</a>
-      )}
-    >
-      {node}
-    </WerftProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider
+        client={client}
+        locale={locale}
+        renderLink={({ children, ...link }) => (
+          <a href={"id" in link ? `/sessions/${link.id}` : "/"}>{children}</a>
+        )}
+      >
+        {node}
+      </WerftProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -97,7 +106,7 @@ const clock = (iso: string) =>
   );
 
 describe("QueueLineCard", () => {
-  test("names the line now, the span's longest and when, the wait, the work ended and the seats' basis", () => {
+  test("names the span's longest line and when, the wait, the work ended and the seats' basis", () => {
     const view = withPlatform(
       <QueueLineCard
         flow={flow()}
@@ -107,12 +116,14 @@ describe("QueueLineCard", () => {
       />,
     );
     expect(pairs(view.container)).toEqual([
-      ["지금 줄", "2개"],
       ["가장 길었던 줄", `3개 · ${clock("2026-12-06T23:30:00.000Z")}`],
-      ["줄에서 기다린 시간 (1시간)", "95%가 8.2초 안에 시작"],
-      ["끝난 일 (1시간)", "41개"],
+      ["줄에서 기다린 시간", "95%가 8.2초 안에 시작"],
+      ["끝난 일", "41개"],
       ["자리 수의 바탕", "서버 메모리로 계산"],
     ]);
+    expect(
+      view.getByText(/기다린 시간과 끝난 일은 지난 1시간의 값입니다\./),
+    ).toBeTruthy();
     expect(
       view.getByRole("link", { name: "먼저 내주는 기준 보기" }),
     ).toBeTruthy();
@@ -120,7 +131,7 @@ describe("QueueLineCard", () => {
     const day = withPlatform(
       <QueueLineCard flow={flow()} limits={LIMITS} span="day" />,
     );
-    expect(pairs(day.container)[1]).toEqual([
+    expect(pairs(day.container)[0]).toEqual([
       "가장 길었던 줄",
       `7개 · ${clock("2026-12-06T02:00:00.000Z")}`,
     ]);
@@ -141,10 +152,10 @@ describe("QueueLineCard", () => {
         span="hour"
       />,
     );
-    expect(pairs(view.container).slice(1, 4)).toEqual([
+    expect(pairs(view.container).slice(0, 3)).toEqual([
       ["가장 길었던 줄", "없음"],
-      ["줄에서 기다린 시간 (1시간)", "시작한 일 없음"],
-      ["끝난 일 (1시간)", "없음"],
+      ["줄에서 기다린 시간", "시작한 일 없음"],
+      ["끝난 일", "없음"],
     ]);
     view.unmount();
     const older = withPlatform(
@@ -154,14 +165,13 @@ describe("QueueLineCard", () => {
         span="hour"
       />,
     );
-    expect(pairs(older.container)[1]).toEqual(["가장 길었던 줄", "기록 없음"]);
+    expect(pairs(older.container)[0]).toEqual(["가장 길었던 줄", "기록 없음"]);
   });
 
-  test("limits that could not be read, or are older, leave their two rows out", () => {
+  test("limits that could not be read, or are older, leave their row out", () => {
     const older = {
       ...LIMITS,
       limits: { ...LIMITS.limits, execution_seats_basis: undefined },
-      usage: { ...LIMITS.usage, sessions_in_line: undefined },
     } as unknown as InstallationLimitsResponse;
     for (const limits of [null, older]) {
       const view = withPlatform(
@@ -169,8 +179,8 @@ describe("QueueLineCard", () => {
       );
       expect(pairs(view.container).map(([label]) => label)).toEqual([
         "가장 길었던 줄",
-        "줄에서 기다린 시간 (1시간)",
-        "끝난 일 (1시간)",
+        "줄에서 기다린 시간",
+        "끝난 일",
       ]);
       view.unmount();
     }
@@ -206,7 +216,8 @@ describe("SeatSessionsCard", () => {
     const text = rows(view.container);
     expect(text[0]?.slice(1)).toEqual([
       "Writer",
-      "Alice",
+      // The two letters that stand in for a photo, then the name.
+      "ALAlice",
       "1시간 32분",
       "작업: 진행 중",
     ]);
@@ -322,6 +333,21 @@ describe("AgentsNowCard", () => {
       view.getByRole("link", { name: "Reviewer" }).getAttribute("href"),
     ).toBe("/agents/Reviewer");
     expect(view.getByText(/맨 위의 숫자와 같습니다/)).toBeTruthy();
+  });
+
+  test("the lines have a column only while some agent waits in one", () => {
+    const heads = (view: ReturnType<typeof withPlatform>) =>
+      view.getAllByRole("columnheader").map((head) => head.textContent);
+    const quiet = withPlatform(card([agent("Reviewer"), agent("Triage")]));
+    expect(heads(quiet)).not.toContain("줄 섬");
+    quiet.unmount();
+    const waiting = withPlatform(
+      card([
+        agent("Reviewer"),
+        agent("Triage", { model_line: { waiting: 1, oldest_wait_sec: 4 } }),
+      ]),
+    );
+    expect(heads(waiting)).toContain("줄 섬");
   });
 
   test("an api that sends no counts reads as unknown, not zero, and claims no sum", () => {

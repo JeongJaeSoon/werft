@@ -6,7 +6,7 @@ import {
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { createLinkedAccountService, messageOf } from "@werft-ai/platform";
+import { createLinkedAccountService } from "@werft-ai/platform";
 import type { HomeAt } from "./chat-slack.ts";
 
 /**
@@ -22,10 +22,7 @@ export function slackHomeTabs(deps: {
   const places = createPostgresSlackHomePlaces(deps.db);
   const inbox = createPostgresSlackInboundEventStore(deps.db);
   const missed = (error: unknown, fields: Record<string, unknown>) =>
-    deps.logger.warn("Slack Home tab not drawn again", {
-      ...fields,
-      error: messageOf(error),
-    });
+    deps.logger.warn("Slack Home tab not drawn again", { ...fields, error });
 
   async function redraw(at: HomeAt): Promise<void> {
     try {

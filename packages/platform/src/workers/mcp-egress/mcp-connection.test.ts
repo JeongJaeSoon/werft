@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { parseUserId } from "@werft-ai/contracts";
+import type { SessionToolsGate } from "../../access-control/index.ts";
 import type { WorkspaceMcpSubject } from "../../extensions/index.ts";
+import { openTools } from "../../testing/session-tools.ts";
 import type {
   WorkspaceMcpAudience,
   WorkspaceMcpAudienceChannel,
@@ -60,7 +62,6 @@ const state: WorkspaceMcpSessionState = {
   tools: ["mcp__docs__search"],
   toolBlocks: {},
   turnId: "7",
-  place: "internal",
   requesterSlackKind: null,
   attemptRequesters: "inside",
   actor: null,
@@ -74,6 +75,7 @@ function world(
   over: Partial<WorkspaceMcpSessionState> = {},
   guests: Record<string, Guests> | null = { C0ON: "absent" },
   pauseFails = false,
+  tools: SessionToolsGate = openTools,
 ) {
   const now = { ...state, ...over };
   const calls: WorkspaceMcpCallRecord[] = [];
@@ -95,6 +97,7 @@ function world(
     },
   };
   const deps = {
+    tools,
     ...(guests === null
       ? {}
       : {
@@ -180,6 +183,25 @@ describe("whose connection a workspace MCP call goes out on", () => {
       connection_auth_kind: "oauth",
       connection_generation: 3,
     });
+  });
+
+  test("a channel another organization shares uses the workspace's, never the agent's own or the asker's", async () => {
+    const personConnection = {
+      userId: parseUserId(crypto.randomUUID()),
+      generation: 8,
+      authKind: "bearer",
+      tools: ["mcp__docs__search"],
+      toolBlocks: {},
+    } as const;
+    const audience = { kind: "personal", insideAgent: true } as const;
+    for (const over of [{}, { personConnection, audience }]) {
+      const at = world(over as never, undefined, false, async () => ({
+        refused: null,
+        shared: true,
+      }));
+      expect(await at.goesOutOn()).toBe("workspace");
+      expect(at.calls[0]?.result.connection_owner).toBe("workspace");
+    }
   });
 
   test("a switch turned off changes the very next call", async () => {
@@ -426,14 +448,14 @@ describe("whose connection a workspace MCP call goes out on", () => {
     expect(at.calls).toHaveLength(1);
   });
 
-  test("work refused for who asked or for its place reaches no server on either account", async () => {
-    for (const over of [
-      { requesterSlackKind: "guest" },
-      { requesterSlackKind: "member", attemptRequesters: "outside" },
-      { attemptRequesters: "none" },
-      { place: "external" },
-    ] as const) {
-      const at = world(over);
+  test("work refused for who asked or for its channel reaches no server on either account", async () => {
+    for (const [over, tools] of [
+      [{ requesterSlackKind: "guest" }],
+      [{ requesterSlackKind: "member", attemptRequesters: "outside" }],
+      [{ attemptRequesters: "none" }],
+      [{}, async () => ({ refused: "shared_tools_channel_off" })],
+    ] as Array<[Partial<WorkspaceMcpSessionState>, SessionToolsGate?]>) {
+      const at = world(over, undefined, false, tools);
       expect(await at.goesOutOn()).toBe("CREDENTIAL_UNBOUND");
       expect(at.subjects).toEqual([]);
       expect(at.asked).toEqual([]);

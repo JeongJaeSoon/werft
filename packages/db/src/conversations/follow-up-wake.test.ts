@@ -43,6 +43,7 @@ import {
   type FollowUpWorld,
   followUpArm,
   followUpArmInput,
+  followUpAsker,
   followUpDueSince,
   followUpHeld,
   followUpPlace,
@@ -154,6 +155,7 @@ describe("waking a due follow-up", () => {
     createPostgresToldFollowUps(db).wakeAtomic({
       id: followUp.id,
       workspaceId: world.workspaceId,
+      attempt: 1,
       block: null,
       asker: null,
       sharing: "internal",
@@ -462,6 +464,31 @@ describe("waking a due follow-up", () => {
     expect(await ownTurns()).toEqual([]);
   });
 
+  test("an emergency stop in a channel drops it whoever shares the channel, and once over the sharing is judged", async () => {
+    const stopped = (is: boolean) =>
+      client.query(
+        `UPDATE surface_bindings SET mode = $2,
+           emergency_stopped_at = CASE WHEN $3 THEN now() END,
+           emergency_stop_reason = CASE WHEN $3 THEN 'stop' END WHERE id = $1`,
+        [place.bindingId, is ? "off" : "on", is],
+      );
+    const next = async (n: number) =>
+      due({ topic: await followUpThread(db, world, `1700000000.00091${n}`) });
+    for (const [n, sharing] of (["external", null] as const).entries()) {
+      await stopped(true);
+      expect(await wake(await next(2 * n), { sharing })).toEqual(
+        dropped("agent_stopped"),
+      );
+      await stopped(false);
+      expect(await wake(await next(2 * n + 1), { sharing })).toEqual(
+        sharing === null
+          ? { outcome: "wait", on: "sharing" }
+          : dropped("channel_shared"),
+      );
+    }
+    expect(await ownTurns()).toEqual([]);
+  });
+
   test.each([
     [
       "the channel archived",
@@ -507,7 +534,7 @@ describe("waking a due follow-up", () => {
     expect(await ownTurns()).toEqual([]);
   });
 
-  test("a channel shared with another organization drops it with that reason, whether Slack says so now or its binding already does", async () => {
+  test("a channel another organization came into since it was set drops it with that reason, whether Slack says so now or its binding already does", async () => {
     const asked = await due();
     expect(await wake(asked, { sharing: "external" })).toEqual(
       dropped("channel_shared"),
@@ -516,12 +543,21 @@ describe("waking a due follow-up", () => {
     const heard = await due({
       topic: await followUpThread(db, world, "1700000000.000900"),
     });
-    await client.query(
-      "UPDATE surface_bindings SET external_shared = true WHERE id = $1",
-      [place.bindingId],
-    );
+    const shared = (since: string) =>
+      client.query(
+        `UPDATE surface_bindings
+         SET external_shared = true, shared_since = ${since} WHERE id = $1`,
+        [place.bindingId],
+      );
+    await shared("now()");
     expect(await wake(heard)).toEqual(dropped("channel_shared"));
     expect(await ownTurns()).toEqual([]);
+    // One set after the channel came to be shared goes on in it.
+    const since = await due({
+      topic: await followUpThread(db, world, "1700000000.000901"),
+    });
+    await shared("now() - interval '1 year'");
+    expect((await wake(since)).outcome).toBe("issued");
   });
 
   test("a channel nobody could say of whether it is shared: it waits while in time, then is dropped with that reason", async () => {
@@ -593,7 +629,7 @@ describe("waking a due follow-up", () => {
       topic: await followUpThread(db, world, "1700000000.000900"),
     });
     expect(await wake(left, { asker: "not_member" })).toEqual(
-      dropped("channel_unreachable"),
+      dropped("asker_gone"),
     );
     const unanswered = await due({
       topic: await followUpThread(db, world, "1700000000.000901"),
@@ -614,7 +650,6 @@ describe("waking a due follow-up", () => {
 
   test("one a guest set, or asked for first, is dropped, its row kept; a member's in the same channel wakes, and with guest use open so does a guest's", async () => {
     await allowGuests(db, world.workspaceId, true);
-    await makeFixtureRelease(db, world);
     let threads = 0;
     const askedBy = async (
       kind: "guest" | "member",
@@ -656,8 +691,8 @@ describe("waking a due follow-up", () => {
       "first asker, not linked",
     ] as const) {
       const guests = await askedBy("guest", by);
-      expect(await wake(guests), by).toEqual(dropped("channel_unreachable"));
-      expect(await rowOf(guests.id)).toEqual(droppedRow("channel_unreachable"));
+      expect(await wake(guests), by).toEqual(dropped("asker_gone"));
+      expect(await rowOf(guests.id)).toEqual(droppedRow("asker_gone"));
       expect((await wake(await askedBy("member", by))).outcome).toBe("issued");
       const letIn = await askedBy("guest", by);
       expect((await withGuestUseOpen(() => wake(letIn))).outcome).toBe(
@@ -699,7 +734,6 @@ describe("waking a due follow-up", () => {
 
     beforeEach(async () => {
       threads = 0;
-      await makeFixtureRelease(db, world);
       userId = idOf(await person(db, world.workspaceId, "member"));
     });
 
@@ -803,6 +837,7 @@ describe("waking a due follow-up", () => {
     expect((await rowOf(followUp.id))?.state).toBe("pending");
     expect(
       await createPostgresLateFollowUps(db)(followUp, {
+        attempt: 1,
         block,
         asker: null,
         sharing: "internal",
@@ -826,6 +861,7 @@ describe("waking a due follow-up", () => {
     const followUp = await due({ agoMs: 11 * MINUTE });
     const late = createPostgresLateFollowUps(db);
     const input = {
+      attempt: 1,
       block: null,
       asker: null,
       sharing: "internal",
@@ -866,7 +902,7 @@ describe("waking a due follow-up", () => {
   const cancelInThread = () =>
     createPostgresToldFollowUps(db).cancelAtomic({
       workspaceId: world.workspaceId,
-      target: { agentId: world.agentId, topicId },
+      target: { agentId: world.agentId, topicId, asker: followUpAsker() },
       by: { kind: "agent" },
     });
   const outbox = async () =>
@@ -1086,6 +1122,7 @@ describe("waking a due follow-up", () => {
     );
     expect(
       await createPostgresLateFollowUps(db)(followUp, {
+        attempt: 1,
         block: null,
         asker: null,
         sharing: "internal",
@@ -1110,6 +1147,7 @@ describe("waking a due follow-up", () => {
     });
     expect(
       await createPostgresLateFollowUps(db)(stopped, {
+        attempt: 1,
         block: null,
         asker: null,
         sharing: "internal",
@@ -1175,13 +1213,42 @@ describe("waking a due follow-up", () => {
       queued: false,
       endReason: "not_taken",
     });
+    // A pass that read the line before the first try was in it.
+    expect(await wake(followUp)).toEqual({ outcome: "wait", on: "writer" });
     const second = turnWrite();
-    expect(await wake(followUp, { turn: second })).toMatchObject({
+    expect(await wake(followUp, { turn: second, attempt: 2 })).toMatchObject({
       outcome: "issued",
       turnId: second.turnId,
     });
     expect((await rowOf(followUp.id))?.woken_turn_id).toBe(second.turnId);
   });
+
+  test.each(["queued", "leased"] as const)(
+    "a try %s since the pass read the line is left as it is: no second turn, and nothing drops the follow-up, late either",
+    async (state) => {
+      const followUp = await due();
+      const first = turnWrite();
+      await wake(followUp, { turn: first });
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId: first.turnId,
+        topicId,
+        agentId: world.agentId,
+        state,
+      });
+      for (const late of [false, true]) {
+        expect(
+          await wake(followUp, { late, block: "no_admin", claimMs: 0 }),
+        ).toEqual({ outcome: "wait", on: "writer" });
+      }
+      expect(await wake(followUp)).toEqual({ outcome: "wait", on: "writer" });
+      expect((await ownTurns()).map((turn) => turn.id)).toEqual([first.turnId]);
+      expect(await rowOf(followUp.id)).toMatchObject({
+        state: "pending",
+        woken_turn_id: first.turnId,
+      });
+    },
+  );
 
   test("its latest try reads as held by the line while it waits there or a runtime has it, and none before one is queued", async () => {
     const followUp = await due();
@@ -1549,7 +1616,7 @@ describe("waking a due follow-up", () => {
       ended: "not_taken",
     });
     const second = turnWrite();
-    await wake(followUp, { turn: second });
+    await wake(followUp, { turn: second, attempt: 2 });
     await statuses.releaseReset(second.turnId);
     expect(
       (await dueTurns()).sort((a, b) => a.turnId.localeCompare(b.turnId)),

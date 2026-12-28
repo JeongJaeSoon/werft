@@ -7,7 +7,12 @@ import {
   slackEmojiMeaning,
   USER_LOCALE_VALUES,
 } from "@werft-ai/contracts";
-import { type SurfaceInboundClaim, textLanguage } from "@werft-ai/platform";
+import {
+  SURFACE_ASK_DM_AFTER_MS,
+  type SurfaceInboundClaim,
+  type SurfaceOutboxEntry,
+} from "@werft-ai/platform";
+import { textLanguage } from "@werft-ai/system";
 import {
   createSlackReactionHandler,
   type SlackEmojiCandidate,
@@ -68,6 +73,7 @@ function worldOf() {
   const passed: SurfaceInboundClaim[] = [];
   const told: Told[] = [];
   const shown: Shown[] = [];
+  const queued: SurfaceOutboxEntry[] = [];
   let reads = 0;
   type Deps = Parameters<typeof createSlackReactionHandler>[0];
   const handle = createSlackReactionHandler({
@@ -105,6 +111,12 @@ function worldOf() {
     notices: {
       record: async (notice: Told) => void told.push(notice),
     } as unknown as Deps["notices"],
+    outbox: {
+      enqueue: (row) => {
+        queued.push(row);
+        return Promise.resolve("enqueued");
+      },
+    },
     slack: {
       userInfo: async (_token: string, id: string) => ({
         id,
@@ -150,7 +162,7 @@ function worldOf() {
     } as unknown as SurfaceInboundClaim);
   const events = () =>
     passed.map((claim) => (claim.payload as { event: unknown }).event);
-  return { state, put, events, told, shown, reads: () => reads };
+  return { state, put, events, told, shown, queued, reads: () => reads };
 }
 
 describe("what an emoji means", () => {
@@ -346,6 +358,35 @@ describe("an emoji put on a message", () => {
     test("a question Slack did not show is a failure to try again", () => {
       world.state.ephemeral = { ok: false, error: "fatal_error" };
       return expect(world.put()).rejects.toThrow("fatal_error");
+    });
+
+    test.each([
+      ["shown: once five minutes went by", { ok: true }, true],
+      [
+        "not shown, the person not there: at once",
+        { ok: false, error: "user_not_in_channel" },
+        false,
+      ],
+    ])("it goes by direct message too, %s", async (_when, answer, later) => {
+      world.state.ephemeral = answer;
+      world.state.post = {
+        ts: POST,
+        threadTs: "1761200000.000100",
+        user: WRITER,
+        text: "And this.",
+      };
+      await world.put();
+      expect(world.queued).toHaveLength(1);
+      const [row] = world.queued;
+      expect(row).toMatchObject({
+        kind: "notice",
+        surfaceUserId: PERSON,
+        body: { tells: "emoji.pick", by_dm: true },
+      });
+      expect(row?.dueInMs).toBe(later ? SURFACE_ASK_DM_AFTER_MS : undefined);
+      // The press comes from the direct message, so its button says where.
+      const said = JSON.stringify(row?.body.blocks).replaceAll("\\", "");
+      expect(said).toContain(`"c":"${CHANNEL}","h":"1761200000.000100"`);
     });
 
     test("another says nothing, and neither does one whose thread is another's work", async () => {

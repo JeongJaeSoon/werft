@@ -37,10 +37,12 @@ import {
   CONVERSATION_ACTIONS,
   judgedAction,
   MANAGEMENT_ROLES,
+  namesChange,
   OUT_OF_SHARE_ACTIONS,
   PRIMARY_OWNER_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
   scopeOf,
+  VIEW_ONLY_REFUSED_ACTIONS,
 } from "./action-rules.ts";
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
@@ -165,7 +167,7 @@ export interface AuthorizationPolicy {
    */
   refuse?(
     request: AuthorizationRequest,
-    reason: "surface_mismatch",
+    reason: "surface_mismatch" | "shared_channel_off",
   ): Promise<AuthorizationDecision>;
   /**
    * Whose sessions this subject may pass the door of now, for a read across
@@ -278,6 +280,16 @@ function viewerOf(reading: {
   };
 }
 
+const same = (a: string | null, b: string | null) =>
+  a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
+
+// Whose session it is: the person it was made for, or the key of one no
+// person is behind.
+const holds = (origin: SessionOrigin, viewer: SessionViewerIdentity) =>
+  origin.creatorUserId === null
+    ? same(origin.creatorApiKeyId, viewer.apiKeyId)
+    : same(origin.creatorUserId, viewer.userId);
+
 function claimedActorMatches(
   subject: AuthorizationSubject,
   reading: Extract<IdentityReading, { status: "ok" }>,
@@ -289,7 +301,8 @@ function claimedActorMatches(
   return subject.actor_user_id === expected;
 }
 
-// False for an ordinary allow, kept all the same and marked as one. A reason
+// False for an ordinary allow, kept all the same and marked as one: a screen
+// opened under the right to change what it shows changed nothing. A reason
 // is given to be kept: every decision that carries one is no ordinary allow.
 export function mustRecord(
   request: AuthorizationRequest,
@@ -297,7 +310,8 @@ export function mustRecord(
 ): boolean {
   return (
     decision.outcome !== "allow" ||
-    RECORDED_ALLOW_ACTIONS.has(request.action) ||
+    (RECORDED_ALLOW_ACTIONS.has(request.action) &&
+      !(request.subject.read_only === true && namesChange(request.action))) ||
     accessAxisOf(request.action) !== null ||
     request.subject.justification !== undefined ||
     (request.subject.surface.kind === "slack" &&
@@ -338,6 +352,7 @@ export function createAuthorizationPolicy(
     storageUnavailable?: (error: unknown) => boolean;
     /** Hears the failures that end in a refusal instead of an error. */
     logger?: {
+      info(message: string, fields?: Readonly<Record<string, unknown>>): void;
       warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
     };
   } = {},
@@ -404,8 +419,6 @@ export function createAuthorizationPolicy(
     sessionId: string,
   ): Promise<"ok" | "role" | "self_approval"> {
     const viewer = viewerOf(reading);
-    const same = (a: string | null, b: string | null) =>
-      a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
     let origin: SessionOrigin | null | undefined;
     if (viewer.apiKeyId !== null) {
       origin = await sessions.originOf(workspaceId, sessionId);
@@ -423,7 +436,7 @@ export function createAuthorizationPolicy(
       origin = await sessions.originOf(workspaceId, sessionId);
     }
     if (origin === null) return "role";
-    if (same(origin.creatorUserId, viewer.userId)) return "ok";
+    if (holds(origin, viewer)) return "ok";
     if (viewer.userId === null) return "role";
     const agentId = await agents.agentOf(workspaceId, {
       kind: "session",
@@ -851,8 +864,7 @@ export function createAuthorizationPolicy(
       action === "session.approve" && resource.pending_request_id !== undefined;
     let unseen: AuthorizationReason | null = null;
     let places: PrivateChannelPlace[] = [];
-    // An emergency stop of a session is by role alone: it opens nothing of the
-    // session, so its share is not asked. The session is named for the audit.
+    // An emergency stop is by role alone; its session is named for the audit.
     if (
       resource.kind === "session" &&
       resource.id !== null &&
@@ -913,6 +925,12 @@ export function createAuthorizationPolicy(
           ? ["cleaned_up", [], undefined, cleanedUpAt]
           : [hidden, []];
       }
+      const outOfShare =
+        manager &&
+        OUT_OF_SHARE_ACTIONS.has(action) &&
+        // A private channel's policy leaves a manager its audit read, and a
+        // frozen session's two admin acts.
+        (places.length === 0 || action === "session.audit_read" || frozen);
       if (action === "session.share") {
         // Behind a private channel's door its share is changed only by
         // someone who passes it: its creator gone from the channel is not.
@@ -927,13 +945,7 @@ export function createAuthorizationPolicy(
         ) {
           return [visible ? "role" : hidden, []];
         }
-      } else if (
-        manager &&
-        OUT_OF_SHARE_ACTIONS.has(action) &&
-        // A private channel's policy leaves a manager its audit read, and a
-        // frozen session's two admin acts.
-        (places.length === 0 || action === "session.audit_read" || frozen)
-      ) {
+      } else if (outOfShare) {
         // Audit reads are a management screen only, so asking for the reason
         // there reveals nothing; a control without one is as blind as
         // anyone's (an admin sees not_found on the ordinary screens too).
@@ -947,11 +959,33 @@ export function createAuthorizationPolicy(
         if (!approvalCard || shut) return [hidden, []];
         unseen = hidden;
       }
+      // Ahead of the other refusals, so whoever only views a session is told
+      // that for each of these. Slack's threads are their channel's to judge.
+      if (
+        (VIEW_ONLY_REFUSED_ACTIONS.has(action) || resource.github_write) &&
+        surface.kind !== "slack" &&
+        !(outOfShare && justified) &&
+        sessions.shareAccess !== undefined
+      ) {
+        // Whoever started it stops it, though they may only view it by now.
+        const origin =
+          resource.session_act === "interrupt" ||
+          resource.session_act === "stop"
+            ? await sessions.originOf(owner_scope, id)
+            : null;
+        if (
+          !(origin !== null && holds(origin, viewer)) &&
+          (await sessions.shareAccess(owner_scope, id, viewer)) === "view"
+        ) {
+          return ["share_view_only", authorityScopes(reading)];
+        }
+      }
       // Seeing a session is not yet controlling it (`decideReach`), nor
       // writing to GitHub through it.
       const act =
-        resource.session_act ??
-        (action === "session.control" || resource.github_write
+        (resource.session_act === "stop" ? "control" : resource.session_act) ??
+        (action === "session.control" ||
+        (action === "session.submit" && resource.github_write)
           ? "control"
           : undefined);
       if (

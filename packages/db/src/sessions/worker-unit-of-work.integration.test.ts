@@ -40,6 +40,7 @@ import {
   createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
+  recordEgressDenial,
 } from "../index.ts";
 import {
   createEnforcedPool,
@@ -69,6 +70,7 @@ import {
   workerLaunches,
   workspaces,
 } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
@@ -91,11 +93,7 @@ import {
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
 import { NEW_WORKER_LINE } from "./cut-off-input.ts";
-import {
-  egressDenialsOf,
-  keepEgressDenial,
-  recordEgressDenial,
-} from "./egress-denials.ts";
+import { egressDenialsOf, keepEgressDenial } from "./egress-denials.ts";
 import { acquireFence } from "./fence.ts";
 import { heartbeatBatch } from "./heartbeat.ts";
 import { launchRefusal } from "./launch-gate.ts";
@@ -1084,12 +1082,13 @@ integration("worker gateway on PostgreSQL", () => {
       host: "twice.example",
       port: 443,
     };
+    const telling = { notices: slackSessionThreadNotices };
     let second: Promise<"recorded" | "counted"> | undefined;
     const first = await db.transaction(async (tx) => {
-      const outcome = await keepEgressDenial(tx, refusal);
+      const outcome = await keepEgressDenial(tx, refusal, telling);
       // The second meets the first's row before it is committed, and waits
       // for it rather than adding its own or going uncounted.
-      second = keepEgressDenial(db, refusal);
+      second = keepEgressDenial(db, refusal, telling);
       expect(await lockWaitSeen()).toBe(true);
       return outcome;
     });

@@ -16,6 +16,7 @@ export type PullRequestReadable = Pick<
   | "listPullRequestFileStatuses"
   | "listPullRequestFiles"
   | "findPullRequestForBranch"
+  | "pullRequestsOpenedFrom"
   | "isAncestor"
 >;
 
@@ -61,6 +62,9 @@ export type ChangeReadable = Pick<
   | "checkedByActionsAlone"
   | "listOpenPullRequestHeads"
 >;
+
+/** How a branch came to be as it is. */
+export type HistoryReadable = Pick<GitHubApi, "history">;
 
 /** A run's jobs and a job's log. */
 export type WorkflowLogReadable = Pick<

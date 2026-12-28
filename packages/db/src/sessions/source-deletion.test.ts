@@ -469,6 +469,28 @@ describe("a deleted source stops the session", () => {
     ]);
   });
 
+  test("a failed turn says its error code until its message is deleted", async () => {
+    const sessionId = await create(slackMessage(A));
+    const workspaceId = await workspaceOf(sessionId);
+    await db
+      .update(turns)
+      .set({ status: "failed", errorCode: "PROVIDER_BUSY" })
+      .where(eq(turns.sessionId, sessionId));
+    const { ownerId } = await row(sessionId);
+    const codes = async () =>
+      (
+        await createPostgresSessionReader(db).listTurns(ownerId, sessionId, {
+          limit: 10,
+        })
+      )?.items.map(({ error_code }) => error_code);
+    expect(await codes()).toEqual(["PROVIDER_BUSY"]);
+
+    await createPostgresSlackSourceMarkStore(db).markDeleted(
+      mark(workspaceId, A),
+    );
+    expect(await codes()).toEqual([null]);
+  });
+
   test("an inherited source stops it too", async () => {
     const sessionId = await create(slackMessage(A));
     expect((await append(sessionId, null)).outcome).toBe("accepted");

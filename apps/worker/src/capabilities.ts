@@ -63,6 +63,8 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts lays the claim's memory folder out (memory-folder.ts)
   // before the engine starts, and closes it to a turn that may not write it.
   agent_memory: true,
+  // memory-folder.ts lays each of its folders out, and opens the turn's own
+  agent_memory_folders: true,
   // worker-host.ts judges a `boundary_stop` before each tool of the turn it
   // names (boundary-stop.ts), and declines it on a later poll.
   boundary_stop: true,
@@ -97,4 +99,12 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // session-checkpoints.ts takes a sealed volume as it is, where the claim
   // hands its seal and the disk answers to it.
   workspace_reuse: true,
+  // sent-files.ts checks the files a turn's agent picked to send, once the
+  // turn is finalized.
+  file_check: true,
+  // takeGrant spends a grant that names a `folder` only on the call made there.
+  grant_folder: true,
+  // tool-audit.ts marks the report of a call auto mode blocked, when
+  // `runtime_config.classifier_blocked` says the server takes the mark.
+  classifier_blocked: true,
 };

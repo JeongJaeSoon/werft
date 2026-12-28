@@ -56,11 +56,11 @@ export function storageLimitLabel(bytes: number): string {
 // its commits has whatever that is, which no setting raises.
 const COPY: Record<UserLocale, (limit: string, commits: string) => string> = {
   ko: (limit, commits) =>
-    `저장본이 상한(전체 ${limit}, 커밋 ${commits})을 넘어 이 작업은 자리를 계속 쓰고 있어요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.`,
+    `저장본이 상한(전체 ${limit}, 커밋 ${commits})을 넘어 저장하지 못했어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.`,
   ja: (limit, commits) =>
-    `保存データが上限（全体 ${limit}、コミット ${commits}）を超えたため、この作業は実行枠を使い続けています。大きなファイルを削除するか作業スペースの外へ移すと解放されます。大きなファイルをコミットした場合は、そのコミットも取り消す必要があります。`,
+    `保存データが上限（全体 ${limit}、コミット ${commits}）を超えたため、保存できませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。大きなファイルを削除するか作業スペースの外へ移すと解消します。大きなファイルをコミットした場合は、そのコミットも取り消す必要があります。`,
   en: (limit, commits) =>
-    `The saved workspace is over its limit (${limit} in all, ${commits} for commits), so this session keeps holding its execution slot. Delete large files or move them out of the workspace to free it. A commit that added a large file has to be undone too.`,
+    `The saved workspace is over its limit (${limit} in all, ${commits} for commits), so it could not be saved. If it still cannot be saved, the work stops and the changes that were not saved are lost. Delete large files or move them out of the workspace to fix this. A commit that added a large file has to be undone too.`,
 };
 
 type WorkspaceKind = Exclude<
@@ -96,7 +96,7 @@ const WORKSPACE_COPY: Record<UserLocale, WorkspaceCopy> = {
       `파일 하나가 ${value}로, 파일 하나에 담을 수 있는 ${allowed}를 넘었어요.`,
     tracked_changes: (_, allowed) =>
       `지난 저장 뒤 바뀐 추적 파일이 모두 합쳐 담을 수 있는 ${allowed}를 넘었어요.`,
-    held: "그래서 이 작업은 자리를 계속 쓰고 있어요.",
+    held: "계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요.",
     freeFiles:
       "파일을 지우거나 .gitignore에 넣으면 다음 저장 때 풀려요. 그 파일들은 저장본에 담기지 않아요.",
     freeLarge:
@@ -117,11 +117,11 @@ const WORKSPACE_COPY: Record<UserLocale, WorkspaceCopy> = {
       `ファイル1つが ${value} になり、ファイル1つに入る ${allowed} を超えました。`,
     tracked_changes: (_, allowed) =>
       `前回の保存から変わった追跡ファイルの合計が、入る ${allowed} を超えました。`,
-    held: "そのため、この作業は実行枠を使い続けています。",
+    held: "このまま保存できないと作業を止め、保存できなかった変更は失われます。",
     freeFiles:
-      "ファイルを削除するか .gitignore に入れると、次の保存で解放されます。それらのファイルは保存データに入りません。",
+      "ファイルを削除するか .gitignore に入れると、次の保存で解消します。それらのファイルは保存データに入りません。",
     freeLarge:
-      "大きなファイルを削除するか作業スペースの外へ移すと解放されます。大きなファイルをコミットした場合は、そのコミットも取り消す必要があります。",
+      "大きなファイルを削除するか作業スペースの外へ移すと解消します。大きなファイルをコミットした場合は、そのコミットも取り消す必要があります。",
   },
   en: {
     workspace: (value, allowed) =>
@@ -138,11 +138,11 @@ const WORKSPACE_COPY: Record<UserLocale, WorkspaceCopy> = {
       `One file is ${value}, over the ${allowed} a checkpoint restores.`,
     tracked_changes: (_, allowed) =>
       `The tracked files changed since the last save come to more than the ${allowed} a checkpoint stages.`,
-    held: "So this session keeps holding its execution slot.",
+    held: "If it still cannot be saved, the work stops and the changes that were not saved are lost.",
     freeFiles:
-      "Delete them or list them in .gitignore to free it at the next save; files left out are not saved.",
+      "Delete them or list them in .gitignore to fix this at the next save; files left out are not saved.",
     freeLarge:
-      "Delete large files or move them out of the workspace to free it. A commit that added a large file has to be undone too.",
+      "Delete large files or move them out of the workspace to fix this. A commit that added a large file has to be undone too.",
   },
 };
 

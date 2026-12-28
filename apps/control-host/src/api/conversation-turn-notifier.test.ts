@@ -42,12 +42,12 @@ function notifier(clients: FakeClient[], carries = true) {
   const told: string[] = [];
   const instance = new PostgresConversationTurnNotifier(
     "postgresql://unused",
-    async (payload) => {
-      told.push(payload);
-      if (carries) clients[index - 1]?.notify(payload);
-    },
     createLogger({ sinks: [sink], level: "debug" }),
     {
+      tell: async (payload) => {
+        told.push(payload);
+        if (carries) clients[index - 1]?.notify(payload);
+      },
       reconnectDelayMs: 10,
       proofTimeoutMs: 20,
       connect: () => {

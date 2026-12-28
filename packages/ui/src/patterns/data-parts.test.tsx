@@ -80,13 +80,7 @@ describe("StatCard", () => {
     const figure = screen.getByText("128");
     const classes = figure.className.split(" ");
     expect(figure.getAttribute("data-slot")).toBe("stat-value");
-    for (const name of [
-      "text-number",
-      "font-mono",
-      "font-medium",
-      "tracking-normal",
-      "tabular-nums",
-    ])
+    for (const name of ["text-number", "font-semibold", "tabular-nums"])
       expect(classes).toContain(name);
     expect(classes).not.toContain("text-subtle-foreground");
     expect(screen.getByText("지난주보다 12 많음")).toBeTruthy();

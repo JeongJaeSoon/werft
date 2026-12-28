@@ -8,6 +8,7 @@ import { memberships, receipts, users, workspaces } from "../schema.ts";
 import { createPostgresAuditLogReader } from "./audit-events.ts";
 import {
   createPostgresChannelReadingSetting,
+  createPostgresSharedChannelsSetting,
   createPostgresSlackGuestSetting,
   createPostgresWorkspaceNameStore,
 } from "./workspace-settings.ts";
@@ -127,6 +128,66 @@ test("only an active admin sets how Slack channels are read, beside the other se
         channel_history_posts_after: 20,
         channel_search_before: true,
         channel_search_after: false,
+      },
+    },
+  ]);
+});
+
+test("only an active admin sets what channels shared with another organization may do, with the values before and after", async () => {
+  const workspaceId = await workspace({ slack_guest_enabled: true });
+  const set = (actorUserId: string) =>
+    createPostgresSharedChannelsSetting(db).setSharedChannels({
+      workspaceId,
+      actorUserId,
+      principal: {
+        ownerId: workspaceId,
+        requestId: "req-1",
+        actor: {
+          principal: { kind: "user", id: actorUserId },
+          userId: actorUserId,
+          workspaceId,
+          apiKeyId: null,
+        },
+      },
+      setting: {
+        shared_channel_calls: true,
+        shared_channel_tools: true,
+        shared_channel_files: false,
+      },
+    });
+  const stored = async () =>
+    (
+      await db
+        .select({ settings: workspaces.settings })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+    )[0]?.settings;
+
+  expect(await set(await joined(workspaceId, "member"))).toBeNull();
+  expect(await set(await joined(workspaceId, "admin", true))).toBeNull();
+  expect(await stored()).toEqual({ slack_guest_enabled: true });
+  const receiptId = await set(await joined(workspaceId, "admin"));
+  expect(await stored()).toEqual({
+    slack_guest_enabled: true,
+    shared_channel_calls: true,
+    shared_channel_tools: true,
+    shared_channel_files: false,
+  });
+  expect(
+    await db
+      .select({ id: receipts.id, result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.operation, "set_shared_channels")),
+  ).toEqual([
+    {
+      id: receiptId as string,
+      result: {
+        shared_channel_calls_before: true,
+        shared_channel_calls_after: true,
+        shared_channel_tools_before: false,
+        shared_channel_tools_after: true,
+        shared_channel_files_before: false,
+        shared_channel_files_after: false,
       },
     },
   ]);

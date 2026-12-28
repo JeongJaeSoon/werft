@@ -4,6 +4,7 @@ import * as schema from "@werft-ai/db";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  egressCredentialHosts,
   egressCredentialRoute,
   egressCredentialRoutesOf,
   egressModelEndpoint,
@@ -39,6 +40,50 @@ describe("the credential routes", () => {
       ]);
     }
     expect(routed("registry.npmjs.org", 8443)).toBe(false);
+  });
+
+  test("[보안] every name of a public registry is routed on 443 and 80, and nothing else is on 80", async () => {
+    const routed = await egressRoutedHosts(sources)("ws");
+    const hostsOn80 = await egressCredentialHosts(sources)("ws", 80);
+    const registries = [
+      "api.rubygems.org",
+      "bundler.rubygems.org",
+      "cloudfront-index.crates.io",
+      "cloudfront-static.crates.io",
+      "fastly-index.crates.io",
+      "fastly-static.crates.io",
+      "files.pythonhosted.org",
+      "index.crates.io",
+      "index.rubygems.org",
+      "maven-central-asia.storage-download.googleapis.com",
+      "maven-central-asia.storage.googleapis.com",
+      "maven-central-eu.storage-download.googleapis.com",
+      "maven-central-eu.storage.googleapis.com",
+      "maven-central.storage-download.googleapis.com",
+      "maven-central.storage.googleapis.com",
+      "proxy.golang.org",
+      "pypi.org",
+      "registry.npmjs.com",
+      "registry.npmjs.org",
+      "registry.yarnpkg.com",
+      "repo.apache.maven.org",
+      "repo.maven.apache.org",
+      "repo1.maven.org",
+      "rubygems.org",
+      "static.crates.io",
+      "sum.golang.google.cn",
+      "sum.golang.org",
+      "www.rubygems.org",
+      "yarn.npmjs.org",
+    ];
+    for (const host of registries) {
+      expect([host, routed(host, 443), routed(host, 80)]).toEqual([
+        host,
+        true,
+        true,
+      ]);
+    }
+    expect(hostsOn80.sort()).toEqual(registries);
   });
 
   test("[보안] only a model connection's endpoint that no other route holds is a model endpoint", async () => {

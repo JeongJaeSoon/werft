@@ -3,7 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { sessionRestartsQuery } from "@werft-ai/core";
 import { useSession, useWerft } from "@werft-ai/react";
 import type { SessionWatching } from "@werft-ai/react/blocks";
-import { formatTableDateTime, StatusText, Text } from "@werft-ai/ui";
+import {
+  formatTableDateTime,
+  LINK_TOUCH_CLASS,
+  StatusText,
+  Text,
+} from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
@@ -234,7 +239,7 @@ function useWatchCard(
                   <Link
                     to="/my-sessions"
                     search={{ tab: "watching" }}
-                    className="inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline"
+                    className={`${LINK_TOUCH_CLASS} inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline`}
                   >
                     {t("agent.followUps.title")}
                     <ChevronRight

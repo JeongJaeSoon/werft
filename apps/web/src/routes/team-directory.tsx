@@ -1,9 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  Link as RouterLink,
-  useNavigate,
-  useSearch,
-} from "@tanstack/react-router";
+import { Link as RouterLink } from "@tanstack/react-router";
 import type {
   AgentListItem,
   GetTeamResponse,
@@ -12,22 +8,21 @@ import type {
   TeamMemberRole,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
-  Avatar,
-  avatarInitials,
-  avatarTone,
   Badge,
   Button,
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
-  Link,
+  Heading,
   Page,
   Skeleton,
   Table,
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -35,7 +30,6 @@ import {
   useDetailPanelColumn,
 } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
 import {
   agentsQuery,
   myTeamsQuery,
@@ -43,8 +37,16 @@ import {
   teamsQuery,
 } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
-import { AgentStateText } from "../components/agent-state.tsx";
+import { MemberPhoto } from "../components/agent-avatar.tsx";
+import {
+  AgentStateText,
+  RosterStateText,
+  rosterState,
+} from "../components/agent-state.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { isPlainClick } from "../components/row-link.ts";
+import { leadNames, TeamLeads } from "../components/team-leads.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
 type MyTeam = ListMyTeamsResponse["items"][number];
@@ -81,16 +83,12 @@ export function teamDirectorySearch(
 export function TeamDirectoryScreen() {
   const { t } = useI18n();
   const { teams, mine, agents, managesTeams, rows } = useTeamDirectory();
-  const search = useSearch({ from: "/authed/teams" });
   // A team named in the address (from the account menu) opens where there is
   // no column for it; the panel root drops the ask where there is.
-  const [open, setOpen] = useState(search.team !== undefined);
+  const opened = useOpened("team", true);
   const failed = teams.isError ? teams : mine.isError ? mine : null;
-  const [noteBefore, noteAfter] = t("teams.directory.adminNoteManages").split(
-    "{place}",
-  );
   // Unpicked, the panel shows the first row: my first team when I have one.
-  const picked = rows.find((row) => row.id === search.team) ?? rows[0];
+  const picked = rows.find((row) => row.id === opened.id) ?? rows[0];
   return (
     <Page
       title={t("teams.directory.title")}
@@ -109,13 +107,12 @@ export function TeamDirectoryScreen() {
       {failed ? (
         <LoadFailure error={failed.error} onRetry={() => failed.refetch()} />
       ) : (
-        <DetailPanelRoot open={open} onOpenChange={setOpen}>
+        <DetailPanelRoot
+          open={opened.open && picked?.id === opened.id}
+          onOpenChange={opened.setOpen}
+        >
           <DetailLayout>
-            <TeamTable
-              rows={rows}
-              pickedId={picked?.id}
-              onPick={() => setOpen(true)}
-            />
+            <TeamTable rows={rows} pickedId={picked?.id} onPick={opened.show} />
             <DetailPanel
               label={t("teams.directory.detailLabel")}
               closeLabel={t("teams.directory.close")}
@@ -133,33 +130,21 @@ export function TeamDirectoryScreen() {
           </DetailLayout>
         </DetailPanelRoot>
       )}
-      <Text as="p" variant="meta">
-        {managesTeams ? (
-          <>
-            {noteBefore}
-            <Link asChild underline="always">
-              <RouterLink to="/members/teams">
-                {t("teams.directory.adminPlace")}
-              </RouterLink>
-            </Link>
-            {noteAfter}
-          </>
-        ) : (
-          <>
-            {t("teams.directory.adminNote")}
-            {mine.data?.workspace_admins?.length
-              ? ` ${t("teams.directory.admins", {
-                  names: mine.data.workspace_admins
-                    .map(
-                      (admin) =>
-                        admin.display_name ?? t("teams.directory.noName"),
-                    )
-                    .join(", "),
-                })}`
-              : null}
-          </>
-        )}
-      </Text>
+      {managesTeams ? null : (
+        <Text as="p" variant="meta">
+          {t("teams.directory.adminNote")}
+          {mine.data?.workspace_admins?.length
+            ? ` ${t("teams.directory.admins", {
+                names: mine.data.workspace_admins
+                  .map(
+                    (admin) =>
+                      admin.display_name ?? t("teams.directory.noName"),
+                  )
+                  .join(", "),
+              })}`
+            : null}
+        </Text>
+      )}
     </Page>
   );
 }
@@ -173,16 +158,11 @@ function TeamTable({
 }: {
   readonly rows: readonly Row[];
   readonly pickedId: string | undefined;
-  readonly onPick: () => void;
+  readonly onPick: (id: string) => void;
 }) {
   const { t } = useI18n();
-  const navigate = useNavigate();
   // The pick is marked only where the column shows what it holds.
   const column = useDetailPanelColumn();
-  const leadNames = (row: Row) =>
-    row.leads
-      ?.map((lead) => lead.display_name ?? t("teams.directory.noName"))
-      .join(", ");
   return (
     <TableContainer label={t("teams.directory.listLabel")}>
       <Table stackOnPhone>
@@ -203,85 +183,83 @@ function TeamTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((row) => {
-            const leads = leadNames(row);
-            return (
-              <TableRow
-                key={row.id}
-                aria-current={
-                  column && row.id === pickedId ? "true" : undefined
+          {rows.map((row) => (
+            <TableRow
+              key={row.id}
+              aria-current={column && row.id === pickedId ? "true" : undefined}
+              selected={row.id === pickedId}
+              className="cursor-pointer"
+              onClick={(event) => {
+                onPick(row.id);
+                // The sheet hands the keyboard back to what held it.
+                event.currentTarget.querySelector("a")?.focus();
+              }}
+            >
+              <TableCell
+                summary={
+                  <TableFacts
+                    facts={[
+                      row.leads?.length ? (
+                        <>
+                          {t("teams.directory.column.lead")}{" "}
+                          <TeamLeads leads={row.leads} />
+                        </>
+                      ) : null,
+                      t("teams.memberCount", { count: row.memberCount }),
+                    ]}
+                  />
                 }
-                selected={row.id === pickedId}
-                className="cursor-pointer"
-                onClick={(event) => {
-                  onPick();
-                  void navigate({ to: "/teams", search: { team: row.id } });
-                  // The sheet hands the keyboard back to what held it.
-                  event.currentTarget.querySelector("a")?.focus();
-                }}
               >
-                <TableCell
-                  summary={[
-                    leads
-                      ? `${t("teams.directory.column.lead")} ${leads}`
-                      : null,
-                    t("teams.memberCount", { count: row.memberCount }),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                >
-                  <span className="inline-flex max-w-full items-center gap-2">
-                    <RouterLink
-                      to="/teams"
-                      search={{ team: row.id }}
-                      // The link goes there itself, and a new-tab press
-                      // must not move this page too.
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onPick();
-                      }}
-                      className="truncate font-medium text-foreground"
-                    >
-                      {row.name}
-                    </RouterLink>
-                    {row.myRole ? (
-                      <Badge>{t("teams.directory.mine")}</Badge>
-                    ) : null}
+                <span className="inline-flex max-w-full items-center gap-2">
+                  <RouterLink
+                    to="/teams"
+                    search={{ team: row.id }}
+                    // A new-tab press must not move this page too.
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (!isPlainClick(event)) return;
+                      event.preventDefault();
+                      onPick(row.id);
+                    }}
+                    className="truncate font-medium text-foreground"
+                  >
+                    {row.name}
+                  </RouterLink>
+                  {row.myRole ? (
+                    <Badge>{t("teams.directory.mine")}</Badge>
+                  ) : null}
+                </span>
+              </TableCell>
+              <TableCell title={leadNames(t, row.leads)}>
+                <TeamLeads leads={row.leads} />
+              </TableCell>
+              <TableCell variant="numeric">{row.memberCount}</TableCell>
+              <TableCell variant="numeric">
+                {row.agents === undefined ? null : row.agents ? (
+                  row.agents.length
+                ) : (
+                  <span
+                    className="text-subtle-foreground"
+                    title={t("teams.directory.agentsHidden")}
+                  >
+                    <span aria-hidden="true">—</span>
+                    <span className="sr-only">
+                      {t("teams.directory.agentsHidden")}
+                    </span>
                   </span>
-                </TableCell>
-                <TableCell>
-                  {leads === "" ? (
-                    <span className="text-subtle-foreground">
-                      {t("teams.directory.noLead")}
-                    </span>
-                  ) : (
-                    leads
-                  )}
-                </TableCell>
-                <TableCell variant="numeric">{row.memberCount}</TableCell>
-                <TableCell variant="numeric">
-                  {row.agents === undefined ? null : row.agents ? (
-                    row.agents.length
-                  ) : (
-                    <span
-                      className="text-subtle-foreground"
-                      title={t("teams.directory.agentsHidden")}
-                    >
-                      <span aria-hidden="true">—</span>
-                      <span className="sr-only">
-                        {t("teams.directory.agentsHidden")}
-                      </span>
-                    </span>
-                  )}
-                </TableCell>
-              </TableRow>
-            );
-          })}
+                )}
+              </TableCell>
+            </TableRow>
+          ))}
         </TableBody>
       </Table>
     </TableContainer>
   );
 }
+
+const LINES = "m-0 grid list-none p-0";
+const LINE =
+  "flex min-h-10 items-center gap-2 border-b text-control last:border-b-0";
 
 function TeamDetail({
   row,
@@ -302,54 +280,40 @@ function TeamDetail({
     .filter((person) => !("disabled_at" in person && person.disabled_at))
     .sort((a, b) => Number(b.role === "lead") - Number(a.role === "lead"));
   const loading = <Skeleton label={t("status.loading.title")} />;
-  const facts = [
-    row.myRole
-      ? t("teams.directory.myRole", {
-          role: t(TEAM_ROLE_LABEL[row.myRole]),
-        })
-      : null,
-    t("teams.memberCount", { count: row.memberCount }),
-    row.agents
-      ? t("teams.directory.agentCount", { count: row.agents.length })
-      : null,
-  ].filter((fact) => fact !== null);
   return (
     <div className="grid gap-4">
       <div className="grid gap-1">
         <div className="flex items-center gap-2">
-          <h2 className="m-0 min-w-0 font-medium text-body [overflow-wrap:anywhere]">
+          <Heading level={2} className="min-w-0 [overflow-wrap:anywhere]">
             {row.name}
-          </h2>
+          </Heading>
           {row.myRole ? <Badge>{t("teams.directory.mine")}</Badge> : null}
         </div>
-        <Text as="p" variant="meta">
-          {facts.join(" · ")}
-        </Text>
+        {row.myRole ? (
+          <Text as="p" variant="meta">
+            {t("teams.directory.myRole", {
+              role: t(TEAM_ROLE_LABEL[row.myRole]),
+            })}
+          </Text>
+        ) : null}
       </div>
       <section className="grid gap-1">
-        <h3 className="m-0 font-medium text-control">
+        <h3 className="m-0 font-semibold text-control">
           {t("teams.column.members")}
           {people ? (
-            <span className="text-subtle-foreground tabular-nums">
+            <span className="font-normal text-subtle-foreground tabular-nums">
               {" "}
               {people.length}
             </span>
           ) : null}
         </h3>
         {people ? (
-          <ul className="m-0 grid list-none gap-0.5 p-0">
+          <ul className={LINES}>
             {people.map((person) => {
               const name = person.display_name ?? t("teams.directory.noName");
               return (
-                <li
-                  key={person.user_id}
-                  className="flex min-h-8 items-center gap-2"
-                >
-                  <Avatar
-                    initials={avatarInitials(name)}
-                    tone={avatarTone(person.user_id)}
-                    photo={person.photo_url}
-                  />
+                <li key={person.user_id} className={LINE}>
+                  <MemberPhoto name={name} photo={person.photo_url} />
                   <span className="min-w-0 flex-1 truncate">
                     {name}
                     {person.user_id === meId ? (
@@ -373,10 +337,10 @@ function TeamDetail({
         )}
       </section>
       <section className="grid gap-1">
-        <h3 className="m-0 font-medium text-control">
+        <h3 className="m-0 font-semibold text-control">
           {t("teams.directory.column.agents")}
           {row.agents ? (
-            <span className="text-subtle-foreground tabular-nums">
+            <span className="font-normal text-subtle-foreground tabular-nums">
               {" "}
               {row.agents.length}
             </span>
@@ -400,22 +364,23 @@ function TeamDetail({
             {t("teams.directory.agentsNone")}
           </Text>
         ) : (
-          <ul className="m-0 grid list-none gap-0.5 p-0">
+          <ul className={LINES}>
             {row.agents.map((agent) => (
-              <li key={agent.id} className="flex min-h-8 items-center gap-2">
-                <Avatar
-                  shape="square"
-                  initials={avatarInitials(agent.name)}
-                  tone={avatarTone(agent.id)}
-                />
+              <li key={agent.id} className={LINE}>
+                <AgentFace agent={agent} />
                 <RouterLink
                   to="/agents/$id"
                   params={{ id: agent.id }}
-                  className="min-w-0 flex-1 truncate text-foreground"
+                  className="min-w-0 flex-1 truncate text-foreground max-md:py-2.5"
                 >
                   {agent.name}
                 </RouterLink>
-                <AgentStateText agent={agent} />
+                {/* What an agent that is on is at, where the list knows it. */}
+                {agent.activation === "active" && agent.summary ? (
+                  <RosterStateText state={rosterState(agent)} />
+                ) : (
+                  <AgentStateText agent={agent} />
+                )}
               </li>
             ))}
           </ul>

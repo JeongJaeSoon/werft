@@ -1,22 +1,27 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
+import { createPostgresProfileStore, type Database } from "@werft-ai/db";
 import {
   DEFAULT_POOL_MAX,
   HEARTBEAT_BATCH_STATEMENT_MS,
   HEARTBEAT_LOCK_TIMEOUT_MS,
   LINE_RANKS,
+  RequestDeadlineExceededError,
   runWithLineRank,
 } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import { DEFAULT_LEASE_TTL_MS } from "@werft-ai/platform";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
 import ts from "typescript";
+import { withinRequest } from "./deadline.ts";
 import {
   API_POOL_TIMEOUTS,
   createApiPool,
@@ -34,8 +39,6 @@ test("given the server's tracer, the api pool draws a span for a statement under
   const tracer = createOtelTracer({
     serviceName: "werft-api-test",
     sampler: { kind: "always_on", ratio: 1 },
-    headers: {},
-    tenantHeaders: () => ({}),
     exporter: {
       export(batch, done) {
         names.push(...batch.map((span) => span.name));
@@ -230,20 +233,64 @@ const STARTUP_DONE = Buffer.from([
   0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49,
 ]);
 
+/** Opens connections, and never answers a statement on one. */
+async function silentPostgres() {
+  const sockets = new Set<Socket>();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => {});
+    socket.on("close", () => sockets.delete(socket));
+    socket.once("data", () => socket.write(STARTUP_DONE));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  return {
+    address: `postgresql://user@127.0.0.1:${port}/sessions`,
+    close: () => {
+      for (const socket of sockets) socket.destroy();
+      server.close();
+    },
+  };
+}
+
+describe("a read an answer waits for only so long", () => {
+  test("lets go of its place in the line, and of the connection its statement is on", async () => {
+    const { address, close } = await silentPostgres();
+    const api = createApiPool(address, createLogger());
+    const { photoVersions } = createPostgresProfileStore(
+      drizzle(api) as unknown as Database,
+    );
+    const read = () =>
+      withinRequest(50, () => photoVersions(randomUUID(), [randomUUID()]));
+    const out: PoolClient[] = [];
+    try {
+      await expect(read()).rejects.toThrow();
+      expect(api.totalCount).toBe(0);
+      for (let held = 0; held < api.options.max; held++) {
+        out.push(await api.connect());
+      }
+      // The pool's own timer may fire first, and its error comes wrapped.
+      const late = await read().then(
+        () => null,
+        (error: Error) => error,
+      );
+      expect(
+        [late, late?.cause].some(
+          (error) => error instanceof RequestDeadlineExceededError,
+        ),
+      ).toBe(true);
+      expect(api.waitingCount).toBe(0);
+    } finally {
+      for (const client of out) client.release();
+      void api.end();
+      close();
+    }
+  });
+});
+
 describe("the heartbeat's connections", () => {
   test("stand outside the api pool's line: with every api connection held and finishing work waiting, beats of any rank get both at once", async () => {
-    const sockets = new Set<Socket>();
-    const server = createServer((socket) => {
-      sockets.add(socket);
-      socket.on("error", () => {});
-      socket.on("close", () => sockets.delete(socket));
-      socket.once("data", () => socket.write(STARTUP_DONE));
-    });
-    await new Promise<void>((resolve) =>
-      server.listen(0, "127.0.0.1", resolve),
-    );
-    const { port } = server.address() as { port: number };
-    const address = `postgresql://user@127.0.0.1:${port}/sessions`;
+    const { address, close } = await silentPostgres();
     const logger = createLogger();
     const api = createApiPool(address, logger);
     const beat = createBeatPool(address, logger);
@@ -276,8 +323,7 @@ describe("the heartbeat's connections", () => {
       for (const client of out) client.release();
       void api.end();
       void beat.end();
-      for (const socket of sockets) socket.destroy();
-      server.close();
+      close();
     }
   });
 });

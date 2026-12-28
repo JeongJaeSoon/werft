@@ -15,6 +15,7 @@ import type { ConversationViewer } from "../access-control/ports/conversation-ac
 import { withFoundBefore } from "../sessions/index.ts";
 import type { ChannelSharingNow } from "../surface/index.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
+import type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
 import type {
   AgentChannel,
   ChannelReadStore,
@@ -151,9 +152,7 @@ export function createChannelReadGate(deps: {
   /** Whether another organization shares a channel, as of now. */
   sharingNow: ChannelSharingNow;
   /** The same of the turn's own channel; `unbound` when it is not bound. */
-  sharingOf(
-    turn: ChannelReader,
-  ): Promise<SlackChannelSharing | null | "unbound">;
+  sharingOf: TurnChannelSharingNow;
 }) {
   const subjectOf = (
     turn: Pick<ChannelReader, "workspaceId">,
@@ -213,7 +212,7 @@ export function createChannelReadGate(deps: {
     const { place, installationId } = turn;
     if (place.kind === "dm") return false;
     if (installationId === null) return true;
-    if ((await deps.sharingOf(turn)) !== "internal") return true;
+    if ((await deps.sharingOf(turn, "recall")) !== "internal") return true;
     const outsiders = await deps.audience.outsidersIn({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
@@ -279,7 +278,10 @@ export function createChannelReadGate(deps: {
     }
     if (!channel.joined) return refused("not_in_channel", channel);
     if (!channel.on) return refused("channel_off", channel);
-    const sharing = await deps.sharingNow({ workspaceId, agentId, ...channel });
+    const sharing = await deps.sharingNow(
+      { workspaceId, agentId, ...channel },
+      "recall",
+    );
     if (sharing === "internal") return { outcome: "open", channel };
     return refused(
       sharing === null ? "sharing_unconfirmed" : "external_shared",

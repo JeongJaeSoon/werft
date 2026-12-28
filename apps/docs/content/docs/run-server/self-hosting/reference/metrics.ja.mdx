@@ -34,6 +34,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_sessions_open` | gauge | `agent`、`holding` | 閉じていないセッション（`admission` が `stopping`・`stopped`・`closing`・`closed` ではないもの）の数を、エージェントの slug と保持しているもの別に数えます。セッションは次の順で最初に当てはまる値ひとつにだけ入ります。`seat`（launch が worker の枠を保持）、`paused`（`admission` が `pausing`・`paused`）、`checkpoint`（タスクの時間ルールが休止させたもの。保存点が作業を覆えば volume を回収できます）、`volume`（それ以外: worker なしで作業領域の volume を保持）。四つの値の合計が開いているセッション数です。開いているセッションがあるエージェントだけが出ます。`agent="_none"` はエージェントのないセッション、`agent="_unknown"` はエージェントを読み戻せないセッションです。チームのラベルはありません。scrape のたびに開いているセッションをすべて一度読みます |
 | `werft_sessions_by_worker_image` | gauge | `image` | `ended` ではないセッション数を、最後の launch が選んだ worker イメージ別に数えます。launch したことのないセッションは数えません。series がないイメージは、そのイメージで最後に launch したセッションがもう残っていないことを示します |
 | `werft_turns_total` | counter | `status` | `completed`・`failed`・`interrupted`・`cancelled` で終了した turn 数 |
+| `werft_turns_failed_total` | counter | `code` | `failed` で終了した turn 数をエラーコード別に数えます。合計は `werft_turns_total{status="failed"}` と同じです。コードはログの `error.code`、API のターンの `error_code` と同じです。モデル側の失敗は `PROVIDER_BUSY`（混雑）、`PROVIDER_FAILED`（モデルのエラー）、`PROVIDER_INTERRUPTED`（回答が途中で切れた）、`PROVIDER_REFUSED`（key・権限・支払いなどで拒否された）、`PROVIDER_UNREACHED`（接続できなかった）です。`code="none"` はコードのない失敗です。`v0.7.0` より前のリリースが終えた turn はすべてここに数えます |
 | `werft_turn_duration_seconds` | histogram | `status`、`le` | 上記 turn のうち開始したものの開始から終了までの時間。bucket は 1、5、15、30、60、120、300、600、1800、3600 秒 |
 | `werft_turns_outcome_unknown` | gauge | なし | execution が消失し、結果が不明な turn 数。運用者の復旧判断を待ちます |
 | `werft_tool_calls_total` | counter | `tool` | エンジンが呼び出したツールの呼び出し数 |
@@ -73,7 +74,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
 | `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に初めて記録された拒否の数。すべてのセッションの合計です。egress proxy がセッションのエンジンに対して拒否したリクエストを turn・host・port・メソッド・理由ごとに 1 行で記録し、同じ拒否が繰り返されても行は増えず、その行の回数だけが増えます |
 | `werft_egress_denials_top_session_last_10m` | gauge | なし | 上の数のうち、一つのセッションが記録した最大の数。どのセッションかはメトリクスにはなく、ブロック先の記録から探します（下の「ブロックされた接続と拒否」） |
-| `werft_tool_denials_last_10m` | gauge | `basis` | 直近 10 分に拒否されたツール呼び出しの数を、ツール監査記録の根拠別に数えます。`not_permitted`（エージェントのツールポリシー）、`hook_deny`（hook が拒否）、`approval_denied`（人が拒否）、`approval_expired`（応答なしで期限切れ）、`approval_cancelled`（リクエスト取り消し）。五つの値が常に出て、なければ 0 です |
+| `werft_tool_denials_last_10m` | gauge | `basis` | 直近 10 分に拒否されたツール呼び出しの数を、ツール監査記録の根拠別に数えます。`not_permitted`（エージェントのツールポリシー）、`hook_deny`（hook が拒否。`auto` モードの分類器が人に確認せず止めた呼び出しを含む）、`approval_denied`（人が拒否）、`approval_expired`（応答なしで期限切れ）、`approval_cancelled`（リクエスト取り消し）。五つの値が常に出て、なければ 0 です |
 | `werft_conversation_turns_waiting` | gauge | `class` | 会話 runtime がまだ受け取っていない会話ターンの数を優先順位の等級別に。`called`（人がエージェントを呼んだ投稿: メンション、DM、Web の入力）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）、`scheduled`（ルーティンの回。サーバーが自ら実行し、待つ人はいない）。四つの等級が常に出ます |
 | `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | そのターンのうち最も長く待つターンが、その試行が列に並んでから待った秒数。待つターンがなければ 0 |
 | `werft_conversation_turns_running` | gauge | `class` | 会話 runtime がいま動かしている会話ターンの数を優先順位の等級別に |
@@ -83,6 +84,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_input_storage_used_bytes` | gauge | なし | 保存容量の上限が数える入力 message の bytes。環境のカウンターの値 |
 | `werft_input_storage_limit_bytes` | gauge | なし | 保存容量の上限（`STORAGE_LIMIT_BYTES`）。環境の設定を読めない間はない |
 | `werft_input_storage_limit_reached` | gauge | `threshold` | 使った bytes が上限の `threshold` 分（`0.8`、`1`）以上なら 1、それ以外は 0。上限を読めない間はない。`threshold="1"` が 1 なら、上限を守る新しい入力（セッション API・Slack）は `413 STORAGE_LIMIT_EXCEEDED` で拒否される。プラットフォームが自分で書く turn は数えるだけ |
+| `werft_package_advisory_list_age_seconds` | gauge | なし | 使用中の悪意のあるパッケージの一覧が作られてからの秒数。api が 6 時間ごとに新しい一覧を取得する。一覧がなければこのメトリクスもない。何日も増え続けるなら、api ログの `Newer package advisory list not taken; the one held stays` で理由を見る。その間もインストールはでき、前の一覧で防ぐ |
 
 保存容量の上限に達する前に知るには、`werft_input_storage_limit_reached{threshold="0.8"} == 1` にアラートを設定します。api は 1 日 1 回（03:30 UTC）カウンターと `turns` に残る message の実際の bytes を照合します。違えば警告ログ `The storage counter differs from the turns` に `counter_bytes`・`actual_bytes`・`difference_bytes` を残し、同じなら info ログを残します。カウンターは直しません。replica が複数あっても、二つが同時に `turns` を読むことはありません。`turns` を最後まで読む文は 15 秒を過ぎると止まり、点検は警告ログを残します。
 
@@ -163,6 +165,77 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `werft_egress_authorizer_refusals_total` | counter | `code` | egress 判定器のリスナー（`EGRESS_AUTHORIZER_PORT`）が 401・409 で応答した数。401 は proxy の bearer が誤っているか、worker の egress トークンがない、または期限切れ・失効した場合です。409 はすでに受けた報告と異なる報告が再び来た場合です。数えるたびに api ログに `event: egress.authorizer.refused`（`fields.status`）を一行残します。Datadog はこの行で数えます |
 | `werft_model_call_records_dropped_total` | counter | なし | モデル呼び出しがどう終わったかの記録のうち、egress proxy が破棄した数。proxy は api が受け取れない間、記録を 10,000 件までメモリに置き、超えると新しい記録を破棄します。破棄した数は次の記録と一緒に届きます。呼び出しと費用は変わりません |
 | `werft_model_call_days_unlike_total` | counter | なし | モデル呼び出しの30日分の読み取りのうち、日ごとに集計しておいた値が呼び出しと合わなかった数。その場合は呼び出しを直接数えて答えるので、画面の値は正しいままです。一日を集計した直後に遅れて書かれた呼び出しがあると何回か増え、reconciler がその日を集計し直すと止まります。増え続ける場合は、集計しておいた値を信頼できません |
+| `werft_api_db_connection_wait_seconds` | histogram | なし | api のリクエスト用プールで DB 接続を受け取るために並んだ時間。空いている接続をすぐに受け取れば 0 で、待つのをやめたものも数えます。worker の heartbeat 用プールは数えません。この時間が延びたら、リクエストは DB ではなく接続を待っています。プールの大きさは[データベース接続](/run-server/self-hosting/reference/database#api-풀의-크기)にあります |
+| `werft_malicious_packages_blocked_total` | counter | なし | セッションが取得しようとして拒否された、[悪意があると知られているパッケージ](/run-server/self-hosting/explanation/isolation#malicious-packages)のバージョンの数。セッションの実行試行一つにつき、同じバージョンは一度だけ数えます。どのパッケージかは失敗した `fetch_package` receipt にあります |
+
+<a id="otlp-이름" />
+## OTLP の名前
+
+コンソールの[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)は、同じ定義の指標を下の名前で送ります。label は同じ名前の属性です。単位は UCUM です。API が 60 秒ごとに計算して送り、API が複数でもインストール全体の値は一度だけ送られます。プロセスごとに数える指標は `service.instance.id` で分かれます。
+
+| `/metrics` | OTLP | 単位 |
+|---|---|---|
+| `werft_sessions` | `werft.sessions` | `{session}` |
+| `werft_sessions_open` | `werft.sessions.open` | `{session}` |
+| `werft_sessions_by_worker_image` | `werft.sessions.by_worker_image` | `{session}` |
+| `werft_turns_total` | `werft.turns` | `{turn}` |
+| `werft_turns_failed_total` | `werft.turns.failed` | `{turn}` |
+| `werft_turn_duration_seconds` | `werft.turn.duration` | `s` |
+| `werft_turns_outcome_unknown` | `werft.turns.outcome_unknown` | `{turn}` |
+| `werft_sessions_waiting_for_capacity` | `werft.sessions.waiting_for_capacity` | `{session}` |
+| `werft_warm_seats` | `werft.warm_seats` | `{worker}` |
+| `werft_sessions_unsaved` | `werft.sessions.unsaved` | `{session}` |
+| `werft_held_replies_unanswered` | `werft.held_replies.unanswered` | `{reply}` |
+| `werft_unasked_answers_resumed` | `werft.unasked_answers.resumed` | `{answer}` |
+| `werft_slack_uninstall_purges_overdue` | `werft.slack.uninstall_purges.overdue` | `{install}` |
+| `werft_slack_outbox_row_errors` | `werft.slack.outbox.row_errors` | `{post}` |
+| `werft_slack_outbox_oldest_wait_seconds` | `werft.slack.outbox.oldest_wait` | `s` |
+| `werft_tool_calls_total` | `werft.tool.calls` | `{call}` |
+| `werft_tool_calls` | `werft.tool.calls.by_outcome` | `{call}` |
+| `werft_provider_tokens_total` | `werft.provider.tokens` | `{token}` |
+| `werft_provider_cost_usd_total` | `werft.provider.cost` | `{USD}` |
+| `werft_provider_throttled` | `werft.provider.throttled` | `1` |
+| `werft_provider_throttles_total` | `werft.provider.throttles` | `{answer}` |
+| `werft_provider_line_waiting` | `werft.provider.line.waiting` | `{call}` |
+| `werft_provider_line_oldest_wait_seconds` | `werft.provider.line.oldest_wait` | `s` |
+| `werft_provider_line_agent_waiting` | `werft.provider.line.agent.waiting` | `{call}` |
+| `werft_provider_line_agent_oldest_wait_seconds` | `werft.provider.line.agent.oldest_wait` | `s` |
+| `werft_provider_line_agent_sent_last_minute` | `werft.provider.line.agent.sent_last_minute` | `{call}` |
+| `werft_launch_queue_sessions` | `werft.launch_queue.sessions` | `{session}` |
+| `werft_launch_queue_oldest_wait_seconds` | `werft.launch_queue.oldest_wait` | `s` |
+| `werft_package_advisory_list_age_seconds` | `werft.package_advisory_list.age` | `s` |
+| `werft_seat_handover_requested_total` | `werft.seat_handover.requested` | `{worker}` |
+| `werft_seat_handover_duration_seconds` | `werft.seat_handover.duration` | `s` |
+| `werft_seat_handover_late_total` | `werft.seat_handover.late` | `{worker}` |
+| `werft_scheduler_pass_duration_seconds` | `werft.scheduler.pass.duration` | `s` |
+| `werft_scheduler_passes_total` | `werft.scheduler.passes` | `{pass}` |
+| `werft_scheduler_pass_launches_total` | `werft.scheduler.pass.launches` | `{worker}` |
+| `werft_scheduler_pass_reconciled_total` | `werft.scheduler.pass.reconciled` | `{execution}` |
+| `werft_scheduler_pass_idle_stops_total` | `werft.scheduler.pass.idle_stops` | `{worker}` |
+| `werft_scheduler_pass_workspaces_scanned_total` | `werft.scheduler.pass.workspaces_scanned` | `{volume}` |
+| `werft_scheduler_pass_phase_seconds_total` | `werft.scheduler.pass.phase.time` | `s` |
+| `werft_scheduler_last_pass_end_timestamp_seconds` | `werft.scheduler.last_pass_end` | `s` |
+| `werft_worker_startups_total` | `werft.worker.startups` | `{startup}` |
+| `werft_worker_startup_duration_seconds` | `werft.worker.startup.duration` | `s` |
+| `werft_conversation_turns_waiting` | `werft.conversation.turns.waiting` | `{turn}` |
+| `werft_conversation_turns_oldest_wait_seconds` | `werft.conversation.turns.oldest_wait` | `s` |
+| `werft_conversation_turns_running` | `werft.conversation.turns.running` | `{turn}` |
+| `werft_conversation_overheard_unlistened_dropped_total` | `werft.conversation.overheard.unlistened_dropped` | `{post}` |
+| `werft_conversation_malformed_answers_total` | `werft.conversation.malformed_answers` | `{answer}` |
+| `werft_conversation_repository_reads_total` | `werft.conversation.repository_reads` | `{read}` |
+| `werft_egress_denials_last_10m` | `werft.egress.denials.last_10m` | `{destination}` |
+| `werft_egress_denials_top_session_last_10m` | `werft.egress.denials.top_session_last_10m` | `{destination}` |
+| `werft_tool_denials_last_10m` | `werft.tool.denials.last_10m` | `{call}` |
+| `werft_input_queue_oldest_age_seconds` | `werft.input_queue.oldest_age` | `s` |
+| `werft_input_storage_used_bytes` | `werft.input_storage.used` | `By` |
+| `werft_input_storage_limit_bytes` | `werft.input_storage.limit` | `By` |
+| `werft_input_storage_limit_reached` | `werft.input_storage.limit_reached` | `1` |
+| `werft_slack_event_responses_total` | `werft.slack.event_responses` | `{response}` |
+| `werft_egress_authorizer_refusals_total` | `werft.egress.authorizer.refusals` | `{response}` |
+| `werft_model_call_records_dropped_total` | `werft.model_call.records_dropped` | `{record}` |
+| `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
+| `werft_api_db_connection_wait_seconds` | `werft.api.db_connection.wait` | `s` |
+| `werft_malicious_packages_blocked_total` | `werft.malicious_packages.blocked` | `{package}` |
 
 <a id="라벨-규칙" />
 ## label の規則
@@ -183,7 +256,8 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 
 | `metric` | 記録する側 | 値 | 分けて見るフィールド |
 |---|---|---|---|
-| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、それ以外は `kind` と同じ） |
+| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、`unsaved` は最後まで保存できずに止まった場合、それ以外は `kind` と同じ） |
+| `unsaved_releases_total` | control-host | 保存できずに止まった worker のセッションを、最後の checkpoint から続けさせるときに `1` | `reason`（`werft_sessions_unsaved` と同じ値） |
 | `drain_capture_owed_seconds` | worker | 終了時に残っていた checkpoint の保存にかかった秒数 | `result`（`captured`、`budget_spent`、`failed`）、`asked_by`（`signal`、`gateway`）、`capture_seconds` |
 | `budget_capture_owed_seconds` | worker | 予算を使い切って終了するときの保存にかかった秒数 | `result`（`captured`、`failed`） |
 | `workspace_reuse_declined` | worker | 残った作業フォルダーを使うよう渡されたが復元し直したときに `1` | `reason`（下表） |

@@ -5,7 +5,7 @@ import {
   CONFIRMED_HAND_OFF_TOOL,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { holdsUnseen, redactValue } from "@werft-ai/system";
+import { checkedAside, holdsUnseen, maskForReader } from "@werft-ai/system";
 import type { WerftMcpCall } from "../extensions/index.ts";
 import { type GivingPlace, refused } from "./giving-tools.ts";
 import type { HandoffConfirmationStore } from "./ports/handoff-confirmations.ts";
@@ -29,7 +29,7 @@ const ASKING = {
 const NOT_THEIRS =
   "Not sent: this session used a person's own account, so only that person can allow the first thing written to this agent, and this turn is not theirs. Do what you can yourself, and say in your reply what is left.";
 const HIDDEN =
-  "Not sent, and nobody was asked: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part.";
+  "Not sent, and nobody was asked: part of this text is hidden from people, as a password, key or token is. Write it again without that part.";
 const UNSEEN =
   "Not sent, and nobody was asked: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them.";
 const NOT_ALLOWED =
@@ -63,8 +63,10 @@ export function handoffConfirmation(store: HandoffConfirmationStore): {
     const asker = turn.asker?.userId;
     if (awaiting.some((userId) => userId !== asker)) return refused(NOT_THEIRS);
     if (Object.values(written).some(holdsUnseen)) return refused(UNSEEN);
-    const shown = JSON.stringify(redactValue(written));
-    return shown === JSON.stringify(written) ? "ask" : refused(HIDDEN);
+    const shown = await checkedAside(() => maskForReader(written));
+    return JSON.stringify(shown) === JSON.stringify(written)
+      ? "ask"
+      : refused(HIDDEN);
   };
   return {
     async unasked({ sessionId }, writing) {

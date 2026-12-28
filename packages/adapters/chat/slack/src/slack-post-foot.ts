@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  type SlackSaid,
   type SlackWerftWord,
   slackMessageUrl,
   slackOwnAccountText,
@@ -48,7 +49,7 @@ export type SlackPostFootReader = (
   /** Null when there is nothing to say under it. */
   foot: FootLine | null;
   /** What the post says in place of its own words. */
-  instead?: string;
+  instead?: SlackSaid;
   /** The post was to stand until its answer came, which it did. */
   gone?: true;
 } | null>;
@@ -65,7 +66,13 @@ export function createSlackPostFoot(deps: {
       return {
         rendered: said.rendered,
         foot: null,
-        instead: askedLine(said.asked, locale),
+        instead: {
+          tells:
+            said.asked.state === "stopped"
+              ? "account.stopped"
+              : "account.asked",
+          text: askedLine(said.asked, locale),
+        },
         ...(said.asked.state === "done" ? { gone: true } : {}),
       };
     }

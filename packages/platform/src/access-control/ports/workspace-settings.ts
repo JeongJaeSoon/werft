@@ -1,5 +1,6 @@
 import type {
   ChannelReadingSetting,
+  SharedChannelsSetting,
   WebSearchDomains,
 } from "@werft-ai/contracts";
 import type { EmergencyStopCounts } from "../../surface/ports/surface-binding-store.ts";
@@ -128,6 +129,21 @@ export interface ChannelReadingSettingStore {
     actorUserId: string;
     principal: Principal;
     setting: ChannelReadingSetting;
+  }): Promise<string | null>;
+}
+
+export interface SharedChannelsSettingStore {
+  /**
+   * Saves what the workspace's agents may do in Slack channels shared with
+   * another organization with its `set_shared_channels` receipt and returns the
+   * receipt's id. Null when the workspace does not exist or `actorUserId` is no
+   * longer an active admin of it when the write commits.
+   */
+  setSharedChannels(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    setting: SharedChannelsSetting;
   }): Promise<string | null>;
 }
 

@@ -112,6 +112,9 @@ serviceAccounts:
   # holds with the api's object store settings.
   api:
     annotations: {}
+  # The slack Deployment's own, made only while slack.enabled is true.
+  slack:
+    annotations: {}
   scheduler:
     annotations: {}
   # The reconciler copies the checkpoint of a session being forked inside the
@@ -125,6 +128,8 @@ serviceAccounts:
     annotations: {}
 
 config:
+  # json: one object per line. text: the same lines for a person to read.
+  logFormat: json
   logLevel: info
   authMode: api-key
   # production | test. A setting that gives up a production guarantee for an
@@ -137,12 +142,13 @@ config:
   # half, every channel is caught up into its summary; past all of it, the
   # oldest unjudged posts are removed.
   judgmentBufferDiskMb: 1024
-  # Trace export is configured with the OTEL_* and TRACE_* keys in
-  # api.extraEnv; the slack Deployment gets the collector's and the tenant
-  # ones from there too. The content mode and the sizes the listener takes
-  # are in the console's execution settings now. Only the port is here,
-  # because the Service and the NetworkPolicy need it too: set
-  # TRACE_INGEST_PORT nowhere else.
+  # Where logs, metrics and traces are sent is set in the console (Settings >
+  # Monitoring). The other roles and the workers hand theirs to the api on
+  # this port, which the Service and the NetworkPolicy need too: set
+  # TRACE_INGEST_PORT nowhere else. api.extraEnv still takes
+  # OTEL_TRACES_SAMPLER, OTEL_TRACES_SAMPLER_ARG and OTEL_SERVICE_NAME. The
+  # OTEL_EXPORTER_OTLP_* keys an earlier release read are carried into the
+  # console once, as the api first starts.
   tracing:
     ingestPort: 4319
   # Read by the api and the scheduler with one parser. The session limits
@@ -688,9 +694,10 @@ ingress:
   #  - host: agent-platform.example.com
   tls: []
   console:
-    # Routes "/" (the web console the api serves) and answers /internal with
-    # an ALB fixed-response 404 ahead of it; needs className alb. Read
-    # the access page of the docs site (access) before turning it on.
+    # Routes "/" (the web console the api serves); needs className. On alb a
+    # fixed-response 404 for /internal comes ahead of it; on any other
+    # controller the api answers that 404 itself. Read the access page of
+    # the docs site (access) before turning it on.
     enabled: false
 
 networkPolicy:
