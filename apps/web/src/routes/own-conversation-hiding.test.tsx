@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type ConversationDeletion,
   type ConversationHidingResponse,
-  listDmMessagesResponseSchema,
+  readDmTalkResponseSchema,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentListItem } from "../test-support/fake-agents.ts";
@@ -208,43 +208,49 @@ describe("숨긴 세션의 옛 링크", () => {
   });
 });
 
-describe("1:1 대화의 주제", () => {
+describe("나와 에이전트의 대화", () => {
   const agent = agentListItem({ name: "배포 지기", dm_enabled: true });
-  const DM = `/v1/agents/${agent.id}/dm/messages`;
   const shown = crypto.randomUUID();
-  const messageAt = (sent_at: string) => ({
-    id: crypto.randomUUID(),
-    source: "web",
-    sent_at,
-    body: "지금 뭐 하고 있어?",
-    body_state: null,
-    slack: null,
-    mirror: "not_target",
-    not_started: null,
-    turns: [],
-    topic_id: shown,
-    session_ids: [],
-  });
   const at = (hidden_topics: readonly object[], routes: Routes) =>
     renderAt(`/dm/${agent.id}`, {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/agents": () => json(200, { items: [agent], next_cursor: null }),
       "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
-      [`GET ${DM}`]: () =>
+      [`GET /v1/agents/${agent.id}/dm/threads`]: () =>
+        json(200, { items: [], next_cursor: null }),
+      [`GET /v1/agents/${agent.id}/dm/talk`]: () =>
         json(
           200,
-          listDmMessagesResponseSchema.parse({
-            messages: [messageAt("2026-12-09T05:00:00.000Z")],
-            hidden_topics,
+          readDmTalkResponseSchema.parse({
+            items: [
+              {
+                kind: "message",
+                id: crypto.randomUUID(),
+                topic_id: shown,
+                source: "web",
+                sent_at: "2026-12-09T05:00:00.000Z",
+                body: "지금 뭐 하고 있어?",
+                body_state: null,
+                slack: null,
+                mirror: "not_target",
+                not_started: null,
+                threads: [],
+                turns: [],
+              },
+            ],
             next_cursor: null,
+            topic_id: shown,
+            in_slack: null,
+            hidden_topics,
             open: false,
             dm_enabled: true,
+            rollout_on: true,
           }),
         ),
       ...routes,
     });
 
-  test("주제가 시작되는 줄에서 부탁하고 취소한다", async () => {
+  test("대화의 처음에서 부탁하고 취소한다", async () => {
     const { api } = at([], requestServer());
     const user = await setupUser();
     await user.click(
@@ -263,7 +269,7 @@ describe("1:1 대화의 주제", () => {
     ]);
   });
 
-  test("숨긴 주제는 있던 자리에 한 줄로 남고, 맨 끝이 숨겨졌으면 다음 글은 새 주제로 간다", async () => {
+  test("숨긴 대화는 있던 자리에 한 줄로 남는다", async () => {
     const hidden = (
       started_at: string,
       requested_at: string | null,
@@ -276,41 +282,25 @@ describe("1:1 대화의 주제", () => {
       deletion,
       in_slack: requested_at !== null,
     });
-    const { api } = at(
+    at(
       [
         hidden("2026-12-08T05:00:00.000Z", null),
         hidden("2026-12-08T06:00:00.000Z", null, "deleted"),
         hidden("2026-12-10T02:00:00.000Z", AT),
       ],
-      {
-        [HIDING]: () => json(200, told()),
-        "GET /v1/linked-accounts": () => json(200, { items: [] }),
-        [`POST ${DM}`]: () => apiError(503, "UNAVAILABLE", "later"),
-      },
+      { [HIDING]: () => json(200, told()) },
     );
-    const user = await setupUser();
     const list = await screen.findByRole("list", { name: "글" });
     const lines = [...list.children].map((line) => line.textContent ?? "");
     expect(lines[0]).toBe(
-      "어드민이 이 주제의 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+      "여기 있던 대화는 어드민이 숨겼습니다. 에이전트도 더는 읽지 않습니다.",
     );
-    expect(lines[1]).toBe(
-      "이 주제의 대화는 삭제되어 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
-    );
+    expect(lines[1]).toBe("여기 있던 대화는 삭제되어 되살릴 수 없습니다.");
     expect(lines.some((line) => line.includes("지금 뭐 하고 있어?"))).toBe(
       true,
     );
     expect(lines.at(-1)).toMatch(
       /^부탁하신 대로 어드민이 .*숨겼습니다\(.*Slack에 쓴 글은 남아 있으니/,
-    );
-
-    await user.type(await screen.findByRole("textbox"), "새 이야기{Enter}");
-    await waitFor(() =>
-      expect(
-        api.calls
-          .filter(({ method, path }) => method === "POST" && path === DM)
-          .map(({ body }) => (body as { topic_id: unknown }).topic_id),
-      ).toEqual([null]),
     );
   });
 });

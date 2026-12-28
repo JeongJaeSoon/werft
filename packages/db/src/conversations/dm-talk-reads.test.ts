@@ -422,7 +422,7 @@ describe("[보안] a DM's talk and threads", () => {
   });
 });
 
-test("a Slack message of the talk, in no thread, may go to the DM's own tasks, and to none of another DM's", async () => {
+test("a Slack message of the talk, in no thread, may go to the DM's own tasks, and to none of another DM's; one from the web to any its person alone sees", async () => {
   const dm = await world.person();
   await dm.writeInSlack("so the DM is known");
   const asked = await dm.writeOnWeb("look into it");
@@ -432,8 +432,8 @@ test("a Slack message of the talk, in no thread, may go to the DM's own tasks, a
   const [thread] = await work.threadsOf(dm);
   const { turnId, topicId } = await dm.writeInSlack("how is it going?");
   const store = createPostgresConversationReadToolStore(db);
-  const tasks = async () => {
-    const turn = await store.toolTurn(turnId);
+  const tasks = async (of = turnId) => {
+    const turn = await store.toolTurn(of);
     if (turn === null) throw new Error("no turn");
     const open = await store.openTasks({
       turn,
@@ -454,4 +454,12 @@ test("a Slack message of the talk, in no thread, may go to the DM's own tasks, a
     [topicId],
   );
   expect(await tasks()).toEqual([]);
+
+  const onWeb = await dm.writeOnWeb("and now?");
+  expect(await tasks(onWeb.turnId)).toEqual([thread?.session_id ?? "no work"]);
+  await client.query(
+    "UPDATE session_shares SET scope = 'workspace' WHERE session_id = $1",
+    [thread?.session_id],
+  );
+  expect(await tasks(onWeb.turnId)).toEqual([]);
 });

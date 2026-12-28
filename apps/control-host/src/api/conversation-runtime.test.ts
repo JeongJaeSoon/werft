@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { TALK_RECORD_TOOL } from "@werft-ai/contracts";
 import {
   FOLLOW_UP_WAKING,
   givingToolDefinitions,
   type QueuedConversationTurn,
-  TALK_RECORD_TOOL,
 } from "@werft-ai/platform";
 import {
   createMentionConversationTurns,

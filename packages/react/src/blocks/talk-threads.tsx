@@ -79,7 +79,7 @@ export function ThreadLine({
   return renderLink({
     "aria-label": t("talk.thread.open", { title }),
     "aria-current": open ? "true" : undefined,
-    className: `${TOUCH_CLASS} inline-flex min-h-6 min-w-0 max-w-full items-center gap-1.5 rounded-sm font-medium text-caption text-muted-foreground hover:text-foreground aria-[current=true]:text-link max-md:min-h-8`,
+    className: `${TOUCH_CLASS} inline-flex min-h-6 min-w-0 max-w-full items-center gap-1.5 rounded-sm font-medium text-caption text-muted-foreground hover:text-foreground aria-[current]:text-link max-md:min-h-8`,
     children: (
       <>
         <MessageSquare aria-hidden="true" className="size-3.5 flex-none" />

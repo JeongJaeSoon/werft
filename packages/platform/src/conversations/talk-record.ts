@@ -1,9 +1,10 @@
-import type {
-  ConversationHandoffTool,
-  ConversationHandoffToolResponse,
-  ConversationRuntimeId,
-  ConversationTurnId,
-  ConversationTurnLeaseId,
+import {
+  type ConversationHandoffTool,
+  type ConversationHandoffToolResponse,
+  type ConversationRuntimeId,
+  type ConversationTurnId,
+  type ConversationTurnLeaseId,
+  TALK_RECORD_TOOL,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import { toolInputSchema } from "../extensions/index.ts";
@@ -15,8 +16,6 @@ import type { TalkRecordStore } from "./ports/talk-record-store.ts";
 import type { ThreadPostTexts } from "./ports/thread-post-texts.ts";
 import { TURN_READ_TOO_MUCH } from "./source-sets.ts";
 import { talkMessageSources, withTalkPosts } from "./talk-memory.ts";
-
-export const TALK_RECORD_TOOL = "read_earlier_talk";
 
 /** How many messages one call shows, and goes through to find its words. */
 const SHOWN = 20;

@@ -10,6 +10,7 @@ import type {
   ConversationTurnLeaseId,
   GitHubPullRequestOutcomeState,
   SCHEDULED_WORK_TOOL,
+  TALK_RECORD_TOOL,
 } from "@werft-ai/contracts";
 import type { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -23,7 +24,6 @@ import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-tu
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
 import type { RoutineDraftSource } from "../routine-proposal-rules.ts";
-import type { TALK_RECORD_TOOL } from "../talk-record.ts";
 import type { WrittenPost } from "../text-authors.ts";
 
 /** Where a turn's conversation is, as its read tools see it. */

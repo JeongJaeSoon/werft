@@ -18,7 +18,10 @@ import {
 import { Lock } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { MissingTopic } from "../components/own-conversation-hiding.tsx";
+import {
+  MissingTopic,
+  TopicHideRequest,
+} from "../components/own-conversation-hiding.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
 import { dmOn, rolloutOn } from "./dm-state.ts";
@@ -57,7 +60,8 @@ export function DmTalkScreen({
           openThread === null ? (
             <>
               <ThreadsHead renderBack={toTalk(agentId)} />
-              <div className="min-h-0 flex-1 overflow-y-auto">
+              {/* Room for what a row paints past its words. */}
+              <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
                 <DmThreadList agentId={agentId} />
               </div>
             </>
@@ -231,7 +235,7 @@ function Talk({
         tabIndex={follow.scrollable ? 0 : -1}
         // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
         // this scroll: out of it they stretch the page past the window.
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 [overflow-anchor:none]"
+        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2 [overflow-anchor:none]"
       >
         {head}
         {read.hasNextPage ? (
@@ -246,6 +250,11 @@ function Talk({
             {t("dm.messages.earlier")}
           </Button>
         ) : null}
+        {newest.topic_id === null ? null : (
+          <div className="flex flex-none justify-center text-caption text-muted-foreground empty:hidden">
+            <TopicHideRequest topicId={newest.topic_id} />
+          </div>
+        )}
         {items.length === 0 && hiddenTopics.length === 0 ? (
           <EmptyState size="sm" title={t("dm.messages.none")} />
         ) : (

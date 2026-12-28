@@ -278,19 +278,19 @@ export const hiddenConversationsKo = {
   "hiddenConversations.gone.mineSlack":
     "Slack에 쓴 글은 남아 있으니 필요하면 Slack에서 직접 삭제하세요.",
   "hiddenConversations.gone.topic":
-    "어드민이 이 주제의 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+    "여기 있던 대화는 어드민이 숨겼습니다. 에이전트도 더는 읽지 않습니다.",
   "hiddenConversations.gone.mineTopic":
-    "부탁하신 대로 어드민이 이 주제의 대화를 숨겼습니다({at}). 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+    "부탁하신 대로 어드민이 여기 있던 대화를 숨겼습니다({at}). 에이전트도 더는 읽지 않습니다.",
   "hiddenConversations.gone.deletingTitle": "삭제하는 중인 대화입니다",
   "hiddenConversations.gone.deletingBody":
     "이 대화의 내용은 삭제하는 중이라 되살릴 수 없습니다.",
   "hiddenConversations.gone.deletingTopic":
-    "이 주제의 대화는 삭제하는 중이라 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+    "여기 있던 대화는 삭제하는 중이라 되살릴 수 없습니다.",
   "hiddenConversations.gone.deletedTitle": "삭제된 대화입니다",
   "hiddenConversations.gone.deletedBody":
     "이 대화의 내용은 삭제되어 되살릴 수 없습니다.",
   "hiddenConversations.gone.deletedTopic":
-    "이 주제의 대화는 삭제되어 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+    "여기 있던 대화는 삭제되어 되살릴 수 없습니다.",
 } as const;
 
 export const hiddenConversationsEn: Record<
@@ -585,20 +585,20 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.gone.mineSlack":
     "What you wrote in Slack is still there; delete it in Slack if you need to.",
   "hiddenConversations.gone.topic":
-    "An admin hid this topic. The agent no longer reads it either. What you write now starts a new topic.",
+    "An admin hid the conversation that was here. The agent no longer reads it either.",
   "hiddenConversations.gone.mineTopic":
-    "As you asked, an admin hid this topic ({at}). The agent no longer reads it either. What you write now starts a new topic.",
+    "As you asked, an admin hid the conversation that was here ({at}). The agent no longer reads it either.",
   "hiddenConversations.gone.deletingTitle":
     "This conversation is being deleted",
   "hiddenConversations.gone.deletingBody":
     "Its content is being deleted and cannot be brought back.",
   "hiddenConversations.gone.deletingTopic":
-    "This topic is being deleted and cannot be brought back. What you write now starts a new topic.",
+    "The conversation that was here is being deleted and cannot be brought back.",
   "hiddenConversations.gone.deletedTitle": "This conversation was deleted",
   "hiddenConversations.gone.deletedBody":
     "Its content was deleted and cannot be brought back.",
   "hiddenConversations.gone.deletedTopic":
-    "This topic was deleted and cannot be brought back. What you write now starts a new topic.",
+    "The conversation that was here was deleted and cannot be brought back.",
 };
 
 export const hiddenConversationsJa: Record<
@@ -886,17 +886,17 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.gone.mineSlack":
     "Slack に書いたメッセージは残っています。必要なら Slack で削除してください。",
   "hiddenConversations.gone.topic":
-    "管理者がこのトピックの会話を非表示にしました。エージェントも読みません。これから書く内容は新しいトピックになります。",
+    "ここにあった会話は管理者が非表示にしました。エージェントも読みません。",
   "hiddenConversations.gone.mineTopic":
-    "依頼どおり、管理者がこのトピックの会話を非表示にしました（{at}）。エージェントも読みません。これから書く内容は新しいトピックになります。",
+    "依頼どおり、ここにあった会話を管理者が非表示にしました（{at}）。エージェントも読みません。",
   "hiddenConversations.gone.deletingTitle": "削除中の会話です",
   "hiddenConversations.gone.deletingBody":
     "この会話の内容は削除中のため、元に戻せません。",
   "hiddenConversations.gone.deletingTopic":
-    "このトピックの会話は削除中のため、元に戻せません。これから書く内容は新しいトピックになります。",
+    "ここにあった会話は削除中のため、元に戻せません。",
   "hiddenConversations.gone.deletedTitle": "削除された会話です",
   "hiddenConversations.gone.deletedBody":
     "この会話の内容は削除されたため、元に戻せません。",
   "hiddenConversations.gone.deletedTopic":
-    "このトピックの会話は削除されたため、元に戻せません。これから書く内容は新しいトピックになります。",
+    "ここにあった会話は削除されたため、元に戻せません。",
 };

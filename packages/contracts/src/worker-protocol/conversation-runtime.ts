@@ -1292,6 +1292,9 @@ export type ConversationScheduledWorkToolResponse = z.infer<
   typeof conversationScheduledWorkToolResponseSchema
 >;
 
+/** The one of a turn's `handoff_tools` that reads a DM's own record. */
+export const TALK_RECORD_TOOL = "read_earlier_talk";
+
 /**
  * A call of one of a turn's `handoff_tools`. Its arguments are the tool's
  * own, read by the control host, which answers what the model is told.
