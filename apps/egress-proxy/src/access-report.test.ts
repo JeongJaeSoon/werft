@@ -4,7 +4,7 @@ import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-author
 import { startAccessReports } from "./access-report.ts";
 import type { ProxyLogger } from "./logger.ts";
 
-const TOKEN = `wed_${"t".repeat(24)}`;
+const TOKEN = `egress-trace-${"t".repeat(24)}`;
 const DIGEST = createHash("sha256").update(TOKEN).digest("hex");
 
 type Batch = {

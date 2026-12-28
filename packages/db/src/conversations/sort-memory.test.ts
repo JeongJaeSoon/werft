@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -277,16 +277,27 @@ describe("the files from before an agent's memory had folders", () => {
       .where(eq(memoryDocuments.id, own));
     await s.file("b.md", { by: session });
     expect(await s.sort()).toEqual({ sorted: 0, left: 1 });
+    // One a session deleted keeps no name there.
+    await db
+      .update(memoryDocuments)
+      .set({ state: "deleted", currentRevision: null })
+      .where(eq(memoryDocuments.id, own));
+    expect(await s.sort()).toEqual({ sorted: 1, left: 0 });
     // 200 files are as many as a folder holds.
     for (let more = 0; more < 199; more += 1) {
       await s.file(`full-${more}.md`, { by: session });
     }
     await s.file("elsewhere.md", { by: alone });
-    expect(await s.sort()).toEqual({ sorted: 199, left: 2 });
+    expect(await s.sort()).toEqual({ sorted: 199, left: 1 });
     const inFolder = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(memoryDocuments)
-      .where(eq(memoryDocuments.folderId, folder?.id ?? ""));
+      .where(
+        and(
+          eq(memoryDocuments.folderId, folder?.id ?? ""),
+          eq(memoryDocuments.state, "active"),
+        ),
+      );
     expect(inFolder).toEqual([{ count: 200 }]);
     expect((await s.folders())["elsewhere.md"]).toBe(`person:${s.maker}`);
   });

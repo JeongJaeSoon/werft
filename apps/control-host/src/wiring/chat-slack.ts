@@ -162,4 +162,5 @@ export {
   type TaskProposalStarter,
   type WaitRearmer,
   type WaitTurner,
+  withEditedText,
 } from "@werft-ai/chat-slack";

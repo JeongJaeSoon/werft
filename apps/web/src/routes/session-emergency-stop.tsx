@@ -34,7 +34,12 @@ import {
 } from "../components/hidden-conversation.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { useNotify } from "../components/toast.tsx";
-import { errorKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import {
+  errorKey,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../i18n/i18n.tsx";
 import { SessionStopBand } from "./session-stop-band.tsx";
 
 const STOP_REASONS = [
@@ -48,9 +53,17 @@ const LIFT_REASONS = [
   "lift_other",
 ] as const satisfies readonly SessionStopLiftReason[];
 type Reason = SessionStopReason | SessionStopLiftReason;
+const REASON_TEXT = {
+  secret_exposed: "session.estop.reason.secret_exposed",
+  unwanted_work: "session.estop.reason.unwanted_work",
+  stop_other: "session.estop.reason.stop_other",
+  resolved: "session.estop.reason.resolved",
+  not_a_problem: "session.estop.reason.not_a_problem",
+  lift_other: "session.estop.reason.lift_other",
+} as const satisfies Record<Reason, MessageKey>;
 
 const isReason = (value: string): value is Reason =>
-  ([...STOP_REASONS, ...LIFT_REASONS] as string[]).includes(value);
+  Object.hasOwn(REASON_TEXT, value);
 
 type Done =
   | AdminRevokeSessionExecutionResponse
@@ -183,7 +196,7 @@ function StopDialog({
         <ReasonChoice
           ref={reasons}
           choices={(stops ? STOP_REASONS : LIFT_REASONS).map(
-            (one) => [one, t(`session.estop.reason.${one}`)] as const,
+            (one) => [one, t(REASON_TEXT[one])] as const,
           )}
           value={reason}
           onChange={(next) => {
@@ -206,7 +219,7 @@ function noticeText(t: Translate, stop: Revocation): string {
   // The words go with the session's content once that is cleaned up.
   if (stop.reason === "") return t("session.estop.noticeBare");
   const reason = isReason(stop.reason)
-    ? t(`session.estop.reason.${stop.reason}`)
+    ? t(REASON_TEXT[stop.reason])
     : stop.reason;
   return t(
     stop.by === "admin" ? "session.estop.notice" : "session.estop.noticeOther",

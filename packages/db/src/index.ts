@@ -1,5 +1,6 @@
 import { egressDenialMethodSchema } from "@werft-ai/contracts";
 import type {
+  AgentStore,
   ApiConnectionRequestStore,
   DeletionRecords,
   ReadBy,
@@ -43,6 +44,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
+import { storePendingRecords } from "./deletion-records.ts";
 import {
   agentOwnConnections,
   cutAgentOwnConnections,
@@ -70,6 +72,8 @@ import {
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
+import { lockFolder, purgeAgentMemory } from "./memory/index.ts";
+import { createMemoryFileStoreWith } from "./memory/memory-files.ts";
 import { createMemoryStoreWith } from "./memory/memory-store.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
@@ -172,6 +176,7 @@ import {
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
 import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
+import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import {
@@ -384,10 +389,10 @@ export {
   recordProviderThrottle,
 } from "./limits/provider-throttles.ts";
 export * from "./memory/access-settings.ts";
+export { purgeMemoryOfDeletedAgents } from "./memory/agent-purge.ts";
 export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
-export { createPostgresMemoryUnplacedStore } from "./memory/unplaced-files.ts";
 export * from "./migration-head.ts";
 export * from "./monitoring/index.ts";
 export * from "./queries.ts";
@@ -828,9 +833,37 @@ const workerSources = {
     ),
 };
 
-/** The agents, a deletion ending what each would do later on its own. */
-export const createPostgresAgentStore = (db: Database) =>
-  createAgentStoreWith(db, agentLaterWork);
+/**
+ * The agents, a deletion ending what each would do later on its own and
+ * deleting its memory. `deletions` is left out only where no agent is deleted.
+ */
+export function createPostgresAgentStore(
+  db: Database,
+  deletions: DeletionRecords = "disabled",
+): AgentStore {
+  const store = createAgentStoreWith(db, {
+    async lock(tx, agent) {
+      // Before the sessions: whoever writes an agent's memory holds this first.
+      await lockFolder(tx, agent.agentId);
+      await agentLaterWork.lock(tx, agent);
+    },
+    end: async (tx, agent) => ({
+      routineIds: await agentLaterWork.end(tx, agent),
+      memoryFiles: await purgeAgentMemory(tx, deletions, agent),
+    }),
+  });
+  return {
+    ...store,
+    async archive(input) {
+      const result = await store.archive(input);
+      if (result.outcome === "archived" && deletions !== "disabled") {
+        // One the store does not take now is written by the reconciler.
+        await storePendingRecords(db, deletions).catch(() => {});
+      }
+      return result;
+    },
+  };
+}
 
 /**
  * The change of an agent's managing team, with what each domain cuts and
@@ -934,6 +967,15 @@ export const createPostgresMemoryStore = (
   merge?: Parameters<typeof createMemoryStoreWith>[3],
 ) =>
   createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
+
+/** The agents' memory files a person reads and changes, by the same channels. */
+export const createPostgresMemoryFileStore = (
+  db: Database,
+  deletions: DeletionRecords,
+) =>
+  createMemoryFileStoreWith(db, memoryChannels, deletions, (viewer) =>
+    sessionSources.servedTitle("sessions", { db, viewer }),
+  );
 
 /** `sortMemory`, by the same Slack channels. */
 export const sortAgentMemory = (
@@ -1251,13 +1293,17 @@ export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
 export {
+  EDITED_TEXT_RETENTION_MS,
+  type EditedTexts,
+  purgeLateEditedTexts,
+} from "./surface/edited-texts.ts";
+export {
   createPostgresLateFollowUps,
   createPostgresToldFollowUps,
 } from "./surface/follow-up-notices.ts";
 export * from "./surface/handoff-lines.ts";
 export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
-export { moveSummaryLinks } from "./surface/link-posting.ts";
 export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/member-notices.ts";

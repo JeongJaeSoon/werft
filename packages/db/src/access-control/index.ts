@@ -52,6 +52,7 @@ export {
   authzDecisionsAuditSource,
   recordDecisionIn,
 } from "./authz-decisions.ts";
+export { CLEANED_UP, sessionCleanupHid } from "./cleaned-sessions.ts";
 export {
   codeChannelAsked,
   codeChannelOpenTo,
@@ -82,16 +83,22 @@ export {
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
 export {
+  hearsMemoryFolder,
+  memoryFolderReadBy,
   memoryFolderToldTo,
+  memoryHearersKnown,
   sessionsOnlyViewedBy,
 } from "./memory-folder-readers.ts";
 export {
   folderOfFile,
   maybeOncePrivate,
+  memoryFileReadBy,
   memoryFileToldTo,
   memoryRefusalToldTo,
+  oldMemoryChannels,
   oldMemoryOfChannel,
-  oldMemoryToldTo,
+  oldMemoryOfOwnDm,
+  oldMemoryReadBy,
 } from "./memory-source-readers.ts";
 export { newAdminTold } from "./new-admins.ts";
 export {
@@ -157,7 +164,6 @@ export {
   turnPlace,
   turnPlacesWithoutChannels,
   turnRowPlace,
-  writeStartShare,
 } from "./session-shares.ts";
 export {
   agentSpans,
@@ -174,6 +180,7 @@ export {
   lockSessionWriting,
   type SessionWrite,
 } from "./session-writer.ts";
+export { writeStartShare } from "./start-share.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { namedPeople, userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";

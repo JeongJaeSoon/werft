@@ -51,6 +51,7 @@ import {
   modelCalls,
   pendingRequests,
   sessionAchievements,
+  sessionCarriedTurns,
   sessionEndingNotices,
   sessionEndings,
   sessionLinks,
@@ -358,6 +359,12 @@ const READS: Record<string, (viewer: SessionViewer) => Promise<unknown>> = {
     }),
   "the work a session handed on": (viewer) =>
     each(({ id }) => createPostgresHandoffReader(db).ofSession(id, viewer)),
+  "the session another carries on": (viewer) =>
+    each(({ id }) =>
+      createPostgresSessionReader(db)
+        .getSession(ws, id, viewer)
+        .then((session) => session?.carried_from),
+    ),
   "the sessions the cleanup is to delete": (viewer) =>
     createPostgresSessionCleanupAdmin(db).list({
       workspaceId: ws,
@@ -466,6 +473,12 @@ describe("a routine's name as its session's title", () => {
     await client.exec("SET session_replication_role = replica");
     named = await opened(TITLES.routine, "1700000001");
     renamed = await opened(TITLES.person, "1700000002");
+    await db.insert(sessionCarriedTurns).values(
+      [
+        { sessionId: named.id, fromSessionId: renamed.id },
+        { sessionId: renamed.id, fromSessionId: named.id },
+      ].map((pair) => ({ ...pair, position: 0, saidAt: new Date() })),
+    );
     await db.insert(events).values({
       sessionId: renamed.id,
       type: "status",

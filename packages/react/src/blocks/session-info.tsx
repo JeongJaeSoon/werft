@@ -12,6 +12,7 @@ import {
   cn,
   formatSettingLabel,
   formatTableDateTime,
+  Heading,
   type KeyValueItem,
   KeyValueList,
   personInitials,
@@ -34,6 +35,7 @@ import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
 import { LEVEL_NAME } from "./launch-records.tsx";
 import { focusLost } from "./session-actions.tsx";
+import { carriedRows } from "./session-carry.tsx";
 import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
 import { HandedOverBy, handedRows } from "./session-handoffs.tsx";
 import { SlackMark } from "./slack-mark.tsx";
@@ -380,6 +382,7 @@ export function SessionInfo({
         none
       ),
     },
+    ...carriedRows(t, renderLink, session.carried_from),
     ...(firstMessage === undefined
       ? []
       : [
@@ -467,6 +470,46 @@ export function SessionInfo({
 }
 
 const INFO_GRID = "grid-cols-[max-content_minmax(0,1fr)] gap-x-6";
+
+/** The details of a session that is to carry this one on, before it is made. */
+export function CarryingSessionInfo({
+  from,
+  visibility,
+}: {
+  readonly from: SessionDetailData;
+  readonly visibility: ReactNode;
+}) {
+  const { t } = useBlockText();
+  const { renderLink } = useWerft();
+  return (
+    <section className="flex flex-col gap-3 pt-3">
+      <Heading level={2} className="text-control">
+        {t("session.tabs.info")}
+      </Heading>
+      <KeyValueList
+        variant="grid"
+        items={[
+          {
+            id: "agent",
+            label: t("session.info.agent"),
+            value: <AgentName session={from} />,
+          },
+          ...carriedRows(t, renderLink, {
+            session_id: from.id,
+            title: from.title,
+            readable: true,
+          }),
+          {
+            id: "share",
+            label: t("session.info.share"),
+            value: visibility,
+          },
+        ]}
+        className={INFO_GRID}
+      />
+    </section>
+  );
+}
 
 /**
  * Until when a closed session's workspace is kept: a details row, none once

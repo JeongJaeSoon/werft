@@ -165,14 +165,35 @@ A session that is `private` now cannot be widened. Any other scope fails with `4
 
 In the web console, only the creator of a session a person started sees a button next to **Visibility** in the session screen's **Details** tab.
 
-- A session the team sees: **Change** offers **Responsible team** (**Follows the channel** for a session started in a public Slack channel), **Chosen teams** (picked from your own teams; teams you are not in are kept as they are), and **Only me**. A session shown to named people also has a choice that keeps those people as they are. Choosing **Only me** says it cannot be widened again.
-- A session only you see: **Continue in a team session** opens the new-session dialog for the same agent with **Responsible team** chosen. The conversation so far does not carry over, so put what is needed in the first message. The original session stays only yours.
+- A session the team sees: **Change** offers **Responsible team** (**Follows the channel** for a session started in a public Slack channel), **Chosen teams**, **Chosen people**, and **Only me**. You can choose teams you are not in, and add people by finding their name or remove them. Unless you are an admin, you can only find people who belong to a team. Each chosen team and person is marked **Can continue** or **View only**: they only view it when they cannot see [the memory the session has read](/agents/memory). Choosing **Only me** says it cannot be widened again.
+- A session only you see: if you are in the responsible team, **Continue in a team session** opens [a new session that team sees](#carry-on). The original session stays only yours.
 
-Changing a session started in a Slack channel's thread to **Chosen teams**, named people or **Only me** disconnects it from that thread, and it goes on only on the web. Answers, progress lines, approval and question cards, and notices are no longer posted in the thread; answer approvals and questions on the web. The thread is told once that the conversation ended there, and mentioning the agent there again opens a new session without the earlier one's conversation. Changing who can see it back later does not reconnect the thread. Messages already posted stay in the channel.
+Changing a session started in a Slack channel's thread to **Chosen teams**, **Chosen people** or **Only me** disconnects it from that thread, and it goes on only on the web. Answers, progress lines, approval and question cards, and notices are no longer posted in the thread; answer approvals and questions on the web. The thread is told once that the conversation ended there, and mentioning the agent there again opens a new session without the earlier one's conversation. Changing who can see it back later does not reconnect the thread. Messages already posted stay in the channel.
 
 Sessions started in a private Slack channel use `private_channel` (even if narrowed to `private`, channel membership is checked first). Leaving the channel removes access for both the creator and workspace admins (the primary owner can still read it through [Audit view](/run-server/self-hosting/users-and-keys#audit-view), which records a reason). Personal and agent API keys receive `404` on the list and all routes under `/v1/sessions/{id}`, and calling `POST /v1/sessions/{id}/share` fails with `409 REVISION_CONFLICT` (`reason_code: private_channel_session`).
 
 If the turn requester leaves a private channel, permission and question cards note the departure and any current channel member with `session.approve` can answer (choosing **Allow for session** binds only to that answering member). All reports and notices stay in that channel's thread. If the thread cannot take a post, only the notice that a request waits goes [by DM to people in the channel now](/sessions/waiting-and-resume#who-is-called). If the channel becomes public, sessions not narrowed to `private` become visible to the workspace. If Slack's notice of the change was missed, a new mention of the agent in the channel asks Slack for the channel's kind again and brings the connection and its sessions in line. A mention in a channel now private is told it waits for approval, and one in a channel now public is handled as usual. When sessions widen this way and the bot is in the channel, the agent posts one line there with the number of sessions (in Korean and Japanese).
+
+## Continue in a new session [#carry-on]
+
+When you can talk in a session shared with you, go on in that session. When you can only view it, or want to try something without changing it, press **Continue in a new session**. It is where you would write a message when you can only view the session, and in the menu (⋯) of the header when you can talk in it. It shows the conversation that comes along first, and your first message creates a new session that only you see. The original session is not changed.
+
+| | Continue in a new session | [Start over](/sessions/waiting-and-resume) |
+| --- | --- | --- |
+| Conversation on the screen | Only what people and the agent said is copied | Kept |
+| What the agent knows of it | Reads the copied words first | Forgets all of it |
+| Outputs, working folder, attached repositories | Not carried over | Kept |
+| Waiting messages and approvals | Not carried over | Cancelled |
+| Waits it set | Not carried over | Ended; can be set again |
+| Who can see it | Only me, or the responsible team | Kept |
+
+- **What carries over**: when the original session was started over, only what was said since the last time. If nothing was said since, it cannot be continued. In a long conversation the agent reads the last 100,000 characters and knows there was more before them. If you need a file, say where it is in the first message.
+- **Continuing with the team**: offered only when someone in the responsible team continues a session only they see, and only when the agent has a responsible team. Once you send the first message, that team sees the conversation you took along.
+- **Sessions that cannot be continued**: a private channel's session, a preview session, and a session of work another agent handed over. You also need the right to use the agent.
+- **Settings, memory, connected accounts and keys** are not part of a session. The new session uses what the agent and the person asking are allowed at that time.
+- **The words carried over belong to the new session.** They stay when the original session is no longer shared, or when [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) deletes it. When an admin [hides the original conversation](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제), or the primary owner deletes it, the sessions that carry it on are hidden and deleted with it. A session the admin left out stays. When you can no longer see the original session, only its title and link are hidden. A message deleted in Slack is hidden from the carried words too.
+
+Over the API, send the first `message` and `share_scope` (`private` by default, `workspace` for the responsible team) to [`POST /v1/sessions/{id}/carry`](/reference/http-api/sessions/carrySession). A person's API key can only open a new session that person alone sees, and an agent key cannot call it. `GET` on the same address reads the words that would come along. Read the carried words with `GET /v1/sessions/{id}/carried-turns` on the new session. `carry_on` in the session detail says whether you can continue it now.
 
 ## Title
 

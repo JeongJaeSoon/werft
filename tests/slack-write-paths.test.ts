@@ -65,6 +65,9 @@ test("each outbox row that names no session is one of these", () => {
     // To each admin of the agent: counts, and the session only to one sure to
     // be able to open it.
     [`${db}/session-signals-notices.ts`]: 1,
+    // To the channel its memory was moved out of: how many files and where to,
+    // and nothing of a file or a session.
+    [`${db}/memory-channels.ts`]: 1,
     // Of the agent and its channels.
     [`${db}/isolation-lowered-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
@@ -92,6 +95,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     // To the person who asked for the turn, alone in the thread or in their
     // direct message.
     [`${db}/mcp-refusal-notices.ts`]: 1,
+    [`${db}/memory-channels.ts`]: 1,
     [`${db}/model-cut-notices.ts`]: 1,
     [`${db}/muted-lines.ts`]: 2,
     [`${db}/outside-stop-notices.ts`]: 1,

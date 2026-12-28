@@ -3,13 +3,14 @@ import type { Database } from "../queries.ts";
 import { receipts, sessions, workspaceMcpConnections } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { shareScopeOf } from "./session-projections.ts";
+import { wordsFrom } from "./words-from.ts";
 
 /** Someone a receipt does not name: no person's id equals it. */
 const UNNAMED = "";
 
 /**
  * The people whose own MCP accounts calls of the session went out with, and
- * of the sessions its workspace was copied from, each up to the copy. A
+ * of the sessions whose words it holds, each up to when they were taken. A
  * call's receipt is committed before the call goes out, so whatever a turn
  * holds of what one brought back, its receipt is here already.
  */
@@ -21,14 +22,13 @@ export async function ownAccountsUsedIn(
   // time, keeps the read to those rows.
   const rows = rowsOf<{ user_id: string }>(
     await db.execute(sql`
-      WITH RECURSIVE ran(id, owner_id, source, since, until) AS (
-        SELECT s.id, s.owner_id, s.forked_from_session_id, s.created_at,
-          'infinity'::timestamptz
+      WITH RECURSIVE ran(id, owner_id, since, until) AS (
+        SELECT s.id, s.owner_id, s.created_at, 'infinity'::timestamptz
         FROM ${sessions} s WHERE s.id = ${sessionId}::uuid
         UNION ALL
-        SELECT s.id, s.owner_id, s.forked_from_session_id, s.created_at,
-          ran.since
-        FROM ran JOIN ${sessions} s ON s.id = ran.source
+        SELECT s.id, s.owner_id, s.created_at, ran.since
+        FROM ran JOIN ${wordsFrom} w ON w.session_id = ran.id
+        JOIN ${sessions} s ON s.id = w.source_id
         WHERE s.owner_id = ran.owner_id
       )
       SELECT DISTINCT

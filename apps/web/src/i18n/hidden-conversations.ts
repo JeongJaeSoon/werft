@@ -105,7 +105,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.withCopies": "복제한 세션도 함께 숨기기",
   "hiddenConversations.withCopiesHint":
     "이 대화의 말을 이어받아 연 세션입니다. 함께 숨기면 그 뒤에 나눈 말까지 숨겨집니다.",
-  "hiddenConversations.fork": "갈라서 시작한 세션",
+  "hiddenConversations.fork": "복제한 세션",
 
   "hiddenConversations.reason": "이유",
   "hiddenConversations.reason.sensitive": "개인정보나 비밀값이 들어감",
@@ -402,7 +402,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.withCopies": "Hide copied sessions too",
   "hiddenConversations.withCopiesHint":
     "These were opened with this conversation carried over. Hiding them also hides what was said in them afterwards.",
-  "hiddenConversations.fork": "Forked",
+  "hiddenConversations.fork": "Copied session",
 
   "hiddenConversations.reason": "Reason",
   "hiddenConversations.reason.sensitive": "Holds personal data or a secret",
@@ -707,7 +707,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.withCopies": "複製したセッションも一緒に非表示",
   "hiddenConversations.withCopiesHint":
     "この会話を引き継いで開いたセッションです。一緒に非表示にすると、その後の会話も非表示になります。",
-  "hiddenConversations.fork": "分岐したセッション",
+  "hiddenConversations.fork": "複製したセッション",
 
   "hiddenConversations.reason": "理由",
   "hiddenConversations.reason.sensitive": "個人情報や秘密の値が含まれている",

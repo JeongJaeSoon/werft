@@ -169,7 +169,7 @@ export function RowMenuItem({
    * the reason under its name; the arrow keys still reach it, and a screen
    * reader reads the reason as its description.
    */
-  readonly reason?: string | undefined;
+  readonly reason?: ReactNode;
   readonly children: ReactNode;
 }) {
   const labelId = useId();

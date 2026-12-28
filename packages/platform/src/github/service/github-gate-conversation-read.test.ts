@@ -81,7 +81,6 @@ function row(
 ): AgentGitHubSettingsRow {
   return {
     repositories: ["app", "orphan", "ghes"],
-    pushApproval: false,
     features: { ...GITHUB_FEATURES_NONE, workflows: true },
     actionsAllow: [],
     startRepositoryId: null,

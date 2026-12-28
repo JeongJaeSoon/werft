@@ -699,7 +699,7 @@ const slackReads = {
 const access = wireAuthorization(slackReads);
 const channelReads = wireChannelReads({ ...slackReads, access }, secretKey);
 const { authorization, channelMembers: slackChannelMembers } = access;
-const agentStore = createPostgresAgentStore(db);
+const agentStore = createPostgresAgentStore(db, deletionRecords);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {
   api: slackBotApi,
@@ -809,17 +809,16 @@ const conversationConsole = conversationConsoleRoutes({
   channels: slackLookups.startChannels,
 });
 const agentSettings = agentSettingRoutes({
-  db,
+  ...slackReads,
   authorization,
   agents: agentStore,
   ...slackLookups,
   channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
+  channelReads,
   slackBindings,
-  slackApps: slackStores.apps,
   catalog,
   deletionRecords,
-  logger,
 });
 const slackInstructionsHead = createInstructionsHeadService({
   authorization,
@@ -889,7 +888,7 @@ const {
   welcome: slackWelcome,
   tokenRevoked: slackTokenRevoked,
   agentAuthority: createDatabaseAgentAuthority(db),
-  ...slackEventsStores(db, deletionRecords),
+  ...slackEventsStores(db, deletionRecords, secretKey),
   searchPasses: searchPasses(secretKey),
   identities: slackIdentityStore,
   installs: slackStores.installs,

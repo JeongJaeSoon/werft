@@ -150,6 +150,7 @@ import {
   setMentionThreadStatus,
   settleUnsureAnswers,
   slackWerftNoticeEphemeral,
+  withEditedText,
 } from "../wiring/chat-slack.ts";
 import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import {
@@ -401,8 +402,12 @@ export async function slackRoutinesThenOutbox(
 export function slackInbox(
   db: Database,
   logger: Pick<StructuredLogger, "info" | "warn">,
+  secretKey: SecretBox,
 ) {
-  return createPostgresSlackInboundEventStore(db, { logger });
+  return createPostgresSlackInboundEventStore(db, {
+    logger,
+    editedTexts: { secretKey, rewrite: withEditedText },
+  });
 }
 
 type OpenedBox = {
@@ -1159,7 +1164,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       neutralize: eventNeutralizer(logger),
     });
     const drain = await drainSlackInbox({
-      inbox: slackInbox(db, logger),
+      inbox: slackInbox(db, logger, secretKey),
       handler: tracedSlackInbound(
         tracer,
         slackSessionHandler({

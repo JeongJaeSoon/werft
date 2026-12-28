@@ -29,7 +29,11 @@ import { breathe } from "@werft-ai/system";
 import { repositoryIdOf } from "../catalog/index.ts";
 import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
-import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
+import {
+  nextRunAt,
+  readRoutineSchedule,
+  zonedTimeText,
+} from "../routines/index.ts";
 import { sessionUrlOf, withoutBudgetAmounts } from "../sessions/index.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
@@ -299,6 +303,8 @@ export function createConversationReadTools(deps: {
    * a routine whose thread names none; null when it is not known.
    */
   timeZoneOf?: (turn: ConversationToolTurn) => Promise<string | null>;
+  /** The zone the turn was told its "today" in; null, or absent, for UTC. */
+  clockZoneOf?: (turnId: ConversationTurnId) => Promise<string | null>;
   /** Whether another organization shares the turn's channel, as of now. */
   sharingOf: TurnChannelSharingNow;
   /** The reads of the chat's other channels; absent, a turn has none. */
@@ -390,10 +396,12 @@ export function createConversationReadTools(deps: {
         )
       ).map((place) => place.ts),
     );
+    const zone = (await deps.clockZoneOf?.(turn.turnId)) ?? null;
     const shown = read.messages
       .filter((message) => !withheld.has(message.ts))
       .map((message: ConversationThreadMessage) => ({
         ts: message.ts,
+        at: zonedTimeText(new Date(Number(message.ts) * 1000), zone),
         author:
           message.author.kind === "person" ? message.author.slackUserId : "bot",
         text: truncatePost(message.text),

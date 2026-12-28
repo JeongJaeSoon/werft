@@ -434,12 +434,6 @@ export const surfaceBindingSchema = z
 export const SESSION_LINK_ROLE_VALUES = ["primary", "mirror"] as const;
 export const sessionLinkRoleSchema = z.enum(SESSION_LINK_ROLE_VALUES);
 
-/** How much history a newly linked surface may see; the owner chooses. */
-export const SESSION_LINK_VISIBILITY_VALUES = ["full", "summary"] as const;
-export const sessionLinkVisibilitySchema = z.enum(
-  SESSION_LINK_VISIBILITY_VALUES,
-);
-
 /**
  * `(installation_id, surface_ref)` is the natural key and stays reserved after
  * revocation: a new message on a revoked thread needs an explicit rebind, it

@@ -478,7 +478,6 @@ describe("the agent GitHub tab's options", () => {
   test("an agent's row answers before the release's pin; one that cannot be read shows as none", async () => {
     const row = {
       repositories: ["ghe-app"],
-      pushApproval: false,
       features: { ...GITHUB_FEATURES_NONE },
       actionsAllow: [],
       startRepositoryId: null,
@@ -565,7 +564,6 @@ describe("the agent GitHub tab's options", () => {
           noRelease: true,
           settings: {
             repositories: ["sample-app"],
-            pushApproval: true,
             features: { ...GITHUB_FEATURES_NONE },
             actionsAllow: [],
             startRepositoryId: null,
@@ -587,7 +585,6 @@ describe("the agent GitHub tab's options", () => {
     const row = await serviceWith({
       settings: {
         repositories: ["sample-app"],
-        pushApproval: true,
         features: { ...GITHUB_FEATURES_NONE },
         actionsAllow: [],
         startRepositoryId: "sample-app",
@@ -602,10 +599,9 @@ describe("the agent GitHub tab's options", () => {
     expect(row.legacy_defaults).toBeNull();
   });
 
-  test("push_attached: no row and a row from before the column show allow; a stored ask or approval shows deny", async () => {
-    const rowWith = (pushAttached: string | null, pushApproval = false) => ({
+  test("push_attached: no row and a row from before the column show allow; a stored ask shows deny", async () => {
+    const rowWith = (pushAttached: string | null) => ({
       repositories: ["sample-app"],
-      pushApproval,
       features: { ...GITHUB_FEATURES_NONE },
       actionsAllow: [],
       startRepositoryId: null,
@@ -634,15 +630,6 @@ describe("the agent GitHub tab's options", () => {
           .push_attached,
       ).toBe(shown);
     }
-    // The retired approval switch left on refuses too.
-    expect(
-      (
-        await serviceWith({ settings: rowWith("allow", true) }).get(
-          caller,
-          AGENT,
-        )
-      ).push_attached,
-    ).toBe("deny");
     // A value this image cannot read is shown as the strictest.
     expect(
       (await serviceWith({ settings: rowWith("ask_once") }).get(caller, AGENT))
@@ -660,7 +647,6 @@ describe("saving the agent's GitHub settings", () => {
   };
   const HELD: AgentGitHubSettingsRow = {
     repositories: ["sample-app"],
-    pushApproval: true,
     features: { ...GITHUB_FEATURES_NONE, actions: true },
     actionsAllow: [],
     startRepositoryId: null,

@@ -27,7 +27,7 @@ const request = {
   kind: "connect" as const,
   host: "registry.example.com",
   port: 443,
-  proxyAuthorization: () => `Basic ${btoa(`werft:${token}`)}`,
+  proxyAuthorization: () => `Basic ${btoa(`${token}:none`)}`,
 };
 
 function marking(

@@ -85,6 +85,7 @@ import {
   useAgentStopOnSession,
   useControlReason,
 } from "./session-agent-stop.tsx";
+import { CarryFoot, carryOnItem } from "./session-carry.tsx";
 import {
   StopSessionById,
   useSessionEmergencyStop,
@@ -802,7 +803,7 @@ const SESSION_REFUSALS = {
   admin_terminated: "session.adminStop.refused",
   agent_deleted: "session.agentDeleted",
   restricted_by_admin: "guard.restricted",
-  share_view_only: "session.viewOnly",
+  share_view_only: "session.viewOnly.send",
 } as const;
 
 export function SessionDetailScreen() {
@@ -830,7 +831,7 @@ function OpenSession() {
   const session = useSession(id).data;
   const control = useControlReason(session);
   const viewOnly =
-    session?.view_only === true ? t("session.viewOnly") : undefined;
+    session?.view_only === true ? t("session.viewOnly.control") : undefined;
   const why = viewOnly ?? control;
   const withheld: SessionActionProps["unavailable"] = {
     ...(session?.controllable === false && why
@@ -838,7 +839,7 @@ function OpenSession() {
       : {}),
     // Whoever started it still stops it, and does nothing more.
     ...(viewOnly && {
-      send: viewOnly,
+      send: t("session.viewOnly.send"),
       resume: viewOnly,
       restart: viewOnly,
       recover: viewOnly,
@@ -889,6 +890,7 @@ function OpenSession() {
           </>
         )}
         menu={{
+          beforeEnd: carryOnItem(session),
           items: hiding.items,
           adminItems:
             hiding.adminItems || stop.item
@@ -909,6 +911,7 @@ function OpenSession() {
         shareAction={(session, share) => (
           <SessionShareAction session={session} share={share} />
         )}
+        carryOn={(session) => <CarryFoot session={session} />}
         dockerGuide={<DockerGuide />}
         noApproverAction={(session) =>
           session.agent ? (

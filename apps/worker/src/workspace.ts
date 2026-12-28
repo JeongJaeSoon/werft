@@ -1391,7 +1391,7 @@ export async function runGitBytes(
   const [stdout, stderr, code] = collected;
   signal.throwIfAborted();
   if (stdout.overflowed) throw new GitOutputLimitError(limit);
-  const said = new SecretScrubber([egressTraceId]).forLog(redact(stderr));
+  const said = new SecretScrubber([]).forLog(redact(stderr));
   const late = `git ran past its ${deadlineMs}ms deadline`;
   if (options.limits !== undefined) {
     if (timedOut) throw new GitResourceLimitError(late);

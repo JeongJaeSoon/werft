@@ -111,10 +111,9 @@ export type SurfacePromptCard = {
  * run's first line names the routine (`body.routine_id`) and carries its
  * [Pause]; an agent's digest is blocks (`body.blocks`) at a channel's top; the
  * others are grey lines, with no button but `continue_run_id`'s. One made in a
- * channel posts at the top of it (`threadTs` ""), one made in a thread
- * replies in that thread and never at the top. Where a person asked in words
- * to stop or turn back on a routine or a look back, its line and button go in
- * that thread.
+ * channel posts at its top (`threadTs` ""), one made in a thread in that thread
+ * alone. Where a person asked in words to stop or turn back on a routine or a
+ * look back, its line and button go in that thread.
  * `routine_proposal`: the draft of a routine a person asked for, the effect
  * of their turn's "propose_routine" decision, with no session: its turn
  * (`conversationTurnId`) names it, keyed once per turn. It goes in the
@@ -133,8 +132,10 @@ export type SurfacePromptCard = {
  * `channel_scope_notice`: the one line telling a channel that turned public
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
- * operator run that widened them; and the one telling a channel that a guest
- * paused its agent account, keyed once per pause.
+ * operator run that widened them; the one telling a channel that a guest
+ * paused its agent account, keyed once per pause; and the one telling a
+ * private channel that a person moved memory learned in it out of its folder
+ * or back, keyed once per move and channel.
  * `listen_change`: Werft's own line, in the thread of a proposal, telling that
  * a person set its channel to "only when mentioned", with no session
  * (`body.binding_id` names the binding its [Undo] changes back). Keyed once
@@ -147,9 +148,9 @@ export type SurfacePromptCard = {
  * person and run of lowered launches (`isolationLoweredDmKey`), once per
  * person and guest pause of a channel's agent account, or once per person and
  * window of a session (`sessionSignalsDmKey`), which names the session only to
- * who is sure to be able to open it. The one telling a
- * person that the addresses they asked for were cancelled goes to them as
- * the asker, an admin still or not (`addressRequestsCancelledDmKey`).
+ * who is sure to be able to open it. The one telling a person that the
+ * addresses they asked for were cancelled goes to them as the asker, an admin
+ * still or not (`addressRequestsCancelledDmKey`).
  * `look_around_post`: the one post at the top of a look-around routine's
  * channel (`threadTs` "") listing what its run proposed, when it proposed
  * more than one, with no session; keyed once per run. Each proposal's card
@@ -409,6 +410,8 @@ export type SurfaceOutboxBody = {
    * name or an address no one else may read, which `text` itself never holds.
    */
   for_members?: string;
+  /** The receipts that count this line as told, set right if it is not sent. */
+  receipt_ids?: string[];
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];
@@ -501,9 +504,8 @@ export type SurfaceOutboxBody = {
   looked_at?: string[];
   /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
-   * other than its own: it goes up only where nobody is a guest or of another
-   * organization, judged at each try to send. On a `thread_post`, an earlier
-   * release's mark that no person approved it: it does not go up.
+   * other than its own: it goes up only where nobody is a guest or an outsider,
+   * judged at each try. An earlier release's on a `thread_post` never goes up.
    */
   members_only?: true;
   /**
@@ -556,9 +558,8 @@ export type SurfaceOutboxBody = {
    */
   channels_agent_id?: string;
   /**
-   * On the `routine_notice` line of a look-around routine that paused itself
-   * for runs ignored in a row, or of one a person asked about in words: the
-   * routine its [Turn back on] names.
+   * On the `routine_notice` line of a look-around that paused itself for runs
+   * ignored, or of a routine asked about in words: what [Turn back on] names.
    */
   resume_routine_id?: string;
   /** On the `routine_notice` line of a look back: the one its [Stop] names. */

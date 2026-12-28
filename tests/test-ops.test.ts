@@ -2539,7 +2539,7 @@ exec "${bun}" "$@"
           /--no-recreate postgres egress-proxy localstack$/,
         ),
         expect.stringContaining("--no-recreate --no-deps api "),
-        expect.stringMatching(/--no-recreate conversation-runtime$/),
+        expect.stringMatching(/--no-recreate --no-deps conversation-runtime$/),
       ]);
       for (const line of up)
         expect(line).toStartWith(`API_IMAGE=${manifest.images.control_host} `);

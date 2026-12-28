@@ -192,36 +192,43 @@ describe("the sweep of posts' writers", () => {
     await db.delete(slackPostAuthors);
     const s = await slackAcceptanceStage(db);
     const { workspaceId } = s;
-    const [unused, used, proposed, young] = [
+    const [unused, used, proposed, opened, young] = [
       "1.000001",
       "2.000001",
       "3.000001",
       "4.000001",
+      "5.000001",
     ] as const;
     await recordSlackPostAuthors(
       db,
       workspaceId,
-      [unused, used, proposed, young].map((ts) => post(ts, by("U1"))),
+      [unused, used, proposed, opened, young].map((ts) => post(ts, by("U1"))),
     );
     await named(s, used);
-    // The proposal the row names is not what is under test.
+    // The proposal and the session the rows name are not what is under test.
     await client.exec("SET session_replication_role = replica");
+    await db.execute(sql`
+      INSERT INTO session_opened_files (session_id, file_id, turn_sequence,
+        workspace_id, team_id, channel_id, ts)
+      VALUES (${randomUUID()}::uuid, 'F1', 1, ${workspaceId}::uuid,
+        ${SLACK_TEAM}, ${SLACK_CHANNEL}, ${opened})`);
     await db.execute(sql`
       INSERT INTO task_proposal_sources (workspace_id, proposal_id, team_id,
         channel_id, ts)
       VALUES (${workspaceId}::uuid, ${randomUUID()}::uuid, ${SLACK_TEAM},
         ${SLACK_CHANNEL}, ${proposed})`);
     await client.exec("SET session_replication_role = origin");
-    for (const ts of [unused, used, proposed]) {
+    for (const ts of [unused, used, proposed, opened]) {
       await lookedAt(workspaceId, ts, 25);
     }
     await lookedAt(workspaceId, young, 23);
     expect(await sweep(true)).toBe(1);
-    expect(await kept(workspaceId)).toHaveLength(4);
+    expect(await kept(workspaceId)).toHaveLength(5);
     expect(await sweep()).toBe(1);
     expect((await kept(workspaceId)).map(([ts]) => ts)).toEqual([
       used,
       proposed,
+      opened,
       young,
     ]);
     // Looked at just now, so left alone though nothing names them.

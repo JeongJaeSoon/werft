@@ -14,6 +14,7 @@ import { putWords, rowsHolding } from "../testing/conversation-words.ts";
 import {
   actIn,
   besideAgent,
+  carriedOn,
   copyOf,
   HIDING_CHANNEL,
   HIDING_TEAM,
@@ -129,7 +130,20 @@ test("deleting a conversation changes no row of its neighbours", async () => {
     await db.execute(sql`
       UPDATE sessions SET title = 'kept' WHERE id = ${kept}::uuid`);
 
-    const marks = new Map([["a copy the admin kept", [kept]]]);
+    const carried = await carriedOn(
+      db,
+      world,
+      mine.sessionId,
+      world.admin,
+      undefined,
+      word,
+    );
+    const keptOn = await carriedOn(db, world, mine.sessionId, world.admin);
+
+    const marks = new Map([
+      ["a copy the admin kept", [kept]],
+      ["a session carried on that the admin kept", [keptOn]],
+    ]);
     const beside = async (
       name: string,
       of: HidingWorld,
@@ -185,7 +199,7 @@ test("deleting a conversation changes no row of its neighbours", async () => {
     await hide(another.sessionId, []);
     const before = await everyRow(db);
 
-    const hiddenId = await hide(mine.sessionId, [kept]);
+    const hiddenId = await hide(mine.sessionId, [kept, keptOn]);
     const [user] = rowsOf<{ hash: string }>(
       await db.execute(sql`
         SELECT password_hash AS hash FROM users
@@ -196,7 +210,7 @@ test("deleting a conversation changes no row of its neighbours", async () => {
         ...actIn(world, world.primaryOwner),
         hiddenId,
         reason: "personal_data",
-        sessionCount: 3,
+        sessionCount: 4,
         proof: { kind: "password", passwordHash: user?.hash ?? "" },
       }),
     ).toEqual({ outcome: "done" });
@@ -219,7 +233,7 @@ test("deleting a conversation changes no row of its neighbours", async () => {
     }
     expect(await pass()).toEqual({ finished: 1, waiting: 0, failed: 0 });
     expect(purged.sort()).toEqual(
-      [mine.sessionId, theirs.sessionId, copy].sort(),
+      [mine.sessionId, theirs.sessionId, copy, carried].sort(),
     );
     expect(await rowsHolding(db, word)).toEqual({});
     const hiddenAt = async (topicId: string) =>

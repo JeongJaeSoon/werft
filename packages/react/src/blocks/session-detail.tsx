@@ -93,6 +93,7 @@ import {
   SessionControls,
   type SessionHostMenu,
 } from "./session-actions.tsx";
+import { SessionCarried } from "./session-carry.tsx";
 import {
   SessionChat,
   StreamRestMark,
@@ -199,6 +200,11 @@ export interface SessionDetailProps extends SessionActionProps {
     session: SessionDetailData,
     share: SessionShareView,
   ) => ReactNode;
+  /**
+   * The host's way to go on in a new session, in the message box's place for
+   * one who may only view this one.
+   */
+  readonly carryOn?: (session: SessionDetailData) => ReactNode;
   /** The host's link to its guide, after the line that a session runs Docker. */
   readonly dockerGuide?: ReactNode;
   /**
@@ -285,6 +291,7 @@ export function SessionDetail({
   watching,
   noApproverAction,
   shareAction,
+  carryOn,
   dockerGuide,
   routineSchedule,
   budgetLink,
@@ -525,11 +532,21 @@ export function SessionDetail({
       ? detail.progress
       : null;
   // What takes the reader's words, if anything does.
-  const foot =
-    stopped && !filled
-      ? null
-      : handedOver
-        ? "handed"
+  const onlyViews = detail.view_only === true && detail.controllable === false;
+  const viewer =
+    detail.view_only === true &&
+    !detail.admin_termination &&
+    draft === "" &&
+    // Whoever started it still stops a turn, from the message box.
+    (onlyViews || !working)
+      ? carryOn
+      : undefined;
+  const foot = handedOver
+    ? "handed"
+    : viewer
+      ? "viewer"
+      : stopped && !filled
+        ? null
         : detail.admission_state === "closed" && draft === ""
           ? "closed"
           : "composer";
@@ -687,7 +704,7 @@ export function SessionDetail({
       actions={
         <>
           <SessionControls
-            head={{ menu }}
+            head={{ menu, hostOnly: onlyViews }}
             session={detail}
             unavailable={unavailable}
             refusal={refusal}
@@ -762,6 +779,11 @@ export function SessionDetail({
                 </span>
               ) : null
             }
+          />
+          <SessionCarried
+            key={`carried:${detail.id}`}
+            session={detail}
+            renderError={renderError}
           />
           <SessionChat
             events={events.events}
@@ -926,6 +948,8 @@ export function SessionDetail({
           {/* Words not sent yet stay in the field, to be copied. */}
           {foot === null ? null : foot === "handed" ? (
             <HandedComposer received={received} />
+          ) : foot === "viewer" ? (
+            viewer?.(detail)
           ) : foot === "closed" ? (
             <ClosedComposer session={detail} />
           ) : (

@@ -77,6 +77,10 @@ export const apiConnections = pgTable(
      * the column, which does not tell a default from a choice.
      */
     followsAllowed: boolean("follows_allowed").notNull().default(false),
+    /** When the requests a key goes with last changed; null: never since registered. */
+    rulesSetAt: timestamp("rules_set_at", { withTimezone: true }),
+    /** No foreign key: the row outlives the account. */
+    rulesSetByUserId: uuid("rules_set_by_user_id"),
     /** No foreign key: the row outlives the account. */
     createdByUserId: uuid("created_by_user_id"),
     createdAt: timestamp("created_at", { withTimezone: true })

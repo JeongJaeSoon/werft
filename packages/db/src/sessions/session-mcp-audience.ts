@@ -137,11 +137,12 @@ async function allInside(
   db: Database,
   agent: { of: string; in: string },
 ): Promise<boolean> {
-  const at = sql`${memberships}.workspace_id`;
-  const who = sql`${memberships}.user_id`;
+  // Aliased: `insideAgent` reads the same table within.
+  const at = sql`reader.workspace_id`;
+  const who = sql`reader.user_id`;
   const [row] = rowsOf<{ all: boolean }>(
     await db.execute(sql`
-      SELECT NOT EXISTS (SELECT 1 FROM ${memberships}
+      SELECT NOT EXISTS (SELECT 1 FROM ${memberships} reader
         WHERE ${at} = (SELECT a.workspace_id FROM agents a WHERE a.id = ${agent.of}::uuid)
           AND ${insideAgent(db, at, who, sql`${agent.of}::uuid`)}
           AND NOT ${insideAgent(db, at, who, sql`${agent.in}::uuid`)}) AS all`),

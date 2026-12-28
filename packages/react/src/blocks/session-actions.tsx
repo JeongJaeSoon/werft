@@ -1021,7 +1021,13 @@ export interface SessionControlsProps extends SessionActionProps {
    * button, and the others are in the ⋯ menu with the host's. Absent, all of
    * them are buttons.
    */
-  readonly head?: { readonly menu: SessionHostMenu | undefined } | undefined;
+  readonly head?:
+    | {
+        readonly menu: SessionHostMenu | undefined;
+        /** For a reader who may do nothing to the session: the host's alone. */
+        readonly hostOnly?: boolean;
+      }
+    | undefined;
 }
 
 /**
@@ -1029,11 +1035,14 @@ export interface SessionControlsProps extends SessionActionProps {
  * and returns its button, for a dialog the item opens to focus on close.
  */
 export interface SessionHostMenu {
+  /** Among the session's commands, ahead of the one that ends it. */
+  readonly beforeEnd?: SessionMenuItems | undefined;
   readonly items?: SessionMenuItems | undefined;
   /** An admin's, under a line of their own. */
   readonly adminItems?: SessionMenuItems | undefined;
 }
-type SessionMenuItems = (close: () => HTMLButtonElement | null) => ReactNode;
+type MenuClose = () => HTMLButtonElement | null;
+type SessionMenuItems = (close: MenuClose) => ReactNode;
 
 const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
 
@@ -1063,7 +1072,7 @@ export function SessionControls({
   const confirming = confirmingFor?.id === session.id;
   const confirmingOn = confirmingFor?.on ?? session.admission_state;
   const reason = unavailable?.control;
-  const taken = actionsFor(session);
+  const taken = head?.hostOnly ? [] : actionsFor(session);
   const actions = head
     ? taken.filter((action) => HEAD_ACTIONS.includes(action))
     : taken;
@@ -1201,29 +1210,33 @@ export function SessionControls({
       {buttons}
     </div>
   );
-  const { items, adminItems } = head?.menu ?? {};
+  const { beforeEnd, items, adminItems } = head?.menu ?? {};
+  const own = inMenu.length > 0 || beforeEnd || items;
+  const command = (action: ControlAction, close: MenuClose) => (
+    <RowMenuItem
+      key={action}
+      tone={action === "terminate" ? "danger" : undefined}
+      reason={unavailable?.[action] ?? reason}
+      onSelect={() => {
+        close()?.focus();
+        choose(action);
+      }}
+    >
+      {t(`session.control.${action}`)}
+    </RowMenuItem>
+  );
   const menu =
-    head && (inMenu.length > 0 || items || adminItems) ? (
+    head && (own || adminItems) ? (
       <RowMenu label={t("session.menu")} disabled={control.isPending}>
         {(close) => (
           <>
-            {inMenu.map((action) => (
-              <RowMenuItem
-                key={action}
-                tone={action === "terminate" ? "danger" : undefined}
-                reason={unavailable?.[action] ?? reason}
-                onSelect={() => {
-                  close()?.focus();
-                  choose(action);
-                }}
-              >
-                {t(`session.control.${action}`)}
-              </RowMenuItem>
-            ))}
+            {inMenu
+              .filter((action) => action !== "terminate")
+              .map((action) => command(action, close))}
+            {beforeEnd?.(close)}
+            {inMenu.includes("terminate") ? command("terminate", close) : null}
             {items?.(close)}
-            {adminItems && (inMenu.length > 0 || items) ? (
-              <hr className="-mx-1 my-1 border-t" />
-            ) : null}
+            {adminItems && own ? <hr className="-mx-1 my-1 border-t" /> : null}
             {adminItems?.(close)}
           </>
         )}

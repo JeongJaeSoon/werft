@@ -195,6 +195,11 @@ import {
 } from "./runtime-packages.ts";
 import { secretsEn, secretsJa, secretsKo } from "./secrets.ts";
 import {
+  sessionCarryEn,
+  sessionCarryJa,
+  sessionCarryKo,
+} from "./session-carry.ts";
+import {
   sessionCleanupsEn,
   sessionCleanupsJa,
   sessionCleanupsKo,
@@ -917,6 +922,7 @@ describe("i18n", () => {
         modelsKo,
         sessionsKo,
         sessionEmergencyStopKo,
+        sessionCarryKo,
         sessionListKo,
         flowKo,
         linkedKo,
@@ -1006,6 +1012,7 @@ describe("i18n", () => {
         modelsJa,
         sessionsJa,
         sessionEmergencyStopJa,
+        sessionCarryJa,
         sessionListJa,
         flowJa,
         linkedJa,
@@ -1095,6 +1102,7 @@ describe("i18n", () => {
         modelsEn,
         sessionsEn,
         sessionEmergencyStopEn,
+        sessionCarryEn,
         sessionListEn,
         flowEn,
         linkedEn,

@@ -1,6 +1,6 @@
 ### The release that moves monitoring to the console [#모니터링-연동을-콘솔로-옮기는-릴리스]
 
-From the release after `vPREVIOUS`, where logs, metrics and traces are sent is set in the console. What happens to an installation that sent traces by environment variables, and what to look at before rolling back, is in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스). In the chart, this changes:
+Only an installation with NetworkPolicies of its own, or one that restricts the API's egress itself, has something to do: open the paths below before the upgrade. From the release after `vPREVIOUS`, where logs, metrics and traces are sent is set in the console. What happens to an installation that sent traces by environment variables, and what to look at before rolling back, is in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스). In the chart, this changes:
 
 - The API's ingest port (`config.tracing.ingestPort`, `4319` by default) is always open on the API's internal Service. It stays on the public Service only where `api.extraEnv.TRACE_INGEST_URL` is set.
 - The chart gives `TRACE_INGEST_URL` to every role, so you need not set it. If you set it in `api.extraEnv`, every role uses that value.

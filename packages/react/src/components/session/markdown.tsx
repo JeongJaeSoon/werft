@@ -28,10 +28,16 @@ export interface MarkdownProps {
   readonly tableLabel?: string | undefined;
   /** Appended to a link's text for screen readers: it opens a new tab. */
   readonly newTabLabel?: string | undefined;
+  /**
+   * Drawn in the margin of each heading, paragraph, list item and table row
+   * while it is pointed at or holds the focus, given its line of `text`.
+   */
+  readonly beside?: ((line: number) => ReactNode) | undefined;
   readonly className?: string | undefined;
 }
 
 interface Context {
+  readonly beside: MarkdownProps["beside"];
   readonly definitions: ReadonlyMap<string, Definition>;
   readonly tableLabel: string | undefined;
   readonly newTabLabel: string | undefined;
@@ -81,8 +87,31 @@ function anchor(
   );
 }
 
+/** What stands beside a line, and the classes of the element that holds it. */
+function margin(node: Nodes, ctx: Context) {
+  const line = node.position?.start.line;
+  if (ctx.beside === undefined || line === undefined) return null;
+  return {
+    className: "group/line relative",
+    drawn: (
+      <span
+        className={cn(
+          "absolute opacity-0 focus-within:opacity-100 group-hover/line:opacity-100",
+          // A table scrolls on its own, and would cut off what is outside it.
+          node.type === "tableRow" ? "top-2 right-0" : "top-0 right-full",
+          // Past the list's marker.
+          node.type === "listItem" && "mr-5",
+        )}
+      >
+        {ctx.beside(line)}
+      </span>
+    ),
+  };
+}
+
 function cells(row: TableRow, tag: "th" | "td", ctx: Context, align: Align[]) {
   const Cell = tag;
+  const side = tag === "td" ? margin(row, ctx) : null;
   return row.children.map((cell, index) => (
     <Cell
       // biome-ignore lint/suspicious/noArrayIndexKey: a parsed tree is never reordered
@@ -93,9 +122,11 @@ function cells(row: TableRow, tag: "th" | "td", ctx: Context, align: Align[]) {
         tag === "th"
           ? "font-medium text-caption text-subtle-foreground"
           : "first:font-medium",
+        index === 0 && side?.className,
       )}
     >
       {inline(cell, ctx)}
+      {index === 0 ? side?.drawn : null}
     </Cell>
   ));
 }
@@ -109,13 +140,17 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
     // Raw HTML is shown as the text the model wrote, never as markup.
     case "html":
       return htmlText(node.value);
-    case "paragraph":
+    case "paragraph": {
+      const side = margin(node, ctx);
       return (
-        <p key={key} className="m-0">
+        <p key={key} className={cn("m-0", side?.className)}>
           {inline(node, ctx)}
+          {side?.drawn}
         </p>
       );
-    case "heading":
+    }
+    case "heading": {
+      const side = margin(node, ctx);
       // Not a heading element: a reply's own "#" must not reshape the page's
       // outline.
       return (
@@ -125,11 +160,14 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
             // 20px over it and 6px under, in the 12px between blocks.
             "-mb-1.5 m-0 mt-2 font-semibold first:mt-0",
             node.depth <= 2 && "text-part",
+            side?.className,
           )}
         >
           {inline(node, ctx)}
+          {side?.drawn}
         </p>
       );
+    }
     case "emphasis":
       return <em key={key}>{inline(node, ctx)}</em>;
     case "strong":
@@ -197,7 +235,10 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
         </List>
       );
     }
-    case "listItem":
+    case "listItem": {
+      const side = margin(node, ctx);
+      // What an item holds is its own line, but for a list inside it.
+      const inside = { ...ctx, beside: undefined };
       return (
         // Not a flex container: that would drop the list marker.
         <li
@@ -205,6 +246,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
           className={cn(
             "pl-0.5 [&>*+*]:mt-1",
             typeof node.checked === "boolean" && "[&>p:first-of-type]:inline",
+            side?.className,
           )}
         >
           {typeof node.checked === "boolean" ? (
@@ -213,9 +255,13 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
               <span className="sr-only">{node.checked ? "[x]" : "[ ]"}</span>
             </span>
           ) : null}
-          {inline(node, ctx)}
+          {node.children.map((child, index) =>
+            render(child, child.type === "list" ? ctx : inside, index),
+          )}
+          {side?.drawn}
         </li>
       );
+    }
     case "thematicBreak":
       return <hr key={key} className="m-0 border-t" />;
     case "table": {
@@ -269,6 +315,7 @@ export function Markdown({
   fold,
   tableLabel,
   newTabLabel,
+  beside,
   className,
 }: MarkdownProps): JSX.Element {
   const root: Root = useMemo(() => parseMarkdown(text), [text]);
@@ -290,7 +337,7 @@ export function Markdown({
     >
       <div id={bodyId} className="flex min-w-0 flex-col gap-3">
         <CodeWords>
-          {nodes(blocks, { definitions, tableLabel, newTabLabel })}
+          {nodes(blocks, { beside, definitions, tableLabel, newTabLabel })}
         </CodeWords>
       </div>
       {fold && hidden > 0 ? (

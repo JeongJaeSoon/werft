@@ -93,9 +93,13 @@ export function RoutineDigestSetting({
   const change = (over: Partial<Digest>) => {
     if (!save.isPending) save.mutate({ ...digest, ...over, time_zone: zone });
   };
-  const hour = (which: "starts_at" | "ends_at", other: string) => (
+  const hour = (
+    which: "starts_at" | "ends_at",
+    label: string,
+    other: string,
+  ) => (
     <NativeSelect
-      aria-label={t(`agent.routines.digest.${which}`)}
+      aria-label={label}
       value={digest[which]}
       aria-disabled={save.isPending || undefined}
       onChange={(event) => change({ [which]: event.target.value })}
@@ -137,9 +141,17 @@ export function RoutineDigestSetting({
             description={t("agent.routines.digest.hoursHint", { zone })}
             actions={
               <>
-                {hour("starts_at", digest.ends_at)}
+                {hour(
+                  "starts_at",
+                  t("agent.routines.digest.starts_at"),
+                  digest.ends_at,
+                )}
                 <span aria-hidden="true">~</span>
-                {hour("ends_at", digest.starts_at)}
+                {hour(
+                  "ends_at",
+                  t("agent.routines.digest.ends_at"),
+                  digest.starts_at,
+                )}
               </>
             }
           />

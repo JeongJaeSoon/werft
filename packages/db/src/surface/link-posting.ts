@@ -21,7 +21,6 @@ import {
   type WaitingTurnAlias,
   waitingTurnColumns,
 } from "../sessions/index.ts";
-import { rowsOf } from "../statement-rows.ts";
 import { originThreadOfTurn } from "./code-channel-audience.ts";
 
 /**
@@ -34,12 +33,6 @@ import { originThreadOfTurn } from "./code-channel-audience.ts";
  */
 export const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 
-// A `summary` link the start pass has not moved yet still reads NULL, true,
-// true: it posts nothing until moved, as before the columns. The pass may run
-// late or fail on a start, so every gate holds this, not the pass alone.
-const unmovedSummary = (link: SQL) =>
-  sql`(${link}.visibility = 'summary' AND ${link}.report_mode IS NULL)`;
-
 /**
  * The report mode a link's thread hears of its work by: the link's own, else
  * its channel's, else the default of its agent's conversation rollout
@@ -47,9 +40,10 @@ const unmovedSummary = (link: SQL) =>
  * binding's value is never read. Read on every pass while the link is open:
  * a channel picking a mode changes the open threads that pick none. A rollout
  * moving across `on` first writes the mode such a thread followed to its link
- * (`setConversationRollout`), so its open threads keep theirs. A closing link keeps the mode it closed under
- * (`closingReportMode`); a channel link closed with none, before closes kept
- * one, reads as it did then: per_step, every channel's value before 0395.
+ * (`setConversationRollout`), so its open threads keep theirs. A link stores
+ * this as it closes, so a channel or a rollout changed later never moves what
+ * a closed thread still takes (its follow-ups, a day on); a channel link
+ * closed with none, before closes kept one, reads as it did then: per_step.
  */
 export const reportModeOf = (link: SQL) => sql`coalesce(
   ${link}.report_mode,
@@ -64,29 +58,15 @@ export const reportModeOf = (link: SQL) => sql`coalesce(
 )`;
 
 /**
- * The mode a link stores as it closes: the one it closed under, so a channel
- * or a rollout changed later never moves what a closed thread still takes
- * (its follow-ups, a day on). An unmoved `summary` link keeps its NULL.
- */
-export const closingReportMode = (
-  link: SQL,
-) => sql`(CASE WHEN ${unmovedSummary(link)}
-  THEN ${link}.report_mode ELSE ${reportModeOf(link)} END)`;
-
-/**
  * Whether a link's thread hears of its turns: replies, failures and notices.
- * Its mode is `reportModeOf`. Only `none` (a moved
- * `summary` link) is silent; until the modes post differently, every other
- * one posts once per turn, as `full` did.
+ * Its mode is `reportModeOf`; only `none` is silent.
  */
-export const reportsTurns = (link: SQL) => sql`(
-  NOT ${unmovedSummary(link)} AND ${reportModeOf(link)} <> 'none'
-)`;
+export const reportsTurns = (link: SQL) =>
+  sql`(${reportModeOf(link)} <> 'none')`;
 
 /** Whether a link's thread keeps a progress message (`report_mode` progress). */
-export const reportsProgress = (link: SQL) => sql`(
-  NOT ${unmovedSummary(link)} AND ${reportModeOf(link)} = 'progress'
-)`;
+export const reportsProgress = (link: SQL) =>
+  sql`(${reportModeOf(link)} = 'progress')`;
 
 // Whether link `link` keeps a progress message (progressDue): a primary
 // link with a thread whose report mode is progress.
@@ -129,10 +109,8 @@ export const endsProgressMessage = (link: SQL) => sql`(
  * person needed, and what background work brings after its turn ended.
  * `per_step` hears of every turn.
  */
-export const reportsWorkOnly = (link: SQL) => sql`(
-  NOT ${unmovedSummary(link)}
-  AND ${reportModeOf(link)} IN ('notify_only', 'progress')
-)`;
+export const reportsWorkOnly = (link: SQL) =>
+  sql`(${reportModeOf(link)} IN ('notify_only', 'progress'))`;
 
 // Work moved to a code channel is answered in two places: there, and in the
 // thread it left for what was asked there since. One's answer is not the
@@ -163,13 +141,12 @@ export const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
   ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnEnded(turn, inOriginThread(link))})`;
 
 /** Whether a link's thread is told once that its work started (`notify_only`). */
-export const reportsStartOnly = (link: SQL) => sql`(
-  NOT ${unmovedSummary(link)} AND ${reportModeOf(link)} = 'notify_only'
-)`;
+export const reportsStartOnly = (link: SQL) =>
+  sql`(${reportModeOf(link)} = 'notify_only')`;
 
 /** Whether inputs asked from the web or the API show in the link's thread. */
 export const mirrorsInstructions = (link: SQL) =>
-  sql`(${link}.mirror_instructions AND NOT ${unmovedSummary(link)})`;
+  sql`${link}.mirror_instructions`;
 
 // A turn asked from the web or the API after its thread was linked, with no
 // `instruction` row yet, or, `settled`, none past its sends: an answer waits
@@ -198,8 +175,7 @@ export const owesInstruction = (
 };
 
 /** Whether approval cards and questions go to the link's thread. */
-export const postsPrompts = (link: SQL) =>
-  sql`(${link}.post_prompts AND NOT ${unmovedSummary(link)})`;
+export const postsPrompts = (link: SQL) => sql`${link}.post_prompts`;
 
 const UNCERTAIN_PREFIX = "uncertain:";
 
@@ -245,37 +221,4 @@ export async function linkTakesNew(
     .where(and(eq(slackOutbox.id, lost), eq(slackOutbox.sessionLinkId, linkId)))
     .limit(1);
   return own !== undefined;
-}
-
-const MOVE_BATCH = 500;
-
-/**
- * Moves every `summary` link to the columns that say the same: no turns, no
- * mirrored inputs, no cards. A `full` link needs nothing, the columns'
- * defaults being what it meant. Run at each host start, in batches, since
- * session_links only grows: a moved link is not found again (its
- * `report_mode` is set), and no writer makes a `summary` link.
- */
-export async function moveSummaryLinks(db: Database): Promise<number> {
-  let moved = 0;
-  for (;;) {
-    const rows = rowsOf<{ id: string }>(
-      await db.execute(sql`
-        UPDATE session_links SET report_mode = 'none',
-          mirror_instructions = false, post_prompts = false
-        WHERE id IN (
-          SELECT id FROM session_links
-          WHERE visibility = 'summary' AND report_mode IS NULL
-          LIMIT ${MOVE_BATCH}
-          -- Waits for a link another writer holds rather than skipping it,
-          -- so a short batch means none is left.
-          FOR UPDATE
-        )
-        AND visibility = 'summary' AND report_mode IS NULL
-        RETURNING id
-      `),
-    );
-    moved += rows.length;
-    if (rows.length < MOVE_BATCH) return moved;
-  }
 }

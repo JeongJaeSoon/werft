@@ -477,14 +477,20 @@ export async function endLastTurn(
     .returning({ id: turns.id });
   if (last === undefined) throw new Error("the session has no turn");
   const said = [
-    { type: "assistant", payload: { text: "Let me look." } },
+    {
+      type: "assistant",
+      payload: { type: "assistant", text: "Let me look." },
+    },
     {
       type: "tool_use",
-      payload: { tool_call: { id: "call-1", name: "Read", input: {} } },
+      payload: {
+        type: "tool_use",
+        tool_call: { id: "call-1", name: "Read", input: {} },
+      },
     },
     ...(result === null
       ? []
-      : [{ type: "assistant", payload: { text: result } }]),
+      : [{ type: "assistant", payload: { type: "assistant", text: result } }]),
   ];
   await db.insert(events).values(
     said.map((event, at) => ({

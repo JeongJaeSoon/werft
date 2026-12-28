@@ -78,6 +78,7 @@ import {
   type WorkerLogger,
 } from "../apps/worker/src/worker-host.ts";
 import { GitWorkspace } from "../apps/worker/src/workspace.ts";
+import { PARTS_NOT_FORKED } from "../packages/db/src/sessions/session-state.ts";
 
 const MODEL = "claude-sonnet-4-5";
 // A capture reads untracked files through procfs, which macOS has none of.
@@ -435,6 +436,7 @@ for (const [name, enabled, createBucket] of backends) {
           digestParts,
           objects: bucket,
           store: {
+            leavesOut: PARTS_NOT_FORKED,
             async nextToCopy() {
               return {
                 id: B,

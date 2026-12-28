@@ -275,6 +275,7 @@ function AgentView({
       <TabsContent {...tabPanel("memory")}>
         <MemoryTab
           agentId={agent.id}
+          teamId={agent.managing_team_id}
           manages={manages}
           mounted={hasShown("memory")}
         />

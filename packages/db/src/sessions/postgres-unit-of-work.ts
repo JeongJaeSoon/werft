@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  type AuthorizationSubject,
   attemptStateSchema,
   type CheckpointBlockReason,
   type ConversationId,
@@ -45,7 +44,6 @@ import type {
 import {
   type CallerLimit,
   callerLimitDigest,
-  callerLimitRefusal,
   InvalidCursorError,
   projectDurability,
   receiptActorOf,
@@ -75,6 +73,7 @@ import {
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
+  lockSessionReach,
   lockSessionWriting,
   lockStartPermission,
   lockWritePermission,
@@ -82,7 +81,6 @@ import {
   recordCallerLimited,
   sessionCostsSeen,
   sessionReach,
-  startReach,
   writeStartShare,
 } from "../access-control/index.ts";
 import { earlierInSecond, releaseLabel } from "../agents/index.ts";
@@ -173,6 +171,7 @@ import {
 } from "./pending-status.ts";
 import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
+import { memoryFileShownOn } from "./receipt-memory.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { releaseStanding } from "./release-follow.ts";
@@ -187,6 +186,13 @@ import {
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
 import { countVisibleSessions } from "./session-agent-counts.ts";
+import {
+  carriedTurnViews,
+  carryLinksOf,
+  lockCarried,
+  takeCarried,
+  writeCarried,
+} from "./session-carries.ts";
 import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
@@ -215,6 +221,11 @@ import {
   refuseWithoutSources,
   type SessionSourceParticipation,
 } from "./source-participation.ts";
+import {
+  agentOfRelease,
+  callerRecord,
+  startLimitRefusal,
+} from "./start-caller-limit.ts";
 import { readSessionTask } from "./task-close.ts";
 import { taskRecord, writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
@@ -274,30 +285,6 @@ async function recordAcceptance(
   );
 }
 
-function callerRecord(
-  limit: CallerLimit | null,
-  subject: AuthorizationSubject | undefined,
-) {
-  return {
-    // Kept with or without a limit, so one set on the channel later still
-    // finds this turn's channel.
-    callerChannel: subject?.surface.channel_id ?? null,
-    callerLimitDigest: limit === null ? null : callerLimitDigest(limit),
-  };
-}
-
-async function agentOfRelease(
-  tx: Database,
-  releaseId: string,
-): Promise<string | null> {
-  const [row] = await tx
-    .select({ agentId: agentReleases.agentId })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, releaseId))
-    .limit(1);
-  return row?.agentId ?? null;
-}
-
 /**
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
@@ -352,6 +339,9 @@ export function createPostgresSessionUnitOfWork(
           input.fork === undefined
             ? undefined
             : await lockForkSource(tx, input.fork.id, forkAsker);
+        const carriedOn =
+          input.carry &&
+          (await lockCarried(tx, scope.principal, input.carry.sessionId));
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         // The workspace's row before the agent's, whoever asks.
@@ -413,6 +403,19 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
+        // Reading it is enough: whoever may only view it carries it on too.
+        if (
+          input.carry !== undefined &&
+          (carriedOn === undefined ||
+            (await lockSessionReach(
+              tx,
+              requester,
+              carriedOn,
+              usage?.allowed === true,
+            )) !== "ok")
+        ) {
+          return { outcome: "carry_refused", reason: "not_found" };
+        }
         if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
           return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
@@ -439,41 +442,12 @@ export function createPostgresSessionUnitOfWork(
                 input.agentReleaseId,
                 callerLimit?.mcp_servers ?? null,
               );
-        // The same merge and the same coverage check as the service made,
-        // over the rows locked above: when a rule moved since, this answer
-        // wins.
-        if (
-          callerLimit !== null &&
-          input.agentReleaseId !== undefined &&
-          limitedAgentId !== null
-        ) {
-          const reach = await startReach(tx, {
-            releaseId: input.agentReleaseId,
-            workspaceMcpStart,
-            githubPolicySource: input.githubPolicySource ?? "release",
-            repositoryIds: [
-              ...(typeof input.repository === "object"
-                ? [input.repository.id]
-                : []),
-              ...(input.attachedRepositoryIds ?? []),
-            ],
-          });
-          const dimension =
-            reach === null ? null : callerLimitRefusal(callerLimit, reach);
-          if (dimension !== null) {
-            if (input.callerSubject !== undefined) {
-              await recordCallerLimited(tx, {
-                subject: input.callerSubject,
-                ownerId: scope.principal,
-                requestId: input.principal.requestId ?? "",
-                agentId: limitedAgentId,
-                releaseId: input.agentReleaseId,
-                sessionId: null,
-              });
-            }
-            return { outcome: "caller_limited", dimension };
-          }
-        }
+        const dimension = await startLimitRefusal(tx, input, {
+          limit: callerLimit,
+          agentId: limitedAgentId,
+          workspaceMcpStart,
+        });
+        if (dimension !== null) return { outcome: "caller_limited", dimension };
         const handed =
           input.handoffId === undefined || !workspaceId
             ? null
@@ -484,6 +458,18 @@ export function createPostgresSessionUnitOfWork(
         if (input.handoffId !== undefined && handed === null) {
           return { outcome: "handoff_ended" };
         }
+        const carried =
+          input.carry && carriedOn
+            ? await takeCarried(tx, carriedOn, input.carry, {
+                userId: requester.userId,
+                apiKeyId: requester.apiKeyId,
+                team: input.shareScope === undefined,
+              })
+            : null;
+        if (carried?.refused) {
+          return { outcome: "carry_refused", reason: carried.refused };
+        }
+        const readBefore = carried?.readBefore ?? input.readBefore;
         // What its surface refuses the input for, with the locks that takes:
         // after all of those above, before the task count's and the policy's.
         const surfaceRefusal = await participation.startRefused(tx, {
@@ -491,7 +477,7 @@ export function createPostgresSessionUnitOfWork(
           releaseId: input.agentReleaseId,
           threadLinkId: input.threadLinkId,
           from,
-          readBefore: input.readBefore,
+          readBefore,
         });
         if (surfaceRefusal !== null) return { outcome: surfaceRefusal };
         const refused = await admitInput(tx, {
@@ -555,7 +541,9 @@ export function createPostgresSessionUnitOfWork(
           scope: handed ? "private" : input.shareScope,
           remember: input.rememberShareScope,
         });
-        const { readBefore } = input;
+        if (carried !== null && carriedOn) {
+          await writeCarried(tx, sessionId, carriedOn, carried.rows);
+        }
         const taken = { workspaceId, sessionId, from, readBefore };
         const passedOn =
           handed ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
@@ -577,7 +565,9 @@ export function createPostgresSessionUnitOfWork(
           ...callerRecord(callerLimit, input.callerSubject),
           given: withAuthors(
             await participation.startSources(tx, taken),
-            passedOn?.textAuthors,
+            carriedOn
+              ? await handedWork.heardIn(tx, carriedOn.id)
+              : passedOn?.textAuthors,
           ),
           handedOn: input.task !== undefined,
         });
@@ -1049,7 +1039,10 @@ const turnWorkspace = sql`(SELECT ws.workspace_id FROM sessions ws WHERE ws.id =
 
 type ReaderSources = Pick<
   SessionSourceParticipation,
-  "directSourceDeletedAt" | "firstTurnDeletedAt" | "titleDeletedAt"
+  | "directSourceDeletedAt"
+  | "firstTurnDeletedAt"
+  | "titleDeletedAt"
+  | "servedTitle"
 > &
   Parameters<typeof startingRoutinesOf>[2];
 
@@ -1692,6 +1685,7 @@ export function createPostgresSessionReader(
                 ? null
                 : await readSessionTask(tx, sessionId, closeParticipation),
             ...(await forkLinksOf(tx, sources, row, viewer)),
+            ...(await carryLinksOf(tx, sources, row, viewer)),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -1699,6 +1693,9 @@ export function createPostgresSessionReader(
     },
 
     ...auditReads(db),
+
+    carriedTurns: (ownerId, sessionId, said) =>
+      carriedTurnViews(db, sources, ownerId, sessionId, said),
 
     async listTurns(ownerId: string, sessionId: string, query: ListTurnsQuery) {
       const cursor = query.cursor ? decodeTurnCursor(query.cursor) : null;
@@ -1795,6 +1792,8 @@ export function createPostgresSessionReader(
     },
 
     hiddenAgentRefs: hiddenAgentRefsOn(db),
+
+    memoryFileShown: memoryFileShownOn(db),
 
     async readEvents(
       ownerId: string,

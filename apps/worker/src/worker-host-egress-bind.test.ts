@@ -36,7 +36,7 @@ const timeouts: WorkerTimeouts = {
  */
 function attempt(outcome: EgressBindOutcome) {
   const gateway = new FakeWorkerGateway();
-  const token = `wed_${crypto.randomUUID()}`;
+  const token = `egress-trace-${crypto.randomUUID()}`;
   const claimOf = gateway.bootstrapClaim.bind(gateway);
   const claimed: BootstrapClaimResponse[] = [];
   const binds: string[] = [];

@@ -820,10 +820,10 @@ start_runtimes() {
       log "replacing conversation runtime container $id"
       docker stop "$id" >/dev/null && docker rm -v "$id" >/dev/null \
         || die "could not remove conversation runtime container $id; run the same command again"
-      runtimes_up
+      runtimes_up "$@"
     done
   fi
-  runtimes_up
+  runtimes_up "$@"
 }
 
 # Those an installation that now runs none still has. Found by their labels:
@@ -842,8 +842,11 @@ remove_runtimes() {
 }
 
 # Starts as many as CONVERSATION_RUNTIME_REPLICAS asks for, replacing none.
+# Given the flags of start_apps: its --no-deps has to hold here too, since the
+# runtime reaches migrate through the api it depends on.
 runtimes_up() {
-  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate conversation-runtime \
+  [ "${1:-}" != --no-recreate ] || shift
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate "$@" conversation-runtime \
     || start_failed conversation-runtime
 }
 
