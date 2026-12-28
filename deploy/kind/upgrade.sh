@@ -32,7 +32,9 @@
 #                        while the runtimes or those proxies are replaced must
 #                        be answered once. No agent's public package downloads
 #                        change, and a new agent starts with them off until an
-#                        owner turns the default on.
+#                        owner turns the default on. Model calls of an old day
+#                        move to the bucket after the upgrade, and read the
+#                        same before, after and back on the release.
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
 #                        the api, slack, runtime and egress proxy Pods, if
@@ -509,6 +511,44 @@ if [ -n "$FROM_RELEASE" ]; then
   }
   # A forward to a Pod replaced since it was opened answers nothing.
   open_api
+  turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atqc "$1" </dev/null; }
+  # A session of 40 days ago, set back in time: its model calls, one of which
+  # asked for a tool, and what they cost.
+  s_old="$(new_session '{"id":"upgrade-old","final":"old turn done","steps":[{"tool":"Bash","input":{"description":"say it","command":"echo old"}}]}')"
+  wait_turn "$s_old" 1
+  pause_session "$s_old"
+  for _ in $(seq 1 60); do
+    [ "$(turn_sql "SELECT count(*) FROM tool_calls WHERE session_id = '${s_old}'")" = 0 ] || break
+    sleep 5
+  done
+  old_day="$(jq -rn 'now - 40 * 86400 | todate[:10]')"
+  old_next="$(jq -rn 'now - 39 * 86400 | todate[:10]')"
+  old_by="$(turn_sql "SELECT min(ended_at) - '${old_day} 12:00+00' FROM model_calls WHERE session_id = '${s_old}'")"
+  turn_sql "SET session_replication_role = replica;
+    UPDATE model_calls SET ended_at = ended_at - '${old_by}'::interval, recorded_at = recorded_at - '${old_by}'::interval WHERE session_id = '${s_old}';
+    UPDATE provider_usage SET recorded_at = recorded_at - '${old_by}'::interval WHERE session_id = '${s_old}';
+    UPDATE turns SET created_at = created_at - '${old_by}'::interval WHERE session_id = '${s_old}';
+    UPDATE events SET created_at = created_at - '${old_by}'::interval WHERE session_id = '${s_old}';
+    UPDATE sessions SET created_at = created_at - '${old_by}'::interval WHERE id = '${s_old}'"
+  # old_reads <file>: what the usage screens are answered of that day: the
+  # summary, the list, each call, the tool's way to its call, and the cost.
+  old_reads() {
+    local calls id asked="scope=all&period=30d&from=${old_day}T00:00:00Z&to=${old_next}T00:00:00Z"
+    calls="$(console GET "/v1/usage/model-calls?${asked}")"
+    {
+      console GET "/v1/usage/model-calls/summary?${asked}"
+      echo "$calls"
+      for id in $(jq -r '.items[].id' <<<"$calls"); do console GET "/v1/usage/model-calls/${id}"; done
+      console GET "/v1/usage/tools/Bash/calls?scope=installation&since=${old_day}" |
+        jq --arg s "$s_old" '[.calls[] | select(.session_id == $s) | .model_call_id]'
+      console GET "/v1/usage/series?scope=installation&since=${old_day}&until=${old_next}"
+    } | jq -S 'if type == "object" then del(.refreshed_at, .usual) else . end' >"$1" # .usual is of the last week
+    jq -es --arg s "$s_old" '(.[1].items | length >= 2 and all(.session_id == $s))
+      and (.[1].items | map(.id)) as $ids | (.[-2] | length == 1 and (.[0] | IN($ids[])))' "$1" >/dev/null ||
+      fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
+  }
+  old_reads "$work/old-${FROM_RELEASE}.json"
+  echo "model calls of ${old_day}: $(jq -sc '.[1].items | length' "$work/old-${FROM_RELEASE}.json")"
   kind_dm_agent "$API_PORT"
   # Public package downloads, on in a new installation, are turned off for the
   # checks' agent and for agents to come, and stay on for the one with no
@@ -708,7 +748,6 @@ if [ -n "$FROM_RELEASE" ]; then
   # Every message that took anything but one turn.
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
   grep -h 'conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
-  turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atc "$1" </dev/null; }
   # calls_of <condition>: the model calls of those turns.
   calls_of() {
     turn_sql "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-') || ', call ' || c.id
@@ -834,12 +873,31 @@ if [ -n "$FROM_RELEASE" ]; then
     fail "the default changed an agent that existed: $(agent_packages)"
   pass
 
+  # The chart's own job moves the old calls out of the database, and every read
+  # answers as before.
+  step "old model calls move to the bucket and read the same"
+  # Their idle workers hold memory the job and the rollback's surge Pods need.
+  pause_session "$s2"
+  pause_session "$s5"
+  console PATCH /v1/installation-config '{"session_archive_after_days":30,"session_archive_dry_run":false}' >/dev/null
+  # The reconciler adds a day up and counts it again before it may move.
+  for _ in $(seq 1 60); do
+    [ "$(turn_sql "SELECT checked FROM model_call_added_days WHERE day = '${old_day}'")" != t ] || break
+    sleep 5
+  done
+  old_reads "$work/old-in-database.json"
+  k create job archive-old --from="cronjob/${fullname}-session-archive"
+  k wait --for=condition=complete job/archive-old --timeout=300s || fail "the archive job did not complete: $(k logs job/archive-old)"
+  k logs job/archive-old
+  left="$(turn_sql "SELECT (SELECT count(*) FROM model_calls WHERE session_id = '${s_old}') || ' ' || (SELECT count(*) FROM model_call_archives WHERE day = '${old_day}')")"
+  [ "$left" = "0 1" ] || fail "calls left and parts written: ${left}, not 0 1"
+  old_reads "$work/old-moved.json"
+  diff "$work/old-in-database.json" "$work/old-moved.json" || fail "the calls of ${old_day} read otherwise once moved"
+  pass
+
   # The database stays as this checkout's migrate left it: a rollback runs no
   # hook, so the release's roles must start on it as it is.
   step "helm rollback to ${FROM_RELEASE}"
-  # Their idle workers hold memory the rollout's surge Pods need.
-  pause_session "$s2"
-  pause_session "$s5"
   checkpoint_rollback="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
   event_ids "$s2" >"$work/ids-s2-rollback"
   rows_before="$(rows)"
@@ -869,6 +927,9 @@ if [ -n "$FROM_RELEASE" ]; then
   # Waits for /readyz, which the release answers only on migrations it accepts.
   open_api
   echo "${FROM_RELEASE} is ready on the upgraded database: api ${old_api}, no hook ran, rows ${rows_before}"
+  old_reads "$work/old-rolled-back.json"
+  diff "$work/old-${FROM_RELEASE}.json" "$work/old-rolled-back.json" || fail "${FROM_RELEASE} reads the moved calls of ${old_day} otherwise than before"
+  echo "${FROM_RELEASE} tells the moved calls of ${old_day} as it did before the upgrade"
 
   old_worker="$(jq -r '.[0].image' <<<"$old_workers")"
   prefix_kept "$s2" "$work/ids-s2-rollback"

@@ -220,8 +220,8 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "next_run",
   },
   /**
-   * Days a session stays idle before its events move into held objects;
-   * 0 archives nothing.
+   * Days a session stays idle before its events move into held objects, and
+   * days after which a day's model calls do; 0 archives nothing.
    */
   session_archive_after_days: {
     removedEnv: "SESSION_ARCHIVE_AFTER_DAYS",

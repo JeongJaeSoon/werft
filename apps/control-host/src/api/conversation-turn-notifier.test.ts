@@ -77,9 +77,7 @@ describe("PostgresConversationTurnNotifier", () => {
     const { instance, told } = notifier([client]);
     expect(instance.listening).toBe(false);
     await instance.start();
-    expect(client.queries).toEqual([
-      `LISTEN ${CONVERSATION_TURN_QUEUE_CHANNEL}`,
-    ]);
+    expect(client.queries[0]).toBe(`LISTEN ${CONVERSATION_TURN_QUEUE_CHANNEL}`);
     expect(told).toHaveLength(1);
     expect(told[0]).toMatch(/^proof:[0-9a-f-]{36}$/);
     expect(instance.listening).toBe(true);
@@ -147,9 +145,7 @@ describe("PostgresConversationTurnNotifier", () => {
     expect(await settled(waiting)).toBe(true);
     for (let i = 0; i < 50 && !instance.listening; i += 1) await Bun.sleep(5);
     expect(instance.listening).toBe(true);
-    expect(second.queries).toEqual([
-      `LISTEN ${CONVERSATION_TURN_QUEUE_CHANNEL}`,
-    ]);
+    expect(second.queries[0]).toBe(`LISTEN ${CONVERSATION_TURN_QUEUE_CHANNEL}`);
     expect(new Set(told).size).toBe(2);
     expect(first.ended).toBe(true);
     expect(

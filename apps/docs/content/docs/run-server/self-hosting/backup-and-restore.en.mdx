@@ -128,6 +128,8 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
 
 The commands print how many records they downloaded and uploaded. When the two numbers match, run the migrations and start the API.
 
+An installation with [moved model calls](/run-server/self-hosting/reference/storage#모델-호출-보관) backs up and restores with the checkout of the release that moved them, or a later one. The scripts of a release that moves no calls, such as `v0.7.0`, do not copy the files under `model-call-archive/`, so the restored installation cannot read the moved days.
+
 Revoking an API key, removing a member, and deleting a connection leave no record. If they happened after the backup, a restore returns them to their state at the time of the backup and they can be used again. Check them after the restore, and revoke, remove, or delete them again where needed.
 
 <a id="감사-기록의-사본" />
@@ -192,9 +194,9 @@ Kubernetes installations use AWS managed features and chart CronJobs instead of 
 | Checkpoint cleanup | Chart `checkpointGc.schedule` CronJob (default `0 4 * * 0`) |
 | Permanent session purge | Chart `sessionPurge.schedule` CronJob (default `0 6 * * *`) |
 
-- **Checkpoints and bucket authority**: Committed checkpoints are pinned by S3 version and legal hold, so the version stays through overwrites and deletes. A restore does not copy the bucket: it points to versions in the same bucket. Do not swap buckets while unreclaimed checkpoints exist. Events moved to `session-archive/` by [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) exist only as those objects. If you restore the database but lose the bucket, those events cannot be read.
+- **Checkpoints and bucket authority**: Committed checkpoints are pinned by S3 version and legal hold, so the version stays through overwrites and deletes. A restore does not copy the bucket: it points to versions in the same bucket. Do not swap buckets while unreclaimed checkpoints exist. Events moved to `session-archive/` by [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) and calls moved to `model-call-archive/` by [model call archiving](/run-server/self-hosting/reference/storage#모델-호출-보관) exist only as those objects. If you restore the database but lose the bucket, they cannot be read.
 - **Lifecycle rules**: Do not set S3 expiration rules. Lifecycle policies are unaware of database state and can delete objects before a hold is applied or after GC lifts a hold, breaking finalize or GC.
-  - For `session-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events unreadable.
+  - For `session-archive/` and `model-call-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events and model calls unreadable.
   - Set no transition on `deletions/` either. If company policy requires an expiration, make it longer than the retention of your oldest backup or snapshot. Content whose record expired sooner comes back when that backup is restored.
 - **Deleted content**: The bucket stays the same, so there are no records to copy. Restore in this order.
   1. If the original database is still up, make sure [no record is waiting to be written](#백업-뒤에-지운-내용).
