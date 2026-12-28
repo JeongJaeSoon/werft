@@ -12,7 +12,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { lockManager, userDisplayName } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { maskingRuleSets, maskingRules } from "../schema.ts";
+import { maskingRuleSets, maskingRules, sessions } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
 // The masking rules of a workspace. Every change of either source moves the
@@ -181,6 +181,24 @@ export function createPostgresMaskingRuleStore(db: Database): MaskingRuleStore {
     });
 
   return {
+    async revisionOf(owner) {
+      const found = db
+        .select({
+          workspaceId: maskingRuleSets.workspaceId,
+          revision: maskingRuleSets.revision,
+        })
+        .from(maskingRuleSets);
+      const [set] = await ("workspaceId" in owner
+        ? found.where(eq(maskingRuleSets.workspaceId, owner.workspaceId))
+        : found
+            .innerJoin(
+              sessions,
+              eq(sessions.workspaceId, maskingRuleSets.workspaceId),
+            )
+            .where(eq(sessions.id, owner.sessionId)));
+      return set ?? null;
+    },
+
     read: (workspaceId) =>
       db.transaction(
         async (tx) => {

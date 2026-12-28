@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import {
   fakeSecret,
   slowToSearch,
@@ -12,29 +13,9 @@ import { checkedAside, checkedWith } from "./secret-mask-aside.ts";
 
 const pat = fakeSecret("github-pat");
 
-type Rule = { name: string; regex: RegExp; blocksPush?: boolean };
-
-/** Rules that find what a plain pattern does, and what they were asked. */
-function rulesOf(...rules: Rule[]) {
-  const asked: string[] = [];
-  const company: CompanyRules = {
-    names: new Set(rules.map(({ name }) => name)),
-    find: async (texts) => {
-      asked.push(...texts);
-      return texts.map((text) =>
-        rules.flatMap(({ name, regex, blocksPush = true }) =>
-          [...text.matchAll(regex)].map((match) => ({
-            start: match.index,
-            end: match.index + match[0].length,
-            name,
-            blocksPush,
-          })),
-        ),
-      );
-    },
-  };
-  return { company, asked };
-}
+const rulesOf = (...rules: Parameters<typeof companyRules>) => ({
+  company: companyRules(...rules),
+});
 
 const staff = { name: "사번", regex: /staff-\d+/g };
 const customer = {

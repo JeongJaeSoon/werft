@@ -8,9 +8,9 @@ import {
   createMaskingRulePreview,
   type MaskingRuleFinder,
   type MaskingRuleReader,
-  rulesInFile,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { ruleFileFinder } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -42,15 +42,7 @@ const reader: MaskingRuleReader & MaskingRuleFinder = {
     file.includes("BAD")
       ? { kind: "invalid", issues: [{ line: 4, message: "does not parse" }] }
       : { kind: "rules", rules: [] },
-  find: async (file, texts) => {
-    const regex = new RegExp(rulesInFile(file)[0]?.regex ?? "", "g");
-    return texts.map((text) =>
-      [...text.matchAll(regex)].map((match) => ({
-        start: match.index,
-        end: match.index + match[0].length,
-      })),
-    );
-  },
+  ...ruleFileFinder,
 };
 
 const previewWith = (

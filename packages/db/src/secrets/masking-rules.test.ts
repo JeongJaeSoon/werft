@@ -12,11 +12,14 @@ import {
   type AuthorizationPolicy,
   type Caller,
   callerFor,
+  createCompanyMasking,
   createMaskingRuleService,
   GitHubAppCheckError,
   type MaskingRuleReader,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { maskForReader } from "@werft-ai/system";
+import { ruleFileFinder } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -28,7 +31,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { createPostgresMaskingRuleStore } from "./masking-rules.ts";
+import { createPostgresMaskingRuleStore, moveSet } from "./masking-rules.ts";
 
 let pool: PGlite;
 let db: Database;
@@ -526,6 +529,102 @@ test("a rule that passes from the screen to the file is read in one of them", as
     seen.push(rules.length + (repository === null ? 0 : 1));
   }
   expect(new Set(seen)).toEqual(new Set([1]));
+});
+
+describe("the rules a text is checked by", () => {
+  const TEXT = "고객 HB-123456, 담당 EMP00001";
+  const masking = (over: Partial<Parameters<typeof createCompanyMasking>[0]>) =>
+    createCompanyMasking({
+      store: createPostgresMaskingRuleStore(db),
+      finder: ruleFileFinder,
+      ...over,
+    });
+  const shownBy = ({ checked }: ReturnType<typeof masking>, workspaceId = ws) =>
+    checked({ workspaceId }, () => maskForReader(TEXT));
+
+  test("are both sources', and each change counts from the next text", async () => {
+    const company = masking({});
+    expect(await shownBy(company)).toBe(TEXT);
+    await service().add(callerOf(admin), CUSTOMER);
+    expect(await shownBy(company)).toBe(
+      "고객 [가린 값: 고객 번호], 담당 EMP00001",
+    );
+    await followed();
+    await db.transaction((tx) => moveSet(tx as unknown as Database, ws));
+    expect(await shownBy(company)).toBe(
+      "고객 [가린 값: 고객 번호], 담당 [가린 값: employee]",
+    );
+    expect(await shownBy(company, other)).toBe(TEXT);
+  });
+
+  test("have one of a name, the company file's", async () => {
+    await service().add(callerOf(admin), { ...CUSTOMER, regex: "담당" });
+    await followed();
+    expect(await shownBy(masking({}))).toBe(
+      "고객 [가린 값: 고객 번호], 담당 [가린 값: employee]",
+    );
+  });
+
+  test("are a session's own workspace's, and none for a session of none", async () => {
+    await service().add(callerOf(admin), CUSTOMER);
+    const [mine, foreign] = [ws, other].map((workspaceId) => ({
+      id: crypto.randomUUID(),
+      workspaceId,
+    }));
+    for (const session of [mine, foreign]) {
+      await db.insert(schema.sessions).values({
+        id: session?.id ?? "",
+        ownerId: ws,
+        workspaceId: session?.workspaceId ?? null,
+        repositoryMode: "none",
+      });
+    }
+    const { checked } = masking({});
+    const shown = (sessionId = "") =>
+      checked({ sessionId }, () => maskForReader("HB-123456", "en"));
+    expect(await shown(mine?.id)).not.toContain("HB-");
+    expect(await shown(foreign?.id)).toBe("HB-123456");
+    expect(await shown(crypto.randomUUID())).toBe("HB-123456");
+  });
+
+  test("are read again only once one changed", async () => {
+    const store = createPostgresMaskingRuleStore(db);
+    let reads = 0;
+    const company = masking({
+      store: {
+        revisionOf: store.revisionOf,
+        read: (workspaceId) => {
+          reads += 1;
+          return store.read(workspaceId);
+        },
+      },
+    });
+    await service().add(callerOf(admin), CUSTOMER);
+    await shownBy(company);
+    await shownBy(company);
+    expect(reads).toBe(1);
+    await service().add(callerOf(admin), {
+      ...CUSTOMER,
+      name: "담당",
+      regex: "EMP[0-9]{5}",
+    });
+    expect(await shownBy(company)).not.toContain("EMP");
+    expect(reads).toBe(2);
+  });
+
+  test("that cannot be read or tell nothing leave no text shown", async () => {
+    await service().add(callerOf(admin), CUSTOMER);
+    const failing = () => Promise.reject(new Error("no answer"));
+    const store = createPostgresMaskingRuleStore(db);
+    for (const company of [
+      masking({ store: { ...store, revisionOf: failing } }),
+      masking({ store: { ...store, read: failing } }),
+      masking({ finder: { find: failing } }),
+      masking({ finder: { find: async () => [] } }),
+    ]) {
+      await expect(shownBy(company)).rejects.toThrow();
+    }
+  });
 });
 
 test("a rule the company file names too is shown as set aside, by id or description", async () => {

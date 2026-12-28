@@ -60,7 +60,19 @@ type Refused =
 
 export type MaskingRuleWritten = Refused | { outcome: "name_taken" };
 
+/** Whose rules a text is checked by: a workspace's, or a session's own one's. */
+export type MaskingRuleSetOwner =
+  | { workspaceId: string }
+  | { sessionId: string };
+
 export interface MaskingRuleStore {
+  /**
+   * The workspace and where its set stands now, asked for each text; null
+   * where no rule was ever kept, or the session has no workspace.
+   */
+  revisionOf(
+    owner: MaskingRuleSetOwner,
+  ): Promise<{ workspaceId: string; revision: number } | null>;
   /** Both sources as of one moment: no rule is missing from each. */
   read(workspaceId: string): Promise<MaskingRuleSet>;
   add(
@@ -174,8 +186,14 @@ export interface MaskingRuleFinder {
    * What the rules of a file the reader took match in each text, in its order,
    * without the rules Werft always has. Throws when it could not tell.
    */
-  find(file: string, texts: readonly string[]): Promise<MaskedSpan[][]>;
+  find(file: string, texts: readonly string[]): Promise<RuleMatch[][]>;
 }
+
+export type RuleMatch = MaskedSpan & {
+  /** The rule's description, or its id. */
+  name: string;
+  blocksPush: boolean;
+};
 
 /** Offsets into the text, as `slice` takes them. */
 export type MaskedSpan = { start: number; end: number };
