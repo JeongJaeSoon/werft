@@ -208,6 +208,7 @@ import {
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import {
+  blockRate,
   claimedForThrows,
   nothingHoldsBack,
   outboxRowDue,
@@ -2555,26 +2556,14 @@ export function createPostgresSlackOutboxStore(
         // beginSend): an edit's is chat.update's, a post's its channel's,
         // a progress update's post where its edit found none included.
         if (limitedMs !== null) {
-          const blocks = slackOutboxRateBlocks;
-          await tx
-            .insert(blocks)
-            .values({
-              installationId: row.installationId,
-              scope:
-                row.kind === "reaction"
-                  ? "reactions.add"
-                  : outcome.status === "pending" &&
-                      outcome.errorCode === SURFACE_EDIT_RATE_LIMITED_CODE
-                    ? "chat.update"
-                    : `channel:${row.channelId}`,
-              blockedUntil: sql`now() + ${ms(limitedMs)}`,
-            })
-            .onConflictDoUpdate({
-              target: [blocks.installationId, blocks.scope],
-              set: {
-                blockedUntil: sql`greatest(${blocks.blockedUntil}, excluded.blocked_until)`,
-              },
-            });
+          const scope =
+            row.kind === "reaction"
+              ? "reactions.add"
+              : outcome.status === "pending" &&
+                  outcome.errorCode === SURFACE_EDIT_RATE_LIMITED_CODE
+                ? "chat.update"
+                : `channel:${row.channelId}`;
+          await blockRate(tx, row.installationId, scope, limitedMs);
         }
         // A post into the thread is a moment to show its status again soon;
         // an edit of one, or a reaction, is not.
