@@ -244,7 +244,6 @@ describe("the proposal post and the undone line", () => {
         } as unknown as SurfaceCardClaim,
         "listenChanged",
         { standing: "over" },
-        0,
       );
 
       if (shape === "keep") throw new Error("the line was left as it was");

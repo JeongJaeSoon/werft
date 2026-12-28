@@ -248,7 +248,6 @@ describe("a run's first line once the run is over", () => {
         claim as unknown as SurfaceCardClaim,
         "routineLabel",
         { standing: "over", run: outcome },
-        0,
       );
       expect(now === "keep" ? now : now.blocks).toEqual([
         {
