@@ -584,6 +584,7 @@ domains:
       - tests/execution-backend-env.
       - tests/workspace-storage-declaration.
       - tests/fetch-pinned.
+      - tests/forgotten-addresses.
       - tests/ci-issue-scripts.
       - tests/integration-jobs.
       - tests/seat-load.
