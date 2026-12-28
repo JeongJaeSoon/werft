@@ -18,6 +18,7 @@ import { type turns, users, workerLaunches } from "../schema.ts";
 import { cutRequestTrace } from "./cut-turn-trace.ts";
 import { standingFactsOfTurn } from "./standing-facts.ts";
 import {
+  mcpConnectedSinceTurn,
   mcpRefusalsOfTurn,
   ownAccountsUnusedOfTurn,
   workspaceToolsSkippedOfTurn,
@@ -35,6 +36,8 @@ export type TurnRead = {
   toolsSkipped: NonNullable<TurnSummary["workspace_tools_skipped"]> | null;
   ownAccountsUnused: readonly OwnAccountUnused[] | null;
   mcpRefusals: readonly McpRefusal[] | null;
+  /** The servers of those the person has connected their own account to since. */
+  mcpConnectedSince: readonly string[] | null;
   /** What holds now of the notices about it. */
   facts: readonly StandingFact[];
 };
@@ -46,6 +49,7 @@ export const turnBeside = () => ({
   toolsSkipped: workspaceToolsSkippedOfTurn,
   ownAccountsUnused: ownAccountsUnusedOfTurn,
   mcpRefusals: mcpRefusalsOfTurn,
+  mcpConnectedSince: mcpConnectedSinceTurn,
   facts: standingFactsOfTurn,
 });
 
@@ -97,6 +101,7 @@ export async function summarizeTurn(
     toolsSkipped,
     ownAccountsUnused,
     mcpRefusals,
+    mcpConnectedSince,
     facts,
   }: TurnRead,
   checkpointRevision: number | null,
@@ -115,7 +120,13 @@ export async function summarizeTurn(
   const refusals =
     mcpRefusals === null ? {} : { mcp_refusals: [...mcpRefusals] };
   const notices = turnNotices(
-    { status, terminal_reason, ...refusals },
+    {
+      status,
+      terminal_reason,
+      mcp_refusals: (mcpRefusals ?? []).filter(
+        ({ server }) => !mcpConnectedSince?.includes(server),
+      ),
+    },
     (fact) => facts.includes(fact),
   );
   return {

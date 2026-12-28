@@ -927,6 +927,7 @@ test("a turn's notices stand as its session does: up, gone on from wherever that
     status: "failed",
     result: {
       server_id: "tracker",
+      workspace_server_id: serverId,
       told: { server: "tracker", reason: "reconnect", account: "own" },
     },
   });
@@ -954,6 +955,17 @@ test("a turn's notices stand as its session does: up, gone on from wherever that
     { name: "cut_off", standing: "up" },
     account,
   ]);
+  // Connected again on their own page: nothing asks them to, until it ends too.
+  const since = { connectedAt: new Date(Date.now() + 1_000) };
+  await setConnection("workspace", since);
+  expect(await notices()).toHaveLength(2);
+  await setConnection(`user:${owner}`, since);
+  expect(await notices()).toEqual([{ name: "cut_off", standing: "up" }]);
+  await setConnection(`user:${owner}`, {
+    state: "needs_reauth",
+    reauthReason: "expired",
+  });
+  expect(await notices()).toHaveLength(2);
   // One stopped before it began carried nothing on.
   await turn(2, { status: "cancelled", startedAt: null, ...asked(owner) });
   expect(await notices()).toHaveLength(2);
