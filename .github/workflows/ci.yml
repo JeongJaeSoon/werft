@@ -19,7 +19,7 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots]
+        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots, test-ops]
       everything:
         description: 'With `all` on a branch: run every suite, with e2e, conformance and the guides, not only what a pull request of this branch would run. main, a tag and a single job never need it.'
         type: boolean
@@ -87,11 +87,12 @@ jobs:
       # Judged one by one on a reused run, like helm: a PR plan may leave it
       # out where a main push plans it, and then main still runs it.
       ui_pack: ${{ steps.reuse.outputs.ui_pack == 'true' && 'false' || steps.plan.outputs.ui_pack }}
-      # A main push plans this and the two below for a release, and runs them
+      # A main push plans this and the three below for a release, and runs them
       # whatever a reused PR run did.
       compose_scenes: ${{ steps.plan.outputs.compose_scenes }}
       otel: ${{ steps.plan.outputs.otel }}
       web_e2e: ${{ steps.plan.outputs.web_e2e }}
+      test_ops: ${{ steps.plan.outputs.test_ops }}
       site: ${{ steps.plan.outputs.site }}
       quickstart: ${{ steps.plan.outputs.quickstart }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
@@ -429,7 +430,7 @@ jobs:
   # slice (unit-part.ts docs --slice). A pull request of code and docs pages
   # together runs only the tests that read the pages (--pages), in one job: its
   # domains hold the rest of tests/. The unit parts are not reused here: their
-  # tests-slow holds module-load, ci- and test-ops together, over 10 minutes.
+  # tests-slow holds module-load and ci- together.
   docs-checks:
     needs: changes
     if: >-
@@ -804,7 +805,7 @@ jobs:
   # Heavy jobs stay cancellable; this required gate rejects missing or cancelled results.
   # The scenario and the guides reach it as the verdicts of their own gates.
   integration:
-    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots]
+    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots, test-ops]
     if: >-
       always()
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
@@ -880,10 +881,11 @@ jobs:
                 "compose-scenes": ($plan.compose_scenes == "true"),
                 "otel-ingest": ($plan.otel == "true"),
                 "web-e2e": ($plan.web_e2e == "true"),
-                "web-snapshots": ($plan.web_e2e == "true")
+                "web-snapshots": ($plan.web_e2e == "true"),
+                "test-ops": ($plan.test_ops == "true")
               } as $expected
             | (["all", "integration"] | index($only) != null)
-              and (["k8s", "k8s_levels", "ui_pack", "compose_scenes", "otel", "web_e2e"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
+              and (["k8s", "k8s_levels", "ui_pack", "compose_scenes", "otel", "web_e2e", "test_ops"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
               and ($expected | to_entries | all(.[];
                 $needs[.["key"]].result == (if $only == "all" and .value then "success" else "skipped" end)))
           ' <<<"$RESULTS" >/dev/null; then
@@ -1762,6 +1764,55 @@ jobs:
             ${{ runner.temp }}/web-snapshots/diff
           if-no-files-found: ignore
           retention-days: 14
+
+  # The installation scripts (tests/test-ops.test.ts) with a real PostgreSQL and
+  # LocalStack: scripts/test-ops.sh, its checks, and an upgrade that refills an
+  # emptied bucket. No integration domain or unit part holds the file. A pull
+  # request runs it for the scripts and settings it guards (ci-plan.sh
+  # is_test_ops_path), a main push when a release needs the commit, and
+  # daily-suites.yml once a day; `integration` holds the result to that plan.
+  test-ops:
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.test_ops == 'true'
+      && contains(fromJSON('["all","test-ops"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      POSTGRES: "true"
+      LOCALSTACK: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          POSTGRES_SERVICE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
+          LOCALSTACK_SERVICE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
+        run: .github/scripts/ci-services.sh start
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - run: .github/scripts/ci-services.sh wait
+      # Without a service its scenes skip instead of failing, so a skip fails
+      # the step. LocalStack takes any key.
+      - name: Installation scripts against PostgreSQL and LocalStack
+        env:
+          QUEUE_DATABASE_URL: postgresql://postgres:dev@127.0.0.1:5432/sessions
+          AWS_ACCESS_KEY_ID: ${{ github.job }}
+          AWS_SECRET_ACCESS_KEY: ${{ github.job }}
+          AWS_ENDPOINT_URL: http://127.0.0.1:4566
+          AWS_REGION: ap-northeast-1
+          S3_BUCKET: claude-sessions
+          STORAGE_LOCALSTACK_TEST: "1"
+        run: |
+          bun test ./tests/test-ops.test.ts --timeout=15000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml"
+          if grep -B1 '<skipped' "$RUNNER_TEMP/junit.xml"; then
+            echo "::error::a test of the installation scripts was skipped"
+            exit 1
+          fi
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
+      - if: always()
+        run: .github/scripts/ci-services.sh stop
 
   # Non-blocking main/manual compatibility probe; failures are reported as issues.
   # It is absent on PRs, so it must not become a required check.
