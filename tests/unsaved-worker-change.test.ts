@@ -307,9 +307,11 @@ async function worker(
       heartbeatIntervalMs: 10_000,
       idleTimeoutMs: 200,
       maxTurnMs: 60_000,
+      nextInputRetryTimeoutMs: 5_000,
       nextInputWaitMs: 20,
       questionTimeoutMs: 1_000,
       requestTimeoutMs: 5_000,
+      startupTimeoutMs: 5_000,
     },
     workspace: noWorkspace,
   });
