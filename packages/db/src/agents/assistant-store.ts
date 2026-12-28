@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { ASSISTANT_NAMES, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import type { AssistantStore } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { agentUsable, lockManager } from "../access-control/index.ts";
+import {
+  agentUsable,
+  insertAgentUsage,
+  lockManager,
+} from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
-  agentUsage,
-  agentUsageTargets,
   agentVersions,
   memberTeams,
   users,
@@ -16,6 +18,7 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { insertUsageTargets } from "../usage/index.ts";
 import { newCharacter } from "./agent-character.ts";
 
 const assistantOf = (workspaceId: string) =>
@@ -121,22 +124,13 @@ export function createPostgresAssistantStore(
           contentSha256: input.contentSha256,
           createdBy: userId,
         });
-        await tx.insert(agentUsage).values({
+        await insertAgentUsage(tx, {
           agentId,
           workspaceId,
           scope: input.usage.scope,
           updatedBy: userId,
         });
-        if (teamIds.length > 0) {
-          await tx.insert(agentUsageTargets).values(
-            teamIds.map((teamId) => ({
-              agentId,
-              workspaceId,
-              teamId,
-              createdBy: userId,
-            })),
-          );
-        }
+        await insertUsageTargets(tx, { workspaceId, agentId, userId }, teamIds);
         await writeSucceededReceipt(tx, input.principal, {
           operation: "create_agent",
           resource: { kind: "agent", id: agentId },

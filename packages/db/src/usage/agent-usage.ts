@@ -35,6 +35,19 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 // agent_usage before the team, so the two meet in that order and one waits for
 // the other.
 
+/** Opens the agent to the teams, by the person's hand. */
+export async function insertUsageTargets(
+  tx: Database,
+  by: { workspaceId: string; agentId: string; userId: string },
+  teamIds: readonly string[],
+): Promise<void> {
+  if (teamIds.length === 0) return;
+  const { userId: createdBy, ...agent } = by;
+  await tx
+    .insert(agentUsageTargets)
+    .values(teamIds.map((teamId) => ({ ...agent, teamId, createdBy })));
+}
+
 type Reader = Pick<Database, "select">;
 
 type Lockable<R> = PromiseLike<R> & {
@@ -493,16 +506,11 @@ async function put(
           ),
         );
     }
-    if (added.length > 0) {
-      await tx.insert(agentUsageTargets).values(
-        added.map((teamId) => ({
-          agentId,
-          workspaceId,
-          teamId,
-          createdBy: actor.userId,
-        })),
-      );
-    }
+    await insertUsageTargets(
+      tx,
+      { workspaceId, agentId, userId: actor.userId },
+      added,
+    );
     await tx
       .update(agentUsage)
       .set({

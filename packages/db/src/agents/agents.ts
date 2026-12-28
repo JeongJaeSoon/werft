@@ -48,6 +48,7 @@ import {
   agentUsable,
   callerHoldsRight,
   holdsRight,
+  insertAgentUsage,
   insideAgent,
   liveMember,
   lockAgentKeyIssue,
@@ -86,7 +87,6 @@ import {
   agentGitHubSettings,
   agentReleases,
   agents,
-  agentUsage,
   agentVersions,
   apiKeys,
   extensionAttachments,
@@ -794,7 +794,7 @@ export function createPostgresAgentStore(
           createdBy: input.createdBy,
         });
         // Every agent starts usable by the whole workspace.
-        await tx.insert(agentUsage).values({
+        await insertAgentUsage(tx, {
           agentId,
           workspaceId: input.workspaceId,
           updatedBy: input.createdBy,

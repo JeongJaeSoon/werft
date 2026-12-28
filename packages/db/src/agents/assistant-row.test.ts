@@ -17,7 +17,7 @@ const insert = (
   const id = randomUUID();
   return client
     .query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, kind, slug, name) VALUES ($1, $2, $3, $4, gen_random_uuid()::text, 'one')",
+      "INSERT INTO agents (id, workspace_id, managing_team_id, kind, slug, name, github_enabled, packages_enabled, docker_policy) VALUES ($1, $2, $3, $4, gen_random_uuid()::text, 'one', false, false, 'blocked')",
       [id, workspace, team, kind],
     )
     .then(() => id);
