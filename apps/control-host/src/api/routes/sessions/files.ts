@@ -3,9 +3,11 @@ import {
   UPLOAD_NAME_HEADER,
   uploadFileResponseSchema,
 } from "@werft-ai/contracts";
-import type { MessageFileService } from "@werft-ai/platform";
 import {
-  ApiHttpError,
+  type MessageFileService,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import {
   type ApiRouter,
   apiRoute,
   bodyAsItComes,
@@ -44,8 +46,7 @@ function decodedName(sent: string | undefined): string {
   try {
     return decodeURIComponent(sent ?? "");
   } catch {
-    throw new ApiHttpError(
-      400,
+    throw new SessionServiceError(
       "BAD_REQUEST",
       `${UPLOAD_NAME_HEADER} is not a percent-encoded name`,
     );

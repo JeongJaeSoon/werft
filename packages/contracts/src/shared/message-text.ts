@@ -44,7 +44,7 @@ export const messageWithFilesInputSchema = z
   .string()
   .refine(fitsMessage, TOO_LARGE)
   .meta({
-    description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8. Empty or whitespace alone only when \`file_ids\` names a file; the names of the files count toward the size.`,
+    description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8, the names of its files counted. Not whitespace alone unless \`file_ids\` names a file.`,
   });
 export const saysSomething = (body: {
   message: string;
@@ -55,5 +55,5 @@ export const MESSAGE_BLANK = {
   path: ["message"],
   // Named beside the faults of other fields, as a field's own fault is.
   when: ({ value }: { value: unknown }) =>
-    typeof (value as { message?: unknown } | null)?.message === "string",
+    typeof (value as { message?: unknown })?.message === "string",
 };

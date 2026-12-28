@@ -1147,10 +1147,10 @@
           },
           "message": {
             "type": "string",
-            "description": "At most 32768 bytes of UTF-8. Empty or whitespace alone only when `file_ids` names a file; the names of the files count toward the size."
+            "description": "At most 32768 bytes of UTF-8, the names of its files counted. Not whitespace alone unless `file_ids` names a file."
           },
           "file_ids": {
-            "description": "The files that go with `message`, up to 20, by `id` from `POST /v1/files`, in the order they are shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable` and nothing is sent. Their names go under the message on a line of their own.",
+            "description": "Up to 20 files by `id` from `POST /v1/files`, in the order shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable`. Their names become the message's last line.",
             "maxItems": 20,
             "type": "array",
             "items": {
@@ -3370,10 +3370,10 @@
         "properties": {
           "message": {
             "type": "string",
-            "description": "At most 32768 bytes of UTF-8. Empty or whitespace alone only when `file_ids` names a file; the names of the files count toward the size."
+            "description": "At most 32768 bytes of UTF-8, the names of its files counted. Not whitespace alone unless `file_ids` names a file."
           },
           "file_ids": {
-            "description": "The files that go with `message`, up to 20, by `id` from `POST /v1/files`, in the order they are shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable` and nothing is sent. Their names go under the message on a line of their own.",
+            "description": "Up to 20 files by `id` from `POST /v1/files`, in the order shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable`. Their names become the message's last line.",
             "maxItems": 20,
             "type": "array",
             "items": {
@@ -14986,7 +14986,7 @@
                     "too_large",
                     "missing"
                   ],
-                  "description": "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: its place in the session is not known yet. `too_large`: over what the session keeps. `missing`: not there once the turn ended."
+                  "description": "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended."
                 }
               },
               "required": [
@@ -15832,7 +15832,7 @@
                     "too_large",
                     "missing"
                   ],
-                  "description": "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: its place in the session is not known yet. `too_large`: over what the session keeps. `missing`: not there once the turn ended."
+                  "description": "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended."
                 }
               },
               "required": [
@@ -19554,7 +19554,7 @@
                               "too_large",
                               "missing"
                             ],
-                            "description": "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: its place in the session is not known yet. `too_large`: over what the session keeps. `missing`: not there once the turn ended."
+                            "description": "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended."
                           }
                         },
                         "required": [
@@ -82483,7 +82483,7 @@
             "maxLength": 16000
           },
           "file_ids": {
-            "description": "The files that go with `message`, up to 20, by `id` from `POST /v1/files`, in the order they are shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable` and nothing is sent. Their names go under the message on a line of their own.",
+            "description": "Up to 20 files by `id` from `POST /v1/files`, in the order shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable`. Their names become the message's last line.",
             "maxItems": 20,
             "type": "array",
             "items": {

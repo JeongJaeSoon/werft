@@ -9845,9 +9845,9 @@ export interface components {
                 enable?: string[];
                 disable?: string[];
             };
-            /** @description At most 32768 bytes of UTF-8. Empty or whitespace alone only when `file_ids` names a file; the names of the files count toward the size. */
+            /** @description At most 32768 bytes of UTF-8, the names of its files counted. Not whitespace alone unless `file_ids` names a file. */
             message: string;
-            /** @description The files that go with `message`, up to 20, by `id` from `POST /v1/files`, in the order they are shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable` and nothing is sent. Their names go under the message on a line of their own. */
+            /** @description Up to 20 files by `id` from `POST /v1/files`, in the order shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable`. Their names become the message's last line. */
             file_ids?: string[];
             /**
              * Format: uuid
@@ -10560,9 +10560,9 @@ export interface components {
             language: "ko" | "ja" | "en";
         };
         PostSessionMessageRequest: {
-            /** @description At most 32768 bytes of UTF-8. Empty or whitespace alone only when `file_ids` names a file; the names of the files count toward the size. */
+            /** @description At most 32768 bytes of UTF-8, the names of its files counted. Not whitespace alone unless `file_ids` names a file. */
             message: string;
-            /** @description The files that go with `message`, up to 20, by `id` from `POST /v1/files`, in the order they are shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable` and nothing is sent. Their names go under the message on a line of their own. */
+            /** @description Up to 20 files by `id` from `POST /v1/files`, in the order shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable`. Their names become the message's last line. */
             file_ids?: string[];
             /**
              * @default enqueue
@@ -13036,7 +13036,7 @@ export interface components {
                 path: string;
                 bytes: number | null;
                 /**
-                 * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: its place in the session is not known yet. `too_large`: over what the session keeps. `missing`: not there once the turn ended.
+                 * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
                  * @enum {string}
                  */
                 state: "ready" | "preparing" | "too_large" | "missing";
@@ -13254,7 +13254,7 @@ export interface components {
                 path: string;
                 bytes: number | null;
                 /**
-                 * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: its place in the session is not known yet. `too_large`: over what the session keeps. `missing`: not there once the turn ended.
+                 * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
                  * @enum {string}
                  */
                 state: "ready" | "preparing" | "too_large" | "missing";
@@ -14265,7 +14265,7 @@ export interface components {
                         path: string;
                         bytes: number | null;
                         /**
-                         * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: its place in the session is not known yet. `too_large`: over what the session keeps. `missing`: not there once the turn ended.
+                         * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
                          * @enum {string}
                          */
                         state: "ready" | "preparing" | "too_large" | "missing";
@@ -26315,7 +26315,7 @@ export interface components {
             topic_id: string | null;
             client_message_id: string;
             body: string;
-            /** @description The files that go with `message`, up to 20, by `id` from `POST /v1/files`, in the order they are shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable` and nothing is sent. Their names go under the message on a line of their own. */
+            /** @description Up to 20 files by `id` from `POST /v1/files`, in the order shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with `details.reason_code` `file_unavailable`. Their names become the message's last line. */
             file_ids?: string[];
         };
         PostDmMessageResponse: {

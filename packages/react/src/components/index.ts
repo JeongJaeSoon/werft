@@ -238,6 +238,7 @@ export {
   HandedFileCards,
   MessageFileCards,
   useAttaching,
+  withoutFileNames,
 } from "./session/attaching.tsx";
 export type { ClassifierNoteMessages } from "./session/classifier-note.tsx";
 export {

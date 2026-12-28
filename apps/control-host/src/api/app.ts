@@ -587,8 +587,7 @@ export async function* bodyAsItComes(
     if (context.req.raw.body) yield* context.req.raw.body;
   } catch {
     // The sender stopped, or went: nothing was kept.
-    throw new ApiHttpError(
-      408,
+    throw new SessionServiceError(
       "REQUEST_TIMEOUT",
       "Request body was not received in time",
     );

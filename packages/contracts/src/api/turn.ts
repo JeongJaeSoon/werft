@@ -169,7 +169,7 @@ export const turnSentFileSchema = z.object({
   bytes: z.number().int().nonnegative().nullable(),
   state: z.enum(HANDED_FILE_STATE_VALUES).meta({
     description:
-      "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: its place in the session is not known yet. `too_large`: over what the session keeps. `missing`: not there once the turn ended.",
+      "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.",
   }),
 });
 export type TurnSentFile = z.infer<typeof turnSentFileSchema>;

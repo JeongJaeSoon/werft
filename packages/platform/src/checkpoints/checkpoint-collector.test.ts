@@ -265,11 +265,16 @@ function collector(
   options: {
     maxRestoreFallbacks?: number;
     unversioned?: boolean;
-    files?: Parameters<typeof createCheckpointCollector>[0]["files"];
-  } = {},
+  } & Pick<
+    Parameters<typeof createCheckpointCollector>[0],
+    "files" | "handed" | "uploads"
+  > = {},
 ) {
+  const { files, handed, uploads } = options;
   return createCheckpointCollector({
-    ...(options.files === undefined ? {} : { files: options.files }),
+    ...(files && { files }),
+    ...(handed && { handed }),
+    ...(uploads && { uploads }),
     codecs: { [runtime.engine]: codec },
     collector: objects,
     objectProtection: options.unversioned ? "unversioned" : "locked",
@@ -668,6 +673,21 @@ describe("superseded revisions", () => {
     expect(await present(alike)).toBe(false);
   });
 
+  test("a file the agent handed over stays as it was then, when its revision goes", async () => {
+    const part = await transcriptPart(0);
+    const revision0 = await commit(0, "attempt-a", [part]);
+    const [manifest, , notes] = revision0.versions;
+    if (!manifest || !notes) throw new Error("no notes in the revision");
+    await commit(1, "attempt-a", [part]);
+    const handed = { objects: async () => [notes] };
+    await collector({ handed, maxRestoreFallbacks: 0 }).collectSession(
+      sessionId,
+      { dryRun: false },
+    );
+    expect(await present(manifest)).toBe(false);
+    expect(await present(notes)).toBe(true);
+  });
+
   test("a retained manifest that cannot be read leaves the whole session alone", async () => {
     const part = await transcriptPart(0);
     const revision0 = await commit(0, "attempt-a", [part]);
@@ -686,6 +706,63 @@ describe("superseded revisions", () => {
     });
     for (const entry of revision0.versions)
       expect(await present(entry)).toBe(true);
+  });
+});
+
+describe("uploads", () => {
+  /** One still the only copy of its file, one not, and the rows' own drop. */
+  async function uploads() {
+    const put = async (id: string) =>
+      versionOf(await upload(`uploads/workspace/${id}`, encode(id)));
+    const drops: boolean[] = [];
+    return {
+      waits: await put("waits"),
+      gone: await put("gone"),
+      drops,
+      store: {
+        dropUnsent: async ({ dryRun }: { dryRun: boolean }) => {
+          drops.push(dryRun);
+          return 0;
+        },
+        waiting: async (ids: readonly string[]) =>
+          new Set(ids.filter((id) => id === "waits")),
+      },
+    };
+  }
+
+  test("go but for those that are the only copy, and a dry run only counts them", async () => {
+    const { waits, gone, drops, store } = await uploads();
+    const { purgeUploads } = collector({ uploads: store });
+    expect(await purgeUploads({ dryRun: true })).toBe(1);
+    expect(await present(gone)).toBe(true);
+    expect(await purgeUploads({ dryRun: false })).toBe(1);
+    expect(await present(gone)).toBe(false);
+    expect(await present(waits)).toBe(true);
+    expect(drops).toEqual([true, false]);
+  });
+
+  test("are left alone, rows and all, where objects are not versioned", async () => {
+    const { gone, drops, store } = await uploads();
+    const unversioned = collector({ uploads: store, unversioned: true });
+    expect(await unversioned.purgeUploads({ dryRun: false })).toBe(0);
+    expect(await present(gone)).toBe(true);
+    expect(drops).toEqual([]);
+  });
+
+  test("one that came after the list was read stays, though no row named it then", async () => {
+    const { store } = await uploads();
+    let late: { key: string; version: string } | undefined;
+    const { purgeUploads } = collector({
+      uploads: {
+        ...store,
+        async dropUnsent() {
+          late = versionOf(await upload("uploads/workspace/late", encode("l")));
+          return 0;
+        },
+      },
+    });
+    await purgeUploads({ dryRun: false });
+    expect(late && (await present(late))).toBe(true);
   });
 });
 

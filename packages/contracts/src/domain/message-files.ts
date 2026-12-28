@@ -9,10 +9,10 @@ export const messageFileIdsSchema = z
   .array(turnFileIdSchema)
   .max(MESSAGE_FILES_MAX)
   .refine((ids) => new Set(ids).size === ids.length, {
-    message: "file_ids lists a file twice",
+    message: "Duplicate file",
   });
 
-export const FILE_IDS_DESCRIPTION = `The files that go with \`message\`, up to ${MESSAGE_FILES_MAX}, by \`id\` from \`POST /v1/files\`, in the order they are shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with \`details.reason_code\` \`file_unavailable\` and nothing is sent. Their names go under the message on a line of their own.`;
+export const FILE_IDS_DESCRIPTION = `Up to ${MESSAGE_FILES_MAX} files by \`id\` from \`POST /v1/files\`, in the order shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with \`details.reason_code\` \`file_unavailable\`. Their names become the message's last line.`;
 
 /** A file's name as its owner gave it: a label, never a path. */
 const messageFileNameSchema = z.string().min(1).max(255);
@@ -68,11 +68,10 @@ export function textWithFileNames(
   return `${text}${text.trim() === "" ? "" : "\n\n"}${MESSAGE_FILES_MARK} ${names.join(", ")}`;
 }
 
-const NAMES_LINE = new RegExp(
-  `(?:^|\\n\\n)${MESSAGE_FILES_MARK} [^\\n]*$`,
-  "u",
-);
-
 /** The writer's own words alone. */
 export const withoutFileNames = (text: string): string =>
-  text.replace(NAMES_LINE, "");
+  text.replace(
+    // Built here: at the top of the module it would stay in every bundle.
+    new RegExp(`(?:^|\\n\\n)${MESSAGE_FILES_MARK} [^\\n]*$`, "u"),
+    "",
+  );

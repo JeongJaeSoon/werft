@@ -39,6 +39,8 @@ import {
 } from "../../attachments.ts";
 import { useBlockText } from "../../blocks/text.ts";
 
+export { withoutFileNames } from "@werft-ai/contracts";
+
 const LOCALE_TAG = { ko: "ko-KR", en: "en-US", ja: "ja-JP" } as const;
 
 /** The server has not the files a message named: they are to go up again. */

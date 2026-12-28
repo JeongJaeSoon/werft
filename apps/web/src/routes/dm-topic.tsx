@@ -15,7 +15,6 @@ import type {
   ReadDmTopicResponse,
   SessionDetail,
 } from "@werft-ai/contracts";
-import { withoutFileNames } from "@werft-ai/contracts";
 import { sessionQuery } from "@werft-ai/core";
 import { useSessionTurns, useWerft } from "@werft-ai/react";
 import {
@@ -25,6 +24,7 @@ import {
   OPERATIONS_MESSAGES,
   shortSessionId,
   useFollowEnd,
+  withoutFileNames,
 } from "@werft-ai/react/components";
 import {
   Button,
