@@ -7,13 +7,15 @@
 # 1. Starts the `apps` stack (tests/e2e/run.sh's images and overlay) as the
 #    source project and runs two turns that each write to the workspace
 #    through a real Claude Code, then pauses: the worker checkpoints and goes.
+#    The turns' model calls are set back to an old day and moved to the bucket.
 # 2. Stops the writers, takes scripts/backup.sh, and removes the source
 #    project and every container, network and volume its scheduler made, so
 #    nothing but the backup carries the session over.
 # 3. scripts/restore.sh into a new project, scripts/verify-restore.sh, then
 #    starts the same apps on it (restore override on top, same images) and
 #    resumes the session through the public API as the source's first owner,
-#    whose account is in the restored database too.
+#    whose account is in the restored database too. The moved model calls must
+#    read as they did on the source.
 # 4. The new worker must restore the checkpoint and continue the same Claude
 #    session: the resumed turn reads back what turns 1 and 2 wrote, exactly
 #    once; the fake Messages API sees only the new prompt asked, with the two
@@ -250,6 +252,36 @@ checkpoint_rows "$project" "$session" >"$out/checkpoints-source.txt"
 manifest "$project" "$session" "$revision" >"$out/manifest-source.json"
 jq -e . "$out/manifest-source.json" >/dev/null || fail "source manifest is not JSON"
 
+# The session's model calls, set back to an old day and moved to the bucket by
+# the archive job, are read there from now on.
+old_day="$(jq -rn 'now - 40 * 86400 | todate[:10]')"
+old_next="$(jq -rn 'now - 39 * 86400 | todate[:10]')"
+# moved_calls <file>: the day's list, as the source's first owner reads it.
+moved_calls() {
+  curl -sS --fail-with-body -H "Cookie: $(owner_cookie)" \
+    "${E2E_API_URL}/v1/usage/model-calls?scope=all&period=30d&from=${old_day}T00:00:00Z&to=${old_next}T00:00:00Z" |
+    jq -S . >"$1"
+  jq -e --arg s "$session" '.items | length > 0 and all(.session_id == $s)' "$1" >/dev/null \
+    || fail "the model calls of ${old_day} are not told: $(cat "$1")"
+}
+psql_in "$project" -c "SET session_replication_role = replica" \
+  -c "UPDATE model_calls SET ended_at = '${old_day} 12:00+00', recorded_at = '${old_day} 12:00+00' WHERE session_id = '${session}'" \
+  -c "UPDATE turns SET created_at = '${old_day} 11:00+00' WHERE session_id = '${session}'" \
+  -c "INSERT INTO installation_config (key, value) VALUES ('session_archive_after_days', '30'), ('session_archive_dry_run', 'false')
+    ON CONFLICT (key) DO UPDATE SET value = excluded.value" </dev/null
+# The reconciler adds a day up and counts it again before it may move.
+for _ in $(seq 60); do
+  [ "$(psql_in "$project" -Atc "SELECT checked FROM model_call_added_days WHERE day = '${old_day}'" </dev/null)" != t ] || break
+  sleep 5
+done
+moved_calls "$out/calls-in-database.json"
+src exec -T maintenance bun run apps/control-host/src/cli/session-archive.ts </dev/null >"$out/archive.log" 2>&1 \
+  || { cat "$out/archive.log" >&2; fail "the archive job"; }
+[ "$(psql_in "$project" -Atc "SELECT count(*) FROM model_calls WHERE session_id = '${session}'" </dev/null)" = 0 ] \
+  || { cat "$out/archive.log" >&2; fail "the old model calls did not move"; }
+moved_calls "$out/calls-moved.json"
+diff "$out/calls-in-database.json" "$out/calls-moved.json" >&2 || fail "the old model calls read otherwise once moved"
+
 # --- 2. backup, then remove the source --------------------------------------
 src stop api scheduler reconciler maintenance >/dev/null 2>&1
 # `paused` commits while the worker is still releasing; give it time to exit.
@@ -306,6 +338,13 @@ dst up -d --no-build >"$out/up-restored.log" 2>&1 || { tail -50 "$out/up-restore
 
 # --- 4. resume on a new worker ------------------------------------------------
 api_env dst
+for _ in $(seq 60); do
+  ! curl -sf -o /dev/null "${E2E_API_URL}/readyz" || break
+  sleep 2
+done
+moved_calls "$out/calls-restored.json"
+diff "$out/calls-moved.json" "$out/calls-restored.json" >&2 || fail "the moved model calls read otherwise once restored"
+pass "the $(jq '.items | length' "$out/calls-restored.json") model calls moved to the bucket read the same on the restored project"
 step resume "$session" >"$out/resume.json"
 note "resumed turn: $(jq -c '.turn | {turn_id, status, checkpoint_revision}' "$out/resume.json"), cat: $(jq -r .cat_output "$out/resume.json")"
 note "restored model calls: $(jq -c '[.model_calls[] | {spec_id, step, history}]' "$out/resume.json")"

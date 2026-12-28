@@ -109,6 +109,7 @@ export async function summarizeTurn(
     isCutOffTurnReason(row.terminalReason) &&
     (await cutRequestTrace(db, row)) !== null;
   return {
+    agentId,
     askedByUserId,
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
     slackBot:

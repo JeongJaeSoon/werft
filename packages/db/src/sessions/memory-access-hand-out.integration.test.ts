@@ -153,7 +153,9 @@ function gatewayAt(
   const served =
     place === undefined
       ? memoryOf()
-      : createMemoryService(createMemoryStoreWith(db, readers, "disabled"));
+      : createMemoryService(
+          createMemoryStoreWith(db, readers, "disabled", async () => {}),
+        );
   return testWorkerGateway(db, CATALOG, {
     ...(memory ? { memory: served } : {}),
     ...(place === undefined

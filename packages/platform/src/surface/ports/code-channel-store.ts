@@ -3,6 +3,7 @@ import type {
   CodeChannelRefusal,
   UserLocale,
 } from "@werft-ai/contracts";
+import type { StoredSourceSet } from "../../conversations/index.ts";
 import type { SurfaceOutboxKind } from "../../ports/surface-outbox-store.ts";
 import type { SurfaceToldPlace } from "./told-place.ts";
 
@@ -106,18 +107,32 @@ export type CodeChannelAudience = {
   toOrigin: boolean;
 };
 
-export type CodeChannelPullRequest = CodeChannelPlace & {
-  channelId: string;
-  linkId: string;
-  /** What decides whether the session, told of other channels, may speak there. */
-  told: SurfaceToldPlace | null;
-  url: string;
-  repository: string;
-  number: number;
-  state: "open" | "merged" | "closed";
-  /** What `pullRequestShown` is told once Slack shows it. */
-  shows: string;
+type PullRequestLink = { url: string; repository: string; number: number };
+
+export type CodeChannelUnsaid = {
+  /**
+   * What the work's last turn before the move said, when no place was ever
+   * given it: a turn asked meanwhile had held it back.
+   */
+  result: {
+    turnId: number;
+    sources: StoredSourceSet | null;
+    events: { payload: unknown }[];
+  } | null;
+  /** The work's newest pull request. */
+  pullRequest: PullRequestLink | null;
 };
+
+export type CodeChannelPullRequest = CodeChannelPlace &
+  PullRequestLink & {
+    channelId: string;
+    linkId: string;
+    /** What decides whether the session, told of other channels, may speak there. */
+    told: SurfaceToldPlace | null;
+    state: "open" | "merged" | "closed";
+    /** What `pullRequestShown` is told once Slack shows it. */
+    shows: string;
+  };
 
 export interface CodeChannelStore {
   /** Keeps a person's ask, or says why the work stays in its thread. */
@@ -160,9 +175,12 @@ export interface CodeChannelStore {
   endTold(id: CodeChannelId): Promise<CodeChannelEndTold>;
   /**
    * Queues the last answer for the origin thread, again after one Slack did
-   * not take. False when the work gave none, or its last one went there.
+   * not take. False when the work gave none there, or its last one went to the
+   * thread. What a turn that only asked for the move was answered is none.
    */
   queueResult(id: CodeChannelId): Promise<boolean>;
+  /** What is left to tell of finished work that `queueResult` queued none of. */
+  unsaidOfEnd(id: CodeChannelId): Promise<CodeChannelUnsaid>;
   archived(id: CodeChannelId): Promise<void>;
   /**
    * Channels whose conversation an admin hid and the primary owner deleted,

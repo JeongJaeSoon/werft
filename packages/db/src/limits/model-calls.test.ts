@@ -680,7 +680,11 @@ describe("calls nothing said the end of", () => {
       checked: true,
     });
     const move = () =>
-      archiveModelCalls(db, memoryBucket(), { afterDays: 30, dryRun: false });
+      archiveModelCalls(db, memoryBucket(), {
+        afterDays: 30,
+        dryRun: false,
+        unread: async () => undefined,
+      });
 
     expect(await move()).toMatchObject({ calls: 0, failed: 0 });
 

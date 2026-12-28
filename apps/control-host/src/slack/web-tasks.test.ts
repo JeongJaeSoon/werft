@@ -1,0 +1,812 @@
+// What a web DM message's turn does with work it finds, as the console and the
+// Slack role wire it: the message taken with its files, its turn queued, leased,
+// decided and ended by the real stores, and its task judged by the real policy
+// and made by the real session service. The engine is a stand-in.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import {
+  clientMessageIdSchema,
+  type DmMessage,
+  scopesForRole,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import { teamPerson } from "@werft-ai/db/testing/people";
+import { setWaitBudget } from "@werft-ai/db/testing/waits";
+import {
+  clockOfConversationTurn,
+  clockOfSessionTurn,
+} from "@werft-ai/db/turn-clock";
+import {
+  callerFor,
+  createConversationCalls,
+  createDirectMessageWriteService,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { installedRuntimeKinds } from "../api/catalog-config.ts";
+import { createWebInputConversationTurns } from "../api/conversation-runtime.ts";
+import { hidingBy } from "../testing/handoffs.ts";
+import {
+  type HeldTurn,
+  REPLY,
+  SPAWN,
+  type WokenTurnWorld,
+  wokenTurnWorld,
+} from "../testing/woken-turns.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
+
+let w: WokenTurnWorld;
+let me: string;
+
+beforeAll(async () => {
+  w = await wokenTurnWorld(await migratedPGlite());
+}, 60_000);
+
+afterAll(async () => {
+  await w.client.close();
+});
+
+const callerOf = (userId: string) =>
+  callerFor(
+    {
+      kind: "user",
+      id: userId,
+      workspace_id: w.world.workspaceId,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    randomUUID(),
+  );
+
+const files = () => schema.createPostgresMessageFiles(w.db);
+
+async function uploaded(name: string, userId = me): Promise<string> {
+  const id = randomUUID().replaceAll("-", "");
+  await files().add({
+    id,
+    workspaceId: w.world.workspaceId,
+    userId,
+    name,
+    bytes: 10,
+    sha256: "a".repeat(64),
+  });
+  return id;
+}
+
+/** The DM's writes as the console's routes make them. */
+function writes() {
+  const { db } = w;
+  const agents = schema.createPostgresAgentStore(db);
+  return createDirectMessageWriteService({
+    authorization: wireAuthorization({
+      db,
+      apiUrl: "http://slack.invalid/api",
+      appStore: {} as never,
+      secrets: () => ({}) as never,
+      logger: w.logger,
+    }).authorization,
+    agents,
+    usage: schema.createDatabaseAgentAuthority(db),
+    conversations: schema.createPostgresConversationStore(db),
+    dms: schema.createPostgresDirectMessageReadStore(db),
+    inputs: schema.createPostgresConversationInputStore(db),
+    files: files(),
+    turns: createWebInputConversationTurns({
+      calls: createConversationCalls({
+        store: schema.createPostgresConversationCalls(db),
+        catalog: w.catalog,
+      }),
+      queue: schema.createPostgresConversationTurnQueue(db, w.secretKey),
+      agents,
+      rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },
+      catalog: w.catalog,
+      runtimeKinds: installedRuntimeKinds,
+    }),
+    drafts: schema.createPostgresWebTaskDrafts(db),
+  });
+}
+
+function post(
+  body: string,
+  fileIds: string[] = [],
+  topicId: string | null = null,
+  timeZone?: string,
+) {
+  const request = async () => ({
+    topic_id: topicId as never,
+    client_message_id: clientMessageIdSchema.parse(`web-${randomUUID()}`),
+    body,
+    file_ids: fileIds,
+  });
+  return writes().post(callerOf(me), w.world.agentId, request, timeZone);
+}
+
+type Read = {
+  open: boolean;
+  messages: (DmMessage & { session_ids: string[] })[];
+};
+
+/** The person's DM as the console reads it, oldest first. */
+const dm = async () => (await dmRead()).messages;
+
+async function dmRead(): Promise<Read> {
+  const reads = schema.createPostgresDirectMessageReadStore(w.db);
+  const conversationId = await reads.dmConversation({
+    workspaceId: w.world.workspaceId,
+    agentId: w.world.agentId,
+    personUserId: me,
+  });
+  if (conversationId === null) return { open: false, messages: [] };
+  return (await reads.messages({
+    workspaceId: w.world.workspaceId,
+    conversationId,
+    limit: 50,
+  } as never)) as never;
+}
+
+const sessionOf = async (id: string | undefined) =>
+  (
+    await w.client.query<{
+      title: string;
+      scope: string;
+      created_by_user_id: string;
+      message: string;
+      files: string[];
+      links: number;
+    }>(
+      `SELECT s.title, s.created_by_user_id, t.message,
+         (SELECT scope FROM session_shares sh WHERE sh.session_id = s.id) AS scope,
+         (SELECT array_agg(f.name ORDER BY f.position) FROM message_files f
+           WHERE f.session_id = s.id AND f.turn_sequence = 1) AS files,
+         (SELECT count(*)::int FROM session_links l
+           WHERE l.session_id = s.id) AS links
+       FROM sessions s JOIN turns t ON t.session_id = s.id AND t.sequence = 1
+       WHERE s.id = $1`,
+      [id],
+    )
+  ).rows[0];
+
+const sessions = async () =>
+  (await w.client.query("SELECT 1 FROM sessions")).rows.length;
+
+/** The folders whose files the turn was handed; `null`: not kept. */
+const handed = (turnId: string, folderIds: string[] | null) =>
+  w.client.query(
+    "UPDATE conversation_turns SET memory_folder_ids = $2 WHERE id = $1",
+    [turnId, folderIds],
+  );
+
+/** As a turn is taken for an agent whose memory holds no file. */
+const noMemory = (held: HeldTurn) => handed(held.turnId, []);
+
+/** A new member of the agent's team for the test, and a clean budget. */
+async function someone() {
+  me = await teamPerson(w.db, w.world.workspaceId);
+  await setWaitBudget(w.db, w.world as never, 10);
+}
+
+test("a task a message with files asks for opens a session its person alone sees, with the message and its files as its first turn", async () => {
+  await someone();
+  const report = await uploaded("매출.xlsx");
+  const notes = await uploaded("notes.txt");
+  await post("이 파일을 정리해 줘", [report, notes]);
+  const { turn } = await w.runNext(SPAWN, noMemory);
+  expect(turn.input.text).toBe(
+    "이 파일을 정리해 줘\n\n📎 매출.xlsx, notes.txt",
+  );
+  expect(turn.decision_tools).toEqual(["reply", "spawn_task", "no_reply"]);
+  expect(turn.tasks_read_files).toBe(true);
+  // Nothing is a session's yet: the files wait with the message.
+  expect((await dm()).at(-1)).toMatchObject({
+    session_ids: [],
+    files: [{ name: "매출.xlsx" }, { name: "notes.txt" }],
+  });
+  // The console reads on until the session it is to show is there.
+  expect((await dmRead()).open).toBe(true);
+
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 1 });
+  expect((await dmRead()).open).toBe(false);
+  const [message] = (await dm()).slice(-1);
+  expect(message?.turns).toMatchObject([{ decision: "spawn_task" }]);
+  expect(message?.turns[0]?.task_refused).toBeUndefined();
+  expect(message?.session_ids).toHaveLength(1);
+  const session = await sessionOf(message?.session_ids[0]);
+  expect(session).toMatchObject({
+    scope: "private",
+    created_by_user_id: me,
+    files: ["매출.xlsx", "notes.txt"],
+    links: 0,
+  });
+  expect(session?.message).toStartWith(
+    "이 파일을 정리해 줘\n\n📎 매출.xlsx, notes.txt\n\n",
+  );
+  expect(session?.message).toContain("Goal: fix the red check");
+
+  // Ended once: another pass opens nothing more.
+  const before = await sessions();
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 0 });
+  expect(await sessions()).toBe(before);
+});
+
+test("a file sent in an earlier message of the topic goes with the task a later one asks for, and once", async () => {
+  await someone();
+  const first = await post("", [await uploaded("early.csv")]);
+  await w.runNext(REPLY, noMemory);
+  await w.endings();
+  await post("그 파일을 요약해 줘", [], first.topic_id);
+  await w.runNext(SPAWN, noMemory);
+  await w.endings();
+  await post("다시 해 줘", [], first.topic_id);
+  await w.runNext(SPAWN);
+  await w.endings();
+  const [, asked, again] = await dm();
+  const session = await sessionOf(asked?.session_ids[0]);
+  expect(session?.files).toEqual(["early.csv"]);
+  // The whole topic is the person's own: what was made of it goes too.
+  expect(session?.message).toContain("Goal: fix the red check");
+  expect((await sessionOf(again?.session_ids[0]))?.files).toBeNull();
+});
+
+test("a message's turn and the session it opens are on the zone its browser sent, and on the person's where it sent none", async () => {
+  await someone();
+  const person = {
+    person: {
+      workspaceId: w.world.workspaceId,
+      agentId: w.world.agentId,
+      askedBy: { kind: "user", id: me },
+    },
+  };
+  /** The clock of the message's turn, and of its session's first. */
+  const clocksOf = async (topicId: string | null, zone?: string) => {
+    const { topic_id } = await post("오늘 일정을 정리해 줘", [], topicId, zone);
+    const { turnId } = await w.runNext(SPAWN);
+    const conversation = await clockOfConversationTurn(w.db, turnId);
+    await w.endings();
+    const sessionId = (await dm()).at(-1)?.session_ids[0] ?? "";
+    return {
+      topic_id,
+      clocks: [
+        conversation,
+        await clockOfSessionTurn(w.db, { sessionId, turnId: "1" }),
+      ],
+    };
+  };
+  const tokyo = { timeZone: "Asia/Tokyo" };
+  const { topic_id, clocks } = await clocksOf(null, "Asia/Tokyo");
+  expect(clocks).toEqual([tokyo, tokyo]);
+  expect((await clocksOf(topic_id)).clocks).toEqual([person, person] as never);
+});
+
+test("[보안] what a turn made of Slack's messages stays out of the session it opens: the request goes alone", async () => {
+  await someone();
+  await post("그 채널에서 본 대로 해 줘");
+  const { turnId } = await w.runNext(SPAWN, noMemory);
+  await w.client.query(
+    "UPDATE conversation_turns SET sources = $2 WHERE id = $1",
+    [
+      turnId,
+      {
+        direct: [{ team_id: "T0TEAM", channel_id: "C0READ", ts: "1700.0001" }],
+        inherited: [],
+      },
+    ],
+  );
+  await w.endings();
+  const [message] = (await dm()).slice(-1);
+  expect((await sessionOf(message?.session_ids[0]))?.message).toBe(
+    "그 채널에서 본 대로 해 줘",
+  );
+});
+
+/** What the topic's first turn saw besides the person's own message. */
+const SEEN: [string, (turn: HeldTurn) => Promise<unknown>][] = [
+  [
+    "a message in Slack",
+    ({ turnId }) =>
+      schema.createPostgresConversationReadToolStore(w.db).addDirectSources(
+        turnId,
+        [
+          {
+            inputId: null,
+            place: { teamId: "T0TEAM", channelId: "C0READ", ts: "1700.0001" },
+          },
+        ],
+        [],
+      ),
+  ],
+  [
+    "more than its sources list",
+    ({ turnId }) =>
+      w.client.query(
+        `UPDATE conversation_turns
+         SET sources = sources || '{"overflow": true}' WHERE id = $1`,
+        [turnId],
+      ),
+  ],
+  [
+    "what a tool read, which tells no source",
+    (held) =>
+      schema
+        .createPostgresConversationReadToolStore(w.db)
+        .admit({ ...held, tool: "list_open_tasks", now: new Date() } as never),
+  ],
+  [
+    "a file of the agent's memory, deleted since",
+    ({ turnId }) => handed(turnId, [randomUUID()]),
+  ],
+  ["memory its turn does not name", ({ turnId }) => handed(turnId, null)],
+  [
+    "a channel",
+    ({ turnId }) =>
+      w.client.query(
+        `INSERT INTO conversation_turn_channel_reads
+           (turn_id, team_id, channel_id, method, posts)
+         VALUES ($1, 'T0TEAM', 'C0READ', 'history', 0)`,
+        [turnId],
+      ),
+  ],
+  [
+    "that it was called in Slack too",
+    ({ turnId }) =>
+      w.client.query(
+        `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+           channel_id, ts, kind, conversation_turn_id)
+         VALUES ($1, $2, 'T0TEAM', 'D0PERSON', $3, 'mention', $4)`,
+        [w.world.workspaceId, w.world.agentId, w.nextTs(), turnId],
+      ),
+  ],
+  [
+    "another topic of its DM, written in Slack",
+    ({ turnId }) =>
+      w.client.query(
+        `WITH topic AS (
+           INSERT INTO conversation_topics (id, workspace_id, agent_id,
+             conversation_id, conversation_kind)
+           SELECT gen_random_uuid(), t.workspace_id, t.agent_id,
+             t.conversation_id, t.conversation_kind
+           FROM conversation_turns ct
+           JOIN conversation_topics t ON t.id = ct.topic_id
+           WHERE ct.id = $1
+           RETURNING *
+         )
+         INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+           seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+           requester_id, body, buffer_expires_at)
+         SELECT gen_random_uuid(), workspace_id, agent_id, id, 1, 'T0TEAM',
+           'D0PERSON', $2, 'slack_user', 'U0POSTER', '가나상사',
+           now() + interval '10 minutes' FROM topic`,
+        [turnId, w.nextTs()],
+      ),
+  ],
+];
+test.each(SEEN)(
+  "a session holds the person's own words alone once a turn of the topic saw %s",
+  async (_, sees) => {
+    await someone();
+    const first = await post("그 채널에 뭐라고 올라왔는지 알려 줘");
+    await w.runNext(
+      {
+        tool: "reply",
+        body: "합병 상대는 가나상사",
+        reason: "it is what was asked",
+      },
+      async (held) => {
+        await noMemory(held);
+        await sees(held);
+      },
+    );
+    await w.endings();
+    // One more in between, which saw it in that answer alone.
+    await post("짧게 말해 줘", [], first.topic_id);
+    await w.runNext(
+      {
+        tool: "reply",
+        body: "가나상사",
+        reason: "it is what was asked",
+      },
+      noMemory,
+    );
+    await w.endings();
+    await post("그럼 그대로 진행해 줘", [], first.topic_id);
+    await w.runNext(
+      { ...SPAWN, goal: "가나상사 자료를 만든다" } as never,
+      noMemory,
+    );
+    await w.endings();
+    const [message] = (await dm()).slice(-1);
+    const sessionId = message?.session_ids[0];
+    expect((await sessionOf(sessionId))?.message).toBe("그럼 그대로 진행해 줘");
+    const { rows } = await w.client.query(
+      "SELECT to_jsonb(s)::text AS kept FROM sessions s WHERE id = $1",
+      [sessionId],
+    );
+    expect(JSON.stringify(rows)).not.toContain("가나상사");
+  },
+);
+
+test("a session holds the person's own words alone where the agent has a memory", async () => {
+  await someone();
+  const file = randomUUID();
+  await w.client.query(
+    `INSERT INTO memory_documents (id, workspace_id, scope, agent_id, path, state)
+     VALUES ($1, $2, 'agent', $3, 'notes.md', 'quarantined')`,
+    [file, w.world.workspaceId, w.world.agentId],
+  );
+  await post("이 파일을 정리해 줘");
+  await w.runNext(SPAWN, noMemory);
+  await w.endings();
+  await w.client.query("DELETE FROM memory_documents WHERE id = $1", [file]);
+  const [message] = (await dm()).slice(-1);
+  expect((await sessionOf(message?.session_ids[0]))?.message).toBe(
+    "이 파일을 정리해 줘",
+  );
+});
+
+test("[보안] a message whose topic was hidden before its task opened opens none", async () => {
+  await someone();
+  const { topic_id } = await post("이 파일을 읽어 줘", [
+    await uploaded("hidden.csv"),
+  ]);
+  const { turnId } = await w.runNext(SPAWN);
+  await hidingBy(w.db, w.world.workspaceId, w.admin).hide(topic_id);
+  const before = await sessions();
+  await w.endings();
+  expect(await sessions()).toBe(before);
+  const { rows } = await w.client.query(
+    "SELECT task_effect, task_refused FROM conversation_turns WHERE id = $1",
+    [turnId],
+  );
+  expect(rows).toEqual([{ task_effect: "voided", task_refused: null }]);
+});
+
+test("[보안] a person's files never go with another's message, nor twice with their own", async () => {
+  await someone();
+  const theirs = await uploaded(
+    "theirs.csv",
+    await teamPerson(w.db, w.world.workspaceId),
+  );
+  const mine = await uploaded("mine.csv");
+  const refused = {
+    code: "REQUEST_STALE",
+    details: { reason_code: "file_unavailable" },
+  };
+  await expect(post("read it", [theirs])).rejects.toMatchObject(refused);
+  await expect(post("read it", [mine, theirs])).rejects.toMatchObject(refused);
+  expect(await dm()).toEqual([]);
+  await post("read it", [mine]);
+  await expect(post("again", [mine])).rejects.toMatchObject(refused);
+  expect(await dm()).toHaveLength(1);
+  await w.runNext(REPLY);
+  await w.endings();
+});
+
+const READ_POST = {
+  team_id: "T0TEAM",
+  channel_id: "C0READ",
+  ts: "1700.0001",
+};
+const DRAFTED = "가나상사 자료를 만든다\n\n자료가 있다";
+
+const [, seesPost] = SEEN[0] as (typeof SEEN)[number];
+
+/**
+ * A topic whose first answer was made of a message in Slack, and whose next
+ * message leaves the task to that answer.
+ */
+async function draftedTask(
+  folderIds: string[] | null = [],
+  sees: (held: HeldTurn) => Promise<unknown> = seesPost,
+) {
+  await someone();
+  const first = await post("그 채널에 뭐라고 올라왔는지 알려 줘");
+  await w.runNext(REPLY, async (held) => {
+    await sees(held);
+    await handed(held.turnId, folderIds);
+  });
+  await w.endings();
+  await post("그럼 그대로 진행해 줘", [], first.topic_id);
+  const { turnId } = await w.runNext(
+    {
+      ...SPAWN,
+      goal: "가나상사 자료를 만든다",
+      done_when: "자료가 있다",
+      unclear: true,
+    } as never,
+    noMemory,
+  );
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 0 });
+  return turnId;
+}
+
+const start = (turnId: string, draft: string, text = draft, userId = me) =>
+  writes().startTaskDraft(
+    callerOf(userId),
+    w.world.agentId,
+    turnId as never,
+    async () => ({ draft, text }),
+  );
+
+const newest = async () => (await dm()).at(-1);
+const CHANGED = {
+  code: "REVISION_CONFLICT",
+  details: { reason_code: "task_draft_changed" },
+};
+
+test("a task its person's own words do not say waits as a draft, and the text they start is the session's word for word", async () => {
+  const before = await sessions();
+  const turnId = await draftedTask();
+  expect(await sessions()).toBe(before);
+  // It waits on the person: nothing more is on its way.
+  expect((await dmRead()).open).toBe(false);
+  const shown = await newest();
+  expect(shown?.session_ids).toEqual([]);
+  expect(shown?.turns[0]).toMatchObject({
+    decision: "spawn_task",
+    task_draft: { text: DRAFTED, repository: null, state: "open" },
+  });
+  // However many passes go by.
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 0 });
+  expect(await sessions()).toBe(before);
+
+  expect(await start(turnId, DRAFTED)).toEqual({ state: "accepted" });
+  expect(await dmRead()).toMatchObject({ open: true });
+  expect((await newest())?.turns[0]?.task_draft?.state).toBe("accepted");
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 1 });
+
+  const opened = await newest();
+  expect(opened?.turns[0]?.task_draft).toBeUndefined();
+  const sessionId = opened?.session_ids[0];
+  expect(await sessionOf(sessionId)).toMatchObject({
+    message: DRAFTED,
+    scope: "private",
+  });
+  // Accepted, it still came from there.
+  const { rows } = await w.client.query<{ sources: unknown }>(
+    "SELECT sources FROM turns WHERE session_id = $1",
+    [sessionId],
+  );
+  expect(JSON.stringify(rows)).toContain(`"ts":"${READ_POST.ts}"`);
+  // The same press again opens no other.
+  expect(await start(turnId, DRAFTED)).toEqual({ state: "accepted" });
+  await w.endings();
+  expect(await sessions()).toBe(before + 1);
+});
+
+test("a draft starts as its person changed it, and only the one they were shown, once", async () => {
+  const turnId = await draftedTask();
+  await expect(start(turnId, `${DRAFTED} `)).rejects.toMatchObject(CHANGED);
+  expect((await newest())?.turns[0]?.task_draft?.state).toBe("open");
+
+  const mine = "다라상사 자료를 만든다.  \n끝나면 알려 줘 ";
+  await start(turnId, DRAFTED, mine);
+  await expect(start(turnId, DRAFTED)).rejects.toMatchObject(CHANGED);
+  // A pass that had read the turn before it was started ends after that.
+  await schema
+    .createPostgresMentionTurnStatuses(w.db)
+    .confirmReset(turnId as never);
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 1 });
+  const session = await sessionOf((await newest())?.session_ids[0]);
+  expect(session?.message).toBe(mine);
+});
+
+test("[보안] a draft is its own person's to start, whether or not another member has a DM with the agent", async () => {
+  const turnId = await draftedTask();
+  const mine = me;
+  const other = await teamPerson(w.db, w.world.workspaceId);
+  const refused = { code: "NOT_FOUND" };
+  await expect(start(turnId, DRAFTED, DRAFTED, other)).rejects.toMatchObject(
+    refused,
+  );
+  me = other;
+  await post("안녕");
+  await w.runNext(REPLY, noMemory);
+  await w.endings();
+  await expect(start(turnId, DRAFTED)).rejects.toMatchObject(refused);
+  me = mine;
+  expect((await newest())?.turns[0]?.task_draft?.state).toBe("open");
+});
+
+test("[보안] a draft is not shown where a turn of the topic read a channel no longer told of", async () => {
+  await draftedTask([], async (held) => {
+    await seesPost(held);
+    await w.client.query(
+      `INSERT INTO conversation_turn_channel_reads
+         (turn_id, team_id, channel_id, method, posts)
+       VALUES ($1, 'T0TEAM', 'C0READ', 'history', 1)`,
+      [held.turnId],
+    );
+  });
+  const turn = (await newest())?.turns[0];
+  expect(turn?.task_draft).toBeUndefined();
+  expect(turn?.task_refused).toBe("unclear");
+});
+
+test("a task its turn ended without opening is told as failed, asked for or started from a draft", async () => {
+  /** As a Slack role that knows nothing of these tasks ends a turn. */
+  const ended = (turnId: string) =>
+    w.client.query(
+      "UPDATE conversation_turns SET slack_status_reset_at = now() WHERE id = $1",
+      [turnId],
+    );
+  const before = await sessions();
+  await someone();
+  await post("이 파일을 정리해 줘");
+  const { turnId } = await w.runNext(SPAWN, noMemory);
+  await ended(turnId);
+  const drafted = async () => {
+    const id = await draftedTask();
+    await start(id, DRAFTED);
+    await ended(id);
+  };
+  for (const make of [async () => {}, drafted]) {
+    await make();
+    expect(await w.endings()).toMatchObject({ failed: 0, spawned: 0 });
+    const { open, messages } = await dmRead();
+    expect(open).toBe(false);
+    const turn = messages.at(-1)?.turns[0];
+    expect(turn).toMatchObject({ task_refused: "failed" });
+    expect(turn?.task_draft).toBeUndefined();
+  }
+  expect(await sessions()).toBe(before);
+});
+
+test("[보안] a draft of a hidden topic can no longer be started", async () => {
+  const turnId = await draftedTask();
+  const { rows } = await w.client.query<{ topic_id: string }>(
+    "SELECT topic_id FROM conversation_turns WHERE id = $1",
+    [turnId],
+  );
+  const hiding = hidingBy(w.db, w.world.workspaceId, w.admin);
+  await hiding.hide(rows[0]?.topic_id as never);
+  await expect(start(turnId, DRAFTED)).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+});
+
+test("a message read for a draft and deleted since takes the draft back, before it is started and after", async () => {
+  const mark = () =>
+    w.client.query(
+      `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+         deleted_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [w.world.workspaceId, ...Object.values(READ_POST)],
+    );
+  const unmark = () => w.client.query("DELETE FROM deleted_sources");
+  const before = await sessions();
+  const unstarted = await draftedTask();
+  await mark();
+  const taken = (await newest())?.turns[0];
+  expect(taken?.task_draft).toBeUndefined();
+  expect(taken?.task_refused).toBe("unclear");
+  await expect(start(unstarted, DRAFTED)).rejects.toMatchObject(CHANGED);
+  await unmark();
+
+  const started = await draftedTask();
+  await start(started, DRAFTED);
+  await mark();
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 0 });
+  await unmark();
+  expect((await newest())?.turns[0]).toMatchObject({ task_refused: "unclear" });
+  expect(await sessions()).toBe(before);
+});
+
+test("a Slack message kept beside the topic's turns is among what a draft is made of", async () => {
+  const [, beside] = SEEN.at(-1) as (typeof SEEN)[number];
+  const turnId = await draftedTask([], beside);
+  const { rows } = await w.client.query<{ kept: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM conversation_inputs i
+       JOIN conversation_topics t ON t.id = i.topic_id
+       JOIN conversation_turns ct ON ct.conversation_id = t.conversation_id
+       JOIN web_task_drafts d ON d.turn_id = ct.id
+       WHERE ct.id = $1 AND i.client_message_id IS NULL
+         AND d.sources::text LIKE '%' || i.slack_ts || '%') AS kept`,
+    [turnId],
+  );
+  expect(rows).toEqual([{ kept: true }]);
+});
+
+test("a draft is not shown where a turn's sources are not all listed", async () => {
+  const [, more] = SEEN[1] as (typeof SEEN)[number];
+  const turnId = await draftedTask([], more);
+  expect((await newest())?.turns[0]).toMatchObject({ task_refused: "unclear" });
+  await expect(start(turnId, DRAFTED)).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+});
+
+test("a draft is shown only where a new session reads for itself the memory its turns were handed", async () => {
+  const {
+    rows: [folders],
+  } = await w.client.query<{ everyone: string; channel: string }>(
+    `WITH made AS (
+       INSERT INTO memory_folders (workspace_id, agent_id, kind, key,
+         slack_team_id, channel_id)
+       VALUES ($1, $2, 'everyone', 'everyone', NULL, NULL),
+         ($1, $2, 'channel', 'channel:T0TEAM:C0READ', 'T0TEAM', 'C0READ')
+       RETURNING id, kind)
+     SELECT (SELECT id FROM made WHERE kind = 'everyone') AS everyone,
+       (SELECT id FROM made WHERE kind = 'channel') AS channel`,
+    [w.world.workspaceId, w.world.agentId],
+  );
+  if (folders === undefined) throw new Error("no folder was made");
+  await w.client.query(
+    "UPDATE agents SET memory_access = 'read_write' WHERE id = $1",
+    [w.world.agentId],
+  );
+  // No one from outside is heard here: the turns read no message in Slack.
+  const nothing = async () => undefined;
+  await draftedTask([folders.everyone], nothing);
+  expect((await newest())?.turns[0]?.task_draft?.state).toBe("open");
+  for (const seen of [[folders.everyone, folders.channel], null]) {
+    await draftedTask(seen, nothing);
+    const turn = (await newest())?.turns[0];
+    expect(turn?.task_draft).toBeUndefined();
+    expect(turn?.task_refused).toBe("unclear");
+  }
+
+  // Nor where a session of the DM was handed what a new one does not read.
+  for (const [folder, state] of [
+    [folders.everyone, "open"],
+    [folders.channel, undefined],
+  ] as const) {
+    await someone();
+    await post("이 파일을 정리해 줘");
+    await w.runNext(SPAWN, noMemory);
+    await w.endings();
+    const sessionId = (await newest())?.session_ids[0];
+    await w.client.query(
+      `UPDATE turns SET started_at = now(), memory_access = 'read_write',
+         memory_folder_ids = $2 WHERE session_id = $1`,
+      [sessionId, [folder]],
+    );
+    await post("그럼 그대로 진행해 줘");
+    await w.runNext({ ...SPAWN, unclear: true } as never, noMemory);
+    await w.endings();
+    expect((await newest())?.turns[0]?.task_draft?.state).toBe(state as never);
+  }
+});
+
+const REFUSALS: [string, string, () => Promise<unknown>][] = [
+  ["a budget of 0", "budget", () => setWaitBudget(w.db, w.world as never, 0)],
+  [
+    "a member no longer in the workspace",
+    "no_right",
+    () =>
+      w.client.query(
+        "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+        [me],
+      ),
+  ],
+  [
+    "a stop of the agent after it decided",
+    "stopped",
+    () =>
+      schema.createPostgresAgentEmergencyStopStore(w.db).stop({
+        workspaceId: w.world.workspaceId,
+        agentId: w.world.agentId,
+        principal: w.admin,
+        reason: "made up",
+      }),
+  ],
+];
+test.each(REFUSALS)(
+  "after %s no session opens, and the DM keeps the message and its files and says why: %s",
+  async (_, why, change) => {
+    await someone();
+    const file = await uploaded("kept.csv");
+    await post("이 파일을 읽어 줘", [file]);
+    await w.runNext(SPAWN);
+    const before = await sessions();
+    await change();
+    expect(await w.endings()).toMatchObject({ failed: 0, spawned: 0 });
+    expect(await sessions()).toBe(before);
+    const { open, messages } = await dmRead();
+    expect(open).toBe(false);
+    expect(messages.at(-1)).toMatchObject({
+      body: "이 파일을 읽어 줘\n\n📎 kept.csv",
+      files: [{ id: file, name: "kept.csv" }],
+      session_ids: [],
+      turns: [{ decision: "spawn_task", task_refused: why }],
+    });
+  },
+);

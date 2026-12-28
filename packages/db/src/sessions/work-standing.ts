@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { sqlLiterals } from "../sql-literals.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
 import { endedByPerson } from "./session-projections.ts";
-import { lastTurnSequence } from "./turn-projections.ts";
+import { lastTurnSequence, ownTurn } from "./turn-projections.ts";
 import { contextOfRow, unanswered } from "./unanswered.ts";
 
 // Where a session's work stands beyond its turns' statuses: stopped by a
@@ -42,7 +42,7 @@ export const personStop = (session: Expression) => sql`
   ) st
   WHERE NOT EXISTS (
     SELECT 1 FROM turns nt
-    WHERE nt.session_id = ${session}
+    WHERE nt.session_id = ${session} AND ${ownTurn(sql.raw("nt"))}
       AND (nt.created_at > st.at
         OR (nt.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
           AND NOT EXISTS (
@@ -62,7 +62,7 @@ export const personStopMark = (session: Expression) => sql`(
  */
 export const endedTurnMark = (session: Expression) => sql`(
   SELECT 'idle:' || et.sequence || CASE et.status WHEN 'completed' THEN '' ELSE ':cut' END
-  FROM turns et WHERE et.session_id = ${session}
+  FROM turns et WHERE et.session_id = ${session} AND ${ownTurn(sql.raw("et"))}
   ORDER BY et.sequence DESC LIMIT 1)`;
 
 /**

@@ -5,7 +5,14 @@ import type {
   SentFilesResponse,
   SessionId,
 } from "@werft-ai/contracts";
-import type { StoredOutput } from "@werft-ai/runtime-core";
+import type {
+  CheckpointObjectStore,
+  StoredOutput,
+} from "@werft-ai/runtime-core";
+import {
+  HANDED_FILES_OBJECT_DIRECTORY,
+  sessionObjectPrefix,
+} from "../../checkpoints/index.ts";
 import type { SessionOutputSource } from "../../sessions/index.ts";
 
 /** A turn as the attempt that ran it names it. */
@@ -18,9 +25,9 @@ export type SentFilesTurn = {
 /** The files a completed turn's agent picked to go out under its answer. */
 export interface WorkerSentFiles {
   /**
-   * Those its worker has yet to check, each at the object the turn's own
-   * checkpoint keeps. A picked file that checkpoint does not hold stays in the
-   * session, and is not among them.
+   * Those its worker has yet to check, each at a copy the session keeps of
+   * what the turn's own checkpoint holds. A picked file that checkpoint does
+   * not hold stays in the session, and is not among them.
    */
   toCheck(turn: SentFilesTurn): Promise<SentFilesResponse["files"]>;
   /** What the worker made of each. A file's first answer stands. */
@@ -50,7 +57,32 @@ export interface WorkerSentFilesStore {
 export function createWorkerSentFiles(deps: {
   store: WorkerSentFilesStore;
   outputs: Pick<SessionOutputSource, "readOutputs">;
+  objects: Pick<CheckpointObjectStore, "putImmutable" | "stream">;
 }): WorkerSentFiles {
+  /** The file as the session keeps it, whatever becomes of its checkpoint. */
+  async function kept(
+    { sessionId }: SentFilesTurn,
+    id: string,
+    output: StoredOutput,
+  ): Promise<StoredOutput> {
+    const { bytes, sha256, version: from, ...rest } = output;
+    const key = `${sessionObjectPrefix(sessionId)}${HANDED_FILES_OBJECT_DIRECTORY}/${id}`;
+    const put = await deps.objects.putImmutable(key, {
+      bytes,
+      sha256,
+      async *open() {
+        const body = await deps.objects.stream(output.key, from);
+        if (body === undefined) throw new Error("an output is not in store");
+        yield* body;
+      },
+    });
+    if (put.outcome === "conflict") {
+      throw new Error("another file is stored as one handed over");
+    }
+    const { version } = put;
+    return { ...rest, bytes, sha256, key, ...(version && { version }) };
+  }
+
   return {
     async toCheck(turn) {
       const { files, revision } = await deps.store.unchecked(turn);
@@ -62,18 +94,23 @@ export function createWorkerSentFiles(deps: {
         listed.status === "ready" && listed.revision === revision
           ? new Map(listed.outputs.map((output) => [output.path, output]))
           : null;
-      const located = files.map(({ id, path }) => {
+      const located: {
+        id: string;
+        path: string;
+        at: StoredOutput | SentFileKept;
+      }[] = [];
+      for (const { id, path } of files) {
         const output = outputs?.get(path);
-        const at: StoredOutput | SentFileKept =
+        const at =
           outputs === null
             ? "unchecked"
             : output === undefined
               ? "missing"
               : "omitted" in output
                 ? "too_large"
-                : output;
-        return { id, path, at };
-      });
+                : await kept(turn, id, output);
+        located.push({ id, path, at });
+      }
       await deps.store.located(turn, located);
       return located.flatMap(({ id, path, at }) =>
         typeof at === "string"

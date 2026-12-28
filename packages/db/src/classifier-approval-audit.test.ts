@@ -323,6 +323,64 @@ function answer(
   });
 }
 
+describe("calls their worker cut as the turn stopped", () => {
+  const LIST = {
+    kind: "permission",
+    tool: "Bash",
+    input: { command: "ls" },
+  } as const;
+  const asked = (run: Running, toolUseId: string) =>
+    register(run, LIST, CALL_HASH, { tool_use_id: toolUseId, tool: "Bash" });
+  const cut = (requestId: string, toolUseId: string) =>
+    again(requestId, toolUseId, {
+      decision: "deny",
+      basis: "approval_cancelled",
+    });
+
+  test("the one a person denied is recorded as denied by them, one beside it as cancelled, and a resend changes neither", async () => {
+    const run = await running();
+    const denied = await asked(run, "toolu_denied");
+    const beside = await asked(run, "toolu_beside");
+    await answer(run, { request_id: beside, decision: "allow" });
+    await answer(run, { request_id: denied, decision: "deny" });
+    const reports = [cut(denied, "toolu_denied"), cut(beside, "toolu_beside")];
+    await append(run, reports);
+    const rows = await audits(run);
+    expect(rows.get("t:toolu_denied")).toMatchObject({
+      decision: "deny",
+      basis: "approval_denied",
+      pendingRequestId: denied,
+      answeredBy: { actor_user_id: run.owner.actor?.userId },
+    });
+    expect(rows.get("t:toolu_beside")).toMatchObject({
+      decision: "deny",
+      basis: "approval_cancelled",
+      pendingRequestId: beside,
+      answeredBy: null,
+    });
+    await append(run, reports);
+    expect(await audits(run)).toEqual(rows);
+  });
+
+  test("one a person stopped is recorded as cancelled, not as denied", async () => {
+    const run = await running();
+    const requestId = await asked(run, "toolu_stopped");
+    await db
+      .update(pendingRequests)
+      .set({
+        resolvedAt: sql`now()`,
+        settledAt: sql`now()`,
+        settledOutcome: "cancelled",
+      })
+      .where(eq(pendingRequests.requestId, requestId));
+    await append(run, [cut(requestId, "toolu_stopped")]);
+    expect((await audits(run)).get("t:toolu_stopped")).toMatchObject({
+      basis: "approval_cancelled",
+      answeredBy: null,
+    });
+  });
+});
+
 // A park as finalize commits it, then the execution goes.
 async function park(run: Running, requestIds: string[]) {
   const [turn] = await db

@@ -37,11 +37,12 @@ export type WebInputPlace =
   | { kind: "channel"; teamId: string; channelId: string };
 
 /**
- * What a web input's turn may decide: answer or stay quiet. A task asked for
- * from the web has no Slack thread to be bound to yet.
+ * What a web input's turn may decide: answer, start a task or stay quiet. A
+ * task it starts is on no Slack thread, so no later message is handed to one.
  */
 export const WEB_INPUT_TURN_DECISIONS: readonly ConversationTurnDecision[] = [
   "reply",
+  "spawn_task",
   "no_reply",
 ];
 
@@ -209,7 +210,10 @@ export type ReceiveWebInput = {
   /** Null opens a new topic. */
   topicId: ConversationTopicId | null;
   clientMessageId: string;
+  /** Names the files too. */
   body: string;
+  fileIds?: readonly string[];
+  timeZone?: string;
 };
 
 export type ReceiveWebInputResult =
@@ -233,6 +237,7 @@ export type ReceiveWebInputResult =
         // A channel input needs a Slack account in the channel's team.
         | "unlinked"
         | "topic_not_found"
+        | "file_unavailable"
         // A DM to an agent whose one-to-one conversations are off: not kept,
         // so turning them on again answers nothing written meanwhile.
         | "dm_off";
@@ -323,6 +328,8 @@ export function createWebInputService(deps: {
       topicId: input.topicId,
       clientMessageId: clientMessageIdSchema.parse(input.clientMessageId),
       body: input.body,
+      ...(input.fileIds === undefined ? {} : { fileIds: input.fileIds }),
+      ...(input.timeZone && { timeZone: input.timeZone }),
     });
     switch (taken.outcome) {
       case "taken":
@@ -344,6 +351,7 @@ export function createWebInputService(deps: {
       case "not_member":
       case "unlinked":
       case "topic_not_found":
+      case "file_unavailable":
         return { outcome: "refused", reason: taken.outcome };
     }
   }

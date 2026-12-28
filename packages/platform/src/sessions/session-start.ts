@@ -27,13 +27,20 @@ import {
 import { sessionExtensionsOf } from "../extensions/index.ts";
 import { operatorUnmetered } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
-import { deriveSessionTitle } from "../titles/index.ts";
+import {
+  chatTextWithoutNames,
+  deriveSessionTitle,
+  hasChatNotation,
+  readableChatText,
+  unnamedInTitle,
+} from "../titles/index.ts";
 import { carryRefused } from "./carry-refusals.ts";
 import { namedRelease, type SessionStartRequest } from "./named-release.ts";
 import { notRunnable } from "./not-runnable.ts";
 import type {
   AcceptSessionInput,
   AcceptSessionTask,
+  InputFiles,
   SessionInputOrigin,
   ToldChannels,
   WokenBy,
@@ -48,7 +55,11 @@ import type {
   sessionServiceKit,
 } from "./session-service-deps.ts";
 import { startShareOf } from "./session-share-service.ts";
+import { startChannelReads } from "./session-start-channel-reads.ts";
 import { startRepositoryRefusal } from "./start-repositories.ts";
+
+/** The longest a start waits for the names in its title. */
+const TITLE_NAMES_WAIT_MS = 1_000;
 
 /** What a key stands for: sent again for anything else, it is a conflict. */
 const startHash = (input: {
@@ -171,12 +182,43 @@ export function sessionStart(
     throw NOT_FOUND();
   }
 
+  /** The title cut from a text; its Slack names are the ones anybody may read. */
+  async function derivedTitle(
+    text: string,
+    workspaceId: string,
+    agentId: string,
+  ): Promise<string | null> {
+    if (!hasChatNotation(text)) return deriveSessionTitle(text);
+    const { textNamer } = startChannelReads(deps.slackChannels);
+    const { promise: late, resolve } = Promise.withResolvers<string>();
+    const timer = setTimeout(
+      () => resolve(chatTextWithoutNames(text)),
+      TITLE_NAMES_WAIT_MS,
+    );
+    try {
+      return deriveSessionTitle(
+        await Promise.race([
+          readableChatText(
+            text,
+            textNamer(workspaceId, agentId, null),
+            unnamedInTitle,
+          ),
+          late,
+        ]),
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return {
     async createSession(
       actor: Caller,
       input: {
         idempotencyKey: string;
         body: SessionStartRequest;
+        /** As `AcceptSessionInput.files`; absent, `body.file_ids`. */
+        files?: InputFiles;
         /** What a derived title is cut from; absent, `body.message`. */
         titleFrom?: string;
         /** private_channel needs the channel's conversation as the parent. */
@@ -191,6 +233,8 @@ export function sessionStart(
         readBefore?: unknown;
         wokenBy?: WokenBy;
         traceContext?: string;
+        /** As `AppendMessageInput.timeZone`. */
+        timeZone?: string;
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
         placeObserved?: readonly string[];
@@ -222,7 +266,8 @@ export function sessionStart(
       }
       if (
         input.task !== undefined &&
-        (input.parentConversationId === undefined || input.origin === undefined)
+        (input.parentConversationId === undefined ||
+          (input.origin === undefined && input.task.inputId === undefined))
       ) {
         throw new Error("a task session needs its conversation and its input");
       }
@@ -422,7 +467,11 @@ export function sessionStart(
           : { handoffId: input.handoffId }),
         title:
           input.body.title === undefined
-            ? deriveSessionTitle(input.titleFrom ?? input.body.message)
+            ? await derivedTitle(
+                input.titleFrom ?? input.body.message,
+                actor.ownerId,
+                release.agent_id,
+              )
             : normalizeSessionTitle(input.body.title),
         titleSource: input.body.title === undefined ? "derived" : "user",
         repository: !runnable
@@ -474,6 +523,7 @@ export function sessionStart(
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),
+        ...(input.timeZone && { timeZone: input.timeZone }),
         ...(input.body.permission_wait === undefined
           ? {}
           : { permissionWait: input.body.permission_wait }),
@@ -483,6 +533,9 @@ export function sessionStart(
           : { threadLinkId: input.threadLinkId }),
         ...(input.accountAskId && { accountAskId: input.accountAskId }),
         message: input.body.message,
+        ...(input.files
+          ? { files: input.files }
+          : input.body.file_ids && { files: { ids: input.body.file_ids } }),
         limits: await inputLimits(),
       });
       if (result.outcome === "not_runnable") {

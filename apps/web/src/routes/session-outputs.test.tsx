@@ -129,7 +129,7 @@ describe("session outputs", () => {
       routes(() => json(200, outputs)),
     );
     await openOutputs();
-    const section = await screen.findByRole("region", { name: /^out\/ 파일/ });
+    const section = await screen.findByRole("region", { name: /^결과 파일/ });
     expect(section.textContent).toContain("report.md");
     expect(section.textContent).toContain("2kB");
     expect(section.textContent).toContain("video.mp4");
@@ -196,7 +196,7 @@ describe("session outputs", () => {
       });
       await openOutputs();
       const section = await screen.findByRole("region", {
-        name: /^out\/ 파일/,
+        name: /^결과 파일/,
       });
       expect(section.textContent).toContain("report.md");
       expect(
@@ -230,7 +230,7 @@ describe("session outputs", () => {
       ),
     );
     await openOutputs();
-    const section = await screen.findByRole("region", { name: /^out\/ 파일/ });
+    const section = await screen.findByRole("region", { name: /^결과 파일/ });
     const row = (name: string) =>
       within(section).getByText(name).closest("li") as HTMLElement;
     expect(row("배포 창 변경 공지.md").textContent).toContain("12줄");
@@ -262,7 +262,7 @@ describe("session outputs", () => {
     );
     const panel = await screen.findByRole("tabpanel", { name: /^Outputs/ });
     const section = await within(panel).findByRole("region", {
-      name: /out\/ files$/,
+      name: /result files$/,
     });
     const row = (name: string) =>
       within(section).getByText(name).closest("li") as HTMLElement;
@@ -290,7 +290,7 @@ describe("session outputs", () => {
       ).toBe(true),
     );
     await openOutputs();
-    expect(screen.queryByRole("region", { name: /^out\/ 파일/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: /^결과 파일/ })).toBeNull();
   });
 
   test("a session that never checkpointed is not asked for outputs", async () => {
@@ -317,7 +317,7 @@ describe("session outputs", () => {
     const panel = await openOutputs();
     expect(
       await within(panel).findByText(
-        "이 세션은 마지막 저장 지점의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
+        "이 세션은 마지막 저장 지점의 기록이 남아 있지 않아 결과 파일을 보일 수 없습니다.",
       ),
     ).toBeTruthy();
     expect(
@@ -364,7 +364,7 @@ describe("session outputs", () => {
     expect(document.activeElement === retry).toBe(true);
     act(() => answer(json(200, outputs)));
     expect(
-      await within(panel).findByRole("region", { name: "out/ 파일 3개" }),
+      await within(panel).findByRole("region", { name: "결과 파일 3개" }),
     ).toBeTruthy();
     expect(
       within(panel).queryByRole("button", { name: "다시 시도" }) === null,
@@ -415,7 +415,7 @@ describe("session GitHub attribution", () => {
         ),
       ).toBe(true),
     );
-    await within(panel).findByRole("region", { name: /^out\/ 파일/ });
+    await within(panel).findByRole("region", { name: /^결과 파일/ });
     expect(within(panel).queryByText(/GitHub 계정이 연결되지 않아/)).toBeNull();
     expect(
       within(panel).queryByRole("link", { name: "내 계정 연결" }),
@@ -446,7 +446,7 @@ describe("session GitHub attribution", () => {
         json(200, { ...detail, repository: null, repository_id: null }),
     });
     await openOutputs();
-    await screen.findByRole("region", { name: /^out\/ 파일/ });
+    await screen.findByRole("region", { name: /^결과 파일/ });
     expect(api.calls.some((call) => call.path === ATTRIBUTION)).toBe(false);
     // Nor for pull requests or refusals: only a repository has them.
     expect(
@@ -724,7 +724,7 @@ describe("the session's GitHub pull requests", () => {
       await screen.findByRole("region", { name: "변경 사항" }),
     ).toBeTruthy();
     expect(
-      screen.queryAllByRole("region", { name: /^out\/ 파일/ }),
+      screen.queryAllByRole("region", { name: /^결과 파일/ }),
     ).toHaveLength(0);
   });
 
@@ -946,7 +946,7 @@ describe("the session's GitHub pull requests", () => {
     });
     const panel = await openOutputs();
     const files = await within(panel).findByRole("region", {
-      name: "out/ 파일 3개",
+      name: "결과 파일 3개",
     });
     failing = true;
     await failAgain(services, "outputs");
@@ -1493,7 +1493,7 @@ describe("the session's GitHub work", () => {
         json(200, { ...detail, repository: null, repository_id: null }),
     });
     await openOutputs();
-    await screen.findByRole("region", { name: /^out\/ 파일/ });
+    await screen.findByRole("region", { name: /^결과 파일/ });
     expect(
       screen.queryByRole("region", { name: "GitHub 작업", hidden: true }),
     ).toBeNull();
@@ -1670,6 +1670,41 @@ describe("the session's changed files", () => {
     expect(
       await within(area).findByRole("button", { name: "다시 시도" }),
     ).toBeTruthy();
+  });
+
+  test.each([
+    ["with a repository, the changed files come first", true],
+    ["without one, the result files come first", false],
+  ] as const)("%s", async (_, repository) => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...withCheckpoints(() =>
+        json(200, {
+          session_id: SESSION_ID,
+          current_revision: 2,
+          items: [checkpoint(2, null, [change("notes.md", 1, 0)])],
+          next_cursor: null,
+        }),
+      ),
+      ...(repository
+        ? {}
+        : {
+            [`GET /v1/sessions/${SESSION_ID}`]: () =>
+              json(200, { ...detail, repository_id: null }),
+          }),
+      [`GET /v1/sessions/${SESSION_ID}/outputs`]: () => json(200, outputs),
+    });
+    const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
+    await within(panel).findByRole("region", { name: "바뀐 파일" });
+    await within(panel).findByRole("region", { name: "결과 파일 3개" });
+    const names = within(panel)
+      .getAllByRole("region")
+      .map((region) => region.getAttribute("aria-label"))
+      .filter((name) => name === "바뀐 파일" || name === "결과 파일 3개");
+    expect(names).toEqual(
+      repository
+        ? ["바뀐 파일", "결과 파일 3개"]
+        : ["결과 파일 3개", "바뀐 파일"],
+    );
   });
 
   test("a changed-files list gone (404) is neither a failure nor a section", async () => {

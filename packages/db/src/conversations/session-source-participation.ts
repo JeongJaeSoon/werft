@@ -1,4 +1,4 @@
-import { sourceSetOf } from "@werft-ai/platform";
+import { sourceSetOf, storedSourceSet, turnSources } from "@werft-ai/platform";
 import type { SessionSourceParticipation } from "../sessions/index.ts";
 import { answerPostDeleted, nameAnswerPosts } from "./answer-posts.ts";
 import {
@@ -30,6 +30,15 @@ export const conversationSessionSourceParticipation: SessionSourceParticipation 
     nameAnswerPosts,
     continuedSources(tx, sessionId) {
       return newTurnSources(tx, { sessionId, slackMessage: null });
+    },
+    alsoInheriting(sources, others) {
+      const { direct, ...earlier } = sourceSetOf(sources);
+      return storedSourceSet(
+        turnSources({
+          direct,
+          earlier: [{ ...earlier, direct: [] }, ...others.map(sourceSetOf)],
+        }),
+      );
     },
     async inputReadable(tx, sources) {
       // A web input, kept by its id rather than at a Slack message.

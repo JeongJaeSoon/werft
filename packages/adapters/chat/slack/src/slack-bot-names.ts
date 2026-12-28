@@ -18,7 +18,8 @@ export const SLACK_BOT_NAME_WAIT_MS = 500;
 const NAMES_KEPT_MAX = 5_000;
 
 /**
- * The names of the Slack bots that sent an instruction, from `users.info`
+ * The names of the Slack bots that sent an instruction, and of the accounts a
+ * text mentions, from `users.info`
  * with the agent's own bot token (`users:read`, which the app already has).
  * A page never fails on one and waits `waitMs` at most: a name that is late
  * or unreadable is null, and one that came late is there for the next read.
@@ -27,11 +28,27 @@ const NAMES_KEPT_MAX = 5_000;
 export function createSlackBotNames(deps: {
   apps: Pick<SurfaceAppLookup, "findForAgent">;
   secrets: Pick<SecretStore, "get">;
-  slack: Pick<SlackBotDirectory, "findBot">;
+  slack: Pick<SlackBotDirectory, "findBot" | "accountName">;
   logger: Pick<SlackInboxLogger, "warn">;
   now?: () => number;
   waitMs?: number;
-}): Pick<SessionStartChannels, "botName"> {
+}): Required<Pick<SessionStartChannels, "botName" | "personName">> {
+  return {
+    botName: keptNames(
+      deps,
+      async (token, id) => (await deps.slack.findBot(token, id))?.name || null,
+    ),
+    personName: keptNames(
+      deps,
+      async (token, id) => (await deps.slack.accountName?.(token, id)) || null,
+    ),
+  };
+}
+
+function keptNames(
+  deps: Parameters<typeof createSlackBotNames>[0],
+  nameOf: (token: string, userId: string) => Promise<string | null>,
+): SessionStartChannels["botName"] {
   const now = deps.now ?? Date.now;
   const waitMs = deps.waitMs ?? SLACK_BOT_NAME_WAIT_MS;
   const kept = new Map<string, { until: number; name: string | null }>();
@@ -45,7 +62,7 @@ export function createSlackBotNames(deps: {
     try {
       const token = await agentSlackBotToken(deps, workspaceId, agentId);
       if (token === null) return null;
-      return (await deps.slack.findBot(token, userId))?.name || null;
+      return await nameOf(token, userId);
     } catch (error) {
       deps.logger.warn("Slack bot name not read; shown without it", {
         event: "slack.bot_name.unread",
@@ -89,22 +106,20 @@ export function createSlackBotNames(deps: {
     return started;
   }
 
-  return {
-    async botName(question) {
-      const key = `${question.workspaceId}/${question.agentId}/${question.userId}`;
-      const hit = kept.get(key);
-      if (hit !== undefined && now() < hit.until) return hit.name;
-      const fresh = refresh(key, question);
-      if (hit?.name) return hit.name;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), waitMs);
-      });
-      try {
-        return await Promise.race([fresh, late]);
-      } finally {
-        clearTimeout(timer);
-      }
-    },
+  return async (question) => {
+    const key = `${question.workspaceId}/${question.agentId}/${question.userId}`;
+    const hit = kept.get(key);
+    if (hit !== undefined && now() < hit.until) return hit.name;
+    const fresh = refresh(key, question);
+    if (hit?.name) return hit.name;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), waitMs);
+    });
+    try {
+      return await Promise.race([fresh, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
 }

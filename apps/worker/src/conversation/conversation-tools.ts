@@ -383,6 +383,18 @@ export const DECISION_INPUT_SCHEMAS: Record<
   }),
 };
 
+/** spawn_task in a turn whose unclear task its person starts from a draft. */
+export const DRAFTING_SPAWN_TASK = {
+  description: `${DECISION_TOOL_DESCRIPTIONS.spawn_task} The task gets the person's own message, not what was said before it. When that message alone does not say what to do ("go ahead with that"), set \`unclear\`: nothing starts yet, the person is shown \`goal\` and then \`done_when\` as a draft, which they start as it is or change first, and the task gets that text alone. Write both then in the person's language as full sentences that say all the task needs. Leave \`unclear\` out when the message itself says what to do: do not make them confirm what they just said.`,
+  inputSchema: takes(
+    {
+      goal: text(TASK_INTERPRETATION_TEXT_MAX),
+      done_when: text(TASK_INTERPRETATION_TEXT_MAX),
+    },
+    { repository: text(128), unclear: { type: "boolean" } },
+  ),
+};
+
 const repositoryArgs = (
   fields: Record<string, unknown>,
   required: readonly string[],
@@ -578,6 +590,8 @@ export class ConversationTools {
     acting: readonly ConversationActingTool[] = [],
     handoffs: readonly ConversationHandoffTool[] = [],
     conversationReads: readonly ConversationReadTool[] = CONVERSATION_READ_TOOL_VALUES,
+    /** spawn_task takes `unclear`, and says what it does. */
+    draftsUnclear = false,
   ): LocalToolServer {
     const reads: LocalTool[] = conversationReads.map((tool) => ({
       name: tool,
@@ -617,8 +631,12 @@ export class ConversationTools {
     }));
     const decides: LocalTool[] = decisions.map((tool) => ({
       name: tool,
-      description: DECISION_TOOL_DESCRIPTIONS[tool],
-      inputSchema: DECISION_INPUT_SCHEMAS[tool],
+      ...(draftsUnclear && tool === "spawn_task"
+        ? DRAFTING_SPAWN_TASK
+        : {
+            description: DECISION_TOOL_DESCRIPTIONS[tool],
+            inputSchema: DECISION_INPUT_SCHEMAS[tool],
+          }),
       call: (signal, input) => this.decideFor(key, tool, input, signal),
     }));
     const act: Record<ConversationActingTool, Omit<LocalTool, "name">> = {
@@ -649,7 +667,7 @@ export class ConversationTools {
     );
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-10:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}`,
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-10:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}${draftsUnclear ? ";unclear" : ""}`,
       tools: [
         ...reads,
         ...repositories,

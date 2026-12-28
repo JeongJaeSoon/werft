@@ -14,8 +14,9 @@ import {
   partsNear,
   recordset,
   shelvesOf,
+  withParts,
 } from "./model-call-parts.ts";
-import { inReach, oneMoment } from "./model-call-reach.ts";
+import { inReach } from "./model-call-reach.ts";
 
 /** The number the provider gave the message an event `e` is a part of. */
 const MESSAGE = sql`${eventWithNeutralFields(sql`e`)} ->> 'provider_message_id'`;
@@ -96,50 +97,53 @@ export async function modelCallsOfTools(
   useEventIds: readonly number[],
 ): Promise<Map<number, string>> {
   if (useEventIds.length === 0) return new Map();
-  return oneMoment(db, async (tx) => {
-    // The numbers first, each event's payload read once: an attempt may hold
-    // thousands of calls, and a payload may be large.
-    const uses = rowsOf<object>(
-      await tx.execute(sql`
+  // The numbers first, each event's payload read once: an attempt may hold
+  // thousands of calls, and a payload may be large.
+  const uses = rowsOf<object>(
+    await db.execute(sql`
         SELECT e.id::text AS id, e.session_id AS session, e.attempt_id AS attempt,
           ${MESSAGE} AS message, e.created_at::text AS at
         FROM ${events} e
         WHERE e.id = ANY(${sql.param([...useEventIds])}::bigint[])`),
-    );
-    const given = recordset(
-      uses,
-      "id bigint, session uuid, attempt text, message text, at timestamptz",
-    );
-    const parts = await partsNear(tx, reader, given);
-    const { shelves } = await shelvesOf(tx, reader, lines, parts);
-    const reach = await inReach(tx, reader);
-    const found = new Map<number, { call: string; seen: boolean }[]>();
-    for (const shelf of shelves) {
-      const told = await shelf.read<{
-        event: string | number;
-        call: string;
-        seen: boolean;
-      }>(
-        sql`${reach} AND EXISTS (SELECT 1 FROM (${given}) u
+  );
+  const given = recordset(
+    uses,
+    "id bigint, session uuid, attempt text, message text, at timestamptz",
+  );
+  return withParts(
+    db,
+    (at) => partsNear(at, reader, given),
+    async (tx, parts) => {
+      const { shelves } = await shelvesOf(tx, reader, lines, parts);
+      const reach = await inReach(tx, reader);
+      const found = new Map<number, { call: string; seen: boolean }[]>();
+      for (const shelf of shelves) {
+        const told = await shelf.read<{
+          event: string | number;
+          call: string;
+          seen: boolean;
+        }>(
+          sql`${reach} AND EXISTS (SELECT 1 FROM (${given}) u
           WHERE u.session = c.session_id AND u.attempt = c.attempt_id
             AND u.message = c.provider_message_id)`,
-        // Two calls of one number name neither, whoever may see them.
-        ({ from, where }) => sql`SELECT u.id AS event, c.exchange_id AS call,
+          // Two calls of one number name neither, whoever may see them.
+          ({ from, where }) => sql`SELECT u.id AS event, c.exchange_id AS call,
             (${where}) AS seen
           FROM (${given}) u JOIN ${from} ON c.session_id = u.session
             AND c.attempt_id = u.attempt AND c.provider_message_id = u.message`,
-      );
-      for (const { event, ...call } of told) {
-        const id = Number(event);
-        found.set(id, [...(found.get(id) ?? []), call]);
+        );
+        for (const { event, ...call } of told) {
+          const id = Number(event);
+          found.set(id, [...(found.get(id) ?? []), call]);
+        }
       }
-    }
-    return new Map(
-      [...found].flatMap(([event, [first, ...others]]) =>
-        first?.seen === true && others.length === 0
-          ? [[event, first.call] as const]
-          : [],
-      ),
-    );
-  });
+      return new Map(
+        [...found].flatMap(([event, [first, ...others]]) =>
+          first?.seen === true && others.length === 0
+            ? [[event, first.call] as const]
+            : [],
+        ),
+      );
+    },
+  );
 }

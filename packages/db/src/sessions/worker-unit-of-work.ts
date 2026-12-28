@@ -225,6 +225,7 @@ import {
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
+import { queueHead } from "./next-turn.ts";
 import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -1999,19 +2000,7 @@ export function createPostgresWorkerUnitOfWork(
           placementRefusal(placementOf(fenced.session), input.runnable) ===
             "model_removed";
 
-        const [head] = await tx
-          .select({ message: queueMessages, turn: turns })
-          .from(queueMessages)
-          .innerJoin(turns, eq(turns.id, queueMessages.turnId))
-          .where(
-            and(
-              eq(queueMessages.sessionId, fence.sessionId),
-              eq(queueMessages.kind, "message"),
-            ),
-          )
-          .orderBy(asc(queueMessages.id))
-          .limit(1)
-          .for("update");
+        const head = await queueHead(tx, fence.sessionId);
         // Whoever held that row may have held it past this lease. Handing the
         // turn over now would start work on a session this attempt no longer
         // owns, which is the one thing the fence exists to prevent.

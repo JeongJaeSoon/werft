@@ -4,6 +4,7 @@ import {
   CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_LIMIT_MS,
+  CONVERSATION_TURN_TAKES,
   type ConversationTurnResult,
   conversationIdSchema,
   conversationInputIdSchema,
@@ -22,6 +23,7 @@ import {
   createMemoryConversationTurnQueue,
 } from "./conversation-turns.ts";
 import { createMemoryConversationRuntimeTokenStore } from "./memory-runtime-token-store.ts";
+import type { ConversationRuntimeTokenRecord } from "./ports/runtime-token-store.ts";
 
 const START = new Date("2026-11-24T00:00:00.000Z");
 const runtimeA = conversationRuntimeIdSchema.parse(crypto.randomUUID());
@@ -56,19 +58,52 @@ const entryAt = (at: Date) => ({
   now: at,
 });
 
-conversationTurnQueueContract("memory", async () => ({
-  queue: createMemoryConversationTurnQueue(),
-  turn: async (sameTopicAs) => queued(sameTopicAs),
-  token: async (seat, origin) => ({ id: crypto.randomUUID(), seat, origin }),
-}));
+conversationTurnQueueContract("memory", async () => {
+  const rows: ConversationRuntimeTokenRecord[] = [];
+  const change = (
+    of: (row: ConversationRuntimeTokenRecord) => boolean,
+    to: Partial<ConversationRuntimeTokenRecord>,
+  ) => {
+    for (const [i, row] of rows.entries())
+      if (of(row)) rows[i] = { ...row, ...to };
+  };
+  return {
+    queue: createMemoryConversationTurnQueue({
+      tokens: { list: async () => rows },
+    }),
+    turn: async (sameTopicAs) => queued(sameTopicAs),
+    async token(seat, origin) {
+      if (origin === "enrolled") {
+        change((row) => row.seat === seat && row.origin === origin, {
+          revokedAt: START,
+        });
+      }
+      const token = { id: crypto.randomUUID(), seat, origin };
+      rows.push({
+        ...token,
+        runtimeId: null,
+        enrolledVia: null,
+        podUid: null,
+        createdAt: START,
+        firstUsedAt: null,
+        turnsAtOnce: null,
+        reportedAt: null,
+        revokedAt: null,
+        revokeReason: null,
+      });
+      return token;
+    },
+    asked: async (token, at) =>
+      change((row) => row.id === token.id, { reportedAt: at }),
+    takeBack: async (token) =>
+      change((row) => row.id === token.id, { revokedAt: START }),
+  };
+});
 
 conversationRuntimeTokenContract("memory", async () => {
   // Each reads the other, as the table and the queue in the database do.
   const queue: ConversationTurnQueue = createMemoryConversationTurnQueue({
-    tokenLive: async (tokenId) =>
-      (await tokens.list()).some(
-        (token) => token.id === tokenId && token.revokedAt === null,
-      ),
+    tokens: { list: () => tokens.list() },
   });
   const tokens = createMemoryConversationRuntimeTokenStore({ queue });
   return { queue, tokens, turn: async () => queued() };
@@ -576,6 +611,7 @@ describe("conversation turns over the memory queue", () => {
           channel_read_tools: ["read_channel"],
           wait_tools: ["wait_for"],
           tasks_read_files: true,
+          draft_unclear_tasks: true,
           left_out_tools: ["read_task_progress"],
           scheduled_work_tools: ["scheduled_work"],
           handoff_tools: [HANDS_ON],
@@ -625,6 +661,16 @@ describe("conversation turns over the memory queue", () => {
     expect((await taken(["tasks_read_files"], tools)).tasks_read_files).toBe(
       true,
     );
+    // Nor that an unclear task is drafted, to a runtime that takes all but it.
+    expect(
+      await taken(
+        CONVERSATION_TURN_TAKES.filter((t) => t !== "draft_unclear_tasks"),
+        tools,
+      ),
+    ).not.toHaveProperty("draft_unclear_tasks");
+    expect(
+      (await taken(["draft_unclear_tasks"], tools)).draft_unclear_tasks,
+    ).toBe(true);
     // Nor the read tools it is given without.
     expect(followUpsOnly).not.toHaveProperty("left_out_tools");
     expect((await taken(["left_out_tools"], tools)).left_out_tools).toEqual([

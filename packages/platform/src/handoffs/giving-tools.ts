@@ -192,15 +192,17 @@ export type ShownHandoff = GivenHandoff & {
 /**
  * Whether what is shown of these has more of another agent's work than that
  * there is some and how it stands: its words, of the one asked for by `id`, or
- * the names of what it left unconfirmed.
+ * the names of what it left unconfirmed or was refused.
  */
 export const showsOthersWork = (
   given: readonly GivenHandoff[],
   id: HandoffId | undefined,
 ) =>
   given.some(
-    ({ word, cutOff }) =>
-      (id !== undefined && word !== null) || (cutOff ?? []).length > 0,
+    ({ word, cutOff, denied }) =>
+      (id !== undefined && word !== null) ||
+      (cutOff ?? []).length > 0 ||
+      denied !== undefined,
   );
 
 const WITHHELD =

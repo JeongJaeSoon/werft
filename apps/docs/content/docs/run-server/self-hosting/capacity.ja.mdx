@@ -372,7 +372,7 @@ workers up at once ≲ turns started per second × (average turn seconds + worke
 
 `conversationRuntime.enabled: true` の環境では、応答サーバーの Pod も上の計算の「他の Pod の requests」に含まれます。既定の `conversationRuntime.resources` は request と limit がともに 2560Mi です。単一ノードでは、worker の分からこの分が減ります。
 
-Pod の数は `conversationRuntime.replicas`（既定 1）で決め、Pod ごとに上のメモリを要求します。アップグレードは Pod を余分に起動せず 1 つずつ入れ替えるので、1 個の場合は入れ替えの間、応答するランタイムがありません。2 個以上なら zone とノードに分散し、PodDisruptionBudget によりノードを空けるときは一度に 1 つだけ退避します。
+Pod の数は `conversationRuntime.replicas`（既定 1）で決め、Pod ごとに上のメモリを要求します。アップグレードは Pod を余分に起動せず 1 つずつ入れ替えるので、1 個の場合は入れ替えの間、応答するランタイムがありません。2 個以上なら zone とノードに分散し、PodDisruptionBudget によりノードを空けるときは一度に 1 つだけ退避します。スレッドの次のターンは、前のターンのエンジンを持つランタイムが先に受け取ります。そのランタイムが 1 秒以内に受け取らなければ、別のランタイムが新しいエンジンで答えます。
 
 ランタイムは起動時に自分のコンテナのメモリ limit を読み、主題の異なるターンを (メモリ limit − 512MiB) ÷ 250MiB 個（小数点以下切り捨て）まで同時に動かします。待機中の主題セッションも同じ数だけ保持します。
 

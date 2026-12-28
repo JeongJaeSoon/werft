@@ -36,7 +36,7 @@ export const TURN_RAN_LONG = "turn_ran_long";
 export const TURN_WORKER_DRAINED = "turn_worker_drained";
 /** Continuations in a row a drain may cut before any tool finished. */
 const DRAIN_CONTINUATIONS_WITHOUT_PROGRESS = 3;
-const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
+export const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
 
 const GO_ON = "Nothing is wrong. Continue from where you stopped.";
 

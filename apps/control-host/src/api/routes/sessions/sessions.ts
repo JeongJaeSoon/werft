@@ -33,6 +33,7 @@ import {
 } from "../../app.ts";
 import {
   mapped,
+  requestTimeZone,
   requireIdempotencyKey,
   requireParams,
   requireQuery,
@@ -66,6 +67,7 @@ export function registerSessionRoutes(
         idempotencyKey: key,
         body,
         ...requestTraceContext(),
+        ...requestTimeZone(context),
       }),
     );
     return jsonWithSchema(context, createSessionResponseSchema, created, 201);
@@ -114,6 +116,7 @@ export function registerSessionRoutes(
         idempotencyKey: key,
         body,
         ...requestTraceContext(),
+        ...requestTimeZone(context),
       }),
     );
     return jsonWithSchema(
@@ -176,7 +179,10 @@ export function registerSessionRoutes(
       throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
     }
     const accepted = await mapped(() =>
-      service.continueTurn(context.get("caller"), params.id, { turnId }),
+      service.continueTurn(context.get("caller"), params.id, {
+        turnId,
+        ...requestTimeZone(context),
+      }),
     );
     return jsonWithSchema(
       context,

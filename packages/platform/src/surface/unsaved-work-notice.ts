@@ -57,11 +57,11 @@ export function savesFailingDedupeKey(
 
 const FAILING_COPY: Record<UserLocale, (pushable: boolean) => string> = {
   ko: (pushable) =>
-    `이 작업에서 바꾼 것을 저장하지 못하고 있어요. ${SAVES_FAILING_OUTCOME.ko}${pushable ? " 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요." : ""}`,
+    `이 작업에서 바꾼 것을 저장하지 못하고 있어요. ${SAVES_FAILING_OUTCOME.ko} ${pushable ? "꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려" : "꼭 남겨야 하는 것이 있으면 지금 여기에 보내"} 달라고 말해 주세요.`,
   ja: (pushable) =>
-    `この作業で変更した内容を保存できていません。${SAVES_FAILING_OUTCOME.ja}${pushable ? "残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。" : ""}`,
+    `この作業で変更した内容を保存できていません。${SAVES_FAILING_OUTCOME.ja}${pushable ? "残しておきたい変更があれば、今のうちに GitHub へ push する" : "残しておきたいものがあれば、今のうちにここに投稿する"}よう伝えてください。`,
   en: (pushable) =>
-    `I can't save what changed in this work. ${SAVES_FAILING_OUTCOME.en}${pushable ? " If there are changes you need to keep, ask me to push them to GitHub now." : ""}`,
+    `I can't save what changed in this work. ${SAVES_FAILING_OUTCOME.en} ${pushable ? "If there are changes you need to keep, ask me to push them to GitHub now." : "If there is anything you need to keep, ask me to post it here now."}`,
 };
 
 /**
@@ -116,10 +116,20 @@ const DROPPED_COPY: Record<
   },
 };
 
-const DROPPED_LOSS: Record<UserLocale, string> = {
-  ko: " 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않아요. GitHub에 올려 둔 것이 있으면 그대로 있어요.",
-  ja: "その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。GitHub に push 済みのものがあれば、そのまま残っています。",
-  en: " The agent no longer has the files and commits changed or the conversation held after that. Anything already pushed to GitHub is still there.",
+const DROPPED_LOSS: Record<UserLocale, (repository: boolean) => string> = {
+  ko: (repository) =>
+    ` 그 뒤에 바꾼 파일${repository ? "과 커밋" : ""}, 나눈 이야기는 에이전트에게 남아 있지 않아요.`,
+  ja: (repository) =>
+    `その後に変更したファイル${repository ? "とコミット" : ""}、やり取りした内容はエージェントに残っていません。`,
+  en: (repository) =>
+    ` The agent no longer has the files ${repository ? "and commits " : ""}changed or the conversation held after that.`,
+};
+
+/** What ends the line of a session with a repository. */
+const PUSHED_COPY: Record<UserLocale, string> = {
+  ko: " GitHub에 올려 둔 것이 있으면 그대로 있어요.",
+  ja: "GitHub に push 済みのものがあれば、そのまま残っています。",
+  en: " Anything already pushed to GitHub is still there.",
 };
 
 const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
@@ -151,9 +161,9 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
 
 /** The files "may": the next worker takes a folder that is still there as is. */
 const NEVER_SAVED_LOSS: Record<UserLocale, string> = {
-  ko: " 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요. GitHub에 올려 둔 것이 있으면 그대로 있어요.",
-  ja: "これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。GitHub に push 済みのものがあれば、そのまま残っています。",
-  en: " The agent won't remember what it was doing, and the files it changed may be gone. Anything already pushed to GitHub is still there.",
+  ko: " 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요.",
+  ja: "これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。",
+  en: " The agent won't remember what it was doing, and the files it changed may be gone.",
 };
 
 /** What the thread hears once a worker went without what it could not save. */
@@ -161,11 +171,15 @@ export function unsavedWorkNoticeText(
   locale: UserLocale | null | undefined,
   savedAt: Date | null,
   leftFor: UnsavedLeftFor,
+  repository: boolean,
 ): string {
   const lang = locale ?? DEFAULT_USER_LOCALE;
-  return savedAt === null
-    ? NEVER_SAVED_COPY[lang][leftFor] + NEVER_SAVED_LOSS[lang]
-    : DROPPED_COPY[lang][leftFor](slackDateTime(savedAt)) + DROPPED_LOSS[lang];
+  const lost =
+    savedAt === null
+      ? NEVER_SAVED_COPY[lang][leftFor] + NEVER_SAVED_LOSS[lang]
+      : DROPPED_COPY[lang][leftFor](slackDateTime(savedAt)) +
+        DROPPED_LOSS[lang](repository);
+  return repository ? lost + PUSHED_COPY[lang] : lost;
 }
 
 const WENT_ON_COPY: Record<UserLocale, (savedAt: string) => string> = {
