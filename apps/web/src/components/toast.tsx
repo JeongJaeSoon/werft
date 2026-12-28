@@ -19,8 +19,6 @@ import {
 import { createPortal } from "react-dom";
 
 const SHOWN_MS = 4000;
-// An error is read, then acted on: it stays longer than a confirmation.
-const ERROR_SHOWN_MS = 8000;
 // Below md it stands over the phone's tab line, with the gap it keeps above
 // the screen's edge from md.
 const PLACE =
@@ -31,10 +29,12 @@ const TOP_PLACE =
 export type NotifyOptions = {
   /** Only shown, when a live region on the page already says the same. */
   readonly silent?: boolean;
-  /** `error` is announced at once (role=alert); the default is polite. */
+  /**
+   * `error` is announced at once (role=alert) and stays until dismissed; the
+   * default is polite. Only for what has no button left to be said beside:
+   * else it is a RefusalNote.
+   */
   readonly tone?: "error";
-  /** An error the person must act on stays until dismissed. */
-  readonly persistent?: boolean;
   /**
    * For a notice no screen raised: it stands at the top, clear of a screen's
    * own, and stays until dismissed.
@@ -67,8 +67,7 @@ export function useToast(dismissLabel?: string): {
   const [heldHeight, setHeldHeight] = useState(0);
   const count = useRef(0);
   const notify = useCallback<Notify>((text, options = {}) => {
-    const set =
-      options.tone === "error" && options.persistent ? setHeld : setCurrent;
+    const set = options.tone === "error" ? setHeld : setCurrent;
     count.current += 1;
     const id = count.current;
     set({ id, text, options });
@@ -130,8 +129,7 @@ type ToastProviderProps = {
 function OwnToast({ dismissLabel, children }: ToastProviderProps) {
   const { notify, toast } = useToast(dismissLabel);
   const aside = useCallback<SayAside>(
-    (what, kind) =>
-      notify(what, kind === "error" ? { tone: "error", persistent: true } : {}),
+    (what, kind) => notify(what, kind === "error" ? { tone: "error" } : {}),
     [notify],
   );
   return (
@@ -169,7 +167,7 @@ function Toast({
 }) {
   const error = options.tone === "error";
   const top = options.at === "top";
-  const persistent = top || (error && options.persistent === true);
+  const persistent = top || error;
   const region = useRef<HTMLElement | null>(null);
   const setRegion = (node: HTMLElement | null) => {
     region.current = node;
@@ -218,14 +216,12 @@ function Toast({
   const [shown, setShown] = useState<ReactNode>("");
   useEffect(() => {
     const fill = setTimeout(() => setShown(text), 50);
-    const done = persistent
-      ? undefined
-      : setTimeout(onDone, error ? ERROR_SHOWN_MS : SHOWN_MS);
+    const done = persistent ? undefined : setTimeout(onDone, SHOWN_MS);
     return () => {
       clearTimeout(fill);
       clearTimeout(done);
     };
-  }, [text, onDone, error, persistent]);
+  }, [text, onDone, persistent]);
   const box = "pointer-events-auto max-w-sm shadow-pop";
   const card =
     "rounded-card border bg-popover px-4 py-3 text-popover-foreground";

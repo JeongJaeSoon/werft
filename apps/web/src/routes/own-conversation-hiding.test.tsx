@@ -4,7 +4,7 @@ import {
   type ConversationHidingResponse,
   listDmMessagesResponseSchema,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -74,7 +74,17 @@ describe("세션 머리의 [⋯] 메뉴", () => {
   const menu = { name: "세션 메뉴" };
 
   test("대화를 시작한 구성원은 이유 없이도 부탁하고, 숨겨지기 전까지 취소한다", async () => {
-    const { api } = at(requestServer());
+    const id = crypto.randomUUID();
+    const DELETE = `DELETE ${REQUESTS}/${id}`;
+    const server = requestServer(id);
+    let failing = true;
+    const { api } = at({
+      ...server,
+      [DELETE]: (...call) =>
+        failing
+          ? apiError(500, "INTERNAL", "failed")
+          : (server[DELETE] as NonNullable<Routes[string]>)(...call),
+    });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", menu));
     expect(
@@ -90,10 +100,14 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     // Asked once: the menu has nothing left for them.
     expect(screen.queryByRole("button", menu) === null).toBe(true);
     await user.click(screen.getByRole("button", { name: "부탁 취소" }));
+    await refusalNote();
+    failing = false;
+    await user.click(screen.getByRole("button", { name: "부탁 취소" }));
     await screen.findByRole("button", menu);
     expect(screen.queryByText(/^숨기기를 부탁했습니다/) === null).toBe(true);
     expect(sent(api.calls)).toEqual([
       ["POST", { conversation_id: session.id, reason: null }],
+      ["DELETE", null],
       ["DELETE", null],
     ]);
   });

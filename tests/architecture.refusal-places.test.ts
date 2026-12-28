@@ -86,7 +86,38 @@ const allowed: Record<string, { count: number; why: string }> = {
   },
 };
 
-test("a refused press is said beside its button, not in an alert of the screen's own", async () => {
+const CONFIRMED = "a confirmation that has closed, and its button with it";
+const MOVED = "what it was about has changed, and its row goes with the button";
+
+/** Errors a screen says over the page's foot, away from any button. */
+const aside: Record<string, { count: number; why: string }> = {
+  "apps/web/src/components/hidden-conversation.tsx": {
+    count: 2,
+    why: `${CONFIRMED}; ${MOVED}`,
+  },
+  "apps/web/src/components/own-conversation-hiding.tsx": {
+    count: 2,
+    why: `${CONFIRMED}; ${MOVED}`,
+  },
+  "apps/web/src/components/toast.tsx": {
+    count: 1,
+    why: "where a note goes once its button is gone",
+  },
+  "apps/web/src/routes/conversation-runtimes.tsx": { count: 1, why: CONFIRMED },
+  "apps/web/src/routes/hidden-conversations.tsx": { count: 1, why: CONFIRMED },
+  "apps/web/src/routes/invites.tsx": { count: 1, why: CONFIRMED },
+  "apps/web/src/routes/layout.tsx": {
+    count: 1,
+    why: "a write refused after its screen was left",
+  },
+  "apps/web/src/routes/login-sessions.tsx": { count: 1, why: CONFIRMED },
+  "apps/web/src/routes/members.tsx": { count: 1, why: CONFIRMED },
+  "apps/web/src/routes/ownerless-agents.tsx": { count: 1, why: MOVED },
+  "apps/web/src/routes/session-cleanups.tsx": { count: 1, why: MOVED },
+  "apps/web/src/routes/teams.tsx": { count: 3, why: CONFIRMED },
+};
+
+async function countOf(pattern: RegExp): Promise<Record<string, number>> {
   const found: Record<string, number> = {};
   for (const scope of ["apps/web/src", "packages/react/src"])
     for (const file of await typescriptFiles(
@@ -94,14 +125,23 @@ test("a refused press is said beside its button, not in an alert of the screen's
       (name) => !/\.test\.tsx?$/.test(name),
     )) {
       if (/test-support|__fixtures__/.test(file)) continue;
-      const count = (await Bun.file(file).text()).match(ALERTS)?.length ?? 0;
+      const count = (await Bun.file(file).text()).match(pattern)?.length ?? 0;
       if (count > 0) found[relative(root, file)] = count;
     }
-  // More than listed: use <RefusalNote> from @werft-ai/ui, or list why not.
-  // Fewer: take the entry out.
-  expect(found).toEqual(
-    Object.fromEntries(
-      Object.entries(allowed).map(([file, { count }]) => [file, count]),
-    ),
+  return found;
+}
+
+const counts = (listed: typeof allowed) =>
+  Object.fromEntries(
+    Object.entries(listed).map(([file, { count }]) => [file, count]),
   );
+
+// More than listed: use <RefusalNote> from @werft-ai/ui, or list why not.
+// Fewer: take the entry out.
+test("a refused press is said beside its button, not in an alert of the screen's own", async () => {
+  expect(await countOf(ALERTS)).toEqual(counts(allowed));
+});
+
+test("nor over the page's foot while its button is still there", async () => {
+  expect(await countOf(/\btone: "error"/g)).toEqual(counts(aside));
 });

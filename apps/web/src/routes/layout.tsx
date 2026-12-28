@@ -137,7 +137,6 @@ function LeftBehind() {
     services.onLeftBehind = (error) =>
       notify(t(errorKey(isApiError(error) ? error.code : "")), {
         tone: "error",
-        persistent: true,
       });
     return () => {
       services.onLeftBehind = () => {};

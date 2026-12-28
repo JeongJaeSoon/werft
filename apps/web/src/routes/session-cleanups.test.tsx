@@ -3,7 +3,7 @@ import type {
   AuthMeResponse,
   ListSessionCleanupsResponse,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
   executionLimitsJa,
@@ -248,12 +248,14 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
   test("되살리기를 누르면 그 세션을 되살리고 목록을 다시 읽는다", async () => {
     const hidden = deletedOf({ title: "삭제한 세션 하나" });
     let deleted = [hidden];
+    let failing = true;
     const { api } = renderAt(PAGE, {
       ...server({
         deleted: () => deleted,
         counts: () => ({ deleted: deleted.length }),
       }),
       [`POST /v1/admin/session-cleanups/${hidden.session_id}/restore`]: () => {
+        if (failing) return apiError(500, "INTERNAL", "failed");
         deleted = [];
         return json(200, {
           session_id: hidden.session_id,
@@ -269,16 +271,22 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
     expect(within(row).queryByRole("link", { name: "삭제한 세션 하나" })).toBe(
       null,
     );
-    await user.click(
-      within(row).getByRole("button", { name: "삭제한 세션 하나 되살리기" }),
-    );
+    const restore = () =>
+      user.click(
+        within(row).getByRole("button", { name: "삭제한 세션 하나 되살리기" }),
+      );
+    await restore();
+    await refusalNote();
+    failing = false;
+    await restore();
     await screen.findByText(
       "세션을 되살렸습니다. 삭제하기 전 상태로 다시 보입니다.",
     );
     await screen.findByText("삭제한 세션이 없습니다.");
+    const asked = `/v1/admin/session-cleanups/${hidden.session_id}/restore`;
     expect(
       api.calls.filter((call) => call.method === "POST").map((c) => c.path),
-    ).toEqual([`/v1/admin/session-cleanups/${hidden.session_id}/restore`]);
+    ).toEqual([asked, asked]);
   });
 
   test("되살릴 수 없는 줄은 버튼이 꺼져 있고 까닭을 적으며, 눌러도 요청을 보내지 않는다", async () => {

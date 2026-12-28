@@ -33,6 +33,7 @@ import {
   Input,
   Page,
   personInitials,
+  RefusalNote,
   SearchInput,
   Section,
   Table,
@@ -232,15 +233,6 @@ function Requests({ names }: { readonly names: ConversationNames }) {
           name: names.person(request.requested_by_user_id),
         }),
       ),
-    onError: (error) =>
-      notify(
-        t(
-          error.code === "NOT_FOUND"
-            ? "hiddenConversations.askGone"
-            : errorKey(error.code),
-        ),
-        { tone: "error" },
-      ),
     onSettled: (_, error, request) => {
       if (!error || error.code === "NOT_FOUND") {
         // The row leaves with the focus in it: the next one takes it.
@@ -372,6 +364,15 @@ function Requests({ names }: { readonly names: ConversationNames }) {
           </Table>
         </TableContainer>
       )}
+      {refuse.error ? (
+        <RefusalNote>
+          {t(
+            refuse.error.code === "NOT_FOUND"
+              ? "hiddenConversations.askGone"
+              : errorKey(refuse.error.code),
+          )}
+        </RefusalNote>
+      ) : null}
       <HideRequested
         request={hiding}
         names={names}

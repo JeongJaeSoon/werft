@@ -28,6 +28,7 @@ import {
   PageBreadcrumbLink,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   RowMenu,
   RowMenuItem,
   Text,
@@ -39,6 +40,7 @@ import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import {
   HIDE_REASONS,
   type HideReason,
+  hasMoved,
   reasonText,
 } from "./hidden-conversation.tsx";
 import { useNotify } from "./toast.tsx";
@@ -78,11 +80,15 @@ function useAt() {
   return (iso: string) => formatTableDateTime(iso, locale, { now: Date.now() });
 }
 
-/** Sends or calls off a request, then reads again what the caller is told. */
+/**
+ * Sends or calls off a request, then reads again what the caller is told.
+ * `noted` says a refusal itself, where the button is still there after it.
+ */
 function useOwnHidingChange<V>(
   conversationId: string,
   said: "hiddenConversations.ask.toast" | "hiddenConversations.ask.undone",
   change: (client: ApiClient, input: V) => Promise<unknown>,
+  noted = false,
 ) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -91,15 +97,11 @@ function useOwnHidingChange<V>(
   return useMutation<unknown, ApiError, V>({
     mutationFn: (input) => change(client, input),
     onSuccess: () => notify(t(said)),
-    onError: (error) =>
-      notify(
-        t(
-          error.code === "NOT_FOUND" || error.code === "REQUEST_STALE"
-            ? "hiddenConversations.ask.moved"
-            : errorKey(error.code),
-        ),
-        { tone: "error" },
-      ),
+    onError: (error) => {
+      if (hasMoved(error))
+        notify(t("hiddenConversations.ask.moved"), { tone: "error" });
+      else if (!noted) notify(t(errorKey(error.code)), { tone: "error" });
+    },
     onSettled: () =>
       cache.invalidateQueries({
         queryKey: ownHidingQuery(client, conversationId).queryKey,
@@ -193,18 +195,24 @@ function UndoRequest({
           params: { path: { id: requestId } },
         }),
       ),
+    true,
   );
   return (
-    <Button
-      type="button"
-      {...(inline ? INLINE : ({ variant: "outline", size: "sm" } as const))}
-      aria-busy={undo.isPending || undefined}
-      onClick={() => {
-        if (!undo.isPending) undo.mutate();
-      }}
-    >
-      {t("hiddenConversations.ask.undo")}
-    </Button>
+    <>
+      <Button
+        type="button"
+        {...(inline ? INLINE : ({ variant: "outline", size: "sm" } as const))}
+        aria-busy={undo.isPending || undefined}
+        onClick={() => {
+          if (!undo.isPending) undo.mutate();
+        }}
+      >
+        {t("hiddenConversations.ask.undo")}
+      </Button>
+      {undo.error && !hasMoved(undo.error) ? (
+        <RefusalNote>{t(errorKey(undo.error.code))}</RefusalNote>
+      ) : null}
+    </>
   );
 }
 

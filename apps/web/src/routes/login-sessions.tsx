@@ -120,7 +120,7 @@ function LoginSessionsSection() {
   });
   const refusal = (error: ApiError) => {
     setConfirming(null);
-    notify(t(errorKey(error.code)), { tone: "error", persistent: true });
+    notify(t(errorKey(error.code)), { tone: "error" });
   };
 
   const revoke = useMutation<unknown, ApiError, LoginSession>({

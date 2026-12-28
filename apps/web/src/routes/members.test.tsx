@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type MemberView, memberViewSchema } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
@@ -19,15 +19,12 @@ const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 // The toast's region mounts empty and is filled a beat later (so a screen
 // reader announces it): wait for the words, not just the region.
-async function toastAlert(persistent = false): Promise<string> {
+async function toastAlert(): Promise<string> {
   const region = await screen.findByRole("alert");
   await waitFor(() => expect(region.textContent).not.toBe(""));
   expect(region.getAttribute("data-slot")).toBe("toast");
-  // An error nobody must act on goes by itself: no dismiss button. One that
-  // follows a confirm dialog waits to be dismissed, so it has one.
-  const dismiss = screen.queryByRole("button", { name: "알림 닫기" });
-  if (persistent) expect(dismiss).not.toBeNull();
-  else expect(dismiss).toBeNull();
+  // It waits to be dismissed.
+  within(region).getByRole("button", { name: "알림 닫기" });
   return region.textContent ?? "";
 }
 
@@ -492,7 +489,7 @@ describe("구성원 화면", () => {
     });
     const user = await setupUser();
     await changeRole(user, "Boss", "member");
-    expect(await toastAlert(true)).toBe(
+    expect(await toastAlert()).toBe(
       "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
     );
   });
@@ -513,7 +510,7 @@ describe("구성원 화면", () => {
     await screen.findByRole("button", { name: "Mate 관리" });
     const before = reads().length;
     await changeRole(user, "Mate", "admin");
-    await toastAlert(true);
+    await toastAlert();
     expect(reads().length > before).toBe(rereads);
   });
 
@@ -536,7 +533,7 @@ describe("구성원 화면", () => {
     });
     const user = await setupUser();
     await changeRole(user, "Boss", "member");
-    expect(await toastAlert(true)).toBe("먼저 프라이머리 오너를 넘기세요.");
+    expect(await toastAlert()).toBe("먼저 프라이머리 오너를 넘기세요.");
   });
 
   test("역할을 바꾸기 전에 올리면 무엇이 열리고 내리면 무엇이 닫히는지 말한다", async () => {
@@ -661,12 +658,14 @@ describe("구성원 화면", () => {
 
   test("재활성", async () => {
     let current = gone;
+    let failing = true;
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner, current], next_cursor: null })),
       ...noInvites,
       [`POST /v1/members/${GONE_ID}/enable`]: () => {
+        if (failing) return apiError(500, "INTERNAL", "failed");
         current = { ...gone, disabled_at: null };
         return json(200, {
           member: current,
@@ -676,6 +675,9 @@ describe("구성원 화면", () => {
       },
     });
     const user = await setupUser();
+    await choose(user, "Gone", "다시 활성화");
+    await refusalNote();
+    failing = false;
     await choose(user, "Gone", "다시 활성화");
     expect(
       await screen.findByText(
@@ -1537,7 +1539,7 @@ describe("구성원 페이지와 서버 검색", () => {
       ).length;
     const before = reads();
     await changeRole(user, "Mate", "admin");
-    expect(await toastAlert(true)).toBe(
+    expect(await toastAlert()).toBe(
       "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
     );
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
@@ -1679,7 +1681,7 @@ describe("권한", () => {
     });
     const user = await setupUser();
     await changeRole(user, "Mate", "admin");
-    expect(await toastAlert(true)).toBe(
+    expect(await toastAlert()).toBe(
       "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
   });

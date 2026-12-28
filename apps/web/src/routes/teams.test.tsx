@@ -1584,6 +1584,10 @@ describe("팀 화면", () => {
     await user.click(other);
     expect(screen.queryByRole("menu")).toBeNull();
     answer(apiError(403, "FORBIDDEN", "Not permitted"));
+    // No confirmation was asked: it is said beside the row's menu.
+    expect((await refusalNote()).textContent).toContain(
+      "팀 관리 권한이 있어야",
+    );
     await waitFor(() =>
       expect(
         screen

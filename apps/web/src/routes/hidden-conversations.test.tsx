@@ -194,6 +194,7 @@ describe("숨기기 부탁", () => {
       requestOf(PEOPLE.minseo, null),
     ];
     const [first] = asks;
+    let failing = true;
     const app = renderAt(PAGE, {
       ...server(
         ADMIN,
@@ -201,6 +202,7 @@ describe("숨기기 부탁", () => {
         () => asks,
       ),
       [`POST ${REQUESTS}/${first?.id}/refuse`]: () => {
+        if (failing) return apiError(500, "INTERNAL", "failed");
         asks = asks.slice(1);
         return new Response(null, { status: 204 });
       },
@@ -211,15 +213,19 @@ describe("숨기기 부탁", () => {
     within(table).getByText("이유 없음");
     screen.getByRole("tab", { name: /숨긴 대화.*기다리는 부탁 2개/ });
     const user = await setupUser();
-    await user.click(await button("이준우 님이 부탁한 대화 숨기지 않음"));
+    const refuse = await button("이준우 님이 부탁한 대화 숨기지 않음");
+    await user.click(refuse);
+    // It can be pressed again: said beside it, and the row stays.
+    await refusalNote();
+    failing = false;
+    await user.click(refuse);
     await screen.findByText("숨기지 않기로 했습니다. 이준우 님에게 알립니다.");
     await focused(await button("최민서 님이 부탁한 대화 숨기기"));
     await gone(() =>
       screen.queryByRole("button", { name: /이준우 님이 부탁한/ }),
     );
-    expect(sent(app)).toEqual([
-      ["POST", `${REQUESTS}/${first?.id}/refuse`, null],
-    ]);
+    const asked = ["POST", `${REQUESTS}/${first?.id}/refuse`, null];
+    expect(sent(app)).toEqual([asked, asked]);
   });
 
   test("[숨기기]는 한 번 더 묻고, 볼 수 없던 대화면 숨긴 뒤에도 프라이머리 오너만 되살린다고 알린다", async () => {
@@ -491,9 +497,11 @@ describe("한 대화와 삭제", () => {
 
   test("예약하면 되살리기와 삭제가 사라지고, 취소하면 숨긴 채로 돌아온다", async () => {
     let now = booked;
+    let failing = true;
     const app = renderAt(one, {
       ...oneServer(PRIMARY, () => now),
       [`DELETE ${DELETION}`]: () => {
+        if (failing) return apiError(500, "INTERNAL", "failed");
         now = row;
         return new Response(null, { status: 204 });
       },
@@ -503,10 +511,14 @@ describe("한 대화와 삭제", () => {
     for (const name of ["되살리기", "대화 삭제"])
       expect(screen.queryByRole("button", { name }) === null).toBe(true);
     await user.click(undo);
+    await refusalNote();
+    failing = false;
+    await user.click(undo);
     await screen.findByText("삭제를 취소했습니다. 대화는 숨긴 채로 있습니다.");
     await button("되살리기");
     await button("대화 삭제");
-    expect(sent(app)).toEqual([["DELETE", DELETION, null]]);
+    const asked = ["DELETE", DELETION, null];
+    expect(sent(app)).toEqual([asked, asked]);
   });
 
   test.each([

@@ -25,6 +25,7 @@ import {
   formatTableDateTime,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   SettingRow,
   Text,
   Link as TextLink,
@@ -420,6 +421,13 @@ function pullName(url: string): string {
   return named ? `${named[1]}#${named[2]}` : url;
 }
 
+/**
+ * The answer is about something no longer as it was drawn: reading it again
+ * takes the button away, and a note beside it would go too.
+ */
+export const hasMoved = ({ code }: ApiError) =>
+  code === "NOT_FOUND" || code === "REQUEST_STALE";
+
 /** What a change of a hidden conversation was refused for. */
 export function hiddenRefusalKey(error: ApiError): MessageKey {
   if (error.code === "FORBIDDEN") return "guard.primaryOwnerOnly";
@@ -427,9 +435,7 @@ export function hiddenRefusalKey(error: ApiError): MessageKey {
     return "hiddenConversations.already";
   if (reasonCode(error) === "sessions_changed")
     return "hiddenConversations.sessionsChanged";
-  return error.code === "NOT_FOUND" || error.code === "REQUEST_STALE"
-    ? "hiddenConversations.moved"
-    : errorKey(error.code);
+  return hasMoved(error) ? "hiddenConversations.moved" : errorKey(error.code);
 }
 
 /** Asks once more, then brings the conversation back. */
@@ -534,22 +540,30 @@ export function UndoDeletionButton({
         }),
       ),
     onSuccess: () => notify(t("hiddenConversations.undone")),
-    onError: (error) => notify(t(hiddenRefusalKey(error)), { tone: "error" }),
+    onError: (error) => {
+      if (hasMoved(error))
+        notify(t(hiddenRefusalKey(error)), { tone: "error" });
+    },
     onSettled: () => void reread(),
   });
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      aria-label={label}
-      aria-busy={undo.isPending || undefined}
-      onClick={() => {
-        if (!undo.isPending) undo.mutate();
-      }}
-    >
-      {t("hiddenConversations.undo")}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={label}
+        aria-busy={undo.isPending || undefined}
+        onClick={() => {
+          if (!undo.isPending) undo.mutate();
+        }}
+      >
+        {t("hiddenConversations.undo")}
+      </Button>
+      {undo.error && !hasMoved(undo.error) ? (
+        <RefusalNote>{t(hiddenRefusalKey(undo.error))}</RefusalNote>
+      ) : null}
+    </>
   );
 }
 

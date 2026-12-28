@@ -18,6 +18,7 @@ import {
   LinkTab,
   LinkTabs,
   Page,
+  RefusalNote,
   RowList,
   SettingRow,
   TableTime,
@@ -439,35 +440,37 @@ function RestoreButton({
       await refresh();
     },
     onError: (error) => {
-      notify(
-        error.code === "REQUEST_STALE"
-          ? t("sessionCleanups.restoreStale")
-          : t(errorKey(error.code)),
-        { tone: "error" },
-      );
+      // The list read again may no longer have this row, or its button on.
+      if (error.code === "REQUEST_STALE")
+        notify(t("sessionCleanups.restoreStale"), { tone: "error" });
       void refresh();
     },
   });
   if (!restores) return null;
   return (
-    <DisabledReason
-      mode="control"
-      reason={notRestorableText(item, t)}
-      aria-label={t("sessionCleanups.restoreFor", { title })}
-    >
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        aria-busy={restore.isPending || undefined}
-        once={true}
-        busy={restore.isPending && t("sessionCleanups.restoring")}
-        onClick={() => {
-          if (!restore.isPending) restore.mutate();
-        }}
+    <>
+      <DisabledReason
+        mode="control"
+        reason={notRestorableText(item, t)}
+        aria-label={t("sessionCleanups.restoreFor", { title })}
       >
-        {t("sessionCleanups.restore")}
-      </Button>
-    </DisabledReason>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-busy={restore.isPending || undefined}
+          once={true}
+          busy={restore.isPending && t("sessionCleanups.restoring")}
+          onClick={() => {
+            if (!restore.isPending) restore.mutate();
+          }}
+        >
+          {t("sessionCleanups.restore")}
+        </Button>
+      </DisabledReason>
+      {restore.error && restore.error.code !== "REQUEST_STALE" ? (
+        <RefusalNote>{t(errorKey(restore.error.code))}</RefusalNote>
+      ) : null}
+    </>
   );
 }

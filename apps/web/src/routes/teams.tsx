@@ -588,10 +588,7 @@ function TeamDangerZone({ team }: { readonly team: TeamDetail }) {
         return;
       }
       // The confirmation has closed: the person reads why it did not happen.
-      notify(refusalText(t, error, "team.manage", role), {
-        tone: "error",
-        persistent: true,
-      });
+      notify(refusalText(t, error, "team.manage", role), { tone: "error" });
     },
   });
 
@@ -719,12 +716,12 @@ function TeamMembers({
       );
       await refreshTeam(queryClient, client, team.id);
     },
-    // A failure after the promotion's confirmation stays until read.
-    onError: (error, { role: next }) =>
-      notify(refusalText(t, error, "team.manage", role), {
-        tone: "error",
-        persistent: next === "lead",
-      }),
+    // The promotion's confirmation has closed; a demotion had none, and is
+    // answered beside the row's menu.
+    onError: (error, { role: next }) => {
+      if (next === "lead")
+        notify(refusalText(t, error, "team.manage", role), { tone: "error" });
+    },
   });
 
   const remove = useMutation<TeamChangeResponse, ApiError, TeamMember>({
@@ -743,10 +740,7 @@ function TeamMembers({
     },
     // The confirmation has closed: the person reads why it did not happen.
     onError: (error) =>
-      notify(refusalText(t, error, "team.manage", role), {
-        tone: "error",
-        persistent: true,
-      }),
+      notify(refusalText(t, error, "team.manage", role), { tone: "error" }),
   });
 
   const needle = query.trim().normalize("NFKC").toLowerCase();
@@ -958,6 +952,11 @@ function TeamMembers({
           )}
         </div>
       )}
+      {changeRole.error && changeRole.variables.role === "member" ? (
+        <RefusalNote>
+          {refusalText(t, changeRole.error, "team.manage", role)}
+        </RefusalNote>
+      ) : null}
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => {
