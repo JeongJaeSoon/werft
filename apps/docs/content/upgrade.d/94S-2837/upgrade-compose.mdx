@@ -2,6 +2,15 @@
 
 예전에 push마다 사람의 승인을 받도록 설정한 에이전트는 `vPREVIOUS`에서도 push가 막혀 있었다. migrate는 이 상태를 **push 막힘**으로 옮긴다. 옮겨도 push는 계속 막혀 있다. 다시 push하게 하려면 에이전트의 **GitHub** 탭에서 **막음 풀기**를 누른다.
 
-migrate가 `Slack session links still have no report mode`로 멈추면 옛 Slack 연결이 아직 새 설정으로 옮겨지지 않은 것이다. 데이터는 바뀌지 않았다. `vPREVIOUS`를 다시 시작하고, API 로그에 `Summary session links moved`가 남으면 다시 올린다. `vPREVIOUS`를 한 번이라도 정상으로 시작했으면 멈추지 않는다.
+migrate가 `Slack session links still have no report mode`로 멈추면 옛 Slack 연결이 아직 새 설정으로 옮겨지지 않은 것이다. `vPREVIOUS`를 한 번이라도 정상으로 시작했으면 멈추지 않는다. 옛 Slack 연결과 push 설정은 아직 그대로 있다. 먼저 실행된 이 판의 다른 migration은 적용된 채 남을 수 있고, 되돌리지 않아도 된다.
+
+이때는 서비스가 이미 멈춰 있고 `start`도 거절된다. `vPREVIOUS`의 `source_commit`을 checkout하고, `vPREVIOUS`를 올릴 때 쓴 release 파일(아래의 `release-old.json`)로 다시 시작한다.
+
+```bash
+cp release-old.json "$TEST_OPS_STATE_DIR/pending.json"
+scripts/test-ops.sh upgrade release-old.json
+```
+
+API 로그에 `Summary session links moved`가 남으면 이 판으로 다시 올린다.
 
 `vPREVIOUS`로 되돌릴 수 있다. 옮긴 설정은 그대로 남는다.

@@ -1,3 +1,3 @@
 ### Release that reads the egress trace ID in its new shape only [#외부-접속-추적-번호를-새-모양으로만-읽는-릴리스]
 
-There is nothing to do when you upgrade from `v0.6.20` or later. If you upgrade straight from `v0.6.19` or earlier, the addresses the workspace allows are closed to attempts already running during the upgrade. They open again from the session's next attempt. To avoid this, go through `v0.6.21` first.
+There is nothing to do: `vPREVIOUS` already writes the new shape. Attempts running during the upgrade carry on.

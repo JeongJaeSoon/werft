@@ -2,6 +2,15 @@
 
 以前、push のたびに人の承認を受けるよう設定したエージェントは、`vPREVIOUS` でも push が止まっていた。migrate Job はこの状態を **push 停止中**に移す。移しても push は止まったままになる。もう一度 push させるには、エージェントの **GitHub** タブで**停止を解除**を押す。
 
-migrate Job が `Slack session links still have no report mode` で止まった場合は、古い Slack 連携がまだ新しい設定に移っていない。データは変わっていない。`vPREVIOUS` の API をもう一度起動し、API のログに `Summary session links moved` が残ったら上げ直す。`vPREVIOUS` を一度でも正常に起動していれば止まらない。
+migrate Job が `Slack session links still have no report mode` で止まった場合は、古い Slack 連携がまだ新しい設定に移っていない。`vPREVIOUS` を一度でも正常に起動していれば止まらない。古い Slack 連携と push の設定はまだ元のままだ。先に実行されたこの版のほかの migration は適用されたまま残ることがあるが、元に戻す必要はない。
+
+migrate Job はサーバーを置き換える前に動くので、`vPREVIOUS` の API はそのまま動いている。その API を再起動する。
+
+```bash
+kubectl -n werft rollout restart deploy/werft-api
+kubectl -n werft rollout status deploy/werft-api --timeout=600s
+```
+
+API のログに `Summary session links moved` が残ったら上げ直す。
 
 `vPREVIOUS` に戻せる。移した設定はそのまま残る。
