@@ -50,6 +50,14 @@ const REASON_KEY = {
 const isKnownReason = (reason: string): reason is keyof typeof REASON_KEY =>
   Object.hasOwn(REASON_KEY, reason);
 
+const LATER_KEY = {
+  pushed: "session.github.later.pushed",
+  refused: "session.github.later.refused",
+} as const satisfies Record<
+  NonNullable<SessionPush["later_answer"]>,
+  MessageKey
+>;
+
 /** Pushes by repository and ref, newest group first, each newest first. */
 function groupsOf(pushes: readonly SessionPush[]): [string, SessionPush[]][] {
   const groups = new Map<string, SessionPush[]>();
@@ -225,7 +233,7 @@ function PushRow({
                 : isKnownReason(reason)
                   ? t(REASON_KEY[reason])
                   : reason,
-              later === undefined ? null : t(`session.github.later.${later}`),
+              later === undefined ? null : t(LATER_KEY[later]),
               later === "pushed" && commit !== null && !push.ref.startsWith(TAG)
                 ? t("session.github.later.openable")
                 : null,

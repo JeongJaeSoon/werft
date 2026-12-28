@@ -28,7 +28,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/agent-detail/new-session.tsx": { "raw-length": 1 },
   "apps/web/src/routes/agent-detail/slack/channels.tsx": { "raw-length": 1 },
   "apps/web/src/routes/decision-model.tsx": { "raw-length": 1 },
-  "apps/web/src/routes/home-timeline.tsx": { "raw-length": 2 },
   "apps/web/src/routes/home.tsx": { "raw-length": 3 },
   "apps/web/src/routes/model-billing.tsx": { "raw-length": 1 },
   "apps/web/src/routes/session-share-change.tsx": { "raw-length": 1 },

@@ -41,20 +41,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/bun-setup
-      # The first run has no list before it.
+      # The first run has no list before it. Not `gh api`: it rewrites a
+      # raw+json answer as text and cuts the file off.
       - name: The list published last
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/${GH_REPO}/contents/${FILE}?ref=${BRANCH}" >previous.gz 2>read.err; then
-            rm previous.gz
-            if ! grep -q 'HTTP 404' read.err; then
-              cat read.err >&2
+          code="$(curl -sSL --retry 3 --max-time 120 -o previous.gz -w '%{http_code}' \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${BRANCH}/${FILE}")"
+          case "$code" in
+            200) ;;
+            404) rm -f previous.gz ;;
+            *)
+              echo "::error::the list published last could not be read (HTTP ${code})"
               exit 1
-            fi
-          fi
+              ;;
+          esac
       - name: Make the list
         env:
           TAKE_SMALLER: ${{ inputs.take_smaller }}

@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  type SessionCatalog,
-  uncoveredWaitMs,
-  type WorkerGateway,
-} from "@werft-ai/platform";
+import { uncoveredWaitMs, type WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -26,8 +22,8 @@ import {
 import { NEW_WORKER_LINE } from "./sessions/cut-off-input.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
+import { CATALOG } from "./testing/litellm-catalog.ts";
 import { claimedSession as claimedTestSession } from "./testing/sessions.ts";
-import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
  * a claimed worker whose resource an isolation contract bump made
@@ -36,25 +32,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  */
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 const LIMITS = { storageLimitBytes: 1e15 };
 
 let client: PGlite;

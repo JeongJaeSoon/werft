@@ -6,7 +6,6 @@ import {
   egressClientAddressOf,
   egressHostOf,
   egressWildcardOf,
-  type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { entryRulesOf, judgeEntryRequest } from "@werft-ai/system/entry-rules";
@@ -19,8 +18,8 @@ import * as schema from "../schema.ts";
 import { agents, sessions, workerCredentials, workspaces } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
   insertEgressBundleEntries,
   placedBundle,
@@ -30,25 +29,6 @@ import { createPostgresEgressForwardBinding } from "./egress-token-address.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 const HOST = "docs.example.com";
 const READ_ONLY = {

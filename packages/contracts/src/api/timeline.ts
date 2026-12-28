@@ -26,7 +26,9 @@ export const TIMELINE_OUTCOME_VALUES = [
 export const timelineOutcomeSchema = z.enum(TIMELINE_OUTCOME_VALUES);
 
 // PostgreSQL has no year 0.
-const windowEdgeSchema = timestampSchema.refine((value) => value >= "0001");
+export const windowEdgeSchema = timestampSchema.refine(
+  (value) => value >= "0001",
+);
 
 export const timelineQuerySchema = paginationQuerySchema
   .extend({

@@ -823,10 +823,8 @@ describe("a commit only a submodule has is refused", () => {
 
 test("remotes that stay silent are waited for together, in one save and over all of them", async () => {
   let asked = 0;
-  const silent = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () => {
+  const silent = await startGitHttpServer({
+    intercept: () => {
       asked += 1;
       return new Promise<Response>(() => {});
     },
@@ -844,9 +842,7 @@ test("remotes that stay silent are waited for together, in one save and over all
       asked = 0;
       for (const names of [["one", "two"], ["three"]]) {
         const said = await Promise.all(
-          names.map((name) =>
-            remotes.tips(`http://127.0.0.1:${silent.port}/${name}`),
-          ),
+          names.map((name) => remotes.tips(`${silent.origin}/${name}`)),
         );
         expect(said.every((tips) => tips === undefined)).toBe(true);
       }
@@ -859,7 +855,7 @@ test("remotes that stay silent are waited for together, in one save and over all
     await Bun.sleep(5000);
     expect(await save()).toMatchObject({ asked: 2 });
   } finally {
-    await silent.stop(true);
+    await silent.stop();
   }
 });
 
