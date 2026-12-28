@@ -25,7 +25,6 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
-  Heading,
   Input,
   Page,
   SegmentedControl,
@@ -86,7 +85,6 @@ import {
 import {
   SlackAppSection,
   SlackDangerSection,
-  SlackTokenSection,
 } from "./agent-detail/slack/app.tsx";
 import { UsableByRows, useAgentUsage } from "./agent-detail/usable-by.tsx";
 
@@ -280,7 +278,7 @@ function TurnOn() {
         </Text>
         <SegmentedControl
           aria-label={t("assistant.settings.who")}
-          className="self-start"
+          className="w-fit!"
           value={scope}
           onValueChange={(next) => setScope(next as typeof scope)}
         >
@@ -420,24 +418,30 @@ function Settings({ assistant }: { readonly assistant: Assistant }) {
         />
       ) : null}
       <Model assistant={assistant} />
-      <section className="flex min-w-0 flex-col gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
-          <Heading level={2}>{t("assistant.settings.slack")}</Heading>
-          <Text variant="sub">{t("assistant.settings.slackHint")}</Text>
-        </div>
-        <SlackTokenSection slack={slack} />
+      <div className="flex min-w-0 flex-col gap-4">
         <SlackAppSection
           slack={slack}
           name={assistant.name}
           active={assistant.ready}
+          words={{
+            about: t("assistant.settings.slackHint"),
+            none: t("assistant.settings.slackNone"),
+          }}
         />
+        {slack.readError && slack.app.data !== undefined ? (
+          <LoadFailure
+            error={slack.readError}
+            onRetry={() => void slack.refresh()}
+          />
+        ) : null}
         <SlackDangerSection slack={slack} />
-      </section>
+      </div>
       <Spent assistant={assistant} />
       {workspaceId === undefined ? null : (
         <AgentDangerZone
           anchor="set-danger"
           agent={{ ...assistant, workspace_id: workspaceId }}
+          assistant
         />
       )}
     </div>

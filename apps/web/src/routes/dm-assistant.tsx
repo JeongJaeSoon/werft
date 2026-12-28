@@ -238,7 +238,7 @@ function First({ assistant }: { readonly assistant: Assistant }) {
 
 function AssistantMemory({ agent }: { readonly agent: TalkAgent }) {
   const { t } = useI18n();
-  const memory = useOwnMemory(agent.id);
+  const memory = useOwnMemory(agent.id, { assistant: true });
   const { onUnsaved, leave, window: dropWindow } = useUnsaved("view");
   return (
     <>

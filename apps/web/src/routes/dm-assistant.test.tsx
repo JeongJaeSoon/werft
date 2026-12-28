@@ -93,6 +93,76 @@ describe("내 비서의 대화", () => {
     expect(screen.queryByText(HELLO)).toBeNull();
   });
 
+  test("기억 탭에서 자기 기억을 읽고 삭제하며, 폴더에 없는 파일은 묻지 않는다", async () => {
+    const file = {
+      document_id: crypto.randomUUID(),
+      path: "how-i-write.md",
+      revision: 1,
+      name: "답장을 쓰는 방식",
+      description: null,
+      first_written_at: "2026-12-02T01:00:00.000Z",
+      written_at: "2026-12-02T01:00:00.000Z",
+    };
+    const folder = crypto.randomUUID();
+    const at = `/v1/agents/${ASSISTANT_ID}/memory`;
+    let kept = [file];
+    const { api } = renderAt(`${AT}?view=memory`, {
+      ...assistantWorld(),
+      [`GET ${at}/files`]: () =>
+        json(200, {
+          folders: [
+            {
+              id: folder,
+              kind: "person",
+              team: null,
+              channel: null,
+              in_use: null,
+              people_count: 1,
+              people: [],
+              files: kept,
+            },
+          ],
+          places: [],
+        }),
+      [`GET ${at}/files/${file.document_id}`]: () =>
+        json(200, {
+          ...file,
+          folder_id: folder,
+          body: "- 첫 줄에 답을 적는다\n",
+          changes: [],
+        }),
+      [`POST ${at}/files/preview`]: () =>
+        json(200, { destinations: [], running_sessions: 0 }),
+      [`POST ${at}/files/delete`]: () => {
+        kept = [];
+        return json(200, {
+          files: [{ document_id: file.document_id, refused: null }],
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: /답장을 쓰는 방식/ }),
+    );
+    await screen.findByText(/첫 줄에 답을 적는다/);
+    await user.click(screen.getByRole("button", { name: "파일 삭제" }));
+    const ask = await screen.findByRole("alertdialog");
+    const confirm = within(ask).getByRole("button", { name: "삭제" });
+    await waitFor(() =>
+      expect((confirm as HTMLButtonElement).disabled).toBe(false),
+    );
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /답장을 쓰는 방식/ }),
+      ).toBeNull(),
+    );
+    expect(kept).toEqual([]);
+    expect(
+      api.calls.filter(({ path }) => path.includes("/unplaced")),
+    ).toHaveLength(0);
+  });
+
   for (const [why, over] of [
     ["쓸 수 없는", { usable: false }],
     ["아직 설정이 적용되지 않은", { ready: false }],
@@ -165,6 +235,57 @@ describe("비서로 가는 길", () => {
       await screen.findAllByRole("link", { name: /수신함/ });
       expect(screen.queryByRole("link", { name: "내 비서" })).toBeNull();
     });
+
+  test("수신함의 비서 줄에는 비서의 얼굴이 있고 답하는 버튼은 없다", async () => {
+    const session = crypto.randomUUID();
+    renderAt("/inbox", {
+      ...assistantWorld(),
+      [`GET /v1/sessions/${session}/events`]: () =>
+        apiError(404, "NOT_FOUND", "none"),
+      [`GET /v1/sessions/${session}/turns`]: () =>
+        apiError(404, "NOT_FOUND", "none"),
+      "GET /v1/pending-requests": () =>
+        json(200, {
+          more: false,
+          items: [
+            {
+              session_id: session,
+              session_title: "주간 정리",
+              agent_name: fakeAssistant().name,
+              request: {
+                kind: "permission",
+                request_id: "req_1",
+                turn_id: "1",
+                attempt_id: "att_1",
+                created_at: new Date().toISOString(),
+                expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+                tool: "mcp__notes__create_page",
+                input: { title: "12월 정리" },
+                summary: {
+                  verb: {
+                    key: "action.tool.useTool",
+                    params: { tool: "create_page" },
+                  },
+                  target: "notes",
+                  excerpt: null,
+                  details: [],
+                },
+                read_whole: true,
+              },
+            },
+          ],
+        }),
+    });
+    const row = await waitFor(() => {
+      const found = document.querySelector("li[data-selected]");
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    await waitFor(() =>
+      expect(row.querySelector('[data-kind="lifebuoy"]')).not.toBeNull(),
+    );
+    expect(within(row).queryByRole("button", { name: /허용|거절/ })).toBeNull();
+  });
 
   test("폰에서는 에이전트 목록 위에 있다", async () => {
     setViewport({ width: 390, height: 844 });

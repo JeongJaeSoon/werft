@@ -5,6 +5,7 @@ import { useWerft } from "@werft-ai/react";
 import { AgentFace } from "@werft-ai/react/components";
 import {
   AppNavItem,
+  Badge,
   cn,
   StatusText,
   TableCell,
@@ -128,7 +129,11 @@ export function AssistantTableRow(): ReactNode {
         <Dash />
       </TableCell>
       <TableCell variant="nowrap">
-        {assistant?.settings?.model ?? <Dash />}
+        {assistant?.settings ? (
+          <Badge variant="mono">{assistant.settings.model}</Badge>
+        ) : (
+          <Dash />
+        )}
       </TableCell>
       <TableCell variant="nowrap">
         <Dash />

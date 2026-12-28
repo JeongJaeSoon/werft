@@ -177,11 +177,14 @@ export function SlackAppSection({
   slack,
   name,
   active,
+  words,
 }: {
   readonly slack: SlackApp;
   /** The agent's name, which the app is listed under. */
   readonly name: string;
   readonly active: boolean;
+  /** On a page where the app is a section of its own: what it is for, and that there is none. */
+  readonly words?: { readonly about: string; readonly none: string };
 }) {
   const { t, locale } = useI18n();
   const tokenBlockId = useId();
@@ -195,9 +198,9 @@ export function SlackAppSection({
       id={SECTION.app}
       tabIndex={-1}
       className={SECTION_TARGET}
-      titleAs="h3"
+      titleAs={words ? "h2" : "h3"}
       title={t("slack.app")}
-      description={t("agentSlack.appHint")}
+      description={words?.about ?? t("agentSlack.appHint")}
       {...rest}
     >
       {body}
@@ -231,7 +234,7 @@ export function SlackAppSection({
     // No app yet: the way to make one lives in the empty box.
     return section(
       <div className="flex flex-col items-start gap-3">
-        <Text variant="sub">{t("slack.appsEmpty")}</Text>
+        <Text variant="sub">{words?.none ?? t("slack.appsEmpty")}</Text>
         {!active ? <Text variant="sub">{t("slack.activateFirst")}</Text> : null}
         <div className="flex flex-wrap gap-2">
           {/* The card above reports a failed read. */}

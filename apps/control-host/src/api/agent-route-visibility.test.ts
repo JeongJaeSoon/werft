@@ -324,6 +324,21 @@ describe("an agent the caller may not see", () => {
     expect(talk.filter((id) => !ASSISTANT_OPERATIONS.has(id))).toEqual([]);
   });
 
+  test("what the assistant remembers of a person has the routes to read, change and delete it, and none that moves it", () => {
+    const memory = documented()
+      .map(({ operationId }) => operationId)
+      .filter((id) => /memory/i.test(id))
+      .filter((id) => ASSISTANT_OPERATIONS.has(id as never));
+    expect(memory.sort()).toEqual([
+      "deleteMemoryFileLines",
+      "deleteMemoryFiles",
+      "editMemoryFile",
+      "getMemoryFile",
+      "listMemoryFiles",
+      "previewMemoryFiles",
+    ]);
+  });
+
   test("a stopped channel of it is turned on by no one who sees neither, as if it were not there", async () => {
     let reached = 0;
     const bindings = createSurfaceBindingService({

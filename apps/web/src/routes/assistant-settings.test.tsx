@@ -221,6 +221,44 @@ describe("비서 설정", () => {
     }
   });
 
+  test("삭제하기 전에 모든 사람의 대화와 루틴이 끝난다고 하고, 남의 기억은 묻지 않는다", async () => {
+    const { api } = renderAt(AT, admin(ON));
+    const user = await setupUser();
+    const zone = await screen.findByRole("region", { name: "위험 구역" });
+    await user.click(
+      within(zone).getByRole("button", { name: "에이전트 삭제" }),
+    );
+    const ask = await screen.findByRole("dialog");
+    within(ask).getByText(assistantKo["assistant.settings.deleteWhat"]);
+    expect(
+      api.calls.filter(({ path }) => path.includes("/memory/")),
+    ).toHaveLength(0);
+  });
+
+  test("Slack을 읽지 못하면 만드는 버튼 대신 읽지 못했다고 한다", async () => {
+    renderAt(
+      AT,
+      admin(ON, {
+        [`GET /v1/agents/${ASSISTANT_ID}/slack/app`]: () =>
+          json(200, {
+            slack_app: null,
+            event_url: null,
+            events: { state: "pending", checked_at: null, url: null },
+            manifest_sync: null,
+            reauthorization: null,
+            missing_features: [],
+            warnings: [],
+            config_token: "unset",
+          }),
+        [`GET /v1/agents/${ASSISTANT_ID}/identities`]: () =>
+          apiError(500, "INTERNAL", "down"),
+      }),
+    );
+    await screen.findByText(assistantKo["assistant.settings.slackNone"]);
+    expect((await screen.findAllByRole("alert")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /만들고 설치/ })).toBeNull();
+  });
+
   test("다른 어드민이 먼저 켰으면 그것을 보여 준다", async () => {
     let now: Assistant | null = null;
     renderAt(

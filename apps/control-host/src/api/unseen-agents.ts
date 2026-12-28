@@ -46,6 +46,7 @@ export const ASSISTANT_OPERATIONS: ReadonlySet<ApiOperationId> = new Set([
   "getMemoryFile",
   "editMemoryFile",
   "deleteMemoryFileLines",
+  "previewMemoryFiles",
   "deleteMemoryFiles",
   "getAgentUsage",
   "putAgentUsage",

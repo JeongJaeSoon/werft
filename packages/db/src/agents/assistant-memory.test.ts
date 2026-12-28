@@ -148,6 +148,10 @@ test("what it remembers of a person is read and changed by them alone, not by wh
     expect(seen.folders.flatMap(({ files }) => files)).toEqual([]);
     expect(await files().unplaced(other)).toEqual([]);
     expect(await files().read(other, id)).toBeNull();
+    expect(await files().preview(other, [id], async () => true)).toEqual({
+      destinations: [],
+      running_sessions: 0,
+    });
     expect(
       await files().edit(other, id, { revision: 1, body: "- likes nothing\n" }),
     ).toEqual({ outcome: "not_found" });

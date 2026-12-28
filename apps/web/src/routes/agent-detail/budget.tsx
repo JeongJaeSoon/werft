@@ -265,7 +265,7 @@ export function AgentBudget({
   about,
 }: {
   readonly agent: Pick<Agent, "id" | "name">;
-  /** What the budget pays for, where that is not one agent's own work. */
+  /** What the budget pays for and stops, where that is not one agent's own work. */
   readonly about?: string;
 }) {
   const { t, locale } = useI18n();
@@ -510,9 +510,11 @@ export function AgentBudget({
           />
         ) : null}
       </RowList>
-      <Text as="p" variant="meta">
-        {t("agentBudget.note", { percent: usage.agent_stop_percent })}
-      </Text>
+      {about === undefined ? (
+        <Text as="p" variant="meta">
+          {t("agentBudget.note", { percent: usage.agent_stop_percent })}
+        </Text>
+      ) : null}
       {splitsSpend(usage) ? (
         <Text as="p" variant="meta">
           {t("budgetSpend.convertedNote")}

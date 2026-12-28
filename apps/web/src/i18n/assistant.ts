@@ -43,7 +43,8 @@ export const assistantKo = {
     "루틴과 그 할 일을 삭제합니다. 앞으로 돌지 않고, 이미 받은 결과는 대화에 남습니다. 되돌릴 수 없습니다.",
   "assistant.routines.read": "할 일",
   "assistant.routines.next": "다음 {time}",
-  "assistant.routines.last": "지난번 {time}, {result}",
+  "assistant.routines.last": "지난번 {time} · {result}",
+  "assistant.routines.stopped": "멈춤",
   "assistant.routines.started": "시작했습니다.",
   "assistant.routines.paused": "멈췄습니다.",
   "assistant.routines.deleted": "삭제했습니다.",
@@ -73,7 +74,9 @@ export const assistantKo = {
   "assistant.settings.turningOn": "켜는 중",
   "assistant.settings.turnedOn": "비서를 켰습니다.",
   "assistant.settings.alreadyOn": "비서가 이미 켜져 있습니다.",
-  "assistant.settings.slack": "Slack 앱",
+  "assistant.settings.slackNone": "비서의 Slack 앱이 아직 없습니다.",
+  "assistant.settings.deleteWhat":
+    "비서를 쓰는 모든 사람의 대화가 멈추고, 각자의 루틴도 끝납니다.",
   "assistant.settings.slackHint":
     "Slack에서는 비서와 개인 대화만 합니다. 채널에는 들어가지 않습니다. 앱의 이름은 만들 때 프라이머리 오너의 화면 언어를 따릅니다. 다른 언어로 만들려면 프라이머리 오너가 내 계정에서 언어를 먼저 바꿉니다.",
   "assistant.settings.spent": "이번 달 사용",
@@ -130,7 +133,8 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
     "Deletes the routine and its instructions. It won't run again, and the results you already got stay in the talk. This can't be undone.",
   "assistant.routines.read": "What it does",
   "assistant.routines.next": "Next {time}",
-  "assistant.routines.last": "Last time {time}, {result}",
+  "assistant.routines.last": "Last time {time} · {result}",
+  "assistant.routines.stopped": "Stopped",
   "assistant.routines.started": "Started.",
   "assistant.routines.paused": "Stopped.",
   "assistant.routines.deleted": "Deleted.",
@@ -143,12 +147,12 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
     "Stopped because you couldn't use the assistant when its time came.",
   "assistant.aboutPhone":
     "Helps with your work, using your accounts · Only you see it",
-  "assistant.listed": "Each member gives it their own work",
+  "assistant.listed": "Each person gives it their own work",
   "assistant.state.off": "Not turned on",
   "assistant.state.notReady": "Settings not applied",
   "assistant.settings": "Assistant settings",
   "assistant.settings.about":
-    "Each member gives it their own work. Talks, memory and routines are separate for each person.",
+    "Each person gives it their own work. Talks, memory and routines are separate for each person.",
   "assistant.settings.who": "Who uses it",
   "assistant.settings.whoNote": "Admins can always use it.",
   "assistant.settings.teamsFailed":
@@ -163,7 +167,9 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
   "assistant.settings.turningOn": "Turning on",
   "assistant.settings.turnedOn": "The assistant is on.",
   "assistant.settings.alreadyOn": "The assistant is on already.",
-  "assistant.settings.slack": "Slack app",
+  "assistant.settings.slackNone": "The assistant has no Slack app yet.",
+  "assistant.settings.deleteWhat":
+    "Everyone's talks with the assistant stop, and their routines end.",
   "assistant.settings.slackHint":
     "In Slack the assistant only talks one-to-one. It doesn't join channels. The app is named in the primary owner's display language when it is made. For a name in another language, the primary owner changes the language under My account first.",
   "assistant.settings.spent": "This month's spend",
@@ -184,7 +190,7 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
   "assistant.tabs": "マイアシスタントのタブ",
   "assistant.tab.talk": "会話",
   "assistant.tab.routines": "ルーティン",
-  "assistant.tab.memory": "記憶",
+  "assistant.tab.memory": "メモリ",
   "assistant.first.hello":
     "自分のアカウントでメールや予定、やることを確認し、伝えたことを覚えます。",
   "assistant.first.privacy":
@@ -221,7 +227,8 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
     "ルーティンとその内容を削除します。今後は動かず、すでに届いた結果は会話に残ります。元に戻せません。",
   "assistant.routines.read": "やること",
   "assistant.routines.next": "次回 {time}",
-  "assistant.routines.last": "前回 {time}、{result}",
+  "assistant.routines.last": "前回 {time} · {result}",
+  "assistant.routines.stopped": "停止",
   "assistant.routines.started": "開始しました。",
   "assistant.routines.paused": "停止しました。",
   "assistant.routines.deleted": "削除しました。",
@@ -234,12 +241,12 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
     "決まった時刻にアシスタントを使えなかったため、停止しました。",
   "assistant.aboutPhone":
     "自分のアカウントで自分の仕事を手伝います · 自分だけに表示されます",
-  "assistant.listed": "メンバーがそれぞれ自分の仕事を任せます",
+  "assistant.listed": "一人ひとりが自分の仕事を任せます",
   "assistant.state.off": "オンにしていません",
   "assistant.state.notReady": "設定を適用できませんでした",
   "assistant.settings": "アシスタントの設定",
   "assistant.settings.about":
-    "メンバーがそれぞれ自分の仕事を任せます。会話、記憶、ルーティンは人ごとに別々です。",
+    "一人ひとりが自分の仕事を任せます。会話、メモリ、ルーティンは人ごとに別々です。",
   "assistant.settings.who": "使う人",
   "assistant.settings.whoNote": "管理者はいつでも使えます。",
   "assistant.settings.teamsFailed":
@@ -254,12 +261,15 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
   "assistant.settings.turningOn": "オンにしています",
   "assistant.settings.turnedOn": "アシスタントをオンにしました。",
   "assistant.settings.alreadyOn": "アシスタントはすでにオンです。",
-  "assistant.settings.slack": "Slackアプリ",
+  "assistant.settings.slackNone":
+    "アシスタントの Slack アプリはまだありません。",
+  "assistant.settings.deleteWhat":
+    "アシスタントを使う全員の会話が止まり、それぞれのルーティンも終わります。",
   "assistant.settings.slackHint":
-    "Slackではアシスタントと1対1の会話だけをします。チャンネルには入りません。アプリの名前は、作るときのプライマリーオーナーの表示言語になります。別の言語で作るには、先にプライマリーオーナーがマイアカウントで言語を変えます。",
+    "Slack ではアシスタントと1対1の会話だけをします。チャンネルには入りません。アプリの名前は、作るときのプライマリーオーナーの表示言語になります。別の言語で作るには、先にプライマリーオーナーがマイアカウントで言語を変えます。",
   "assistant.settings.spent": "今月の利用",
   "assistant.settings.spentNote":
-    "会話、記憶、ルーティンの内容は本人だけが見られます。",
+    "会話、メモリ、ルーティンの内容は本人だけが見られます。",
   "assistant.settings.spentNone": "今月使った人はいません",
   "assistant.settings.spentName": "名前",
   "assistant.settings.spentCost": "費用",

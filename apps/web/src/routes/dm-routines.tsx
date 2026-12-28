@@ -8,6 +8,7 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
+  formatTableDateTime,
   Heading,
   Link,
   RowList,
@@ -245,7 +246,6 @@ function Instructions({ text }: { readonly text: string }) {
 
 function When({ routine }: { readonly routine: PersonRoutine }) {
   const { t, locale } = useI18n();
-  const formatTime = useTimeFormat();
   return (
     <Text as="span" variant="sub" className="wrap-anywhere">
       {scheduleText(t, locale, routine.schedule, routine.time_zone)}
@@ -254,8 +254,9 @@ function When({ routine }: { readonly routine: PersonRoutine }) {
           {" · "}
           <time dateTime={routine.next_run_at}>
             {t("assistant.routines.next", {
-              time: formatTime(routine.next_run_at, locale, undefined, {
-                tableForm: true,
+              time: formatTableDateTime(routine.next_run_at, locale, {
+                now: Date.now(),
+                inSentence: true,
               }),
             })}
           </time>
@@ -288,11 +289,7 @@ function Draft({
   const { t } = useI18n();
   const { routine, busy, onStart } = parts;
   return (
-    <Card
-      variant="inset"
-      data-slot="routine-draft"
-      className="w-full bg-surface p-4"
-    >
+    <Card data-slot="routine-draft" className="w-full gap-3 px-4 py-4">
       <span className="flex min-w-0 flex-col gap-0.5">
         <Text as="span" weight="medium" dir="auto" className="wrap-anywhere">
           {routine.name}
@@ -339,7 +336,7 @@ function Row(parts: RoutineParts) {
               state === "on"
                 ? "agent.routines.state.on"
                 : state === "paused"
-                  ? "agent.routines.state.paused"
+                  ? "assistant.routines.stopped"
                   : "agent.routines.state.ended",
             )}
           </StatusText>
