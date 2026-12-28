@@ -83,6 +83,13 @@ const ROW: AgentGitHubSettingsRow = {
   updatedBy: crypto.randomUUID(),
 };
 
+/** What the API wires with only these of its parts there. */
+const readsWith = (deps: object) =>
+  wireConversationReads({
+    status: { version: "test" },
+    ...deps,
+  } as unknown as Parameters<typeof wireConversationReads>[0]);
+
 /** The reads as the API assembles them, over a GitHub and a Slack double. */
 function wired() {
   const commit = sha();
@@ -362,12 +369,12 @@ describe("wireConversationReads", () => {
     });
     const { agentId } = await releaseAgent(db, first);
     let last: unknown = null;
-    const { topicSessionChecks } = wireConversationReads({
+    const { topicSessionChecks } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: { previousTurn: () => Promise.resolve(last) },
       logger: { warn() {} },
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    });
     const conversations = schema.createPostgresConversationStore(db);
     const place = { teamId: "T1", channelId: "C1" };
     const conversation = await conversations.findOrCreateConversation({
@@ -482,7 +489,7 @@ describe("wireConversationReads", () => {
       outsiders: "absent" | "present",
       closedToGuests: boolean,
     ) => {
-      const { readTools } = wireConversationReads({
+      const { readTools } = readsWith({
         db,
         catalog: PRESS_CATALOG,
         store: {
@@ -506,7 +513,7 @@ describe("wireConversationReads", () => {
           recheck: async () => null,
         },
         logger: { warn() {} },
-      } as unknown as Parameters<typeof wireConversationReads>[0]);
+      });
       const { outcome } = await readTools.decide({
         decision: { tool: "route_to_task", task_id: sessionId, reason: "it" },
       } as never);
@@ -536,13 +543,13 @@ describe("wireConversationReads", () => {
       [stage.turnId],
     );
     const told = async () => {
-      const { topicSessionChecks } = wireConversationReads({
+      const { topicSessionChecks } = readsWith({
         db,
         catalog: PRESS_CATALOG,
         store: { previousTurn: () => Promise.resolve(null) },
         sharing: { sharingOf: async () => null },
         logger: { warn() {} },
-      } as unknown as Parameters<typeof wireConversationReads>[0]);
+      });
       const out = await topicSessionChecks.handOut(
         {
           turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
@@ -606,12 +613,12 @@ describe("wireConversationReads", () => {
       card: { capabilities: CAPABILITIES, agents_md: '지침\n"' },
     });
     const { agentId } = await releaseAgent(db, release);
-    const { topicSessionChecks } = wireConversationReads({
+    const { topicSessionChecks } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: { previousTurn: () => Promise.resolve(null) },
       logger: { warn() {} },
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    });
     const topicId = conversationTopicIdSchema.parse(crypto.randomUUID());
     await topicSessionChecks.handOut(
       {
@@ -656,7 +663,7 @@ describe("wireConversationReads", () => {
       requester: { kind: "slack_user", id: "U0ASKER" },
       place: { kind: "channel" },
     } as unknown as ConversationToolTurn;
-    const { followUpTool } = wireConversationReads({
+    const { followUpTool } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: {
@@ -674,7 +681,7 @@ describe("wireConversationReads", () => {
         },
       },
       waking: "on",
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    });
     const set = () =>
       followUpTool.call({
         args: { action: "set", after_minutes: 60, note: "look again" },
@@ -714,11 +721,11 @@ describe("wireConversationReads", () => {
       requester: { kind: "slack_user", id: "U0ASKER" },
       place: { kind: "channel" },
     } as unknown as ConversationToolTurn;
-    const { followUpTool } = wireConversationReads({
+    const { followUpTool } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: { admit: async () => ({ outcome: "admitted", turn }) },
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    });
     expect(
       await followUpTool.call({
         args: { action: "cancel" },
@@ -743,7 +750,7 @@ describe("wireConversationReads", () => {
       place: { kind: "channel" },
       thread: null,
     } as unknown as ConversationToolTurn;
-    const { readTools } = wireConversationReads({
+    const { readTools } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: {
@@ -753,7 +760,7 @@ describe("wireConversationReads", () => {
           return { outcome: "recorded" };
         },
       },
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    });
     const propose = (repository: string) =>
       readTools.decide({
         decision: {
@@ -790,7 +797,7 @@ describe("wireConversationReads", () => {
   test("a read of another channel goes to the channel reads it was given", async () => {
     const turn = { place: { kind: "channel" } } as ConversationToolTurn;
     const calls: unknown[] = [];
-    const { readTools } = wireConversationReads({
+    const { readTools } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: {
@@ -803,7 +810,7 @@ describe("wireConversationReads", () => {
           return { outcome: "read", text: "posts" };
         },
       },
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    });
     const read = { tool: "read_channel", args: { channel: "support" } };
     expect(
       await readTools.call(
@@ -837,7 +844,7 @@ describe("wireConversationReads", () => {
       place: { kind: "channel" },
       thread: null,
     } as unknown as ConversationToolTurn;
-    const { readTools } = wireConversationReads({
+    const { readTools } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: {
@@ -851,7 +858,7 @@ describe("wireConversationReads", () => {
           return { outcome: "recorded" };
         },
       },
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    });
     const watch = (server: string) =>
       readTools.decide({
         decision: {
