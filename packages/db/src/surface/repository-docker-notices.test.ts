@@ -296,6 +296,33 @@ describe("the first repository Docker notice", () => {
     expect(await settledNotices(db)).toHaveLength(1);
     expect(await settledNotices(db)).toEqual([]);
   });
+  test.each([
+    [
+      "their membership turned off",
+      sql`UPDATE memberships SET disabled_at = now()`,
+    ],
+    ["no longer its admin", sql`DELETE FROM agent_admins`],
+    [
+      "their account now another Slack team's",
+      sql`UPDATE linked_accounts SET external_tenant = 'T0ELSE'`,
+    ],
+  ])(
+    "a notice due to change after a block is judged again as it changes: %s, it stays as it was",
+    async (_, change) => {
+      const owner = await f.person("U0OWNER", "member", f.agentId);
+      const second = await f.person("U0SECOND", "member", f.agentId);
+      await f.announce();
+      await sentAll();
+      await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+      await tellDockerBlocked(db, f.agentId, owner);
+      expect(await createPostgresSlackOutboxStore(db).cards?.markDue()).toBe(2);
+      await db.execute(sql`${change} WHERE user_id = ${second}`);
+      const drawn = await settledNotices(db);
+      const of = (userId: string) =>
+        drawn.find(({ key }) => key.includes(userId))?.standing;
+      expect([of(owner), of(second)]).toEqual(["over", "up"]);
+    },
+  );
   test("a block changes no notice of Docker that was over before it", async () => {
     const owner = await f.person("U0OWNER", "member", f.agentId);
     await f.announce();

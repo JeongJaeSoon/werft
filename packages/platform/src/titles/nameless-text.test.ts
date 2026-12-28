@@ -135,7 +135,7 @@ test.each([
       );
     };
     took(1_000);
-    expect(took(8_000)).toBeLessThan(8 * took(2_000) + 10);
+    expect(took(32_000)).toBeLessThan(8 * took(8_000) + 10);
   },
   60_000,
 );
