@@ -59,11 +59,15 @@ const GIVEN_UP = "unsaved:";
  */
 const givenUpBy = (attemptId: string) => `${GIVEN_UP}${attemptId}`;
 
-/** The mark of a stale volume, for the attempt a claim opens on it. */
-export const staleMarkFor = (
+/** The mark of a `stale` volume, for the attempt a claim opens on it. */
+export function staleMarkFor(
+  stale: boolean,
   { workspaceAwayAttemptId: mark }: Pick<SessionRow, "workspaceAwayAttemptId">,
-  attemptId: string,
-): string => (mark?.startsWith(GIVEN_UP) ? givenUpBy(attemptId) : attemptId);
+  { attemptId }: { attemptId: string },
+): string | null {
+  if (!stale) return null;
+  return mark?.startsWith(GIVEN_UP) ? givenUpBy(attemptId) : attemptId;
+}
 
 async function lastAttemptId(
   tx: Database,

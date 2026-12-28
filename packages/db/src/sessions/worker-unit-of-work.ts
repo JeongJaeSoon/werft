@@ -1791,9 +1791,7 @@ export function createPostgresWorkerUnitOfWork(
             restoreAttemptId: input.attemptId,
             // Good for one claim: this worker writes to the volume from here.
             workspaceStamp: null,
-            workspaceAwayAttemptId: stale
-              ? staleMarkFor(locked, input.attemptId)
-              : null,
+            workspaceAwayAttemptId: staleMarkFor(stale, locked, input),
             ...UNSAVED_TOLD_CLEARED,
             updatedAt: input.now,
           })
