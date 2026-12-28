@@ -1,0 +1,606 @@
+// When a notice that is up comes down: each fact its rule reads, off the stored
+// state, whatever order and however often the state is told; and that notices
+// an earlier image put up, which name nothing, come down the same.
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SlackStandingName } from "@werft-ai/contracts";
+import type { Caller, SurfaceOutboxBody } from "@werft-ai/platform";
+import { surfaceDmRow } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  type AskingWorld,
+  askingSession,
+  askingWorld,
+  PERMISSION,
+  toldPerson,
+} from "../testing/asking-session.ts";
+import { idOf } from "../testing/people.ts";
+import { settledNotices } from "../testing/settle-notices.ts";
+import { releaseAgent } from "../testing/spec-pins.ts";
+import { nameEarlierNotices } from "./earlier-notices.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { readSlackOutboxState } from "./slack-outbox-due.ts";
+
+const LINK = randomUUID();
+const CHANNEL = "C0STAND";
+const THREAD = "900.000100";
+
+let client: PGlite;
+let db: Database;
+let world: AskingWorld;
+let asker: Caller;
+let agentId: string;
+let appId: string;
+let sessionId: string;
+let requestId: string;
+let turnRowId: number;
+let binding: string;
+let posts = 0;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  world = await askingWorld(db);
+  asker = await toldPerson(db, world, "member");
+  agentId = (await releaseAgent(db, world.releaseId)).agentId;
+  // Only the rows a rule reads; what they point at is not under test.
+  await client.exec("SET session_replication_role = replica");
+  const { rows } = await client.query<{ app_id: string }>(
+    "SELECT app_id FROM slack_installations WHERE id = $1",
+    [world.installationId],
+  );
+  appId = rows[0]?.app_id ?? "";
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+       client_id, redirect_url)
+     VALUES ($1, $2, 'agent', $3, 'created', $4, '1.1', 'https://console.example/cb')`,
+    [randomUUID(), world.workspaceId, agentId, appId],
+  );
+}, 60_000);
+
+afterAll(() => client.close());
+
+beforeEach(async () => {
+  await client.exec("SET session_replication_role = origin");
+  ({ sessionId, requestId } = await askingSession(
+    db,
+    world,
+    asker,
+    PERMISSION,
+  ));
+  await client.exec("SET session_replication_role = replica");
+  await client.exec(
+    `DELETE FROM slack_outbox; DELETE FROM surface_bindings;
+     DELETE FROM session_links; DELETE FROM slack_inbound_events;
+     DELETE FROM routines; DELETE FROM routine_runs`,
+  );
+  binding = randomUUID();
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, status,
+       external_shared, external_shared_at, mode, listen, ceiling_actions,
+       ceiling_disclosure, agent_account_guest_paused_at)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'ready', true,
+       now(), 'on', 'mention', '{}', 'full', now() - interval '2 hours')`,
+    [binding, world.workspaceId, agentId, world.installationId, CHANNEL],
+  );
+  await client.query(
+    `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+       installation_id, surface_binding_id, surface_ref, channel_id,
+       thread_id, opened_by_ts, agent_id, release_id)
+     VALUES ($1, $2, $3, $4, $5, $6, 'ref', $7, $8, $8, $9, $10)`,
+    [
+      LINK,
+      world.workspaceId,
+      asker.ownerId,
+      sessionId,
+      world.installationId,
+      binding,
+      CHANNEL,
+      THREAD,
+      agentId,
+      world.releaseId,
+    ],
+  );
+  const { rows } = await client.query<{ id: number }>(
+    "SELECT id FROM turns WHERE session_id = $1",
+    [sessionId],
+  );
+  turnRowId = Number(rows[0]?.id);
+}, 60_000);
+
+/** A notice Slack took an hour ago. */
+async function up(
+  tells: SlackStandingName | null,
+  key: string,
+  row: {
+    kind?: string;
+    channel?: string;
+    ofSession?: boolean;
+    turn?: number;
+    body?: SurfaceOutboxBody | Record<string, unknown>;
+    status?: string;
+  } = {},
+) {
+  posts += 1;
+  await client.query(
+    `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, session_id, dedupe_key,
+       sources_turn, status, slack_ts, body, created_at)
+     SELECT gen_random_uuid(), $1, $2, sa.id, $3, $4, $5, $6, $7, $8, $9, $10,
+       $11, $12, now() - interval '1 hour'
+     FROM slack_apps sa WHERE sa.agent_id = $2::uuid`,
+    [
+      world.workspaceId,
+      agentId,
+      world.installationId,
+      row.kind ?? "failure_notice",
+      row.channel ?? CHANNEL,
+      row.channel === undefined ? THREAD : "",
+      row.ofSession === false ? null : sessionId,
+      key,
+      row.turn ?? null,
+      row.status ?? "sent",
+      row.status === "pending" ? null : `901.${String(posts).padStart(6, "0")}`,
+      JSON.stringify({
+        text: "A notice",
+        locale: "en",
+        ...(tells === null ? {} : { tells }),
+        ...row.body,
+      }),
+    ],
+  );
+}
+
+const run = (text: string, ...values: unknown[]) => client.query(text, values);
+const session = (state: string) => () =>
+  run(
+    "UPDATE sessions SET admission_state = $2 WHERE id = $1",
+    sessionId,
+    state,
+  );
+const turn = (status: string, began: boolean) => () =>
+  run(
+    `INSERT INTO turns (session_id, sequence, message, status, started_at)
+     VALUES ($1, 2, 'next', $2, CASE WHEN $3 THEN now() END)`,
+    sessionId,
+    status,
+    began,
+  );
+const bound = (set: string) => () =>
+  run(`UPDATE surface_bindings SET ${set} WHERE id = $1`, binding);
+
+const ROUTINE = randomUUID();
+const RUN = randomUUID();
+const ASK = randomUUID();
+async function routine(state: "on" | "paused" | "ended") {
+  await run(
+    `INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
+       schedule, time_zone, installation_id, channel_id, state, paused_reason)
+     VALUES ($1, $2, $3, 'Weekly', 'report', '{"kind":"daily","time":"09:00"}',
+       'Asia/Seoul', $4, $5, $6, CASE WHEN $6 = 'paused' THEN 'misses' END)
+     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state,
+       paused_reason = EXCLUDED.paused_reason,
+       next_run_at = CASE WHEN EXCLUDED.state = 'on' THEN now() END`,
+    ROUTINE,
+    world.workspaceId,
+    agentId,
+    world.installationId,
+    CHANNEL,
+    state,
+  );
+}
+const account = (state: string, expires: string) =>
+  run(
+    `INSERT INTO mcp_account_asks (id, workspace_id, agent_id, server_id,
+       session_id, turn_sequence, requester_user_id, requester_slack_user_id,
+       slack_team_id, slack_channel_id, slack_thread_ts, offered, state,
+       opened_at, expires_at)
+     VALUES ($1, $2, $3, gen_random_uuid(), $4, 1, $5, 'U0ASKER', 'T0ASKING',
+       $6, $7, '{personal}', $8, now() - interval '2 hours',
+       now() + $9::interval)
+     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state,
+       expires_at = EXCLUDED.expires_at`,
+    ASK,
+    world.workspaceId,
+    agentId,
+    sessionId,
+    idOf(asker),
+    CHANNEL,
+    THREAD,
+    state,
+    expires,
+  );
+
+type Scene = {
+  before?: () => Promise<unknown>;
+  tells: SlackStandingName;
+  key: () => string;
+  row?: () => Parameters<typeof up>[2];
+  after: () => Promise<unknown>;
+  comes: "went_on" | "over" | null;
+};
+const cut = {
+  tells: "ownershipLost",
+  key: () => `failure:${LINK}:1`,
+  row: () => ({ turn: 1 }),
+} as const;
+const stalled = { ...cut, tells: "turnStalled" } as const;
+const stopped = {
+  before: session("stopped"),
+  tells: "workStopped",
+  key: () => `thread_notice:${randomUUID()}:stopped`,
+} as const;
+const paused = {
+  before: () => routine("paused"),
+  tells: "routinePausedMissed",
+  key: () => `routine-paused:${RUN}`,
+  row: () => ({ ofSession: false, body: { resume_routine_id: ROUTINE } }),
+} as const;
+const everyone = {
+  before: () => account("open", "1 hour"),
+  tells: "everyone.confirmationAwaited",
+  key: () => `everyone:mcp_ask:${ASK}`,
+} as const;
+
+const SCENES: [string, Scene][] = [
+  [
+    "a cut-off turn's, gone on",
+    { ...cut, after: turn("queued", false), comes: "went_on" },
+  ],
+  [
+    "a cut-off turn's, its next one cancelled",
+    { ...cut, after: turn("cancelled", false), comes: null },
+  ],
+  [
+    "a cut-off turn's, its session closed",
+    { ...cut, after: session("closed"), comes: "over" },
+  ],
+  [
+    "a stalled turn's, with one queued",
+    { ...stalled, after: turn("queued", false), comes: null },
+  ],
+  [
+    "a stalled turn's, with a later one begun",
+    { ...stalled, after: turn("running", true), comes: "went_on" },
+  ],
+  [
+    "stopped work's, going on",
+    { ...stopped, after: session("active"), comes: "went_on" },
+  ],
+  [
+    "stopped work's, paused in place",
+    { ...stopped, after: session("paused"), comes: null },
+  ],
+  [
+    "stopped work's, closed",
+    { ...stopped, after: session("closed"), comes: "over" },
+  ],
+  [
+    "saves that fail, saved since",
+    {
+      tells: "save.failing",
+      key: () => `checkpoint-failing:${randomUUID()}`,
+      after: () =>
+        run(
+          "UPDATE sessions SET checkpoint_committed_at = now() WHERE id = $1",
+          sessionId,
+        ),
+      comes: "went_on",
+    },
+  ],
+  [
+    "a paused routine's, on again",
+    { ...paused, after: () => routine("on"), comes: "went_on" },
+  ],
+  [
+    "a paused routine's, ended",
+    { ...paused, after: () => routine("ended"), comes: "over" },
+  ],
+  [
+    "a channel that waits for mentions, changed back",
+    {
+      tells: "listenChanged",
+      key: () => `listen_change:${binding}:1`,
+      row: () => ({
+        kind: "listen_change",
+        ofSession: false,
+        body: { binding_id: binding },
+      }),
+      after: bound("listen = 'free'"),
+      comes: "over",
+    },
+  ],
+  [
+    "a channel paused for its guests, let go",
+    {
+      tells: "agentAccountGuestPaused",
+      key: () => `agent-account-paused:${agentId}:${binding}:2026-12-28T00:00`,
+      row: () => ({ kind: "channel_scope_notice", ofSession: false }),
+      after: bound("agent_account_guest_paused_at = NULL"),
+      comes: "over",
+    },
+  ],
+  [
+    "the same pause told to an admin, paused anew since",
+    {
+      tells: "agentAccountGuestsLeftAdmin",
+      key: () =>
+        `agent-account-left:${agentId}:${idOf(asker)}:${binding}:2026-12-28T00:00`,
+      row: () => ({
+        kind: "agent_admin_dm",
+        channel: "U0ADMIN",
+        ofSession: false,
+      }),
+      after: bound("agent_account_guest_paused_at = now()"),
+      comes: "over",
+    },
+  ],
+  [
+    "a shared channel's, shared no more",
+    {
+      tells: "channelSharedAdmin",
+      key: () => `channel-shared:${agentId}:${idOf(asker)}:${binding}:1`,
+      row: () => ({
+        kind: "agent_admin_dm",
+        channel: "U0ADMIN",
+        ofSession: false,
+      }),
+      after: bound("external_shared = false"),
+      comes: "over",
+    },
+  ],
+  [
+    "a person's account awaited, dropped",
+    { ...everyone, after: () => account("dropped", "1 hour"), comes: "over" },
+  ],
+  [
+    "a person's account awaited, expired",
+    { ...everyone, after: () => account("open", "-1 minute"), comes: "over" },
+  ],
+];
+
+test.each(SCENES)("%s", async (_, scene) => {
+  await scene.before?.();
+  await up(scene.tells, scene.key(), scene.row?.());
+  expect(await settledNotices(db)).toEqual([]);
+
+  await scene.after();
+  // What became of it was told twice: it is drawn once.
+  await scene.after().catch(() => undefined);
+  const drawn = await settledNotices(db);
+  expect(drawn.map(({ standing }) => standing)).toEqual(
+    scene.comes === null ? [] : [scene.comes],
+  );
+  expect(await settledNotices(db)).toEqual([]);
+});
+
+test("a redraw Slack never answered is made again, and then no more", async () => {
+  await session("stopped")();
+  await up("workStopped", "thread_notice:x:stopped");
+  await session("active")();
+  const redrawn = [{ standing: "went_on" }];
+  expect(await settledNotices(db, { lost: true })).toMatchObject(redrawn);
+  expect(await settledNotices(db)).toMatchObject(redrawn);
+  expect(await settledNotices(db)).toEqual([]);
+});
+
+test.each([
+  ["open", null, "completed", null, []],
+  ["ended", null, "completed", "ended", ["over"]],
+  ["failed", null, "failed", "failed", ["over"]],
+  ["failed", null, "cancelled", "stopped", ["over"]],
+  ["skipped", "previous_run_open", "completed", "skipped", ["over"]],
+])(
+  "a run's first line says how it came out: %s, %s, %s",
+  async (state, reason, status, how, comes) => {
+    await ranAs(state, reason, status);
+    const drawn = await settledNotices(db);
+    expect(drawn.map(({ standing }) => standing)).toEqual(comes as never);
+    expect(drawn[0]?.run ?? null).toBe(how as never);
+  },
+);
+
+test("a run whose source was deleted reads as stopped", async () => {
+  await run(
+    "UPDATE sessions SET source_deleted_at = now() - interval '1 minute' WHERE id = $1",
+    sessionId,
+  );
+  await ranAs("failed", null, "failed");
+  expect(await settledNotices(db)).toMatchObject([{ run: "stopped" }]);
+});
+
+async function ranAs(state: string, reason: string | null, status: string) {
+  await run(
+    `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, reason,
+       session_id, turn_sequence, ended_at)
+     VALUES ($1, $2, now(), $3, $4, $5, 1,
+       CASE WHEN $3 <> 'open' THEN now() END)`,
+    RUN,
+    ROUTINE,
+    state,
+    reason,
+    sessionId,
+  );
+  await run(
+    `UPDATE turns SET status = $2, requester_kind = 'routine',
+         requester_id = $3 WHERE session_id = $1`,
+    sessionId,
+    status,
+    ROUTINE,
+  );
+  await up("routineLabel", `routine-run:${RUN}`, {
+    kind: "routine_notice",
+    ofSession: false,
+  });
+}
+
+const requestIs = (set: string) => () =>
+  run(`UPDATE pending_requests SET ${set} WHERE request_id = $1`, requestId);
+const answer = (decision: "allow" | "deny") =>
+  requestIs(
+    `resolved_at = now(), answered_at = now(), answer_sequence = 1,
+     answer = '{"kind":"permission","decision":"${decision}"}'`,
+  );
+
+// The thread's line that calls the approvers, and one approver's own message.
+test.each([
+  ["refused", answer("deny")],
+  ["allowed", answer("allow")],
+  [
+    "expired",
+    requestIs("expires_at = now() - interval '1 minute', resolved_at = now()"),
+  ],
+  [
+    "cancelled",
+    requestIs(
+      "resolved_at = now(), settled_at = now(), settled_outcome = 'cancelled'",
+    ),
+  ],
+  ["over with its session", session("closed")],
+])("what called for an answer comes down once it is %s", async (_, end) => {
+  await requestIs("parked_at = now(), expires_at = now() + interval '1 day'")();
+  await run(
+    "UPDATE sessions SET admission_state = 'paused' WHERE id = $1",
+    sessionId,
+  );
+  const userId = idOf(asker);
+  await up("approvalWaitParked", `approval_wait:${turnRowId}:parked:${LINK}`, {
+    body: { called: true },
+  });
+  await up("approvalCallDm", `approval_wait:${turnRowId}:parked:${userId}`, {
+    kind: "approval_dm",
+    channel: `U${userId.slice(0, 8).toUpperCase()}`,
+    body: { called: true, approver_as: "requester" },
+  });
+  expect(await settledNotices(db)).toEqual([]);
+
+  await end();
+  expect(
+    (await settledNotices(db)).map(({ tells, standing }) => [tells, standing]),
+  ).toEqual([
+    ["approvalWaitParked", "over"],
+    ["approvalCallDm", "over"],
+  ]);
+  expect(await settledNotices(db)).toEqual([]);
+});
+
+test("a notice whose thing ended before it was sent never goes up", async () => {
+  await session("stopped")();
+  await up("workStopped", "thread_notice:x:stopped", { status: "pending" });
+  const outbox = createPostgresSlackOutboxStore(db);
+  await session("active")();
+  expect(await outbox.claim({ limit: 5, leaseMs: 30_000 })).toEqual([]);
+  // Stopped again, it holds again.
+  await session("stopped")();
+  expect(await outbox.claim({ limit: 5, leaseMs: 30_000 })).toHaveLength(1);
+});
+
+test("the message asking which agent an emoji was for goes a while after it was shown, and comes down once one is picked", async () => {
+  const post = "1700000000.000100";
+  const key = (n: number) =>
+    `dm:emoji_pick:${appId}:${CHANNEL}:U0PERSON:${post}:eyes:${n}`;
+  const outbox = createPostgresSlackOutboxStore(db);
+  const claim = () => outbox.claim({ limit: 5, leaseMs: 30_000 });
+  const ask = async (n: number, shown: boolean) => {
+    const entry = surfaceDmRow(
+      {
+        workspaceId: world.workspaceId,
+        agentId,
+        appId: randomUUID(),
+        installationId: world.installationId,
+        kind: "notice",
+        channelId: CHANNEL,
+        threadTs: post,
+        surfaceUserId: "U0PERSON",
+        sessionId: null,
+        sessionLinkId: null,
+        body: { tells: "emoji.pick", text: "Which one?" },
+        dedupeKey: key(n).slice("dm:".length),
+      },
+      shown,
+    );
+    expect(entry.dedupeKey).toBe(key(n));
+    await outbox.enqueue(entry);
+  };
+  const pick = (n: number) =>
+    run(
+      `INSERT INTO slack_inbound_events (id, workspace_id, agent_id, team_id,
+         slack_app_id, app_id, event_id, event_type, status)
+       SELECT gen_random_uuid(), workspace_id, agent_id, 'T0ASKING', id, app_id,
+         'pick:' || agent_id || ':' || $1, 'reaction_added', 'processed'
+       FROM slack_apps WHERE agent_id = $2`,
+      `${post}:eyes:${n}`,
+      agentId,
+    );
+
+  // Shown, it waits for its time, and is no send that is late.
+  await ask(1, true);
+  expect(await claim()).toEqual([]);
+  await run(
+    "UPDATE slack_outbox SET created_at = now() - interval '4 minutes'",
+  );
+  expect((await readSlackOutboxState(db)).oldestWaitSeconds ?? 0).toBe(0);
+  // Picked by then, it never goes.
+  await pick(1);
+  await run("UPDATE slack_outbox SET next_attempt_at = now()");
+  expect(await claim()).toEqual([]);
+
+  // Not shown, it goes at once.
+  await ask(2, false);
+  const [sent] = await claim();
+  if (sent === undefined) throw new Error("not claimed");
+  await outbox.beginSend(sent);
+  await outbox.settle(sent, { status: "sent", slackTs: "1700000000.000200" });
+  expect(await settledNotices(db)).toEqual([]);
+  await pick(2);
+  expect(await settledNotices(db)).toMatchObject([
+    { key: key(2), standing: "over" },
+  ]);
+});
+
+test("notices from before they said what they tell come down by their keys, and nothing else is touched", async () => {
+  const place = `${world.installationId}:${CHANNEL}:${THREAD}`;
+  const button = [{ type: "actions", elements: [] }];
+  await session("active")();
+  await up(null, `failure:${LINK}:1`, { turn: 1, body: { blocks: button } });
+  await up(null, `failure:${LINK}:9`, { turn: 9 });
+  await up(
+    null,
+    `thread_notice:${place}:stopped_work:${sessionId}:2026-12-01T00:00:00.000Z:paused`,
+  );
+  await up(null, `reply:${LINK}:1`, { kind: "reply", turn: 1 });
+  await up("save.failing", `checkpoint-waits:${randomUUID()}:${LINK}`);
+  await up(null, `outside_stop:${LINK}:paused:old`);
+  await run(
+    `UPDATE slack_outbox SET created_at = now() - interval '40 days'
+     WHERE dedupe_key LIKE 'outside_stop:%'`,
+  );
+  await turn("queued", false)();
+  expect(await settledNotices(db)).toEqual([]);
+
+  let after: string | null = null;
+  let pages = 0;
+  do {
+    after = await nameEarlierNotices(db, after, 4);
+    pages += 1;
+  } while (after !== null);
+  expect(pages).toBe(3);
+
+  const drawn = await settledNotices(db);
+  expect(drawn).toHaveLength(2);
+  expect(drawn).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ tells: "ownershipLost", standing: "went_on" }),
+      expect.objectContaining({ tells: "workPaused", standing: "went_on" }),
+    ]),
+  );
+  const { rows } = await client.query(
+    "SELECT count(*)::int AS named FROM slack_outbox WHERE body ? 'tells'",
+  );
+  expect(rows).toEqual([{ named: 3 }]);
+});

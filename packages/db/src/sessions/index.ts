@@ -385,6 +385,7 @@ export {
   laterTurnBegan,
   sessionOver,
   sessionSavedAfter,
+  sessionSourceDeletedBy,
   sessionTakesWork,
 } from "./standing-facts.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";

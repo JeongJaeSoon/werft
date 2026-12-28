@@ -656,7 +656,7 @@ test("the budget page's link is in the line of a workspace admin who reads it al
     const turn = await refused(by, undefined, spent);
     expect(await retries.tell(turn, "budget")).toBe("enqueued");
     const { rows } = await client.query<{ link: string | null }>(
-      "SELECT body->>'link_url' AS link FROM slack_outbox ORDER BY created_at DESC LIMIT 1",
+      "SELECT body->>'link_url' AS link FROM slack_outbox ORDER BY seq DESC LIMIT 1",
     );
     return rows[0]?.link;
   };

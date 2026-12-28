@@ -198,6 +198,7 @@ import {
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
 import { slackCodeChannelStep } from "./code-channels.ts";
+import { earlierNoticeNames } from "./earlier-notices.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackHandoffWakes } from "./handoff-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
@@ -1070,6 +1071,7 @@ function openSlackRole(
     registry,
     catalog: slackCatalog(db, environment, registry),
     telemetry,
+    nameEarlierNotices: earlierNoticeNames(db, logger),
     /** Sends the last of what its passes told and drew. */
     async close() {
       await pool.end();
@@ -1443,6 +1445,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       },
       { limit: settings.batchSize, deadline },
     );
+    await role.nameEarlierNotices();
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
       config,

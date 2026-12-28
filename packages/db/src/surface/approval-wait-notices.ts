@@ -18,7 +18,9 @@ import {
   type ApprovalWaitNotice,
   type ApprovalWaitNotices,
   answerableInParkedTurn,
+  expression,
   parkedGroupWaits,
+  sessionOver,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -50,11 +52,13 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
 
 /**
  * Whether a call already sent (`called`) still holds: a request of its turn
- * takes an answer, past its expiry and under a person's pause too, and the
- * person of a direct message may still give it.
+ * takes an answer, past its expiry and under a person's pause too, its session
+ * is neither closed nor hidden, and the person of a direct message may still
+ * give it.
  */
 const approvalCallStands = (db: Database, row: SQL) => sql`(
-  EXISTS (${answerableInParkedTurn(db, turnOf(row), sql`${row}.session_id`)})
+  NOT ${sessionOver(expression(sql`${row}.session_id`))}
+  AND EXISTS (${answerableInParkedTurn(db, turnOf(row), sql`${row}.session_id`)})
   AND (${row}.kind <> 'approval_dm' OR ${approvalDmRecipientHolds(db, row)})
 )`;
 

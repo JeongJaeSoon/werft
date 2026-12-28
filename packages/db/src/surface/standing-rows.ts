@@ -26,6 +26,7 @@ import {
   routineTurnStatuses,
   sessionOver,
   sessionSavedAfter,
+  sessionSourceDeletedBy,
   sessionTakesWork,
   stillToStart,
 } from "../sessions/index.ts";
@@ -254,9 +255,15 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
 )`;
 };
 
-// What a run's first line says, by its run's own turns.
+// What a run's first line says, by its run's own turns. One stopped on a
+// deleted source is stored as failed with no reason (routine-store.ts).
 const runOfRow = (row: SQL) => sql`(
-  SELECT json_build_object('state', rr.state, 'reason', rr.reason,
+  SELECT json_build_object('state', rr.state,
+    'source_deleted', rr.state = 'failed' AND rr.reason IS NULL
+      AND ${sessionSourceDeletedBy(
+        expression(sql`rr.session_id`),
+        expression(sql`rr.ended_at`),
+      )},
     'turns', ${routineTurnStatuses(
       sql`rr.session_id`,
       sql`rr.routine_id`,
@@ -298,7 +305,7 @@ async function standingNow(
     standing: Standing;
     run: {
       state: Parameters<typeof routineRunOutcome>[0];
-      reason: string | null;
+      source_deleted: boolean;
       turns: TurnStatus[];
     } | null;
   }>(
@@ -311,12 +318,9 @@ async function standingNow(
   if (row.stands) return { standing: "up" };
   const standing = row.standing === "up" ? "over" : row.standing;
   if (row.run === null) return { standing };
-  const { state, reason, turns } = row.run;
+  const { state, source_deleted, turns } = row.run;
   return {
     standing,
-    run:
-      reason === "source_deleted"
-        ? "stopped"
-        : routineRunOutcome(state, turns.at(-1)),
+    run: source_deleted ? "stopped" : routineRunOutcome(state, turns.at(-1)),
   };
 }

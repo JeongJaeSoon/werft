@@ -40,6 +40,12 @@ export const goneOnFrom = (
   SELECT 1 FROM turns gt WHERE gt.session_id = ${session}
     AND gt.sequence > ${turn} AND gt.status <> 'cancelled')`;
 
+/** Whether a source of `session` was deleted by `at`, which stops its work. */
+export const sessionSourceDeletedBy = (session: Expression, at: Expression) =>
+  sql`EXISTS (
+  SELECT 1 FROM sessions ds WHERE ds.id = ${session}
+    AND ds.source_deleted_at <= ${at})`;
+
 /** Whether the work of `session` was saved after `at`. */
 export const sessionSavedAfter = (session: Expression, at: Expression) =>
   sql`EXISTS (

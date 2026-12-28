@@ -11,6 +11,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTopicId,
   DEFAULT_SURFACE_CEILING,
+  listenUndoneText,
 } from "@werft-ai/contracts";
 import { callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -413,15 +414,11 @@ describe("[Undo]", () => {
     return ts;
   };
 
-  test("flips back to free, returns the stored line to show again, and a second press finds it already done", async () => {
+  test("flips back to free, and a second press finds it already done", async () => {
     const ts = await sendLine();
 
-    const result = await undo(admin, { messageTs: ts });
-
-    expect(result).toMatchObject({
+    expect(await undo(admin, { messageTs: ts })).toEqual({
       outcome: "undone",
-      agentOff: false,
-      line: { mentionUserIds: [PRESSER, BOT] },
     });
     expect(await binding()).toMatchObject({ listen: "free", via: "slack" });
     expect(await receipts()).toHaveLength(2);
@@ -431,18 +428,29 @@ describe("[Undo]", () => {
     expect(await receipts()).toHaveLength(2);
   });
 
-  test("with the agent's speaking first off the value is free and the result says so", async () => {
-    const ts = await sendLine();
-    await client.query(
-      "UPDATE agents SET proactive_enabled = false WHERE id = $1",
-      [agentId],
-    );
+  test.each([true, false])(
+    "the line says who changed it back, and whether the agent speaks first: %s",
+    async (speaksFirst) => {
+      const ts = await sendLine();
+      await client.query(
+        "UPDATE agents SET proactive_enabled = $2 WHERE id = $1",
+        [agentId, speaksFirst],
+      );
 
-    const result = await undo(admin, { messageTs: ts });
-
-    expect(result).toMatchObject({ outcome: "undone", agentOff: true });
-    expect((await binding())?.listen).toBe("free");
-  });
+      expect(await undo(admin, { messageTs: ts })).toEqual({
+        outcome: "undone",
+      });
+      expect((await binding())?.listen).toBe("free");
+      const [line] = await lines();
+      expect(line?.body).toMatchObject({
+        over: listenUndoneText("en", {
+          person: `<@${PRESSER}>`,
+          agentOff: !speaksFirst,
+        }),
+        mention_user_ids: [PRESSER, BOT, PRESSER],
+      });
+    },
+  );
 
   test("a shared channel's undo is refused and the value stays", async () => {
     const ts = await sendLine();
