@@ -540,5 +540,6 @@ scripts/local.sh down
 - 受け取ったファイルの `sha256` を一覧と比べれば、欠けずに受け取れたかが分かります。
 - 途中で切れたら、最初から受け取り直します。
 - `409 CHECKPOINT_UNAVAILABLE`: 読める保存状態がありません。
+- 依頼した投稿が[Slack で削除されると](/integrations/slack-data#근거가-된-글이-지워지면)、その依頼のファイルは `items` に出ず、ダウンロードすると `404` になります。理由は `withheld` に入ります。`session_request` はセッションを開始した投稿、`later_request` は続けて出した依頼、`copied_request` は複製元のセッションの依頼が削除されたことを示します。対象のファイルがなければ `null` です。
 
 エージェントが回答と一緒に渡したファイルだけを受け取るには、[ターン](/reference/http-api/messages-and-turns/getSessionTurn)の `sent_files` を見ます。`state` が `ready` の項目の `id` で [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) を呼び出します。人がメッセージに付けたファイルは同じターンの `files` にあり、同じ方法で受け取ります。ファイルのアップロードは[メッセージを送る](/messages/send#attachments)を参照してください。

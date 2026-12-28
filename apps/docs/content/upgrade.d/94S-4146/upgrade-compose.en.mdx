@@ -1,0 +1,9 @@
+#### Release that withholds the files of deleted requests [#지운-부탁의-파일을-가리는-릴리스]
+
+**There is nothing to do before upgrading.** After the upgrade, no one can download the files of a request that was deleted in Slack, including one deleted before the upgrade. See [When a message the work rests on is deleted](/integrations/slack-data#근거가-된-글이-지워지면) for what is withheld.
+
+- **Older files of requests that were not deleted may be withheld too.** What was saved before the upgrade does not say which request changed a file. A file made or changed after a deleted request in the same session is therefore withheld. What is saved after the upgrade is withheld request by request.
+- **A withheld file cannot be opened again.** The files the agent made and those handed over on the web stay on the server, but no setting opens them. If you need one, ask for it again in a new message.
+- **Workspace owners can also [delete](/run-server/self-hosting/reference/storage#삭제하면) their own hidden conversations.** The primary owner can cancel, within 7 days, what another owner scheduled. To be told by DM, connect the [Werft app](/integrations/slack#werft-app).
+
+You can roll back to `vPREVIOUS`. Before you do, check the scheduled deletions under **Sessions > Hidden conversations** in the console and cancel those that should not happen.

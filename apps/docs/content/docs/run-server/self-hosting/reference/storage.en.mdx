@@ -96,7 +96,7 @@ The default `locked` protection mode requires versioning, Object Lock, and SSE-S
 
 ## Per-data retention [#데이터별-보존]
 
-No delete API can be called with an API key. Content is deleted in two ways: with [Unused session cleanup](#안-쓰는-세션-정리) on, unused sessions lose their content and keep skeleton rows; and the primary owner can [delete a hidden conversation](#대화-숨기기와-삭제) in the console, which the table calls conversation deletion.
+No delete API can be called with an API key. Content is deleted in two ways: with [Unused session cleanup](#안-쓰는-세션-정리) on, unused sessions lose their content and keep skeleton rows; and an owner can [delete a hidden conversation](#대화-숨기기와-삭제) in the console, which the table calls conversation deletion.
 
 | Data | Location | Retention | Deleted by | Configuration |
 | --- | --- | --- | --- | --- |
@@ -169,7 +169,9 @@ An owner hides a conversation that holds personal data or a secret in the consol
 
 ### Once deleted [#삭제하면]
 
-- Only the primary owner deletes a hidden conversation, in the console. They choose a reason and confirm who they are with their current password or a new sign-in, and the deletion is scheduled for `7` days later. Until then it can be cancelled, and the conversation stays hidden.
+- An owner deletes, in the console, a conversation in their own **Hidden conversations** list. They choose a reason and confirm who they are with their current password or a new sign-in, and the deletion is scheduled for `7` days later.
+- An owner can also delete a conversation they hid but cannot see. The screen shows its session ID and when they hid it, never its content or title. Sessions that came from a conversation are deleted with it, including any the owner cannot see.
+- Until the `7` days are over, the person who scheduled it and the primary owner can cancel, and the conversation stays hidden. When another owner schedules a deletion the primary owner is told, and when the primary owner cancels it the owner who scheduled it is told, [by Slack DM](/integrations/slack#werft-app).
 - When the time comes, the reconciler deletes the conversation's turns and inputs, judgment and engagement records, its lines in the channel summary, its proposals and the text of what was posted. The [purge job](#안-쓰는-세션-정리), which runs once a day, deletes the sessions' content and files, so the console shows "Deleting" for up to about a day. Once it has started it cannot be undone.
 - A session whose workspace was kept because the outcome of its work is not known is deleted with the rest, without waiting for that period to end. The screen that schedules the deletion says when there is such work, and the audit log keeps that there was, without content.
 - If the primary owner changes after the scheduling, the deletion stays scheduled. When less than a day is left, it is put off to a day after the change. The new primary owner sees how many are scheduled and the earliest time in the notice at the top of the console, and can cancel them under **Hidden conversations**. The same holds when a server command made the change.

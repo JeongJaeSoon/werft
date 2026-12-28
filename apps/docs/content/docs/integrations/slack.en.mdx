@@ -102,6 +102,8 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 | A conversation asked to be hidden was hidden | The person who asked | The screen at the conversation's address |
 | A conversation asked to be hidden stays visible | The person who asked | The conversation is still there |
 | Someone asked to hide a conversation | Every owner but the one who asked | **Sessions > Hidden conversations** |
+| An owner scheduled the deletion of a conversation | The primary owner, unless they scheduled it themselves | **Sessions > Hidden conversations** |
+| The primary owner cancelled a scheduled conversation deletion | The owner who scheduled it | **Sessions > Hidden conversations** |
 | A scheduled conversation deletion was called off by the server | The primary owner | The banner at the top of the console (14 days), **Sessions > Hidden conversations** |
 | A new version has Slack apps to approve | People who can approve them (owners, agent managers) | **Agents > Slack app approvals** |
 
