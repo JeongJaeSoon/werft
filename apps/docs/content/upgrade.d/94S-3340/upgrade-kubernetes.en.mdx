@@ -1,0 +1,3 @@
+### The release that puts the migrations into one file [#migration-기록을-파일-하나로-합친-릴리스]
+
+The migrate Job of the release after `vPREVIOUS` accepts only a database that reached `v0.6.21`. **From `v0.6.20` or earlier, upgrade to `v0.6.21` first.** Otherwise the Job fails with `Refusing to migrate, nothing was changed`, and the database and the running release stay as they are. An installation upgraded from `v0.6.21` can be rolled back to `v0.6.21`, but on a database this release installed, Pods of `v0.6.21` or earlier do not become ready. For what to do about each reason it stops, see [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#migration-기록을-파일-하나로-합친-릴리스).

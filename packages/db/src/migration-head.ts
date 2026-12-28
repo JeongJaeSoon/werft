@@ -1,18 +1,12 @@
 import {
   MIGRATIONS_FOLDER,
-  type Migration,
+  type MigrationEntry,
   readMigrations,
 } from "./migration-journal.ts";
 
-export type MigrationEntry = Omit<Migration, "sql">;
-
 /** Every packaged migration, in the order an empty database runs them. */
 export function expectedMigrations(): MigrationEntry[] {
-  return readMigrations(MIGRATIONS_FOLDER).map(({ tag, when, hash }) => ({
-    tag,
-    when,
-    hash,
-  }));
+  return readMigrations(MIGRATIONS_FOLDER).map(({ sql: _, ...entry }) => entry);
 }
 
 /** The newest packaged migration: the schema version this build expects. */

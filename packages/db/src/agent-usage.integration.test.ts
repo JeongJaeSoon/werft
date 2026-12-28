@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
 import { agentCardRequestSchema } from "@werft-ai/contracts";
 import {
   type Caller,
@@ -19,11 +18,7 @@ import { createDatabaseIdentityReader } from "./access-control/identity-reader.t
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresManagingTeamStore } from "./index.ts";
-import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
-import { withAdminTeam } from "./testing/fixture-agent.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
 import {
   acting,
   cast as agentCast,
@@ -43,63 +38,6 @@ const card = agentCardRequestSchema.parse({
   instructions: "v1",
   model: "claude-sonnet-5",
   capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
-});
-
-integration("0265 gives every agent a usage row", () => {
-  test("agents from before get scope = workspace, revision 1, and no targets", async () => {
-    const database = await createTempDatabase({
-      migrate: false,
-      prefix: "agent_usage_backfill_it",
-    });
-    const pool = new Pool({ connectionString: database.url, max: 2 });
-    const db = drizzle(pool, { schema });
-    const before = await migrationsThrough("0264_runtime_tools_source");
-    const query = async (text: string, values: unknown[] = []) =>
-      (await pool.query(text, values)).rows;
-    try {
-      await migrate(db, { migrationsFolder: before });
-      const agentIds: string[] = [];
-      for (const slug of ["one", "two"]) {
-        const ws = randomUUID();
-        const team = randomUUID();
-        const agent = randomUUID();
-        agentIds.push(agent);
-        await query(
-          "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, $2)",
-          [ws, `ws-${slug}-${ws.slice(0, 6)}`],
-        );
-        await query(
-          "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 't')",
-          [team, ws],
-        );
-        await query(
-          withAdminTeam(
-            "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, $3, $4)",
-          ),
-          [agent, ws, slug, team],
-        );
-      }
-      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-      const rows = await query(
-        "SELECT agent_id, scope, revision, limits_revision FROM agent_usage ORDER BY agent_id",
-      );
-      expect(rows).toEqual(
-        [...agentIds].sort().map((agent_id) => ({
-          agent_id,
-          scope: "workspace",
-          revision: 1,
-          limits_revision: 1,
-        })),
-      );
-      expect(
-        await query("SELECT count(*)::int AS n FROM agent_usage_targets"),
-      ).toEqual([{ n: 0 }]);
-    } finally {
-      await pool.end();
-      await database.drop();
-      await rm(before, { recursive: true, force: true });
-    }
-  }, 120_000);
 });
 
 integration("agent usage on PostgreSQL", () => {
