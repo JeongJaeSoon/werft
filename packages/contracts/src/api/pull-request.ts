@@ -455,6 +455,8 @@ export const pullRequestReceiptResultSchema = z.object({
   head_sha: z.string().nullable().optional(),
   merge_commit_sha: z.string().nullable().optional(),
   method: pullRequestMergeMethodSchema.nullable().optional(),
+  // GitHub did not answer the write, which may have been done all the same.
+  unanswered: z.literal(true).optional(),
   // An open or update receipt whose body came from structured fields.
   template: pullRequestTemplateRecordSchema.optional(),
 });

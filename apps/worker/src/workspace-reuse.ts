@@ -26,12 +26,13 @@ import {
   InstructionsPins,
 } from "./branch-instructions.ts";
 import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
+import { readLeftOut } from "./checkpoint-left-out.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import {
-  leftToTheRemote,
   repositoryAccess,
+  restoredRemote,
   storedChain,
 } from "./light-checkpoint.ts";
 import { messageOf } from "./message-of.ts";
@@ -244,6 +245,12 @@ export async function resumeSealedVolume(
     manifest_ref: restoring.manifest_ref,
     reused: true,
   });
+  const { began, lostSubmodules } = await readLeftOut(
+    options.objects,
+    logger,
+    restoring.manifest_ref,
+    0,
+  );
   const file = current?.file;
   const plan: RuntimeResumePlan = {
     mode: "resume",
@@ -253,15 +260,26 @@ export async function resumeSealedVolume(
     ...(file && { committedInstructions: () => committedInstructionsOf(file) }),
     ...(current?.changed ? { instructionsChanged: true as const } : {}),
     restoredRevision: restoring.revision,
+    // Gone since an earlier restore; all else is on the volume still.
+    ...(lostSubmodules && { lostSubmodules }),
   };
   return {
     plan,
     bound: {
       instructions: current?.pins ?? InstructionsPins.of(undefined),
-      remote: leftToTheRemote(from.remote, commit, repository?.branch ?? ""),
+      remote: await restoredRemote({
+        root,
+        named: from.remote,
+        tip: current?.pins.fetched,
+        branch: repository?.branch ?? "",
+        head,
+        signal,
+      }),
       history: {
         merged: manifest.workspace.remoteBase?.merged,
         restored: head,
+        began,
+        lost: lostSubmodules,
       },
       committed: {
         revision: restoring.revision,

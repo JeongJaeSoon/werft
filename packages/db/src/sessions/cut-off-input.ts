@@ -27,6 +27,7 @@ import { routineTurnClosed } from "./attempt-requesters.ts";
 import { contextCoverage } from "./context-gap.ts";
 import {
   cutRequestAfterRetrySince,
+  cutRequestTokenHeld,
   cutRequestTrace,
 } from "./cut-turn-trace.ts";
 import { callDenied } from "./denial-rest.ts";
@@ -102,7 +103,7 @@ export const NEW_WORKER_LINE =
 export function unsavedWorkLine(everSaved: boolean): string {
   const back = everSaved
     ? "The work after this session's last save was finished but could not be saved: the conversation and the workspace folder are back as they were at that save."
-    : "This session's work so far was finished but could not be saved: the conversation starts over. The workspace folder may still hold files from that work, so check what is there first.";
+    : "This session's work so far was finished but could not be saved: the conversation starts over. The workspace folder may still hold files and branches from that work, so check what is there first.";
   return `${back} What it did outside the workspace (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.`;
 }
 
@@ -132,6 +133,11 @@ export const NEXT_REQUEST_LINE = "---";
  * done something outside. */
 export const LEFT_TRACE_LINE =
   "The request before this one was cut off midway and is not run again by itself. It may already have done something outside, such as a push or a tool call that changes something: before you do any of it again, look whether it is already done, and where you have no way to look, ask the person once. That request was:";
+
+/** The same of several cut off one after another, NEXT_REQUEST_LINE between
+ * two of them. */
+export const LEFT_TRACES_LINE =
+  "The requests before this one were cut off midway and are not run again by themselves. They may already have done something outside, such as a push or a tool call that changes something: before you do any of it again, look whether it is already done, and where you have no way to look, ask the person once. Those requests were, oldest first:";
 
 /** Before the input of a cut-off turn a person asked to go on with, as it may
  * have done something outside. */
@@ -239,22 +245,25 @@ export async function deliveredTurnInput(
   const traced =
     over === null
       ? await tracedBefore(tx, { ...first, sessionId: input.turn.sessionId })
-      : first.prependSkipReason === "left_trace"
-        ? first.prependedTurn
-        : null;
-  // One that work's own lines quote is not quoted twice.
-  const leftTrace =
-    traced === null || (unsaved !== null && traced <= unsaved.through)
-      ? null
-      : await requestOf(tx, input.turn, traced, input.workspaceId, sources);
-  const quoted = unsaved?.quotes === true || leftTrace !== null;
+      : first.prependSkipReason === "left_trace" && first.prependedTurn !== null
+        ? [first.prependedTurn]
+        : [];
+  const leftTrace: string[] = [];
+  for (const sequence of traced) {
+    // One that work's own lines quote is not quoted twice.
+    if (unsaved !== null && sequence <= unsaved.through) continue;
+    const { turn, workspaceId } = input;
+    const request = await requestOf(tx, turn, sequence, workspaceId, sources);
+    if (request !== null) leftTrace.push(request);
+  }
+  const quoted = unsaved?.quotes === true || leftTrace.length > 0;
   const continuesTrace =
     first.prependSkipReason === "continuation" &&
     first.prependedTurn !== null &&
-    (await cutRequestTrace(tx, {
+    (await mayHaveReached(tx, {
       sessionId: input.turn.sessionId,
       sequence: first.prependedTurn,
-    })) !== null;
+    }));
   const message = continuesTrace
     ? `${CONTINUED_TRACE_LINE}\n\n${own}`
     : text === null
@@ -266,7 +275,11 @@ export async function deliveredTurnInput(
       : `${await putFirstLine(tx, input.turn.sessionId, first.prependedTurn)}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
   const lines = [
     ...(unsaved === null ? [] : [unsaved.text]),
-    ...(leftTrace === null ? [] : [`${LEFT_TRACE_LINE}\n\n${leftTrace}`]),
+    ...(leftTrace.length === 0
+      ? []
+      : [
+          `${leftTrace.length === 1 ? LEFT_TRACE_LINE : LEFT_TRACES_LINE}\n\n${leftTrace.join(`\n\n${NEXT_REQUEST_LINE}\n\n`)}`,
+        ]),
     ...(over === null ? [] : [START_OVER_LINE]),
     ...(over?.outsideUnknown ? [OUTSIDE_UNKNOWN_LINE] : []),
     ...(moved ? [NEW_WORKER_LINE] : []),
@@ -433,9 +446,19 @@ async function cutOffWork(
 }
 
 /**
- * The cut-off turn that left a trace which this turn is to be told of: the
- * one right before it, or the one a cut-off turn whose input it is given was
- * told of, as the engine that heard it is gone.
+ * Whether a run of cut-off turn `at`'s request reached outside, or may have
+ * with nothing to say so: one begun while an older release's calls went
+ * unmarked, or on an attempt whose calls may have gone out without its token.
+ */
+const mayHaveReached = async (tx: Database, at: CutOffTurn): Promise<boolean> =>
+  (await cutRequestTrace(tx, at)) !== null ||
+  !(await cutRequestAfterRetrySince(tx, at)) ||
+  !(await cutRequestTokenHeld(tx, at));
+
+/**
+ * The cut-off turns that left a trace which this turn is to be told of, oldest
+ * first: the one right before it, and those a cut-off turn before it was told
+ * of or given, as the engine that heard of them is gone.
  */
 async function tracedBefore(
   tx: Database,
@@ -443,8 +466,8 @@ async function tracedBefore(
     DeliveredTurn,
     "sessionId" | "prependedTurn" | "prependSkipReason"
   >,
-): Promise<number | null> {
-  const [found] = rowsOf<{ sequence: number }>(
+): Promise<number[]> {
+  const found = rowsOf<{ sequence: number }>(
     await tx.execute(sql`
       WITH RECURSIVE told(turn, skipped) AS (
         SELECT ${given.prependedTurn}::integer, ${given.prependSkipReason}::text
@@ -452,11 +475,13 @@ async function tracedBefore(
         SELECT t.prepended_turn, t.prepend_skip_reason
         FROM told JOIN turns t ON t.session_id = ${given.sessionId}::uuid
           AND t.sequence = told.turn AND t.prepended_turn < t.sequence
-        WHERE told.skipped IS NULL OR told.skipped IN ('continuation', 'retry')
+        WHERE told.skipped IS NULL
+          OR told.skipped IN ('continuation', 'retry', 'left_trace')
       )
-      SELECT turn AS sequence FROM told WHERE skipped = 'left_trace'`),
+      SELECT turn AS sequence FROM told WHERE skipped = 'left_trace'
+      ORDER BY turn`),
   );
-  return found?.sequence ?? null;
+  return found.map(({ sequence }) => sequence);
 }
 
 /** The input of the session's turn `sequence`, or null where it is not to be

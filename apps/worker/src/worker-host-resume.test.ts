@@ -77,6 +77,8 @@ function resumedLeavingOut(
       resume: "fake-session",
       restoredRevision: RESTORE.revision,
       unrestored: LEFT_OUT,
+      emptySubmodules: { count: 1, paths: ["vendor/lib"] },
+      lostSubmodules: { count: 1, paths: ["vendor/old"] },
       ...(stashLeftOut === undefined ? {} : { stashLeftOut }),
     }),
   };
@@ -192,8 +194,40 @@ describe("WorkerHost ready report", () => {
       "This session's workspace was restored from its last checkpoint",
     );
     expect(first).toContain(": dist/, node_modules/ and 1 more.");
+    expect(first).toContain("--init` if you need them: vendor/lib.");
+    expect(first).toContain("work is still needed: vendor/old.");
     expect(first).toEndWith("\n\nbuild it again");
     expect(second).toBe("and run the tests");
+  });
+
+  test("a workspace brought back alone, without a submodule's commits, says so before the first input", async () => {
+    const gateway = new FakeWorkerGateway();
+    const lostSubmodules = { count: 1, paths: ["vendor/old"] };
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      {
+        checkpoints: {
+          ...committedOn(gateway),
+          restorePlan: async () => ({ mode: "new", lostSubmodules }),
+        },
+        gateway,
+      },
+    );
+    gateway.enqueue("go on");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "the first turn");
+    host.drain("received SIGTERM");
+    await loop;
+
+    expect(gateway.readies).toEqual([]);
+    const first = runtime.inputs[0]?.message;
+    expect(first).toContain("work is still needed: vendor/old.");
+    expect(first).toEndWith("\n\ngo on");
   });
 
   test("workspace servers the session left out are named before the first input only, ahead of a restore gap", async () => {

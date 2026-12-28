@@ -2,11 +2,14 @@
 type LightGit = (args: string[]) => Promise<string>;
 
 type LightObjects = {
-  /** The remote's commits the bundle's history stops at, named by the manifest. */
+  /**
+   * The remote's commits the history of the chain stops at, `needed` first,
+   * named by the manifest: a chain is opened whole.
+   */
   needs: string[];
   /** Every object the pack holds. */
   objects: string[];
-  /** What the header lists: `needs`, and tips of the bundles this one builds on. */
+  /** What the header lists: its own needs, and tips of the bundles this one builds on. */
   prerequisites: string[];
   /** `carried` and what this bundle added to it: the extras a later link leaves out. */
   carried: string[];
@@ -22,6 +25,7 @@ const GIT_METADATA = /(^|\/)\.git(attributes|modules)$/;
  * each needed commit and all its folders, the `.gitattributes` and
  * `.gitmodules` files git's fsck reads, and the needed side of every file
  * that differs in `snapshot`. What `carried` already holds is left out.
+ * `needed` are the commits the chain already needs.
  *
  * `covered` are the commits a ref names that `remote` or `chain` already
  * has, which the bundle carries a tag over. Undefined when a prerequisite is
@@ -35,6 +39,7 @@ export async function lightObjects(
     chain: readonly string[];
     covered: readonly string[];
     names: readonly string[];
+    needed: readonly string[];
     remote: readonly string[];
     snapshot: string;
   },
@@ -52,12 +57,12 @@ export async function lightObjects(
     .filter((line) => line.startsWith("-"))
     .map((line) => line.slice(1, 41));
   const prerequisites = [...new Set([...boundary, ...input.covered])];
-  const needs: string[] = [];
+  const needs = [...input.needed];
   for (const oid of prerequisites) {
     if (chain.includes(oid)) continue;
     const outside = await git(["rev-list", "-n", "1", oid, "--not", ...remote]);
     if (outside.trim() !== "") return undefined;
-    needs.push(oid);
+    if (!needs.includes(oid)) needs.push(oid);
   }
   const extras = new Set<string>();
   for (const need of needs) {
@@ -82,7 +87,8 @@ export async function lightObjects(
     ]);
     for (const line of lines(changed)) {
       const [mode = "", , oid = ""] = (line.split("\t")[0] ?? "").split(" ");
-      if (mode !== ":000000") extras.add(oid);
+      // A submodule's commit is an object of another repository.
+      if (mode !== ":000000" && mode !== ":160000") extras.add(oid);
     }
   }
   const added = [...extras].filter((oid) => !input.carried.has(oid));

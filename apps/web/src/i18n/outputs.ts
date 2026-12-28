@@ -96,6 +96,20 @@ export const outputsKo = {
     "push는 됐지만 업데이트하면서 PR은 열리지 않았습니다. 이어서 말하면 PR을 엽니다.",
   "session.github.reason.pullRequestUnknown":
     "push는 됐지만 PR이 열렸는지는 확인하지 못했습니다. GitHub에서 확인해 주세요.",
+  "session.github.reason.notOnGithub":
+    "보내는 중에 연결이 끊겨 push되지 않았습니다. 이어서 말하면 다시 push합니다.",
+  "session.github.reason.saidByPerson":
+    "사람이 GitHub에서 확인하고 고른 결과입니다.",
+  "session.github.later.pushed":
+    "push 안 됨으로 적은 뒤에 GitHub가 push됐다고 답했습니다.",
+  "session.github.later.openable": "이 커밋으로 PR을 열 수 있습니다.",
+  "session.github.later.refused":
+    "push됨으로 적은 뒤에 GitHub가 받지 않았다고 답했습니다. 이어서 말하면 다시 push합니다.",
+  "session.github.unconfirmed": "push됐는지 확인하지 못했습니다.",
+  "session.github.unconfirmed.choose":
+    "push됐는지 확인하지 못했습니다. GitHub에서 브랜치를 보고 골라 주세요.",
+  "session.github.unconfirmed.pushed": "push됨",
+  "session.github.unconfirmed.refused": "push 안 됨",
   "session.github.showEarlier": "같은 이름의 이전 push {count}건 보기",
   "session.github.hideEarlier": "이전 push 접기",
   "session.attribution.coAuthor": "commit 공동 작성자: {login}",
@@ -200,6 +214,20 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "push は済みましたが、アップデートにより PR は作成されませんでした。続けて伝えると、PR を作成します。",
   "session.github.reason.pullRequestUnknown":
     "push は済みましたが、PR が作成されたかは確認できませんでした。GitHub で確認してください。",
+  "session.github.reason.notOnGithub":
+    "送信中に接続が切れ、push されませんでした。続けて伝えると、もう一度 push します。",
+  "session.github.reason.saidByPerson":
+    "人が GitHub で確認して選んだ結果です。",
+  "session.github.later.pushed":
+    "push されていないと記録した後に、GitHub から push 済みとの応答がありました。",
+  "session.github.later.openable": "このコミットで PR を作成できます。",
+  "session.github.later.refused":
+    "push 済みと記録した後に、GitHub から受け付けなかったとの応答がありました。続けて伝えると、もう一度 push します。",
+  "session.github.unconfirmed": "push されたか確認できませんでした。",
+  "session.github.unconfirmed.choose":
+    "push されたか確認できませんでした。GitHub でブランチを見て選んでください。",
+  "session.github.unconfirmed.pushed": "push 済み",
+  "session.github.unconfirmed.refused": "push されていない",
   "session.github.showEarlier": "同じ名前の以前の push を {count} 件表示",
   "session.github.hideEarlier": "以前の push を閉じる",
   "session.attribution.coAuthor": "コミットの共同作成者: {login}",
@@ -305,6 +333,20 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "The push went through, but an update kept its PR from being opened. Ask again to open it.",
   "session.github.reason.pullRequestUnknown":
     "The push went through, but whether its PR is open could not be checked. Look at it on GitHub.",
+  "session.github.reason.notOnGithub":
+    "The connection dropped while sending, so this was not pushed. Ask again to push it.",
+  "session.github.reason.saidByPerson":
+    "Someone checked GitHub and chose this result.",
+  "session.github.later.pushed":
+    "After this was recorded as not pushed, GitHub answered that it was.",
+  "session.github.later.openable": "A PR can be opened from this commit.",
+  "session.github.later.refused":
+    "After this was recorded as pushed, GitHub answered that it did not take it. Ask again to push it.",
+  "session.github.unconfirmed": "Could not confirm whether this was pushed.",
+  "session.github.unconfirmed.choose":
+    "Could not confirm whether this was pushed. Check the branch on GitHub, then choose.",
+  "session.github.unconfirmed.pushed": "Pushed",
+  "session.github.unconfirmed.refused": "Not pushed",
   "session.github.showEarlier":
     "Show earlier pushes to the same name ({count})",
   "session.github.hideEarlier": "Hide earlier pushes",

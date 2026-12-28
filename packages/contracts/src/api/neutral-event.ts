@@ -189,13 +189,26 @@ export function stashLeftOutOf(data: unknown): StashLeftOut | null {
 export const UNSAVED_WORK_DROPPED_SUBTYPE = "unsaved_work_dropped";
 
 /**
+ * Why a worker went without what it could not save: its saves kept failing
+ * while it was idle, its session reached its cost or token limit, or it was
+ * asked to go for another.
+ */
+export const UNSAVED_LEFT_FOR = [
+  "saves_failing",
+  "session_limit",
+  "worker_replaced",
+] as const;
+export type UnsavedLeftFor = (typeof UNSAVED_LEFT_FOR)[number];
+
+/**
  * What an `unsaved_work_dropped` event says: when the checkpoint the session
- * goes on from was saved, null for a session never saved. Null for anything
- * else.
+ * goes on from was saved, null for a session never saved, and why its worker
+ * went; an event older than `left_for` is of saves that kept failing. Null
+ * for anything else.
  */
 export function unsavedWorkOf(
   data: unknown,
-): { savedAt: string | null } | null {
+): { savedAt: string | null; leftFor: UnsavedLeftFor } | null {
   const record = asRecord(data);
   if (
     record === null ||
@@ -206,7 +219,29 @@ export function unsavedWorkOf(
   }
   return {
     savedAt: typeof record.saved_at === "string" ? record.saved_at : null,
+    leftFor:
+      UNSAVED_LEFT_FOR.find((why) => why === record.left_for) ??
+      "saves_failing",
   };
+}
+
+export const PULL_REQUEST_FOUND_SUBTYPE = "pull_request_found";
+
+/**
+ * The pull request a `pull_request_found` event names: a call opened it and
+ * its answer never came. Null for anything else.
+ */
+export function pullRequestFoundOf(
+  data: unknown,
+): { number: number; url: string } | null {
+  const record = asRecord(data);
+  return record !== null &&
+    record.type === "system" &&
+    record.subtype === PULL_REQUEST_FOUND_SUBTYPE &&
+    typeof record.number === "number" &&
+    typeof record.url === "string"
+    ? { number: record.number, url: record.url }
+    : null;
 }
 
 export const CONTINUED_FROM_SAVE_SUBTYPE = "continued_from_save";

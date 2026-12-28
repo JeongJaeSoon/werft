@@ -6,16 +6,31 @@ import type { ReplacedWorkspace } from "./replaced-workspace.ts";
  * these paths gone and nothing else tells it why. Its names are those the
  * restore read back, which only take a shape that may be shown.
  */
-export function unrestoredInputLine(unrestored: {
-  count: number;
-  paths: readonly string[];
-}): string {
-  const more = unrestored.count - unrestored.paths.length;
-  const named =
-    unrestored.paths.length === 0
-      ? `${unrestored.count === 1 ? "1 file" : `${unrestored.count} files`} with a name that cannot be shown`
-      : `${unrestored.paths.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-  return `This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out. These are not on disk now and may need to be made again (for example by installing dependencies or building again): ${named}.`;
+export function unrestoredInputLine(unrestored: LeftOutPaths): string {
+  return `This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out. These are not on disk now and may need to be made again (for example by installing dependencies or building again): ${named(unrestored, "file")}.`;
+}
+
+/** The same, for submodules it had checked out. */
+export function emptySubmodulesInputLine(empty: LeftOutPaths): string {
+  return `This session's workspace was restored from its last checkpoint, which keeps the commit of each submodule and not its files. These folders are empty now; check them out again with \`git submodule update --init\` if you need them: ${named(empty, "submodule")}.`;
+}
+
+/**
+ * For commits kept only in repositories of submodules it had. Told again to
+ * every run that opens on the workspace, one kept on its volume too, since the
+ * conversation told before may be gone.
+ */
+export function lostSubmodulesInputLine(lost: LeftOutPaths): string {
+  return `This session's workspace is saved and restored by checkpoint, which does not keep the git repository of a submodule the workspace no longer had. When these were last there, they held commits that no remote was seen to have, so work done only there may be gone. Unless you have already, say so if that work is still needed: ${named(lost, "submodule")}.`;
+}
+
+type LeftOutPaths = { count: number; paths: readonly string[] };
+
+function named({ count, paths }: LeftOutPaths, kind: string): string {
+  const more = count - paths.length;
+  return paths.length === 0
+    ? `${count === 1 ? `1 ${kind}` : `${count} ${kind}s`} with a name that cannot be shown`
+    : `${paths.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 /** The line of a session that starts on a new workspace, its last one gone. */

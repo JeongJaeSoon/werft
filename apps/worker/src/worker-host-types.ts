@@ -10,7 +10,6 @@ import type {
   MemoryFilesRequest,
   MemoryHarvestRequest,
   RefusedCall,
-  ReleaseRequest,
   RuntimeConfig,
   SessionRuntime,
   TerminalTurnStatus,
@@ -321,8 +320,6 @@ export type Stop = {
   requested?: true;
   /** Why an idle stop is not the idle timeout's, for the stop count. */
   cause?: "budget_exceeded" | "drain_requested" | "unsaved";
-  /** With `unsaved`: the turn no checkpoint covers, for the release to name. */
-  unsaved?: NonNullable<ReleaseRequest["unsaved"]>;
 };
 
 /**

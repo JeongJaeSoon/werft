@@ -378,20 +378,25 @@ describe("WorkerHost yield preflight on a turn that ran long", () => {
     expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
   });
 
-  test("a preflight that throws holds the worker's own stop the same way: kept for 30 seconds, then judged again", async () => {
+  test("a slow preflight that throws holds the worker's own stop the same way: kept for nine times as long as it took, then judged again", async () => {
     const { run, state } = stoppableRun();
     const calls = { preflight: 0, fails: true };
+    let slow = () => {};
     const { gateway, clock, loop } = await ranLong(run, {
       workspaceRefused: async () => {
         calls.preflight += 1;
+        slow();
         if (calls.fails) throw new Error("ENOSPC: no space left on device");
         return undefined;
       },
     });
+    slow = () => {
+      clock.ms += INTERRUPT_CAPTURE_MS;
+    };
 
     expect(await run.admit("c1")).toBe(true);
     calls.fails = false;
-    clock.ms += INTERRUPT_CAPTURE_MS - 1;
+    clock.ms += 9 * INTERRUPT_CAPTURE_MS - 1;
     expect(await run.admit("c2")).toBe(true);
     expect(calls.preflight).toBe(1);
 

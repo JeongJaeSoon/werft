@@ -1,6 +1,7 @@
 import type {
   CheckpointRef,
   NextInputResponse,
+  ReleaseRequest,
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -800,10 +801,6 @@ export class OwedCapture {
         kind: "idle",
         cause: "unsaved",
         reason: "Went without its last save, which kept failing",
-        unsaved: {
-          turn_id: owed.turnId,
-          reason: owed.refused ?? "publish_failed",
-        },
       };
     }
     this.retryLater(owed);
@@ -865,6 +862,20 @@ export class OwedCapture {
    */
   private uncoveredTurn(): OwedCheckpoint | undefined {
     return this.owed;
+  }
+
+  /**
+   * That turn as the release names it, whatever the worker goes for: the
+   * gateway judges whether the session goes on without it.
+   */
+  leftUnsaved(): ReleaseRequest["unsaved"] {
+    const owed = this.uncoveredTurn();
+    return (
+      owed && {
+        turn_id: owed.turnId,
+        reason: owed.refused ?? "publish_failed",
+      }
+    );
   }
 
   /** Undefined when the watch cannot say, or did not answer in time. */

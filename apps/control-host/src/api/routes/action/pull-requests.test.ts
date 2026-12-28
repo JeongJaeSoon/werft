@@ -45,6 +45,8 @@ const KEYS: Record<string, readonly SessionScope[]> = {
   csp_approver: ["sessions:read", "sessions:approve"],
   csp_agent: ["sessions:read", "sessions:write"],
 };
+/** A push of the session whose end is known. */
+const SETTLED = "33333333-3333-4333-8333-333333333334";
 const PUSH: SessionPush = {
   id: "33333333-3333-4333-8333-333333333333",
   session_id: SESSION,
@@ -95,6 +97,7 @@ function app(
     },
   };
   const listed: string[] = [];
+  const ended: unknown[] = [];
   const api = createApiApp({
     keyStore: {
       async find(hash) {
@@ -129,10 +132,18 @@ function app(
               return [PUSH];
             },
           },
+          catalog: { repositories: {} },
+          looks: {
+            endByPerson: async (input) => {
+              ended.push(input);
+              if (input.pushId === PUSH.id) return "ended";
+              return input.pushId === SETTLED ? "settled" : null;
+            },
+          },
         }),
       ),
   });
-  return { api, world, listed };
+  return { api, world, listed, ended };
 }
 type App = ReturnType<typeof app>;
 
@@ -199,6 +210,74 @@ describe("what a session pushed, and its pull requests", () => {
       });
     }
     expect(target.listed).toEqual([]);
+  });
+});
+
+describe("saying how a push ended", () => {
+  // Signed in, as an admin of the workspace.
+  const PERSON = bearerFor(WORKSPACE);
+  const say = (
+    target: App,
+    pushId: string,
+    {
+      session = SESSION,
+      as = PERSON,
+      body = JSON.stringify({ pushed: false }),
+    } = {},
+  ) =>
+    target.api.request(`/v1/sessions/${session}/pushes/${pushId}/end`, {
+      method: "POST",
+      headers: { Authorization: as, "Content-Type": "application/json" },
+      body,
+    });
+
+  test("is done by a person, and answers the pushes after it", async () => {
+    const target = app();
+    const said = await say(target, PUSH.id.toUpperCase());
+    expect(said.status).toBe(200);
+    expect(listSessionPushesResponseSchema.parse(await said.json())).toEqual({
+      items: [PUSH],
+    });
+    expect(target.ended).toEqual([
+      {
+        ownerId: WORKSPACE,
+        sessionId: SESSION,
+        pushId: PUSH.id,
+        pushed: false,
+        actor: expect.objectContaining({ actor_user_id: WORKSPACE }),
+      },
+    ]);
+  });
+
+  test("writes nothing for a key, a session the person cannot see, or a body that does not say", async () => {
+    const target = app();
+    for (const [over, status] of [
+      [{ as: "Bearer csp_nobody" }, 401],
+      [{ as: "Bearer csp_approver" }, 403],
+      [{ session: UNSEEN }, 404],
+      [{ body: JSON.stringify({ pushed: "yes" }) }, 400],
+      [{ body: JSON.stringify({ pushed: "x".repeat(2_000_000) }) }, 413],
+    ] as const) {
+      expect(await errorOf(say(target, PUSH.id, over))).toMatchObject({
+        status,
+      });
+    }
+    expect(target.ended).toEqual([]);
+  });
+
+  test("answers 409 for a push whose end is known, 404 for one the session does not have, and 503 with the database down", async () => {
+    const target = app();
+    expect(await errorOf(say(target, SETTLED))).toMatchObject({
+      status: 409,
+      code: "REVISION_CONFLICT",
+    });
+    expect(
+      await errorOf(say(target, PUSH.id, { session: DOWN })),
+    ).toMatchObject({ status: 503 });
+    expect(await errorOf(say(target, crypto.randomUUID()))).toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
   });
 });
 
