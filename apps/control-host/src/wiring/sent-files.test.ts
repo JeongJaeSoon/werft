@@ -39,11 +39,13 @@ import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { StructuredLogger } from "@werft-ai/observability";
 import {
   callerFor,
+  createCompanyFileCheck,
   createWorkerSentFiles,
   SecretKey,
   sendFilesPart,
   type TurnRecord,
 } from "@werft-ai/platform";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { wireAuthorization } from "./authorization.ts";
@@ -188,9 +190,13 @@ const wired = () => {
     ...deps,
     access: wireAuthorization(deps),
     consoleOrigin: "https://werft.example",
+    checkFile: createCompanyFileCheck({
+      company: { rulesOf: async () => rules },
+    }),
     secretKey,
   };
 };
+let rules: ReturnType<typeof companyRules> | null = null;
 
 beforeAll(async () => {
   client = await migratedPGlite();
@@ -268,6 +274,7 @@ afterAll(async () => {
 beforeEach(async () => {
   seen = [];
   logged = "";
+  rules = null;
   slack = {
     people: ["U0PERSON", "U0MATE"],
     coders: ["U0PERSON"],
@@ -664,6 +671,25 @@ describe("files an agent picked for its answer", () => {
     expect(shown()).toEqual([]);
     expect(await kept(at)).toEqual([
       { path: "out/a.csv", reason: "unchecked" },
+    ]);
+  });
+
+  test("[보안] stay out for what a rule of the workspace finds as they go, if it blocks a push", async () => {
+    const at = await work();
+    rules = companyRules(
+      { name: "사번", regex: /staff-\d+/g },
+      { name: "고객 번호", regex: /customer-\d+/g, blocksPush: false },
+    );
+    await answered(at, {
+      "out/staff-17.csv": "clear",
+      "out/customer-42.csv": "clear",
+    });
+    await settle();
+    expect(shown().map(({ files: posted }) => posted)).toEqual([
+      [{ id: "F0", title: "customer-42.csv" }],
+    ]);
+    expect(await kept(at)).toEqual([
+      { path: "out/staff-17.csv", reason: "secret" },
     ]);
   });
 

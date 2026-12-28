@@ -259,7 +259,7 @@ export async function scanFile(
      * Whether a text, of the file `name` when it is one, keeps the file from
      * being sent. Throws when it could not be checked.
      */
-    finds: (text: string, name?: string) => boolean;
+    finds: (text: string, name?: string) => boolean | Promise<boolean>;
     pdfText: PdfText;
     /** As `performance.now()` counts. */
     deadline: number;
@@ -273,13 +273,14 @@ export async function scanFile(
   let secret = false;
   // Of the file whose contents are read; none while a name itself is.
   let name: string | undefined;
-  const found = (seen: string) => {
-    if (!by.finds(seen, name)) return;
+  const found = async (seen: string) => {
+    if (!(await by.finds(seen, name))) return;
     secret = true;
     throw new Error("The file has a secret value");
   };
 
-  // The rest of the worker, its lease above all, goes on between two pieces.
+  // The rest of the process, a worker's lease above all, goes on between two
+  // pieces.
   const breathe = async () => {
     await new Promise((resolve) => setImmediate(resolve));
     if (by.cancelled?.() || performance.now() > by.deadline) throw unchecked();
@@ -290,14 +291,14 @@ export async function scanFile(
     for (const piece of pieces) {
       seen += piece;
       // A cut is no word's end: a letter stands where the text goes on.
-      found(`${before}${seen}x`);
+      await found(`${before}${seen}x`);
       if (seen.length > OVERLAP) {
         seen = seen.slice(-OVERLAP);
         before = "x";
       }
       await breathe();
     }
-    found(before + seen);
+    await found(before + seen);
   };
   const unpack = async (
     run: typeof gunzip | typeof inflateRaw,

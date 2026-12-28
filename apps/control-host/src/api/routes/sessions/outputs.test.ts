@@ -9,12 +9,15 @@ import {
   type SessionDetail,
 } from "@werft-ai/contracts";
 import {
+  type CompanyMasking,
+  createCompanyFileCheck,
   createSessionOutputService,
   type SessionOutputBodyResult,
   type SessionOutputsResult,
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { CheckpointOutput } from "@werft-ai/runtime-core";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
 import {
@@ -66,6 +69,9 @@ const app = createApiApp({
     registerSessionOutputRoutes(
       router,
       createSessionOutputService({
+        checkFile: createCompanyFileCheck({
+          company: { rulesOf: async () => rules },
+        }),
         sessions: {
           async getSession(_actor, id) {
             if (id === UNKNOWN) {
@@ -118,6 +124,7 @@ const app = createApiApp({
     ),
 });
 const asked: Array<{ id: string; query: ListSessionCheckpointsQuery }> = [];
+let rules: Awaited<ReturnType<CompanyMasking["rulesOf"]>> = null;
 
 const headers = { Authorization: bearerFor("owner-a") };
 
@@ -214,6 +221,33 @@ describe("GET /v1/sessions/{id}/outputs/{path}", () => {
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     const body = new Uint8Array(await response.arrayBuffer());
     expect(sha256(body)).toBe(sha256(REPORT));
+  });
+
+  test("a file with what a masking rule keeps from a push, or one the rules could not check, is 403", async () => {
+    const open = () =>
+      app.request(`/v1/sessions/${SESSION}/outputs/out%2Freport.md`, {
+        headers,
+      });
+    const word = { name: "말", regex: /보고서/g };
+    try {
+      rules = companyRules(word);
+      const held = await open();
+      expect(held.status).toBe(403);
+      expect(await errorCode(held)).toBe("FORBIDDEN");
+      rules = {
+        names: new Set(),
+        find: () => Promise.reject(new Error("late")),
+      };
+      expect((await open()).status).toBe(403);
+
+      rules = companyRules({ ...word, blocksPush: false });
+      const opened = await open();
+      expect(opened.status).toBe(200);
+      const body = new Uint8Array(await opened.arrayBuffer());
+      expect(sha256(body)).toBe(sha256(REPORT));
+    } finally {
+      rules = null;
+    }
   });
 
   test.each([

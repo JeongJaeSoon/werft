@@ -51189,7 +51189,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. Also when the file has a value that a masking rule of the workspace keeps from a push (`file_secret` in `details.reason_code`), or could not be checked by those rules (`file_unchecked`). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

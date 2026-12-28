@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
-import { SecretScrubber } from "@werft-ai/system";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { type PdfText, SCAN_BOUNDS, scanFile } from "./file-scan.ts";
+import { SecretScrubber } from "./secret-scrubber.ts";
 
 const VALUE = `made-up-${randomUUID()}`;
 const scrubber = new SecretScrubber([VALUE, "abc12"]);

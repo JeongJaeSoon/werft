@@ -7237,9 +7237,11 @@ export const API_ROUTE_DECLARATIONS = [
       download: true,
       description: "The file's bytes.",
     },
-    errors: [401, 404, 409, 503],
+    errors: [401, 403, 404, 409, 503],
     errorCodes: { 409: ["CHECKPOINT_UNAVAILABLE"] },
     errorNotes: {
+      FORBIDDEN:
+        "Also when the file has a value that a masking rule of the workspace keeps from a push (`file_secret` in `details.reason_code`), or could not be checked by those rules (`file_unchecked`).",
       NOT_FOUND:
         "Also when the path is not listed, is listed as `omitted`, or the session has no committed checkpoint.",
       CHECKPOINT_UNAVAILABLE:

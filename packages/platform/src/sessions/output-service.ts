@@ -13,6 +13,7 @@ import type {
   SessionOutputBodyResult,
   SessionOutputsResult,
 } from "../checkpoints/index.ts";
+import type { CompanyFileCheck } from "../secrets/index.ts";
 import type { SessionService } from "./session-service.ts";
 
 export interface SessionOutputSource {
@@ -33,6 +34,10 @@ export interface CheckpointHistorySource {
   ): Promise<ListSessionCheckpointsResponse | null>;
 }
 
+async function* once(bytes: Uint8Array) {
+  yield bytes;
+}
+
 /**
  * What a session's checkpoints hold: the `out/` files its latest committed
  * checkpoint lists and their bytes, and every checkpoint with what it
@@ -42,6 +47,8 @@ export interface CheckpointHistorySource {
 export function createSessionOutputService(deps: {
   sessions: Pick<SessionService, "getSession">;
   source: SessionOutputSource & CheckpointHistorySource;
+  /** Absent, a file is opened whatever it holds. */
+  checkFile?: CompanyFileCheck;
 }) {
   const { sessions, source } = deps;
 
@@ -105,7 +112,30 @@ export function createSessionOutputService(deps: {
       if (opened.status === "missing") {
         throw NOT_FOUND();
       }
-      return { body: opened.body, output: opened.output };
+      const { output, body } = opened;
+      if (deps.checkFile === undefined) return { body, output };
+      // The bytes that were checked are those that go out.
+      let whole: Uint8Array | undefined;
+      const found = await deps.checkFile({
+        sessionId,
+        path: output.path,
+        size: output.bytes,
+        bytes: async () => {
+          whole = Buffer.concat(await Array.fromAsync(body));
+          return whole;
+        },
+      });
+      if (found !== "clear") {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          found === "secret"
+            ? "This file has a value that a masking rule of the workspace keeps from going out"
+            : "This file could not be checked by the workspace's masking rules, so it is not opened",
+          undefined,
+          { reason_code: `file_${found}` },
+        );
+      }
+      return { body: whole === undefined ? body : once(whole), output };
     },
 
     async listCheckpoints(

@@ -183,7 +183,7 @@ slides.save(folder + "/slides.pptx")
 '
 sent_files_probe='
 const { pdfText } = await import("/app/apps/worker/src/sent-files.ts");
-const { scanFile } = await import("/app/apps/worker/src/file-scan.ts");
+const { scanFile } = await import("/app/packages/system/src/file-scan.ts");
 const [folder, word] = ["/tmp/sent", "smokeword"];
 const bytesOf = (name) => Bun.file(`${folder}/${name}`).bytes();
 const bounds = () => ({ maxBytes: 1024 * 1024, deadline: performance.now() + 30_000 });

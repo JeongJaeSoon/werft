@@ -6,8 +6,7 @@ import {
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
-import type { SecretScrubber } from "@werft-ai/system";
-import { type PdfText, scanFile } from "./file-scan.ts";
+import { type PdfText, type SecretScrubber, scanFile } from "@werft-ai/system";
 
 /** What checking one turn's files may take in all; the rest are unchecked. */
 const CHECK_MS = 120_000;

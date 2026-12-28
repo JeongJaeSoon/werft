@@ -3,6 +3,7 @@ import {
   createPostgresSlackOutboxStore,
 } from "@werft-ai/db";
 import {
+  type CompanyFileCheck,
   createWorkerSentFiles,
   type FileSender,
   type SecretBox,
@@ -27,6 +28,7 @@ import { slackApiOptions } from "./slack-api.ts";
 
 type SentFilesDeps = Parameters<typeof wireChannelReadAudience>[0] & {
   consoleOrigin: string | null;
+  checkFile: CompanyFileCheck;
   secretKey: SecretBox;
 };
 type SentFileObjects = Pick<
@@ -95,6 +97,7 @@ export function wireSentFilesStep(
     outbox: createPostgresSlackOutboxStore(deps.db),
     read: ({ key, version }: { key: string; version: string | null }) =>
       objects.get(key, version ?? undefined),
+    checkFile: deps.checkFile,
     upload: createSlackFileUploader(slack),
     botToken: (workspaceId: string, slackAppId: string) =>
       slackBotToken(deps.secrets(), workspaceId, slackAppId),

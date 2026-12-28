@@ -10,6 +10,7 @@ import {
   CHANNEL_READ_WITHHELD_REASON,
   CHANNEL_SHARED_CODE,
   CODE_CHANNEL_AUDIENCE_CODE,
+  type CompanyFileCheck,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   type SentFile,
   type SentFilesDue,
@@ -114,6 +115,8 @@ export type SlackSentFilesDeps = SlackMayTellDeps & {
   read: (
     object: NonNullable<SentFile["object"]>,
   ) => Promise<Uint8Array | undefined>;
+  /** What the workspace's rules make of a file, as it goes to Slack. */
+  checkFile?: CompanyFileCheck;
   upload: ReturnType<typeof createSlackFileUploader>;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   codeChannels: Pick<CodeChannelGate, "ofRow">;
@@ -153,17 +156,30 @@ export async function postSlackSentFiles(
       : { kept: "withheld", sure: code.may === "no" };
   };
 
-  const uploadOf = async (answer: Answer, file: SentFile) => {
+  /** Its id at Slack, or why it did not go there. */
+  const uploadOf = async (
+    sessionId: string,
+    answer: Answer,
+    file: SentFile,
+  ): Promise<{ id: string } | SentFileKept> => {
     const token = await deps.botToken(answer.workspaceId, answer.appId);
-    if (token === null || file.object === null) return null;
+    if (token === null || file.object === null) return "refused";
     const bytes = await deps.read(file.object);
     if (
       bytes === undefined ||
       createHash("sha256").update(bytes).digest("hex") !== file.object.sha256
     ) {
-      return null;
+      return "refused";
     }
-    return deps.upload(token, { name: basename(file.path), bytes });
+    const found = await deps.checkFile?.({
+      sessionId,
+      path: file.path,
+      size: bytes.byteLength,
+      bytes: async () => bytes,
+    });
+    if (found !== undefined && found !== "clear") return found;
+    const id = await deps.upload(token, { name: basename(file.path), bytes });
+    return id === null ? "refused" : { id };
   };
 
   const place = (answer: Answer) => ({
@@ -321,9 +337,9 @@ export async function postSlackSentFiles(
     for (const file of at("clear")) {
       const held = await store.held(due);
       if (held !== null) return drop(held);
-      let uploadId: string | null;
+      let upload: Awaited<ReturnType<typeof uploadOf>>;
       try {
-        uploadId = await uploadOf(answer, file);
+        upload = await uploadOf(due.sessionId, answer, file);
       } catch (error) {
         if (error instanceof SlackApiError && error.code === "missing_scope") {
           await keep(at("clear"), "no_permission");
@@ -340,12 +356,13 @@ export async function postSlackSentFiles(
               : 0,
           );
         }
-        uploadId = null;
+        upload = "refused";
       }
-      if (uploadId === null) {
-        await keep([file], "refused");
+      if (typeof upload === "string") {
+        await keep([file], upload);
         continue;
       }
+      const { id: uploadId } = upload;
       await store.change(due, [{ id: file.id, uploadId }]);
       Object.assign(file, { state: "uploaded", uploadId });
     }

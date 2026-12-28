@@ -102,6 +102,7 @@ import {
   createAgentUsageService,
   createApiKeyService,
   createCatalogRegistry,
+  createCompanyFileCheck,
   createConversationRuntimeTurns,
   createExtensionBundleService,
   createGitHubAppService,
@@ -561,6 +562,7 @@ await startupWait(
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const companyMasking = wireCompanyMasking(db);
+const checkFile = createCompanyFileCheck({ company: companyMasking });
 const { box: secretKey, trouble: keyServiceTrouble } = await startupWait(
   "key service",
   () => openSecretBox(db, configuredKey),
@@ -776,6 +778,7 @@ const sessions = createSessionService({
 const sessionOutputs = createSessionOutputService({
   sessions,
   source: checkpoints.outputs,
+  checkFile,
 });
 const { pendingRequests, ...inboxNotices } = wireInbox(db, authorization);
 const members = createMemberService({
@@ -1586,7 +1589,14 @@ const werftVersion = werftVersionOf(process.env);
 // Kept in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);
 const slackFiles = wireSlackTurns(
-  { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
+  {
+    ...slackReads,
+    slack: slackBotApi,
+    access,
+    consoleOrigin,
+    secretKey,
+    checkFile,
+  },
   checkpoints.outputs,
   skillObjects,
 );
