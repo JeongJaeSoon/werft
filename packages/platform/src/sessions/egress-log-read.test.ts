@@ -64,6 +64,7 @@ test("a registry's address says so whatever refused it; another route's only of 
       {
         routed: (_, asked) => asked === 443,
         model: (asked) => asked === "model.example.com",
+        packageHosts: ["registry.npmjs.org"],
       },
     );
   for (const reason of ["not_listed", "blocked", null] as const) {
@@ -116,6 +117,7 @@ test("[보안] each kind of line asks its own permission, and both without a fil
       },
       routes: {
         routed: () => Promise.reject(new Error("no refused line to ask of")),
+        packageHosts: [],
         modelEndpoints: () =>
           Promise.reject(new Error("no refused line to ask of")),
       },

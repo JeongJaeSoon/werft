@@ -9,6 +9,7 @@ import {
   createEgressLogReadService,
   createImagePackagesReadService,
   createLaunchRecordReadService,
+  PUBLIC_PACKAGE_HOSTS,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
 import { egressCredentialRoutesOf } from "./egress/egress-credential-route.ts";
@@ -33,7 +34,10 @@ export function workerReportRoutes(
   const log = createEgressLogReadService({
     authorization: deps.authorization,
     store: createPostgresEgressLogRead(deps.db),
-    routes: egressCredentialRoutesOf(deps.db, deps.objectStoreUrl),
+    routes: {
+      ...egressCredentialRoutesOf(deps.db, deps.objectStoreUrl),
+      packageHosts: PUBLIC_PACKAGE_HOSTS,
+    },
   });
   const imagePackages = createImagePackagesReadService({
     authorization: deps.authorization,

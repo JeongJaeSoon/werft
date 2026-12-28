@@ -33,6 +33,7 @@ import {
   createEgressAccessReadService,
   createEgressLogReadService,
   InvalidCursorError,
+  PUBLIC_PACKAGE_HOSTS,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -1173,7 +1174,10 @@ describe("the access log", () => {
     log = createEgressLogReadService({
       authorization,
       store: createPostgresEgressLogRead(db),
-      routes: egressCredentialRoutesOf(db, null),
+      routes: {
+        ...egressCredentialRoutesOf(db, null),
+        packageHosts: PUBLIC_PACKAGE_HOSTS,
+      },
     });
   });
 

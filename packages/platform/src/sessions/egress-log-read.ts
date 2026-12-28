@@ -14,7 +14,6 @@ import {
   requirePermitted,
   wouldAllow,
 } from "../access-control/index.ts";
-import { PUBLIC_PACKAGE_HOSTS } from "../workers/package-registries.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import { viewerFor } from "./session-viewer.ts";
 
@@ -30,6 +29,8 @@ export interface EgressLogRoutes {
   routed: (workspaceId: string) => Promise<AddressTest>;
   /** The model endpoints among them, which allowing opens all the same. */
   modelEndpoints: (workspaceId: string) => Promise<AddressTest>;
+  /** The names the packages route's registries answer on. */
+  packageHosts: readonly string[];
 }
 
 export interface EgressLogReadStore {
@@ -73,11 +74,18 @@ const ENDED_BY_ALLOWING: ReadonlySet<EgressDenialReason | null> = new Set([
  */
 export function egressLogNoticeOf(
   line: Pick<EgressLogRefusal, "host" | "last_reason" | "port">,
-  { routed, model }: { routed: AddressTest; model: AddressTest },
+  {
+    routed,
+    model,
+    packageHosts,
+  }: { routed: AddressTest; model: AddressTest } & Pick<
+    EgressLogRoutes,
+    "packageHosts"
+  >,
 ): EgressLogDenied["notice"] {
   const { host, port } = line;
   if (!routed(host, port) || model(host, port)) return null;
-  if (PUBLIC_PACKAGE_HOSTS.includes(host)) return "packages_route";
+  if (packageHosts.includes(host)) return "packages_route";
   return line.last_reason === "not_listed" ? "credential_route" : null;
 }
 
@@ -171,7 +179,11 @@ export function createEgressLogReadService(deps: {
     return {
       items: page.items.map((line) => {
         if (line.result === "reached") return line;
-        const notice = egressLogNoticeOf(line, { routed, model });
+        const notice = egressLogNoticeOf(line, {
+          routed,
+          model,
+          packageHosts: routes.packageHosts,
+        });
         return {
           ...line,
           notice,
