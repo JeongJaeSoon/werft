@@ -1254,6 +1254,7 @@ export { endHandedSession } from "./sessions/system-terminate.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/task-fields.ts";
 export * from "./sessions/telemetry-ingest-store.ts";
+export * from "./sessions/told-errors.ts";
 export * from "./sessions/tool-calls.ts";
 export { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
 export * from "./sessions/worker-startup-totals.ts";

@@ -119,6 +119,7 @@ export const SESSION_TABLES_ON_PURGE = {
   task_thread_mirrors: "purge",
   // The thread a personal session was attached to, no text, like its links.
   thread_personal_sessions: "keep",
+  told_errors: "purge",
   // One line a tool, read with tool_calls.
   tool_descriptions: "keep",
   turn_continuations: "purge",

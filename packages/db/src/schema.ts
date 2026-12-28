@@ -55,6 +55,7 @@ export * from "./sessions/schema-hidden.ts";
 export * from "./sessions/schema-progress-notes.ts";
 export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-stops.ts";
+export * from "./sessions/schema-told-errors.ts";
 export * from "./sessions/schema-turn-settled-totals.ts";
 export * from "./surface/schema.ts";
 export * from "./surface/schema-app-questions.ts";

@@ -384,6 +384,7 @@ export * from "./surface/agent-proactive-service.ts";
 export * from "./surface/ports/shadow-day-result-store.ts";
 export * from "./surface/shadow-day-result-service.ts";
 export * from "./access-control/ports/team-store.ts";
+export * from "./access-control/ports/told-errors.ts";
 export * from "./sessions/ports/turn-interrupts.ts";
 export * from "./sessions/ports/session-stops.ts";
 export * from "./sessions/ports/overview-store.ts";
@@ -502,7 +503,6 @@ export { createPushSender } from "./action/change-request/push-sender.ts";
 export { createRetiredPushes } from "./action/change-request/retired-pushes.ts";
 export {
   createSessionPush,
-  PUSH_NOT_LENT,
   type SessionGitPush,
 } from "./action/change-request/session-push.ts";
 export * from "./action/change-request/session-push-list.ts";

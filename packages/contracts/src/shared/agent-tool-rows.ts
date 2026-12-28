@@ -251,6 +251,106 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   THREAD_NOT_READ: later("Slack did not answer the read of the thread."),
 
+  // The session's own git push. git shows the message alone, in one line.
+  PUSH_ASKER_LOST_ACCESS: asksRequester(
+    "Nothing was pushed: the person who asked for this work may no longer use this session.",
+  ),
+  PUSH_BRANCH_MOVED: fixable(
+    "Not pushed: the remote branch or tag moved after this push had read it, so nothing was overwritten. It has to be fetched and built on first.",
+  ),
+  PUSH_CUT_OFF: later(
+    "Not pushed: git's connection closed before this was sent.",
+  ),
+  PUSH_HOLDS_PULL_REQUEST: told("forbidden", {
+    message:
+      "Not pushed: this would bring the commits of an open pull request into the branch it merges into, and merging is turned off for this agent in Werft's settings. The push can go without those commits.",
+    next: ["ask_person", "fix_call"],
+    who: "agent_admin",
+    where: "agent_github",
+    actor: "werft",
+  }),
+  PUSH_HOLDS_REGISTRY_ADDRESS: fixable(
+    "Not pushed: a file holds the address of this installation's own package registry, which works nowhere else. The public registry's address belongs there. Found in: {files}",
+  ),
+  PUSH_HOLDS_SECRET: fixable(
+    "Not pushed: a commit in the push holds what looks like a secret, or a file whose name says it is one. It has to leave every commit that is not on the remote yet, not only the newest files. When it is no secret, a person can list it in .gitleaksignore on the default branch, or push it themselves. Found at: {files}",
+  ),
+  PUSH_HOLDS_SCAN_SETTINGS: told("forbidden", {
+    message:
+      "Not pushed: this changes what the check for secrets lets by, and only a person may do that on the default branch. The rest can go without it, or all of it on another branch. Changed: {files}",
+    next: ["fix_call", "ask_person"],
+    who: "merger",
+    actor: "werft",
+  }),
+  PUSH_NO_COMMIT: fixable(
+    "Not pushed: a branch holds a commit and a tag points at one, and this names something else.",
+  ),
+  PUSH_NO_ROOM: told("unavailable", {
+    message:
+      "Nothing was pushed: Werft's server has no disk space left for a push of this size.",
+    next: ["ask_person", "fix_call"],
+    who: "operator",
+    actor: "werft",
+  }),
+  PUSH_NOT_ALLOWED: told("forbidden", {
+    message:
+      "Nothing was pushed: this agent's GitHub settings in Werft do not let it push to this repository. GitHub was not asked.",
+    next: ["ask_person"],
+    who: "agent_admin",
+    where: "agent_github",
+    actor: "werft",
+  }),
+  PUSH_NOT_CHECKED: later(
+    "Not pushed: Werft could not check the commits to the end. A push of fewer commits or smaller files is checked sooner.",
+  ),
+  PUSH_NOT_READ: fixable("Nothing was pushed: the push could not be read."),
+  PUSH_OTHER_REF: fixable(
+    "Not pushed: a session pushes only branches and tags.",
+  ),
+  PUSH_REJECTED: told("outside", {
+    message: "GitHub turned the push down. Werft allowed it and sent it.",
+    next: ["ask_person", "fix_call"],
+    who: "github_admin",
+    actor: "github",
+  }),
+  PUSH_REMOTE_NOT_READ: later(
+    "Nothing was pushed: the repository could not be read on GitHub.",
+  ),
+  PUSH_RUN_STARTING: later(
+    "Not pushed: a workflow run was just started on this branch or tag, and it takes no push for a minute.",
+  ),
+  PUSH_SETTINGS_CHANGED: later(
+    "Not pushed: the repository's settings in Werft changed while the push was checked. It is judged anew when it is pushed again.",
+  ),
+  PUSH_TURN_ENDED: final(
+    "Not pushed: the turn that started this push has ended.",
+  ),
+  PUSH_UNANSWERED: told("outside", {
+    message:
+      "The push was sent, and GitHub's answer did not arrive. Whether the branch or tag moved is not known.",
+    next: ["check_first"],
+    reason: "unknown",
+  }),
+  PUSH_UNRELATED: fixable(
+    "Not pushed: the commit shares no history with the repository's default branch.",
+  ),
+  PUSH_WITHOUT_BUDGET: told("forbidden", {
+    message:
+      "Nothing was pushed: this agent's budget for the month is 0 or used up.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    where: "agent_budget",
+    actor: "werft",
+  }),
+  PUSH_WORKFLOWS_OFF: told("forbidden", {
+    message:
+      "Not pushed: this changes a file under .github/workflows, and changing those is turned off for this agent in Werft's settings.",
+    next: ["ask_person"],
+    who: "agent_admin",
+    where: "agent_github",
+    actor: "werft",
+  }),
+
   // Moving the work, and handing it to another agent.
   ASKER_MAY_NOT_START: told("forbidden", {
     message:

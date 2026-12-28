@@ -71,6 +71,9 @@ import {
   sentFilesResponseSchema,
   sessionFileAnswerSchema,
   startupReportResponseSchema,
+  type ToldErrorsRequest,
+  type ToldErrorsResponse,
+  toldErrorsResponseSchema,
   type WorkerCapabilities,
   type WorkerReadyRequest,
   type WorkerReadyResponse,
@@ -364,6 +367,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   sentFiles(request: SentFilesRequest): Promise<SentFilesResponse> {
     return this.post("/sent-files", request, sentFilesResponseSchema);
+  }
+
+  toldErrors(request: ToldErrorsRequest): Promise<ToldErrorsResponse> {
+    return this.post("/told-errors", request, toldErrorsResponseSchema);
   }
 
   memoryHarvest(request: MemoryHarvestRequest): Promise<MemoryHarvestResponse> {

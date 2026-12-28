@@ -386,6 +386,7 @@ describe("database schema", () => {
       "task_thread_mirrors",
       "telemetry_sender_tokens",
       "thread_personal_sessions",
+      "told_errors",
       "tool_call_audits",
       "tool_call_days",
       "tool_call_outcomes",

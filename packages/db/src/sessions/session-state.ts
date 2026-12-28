@@ -469,6 +469,7 @@ export const SESSION_TABLE_ITEM = {
   task_proposals: "task",
   task_thread_mirrors: "places",
   thread_personal_sessions: "places",
+  told_errors: "history",
   tool_call_audits: "audit",
   tool_calls: "history",
   tool_descriptions: "history",

@@ -5,7 +5,7 @@ import {
   sessionPushStateSchema,
 } from "@werft-ai/contracts";
 import {
-  pushRefusalError,
+  pushRefusalCode,
   type SessionPushRecord,
   type SessionPushRecords,
 } from "@werft-ai/platform";
@@ -131,7 +131,7 @@ async function insertPushReceipt(
       ...push.policyFields,
     } satisfies PushReceiptResult,
     error: failure && {
-      code: pushRefusalError(failure.refusal, failure.reasonCode).code,
+      code: pushRefusalCode(failure.refusal, failure.reasonCode),
       message: push.reason,
     },
     actor,

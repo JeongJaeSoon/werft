@@ -3,6 +3,7 @@ import {
   createPostgresPushTargets,
   createPostgresRetiredPushes,
   createPostgresSessionPushes,
+  createPostgresToldErrors,
   type Database,
   sessionPushLendRefusal,
 } from "@werft-ai/db";
@@ -67,6 +68,7 @@ export function wirePushes(
     records,
     sender: createPushSender({ gate, pusher, branches, logger }),
     receiver: pusher,
+    told: createPostgresToldErrors(db),
     logger,
     ...space,
   });

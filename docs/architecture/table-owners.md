@@ -240,6 +240,7 @@
 | `sessions` | `sessions` | Kiel |
 | `settings_generation` | `sessions` | Kiel |
 | `storage_usage` | `sessions` | Kiel. trigger가 쓴다(turn 접수의 저장 한도) |
+| `told_errors` | `sessions` | Kiel. Werft가 막은 것을 에이전트에게 말한 그대로 담는다(`sessions/told-errors.ts`). 셸 명령의 결과와 `get_status`가 읽는다 |
 | `tool_call_audits` | `sessions` | Kiel |
 | `tool_call_days` | `sessions` | Kiel |
 | `tool_call_outcomes` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |

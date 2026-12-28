@@ -154,6 +154,7 @@ export const GROWING_TABLES: readonly string[] = [
   "task_proposals",
   "task_thread_mirrors",
   "thread_personal_sessions",
+  "told_errors",
   "tool_call_audits",
   "tool_call_days",
   "tool_calls",
