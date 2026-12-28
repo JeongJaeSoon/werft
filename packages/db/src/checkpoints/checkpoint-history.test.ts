@@ -6,7 +6,6 @@ import {
   type CheckpointFence,
   InvalidCursorError,
   type ReadableSessionId,
-  type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
@@ -18,31 +17,12 @@ import * as schema from "../schema.ts";
 import { checkpointFileChanges, checkpoints, sessions } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createCheckpointHistorySource } from "./checkpoint-history.ts";
 import { createPostgresCheckpointStore } from "./checkpoint-store.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000d");
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 let client: PGlite;
 let db: Database;

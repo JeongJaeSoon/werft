@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Retags a run's staged digests: `image-promote.sh <staged dir> <published dir>`.
+# Retags a run's staged digests: `image-promote.sh <staged dir> <published dir> [check]`.
+#
+# With `check` no tag is written: the lookups run, and <published dir> gets the
+# records the promotion will write. A release tests its chart with them before
+# its tag exists.
 #
 # <staged dir> holds one JSON per image from the index job, its digest a
 # multi-arch index. Which tags are
@@ -17,6 +21,12 @@ set -euo pipefail
 
 staged="$1"
 published="$2"
+mode="${3:-promote}"
+case "$mode" in promote | check) ;; *)
+  echo "usage: $0 <staged dir> <published dir> [check]" >&2
+  exit 2
+  ;;
+esac
 short="${GITHUB_SHA::12}"
 # RELEASE_REF is set by the release jobs of a main run, which promote main's
 # digests under the release tag; the ref the run was started by is main there.
@@ -71,6 +81,7 @@ for file in "$staged"/*.json; do
 done
 
 for file in "$staged"/*.json; do
+  [ "$mode" = promote ] || break
   name="$(jq -r .image "$file")"
   digest="$(jq -r .digest "$file")"
   targets=()
@@ -92,6 +103,7 @@ for file in "$staged"/*.json; do
   name="$(jq -r .image "$file")"
   digest="$(jq -r .digest "$file")"
   for tag in "${tags[@]}"; do
+    [ "$mode" = promote ] || break
     actual="$(lookup "${name}:${tag}")"
     if [ "$actual" != "$digest" ]; then
       echo "::error::after promotion ${name}:${tag} names '${actual}', expected ${digest}"
@@ -101,7 +113,7 @@ for file in "$staged"/*.json; do
   jq '.promoted = true | .tags = $ARGS.positional' "$file" --args "${tags[@]}" \
     >"${published}/${app}.json"
   {
-    echo "### ${app} (published)"
+    echo "### ${app} ($([ "$mode" = promote ] && echo published || echo 'to publish'))"
     echo
     echo '```json'
     cat "${published}/${app}.json"

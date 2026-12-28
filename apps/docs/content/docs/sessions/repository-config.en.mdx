@@ -79,6 +79,9 @@ These names cannot be used under `env`. The line is left out, and the repository
 - Names that make a program read code or settings from the repository (names starting with `XDG_`, `NPM_CONFIG_`, `PERL5`, `SSH_` or `BASH_`, and `PYTHONHOME`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`, `RUSTC_WRAPPER`, `GOFLAGS`, `MAKEFLAGS`, `OPENSSL_CONF`, `PAGER`, `EDITOR` and the like)
 - Names that change the engine's cost, compaction, time limits or tools (`DISABLE_PROMPT_CACHING`, `MAX_THINKING_TOKENS`, `DISABLE_COMPACT`, `ENABLE_TOOL_SEARCH`, `API_TIMEOUT_MS`, `MCP_TIMEOUT` and the like)
 - Names the shell treats specially (`IFS`, `UID`, `EUID`, `PPID`, `RANDOM`, `SRANDOM`, `OPTIND`, `HISTCMD`)
+- Names that move where a PostgreSQL client connects (`PGHOST`, `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE`, `PGSYSCONFDIR`)
+
+A line whose value looks like a secret is also dropped and reported. A value that starts with a URL whose host is `localhost`, `127.0.0.1` or `[::1]`, such as a database inside the session, is not dropped for the login in that URL. The exception does not apply when the login itself looks like a secret, when the URL changes the target with `host`, `hostaddr` or `service`, or when the value contains whitespace.
 
 [Look-around runs](/integrations/slack-use#routine) get no commands or values. A session opened with **Start** on a look-around proposal is an ordinary session.
 

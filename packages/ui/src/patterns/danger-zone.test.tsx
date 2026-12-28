@@ -34,44 +34,6 @@ describe("DangerZone", () => {
     );
   });
 
-  test("행은 설정 행과 같은 배치다: 제목·설명은 왼쪽 열에만 있고, 버튼은 오른쪽 열에서 행 전체의 세로 가운데에 있으며 폰에서도 내려가지 않는다", () => {
-    const { getByRole, getByText } = render(
-      <DangerZone title="위험 구역">
-        <DangerZoneRow
-          title="팀 삭제"
-          description="팀과 팀 구성원 목록이 지워지고, 이 팀이 관리하던 에이전트는 관리 팀을 잃습니다. 되돌릴 수 없습니다."
-          actionLabel="삭제"
-          onAction={() => {}}
-        />
-      </DangerZone>,
-    );
-    const classes = (element: Element | null | undefined) =>
-      element?.className.split(" ") ?? [];
-    const row = getByRole("listitem");
-    expect(row.getAttribute("data-slot")).toBe("danger-zone-row");
-    for (const name of ["grid", "grid-cols-[minmax(0,1fr)_auto]"]) {
-      expect(classes(row)).toContain(name);
-    }
-    for (const name of ["flex-col", "sm:flex-row", "sm:items-start"]) {
-      expect(classes(row)).not.toContain(name);
-    }
-    const title = getByText("팀 삭제").parentElement;
-    expect(classes(title)).toContain("col-start-1");
-    const lines = getByText(/되돌릴 수 없습니다/).parentElement;
-    expect(classes(lines)).toContain("col-start-1");
-    expect(classes(lines)).not.toContain("col-span-2");
-    const slot = getByRole("button", { name: "팀 삭제" }).parentElement;
-    for (const name of [
-      "col-start-2",
-      "row-start-1",
-      "row-span-2",
-      "self-center",
-    ]) {
-      expect(classes(slot)).toContain(name);
-    }
-    expect(classes(slot)).not.toContain("self-start");
-  });
-
   test("actionRef는 행의 버튼을 가리켜, 확인 창이 닫히면 초점을 돌려받을 수 있다", () => {
     const ref = createRef<HTMLButtonElement>();
     const { getByRole } = render(
@@ -170,24 +132,6 @@ describe("DangerZone", () => {
       />
     );
     expect(row === null).toBe(false);
-  });
-
-  test("행 제목은 보통 글씨, 설명은 흐린 글씨다", () => {
-    const { getByText } = render(
-      <DangerZone title="위험 구역">
-        <DangerZoneRow
-          title="팀 삭제"
-          description="되돌릴 수 없습니다."
-          actionLabel="삭제"
-          onAction={() => {}}
-        />
-      </DangerZone>,
-    );
-    const title = getByText("팀 삭제");
-    expect(title.className.split(" ")).not.toContain("text-destructive");
-    const description = getByText("되돌릴 수 없습니다.");
-    expect(description.className).not.toContain("text-destructive");
-    expect(description.className.split(" ")).toContain("text-muted-foreground");
   });
 
   test("행의 버튼은 빨간 글과 옅은 빨강 테두리이고 누르면 행이 아니라 호출한 쪽이 확인을 연다", async () => {

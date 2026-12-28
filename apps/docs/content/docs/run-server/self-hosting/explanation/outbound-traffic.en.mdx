@@ -76,7 +76,7 @@ When a workspace admin registers an [API connection](/agents/network-access#api-
 | Who attaches the key | The egress proxy attaches the connection's key. | The egress proxy attaches the connection's key. | None is attached. | The egress proxy attaches the connection's key. |
 | What is recorded (where to see it) | Session usage (`GET /v1/sessions/{id}/usage`), egress proxy log | Counted together with model connection calls. | Access record and `Egress allowed`, `Egress denied` lines | `judgment_count` and `judge_cost_usd` of achievements |
 | On or off by default | Off. A connection must be registered. | On for Claude models | The setting is on. It goes out only when the address is allowed. | Off. Create a judge connection and choose it. |
-| How an administrator turns it off | Disable or delete the connection ([configure model connections](/run-server/self-hosting/model-connections)). | There is no setting to turn it off. The mode follows from the connection and model ([permission modes](/agents/permissions)). | It is off by default. If it was turned on, turn off "Check the domain with Anthropic before WebFetch" under **Settings > Organization > General**. | Choose no judge connection, or disable it. |
+| How an administrator turns it off | Disable or delete the connection ([configure model connections](/run-server/self-hosting/model-connections)). | There is no setting to turn it off. The mode follows from the connection and model ([permission modes](/agents/permissions)). | It is off by default. If it was turned on, turn off "Check the domain with Anthropic before WebFetch" on the **Web search & reading** tab of **Settings > System > Website access**. | Choose no judge connection, or disable it. |
 
 The engine starts with its side traffic (telemetry and so on) turned off. Model requests and auto mode decision requests carry the conversation and work contents. When the achievement judge setting `transcript` is `recent`, judgment requests can also carry the recent conversation.
 
@@ -92,13 +92,13 @@ If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch
 | Who attaches the key | There is no key. | The egress proxy attaches the registered bot classic PAT. | `images.pullSecrets` |
 | What is recorded (where to see it) | Access record (`route: packages`), failed `fetch_package` receipts, egress proxy log | `fetch_github_package` receipts (success and refusal) | Nothing is kept in Werft. Cluster or daemon records: not confirmed |
 | On or off by default | Set for each agent. [A workspace switch](/agents/network-access#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
-| How an agent admin or an admin turns it off | Turn off "Package registries" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
+| How an agent admin or an admin turns it off | Turn off "Package downloads" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
 
 New versions from public registries are served after `7` days by default. [Some versions do not wait, and some are always refused](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A public registry's address does not open directly even as an allowed address. The period does not apply to downloads from anywhere else, such as GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
 
 **Installations that use an internal mirror**
 
-- Packages: the targets of the packages path are fixed, so no setting swaps them for a mirror. Keep the agent's "Package registries" off, add the mirror as a read-only [allowed address](/agents/network-access), and point the repository's package tool settings at the mirror. Werft attaches no key on this path. A mirror on a private address must be added as an IP address.
+- Packages: the targets of the packages path are fixed, so no setting swaps them for a mirror. Keep the agent's "Package downloads" off, add the mirror as a read-only [allowed address](/agents/network-access), and point the repository's package tool settings at the mirror. Werft attaches no key on this path. A mirror on a private address must be added as an IP address.
 - Images: change `images.registry` or each `images.*.repository` to the mirror, and when authentication is needed put `images.pullSecrets` in both the release namespace and the worker namespace ([build your own images](/run-server/self-hosting/build-images)).
 
 ## Werft server traffic [#server]

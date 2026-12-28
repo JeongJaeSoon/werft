@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  type SessionCatalog,
   WORKER_LEASE_LOST_END_REASON,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -18,8 +17,8 @@ import * as schema from "../schema.ts";
 import { attempts, installationConfig, sessions, turns } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { ranAfter } from "./context-gap.ts";
 import { CUT_OFF_INPUT_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
@@ -31,25 +30,6 @@ import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
  */
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000d");
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 const LIMITS = { storageLimitBytes: 1e15 };
 
 let client: PGlite;

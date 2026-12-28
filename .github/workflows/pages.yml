@@ -2,7 +2,7 @@ name: Pages
 
 # Builds the Pages site (the Fumadocs site, the API reference below /api/)
 # and deploys it. The public site describes the released product, so a run is
-# started by a release tag (v*, the tag images.yml releases) or by hand: on
+# started by a release (images.yml pages-release, on its tag) or by hand: on
 # main to push an urgent docs fix before the next release, on a tag to deploy
 # again. A pull request proves the same build and layout in ci.yml (`docs`)
 # and never deploys.
@@ -15,8 +15,6 @@ name: Pages
 # steps below build another commit's tree, and a run started on a tag older
 # than this rule still deploys that tag.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
