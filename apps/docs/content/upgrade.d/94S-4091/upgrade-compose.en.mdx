@@ -1,0 +1,18 @@
+#### Release that moves old model calls [#오래된-모델-호출을-옮기는-릴리스]
+
+**Read this before upgrading only if the object store is on and "What the move job does" is set to "Move" in Settings > System > Session rules in the console.** From this release, that job also moves [model calls](/run-server/self-hosting/reference/storage#모델-호출-보관) older than the set number of days to the object store and deletes them from the database, without asking. The screens and the API show them as before, and no command puts them back into the database.
+
+- **To see first how much would move**, switch to "Count only" before you upgrade. After the upgrade, the job's log line `Model call archive would move a day` has the day and the number of calls.
+- **To move nothing**, keep "Count only" or set the days to `0`. Session history stops moving too. There is no setting for model calls alone.
+- **Moving starts once every server runs this release.** If a server of an earlier release is still up, or this cannot be checked, nothing moves and the next run looks again. The same goes when a monitoring tool or `psql` connects as the same database user as Werft. See [how to find the reason](/run-server/self-hosting/reference/storage#모델-호출-보관).
+- **The names of database connections change.** `application_name` now ends in `+moved-calls`. If an alert or a dashboard matches a whole name such as `werft:api`, change it to match the beginning only.
+- **Back up and restore with this release's checkout.** `scripts/backup.sh` and `scripts/restore.sh` of an earlier release do not copy the moved files.
+
+You can roll back as far as `v0.7.0`. The list and the details of moved days still show.
+
+**If you skip `v0.7.0` and then roll back to `v0.6.21`, the model calls of moved days look empty.** `v0.6.21` cannot read the moved files.
+
+- What looks empty: the list, the details, and the CSV of the model calls of moved days, and the links from a turn or a tool call to its model call. The summary of a period with moved days may also be empty or too low.
+- What stays the same: costs and budgets, and the content of sessions and conversations.
+- The files are not deleted. Upgrade to `v0.7.0` or later again and everything shows again.
+- If you may roll back to `v0.6.21`, keep "Count only" until you have decided not to.

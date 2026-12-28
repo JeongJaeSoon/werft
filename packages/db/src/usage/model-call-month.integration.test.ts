@@ -19,6 +19,10 @@ import { Pool } from "pg";
 import { archiveModelCalls } from "../limits/model-call-archives.ts";
 import { addUpModelCallDays } from "../limits/model-call-days.ts";
 import type { Database } from "../queries.ts";
+import {
+  RequestDeadlineExceededError,
+  runWithRequestSignal,
+} from "../request-deadline.ts";
 import * as schema from "../schema.ts";
 import {
   modelCallAddedDays,
@@ -230,6 +234,7 @@ integration(
                 const moved = await archiveModelCalls(db, bucket, {
                   afterDays: 30,
                   dryRun: false,
+                  unread: async () => undefined,
                 });
                 expect(moved).toMatchObject({ calls: 9, failed: 0 });
               }
@@ -247,6 +252,72 @@ integration(
       expect(await db.$count(modelCalls)).toBe(0);
       expect(during.counts.all).toBe(6);
       expect(await store.summary(reader, period, {}, 1)).toEqual(during);
+    });
+
+    test("of the reads of a moved day three have a connection, and one that waits has neither that nor a transaction", async () => {
+      const day = (Math.floor(Date.now() / DAY) - 40) * DAY;
+      const endedAt = new Date(day + 1_000);
+      await db.update(modelCalls).set({ endedAt, recordedAt: endedAt });
+      await addUp();
+      await addUp();
+      const bucket = memoryBucket();
+      const moved = await archiveModelCalls(db, bucket, {
+        afterDays: 30,
+        dryRun: false,
+        unread: async () => undefined,
+      });
+      expect(moved).toMatchObject({ calls: 9, failed: 0 });
+
+      const reads: ReturnType<typeof Promise.withResolvers<void>>[] = [];
+      const store = createPostgresModelCallStore(db, {
+        archive: {
+          async get(key, version) {
+            const read = Promise.withResolvers<void>();
+            reads.push(read);
+            await read.promise;
+            return bucket.get(key, version);
+          },
+        },
+      });
+      const period = { since: new Date(day), until: new Date(day + DAY) };
+      const leaving = new AbortController();
+      const read = () => store.took(reader, period, {});
+      const reading = async (count: number) => {
+        while (reads.length < count) await Bun.sleep(5);
+        // Time for one more to begin, if any would.
+        await Bun.sleep(200);
+        expect(reads.length).toBe(count);
+        expect(pool.totalCount - pool.idleCount).toBe(3);
+        expect(pool.waitingCount).toBe(0);
+        const { rows } = await pool.query(
+          `SELECT count(*)::integer AS open FROM pg_stat_activity
+            WHERE datname = current_database() AND state = 'idle in transaction'`,
+        );
+        expect(rows).toEqual([{ open: 3 }]);
+      };
+      const first = Promise.allSettled(Array.from({ length: 3 }, read));
+      await reading(3);
+      const left = Promise.allSettled([
+        runWithRequestSignal(leaving.signal, read),
+      ]);
+      const rest = Promise.all([read(), read()]);
+      await reading(3);
+      leaving.abort();
+      expect(await left).toMatchObject([
+        { reason: expect.any(RequestDeadlineExceededError) },
+      ]);
+      // One that fails gives its place to the next.
+      reads[0]?.reject(new Error("get refused"));
+      await reading(4);
+      // The last one finds the part in memory, and asks for no file.
+      for (const { resolve } of reads) resolve();
+      expect((await first).map(({ status }) => status).sort()).toEqual([
+        "fulfilled",
+        "fulfilled",
+        "rejected",
+      ]);
+      await rest;
+      expect(pool.idleCount).toBe(pool.totalCount);
     });
   },
 );

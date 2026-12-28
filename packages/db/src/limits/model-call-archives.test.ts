@@ -80,7 +80,12 @@ async function checkDays() {
 }
 
 const move = (options: Partial<Parameters<typeof archiveModelCalls>[2]> = {}) =>
-  archiveModelCalls(db, bucket, { afterDays: 30, dryRun: false, ...options });
+  archiveModelCalls(db, bucket, {
+    afterDays: 30,
+    dryRun: false,
+    unread: async () => undefined,
+    ...options,
+  });
 
 const LINE = sql<string>`row_to_json(${modelCalls})::text`;
 /** Every call, as text, on the table and in the parts recorded. */
@@ -213,6 +218,25 @@ describe("moving a day of model calls", () => {
     },
   );
 
+  test("a part recorded without the answer coming back is moved once", async () => {
+    const id = await workspace();
+    await call(id, on(40));
+    await checkDays();
+    const before = await everywhere();
+    const { transaction } = db;
+    db.transaction = (async (...of: Parameters<typeof transaction>) => {
+      await transaction.apply(db, of);
+      throw new Error("the connection is gone");
+    }) as typeof transaction;
+
+    expect(await move()).toMatchObject({ calls: 0, failed: 1 });
+    db.transaction = transaction;
+
+    expect(await move()).toMatchObject({ calls: 0, failed: 0 });
+    expect(await left()).toBe(0);
+    expect(await everywhere()).toEqual(before);
+  });
+
   test("a day that fails holds up no other", async () => {
     const [one, other] = [await workspace(), await workspace()];
     await call(one, on(40));
@@ -264,6 +288,39 @@ describe("moving a day of model calls", () => {
 });
 
 describe("what is not moved", () => {
+  test("a day whose turn comes once a server that cannot read it is there, until none is", async () => {
+    const id = await workspace();
+    for (const daysAgo of [40, 41, 42]) await call(id, on(daysAgo));
+    await checkDays();
+    const before = await everywhere();
+    // An older server comes up while the first day is moved.
+    let old: string | undefined;
+    const unread = async () => old;
+    const onDay = () => {
+      old = "an older release";
+    };
+
+    expect(await move({ unread, onDay })).toMatchObject({
+      days: 1,
+      calls: 1,
+      failed: 0,
+      waiting: "an older release",
+    });
+    expect(await left()).toBe(2);
+    expect(await everywhere()).toEqual(before);
+    expect(await move({ unread })).toMatchObject({ days: 0 });
+    await expect(
+      move({ unread: () => Promise.reject(new Error("no answer")) }),
+    ).rejects.toThrow("no answer");
+    expect(await left()).toBe(2);
+
+    old = undefined;
+    const told = await move({ unread });
+    expect(told).toMatchObject({ days: 2, calls: 2 });
+    expect(told).not.toHaveProperty("waiting");
+    expect(await everywhere()).toEqual(before);
+  });
+
   test("a day whose sums were not counted again, whichever way it is not", async () => {
     const id = await workspace();
     await call(id, on(40));

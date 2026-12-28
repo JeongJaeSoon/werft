@@ -319,6 +319,7 @@ export * from "./conversations/session-parents.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
+export { createPostgresTopicSessionLedger } from "./conversations/topic-session-ledger.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";
 export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
@@ -1241,6 +1242,7 @@ export {
   repositoriesSection,
 } from "./github/setting-section.ts";
 export { archiveModelCalls } from "./limits/model-call-archives.ts";
+export { movedCallsUnread } from "./limits/moved-call-readers.ts";
 export { memoryCeilingSection } from "./memory/setting-section.ts";
 export type {
   ArchivedObjectSource,
