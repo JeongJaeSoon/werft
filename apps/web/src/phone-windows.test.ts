@@ -78,6 +78,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/workspace-github-app-dialogs.tsx": 2,
   "apps/web/src/routes/workspace-github-repositories.tsx": 2,
   "apps/web/src/routes/workspace-github-user-link.tsx": 2,
+  "packages/react/src/blocks/talk-move-menu.tsx": 1,
   "packages/ui/src/patterns/command-search.tsx": 1,
   // Every ConfirmDialog and FormDialog.
   "packages/ui/src/patterns/confirm-dialog.tsx": 1,
