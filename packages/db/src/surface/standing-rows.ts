@@ -309,12 +309,15 @@ const TAKEN_DOWN = NAMES.filter((name) => {
  */
 export const standsOtherwise = (db: Database) => {
   const { o } = ROWS;
-  const mark = sql`CASE WHEN ${rowStands(db, "o")} THEN 'up' ELSE ${standingOfRow(db, o)} END`;
-  return sql`(CASE
-    WHEN o.settle_rendered LIKE 'now:%' THEN ${mark} <> o.settle_rendered
-    WHEN o.body ->> 'tells' IN (${sqlLiterals(TAKEN_DOWN)})
-      THEN ${mark} <> 'up' AND ${mark} NOT LIKE 'now:%'
-    ELSE NOT ${rowStands(db, "o")} END
+  return sql`(EXISTS (
+    SELECT 1 FROM (SELECT CASE WHEN ${rowStands(db, "o")} THEN NULL
+      ELSE ${standingOfRow(db, o)} END AS ended OFFSET 0) now
+    WHERE CASE
+      WHEN o.settle_rendered LIKE 'now:%'
+        THEN coalesce(now.ended, 'up') <> o.settle_rendered
+      WHEN o.body ->> 'tells' IN (${sqlLiterals(TAKEN_DOWN)})
+        THEN now.ended NOT LIKE 'now:%'
+      ELSE now.ended IS NOT NULL END)
     AND (o.kind <> 'agent_admin_dm' OR ${agentAdminDmReaderHolds(db, o)}))`;
 };
 
