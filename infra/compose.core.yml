@@ -371,8 +371,8 @@ services:
     # holds none of it, leaving the former per-verification allocation as
     # headroom. /tmp is memory, and what is written there counts here: each
     # verification a bundle (DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES) and git's
-    # copy of it, and what the two gitleaks at once are handed (at most
-    # MAX_READ_BYTES of a push each). So:
+    # copy of it. A secret scan writes nothing there and reads a push in
+    # pieces of a few MiB. So:
     #   2 x (2 x 1536) MiB = 6144 MiB for verification
     #   + 512 MiB for the API itself
     #   + 2 x (2 x 256) + 512 MiB = 1536 MiB, the size of /tmp    = 8192 MiB

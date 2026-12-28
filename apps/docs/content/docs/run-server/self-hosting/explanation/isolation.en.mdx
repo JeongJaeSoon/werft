@@ -214,8 +214,13 @@ Once a request acquires a slot, its body is accounted in one of three buckets—
 <a id="로그와-이벤트의-가림" />
 ### Redaction in logs and events
 
-- **Events and approval requests**: The worker replaces sensitive keys (`authorization`, `cookie`, `secret`, `password`, `api_key`, etc.) and patterns (`Bearer …`, `sk-ant-…`) in tool event and approval `input` with `[REDACTED]` (`api_key=value` redacts only the value when bounded, else the whole string; file paths remain visible for approvers). The worker also scrubs exact copies of its own secrets (launch nonce, session credential, egress token) as `<redacted>` (re-encoded values such as base64 are not caught).
-- **Process logs**: Stdout logs from API, worker, and egress proxy replace the values of `authorization`, `token`, `secret`, `password`, `credential`, and `api_key` with `[REDACTED]`. The same goes for `Bearer …`, `sk-…`, `gh?_…`, `AKIA…`, `ASIA…`, `AIza…`, and `npm_…` patterns and for any string that contains `token=…`. In URL credentials (`https://user:pass@host`) only the credential part is hidden. Multi-line output is redacted line by line and then collapsed. This applies to logs only, not to stored events.
+- **What people read**: In answers, progress notes, tool calls and results, and approval cards, only keys and secret values are hidden, and the rest of the text stays as it is.
+  - The kind of key stands in its place, such as `[Hidden key: AWS]`, or `[Hidden value]` when the kind is not known. It is written in Korean or Japanese when the text is.
+  - A value named for a secret, such as `password`, `access_token` or `api-key`, is hidden too. Values whose names stand for no secret, such as `max_tokens` and `token_count`, and file paths are shown.
+  - A value of a form the rules do not know is not found, and stays visible.
+  - The worker's own secrets (launch nonce, session credential, egress token) are found by their value, also when written in base64 or URL encoding.
+  - A text that could not be checked for secrets does not go out. In a session, a sentence saying so takes its place. A Slack message is not sent and is tried again. A call that needs approval is neither run nor shown to anyone.
+- **Process logs**: Stdout logs from API, worker, and egress proxy replace the values of `authorization`, `token`, `secret`, `password`, `credential`, and `api_key` with `[REDACTED]`. The same goes for `Bearer …`, `sk-…`, `gh?_…`, `AKIA…`, `ASIA…`, `AIza…`, and `npm_…` patterns and for any string that contains `token=…`. In URL credentials (`https://user:pass@host`) only the credential part is hidden. Multi-line output is redacted line by line and then collapsed. A line that could not be checked is written without its text. This hides more than in what people read. Audit log exports and telemetry use the same rules, stored events do not.
 
 <a id="github-packages사설-npmgem" />
 ### GitHub Packages (private npm and gem)

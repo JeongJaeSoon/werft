@@ -498,8 +498,8 @@ describe("pass loop: a serving child", () => {
     child.send({ pass: true });
     const said = await new Response(child.stderr).text();
     expect(await child.exited).toBe(1);
+    expect(said.includes(value)).toBe(false);
     expect(said).toContain(`refused ${REDACTED} by the store`);
-    expect(said).not.toContain(value);
   }, 30_000);
 
   test("a serving child that hangs is killed at the deadline and replaced", async () => {

@@ -32,7 +32,7 @@ import {
   type ChannelSharingNowDeps,
   channelSharingNow,
 } from "../surface/index.ts";
-import { maskSecrets } from "../text-checks.ts";
+import { maskFileSecrets, maskSecrets } from "../text-checks.ts";
 import { truncatePost } from "./context-assembler.ts";
 import {
   type ConversationReadToolOutcome,
@@ -391,9 +391,12 @@ export function createConversationRepositoryReads(deps: {
     }
     const bytes = await open.api.readBlob(found.sha);
     if (!repositoryFileIsText(bytes)) return unread("not_text");
+    const [text = ""] = await maskFileSecrets([
+      new TextDecoder().decode(bytes),
+    ]);
     return {
       text: repositoryLineWindow({
-        text: maskSecrets(new TextDecoder().decode(bytes)),
+        text,
         ...(args.from_line === undefined ? {} : { fromLine: args.from_line }),
         head: shown,
       }),
@@ -589,9 +592,10 @@ export function createConversationRepositoryReads(deps: {
           place,
         };
       }
+      const [text = ""] = await maskFileSecrets([found.patch]);
       return {
         text: repositoryLineWindow({
-          text: maskSecrets(found.patch),
+          text,
           ...(args.from_line === undefined ? {} : { fromLine: args.from_line }),
           head: shown,
         }),

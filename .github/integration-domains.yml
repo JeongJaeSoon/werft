@@ -406,6 +406,7 @@ domains:
       - scripts/d2-gate/
       - scripts/dev/
       - scripts/image-packages.
+      - scripts/image-prune.
       - scripts/lib/
       - scripts/server-commands.txt
       - scripts/test-ops.sh
@@ -808,6 +809,8 @@ domains:
       - tests/receipt-writes.
       - tests/routine-instruction-writes.
       - tests/schema-descriptions.
+      - tests/secret-filter-use.
+      - tests/secret-mask-prose.
       - tests/secret-places.
       - tests/server-auth-wiring.
       - tests/server-file-read.
