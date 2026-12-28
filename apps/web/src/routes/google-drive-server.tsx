@@ -85,6 +85,13 @@ export function GoogleDriveServer({
   const { connection } = server;
   const { state, account } = connection;
   const clientId = server.oauth?.client_id ?? null;
+  // Each row's button is spoken with the row it stands in, then what it shows.
+  const connectAction = t(
+    actions.leaving ? "workspaceMcp.connecting" : "drive.connect",
+  );
+  const signInAction = t(
+    clientId === null ? "drive.signIn.prepare" : "drive.signIn.change",
+  );
   // An API from before the field sends none, and takes all three.
   const takes = (layer: "workspace" | "agent" | "user") =>
     server.connection_layers?.includes(layer) ?? true;
@@ -131,14 +138,10 @@ export function GoogleDriveServer({
                   <RowAction
                     variant="default"
                     disabled={busy}
-                    aria-label={t("drive.connect.workspace")}
+                    aria-label={`${t("workspaceMcp.layer.workspace")}: ${connectAction}`}
                     onClick={connect}
                   >
-                    {t(
-                      actions.leaving
-                        ? "workspaceMcp.connecting"
-                        : "drive.connect",
-                    )}
+                    {connectAction}
                   </RowAction>
                 }
               />
@@ -203,15 +206,11 @@ export function GoogleDriveServer({
             }
             actions={
               <RowAction
-                aria-label={t("drive.setup")}
+                aria-label={`${t("drive.signIn")}: ${signInAction}`}
                 disabled={busy}
                 onClick={setUp}
               >
-                {t(
-                  clientId === null
-                    ? "drive.signIn.prepare"
-                    : "drive.signIn.change",
-                )}
+                {signInAction}
               </RowAction>
             }
           />

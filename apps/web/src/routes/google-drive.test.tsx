@@ -192,7 +192,7 @@ describe("Google 로그인 준비", () => {
       },
     });
     const user = await setupUser();
-    await press(await page(), "Google 로그인 준비");
+    await press(await page(), "Google 로그인: 준비하기");
     const setup = await page("Google 로그인 준비");
     expect(setup.textContent).toContain(server.redirect_uri as string);
     expect(setup.textContent).toContain(GOOGLE_DRIVE_MCP.scope);
@@ -215,7 +215,7 @@ describe("Google 로그인 준비", () => {
       { client_id: "client-1", client_secret: password },
     ]);
     expect(services.queryClient.getMutationCache().getAll()).toEqual([]);
-    await press(await page(), "Google 로그인 준비");
+    await press(await page(), "Google 로그인: 변경");
     const again = await page("Google 로그인 준비");
     expect(
       within(again).getByText(/지금 Google 로그인으로 연결한/),
@@ -244,7 +244,7 @@ describe("Google Drive의 워크스페이스 계정", () => {
       [`POST ${LIST}/${DRIVE}/oauth/start`]: () =>
         json(200, { authorization_url: AUTHORIZE, expires_at: AT }),
     });
-    await press(await page(), "워크스페이스 계정 연결");
+    await press(await page(), "워크스페이스: 계정 연결");
     const first = await dialog("워크스페이스 계정 연결");
     expect(first.textContent).toContain("먼저 준비가 필요합니다.");
     await press(first, "Google로 로그인");
@@ -256,7 +256,7 @@ describe("Google Drive의 워크스페이스 계정", () => {
       expect(history.location.pathname).toBe(`${PAGE}/${DRIVE}`),
     );
     await screen.findByText("client-1");
-    await press(await page(), "워크스페이스 계정 연결");
+    await press(await page(), "워크스페이스: 계정 연결");
     await press(await dialog("워크스페이스 계정 연결"), "Google로 로그인");
     await waitFor(() => expect(left).toEqual([AUTHORIZE]));
   });
@@ -274,7 +274,7 @@ describe("Google Drive의 워크스페이스 계정", () => {
         json(200, { folders, more: false }),
     });
     const user = await setupUser();
-    await press(await page(), "워크스페이스 계정 연결");
+    await press(await page(), "워크스페이스: 계정 연결");
     await press(await dialog("워크스페이스 계정 연결"), "서비스 계정");
     const form = await dialog("서비스 계정 연결");
     const next = within(form).getByRole("button", { name: "다음" });
@@ -322,7 +322,7 @@ describe("Google Drive의 워크스페이스 계정", () => {
         }),
     });
     const user = await setupUser();
-    await press(await page(), "워크스페이스 계정 연결");
+    await press(await page(), "워크스페이스: 계정 연결");
     await press(await dialog("워크스페이스 계정 연결"), "서비스 계정");
     const form = await dialog("서비스 계정 연결");
     const input = form.querySelector('input[type="file"]') as HTMLInputElement;
@@ -376,7 +376,7 @@ describe("Google Drive의 워크스페이스 계정", () => {
       ]),
     );
     expect(
-      await screen.findByRole("button", { name: "워크스페이스 계정 연결" }),
+      await screen.findByRole("button", { name: "워크스페이스: 계정 연결" }),
     ).toBeTruthy();
   });
 

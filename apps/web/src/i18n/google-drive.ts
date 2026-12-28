@@ -158,8 +158,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
     "Every agent shares it. Share only folders that anyone here may see.",
   "drive.workspace.again":
     "Channels that used this account cannot use Drive until an admin connects it again.",
-  "drive.agent":
-    "Connect one apart when a folder is for that agent alone to see.",
+  "drive.agent": "For folders only that agent should see.",
   "drive.agent.pick":
     "An agent's account is connected on its Connections tab. Pick an agent.",
   "drive.person.ready":
@@ -310,8 +309,7 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
     "すべてのエージェントが一緒に使います。誰が見てもよいフォルダだけを共有してください。",
   "drive.workspace.again":
     "管理者がもう一度接続するまで、このアカウントを使っていたチャンネルではDriveを使えません。",
-  "drive.agent":
-    "そのエージェントだけが見るフォルダがあるときに別に接続します。",
+  "drive.agent": "専用のフォルダがあるときに接続します。",
   "drive.agent.pick":
     "アカウントはエージェントの接続タブで接続します。エージェントを選んでください。",
   "drive.person.ready":
