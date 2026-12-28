@@ -811,6 +811,7 @@ export function SessionDetail({
             renderError={renderError}
           />
           <SessionChat
+            sessionId={id}
             events={events.events}
             state={events.state}
             failedAttempts={events.failedAttempts}

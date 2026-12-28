@@ -284,7 +284,9 @@ export function SessionRecord({
                 ? t("session.unsentFiles.title")
                 : item.kind === "overQuota"
                   ? t("session.chat.workspaceQuotaExceeded")
-                  : item.text,
+                  : item.kind === "handedFiles"
+                    ? t("attach.made")
+                    : item.text,
           under: clock(item.at),
           signIn: item.kind === "notice" && item.signIn === true,
         });

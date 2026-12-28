@@ -83,7 +83,11 @@ function pass(options: {
           return "enqueued";
         },
       },
-      tasks: { spawn: log("spawn"), route: log("route") },
+      tasks: {
+        spawn: log("spawn"),
+        spawnWeb: log("spawnWeb"),
+        route: log("route"),
+      },
       calls: {
         endTurn: async () => ({
           ended: "recorded",
@@ -712,6 +716,7 @@ describe("unasked turns placed again, with the queue's order", () => {
               replies: { post: async () => "none" as never },
               tasks: {
                 spawn: async () => "none" as never,
+                spawnWeb: async () => "none" as never,
                 route: async () => "none" as never,
               },
               calls: {

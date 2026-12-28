@@ -60,6 +60,11 @@ function allowed(path: string): boolean {
   return path in ALLOWED;
 }
 
+// The site serves only the current upgrade guide, so the steps for versions
+// before the upgrade floor are read at the tag of the floor release.
+const FLOOR_GUIDE =
+  /^v0\.6\.21\/apps\/docs\/content\/docs\/run-server\/self-hosting\/upgrade-(compose|kubernetes)(\.(en|ja))?\.mdx$/;
+
 function repoDocLinks(): { file: string; path: string }[] {
   const links: { file: string; path: string }[] = [];
   for (const pattern of SCANNED) {
@@ -71,6 +76,7 @@ function repoDocLinks(): { file: string; path: string }[] {
         "",
       );
       for (const match of text.matchAll(REPO_DOC)) {
+        if (FLOOR_GUIDE.test(match[1] ?? "")) continue;
         const path = repoPath(match[1] ?? "");
         if (isDocTarget(path)) links.push({ file, path });
       }

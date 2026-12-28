@@ -62,6 +62,9 @@ function failsToSave(session: SessionRow): boolean {
   );
 }
 
+const hasRepository = (session: SessionRow): boolean =>
+  session.repositoryMode === "repository";
+
 const toldForSec = (): SQL<number | null> =>
   sql<number | null>`extract(epoch FROM ${DB_NOW} - ${sessions.unsavedToldAt})`;
 
@@ -284,7 +287,7 @@ export async function leaveUnsaved(
       saved_at: savedAt?.toISOString() ?? null,
       reason: unsaved.reason,
       left_for: leftFor,
-      repository: session.repositoryMode === "repository",
+      repository: hasRepository(session),
     },
     turnRowId: null,
     attemptId: fence.attemptId,
@@ -294,6 +297,7 @@ export async function leaveUnsaved(
     sessionId: session.id,
     turnSequence: lastRanTurn,
     savedAt,
+    repository: hasRepository(session),
     leftFor,
   });
   return {

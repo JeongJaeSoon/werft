@@ -17,6 +17,7 @@ import {
   type SessionId,
   sessionShareAccessSchema,
   sessionShareSchema,
+  TIME_ZONE_HEADER,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -253,6 +254,24 @@ describe("what goes along", () => {
       }
     },
   );
+
+  test("its first message is on the zone the browser sent", async () => {
+    const id = await carriedOn(
+      await send(
+        world.asker,
+        "POST",
+        `/v1/sessions/${source}/carry`,
+        { message: "What is due today?" },
+        { "Idempotency-Key": randomUUID(), [TIME_ZONE_HEADER]: "Asia/Tokyo" },
+      ),
+    );
+    expect(
+      await db
+        .select({ timeZone: turns.timeZone })
+        .from(turns)
+        .where(eq(turns.sessionId, id)),
+    ).toEqual([{ timeZone: "Asia/Tokyo" }]);
+  });
 
   test("not a tool's call or result, a subagent's words, or what nobody began on", async () => {
     const [turn] = await db

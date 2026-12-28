@@ -96,7 +96,11 @@ function pass(
           return options.replied ?? "none";
         },
       },
-      tasks: { spawn: log("spawn"), route: log("route") },
+      tasks: {
+        spawn: log("spawn"),
+        spawnWeb: async () => "none",
+        route: log("route"),
+      },
       calls: {
         endTurn: async (turnId) => {
           calls.push(`endTurn ${turnId}`);

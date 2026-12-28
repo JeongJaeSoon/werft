@@ -4,8 +4,15 @@ import {
   slackStartChannelSchema,
   surfaceKindSchema,
 } from "../agents/surfaces.ts";
+import {
+  HANDED_FILE_STATE_VALUES,
+  messageFileSchema,
+} from "../domain/message-files.ts";
 import { SENT_FILE_KEPT_VALUES } from "../domain/sent-file.ts";
-import { TURN_FILE_UNREAD_VALUES } from "../domain/turn-file-unread.ts";
+import {
+  TURN_FILE_UNREAD_VALUES,
+  turnFileIdSchema,
+} from "../domain/turn-file-unread.ts";
 import {
   attemptIdSchema,
   epochSchema,
@@ -18,20 +25,13 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
-import {
-  messageInputSchema,
-  messageTextSchema,
-} from "../shared/message-text.ts";
+import { messageTextSchema } from "../shared/message-text.ts";
 import { receiptStatusSchema } from "./receipt.ts";
 import { attemptStateSchema, turnStatusSchema } from "./session.ts";
 
 export const sessionMessageSchema = z
   .object({ message: messageTextSchema })
   .strict();
-export const postSessionMessageRequestSchema = sessionMessageSchema.extend({
-  message: messageInputSchema,
-  mode: z.literal("enqueue").default("enqueue"),
-});
 export const postSessionMessageResponseSchema = z.object({
   turn_id: turnIdSchema,
   receipt_id: receiptIdSchema,
@@ -144,6 +144,19 @@ export const turnUnsentFileSchema = z.object({
   }),
 });
 export type TurnUnsentFile = z.infer<typeof turnUnsentFileSchema>;
+
+export const turnSentFileSchema = z.object({
+  id: turnFileIdSchema,
+  path: z.string().min(1).meta({
+    description: "Where the agent made it, from the session's workspace.",
+  }),
+  bytes: z.number().int().nonnegative().nullable(),
+  state: z.enum(HANDED_FILE_STATE_VALUES).meta({
+    description:
+      "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.",
+  }),
+});
+export type TurnSentFile = z.infer<typeof turnSentFileSchema>;
 
 const mcpRefusalSchema = z.union([
   z.object({
@@ -259,6 +272,14 @@ export const turnSummarySchema = z.object({
     description:
       "The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field.",
   }),
+  files: z.array(messageFileSchema).min(1).optional().meta({
+    description:
+      "The files sent with the turn's message from the console, whose names `message` lists on its last line; `GET /v1/sessions/{id}/files/{file_id}` gives each. Absent when there are none, and from a server before the field.",
+  }),
+  sent_files: z.array(turnSentFileSchema).min(1).optional().meta({
+    description:
+      "The files the agent handed over with its answer, once the turn completed. Absent when there are none, for a deleted source, and from a server before the field.",
+  }),
   slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
     description:
       "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
@@ -343,9 +364,6 @@ export const listTurnsQuerySchema = paginationQuerySchema;
 export const listTurnsResponseSchema = pageSchema(turnSummarySchema);
 export const getTurnResponseSchema = turnDetailSchema;
 
-export type PostSessionMessageRequest = z.infer<
-  typeof postSessionMessageRequestSchema
->;
 export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;
