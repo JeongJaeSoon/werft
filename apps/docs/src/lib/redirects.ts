@@ -11,11 +11,15 @@ import { basePath } from "./shared";
  * path, or `{ "to": new path, "anchors": { "new path#section": [old ids] } }`
  * so old `#fragments` land on the section that replaced them. Any other
  * fragment is kept on `to`.
+ *
+ * An entry with `anchors` and no `to` is for a page that stays but gave some of
+ * its sections away: only those fragments leave it.
  */
-type Entry = string | { to: string; anchors?: Record<string, string[]> };
+type Entry = string | { to?: string; anchors?: Record<string, string[]> };
 
 export interface Move {
-  to: string;
+  /** Absent while the old path is still a page. */
+  to?: string | undefined;
   /** Old fragment → new path with its fragment. */
   anchors: Record<string, string>;
 }
@@ -44,19 +48,31 @@ export function moveAt(slugs: string[]): Move | undefined {
 }
 
 /**
- * Fails the build on an entry that would serve nothing: a malformed old path,
- * an old path that is still a page, or a target that is not one.
+ * Fails the build on an entry that would serve nothing: a malformed old path, a
+ * removed path that is still a page, a kept page that is not one or still has a
+ * fragment it gives away, or a target that is not a page. `idsOf` answers the
+ * heading ids of a page in every language, or nothing for a missing page.
  */
-export function checkMoves(isPage: (slugs: string[]) => boolean) {
-  for (const [from, { to, anchors }] of moves) {
+export function checkMoves(
+  idsOf: (slugs: string[]) => string[] | undefined,
+  entries: ReadonlyMap<string, Move> = moves,
+) {
+  for (const [from, { to, anchors }] of entries) {
     if (!/^\/[^#]*[^/#]$/.test(from))
       throw new Error(
         `redirects.json: ${from} must start with / and have no trailing slash or #`,
       );
-    if (isPage(slugsOf(from)))
+    const ids = idsOf(slugsOf(from));
+    if (to === undefined) {
+      if (!ids) throw new Error(`redirects.json: ${from} is not a page`);
+      const kept = Object.keys(anchors).find((id) => ids.includes(id));
+      if (kept) throw new Error(`redirects.json: ${from} still has #${kept}`);
+    } else if (ids) {
       throw new Error(`redirects.json: ${from} is still a page`);
+    }
     for (const target of [to, ...Object.values(anchors)]) {
-      if (!target.startsWith("/") || !isPage(slugsOf(target)))
+      if (target === undefined) continue;
+      if (!target.startsWith("/") || !idsOf(slugsOf(target)))
         throw new Error(`redirects.json: ${from} → ${target} is not a page`);
     }
   }
