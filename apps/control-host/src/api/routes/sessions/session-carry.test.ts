@@ -273,6 +273,34 @@ describe("what goes along", () => {
     ).toEqual([{ timeZone: "Asia/Tokyo" }]);
   });
 
+  test("a long answer kept in parts, as one text", async () => {
+    const [turn] = await db
+      .select({ id: turns.id, attemptId: turns.attemptId })
+      .from(turns)
+      .where(eq(turns.sessionId, source));
+    const long = "긴 답 ".repeat(15_000);
+    await db.insert(events).values(
+      [
+        long.slice(0, 20_000),
+        long.slice(20_000, 40_000),
+        long.slice(40_000),
+      ].map((text, at) => ({
+        type: "assistant",
+        payload: {
+          type: "assistant",
+          text,
+          ...(at === 0 ? {} : { continues: true }),
+        },
+        sessionId: source,
+        turnId: turn?.id ?? null,
+        attemptId: turn?.attemptId ?? null,
+        sourceSequence: 100 + at,
+      })),
+    );
+    const [told] = await wouldTake(outsider, source);
+    expect(told?.answered).toBe(`${SAID.answered}\n\n${long}`);
+  });
+
   test("not a tool's call or result, a subagent's words, or what nobody began on", async () => {
     const [turn] = await db
       .select({ id: turns.id, attemptId: turns.attemptId })

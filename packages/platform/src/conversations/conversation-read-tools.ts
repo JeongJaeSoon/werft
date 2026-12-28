@@ -16,6 +16,7 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
+  continuesText,
   conversationDecisionTools,
   SEARCH_COPIED_REASON,
   type SseEvent,
@@ -704,6 +705,10 @@ export function createConversationReadTools(deps: {
       // Said on to a channel, whose readers may not all see the budget.
       const step = stepOf(withoutBudgetAmounts(item));
       if (step === null) continue;
+      // The step before shows the start of the same answer.
+      if (continuesText(item.data.data) && steps.at(-1)?.kind === "said") {
+        continue;
+      }
       const words = step.text ?? step.message;
       const told =
         typeof words !== "string" ||
