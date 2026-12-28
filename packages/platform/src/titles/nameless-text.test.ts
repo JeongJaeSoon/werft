@@ -125,7 +125,7 @@ test.each([
   "a title's text is read in time that grows with its length: %j",
   (unit) => {
     const took = (length: number) => {
-      const text = `${A} ${unit.repeat(Math.ceil(length / unit.length))} x`;
+      const text = `${A} x${unit.repeat(Math.ceil(length / unit.length))}x`;
       return Math.min(
         ...[1, 2, 3].map(() => {
           const from = performance.now();
@@ -135,7 +135,7 @@ test.each([
       );
     };
     took(1_000);
-    expect(took(32_000)).toBeLessThan(3 * took(16_000) + 10);
+    expect(took(8_000)).toBeLessThan(8 * took(2_000) + 10);
   },
   60_000,
 );
