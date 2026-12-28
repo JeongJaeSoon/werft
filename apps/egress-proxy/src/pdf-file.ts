@@ -1,26 +1,32 @@
 import { inflateSync } from "node:zlib";
 
-/** What the PDFs of one request may still take to read, in bytes looked at. */
-export type ReadingBudget = { bytes: number };
+/**
+ * What the PDFs of one request may still take to read: the bytes looked at,
+ * and the time by `performance.now()` at which reading stops whatever is left.
+ */
+export type ReadingBudget = { bytes: number; until: number };
 
 /** What a token or a step takes of the budget beside the bytes it covers. */
-export const STEP_BYTES = 16;
+const STEP_BYTES = 16;
 
 export function spend(budget: ReadingBudget, bytes: number) {
+  // Never more than there was, whatever a file made of the amount.
+  if (!(bytes >= 0)) throw new Error("not an amount");
   budget.bytes -= bytes;
-  if (budget.bytes < 0) throw new Error("too much to read");
+  if (budget.bytes < 0 || performance.now() > budget.until) {
+    throw new Error("too much to read");
+  }
 }
 
-export type Name = { name: string };
-/** A string, a character for each of its bytes. */
-export type Text = { text: string };
+type Name = { name: string };
 type Word = { word: string };
-export type Token = number | Name | Text | Word;
+/** Null for a string: what it says is not read. */
+type Token = number | Name | Word | null;
 
 type Ref = { ref: number };
 export type Dict = Map<string, Value>;
 export type Stream = { dict: Dict; start: number; end: number };
-export type Value = number | Name | Text | Ref | Dict | Stream | Value[] | null;
+export type Value = number | Name | Ref | Dict | Stream | Value[] | null;
 
 const SPACE = 1;
 const DELIMITER = 2;
@@ -28,23 +34,14 @@ const KIND = new Uint8Array(256);
 for (const c of "\0\t\n\f\r ") KIND[c.charCodeAt(0)] = SPACE;
 for (const c of "()<>[]{}/%") KIND[c.charCodeAt(0)] = DELIMITER;
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
-const ESCAPE = /\\(?:([0-7]{1,3})|(\r\n|[\s\S]))/g;
-const ESCAPED: Record<string, string> = {
-  n: "\n",
-  r: "\r",
-  t: "\t",
-  b: "\b",
-  f: "\f",
-  "\n": "",
-  "\r": "",
-  "\r\n": "",
-};
+const isDigit = (code: number) => code >= 48 && code <= 57;
+const isHex = (code: number) =>
+  isDigit(code) || ((code | 32) >= 97 && (code | 32) <= 102);
 
 /** The tokens of a file, or of a stream in it, each byte looked at once. */
-export class Lexer {
+class Lexer {
   constructor(
-    readonly text: string,
+    private readonly text: string,
     private readonly budget: ReadingBudget,
     public at = 0,
     private readonly end = text.length,
@@ -81,13 +78,11 @@ export class Lexer {
       case "(":
         return this.literal(end);
       case "/":
-        this.regular(end);
         return {
-          name: text
-            .slice(from + 1, this.at)
-            .replace(/#([0-9A-Fa-f]{2})/g, (_, hex) =>
-              String.fromCharCode(Number.parseInt(hex, 16)),
-            ),
+          name: this.regular(from + 1, end).replace(
+            /#([0-9A-Fa-f]{2})/g,
+            (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)),
+          ),
         };
       case "<":
         return text[this.at] === "<" ? this.pair("<<") : this.hex(end);
@@ -102,13 +97,14 @@ export class Lexer {
       case ")":
         throw new Error("not a token");
     }
-    this.regular(end);
-    const word = text.slice(from, this.at);
-    return NUMBER.test(word) ? Number(word) : { word };
+    const word = this.regular(from, end);
+    const value = Number(word);
+    return Number.isFinite(value) ? value : { word };
   }
 
-  private regular(end: number) {
+  private regular(from: number, end: number): string {
     while (this.at < end && !KIND[this.text.charCodeAt(this.at)]) this.at++;
+    return this.text.slice(from, this.at);
   }
 
   private pair(word: string): Word {
@@ -116,55 +112,28 @@ export class Lexer {
     return { word };
   }
 
-  private literal(end: number): Text {
-    const from = this.at;
-    let escapes = false;
+  private literal(end: number): null {
     for (let depth = 1; this.at < end; this.at++) {
       const c = this.text[this.at];
-      if (c === "\\") {
-        escapes = true;
-        this.at++;
-      } else if (c === "(") depth++;
+      if (c === "\\") this.at++;
+      else if (c === "(") depth++;
       else if (c === ")" && --depth === 0) {
-        const text = this.text.slice(from, this.at++);
-        if (escapes) spend(this.budget, text.length * 2);
-        return {
-          text: escapes
-            ? text.replace(ESCAPE, (_, octal, c) =>
-                octal
-                  ? String.fromCharCode(Number.parseInt(octal, 8) & 0xff)
-                  : (ESCAPED[c] ?? c),
-              )
-            : text,
-        };
+        this.at++;
+        return null;
       }
     }
     throw new Error("an open string");
   }
 
-  private hex(end: number): Text {
-    const from = this.at;
+  private hex(end: number): null {
     for (; this.at < end; this.at++) {
-      if (this.text[this.at] === ">") {
-        const digits = this.text
-          .slice(from, this.at++)
-          .replace(/[\0\t\n\f\r ]+/g, "");
-        if (!/^[0-9A-Fa-f]*$/.test(digits)) break;
-        const whole = digits.length % 2 === 0 ? digits : `${digits}0`;
-        return { text: Buffer.from(whole, "hex").toString("latin1") };
-      }
+      const code = this.text.charCodeAt(this.at);
+      if (isHex(code) || KIND[code] === SPACE) continue;
+      if (this.text[this.at++] === ">") return null;
+      break;
     }
     throw new Error("not a hex string");
   }
-}
-
-/** Whether an `obj` could be read as the head of an object. */
-function headsObject(text: string, at: number): boolean {
-  const after = KIND[text.charCodeAt(at + 3)] || /\d/.test(text[at + 3] ?? "");
-  return (
-    Boolean(after) &&
-    /(?:^|[\d\r\n])[\0\t\n\f\r ]*$/.test(text.slice(Math.max(0, at - 32), at))
-  );
 }
 
 /**
@@ -174,33 +143,30 @@ function headsObject(text: string, at: number): boolean {
 export class PdfFile {
   /** Every dictionary, those inside others too. */
   readonly dicts: Dict[] = [];
+  readonly streams: Stream[] = [];
   /** Every definition of an object: an edited file keeps the older ones. */
   private readonly objects = new Map<number, Value[]>();
   private readonly text: string;
 
   constructor(
-    readonly bytes: Buffer,
-    readonly budget: ReadingBudget,
+    private readonly bytes: Buffer,
+    private readonly budget: ReadingBudget,
   ) {
     this.text = bytes.toString("latin1");
     const heads = this.readObjects();
     this.refuseHiddenObjects(heads);
-    for (const stream of this.streams()) {
-      if (stream.dict.has("First") && stream.dict.has("N")) this.unpack(stream);
+    for (const stream of this.streams) {
+      if (isObjectStream(stream)) this.unpack(stream);
     }
   }
 
-  streams(): Stream[] {
-    return [...this.objects.values()].flat().filter(isStream);
-  }
-
   /** What a value stands for; every definition when it is a reference. */
-  resolve(value: Value | undefined): Value[] {
+  resolve(value: Value | undefined): readonly Value[] {
     spend(this.budget, STEP_BYTES);
     if (value === undefined || value === null) return [];
     if (typeof value !== "object" || !("ref" in value)) return [value];
-    const found = this.objects.get(value.ref);
-    if (found === undefined) throw new Error("a missing object");
+    const found = this.objects.get(value.ref) ?? [];
+    spend(this.budget, found.length * STEP_BYTES);
     return found;
   }
 
@@ -211,46 +177,27 @@ export class PdfFile {
     return found;
   }
 
-  decoded({ dict, start, end }: Stream): string {
-    const parms = [this.one(dict.get("DecodeParms"))].flat();
-    for (const parm of parms.map((parm) => this.one(parm))) {
-      if (parm instanceof Map && parm.has("Predictor")) {
-        throw new Error("a predictor");
-      }
-    }
+  private inflated({ dict, start, end }: Stream): string {
     const length = this.one(dict.get("Length"));
     if (
       typeof length !== "number" ||
+      nameOf(this.one(dict.get("Filter"))) !== "FlateDecode" ||
+      dict.has("DecodeParms") ||
       dict.has("F") ||
-      !/^[\r\n]{0,2}$/.test(this.text.slice(start + length, end)) ||
-      start + length > end
+      start + length > end ||
+      !/^[\r\n]{0,2}$/.test(this.text.slice(start + length, end))
     ) {
-      throw new Error("not the stream's length");
+      throw new Error("a stream not read here");
     }
-    let data = this.bytes.subarray(start, start + length);
-    spend(this.budget, data.length);
-    for (const filter of [this.one(dict.get("Filter"))].flat()) {
-      if (filter === undefined) break;
-      spend(this.budget, STEP_BYTES);
-      const name = nameOf(this.one(filter));
-      if (name === "FlateDecode") data = this.inflated(data);
-      else if (name === "ASCII85Decode") {
-        // Its shorthand for zeros makes four bytes of one.
-        spend(this.budget, data.length * 4);
-        data = ascii85(data.toString("latin1"));
-      } else throw new Error("a filter not read here");
-    }
-    return data.toString("latin1");
-  }
-
-  private inflated(data: Buffer): Buffer {
     // One that fails takes all it might have made, and leaves the next half.
     const most = Math.floor(this.budget.bytes / 2);
     let made = most;
     try {
-      const out = inflateSync(data, { maxOutputLength: most });
+      const out = inflateSync(this.bytes.subarray(start, start + length), {
+        maxOutputLength: most,
+      });
       made = out.length;
-      return out;
+      return out.toString("latin1");
     } finally {
       spend(this.budget, made);
     }
@@ -259,12 +206,12 @@ export class PdfFile {
   private readObjects(): Set<number> {
     const heads = new Set<number>();
     const lexer = new Lexer(this.text, this.budget);
-    let number: Token = Number.NaN;
-    let generation: Token = Number.NaN;
+    let number: Token = null;
+    let generation: Token = null;
     for (;;) {
       const token = lexer.next();
       if (token === undefined) return heads;
-      if (typeof token === "object" && "word" in token) {
+      if (typeof token === "object" && token !== null && "word" in token) {
         if (token.word === "obj") {
           if (typeof number !== "number" || typeof generation !== "number") {
             throw new Error("an object without a number");
@@ -292,7 +239,9 @@ export class PdfFile {
       throw new Error("an open stream");
     }
     lexer.at = end + "endstream".length;
-    return { dict: value, start: line.lastIndex, end };
+    const stream = { dict: value, start: line.lastIndex, end };
+    this.streams.push(stream);
+    return stream;
   }
 
   /** One value, and the word after it. */
@@ -301,8 +250,8 @@ export class PdfFile {
     let items: Value[] = [];
     for (;;) {
       const token = lexer.next();
-      if (typeof token === "number") items.push(token);
-      else if (token !== undefined && !("word" in token)) items.push(token);
+      if (token === null || typeof token === "number") items.push(token);
+      else if (token !== undefined && "name" in token) items.push(token);
       else {
         const word = token?.word;
         const inner = outer.at(-1);
@@ -354,21 +303,42 @@ export class PdfFile {
     ) {
       spend(this.budget, STEP_BYTES);
       if (heads.has(at) || text.startsWith("end", at - 3)) continue;
-      if (headsObject(text, at)) throw new Error("a hidden object");
+      if (this.headsObject(at)) throw new Error("a hidden object");
     }
   }
 
+  /** Whether an `obj` could be read as the head of an object. */
+  private headsObject(at: number): boolean {
+    const { text } = this;
+    const after = text.charCodeAt(at + 3);
+    if (!KIND[after] && !isDigit(after)) return false;
+    let before = at - 1;
+    // A line's end may close a comment that stands between it and its number.
+    while (KIND[text.charCodeAt(before)] === SPACE) {
+      if (text[before] === "\n" || text[before] === "\r") return true;
+      before--;
+    }
+    spend(this.budget, at - before);
+    return before < 0 || isDigit(text.charCodeAt(before));
+  }
+
   private unpack(stream: Stream) {
-    const text = this.decoded(stream);
+    const text = this.inflated(stream);
     const first = this.one(stream.dict.get("First"));
     const count = this.one(stream.dict.get("N"));
-    if (typeof first !== "number" || typeof count !== "number") {
+    if (
+      typeof first !== "number" ||
+      !Number.isInteger(first) ||
+      typeof count !== "number"
+    ) {
       throw new Error("not an object stream");
     }
     const heads: number[] = [];
     const lexer = new Lexer(text, this.budget, 0, first);
     for (let token = lexer.next(); token !== undefined; token = lexer.next()) {
-      if (typeof token !== "number") throw new Error("not an object stream");
+      if (typeof token !== "number" || !Number.isInteger(token)) {
+        throw new Error("not an object stream");
+      }
       heads.push(token);
     }
     if (heads.length !== count * 2) throw new Error("not an object stream");
@@ -393,33 +363,14 @@ export class PdfFile {
   }
 }
 
-export const isStream = (value: Value | undefined): value is Stream =>
+export const isObjectStream = ({ dict }: Stream): boolean =>
+  dict.has("First") && dict.has("N");
+
+export const isStream = (value: Value): value is Stream =>
   typeof value === "object" && value !== null && "start" in value;
 
 export function nameOf(value: Value | undefined): string | undefined {
   return typeof value === "object" && value !== null && "name" in value
     ? value.name
     : undefined;
-}
-
-function ascii85(text: string): Buffer {
-  const digits = text.replace(/[\0\t\n\f\r ]+/g, "").split("~>", 1)[0] ?? "";
-  const out = Buffer.alloc(digits.length * 4);
-  let length = 0;
-  for (let at = 0; at < digits.length; ) {
-    if (digits[at] === "z") {
-      length += 4;
-      at++;
-      continue;
-    }
-    const group = digits.slice(at, at + 5);
-    let word = 0;
-    for (const digit of group.padEnd(5, "u")) {
-      word = word * 85 + digit.charCodeAt(0) - 33;
-    }
-    out.writeUInt32BE(word >>> 0, length);
-    length += group.length - 1;
-    at += 5;
-  }
-  return out.subarray(0, length);
 }

@@ -1,40 +1,35 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
+import { spend } from "./pdf-file.ts";
 import { pdfTokenBound } from "./pdf-tokens.ts";
 import { pdfFile, pdfOf, pdfStream, scannedPdf } from "./test-support/pdf.ts";
 
-const FILE = 200;
-const PAGE = 1_600;
-const bound = (file: Buffer, bytes = 32 << 20) =>
-  pdfTokenBound(file, { bytes });
-const shows = (text: string) => `BT /F1 9 Tf (${text}) Tj ET`;
+type Objects = [number, string | Buffer][];
 
-const HELVETICA = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
-/** One page whose /F1 is Helvetica. */
-const inHelvetica = (content: string) =>
-  pdfOf(1, () => `/F1 9 Tf ${content}`, `/Font << /F1 ${HELVETICA} >>`);
+const NEVER = Number.POSITIVE_INFINITY;
+const bound = (file: Buffer, bytes = 32 << 20) =>
+  pdfTokenBound(file, { bytes, until: NEVER });
+/** What a file is held at that has so many pages, and such photos in it. */
+const held = (file: Buffer, pages: number, photos = 0) =>
+  200 + pages * 1_600 + Math.ceil((file.length - photos) / 3) * 4;
+
 /** One page, object 3, of whatever `page` says. */
-const pageOf = (page: string, ...others: [number, string | Buffer][]) =>
+const pageOf = (page: string, ...others: Objects) =>
   pdfFile([
     [1, "<< /Pages 2 0 R >>"],
     [2, "<< /Kids [3 0 R] >>"],
     [3, `<< ${page} >>`],
     ...others,
   ]);
-
-const line = "delivery schedule ".repeat(500);
-const table = (entries: string, kind = "char") =>
-  pdfStream(`1 beginbf${kind} ${entries} endbf${kind}`);
-const forty = `<61> <${"0041".repeat(40)}>`;
-const fontOfForty: [number, string | Buffer][] = [
-  [1000, "<< /Type /Font /ToUnicode 1001 0 R >>"],
-  [1001, table(forty)],
-];
-const FORM = "/Subtype /Form";
+const objects = (text: string, count: number, first: number, dict = "") =>
+  pdfStream(text, `/Type /ObjStm /N ${count} /First ${first} ${dict}`);
 
 describe("a PDF that can be read", () => {
-  test("a scan costs its pages' images, whatever its photos weigh", () => {
-    expect(bound(scannedPdf(7, 600_000))).toBe(FILE + 7 * PAGE);
+  test("a scan is held at its pages, whatever its photos weigh", () => {
+    // A photo ends at the line's end before `endstream`.
+    const file = scannedPdf(7, 600_000);
+    expect(bound(file)).toBe(held(file, 7, 7 * 600_001));
+    expect(bound(file)).toBeLessThan(20_000);
   });
 
   // Billed by Haiku 5.5 and Sonnet 5.6 on 2026-12-29.
@@ -44,324 +39,235 @@ describe("a PDF that can be read", () => {
   ])(
     "a scan of %i pages is held at no less than the %i tokens one was billed",
     (pages, billed) => {
-      expect(bound(scannedPdf(pages, 1_000))).toBeGreaterThanOrEqual(billed);
+      expect(200 + pages * 1_600).toBeGreaterThan(billed);
+      expect(bound(scannedPdf(pages, 1_000))).toBeGreaterThan(billed);
     },
   );
 
-  // A token per byte, for text whose font says nothing of its characters.
   const cases: [string, Buffer, number][] = [
-    [
-      "dense text, compressed to far fewer bytes than it has tokens",
-      pdfOf(3, () => shows(line)),
-      3 * (PAGE + line.length),
-    ],
-    [
-      "a file of a few kilobytes with hundreds of pages",
-      pdfOf(500, () => ""),
-      500 * PAGE,
-    ],
+    ["pages of text", pdfOf(3, () => "(delivery) Tj"), 3],
+    ["hundreds of pages in a few kilobytes", pdfOf(500, () => ""), 500],
     [
       "a /Count smaller than the pages there are, one page listed ten times",
       pdfFile([
         [1, "<< /Pages 2 0 R >>"],
         [2, `<< /Type /Pages /Count 1 /Kids [${"3 0 R ".repeat(10)}] >>`],
-        [3, "<< /Type /Page /Contents 4 0 R >>"],
-        [4, pdfStream(shows(line))],
+        [3, "<< /Type /Page >>"],
       ]),
-      10 * (PAGE + line.length),
+      10,
     ],
-    [
-      "a page that names its kids and has none",
-      pageOf("/Kids [] /Contents 4 0 R", [4, pdfStream(shows(line))]),
-      PAGE + line.length,
-    ],
+    ["a page that names its kids and has none", pageOf("/Kids []"), 1],
     [
       "a page with content and kids",
+      pageOf("/Kids [5 0 R] /Contents 4 0 R", [5, "<< /Type /Page >>"]),
+      2,
+    ],
+    [
+      "an edited file, whichever of its two lists of pages its index names",
       pageOf(
-        "/Kids [5 0 R] /Contents 4 0 R",
-        [4, pdfStream(shows(line))],
-        [5, "<< /Type /Page >>"],
+        "",
+        [2, "<< /Kids [3 0 R 3 0 R 3 0 R] >>"],
+        [2, "<< /Kids [3 0 R 3 0 R] >>"],
       ),
-      2 * PAGE + line.length,
+      3,
     ],
     [
-      "hex strings, each code a character of three bytes",
-      pdfOf(1, () => `BT <${"0041".repeat(2_000)}> Tj ET`),
-      PAGE + 2_000 * 3,
+      "two catalogs, whichever its trailer names",
+      pageOf("", [5, "<< /Pages 6 0 R >>"], [6, "<< /Kids [3 0 R 3 0 R] >>"]),
+      2,
     ],
     [
-      "a form drawn twice, inside another drawn three times",
-      pdfOf(1, () => "/A Do /A Do /A Do", "/XObject << /A 1000 0 R >>", [
-        [
-          1000,
-          pdfStream(
-            "/#42 Do /B Do",
-            `${FORM} /Resources << /XObject << /B 1001 0 R >> >>`,
-          ),
-        ],
-        [1001, pdfStream(shows(line), FORM)],
+      "names and strings written every way there is",
+      pageOf("/K#69ds [5 0 R 5 0 R] /A (a\\)(b) >>) /B <0A f> /C -.5", [
+        5,
+        "<<>>",
       ]),
-      PAGE + 6 * line.length,
-    ],
-    [
-      "a form no page draws",
-      pdfOf(1, () => "", "", [
-        [1000, pdfStream(shows(line), `${FORM} /BBox [0 0 9 9]`)],
-      ]),
-      PAGE + line.length,
-    ],
-    [
-      "a font that turns one code into forty characters",
-      pdfOf(
-        1,
-        () => shows("a".repeat(1_000)),
-        "/Font << /F1 1000 0 R >>",
-        fontOfForty,
-      ),
-      PAGE + 40_000,
-    ],
-    [
-      "that font, a comment in its table",
-      pdfOf(1, () => shows("a".repeat(1_000)), "/Font << /F1 1000 0 R >>", [
-        [1000, "<< /Type /Font /ToUnicode 1001 0 R >>"],
-        [1001, table(`%endbf\n${forty}`)],
-      ]),
-      PAGE + 40_000,
-    ],
-    [
-      "that font, in a form that names no fonts of its own",
-      pdfOf(
-        1,
-        () => "/A Do",
-        "/Font << /F1 1000 0 R >> /XObject << /A 1002 0 R >>",
-        [...fontOfForty, [1002, pdfStream(shows("a".repeat(1_000)), FORM)]],
-      ),
-      PAGE + 40_000,
-    ],
-    [
-      "two-byte codes, a range of them made CJK",
-      pdfOf(
-        1,
-        () => `/F1 9 Tf <${"0105".repeat(2_000)}> Tj`,
-        "/Font << /F1 1000 0 R >>",
-        [
-          [
-            1000,
-            "<< /Subtype /Type0 /Encoding /Identity-H /ToUnicode 1001 0 R >>",
-          ],
-          [1001, table("<0100> <01ff> <ac00>", "range")],
-        ],
-      ),
-      PAGE + 2_000 * 3,
-    ],
-    [
-      "an edited file, whichever of a page's two versions its index names",
-      pageOf(
-        "/Contents 4 0 R",
-        [4, pdfStream(shows(line))],
-        [3, "<< /Contents 5 0 R >>"],
-        [5, pdfStream("")],
-      ),
-      PAGE + line.length,
-    ],
-    [
-      "content written as ASCII85, as ReportLab writes it",
-      pdfOf(1, () => "/A Do", "/XObject << /A 1000 0 R >>", [
-        [
-          1000,
-          // (delivery schedule) Tj
-          pdfStream(
-            "-tHn*Bm+'.Gp%0<BOt^sCh5%<<,)~>",
-            `${FORM} /Filter /ASCII85Decode`,
-            true,
-          ),
-        ],
-      ]),
-      PAGE + "delivery schedule".length,
+      2,
     ],
     [
       "pages kept in a compressed object stream",
       pdfFile([
         [
           9,
-          pdfStream(
-            "1 0 2 19 3 39 << /Pages 2 0 R >> << /Kids [3 0 R] >> << /Contents 4 0 R >>",
-            "/Type /ObjStm /N 3 /First 14",
+          objects(
+            "1 0 2 19 3 45 << /Pages 2 0 R >> << /Kids [3 0 R 3 0 R] >> << >>",
+            3,
+            14,
           ),
         ],
-        [4, pdfStream(shows(line))],
       ]),
-      PAGE + line.length,
+      2,
     ],
-    ...["(a", "b) Tj", "<61", "61> Tj", "/A", "Do", "/A %\n", "Do"].flatMap(
-      (part, i, parts): [string, Buffer, number][] =>
-        i % 2 === 0
-          ? [
-              [
-                `content cut between ${part.trim()} and ${parts[i + 1]}`,
-                pageOf(
-                  "/Contents [4 0 R 5 0 R] /Resources << /XObject << /A 6 0 R >> >>",
-                  [4, pdfStream(`${shows(line)} ${part}`)],
-                  [5, pdfStream(`${parts[i + 1]} ${shows(line)}`)],
-                  [6, pdfStream(shows(line), FORM)],
-                ),
-                PAGE + (part.startsWith("/") ? 3 : 2) * line.length,
-              ],
-            ]
-          : [],
-    ),
   ];
-  test.each(cases)("%s", (_, file, atLeast) => {
-    expect(bound(file)).toBeGreaterThanOrEqual(atLeast);
-    // And near it: three bytes for a character that has one, at most.
-    expect(bound(file)).toBeLessThan(atLeast * 4);
-  });
-
-  test("one with more text than a prompt holds is a whole prompt, its rest not read", () => {
-    const file = pdfOf(9, () => shows("a".repeat(400_000)));
-    expect(bound(file, 6_000_000)).toBe(1_000_000);
-  });
-
-  test("it is never less than the bytes that are no photo or font", () => {
-    const note = "x".repeat(60_000);
-    const font = pdfStream("y".repeat(60_000), "/Length1 60000", true);
-    const file = pdfOf(1, () => "", "", [
-      [1000, `<< /Note (${note}) >>`],
-      [1001, "<< /FontFile2 1002 0 R >>"],
-      [1002, font],
-    ]);
-    expect(bound(file)).toBeGreaterThanOrEqual((60_000 * 4) / 3);
-    expect(bound(file)).toBeLessThan((62_000 * 4) / 3);
+  test.each(cases)("%s", (_, file, pages) => {
+    expect(bound(file)).toBe(held(file, pages));
   });
 });
 
-describe("text in a font whose characters are known", () => {
-  const cost = (content: string) =>
-    (bound(inHelvetica(content)) as number) - FILE - PAGE;
+describe("an image in a PDF", () => {
+  const image = (dict = "") =>
+    pdfStream("x".repeat(3_000), `/Subtype /Image ${dict}`, true);
+  const drawing = "/Resources << /XObject << /A 7 0 R >> >>";
 
-  test("ten pages of English cost less than their bytes did", () => {
-    const page = `${"The supplier delivers the goods on the agreed date. ".repeat(60)}`;
-    const text = cost(`(${page}) Tj`);
-    expect(text).toBeGreaterThan(page.length / 3);
-    expect(text).toBeLessThan(page.length * 0.75);
+  const photos: [string, Buffer, number][] = [
+    ["drawn by a page", pageOf(drawing, [7, image()]), 1],
+    ["named by nothing", pageOf("", [7, image()]), 1],
+    [
+      "drawn, its names kept in an object of their own",
+      pageOf(
+        "/Resources << /XObject 5 0 R >>",
+        [5, "<< /A 7 0 R >>"],
+        [7, image()],
+      ),
+      1,
+    ],
+    [
+      "drawn, and the masks of it",
+      pageOf(
+        drawing,
+        [7, image("/SMask 8 0 R /Mask 9 0 R")],
+        [8, image()],
+        [9, image()],
+      ),
+      3,
+    ],
+  ];
+  test.each(photos)("%s is no text", (_, file, count) => {
+    expect(bound(file)).toBe(held(file, 1, count * 3_001));
   });
 
-  const word = "delivery".repeat(200);
-  test("a word is one however it is cut to be spaced finely, and not once it is set apart", () => {
-    const whole = cost(`(${word}) Tj`);
-    const cut = (gap: number) =>
-      `[${[...word].map((letter) => `(${letter}) ${gap}`).join(" ")}] TJ`;
-    expect(cost(cut(20))).toBe(whole);
-    expect(cost(cut(-300))).toBeGreaterThanOrEqual(word.length);
-    expect(cost(`3 Tc (${word}) Tj`)).toBeGreaterThanOrEqual(word.length);
+  test("words in it that are not quite an object's head are let be", () => {
+    const file = pageOf("", [
+      7,
+      pdfStream("3 0 objects", "/Subtype /Image", true),
+    ]);
+    expect(bound(file)).toBe(held(file, 1, 12));
   });
 
-  test("the font is the one set last, and the one before once that is undone", () => {
-    const known = cost(`(${word}) Tj`);
-    expect(cost(`q /F2 9 Tf Q (${word}) Tj`)).toBe(known);
-    expect(cost(`/F2 9 Tf (${word}) Tj`)).toBeGreaterThan(3 * word.length);
-  });
-
-  test("a code its font names otherwise is not the letter of that number", () => {
-    const font = (differences: string) =>
-      pdfOf(
-        1,
-        () => shows("a".repeat(3_000)),
-        `/Font << /F1 << /Subtype /Type1 /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [${differences}] >> >> >>`,
-      );
-    expect(bound(font("97 /a"))).toBeLessThan(PAGE + 3_000);
-    expect(bound(font("97 /uniAC00"))).toBeGreaterThan(PAGE + 9_000);
+  const read: [string, Buffer][] = [
+    ["a page's content", pageOf(`${drawing} /Contents 7 0 R`, [7, image()])],
+    [
+      "a part of it",
+      pageOf(`${drawing} /Contents [4 0 R 7 0 R]`, [7, image()]),
+    ],
+    [
+      "a part of it, the list an object of its own",
+      pageOf("/Contents 5 0 R", [5, "[4 0 R 7 0 R]"], [7, image()]),
+    ],
+    [
+      "the content of a page that is also a list of images",
+      pageOf("/Resources << /XObject 3 0 R >> /Contents 7 0 R", [7, image()]),
+    ],
+    [
+      "an annotation's look",
+      pageOf(`${drawing} /Annots [<< /AP << /N 7 0 R >> >>]`, [7, image()]),
+    ],
+    [
+      "a font's table",
+      pageOf(`${drawing} /Font << /ToUnicode 7 0 R >>`, [7, image()]),
+    ],
+    [
+      "a stream of objects",
+      pageOf(drawing, [7, objects("8 0 5", 1, 4, "/Subtype /Image")]),
+    ],
+    [
+      "a form in the file's older version",
+      pageOf(
+        drawing,
+        [7, image()],
+        [7, pdfStream("", "/Subtype /Form")],
+        [8, "<< /N 7 0 R >>"],
+      ),
+    ],
+  ];
+  test.each(read)("that is also %s is counted by its bytes", (_, file) => {
+    expect(bound(file)).toBe(held(file, 1));
   });
 });
 
 describe("a PDF that cannot be read has no bound", () => {
   const whole = scannedPdf(2, 1_000);
+  const stored = (body: string | Buffer) => pageOf("", [9, body]);
   const cases: [string, Buffer][] = [
     [
       "one behind a password",
       pdfFile(
         [
           [1, "<< /Pages 2 0 R >>"],
-          [2, "<< /Contents 3 0 R >>"],
-          [3, pdfStream("")],
+          [2, "<< >>"],
         ],
         "/Encrypt << /Filter /Standard >>",
       ),
     ],
     ["one cut short", whole.subarray(0, whole.length / 2)],
-    ["one with no page", pdfFile([[1, "<< /Pages 2 0 R >>"]])],
+    ["one with no list of pages", pdfFile([[1, "<< >>"]])],
+    [
+      "one whose list of pages is missing",
+      pdfFile([[1, "<< /Pages 2 0 R >>"]]),
+    ],
+    ["one with a page missing", pageOf("/Kids [5 0 R 6 0 R]", [6, "<< >>"])],
+    ["one whose pages are no list", pageOf("/Kids 5")],
+    ["one whose page is something else", pageOf("/Kids [5]")],
+    ["pages that are each other's", pageOf("/Kids [2 0 R]")],
     ["other content", Buffer.from("a spreadsheet, not a PDF")],
-    ["a page whose content is missing", pageOf("/Contents 4 0 R")],
     [
-      "content that does not inflate",
-      pageOf("/Contents 4 0 R", [
-        4,
-        pdfStream("junk", "/Filter /FlateDecode", true),
-      ]),
+      "a page that names its kids twice",
+      pageOf("/Kids [] /Kids [5 0 R]", [5, "<< >>"]),
     ],
     [
-      "content in a filter not read here",
-      pageOf("/Contents 4 0 R", [
-        4,
-        pdfStream("junk", "/Filter /LZWDecode", true),
-      ]),
+      "a page whose list of kids is defined twice",
+      pageOf("/Kids 5 0 R", [5, "[]"], [5, "[3 0 R]"]),
+    ],
+    ["a string that is not closed", stored("(a")],
+    ["a hex string with other letters in it", stored("<0g>")],
+    ["a stream that is not closed", stored("<< >>\nstream\n")],
+    [
+      "objects that do not inflate",
+      stored(pdfStream("junk", "/N 0 /First 0 /Filter /FlateDecode", true)),
     ],
     [
-      "content stored as differences from the row above",
-      pageOf("/Contents 4 0 R", [
-        4,
-        pdfStream(shows("a"), "/DecodeParms << /Predictor 12 >>"),
-      ]),
-    ],
-    [
-      "content that lies about its length",
-      pageOf("/Contents 4 0 R", [
-        4,
-        `<< /Length 2 >>\nstream\n${shows("hidden")}\nendstream`,
-      ]),
-    ],
-    [
-      "a page that names its content twice",
-      pageOf(
-        "/Contents 4 0 R /Contents 5 0 R",
-        [4, pdfStream(shows(line))],
-        [5, pdfStream("")],
+      "objects in a filter not read here",
+      stored(
+        pdfStream(
+          deflateSync("8 0 5"),
+          "/N 1 /First 4 /Filter /LZWDecode",
+          true,
+        ),
       ),
     ],
     [
-      "forms that draw each other forever",
-      pdfOf(1, () => "/A Do", "/XObject << /A 1000 0 R >>", [
-        [1000, pdfStream("/A Do", FORM)],
-      ]),
+      "objects stored as differences from the row above",
+      stored(objects("8 0 5", 1, 4, "/DecodeParms << /Predictor 12 >>")),
     ],
-    ["a form its page does not name", pdfOf(1, () => "/A Do")],
-    ["an image among the text", pdfOf(1, () => `BI ID % EI ${shows(line)}`)],
     [
-      "a font set by a graphics state",
-      pdfOf(
-        1,
-        () => `/G gs ${shows("a")}`,
-        "/ExtGState << /G << /Font [1000 0 R 9] >> >>",
-        fontOfForty,
+      "objects kept in another file",
+      stored(objects("8 0 5", 1, 4, "/F (other.pdf)")),
+    ],
+    // It is 13 bytes long, and nothing deflated is 8.
+    ...[8, 14].map((length): [string, Buffer] => [
+      `objects whose stream is not the ${length} bytes long it says`,
+      stored(
+        Buffer.concat([
+          Buffer.from(
+            `<< /N 0 /First 0 /Filter /FlateDecode /Length ${length} >>\nstream\n`,
+          ),
+          deflateSync(""),
+          Buffer.from("more\nendstream"),
+        ]),
       ),
-    ],
-    [
-      "objects that share their bytes in an object stream",
-      pdfOf(1, () => "", "", [
-        [1000, pdfStream("7 0 8 0 5", "/Type /ObjStm /N 2 /First 8")],
-      ]),
-    ],
-    ...["% 3 0 obj <<", "(3 0 obj <<)", "3 0 %\nobj <<"].map(
+    ]),
+    ["fewer objects than it says", stored(objects("8 0 5", 2, 4))],
+    ["objects that share their bytes", stored(objects("7 0 8 0 5", 2, 8))],
+    ["objects that start between two bytes", stored(objects("8 0  5", 1, 4.5))],
+    ["one that does by its own offset", stored(objects("8 0.5  5", 1, 6))],
+    ...["% 3 0 obj <<", "(3 0 obj <<)", "3 0 %\nobj <<", "3 0   obj<<"].map(
       (within): [string, Buffer] => [
         `an object inside another: ${within.replace("\n", " ")}`,
-        pdfOf(1, () => "", "", [
-          [
-            1000,
-            within.startsWith("3")
-              ? pdfStream(within, "/Subtype /Image", true)
-              : `[ ${within}\n]`,
-          ],
-        ]),
+        stored(
+          within.startsWith("3")
+            ? pdfStream(within, "/Subtype /Image", true)
+            : `[ ${within}\n]`,
+        ),
       ],
     ),
   ];
@@ -371,68 +277,94 @@ describe("a PDF that cannot be read has no bound", () => {
 });
 
 describe("reading takes of the budget all it looks at and makes", () => {
-  const zeros = deflateSync(Buffer.alloc(50_000, "z"));
-  // Each is read when it may take ten times as much.
+  // Each is read when it may take more.
   const cases: [string, Buffer, number][] = [
     [
       "spaces and comments",
       Buffer.concat([pageOf(""), Buffer.alloc(100_000, " "), Buffer.from("%")]),
       90_000,
     ],
-    ["content inflated", pdfOf(1, () => " ".repeat(100_000)), 190_000],
-    ["short tokens", pdfOf(1, () => "q ".repeat(10_000)), 100_000],
+    ["short tokens", pageOf("", [9, `[${"1 ".repeat(10_000)}]`]), 100_000],
     [
-      "one content for many pages",
-      pdfFile([
-        [1, "<< /Pages 2 0 R >>"],
-        [2, `<< /Kids [${"3 0 R ".repeat(100)}] >>`],
-        [3, "<< /Contents 4 0 R >>"],
-        [4, pdfStream(" ".repeat(10_000))],
-      ]),
+      "objects inflated, and looked at",
+      pageOf("", [9, objects(" ".repeat(100_000), 0, 100_000)]),
+      190_000,
+    ],
+    [
+      "one list of pages in many others",
+      pageOf(
+        `/Kids [${"5 0 R ".repeat(100)}]`,
+        [5, `<< /Kids [${"6 0 R ".repeat(100)}] >>`],
+        [6, "<< >>"],
+      ),
+      150_000,
+    ],
+    [
+      "one object defined many times, named many times",
+      pageOf(
+        `/A [${"5 0 R ".repeat(300)}]`,
+        ...Array.from({ length: 300 }, (): [number, string] => [5, "1"]),
+      ),
       1_000_000,
     ],
     [
-      "the text a table makes",
-      pdfOf(
-        1,
-        () => shows("a".repeat(5_000)),
-        "/Font << /F1 1000 0 R >>",
-        fontOfForty,
-      ),
-      200_000,
+      "one list named many times",
+      pageOf(`/A [${"5 0 R ".repeat(300)}]`, [5, `[${"1 ".repeat(300)}]`]),
+      1_000_000,
     ],
     [
-      "zeros written short in ASCII85",
-      pageOf("/Contents 4 0 R", [
-        4,
-        Buffer.concat([
-          Buffer.from(
-            `<< /Filter [/FlateDecode /ASCII85Decode] /Length ${zeros.length} >>\nstream\n`,
-          ),
-          zeros,
-          Buffer.from("\nendstream"),
-        ]),
+      "words that only look like an object's head",
+      pageOf("", [
+        9,
+        pdfStream("xobjx".repeat(10_000), "/Subtype /Image", true),
       ]),
-      350_000,
+      100_000,
+    ],
+    [
+      "words that may head an object, and the space before them",
+      pageOf("", [
+        9,
+        pdfStream(
+          `x${" ".repeat(100)}obj `.repeat(1_000),
+          "/Subtype /Image",
+          true,
+        ),
+      ]),
+      100_000,
     ],
   ];
   test.each(cases)("%s", (_, file, budget) => {
     expect(bound(file, budget)).toBeNull();
-  });
-
-  test("they are read when it may take more", () => {
-    const readable = cases.map(([, file]) => bound(file));
-    expect(readable).not.toContain(null);
+    expect(bound(file, 4 * budget)).not.toBeNull();
   });
 
   test("a stream that does not inflate takes what it may have made", () => {
     const cut = deflateSync(Buffer.alloc(1 << 20)).subarray(0, -9);
-    const budget = { bytes: 4 << 20 };
-    const file = pageOf("/Contents 4 0 R", [
-      4,
-      pdfStream(cut, "/Filter /FlateDecode", true),
+    const budget = { bytes: 4 << 20, until: NEVER };
+    const file = pageOf("", [
+      9,
+      pdfStream(cut, "/N 0 /First 0 /Filter /FlateDecode", true),
     ]);
     expect(pdfTokenBound(file, budget)).toBeNull();
     expect(budget.bytes).toBeLessThan(2 << 20);
+  });
+
+  test("a word takes time by its length", () => {
+    const file = pageOf(`/A [${"1".repeat(100_000)}x]`);
+    const from = performance.now();
+    expect(bound(file)).toBeNull();
+    expect(performance.now() - from).toBeLessThan(1_000);
+  });
+
+  test.each([-1, Number.NaN])("%d is no amount to take", (amount) => {
+    const budget = { bytes: 100, until: NEVER };
+    expect(() => spend(budget, amount)).toThrow();
+    expect(budget.bytes).toBe(100);
+  });
+
+  test("it ends at its time, whatever is left to take", () => {
+    const file = pageOf("");
+    const until = performance.now() - 1;
+    expect(pdfTokenBound(file, { bytes: 32 << 20, until })).toBeNull();
   });
 });

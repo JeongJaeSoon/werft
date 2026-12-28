@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   admitsReservations,
@@ -6,11 +6,11 @@ import {
   type ProviderUsage,
   priceReservation,
 } from "@werft-ai/platform";
-import { pdfOf, scannedPdf } from "./test-support/pdf.ts";
+import { pdfTokenBound } from "./pdf-tokens.ts";
+import { pdfOf, pdfStream, scannedPdf } from "./test-support/pdf.ts";
 import { type MessagesUsage, requestEstimate, usageMeter } from "./usage.ts";
 
 const IMAGE = 5_100;
-const SCAN = 200 + 7 * 1_600;
 
 const png = (bytes: number) =>
   Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(bytes)]);
@@ -48,6 +48,10 @@ const counted = (usage: MessagesUsage): ProviderUsage => ({
 
 describe("a request that carries files", () => {
   const scan = scannedPdf(7, 640_000);
+  const SCAN = pdfTokenBound(scan, {
+    bytes: 1 << 20,
+    until: Number.POSITIVE_INFINITY,
+  }) as number;
   const picture = png(1_800_000);
   const asked = [read(pdf(scan)), read(photo(picture))];
 
@@ -141,8 +145,14 @@ describe("a request that carries files", () => {
     expect(estimate.cache_creation_input_tokens).toBe(1_000_000);
   });
 
+  /** A megabyte to inflate and look at, in a file of a few kilobytes. */
+  const slow: [number, Buffer] = [
+    1000,
+    pdfStream(" ".repeat(1 << 20), `/Type /ObjStm /N 0 /First ${1 << 20}`),
+  ];
+
   test("a request's PDFs share what may be read of them, the rest counted by their bytes", () => {
-    const file = pdfOf(1, () => " ".repeat(1 << 20));
+    const file = pdfOf(1, () => "", "", [slow]);
     const one = requestEstimate(request([read(pdf(file))]));
     const many = requestEstimate(request([read(...Array(20).fill(pdf(file)))]));
     const read1 = one.cache_creation_input_tokens;
@@ -150,6 +160,23 @@ describe("a request that carries files", () => {
     expect(many.cache_creation_input_tokens).toBeGreaterThan(read1);
     expect(many.cache_creation_input_tokens).toBeLessThan(10 * read1);
     expect(many.input_tokens).toBeGreaterThan(10 * lengthOf(file));
+  });
+
+  test("a PDF that takes too long to read is counted by its bytes", () => {
+    const sent = request([read(pdf(scannedPdf(1, 1_000)))]);
+    let now = 0;
+    const clock = spyOn(performance, "now").mockImplementation(() => {
+      now += 100;
+      return now;
+    });
+    try {
+      expect(requestEstimate(sent)).toMatchObject({
+        input_tokens: sent.byteLength,
+        cache_creation_input_tokens: 0,
+      });
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 

@@ -1,5 +1,5 @@
 import type { ReadingBudget } from "./pdf-file.ts";
-import { MAX_PROMPT_TOKENS, pdfTokenBound } from "./pdf-tokens.ts";
+import { pdfTokenBound } from "./pdf-tokens.ts";
 
 /**
  * What one image is held at, whatever size its header gives. The most visual
@@ -11,11 +11,19 @@ import { MAX_PROMPT_TOKENS, pdfTokenBound } from "./pdf-tokens.ts";
  */
 const MAX_IMAGE_TOKENS = 5_100;
 /**
+ * The longest prompt any Claude model takes; a longer one is refused and not
+ * billed (https://platform.claude.com/docs/en/build-with-claude/context-windows,
+ * read 2026-12-29). Files past it say no more than it.
+ */
+const MAX_PROMPT_TOKENS = 1_000_000;
+/**
  * What the PDFs of one request may take to read, which every other request
- * waits for: about a tenth of a second at the slowest. Ten pages of text take
- * a megabyte or two; past it a PDF is counted by its bytes.
+ * waits for. The bytes keep it to about a twentieth of a second. The time is
+ * a second guard, far past what those take, as a file's count must not hang
+ * on how busy the proxy is.
  */
 const PDF_READING_BYTES = 8 * 1024 * 1024;
+const PDF_READING_MS = 500;
 
 /** A Claude model by its own name or a route's (`anthropic/claude-…`). */
 const CLAUDE = /(?:^|[/.])claude-/;
@@ -64,7 +72,10 @@ export function mediaIn(
 ): { tokens: number; bytes: number } {
   const media = { tokens: 0, bytes: 0 };
   if (!CLAUDE.test(model)) return media;
-  const budget = { bytes: PDF_READING_BYTES };
+  const budget = {
+    bytes: PDF_READING_BYTES,
+    until: performance.now() + PDF_READING_MS,
+  };
   const blocks = listOf(messages)
     .flatMap(({ content }) => listOf(content))
     .flatMap((block) =>
