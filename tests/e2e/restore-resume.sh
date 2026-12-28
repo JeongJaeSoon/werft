@@ -338,6 +338,10 @@ dst up -d --no-build >"$out/up-restored.log" 2>&1 || { tail -50 "$out/up-restore
 
 # --- 4. resume on a new worker ------------------------------------------------
 api_env dst
+for _ in $(seq 60); do
+  ! curl -sf -o /dev/null "${E2E_API_URL}/readyz" || break
+  sleep 2
+done
 moved_calls "$out/calls-restored.json"
 diff "$out/calls-moved.json" "$out/calls-restored.json" >&2 || fail "the moved model calls read otherwise once restored"
 pass "the $(jq '.items | length' "$out/calls-restored.json") model calls moved to the bucket read the same on the restored project"
