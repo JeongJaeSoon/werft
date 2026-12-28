@@ -687,7 +687,7 @@ export function chatItems(
         text: formatMessage({ key: "session.event.threadPostsStopped" }),
       });
     }
-    const stopped = stoppedTurnKey(turn);
+    const stopped = stoppedTurnKey(turn, turns, ended);
     if (stopped) {
       items.push({
         kind: "notice",

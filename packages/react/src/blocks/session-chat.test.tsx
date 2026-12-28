@@ -443,6 +443,36 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     ).toEqual([...lines]);
   });
 
+  test("what came while the work was stopped goes with nobody's next message where nobody writes", () => {
+    const said = (ended: boolean, by_agent: boolean) =>
+      chatItems(
+        [],
+        [
+          {
+            ...turn("1", "Run the ten steps", null),
+            requester: {
+              kind: "user",
+              id: "u-1",
+              name: "Mina",
+              avatar_url: null,
+              by_agent,
+            },
+          },
+          {
+            ...turn("2", "Checks finished", null),
+            status: "cancelled",
+            terminal_reason: "taken_along",
+          },
+        ],
+        ({ key }) => key,
+        [],
+        ended,
+      ).flatMap((item) => (item.kind === "notice" ? [item.text] : []));
+    expect(said(false, false)).toEqual(["session.event.takenAlong"]);
+    expect(said(true, false)).toEqual(["session.event.takenAlongUnwritten"]);
+    expect(said(false, true)).toEqual(["session.event.takenAlongUnwritten"]);
+  });
+
   test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
     const marks = (terminal_reason: string) => {
       const [, cut] = chatItems(

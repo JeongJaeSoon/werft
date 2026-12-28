@@ -37,6 +37,7 @@ import {
   handIn,
   handoffRow,
   handoffWorld,
+  lookAgain,
   passOf,
   receiverSessionOf,
   storeOf,
@@ -395,6 +396,25 @@ describe("work that waits for a person to allow something", () => {
     expect(await stands(id)).toBe("ended: stopped");
     expect(await lastTold()).toMatch(REFUSED);
     expect(await statusesIn(sessionId)).toEqual(["interrupted", "cancelled"]);
+  });
+
+  test("denied while its giver has not answered yet: it ends once its turn did, and the giver is told", async () => {
+    const { id, sessionId } = await working();
+    const wait = await approvalWait(db, sessionId);
+    await callTool(db, world, sessionId, ASK_GIVER_TOOL, {
+      question: "Gross or net?",
+    });
+    await pass();
+    expect(await stands(id)).toBe("asking");
+    await wait.answer(world.asker, "deny");
+    await lookAgain(db);
+    await pass();
+    expect(await stands(id)).toBe("asking");
+    await wait.stopped();
+    await lookAgain(db);
+    await pass();
+    expect(await stands(id)).toBe("ended: stopped");
+    expect(await lastTold()).toMatch(REFUSED);
   });
 
   test("ends as the turn it ran last did, not as the input set aside behind it", async () => {

@@ -58,9 +58,19 @@ export const SESSION_OVER = sql<boolean>`(
   s.admission_state IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
   OR s.source_deleted_at IS NOT NULL)`;
 
-/** Whether the session `s` that asked its giver can take no answer any more. */
+/** Whether no turn of the session `s` runs, is in line or waits for a person. */
+const runsNothing = () => sql<boolean>`(NOT EXISTS (
+    SELECT 1 FROM turns t WHERE t.session_id = s.id
+      AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
+  AND ${parkStanding("s")} IS DISTINCT FROM 'open')`;
+
+/**
+ * Whether the session `s` that asked its giver can take no answer any more. One
+ * that rests on a denial goes on from none: it is another agent's word.
+ */
 const askingOver = () => sql<boolean>`(${SESSION_OVER}
-  OR ${sessionCleanedUp(sql`s.id`)})`;
+  OR ${sessionCleanedUp(sql`s.id`)}
+  OR (${sessionRests(sql`s.id`)} AND ${runsNothing()}))`;
 
 /**
  * Whether the work of the session `s` is over: it was cut off and stays so, or
@@ -73,10 +83,7 @@ const askingOver = () => sql<boolean>`(${SESSION_OVER}
 const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
   ${SESSION_OVER} OR ${waitsOnPerson("s")}
   OR ((NOT ${goesOn("s")} OR ${sessionRests(sql`s.id`)})
-    AND NOT ${mayGoOnFromCut("s")} AND NOT EXISTS (
-    SELECT 1 FROM turns t WHERE t.session_id = s.id
-      AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
-    AND ${parkStanding("s")} IS DISTINCT FROM 'open'))`;
+    AND NOT ${mayGoOnFromCut("s")} AND ${runsNothing()}))`;
 
 type EndedWork = {
   source_deleted: boolean;
@@ -195,7 +202,7 @@ export async function settleHandoff(
   if (state === "working") {
     ended = (await settleWork(tx, goesOn, handoff, cutOff)) || cutOff;
   } else if (state === "asking" || state === "held") {
-    await settleAsking(tx, handoff, cutOff);
+    ended = await settleAsking(tx, handoff, cutOff);
   } else return;
   if (!held || !ended) return;
   await cancelQueuedInput(tx, sessionId, {
@@ -213,12 +220,15 @@ async function stillCutOff(tx: Database, sessionId: string): Promise<boolean> {
   return still.length > 0;
 }
 
-/** Ends work that waits for an answer its session can take no more. */
+/**
+ * Ends work that waits for an answer its session can take no more; false for
+ * one that can.
+ */
 async function settleAsking(
   tx: Database,
   handoff: HandoffRow,
   cutOff: boolean,
-): Promise<void> {
+): Promise<boolean> {
   // The turn that asked is no result, however it ended.
   const [over] = rowsOf<{ source_deleted: boolean }>(
     await tx.execute(sql`
@@ -227,7 +237,7 @@ async function settleAsking(
       WHERE s.id = ${handoff.receiverSessionId}::uuid
         AND (${cutOff}::boolean OR ${askingOver()})`),
   );
-  if (over === undefined) return;
+  if (over === undefined) return false;
   await moveHandoff(tx, handoff, {
     state: "ended",
     reason: over.source_deleted
@@ -236,6 +246,7 @@ async function settleAsking(
         ? "failed"
         : "stopped",
   });
+  return true;
 }
 
 const unansweredFor = (afterMs: number) => sql`(${WAITS} AND NOT ${ANSWERED}

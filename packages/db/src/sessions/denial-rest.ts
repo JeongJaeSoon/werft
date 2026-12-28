@@ -1,6 +1,8 @@
 import {
   BEFORE_INPUT_TURN_REASONS,
   CUT_OFF_TURN_REASONS,
+  LOST_WORKER_TURN_REASONS,
+  TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
 import { REQUEST_DENIED } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -12,6 +14,12 @@ import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
 // A session rests once a call of it was denied: only the word the denial waits
 // for takes the work on. What waits that out is not in the queue
 // (taken-along.ts), so whoever reads queued turns reads what will run.
+
+/** The platform lost the turn's worker or its save; nobody stopped the work. */
+const LOST_TURN_REASONS = [
+  ...LOST_WORKER_TURN_REASONS,
+  TURN_STORAGE_UNAVAILABLE_REASON,
+] as const;
 
 /** Whether turn `t` is a routine's run, or goes on from one. */
 const ofRoutine = (t: SQL) => sql`coalesce(
@@ -71,6 +79,18 @@ export const handedInVain = (t: SQL) => sql`(${t}.status = 'cancelled'
     IN (${sqlLiterals(BEFORE_INPUT_TURN_REASONS)}))`;
 
 /**
+ * Whether turn `t` was lost with its worker and no run of its own follows, by
+ * the platform or a person's [Continue]: what waits behind it, or comes next,
+ * goes on from it (cut-off-input.ts).
+ */
+const leftToNext = (t: SQL) => sql`(${t}.status = 'failed'
+  AND ${t}.terminal_reason IN (${sqlLiterals(LOST_TURN_REASONS)})
+  AND NOT EXISTS (SELECT 1 FROM turns again
+    WHERE again.session_id = ${t}.session_id
+      AND again.prepended_turn = ${t}.sequence
+      AND again.prepend_skip_reason IN ('retry', 'continuation')))`;
+
+/**
  * Whether turn `t` is the word `d` waits for, said since: words handed out
  * before it are none, however late a run of them is.
  */
@@ -81,7 +101,8 @@ const saidSince = (t: SQL, d: SQL) => sql`(${wordFor(t, d)}
 
 /**
  * The denials of `session` that stand, as rows of `d`: no word they wait for
- * was handed out since, or in vain; with `before`, as it was at that time. A
+ * was handed out since, or in vain; with `before`, as it was at that time. Words
+ * the platform lost end it still, where the next turn goes on from them. A
  * routine's run rests on none.
  */
 export const standingDenials = (session: SQL, before?: SQL) => sql`
@@ -94,7 +115,7 @@ export const standingDenials = (session: SQL, before?: SQL) => sql`
       WHERE lt.session_id = d.session_id
         AND lt.delivery_started_at > d.answered_at
         ${before === undefined ? sql`` : sql`AND lt.delivery_started_at < ${before}`}
-        AND NOT ${handedInVain(sql.raw("lt"))}
+        AND (NOT ${handedInVain(sql.raw("lt"))} OR ${leftToNext(sql.raw("lt"))})
         AND ${saidSince(sql.raw("lt"), sql.raw("d"))})`;
 
 /** Whether `session` rests: nothing but the word a denial waits for wakes it. */
@@ -113,11 +134,10 @@ export const waitsOut = (t: SQL) => sql`EXISTS (
         AND (${wordFor(sql.raw("c"), sql.raw("d"))}
           OR ${ofRoutine(sql.raw("c"))} OR ${allowed(sql.raw("c"))})))`;
 
-/** Whether handing out the queued turn `t` ends a rest of its session. */
-export const endsRest = (t: SQL) => sql`(
-  ${sessionRests(sql`${t}.session_id`)}
-  AND NOT EXISTS (SELECT 1 ${standingDenials(sql`${t}.session_id`)}
-    AND NOT ${saidSince(t, sql.raw("d"))}))`;
+/** Whether no denial stands once the queued turn `t` is handed out. */
+export const leavesNoRest = (t: SQL) => sql`
+  NOT EXISTS (SELECT 1 ${standingDenials(sql`${t}.session_id`)}
+    AND NOT ${saidSince(t, sql.raw("d"))})`;
 
 /** Whether a person or a key denied a call of the turn. */
 export async function callDenied(
