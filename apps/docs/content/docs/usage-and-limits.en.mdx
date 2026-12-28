@@ -248,10 +248,10 @@ On private-network connections, models without a known price are counted at 0 co
 
 When an agent reaches 80% of its monthly budget, its own work (routines, watched items, stepping into conversations) stops. At 100%, work that people, API keys, and Slack bots ask for stops too. You are alerted both times. You are also alerted when work stops earlier because what is left is too little for one call. That alert says the budget is short, not that it was reached. A call that other work's held amount kept from going out raises no alert.
 
-- **To do on Home**: shows one line per agent for as long as its work is stopped. Workspace admins see every agent, and agent admins see their own. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
+- **Needs attention on Overview**: shows one line per agent for as long as its work is stopped. Workspace admins see every agent, and agent admins see their own. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
 - **Slack**: posts one line at the top of the agent's home channel. The 80% and 100% lines are posted once a month each, even if you raise the budget and lower it again. If the channel was told first that the budget is short, it is told once more when a call is refused after the line is really reached.
 
-The alert shows only on Home and is not posted to Slack in these cases:
+The alert shows only under Needs attention and is not posted to Slack in these cases:
 
 - The agent has no home channel, or the channel is disconnected or under an emergency stop.
 - The home channel is shared with another organization, or Slack could not confirm whether it is.

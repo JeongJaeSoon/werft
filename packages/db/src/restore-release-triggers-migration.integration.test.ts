@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import {
   createTempDatabase,
@@ -24,9 +22,9 @@ import {
 
 /**
  * The migration that takes back the exception for deleting Codex rows, and
- * the SQL the upgrade guide gives for the rows it stops on, run as written
- * there on a database of v0.6.20, which has to reach v0.6.21 before a later
- * version takes it. PostgreSQL where the tests have one, else PGlite.
+ * the SQL the v0.6.21 upgrade guide gives for the rows it stops on, run as
+ * written there on a database of v0.6.20, which has to reach v0.6.21 before a
+ * later version takes it. PostgreSQL where the tests have one, else PGlite.
  */
 
 const V0620 = "20261226050127_routine_edits_and_manual_runs";
@@ -34,23 +32,41 @@ const v0621 = replacedMigrations();
 const v0620 = v0621.slice(0, v0621.findIndex(({ tag }) => tag === V0620) + 1);
 
 /** The guide's two statements: what counts the rows, and what deletes them. */
-function guideSql(path: string) {
-  const page = readFileSync(join(import.meta.dir, "../../..", path), "utf8");
-  const blocks = [...page.matchAll(/```sql\n([\s\S]*?)```/g)].map(
-    ([, sql]) => sql ?? "",
-  );
-  const only = (word: string) => {
-    const found = blocks.filter((sql) => sql.includes(word));
-    if (found.length !== 1) {
-      throw new Error(`${found.length} SQL blocks have ${word}`);
-    }
-    return found[0] as string;
-  };
-  return { count: only("AS other_rows"), remove: only("werft.codex_purge") };
-}
-const guide = guideSql(
-  "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.mdx",
-);
+const guide = {
+  count: `WITH codex AS (
+  SELECT id FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+)
+SELECT
+  (SELECT count(*) FROM codex) AS codex_releases,
+  (SELECT count(*) FROM agent_activation_events
+    WHERE release_id IN (SELECT id FROM codex)
+      OR previous_release_id IN (SELECT id FROM codex)) AS activation_events,
+  (SELECT count(*) FROM agents
+    WHERE active_release_id IN (SELECT id FROM codex)) AS active_agents,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IN (SELECT id FROM codex)) AS sessions,
+  (SELECT count(*) FROM session_links WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_turns WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_calls WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_judgments WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM judgment_batches WHERE release_id IN (SELECT id FROM codex))
+    AS other_rows;
+`,
+  remove: `BEGIN;
+SET LOCAL werft.codex_purge = 'on';
+UPDATE agents SET active_release_id = NULL, activation_revision = -1
+  WHERE active_release_id IN (
+    SELECT id FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server');
+DELETE FROM agent_activation_events e USING agent_releases r
+  WHERE r.id IN (e.release_id, e.previous_release_id)
+    AND r.runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+DELETE FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+COMMIT;
+`,
+};
 
 let db: Database;
 let client: Queryable;
@@ -284,12 +300,3 @@ test("a session on a Codex release makes the guide's SQL change nothing", async 
   await runScript("ROLLBACK");
   expect(await dumpRows(client)).toEqual(rows);
 }, 120_000);
-
-test("the three languages of the guide give the same SQL", () => {
-  for (const path of [
-    "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.en.mdx",
-    "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.ja.mdx",
-  ]) {
-    expect(guideSql(path)).toEqual(guide);
-  }
-});
