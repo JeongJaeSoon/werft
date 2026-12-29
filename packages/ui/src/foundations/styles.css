@@ -335,6 +335,33 @@
     }
   }
 
+  [data-icon-first] > svg:first-child,
+  [data-icon-first] > .werft-button__held > svg:first-child {
+    margin-inline-start: -0.125rem;
+  }
+
+  [data-werft-button]:is(.w-full, .flex-1):not([data-variant="link"]) {
+    --werft-press-scale: 0.98;
+  }
+
+  [data-toast-box] {
+    animation: werft-toast-in var(--werft-motion-enter) var(--werft-motion-ease);
+  }
+  [data-toast-box][data-leaving] {
+    animation: werft-toast-out var(--werft-motion-leave) ease-in both;
+  }
+  @keyframes werft-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(var(--werft-space-3));
+    }
+  }
+  @keyframes werft-toast-out {
+    to {
+      opacity: 0;
+    }
+  }
+
   /* Same box as the axis icon whose slot it takes, so the text holds still. */
   .werft-status__spinner {
     box-sizing: border-box;
@@ -722,7 +749,8 @@
    * A stacked table's row (table.tsx) opens wherever it is pressed: the link or
    * plain button that names it, in its first cell, reaches over the whole row,
    * and what else can be pressed in the row lies above it. A second link beside
-   * the name says so with `z-1`.
+   * the name says so with `z-1`. One that is still a table there opens over
+   * its first cell alone.
    */
   [data-narrow] tr {
     position: relative;
@@ -739,25 +767,30 @@
   [data-narrow] td:not([data-keep]) {
     overflow: clip visible;
   }
-  [data-narrow] td :is(a[href], button, [data-slot="switch"]) {
-    position: relative;
-    z-index: 2;
-  }
-  [data-narrow]
-    td:first-child
-    :is(a[href], button:not([role], [aria-haspopup], [data-werft-button])):not(
-      .z-1,
-      [data-slot="table-summary"] *
-    ) {
-    position: static;
+  @media (width < 64rem) {
+    [data-stack]:not([data-narrow]) td:first-child {
+      position: relative;
+    }
+    [data-stack] td :is(a[href], button, [data-slot="switch"]) {
+      position: relative;
+      z-index: 2;
+    }
+    [data-stack]
+      td:first-child
+      :is(
+        a[href],
+        button:not([role], [aria-haspopup], [data-werft-button])
+      ):not(.z-1, [data-slot="table-summary"] *) {
+      position: static;
 
-    &::after {
-      content: "";
-      position: absolute;
-      z-index: 1;
-      inset: 0;
-      height: auto;
-      translate: none;
+      &::after {
+        content: "";
+        position: absolute;
+        z-index: 1;
+        inset: 0;
+        height: auto;
+        translate: none;
+      }
     }
   }
 
@@ -926,6 +959,7 @@
       :is([data-slot="dialog-footer"], [data-window-foot])
       > [data-werft-button] {
       flex: 1 1 0;
+      --werft-press-scale: 0.98;
     }
     [data-phone-window]
       :is([data-slot="dialog-footer"], [data-window-foot])
@@ -1059,6 +1093,7 @@
       > * > [data-werft-button] {
         width: 100%;
         max-width: none;
+        --werft-press-scale: 0.98;
       }
       > [data-slot="segmented-control"]:not([data-stacked]) > * {
         flex: 1 1 auto;
@@ -1098,6 +1133,7 @@
       ),
     [data-slot="page-actions"] > div:not(:only-child) {
       flex: 1 1 0;
+      --werft-press-scale: 0.98;
 
       > [data-werft-button] {
         width: 100%;
@@ -1192,6 +1228,8 @@
     .werft-skeleton[data-animated="true"] .werft-skeleton__bar,
     .werft-dialog__overlay,
     .werft-dialog,
+    [data-toast-box],
+    [data-toast-box][data-leaving],
     [data-phone-window="sheet"],
     [data-phone-window="page"],
     [data-slot="tabs-list"][data-variant="line"],

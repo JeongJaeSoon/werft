@@ -40,7 +40,8 @@ export type SettingRowProps = Omit<ComponentProps<"li">, "title"> & {
 };
 
 const TITLE = "m-0 font-medium text-control leading-5";
-const DESCRIPTION = "m-0 text-description text-muted-foreground leading-5";
+const DESCRIPTION =
+  "m-0 text-pretty text-description text-muted-foreground leading-5";
 
 // A control keeps an id its caller gave it, so the title must point there
 // instead of at the Field's generated one.
@@ -116,7 +117,8 @@ export function SettingRow({
           data-slot="setting-row-end"
           data-stack={stackOnPhone || undefined}
           className={cn(
-            "col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 self-center",
+            // The 2px more keeps a menu's 44px off the switch beside it.
+            "col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 self-center max-lg:gap-2.5",
             below && "row-span-2",
           )}
         >

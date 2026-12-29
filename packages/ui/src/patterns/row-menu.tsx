@@ -132,7 +132,7 @@ export function RowMenu({
         role="menu"
         aria-label={label}
         align="end"
-        className="flex min-w-44 flex-col gap-0.5 p-1"
+        className="flex min-w-44 flex-col gap-0.5 rounded-menu p-1"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const menu = event.currentTarget;

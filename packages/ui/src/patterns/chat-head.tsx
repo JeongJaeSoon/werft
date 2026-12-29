@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { TOUCH_GAP } from "../foundations/touch.ts";
 
 export type ChatHeadProps = {
   /** The agent's face, 40px. A phone's header line has the name alone. */
@@ -73,7 +74,12 @@ export function ChatHead({
           {line}
         </div>
       </div>
-      <div className="flex flex-none items-center gap-2 empty:hidden">
+      <div
+        className={cn(
+          "flex flex-none items-center gap-2 empty:hidden",
+          TOUCH_GAP,
+        )}
+      >
         {actions}
       </div>
     </header>

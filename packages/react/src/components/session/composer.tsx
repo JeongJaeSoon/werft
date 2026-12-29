@@ -190,7 +190,9 @@ export function Composer({
       disabled={disabled}
       onChange={(event) => setText(event.target.value)}
       onKeyDown={sendFromKeyboard}
-      className="max-h-50 min-h-8 w-0 flex-1 resize-none overscroll-contain border-0 bg-transparent px-0 py-1 leading-6 wrap-anywhere shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100 max-md:max-h-52 max-md:min-h-9 max-md:py-1.5"
+      // 44px under a finger, as tall as its buttons to the shell: the rest
+      // lies over the shell's own room.
+      className="max-h-50 min-h-8 w-0 flex-1 resize-none overscroll-contain border-0 bg-transparent px-0 py-1 leading-6 wrap-anywhere shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100 max-md:-my-1 max-lg:-my-1.5 max-lg:max-h-54 max-lg:min-h-11 max-lg:py-2.5"
     />
   );
   const button = (

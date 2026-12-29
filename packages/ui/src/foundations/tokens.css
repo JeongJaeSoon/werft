@@ -272,6 +272,7 @@
     --werft-radius-sm: 0.375rem;
     --werft-radius-control: 0.5rem;
     --werft-radius-row: 0.625rem;
+    --werft-radius-menu: 0.75rem;
     --werft-radius-card: 1rem;
     --werft-radius-sheet: 1rem;
     --werft-radius-pill: 999px;
@@ -316,6 +317,12 @@
     --werft-motion-normal: 200ms;
     --werft-motion-slow: 320ms;
     --werft-motion-chart: 420ms;
+    /* A notice nobody asked for: it comes slower than it goes. */
+    --werft-motion-enter: 300ms;
+    --werft-motion-leave: 150ms;
+    /* A pressed button's size; one as wide as its place shrinks half as much
+       (styles.css), or its edges would travel too far. */
+    --werft-press-scale: 0.96;
     /* Ease-out: things arrive quickly and settle, nothing winds up first. */
     --werft-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
     /* For what travels far (a drawer, the sidebar). */
@@ -719,6 +726,8 @@
       --werft-motion-normal: 0ms;
       --werft-motion-slow: 0ms;
       --werft-motion-chart: 0ms;
+      --werft-motion-enter: 0ms;
+      --werft-motion-leave: 0ms;
     }
   }
 }

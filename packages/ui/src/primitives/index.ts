@@ -20,6 +20,7 @@ export {
   type ButtonProps,
   buttonVariants,
   holdRepeats,
+  iconFirst,
 } from "./button.tsx";
 export {
   Card,

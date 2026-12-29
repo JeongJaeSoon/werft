@@ -2,7 +2,7 @@
  * Makes a control drawn smaller than a fingertip pressable over 44px each way
  * on a phone and a tablet: a clear layer over its middle, no narrower than it
  * is. Two of them need room for both layers, so that neither takes the other's
- * press: TOUCH_GAP between icons in a row, 8px between stacked buttons. A field
+ * press: TOUCH_GAP between icons in a row, 12px between stacked `sm` buttons. A field
  * and a native select hold no layer; `werft-line-field` (styles.css) makes them
  * 44px tall themselves.
  */

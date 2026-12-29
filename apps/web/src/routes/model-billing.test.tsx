@@ -80,7 +80,14 @@ async function openCharges() {
   });
   const costs = within(within(sheet).getByRole("table", { name: "모델" }))
     .getAllByRole("cell")
-    .map((cell) => cell.textContent);
+    // Without the line a phone reads instead of the second column.
+    .map((cell) => {
+      const line = cell.querySelector('[data-slot="table-summary"]');
+      return cell.textContent?.slice(
+        0,
+        -(line?.textContent?.length ?? 0) || undefined,
+      );
+    });
   await user.click(within(sheet).getByRole("button", { name: "모델별 비용" }));
   const dialog = await screen.findByRole("dialog", { name: "모델별 비용" });
   /** The sheet's models, each followed by how it is counted. */

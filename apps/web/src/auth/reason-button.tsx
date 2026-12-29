@@ -1,4 +1,4 @@
-import { DisabledReason, holdRepeats } from "@werft-ai/ui";
+import { DisabledReason, holdRepeats, iconFirst } from "@werft-ai/ui";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 export interface ReasonButtonProps
@@ -27,6 +27,7 @@ export function ReasonButton({
         {...holdRepeats}
         // Sized with the shared buttons around it (styles.css).
         data-werft-button=""
+        data-icon-first={iconFirst(children)}
       >
         {children}
       </button>

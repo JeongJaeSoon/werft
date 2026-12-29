@@ -393,7 +393,7 @@ function AdminList({
                   <TableHead
                     scope="rowgroup"
                     colSpan={manages ? 3 : 2}
-                    className="pt-3 as-rows:h-auto as-rows:border-0 as-rows:pt-0 as-rows:first:pl-0"
+                    className="pt-3 as-rows:h-auto as-rows:border-0 as-rows:pt-0"
                   >
                     {title}
                   </TableHead>

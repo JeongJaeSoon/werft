@@ -132,7 +132,7 @@ export function TableDay({
       <TableHead
         scope="rowgroup"
         colSpan={columns}
-        className="md:pt-3 max-md:h-auto max-md:border-0 max-md:first:pl-0"
+        className="pt-3 as-rows:h-auto as-rows:border-0 as-rows:pt-0 as-rows:first:pl-0"
       >
         {formatDay(value, locale)}
       </TableHead>

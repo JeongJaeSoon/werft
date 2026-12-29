@@ -156,7 +156,7 @@ export function SettingsSection({
         {description ? (
           <div
             id={descriptionId}
-            className="m-0 text-description text-muted-foreground leading-5"
+            className="m-0 text-pretty text-description text-muted-foreground leading-5"
           >
             {description}
           </div>

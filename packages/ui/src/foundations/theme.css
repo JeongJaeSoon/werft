@@ -120,6 +120,7 @@
   --font-mono: var(--werft-font-mono);
   --radius-control: var(--werft-radius-control);
   --radius-row: var(--werft-radius-row);
+  --radius-menu: var(--werft-radius-menu);
   --radius-card: var(--werft-radius-card);
   --shadow-card: var(--werft-shadow-card);
   --shadow-control: var(--werft-shadow-control);

@@ -73,7 +73,7 @@ export function Section({
             {badge}
           </div>
           {description ? (
-            <p className="m-0 text-description text-muted-foreground leading-5">
+            <p className="m-0 text-pretty text-description text-muted-foreground leading-5">
               {description}
             </p>
           ) : null}

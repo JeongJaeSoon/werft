@@ -633,7 +633,7 @@ describe("tokens.css", () => {
     const all = tokenDeclarations.filter(
       (d) => d.atRules.length === 0 && /ms$/.test(d.value),
     );
-    expect(all.length).toBe(4);
+    expect(all.length).toBe(6);
     expect(reduced.map((d) => d.property).sort()).toEqual(
       all.map((d) => d.property).sort(),
     );
