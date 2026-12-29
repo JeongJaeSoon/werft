@@ -76,6 +76,11 @@ const sessionAgent = sql<string | null>`(
   SELECT ${agentReleases.agentId} FROM ${agentReleases}
   WHERE ${agentReleases.id} = ${sessions.agentReleaseId})`;
 
+// A call an older image issued names no class: a turn's was m2.
+const conversationCallKind = sql<ModelCallKind>`CASE
+  WHEN ${conversationCalls.checkedSessionId} IS NOT NULL THEN 'answer_check'
+  ELSE COALESCE(${conversationCalls.callClass}, 'm2') END`;
+
 /**
  * The call as its own rows say, and null unless the money's rows hold the
  * exchange for the owner named: a report can place no call on another's
@@ -154,8 +159,8 @@ async function ownedCall(
   }
   const [row] = await db
     .select({
-      // A call an older image issued names no class: a turn's was m2.
-      kind: sql<ModelCallKind>`COALESCE(${conversationCalls.callClass}, 'm2')`,
+      kind: conversationCallKind,
+      sessionId: conversationCalls.checkedSessionId,
       workspaceId: conversationCalls.workspaceId,
       agentId: conversationCalls.agentId,
       connectionId: conversationCalls.connectionId,
@@ -176,7 +181,7 @@ async function ownedCall(
         eq(conversationCalls.exchangeId, exchangeId),
       ),
     );
-  return row ? { ...row, sessionId: null } : null;
+  return row ?? null;
 }
 
 /**
@@ -224,11 +229,11 @@ export async function recordUnreportedModelCalls(
     SELECT 1 FROM ${modelCalls} WHERE ${modelCalls.exchangeId} = ${exchangeId})`;
   const conversationCall = sql`
     SELECT ${conversationCalls.exchangeId} AS exchange_id,
-      COALESCE(${conversationCalls.callClass}, 'm2') AS kind,
+      ${conversationCallKind} AS kind,
       ${conversationCalls.workspaceId} AS workspace_id,
       ${conversationCalls.agentId} AS agent_id,
       ${conversationCalls.connectionId} AS connection_id,
-      NULL::uuid AS session_id,
+      ${conversationCalls.checkedSessionId} AS session_id,
       ${conversationCalls.conversationId} AS conversation_id,
       ${conversationCalls.requesterUserId} AS requester_user_id,
       NULL::text AS attempt_id, ${conversationCalls.model} AS model,

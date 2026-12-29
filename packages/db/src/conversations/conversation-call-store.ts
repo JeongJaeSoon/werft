@@ -207,6 +207,7 @@ function issueIn(
       releaseId: input.releaseId,
       callKey: input.callKey,
       attempt: input.attempt,
+      checkedSessionId: input.checkedSessionId,
     });
     if (!row) throw new Error("conversation call row missing after insert");
     return { outcome: "issued", expiresAt: row.expiresAt };

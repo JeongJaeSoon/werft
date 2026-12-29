@@ -176,6 +176,7 @@
 | `achievement_judgments` | `sessions` | Kiel |
 | `achievement_rules` | `sessions` | Kiel |
 | `achievement_types` | `sessions` | Kiel |
+| `answer_checks` | `sessions` | Kiel. 도구를 쓴 턴마다 한 행. 답이 나간 뒤 그 답을 턴의 도구 기록과 맞춰 본 결과. 인용은 답이나 부탁의 짧은 조각이고, 세션과 함께 지워진다(`sessions/answer-checks.ts`) |
 | `approval_checkpoint_voids` | `sessions` | Kiel |
 | `approval_checkpoints` | `sessions` | Kiel |
 | `approval_spends` | `sessions` | Kiel |

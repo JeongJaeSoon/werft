@@ -43,7 +43,7 @@
 | `handoff_messages` | 일 | 맡긴 일을 두고 두 에이전트가 무엇을 주고받았나 | 해당 없음 | 맡긴 일과 주고받은 글 |
 | `model_calls` | 모델 호출 | 호출이 어떻게 끝났고 얼마나 걸렸나 | 남김 | 모델 호출의 결과와 걸린 시간 |
 | `provider_usage` | 비용 | 세션의 호출이 얼마였나 | 남김 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
-| `conversation_calls` | 비용 | 대화의 호출이 얼마였나 | 해당 없음 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
+| `conversation_calls` | 비용 | 대화의 호출과 답을 확인하는 호출이 얼마였나 | 남김 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
 | `achievement_judgment_usage` | 비용 | 성과를 판정하는 호출이 얼마였나 | 해당 없음 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
 | `tool_calls` | 도구 | 어느 도구를 불렀고 되었나 | 남김 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
 | `package_versions` | 도구 | 공개 패키지의 어느 버전이 언제 처음, 마지막으로 설치되었나 | 해당 없음 | 설치한 공개 패키지의 버전 |

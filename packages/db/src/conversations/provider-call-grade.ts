@@ -24,6 +24,7 @@ export async function providerCallGradeOf(
   return providerCallGrade({
     call: "conversation",
     callClass: facts?.callClass ?? null,
+    checksAnswer: facts?.checksAnswer,
     priorityClass:
       turnId === null ? null : await turnPriorityClassOf(db, turnId),
   });

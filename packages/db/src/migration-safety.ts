@@ -20,6 +20,7 @@ export const GROWING_TABLES: readonly string[] = [
   "agent_releases",
   "agent_versions",
   "agent_waits",
+  "answer_checks",
   "applied_deletion_records",
   "approval_checkpoint_voids",
   "approval_checkpoints",

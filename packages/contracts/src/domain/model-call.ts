@@ -8,6 +8,7 @@ export const MODEL_CALL_KIND_VALUES = [
   "m2",
   "summary",
   "achievement_judgment",
+  "answer_check",
 ] as const;
 export type ModelCallKind = (typeof MODEL_CALL_KIND_VALUES)[number];
 

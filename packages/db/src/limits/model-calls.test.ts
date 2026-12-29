@@ -510,6 +510,43 @@ test("a session's failed call keeps its attempt, the turn it went in and the pro
   );
 });
 
+test("a call that checked an answer is a kind of its own, of the session checked", async () => {
+  const it = await world();
+  const { sessionId } = await sessionOf(it);
+  const checking = async (options?: Parameters<typeof conversationCall>[2]) => {
+    const call = await conversationCall(it, "m2", options);
+    await db
+      .update(conversationCalls)
+      .set({
+        checkedSessionId: sessionId,
+        conversationId: null,
+        callClass: null,
+        callKey: null,
+        attempt: null,
+      })
+      .where(eq(conversationCalls.exchangeId, call.exchangeId));
+    return call;
+  };
+  await record(await checking());
+  await checking({ startedAgoMs: LEASE_PAST });
+  expect(await sweep()).toEqual({ unreported: 1 });
+  expect(
+    (await rows()).map(({ kind, sessionId, endedAs }) => ({
+      kind,
+      sessionId,
+      endedAs,
+    })),
+  ).toEqual(
+    expect.arrayContaining(
+      ["succeeded", "unreported"].map((endedAs) => ({
+        kind: "answer_check",
+        sessionId,
+        endedAs,
+      })),
+    ),
+  );
+});
+
 describe("a call a person stopped", () => {
   test("a cut session call is stopped when the turn it was for was, whatever turn came after", async () => {
     const it = await world();

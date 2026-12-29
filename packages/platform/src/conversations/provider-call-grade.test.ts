@@ -81,6 +81,17 @@ describe("providerCallGrade", () => {
     }
   });
 
+  test("a check of an answer is second", () => {
+    expect(
+      providerCallGrade({
+        call: "conversation",
+        callClass: null,
+        priorityClass: null,
+        checksAnswer: true,
+      }),
+    ).toBe("second");
+  });
+
   test("a conversation call whose class or turn cannot be told is first", () => {
     expect(conversation("m2", null)).toBe("first");
     expect(conversation(null, null)).toBe("first");

@@ -96,6 +96,7 @@ async function issued(
   callClass: ConversationCallClass | null,
   callKey = `${randomUUID()}:${callClass}`,
   attempt = 1,
+  checkedSessionId: string | null = null,
 ) {
   const turn = await fixture.turn();
   const tokenHash = randomBytes(32);
@@ -111,6 +112,7 @@ async function issued(
     maxTokens: 256,
     maxRequestBytes: 4_096,
     expiresAt: new Date(Date.now() + 60_000),
+    checkedSessionId,
     ...(callClass === null
       ? {}
       : {
@@ -314,6 +316,15 @@ describe("a judgment or summary call in the provider's line", () => {
     const next = await issued("m1", first.callKey, 2);
     expect((await askCall(next.tokenHash)).go).toBe(false);
     expect(await line()).toEqual(stood);
+  });
+
+  test("a call that checks a session's answer waits in the second grade, though it has no class", async () => {
+    const { tokenHash } = await issued(null, undefined, 1, randomUUID());
+    expect(await askCall(tokenHash)).toMatchObject({
+      go: false,
+      grade: "second",
+    });
+    expect((await line()).map((row) => row.grade)).toEqual(["second"]);
   });
 
   test("a call of no class, and a token that is no call's, go and stand in no row", async () => {

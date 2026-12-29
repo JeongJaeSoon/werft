@@ -1,12 +1,13 @@
 import type { ConversationCallId } from "@werft-ai/contracts";
-import { and, eq, gt, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { conversationCalls } from "../schema.ts";
 
 /**
  * What a conversation call's grade (providerCallGrade) is read from: its
- * class and, for an m2 call, its turn. Null for no such call.
+ * class, for an m2 call its turn, and whether it checks a session's answer.
+ * Null for no such call.
  */
 export async function conversationCallGradeFacts(
   db: Database,
@@ -15,6 +16,7 @@ export async function conversationCallGradeFacts(
   const [row] = await db
     .select({
       callClass: conversationCalls.callClass,
+      checksAnswer: sql<boolean>`${conversationCalls.checkedSessionId} IS NOT NULL`,
       turnId: conversationCalls.conversationTurnId,
     })
     .from(conversationCalls)
@@ -37,6 +39,7 @@ export async function conversationCallLineFacts(
       connectionId: c.connectionId,
       model: c.model,
       callClass: c.callClass,
+      checkedSessionId: c.checkedSessionId,
       callKey: c.callKey,
       agentId: c.agentId,
     })

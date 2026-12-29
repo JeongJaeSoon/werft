@@ -2,6 +2,7 @@ export * from "./achievements.ts";
 export * from "./admission-sets.ts";
 export * from "./agent-github.ts";
 export * from "./answer.ts";
+export * from "./answer-checks.ts";
 export * from "./api-connections.ts";
 export * from "./checkpoints.ts";
 export * from "./control.ts";

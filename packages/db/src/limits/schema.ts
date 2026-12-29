@@ -882,6 +882,9 @@ export const conversationCalls = pgTable(
     conversationTurnId: uuid(
       "conversation_turn_id",
     ).$type<ConversationTurnId>(),
+    // The session whose answer the call checks (answer_checks). Null on every
+    // other call. No foreign key: the cost stays when the session is deleted.
+    checkedSessionId: uuid("checked_session_id"),
   },
   (table) => [
     uniqueIndex("conversation_calls_token_uniq").on(table.tokenHash),

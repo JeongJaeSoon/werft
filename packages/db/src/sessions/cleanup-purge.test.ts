@@ -307,6 +307,12 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO session_progress_notes (session_id, turn_sequence, now)
     VALUES (${id}, 1, ${words})`);
   await db.execute(sql`
+    INSERT INTO answer_checks (turn_id, session_id, outcome, mismatches,
+      checked_at)
+    VALUES (${turnId}, ${id}, 'differs', ${JSON.stringify([
+      { kind: "no_record", quote: words, tool_calls: [] },
+    ])}::jsonb, now())`);
+  await db.execute(sql`
     INSERT INTO session_unread_files (session_id, file_id, reason)
     VALUES (${id}, 'F0KEPT', 'too_large')`);
   await db.execute(sql`

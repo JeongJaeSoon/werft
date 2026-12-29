@@ -275,9 +275,13 @@ export const NO_CONVERSATION = {
 } as const satisfies Record<keyof ConversationCallPlace, null>;
 
 /** What a call is for: a conversation, or none of them. */
-export type ConversationCallFor =
+export type ConversationCallFor = (
   | ConversationCallPlace
-  | typeof NO_CONVERSATION;
+  | typeof NO_CONVERSATION
+) & {
+  /** The session whose answer the call checks. */
+  checkedSessionId?: string;
+};
 
 export type ConversationCallIssueInput = ConversationCallFor & {
   callId: ConversationCallId;

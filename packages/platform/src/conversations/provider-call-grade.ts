@@ -19,6 +19,8 @@ export type ProviderCallGradeMaterial =
       callClass: ConversationCallClass | null;
       /** An m2 call's turn as its queue row reads; null for none. */
       priorityClass: ConversationTurnPriorityClass | null;
+      /** It checks a session's answer, which is out by then. */
+      checksAnswer?: boolean;
     };
 
 /**
@@ -28,7 +30,7 @@ export type ProviderCallGradeMaterial =
  * turn, a turn the agent took up from posts nobody addressed to it, one that
  * woke on a schedule nobody waits on, a session call between an attempt's
  * turns (the engine answering on its own, nobody waiting on it), and the
- * judgment and summary calls. What cannot be told is first, so a person is
+ * judgment, summary and answer check calls. What cannot be told is first, so a person is
  * never put behind for it: a session call before its attempt's first turn
  * ended among them. It sits here, not in limits, since limits knows no
  * caller.
@@ -41,7 +43,11 @@ export function providerCallGrade(
     if (turn === null) return material.attemptEndedTurn ? "second" : "first";
     return turn.sentByPerson || turn.fromPersonMessage ? "first" : "second";
   }
-  if (material.callClass === "m1" || material.callClass === "summary") {
+  if (
+    material.checksAnswer ||
+    material.callClass === "m1" ||
+    material.callClass === "summary"
+  ) {
     return "second";
   }
   return material.callClass === "m2" &&

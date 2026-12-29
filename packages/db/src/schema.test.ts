@@ -113,6 +113,7 @@ describe("database schema", () => {
       "agent_workspace_mcp_servers",
       "agent_workspace_mcp_servers_off",
       "agents",
+      "answer_checks",
       "api_connection_fields",
       "api_connection_hosts",
       "api_connection_keys",

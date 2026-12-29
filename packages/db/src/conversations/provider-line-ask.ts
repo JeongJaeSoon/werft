@@ -153,8 +153,8 @@ export async function askProviderLineFor(
 /**
  * A one-call conversation call in the line, in its grade
  * (providerCallGradeOf), as one row of its key, so its caller's next
- * attempt finds the place the first stood in. A call of no class, as an
- * image from before the class was kept issues, stands in no line. One no
+ * attempt finds the place the first stood in. A call of no class stands in
+ * no line, unless it checks a session's answer. One no
  * wait lets through goes as it always went: its caller waits out the
  * provider's 429s and drops no judgment for it.
  */
@@ -169,7 +169,9 @@ async function conversationCallAsks(
     asker.conversationCallTokenHash,
   );
   // No such call: the grant's own check refuses it.
-  if (!call || call.callClass === null) return { go: true };
+  if (!call || (call.callClass === null && call.checkedSessionId === null)) {
+    return { go: true };
+  }
   const grade = await providerCallGradeOf(db, { conversationCallId: call.id });
   const answer = await askProviderLine(db, {
     connectionId: call.connectionId,

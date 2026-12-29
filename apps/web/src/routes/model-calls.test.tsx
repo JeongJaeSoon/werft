@@ -1154,7 +1154,12 @@ describe("모델 호출 탭의 주소", () => {
     expect(modelCallsSearch(searchOfPicks(picks))).toEqual(search);
     expect(filtersOf(picks)).toEqual({
       result: ["busy"],
-      kind: ["session", "session_title", "achievement_judgment"],
+      kind: [
+        "session",
+        "session_title",
+        "achievement_judgment",
+        "answer_check",
+      ],
       session_id: SESSION,
       q: "결제",
     });
