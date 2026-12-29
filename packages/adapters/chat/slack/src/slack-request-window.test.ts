@@ -242,18 +242,20 @@ describe("the window a permission request is answered in", () => {
     },
   );
 
-  // As JSON, one of these takes three bytes or more, or is written as two or six.
+  // As JSON, one of these takes three bytes or more, or is written as two or
+  // six. Each is more than the window holds; a control character is shown as
+  // the five of `\u{1}`.
   test.each([
-    ["Hangul", "가"],
-    ["line ends", "\n"],
-    ["quotes", '"'],
-    ["control characters", "\u0001"],
-    ["emoji", "🙂"],
-    ["plain letters", "x"],
+    ["Hangul", "가", 210_000],
+    ["line ends", "\n", 210_000],
+    ["quotes", '"', 210_000],
+    ["control characters", "\u0001", 42_000],
+    ["emoji", "🙂", 210_000],
+    ["plain letters", "x", 210_000],
   ])(
     "is within what Slack takes in one view, however long the input: %s",
-    (_, one) => {
-      const long = `a${one.repeat(300_000)}b`;
+    (_, one, times) => {
+      const long = `a${one.repeat(times)}b`;
       const inputs = [
         asked("Write", { file_path: "a.md", content: long }),
         asked("Bash", { command: long }),
