@@ -30,7 +30,8 @@
 #                                              write a one-time link that creates the first owner (that
 #                                              address only) to <file>, new and 0600; only while no owner
 #                                              exists; prints the file and the expiry; again replaces it
-#   scripts/test-ops.sh backup [--stop]         stop admissions and writers, scripts/backup.sh, reopen
+#   scripts/test-ops.sh backup [--stop]         stop admissions and writers, scripts/backup.sh, start
+#                                              again those of them that ran
 #                                              (--stop: leave them stopped, before a planned restart)
 #   scripts/test-ops.sh restore-drill <backup-dir> [--bucket <new-empty-bucket>] [--port-base 25432] [--keep]
 #       [--allow-missing-deletions]            restore into a new project (and on s3 the new bucket), verify,
@@ -910,6 +911,16 @@ reopen() {
   start_apps --no-recreate --no-deps
 }
 
+# After a backup: only those of the stopped apps that ran before it, so it
+# turns nothing on or off. --no-deps keeps compose from starting anything else.
+reopen_running() {
+  [ "$#" -gt 0 ] || return 0
+  log "reopening: $*"
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate --no-deps "$@" \
+    || start_failed "$@"
+  log "readyz: $(readyz)"
+}
+
 # Back to the release current.json names, after an upgrade stopped short:
 # its images, not the target's, so a service the installation has no
 # container for yet is not made from the release that was refused.
@@ -1393,7 +1404,7 @@ setup_link() {
 }
 
 backup() {
-  local bucket port
+  local bucket port running service was_running=()
   take_lock
   load_current
   render
@@ -1408,7 +1419,12 @@ backup() {
   if [ "$STOP" = 1 ]; then
     log "backup: writers stay stopped (--stop); after the restart, run reseed with this backup"
   else
-    CLEANUPS+=(reopen)
+    running="$(ops_compose ps --services --status running --status restarting)" \
+      || die "docker compose ps failed; cannot tell what to start again after the backup, so nothing was stopped"
+    for service in api slack scheduler reconciler maintenance; do
+      if grep -qxF "$service" <<<"$running"; then was_running+=("$service"); fi
+    done
+    CLEANUPS+=("reopen_running ${was_running[*]-}")
   fi
   stop_writers
   if [ "$STORE" = s3 ]; then
