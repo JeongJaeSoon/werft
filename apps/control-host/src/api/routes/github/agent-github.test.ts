@@ -58,6 +58,7 @@ function appWith(
   const writes: boolean[] = [];
   const store: AgentGitHubStore = {
     settings: () => Promise.resolve(null),
+    pushBlockReason: () => Promise.resolve(null),
     repositoryCeiling: () => Promise.resolve(null),
     repositoryNames: () => Promise.resolve(new Map()),
     async enabled(_workspaceId, agentId) {
