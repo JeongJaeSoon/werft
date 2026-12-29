@@ -227,11 +227,9 @@ const policy = (
       relationTo: async (_workspaceId, _agentId, userId) =>
         (over.managers ?? [MANAGER]).includes(userId)
           ? "manager"
-          : userId === TEAMMATE
+          : [TEAMMATE, ADDED].includes(userId)
             ? "team_member"
-            : userId === ADDED
-              ? "team_viewer"
-              : null,
+            : null,
     },
     sessions: {
       visibleTo: async () => true,
@@ -311,8 +309,11 @@ const INSIDE = (Object.keys(READERS) as Reader[]).filter(
   (reader) => !reader.includes("outside"),
 );
 const MANAGERS: Reader[] = ["manager alone", "owner alone"];
-const MANAGING_TEAM: Reader[] = ["managing team alone", ...MANAGERS];
-const TEAMS: Reader[] = ["added team alone", ...MANAGING_TEAM];
+const TEAMS: Reader[] = [
+  "added team alone",
+  "managing team alone",
+  ...MANAGERS,
+];
 const OPENS = INSIDE.filter((reader) => !reader.includes("not all"));
 const EVERYONE = Object.keys(READERS) as Reader[];
 
@@ -340,23 +341,23 @@ const FIELDS: Record<string, readonly Reader[]> = {
   "connections.tools.tools.*": TEAMS,
   "network.refused_here": OPENS,
   "network.refused_here.*": OPENS,
-  "network.allowed.public_web_read": MANAGING_TEAM,
-  "network.allowed.addresses": MANAGING_TEAM,
-  "network.allowed.addresses.*": MANAGING_TEAM,
-  "network.allowed.blocked": MANAGING_TEAM,
-  "network.allowed.blocked.*": MANAGING_TEAM,
+  "network.allowed.public_web_read": TEAMS,
+  "network.allowed.addresses": TEAMS,
+  "network.allowed.addresses.*": TEAMS,
+  "network.allowed.blocked": TEAMS,
+  "network.allowed.blocked.*": TEAMS,
   "packages.release_age_days": INSIDE,
   "packages.refused_here": OPENS,
   "packages.refused_here.*": OPENS,
   "secrets.note": MANAGERS,
   "secrets.secrets": MANAGERS,
   "secrets.secrets.*": MANAGERS,
-  "budget.limit_usd": MANAGING_TEAM,
-  "budget.spent_usd": MANAGING_TEAM,
-  "budget.held_usd": MANAGING_TEAM,
-  "budget.month_from": MANAGING_TEAM,
-  "budget.time_zone": MANAGING_TEAM,
-  "budget.work_you_start_yourself": MANAGING_TEAM,
+  "budget.limit_usd": TEAMS,
+  "budget.spent_usd": TEAMS,
+  "budget.held_usd": TEAMS,
+  "budget.month_from": TEAMS,
+  "budget.time_zone": TEAMS,
+  "budget.work_you_start_yourself": TEAMS,
   "approvals.requests": OPENS,
   "approvals.requests.*": OPENS,
   "waits.waits": OPENS,
@@ -408,8 +409,8 @@ const WORDS: Record<string, readonly Reader[]> = {
   "acme/waited": OPENS,
   "session-1": OPENS,
   "paused-because": OPENS,
-  "api.linear.app": MANAGING_TEAM,
-  "blocked.example": MANAGING_TEAM,
+  "api.linear.app": TEAMS,
+  "blocked.example": TEAMS,
   STRIPE_KEY: MANAGERS,
   "keys.example": MANAGERS,
   "Stripe live": MANAGERS,
@@ -665,7 +666,7 @@ describe("[보안] who is told what of an agent's standing", () => {
           who: expect.any(String),
           where: expect.stringContaining("https://werft.example/agents/"),
         });
-        expect("limit_usd" in told).toBe(MANAGING_TEAM.includes(reader));
+        expect("limit_usd" in told).toBe(TEAMS.includes(reader));
         expect((await get()).attention).toContainEqual(
           expect.objectContaining({ message: told.reason }),
         );
