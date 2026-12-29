@@ -78,15 +78,19 @@ function egressGrant(
   };
 }
 
-// Fenced in, but the turn the attempt was handed last was stopped, or its
-// session was for good: the one answer both egress checks give for it.
+// Fenced in, but the turn the attempt was handed last was stopped, its
+// session was for good, or its worker is to save and go: the one answer both
+// egress checks give for it.
 function turnStoppedRefusal(
   purpose: EgressPurpose,
   lastTurn: LastHandedTurn,
   owner: { session: SessionRow; attempt: AttemptRow },
 ): EgressAuthorization | null {
   const { sourceDeletedAt } = owner.session;
-  if (!egressStopped(purpose, { lastTurn, sourceDeletedAt })) return null;
+  const { stopAskedAt } = owner.attempt;
+  if (!egressStopped(purpose, { lastTurn, sourceDeletedAt, stopAskedAt })) {
+    return null;
+  }
   return {
     outcome: "turn_stopped",
     sessionId: owner.session.id,
