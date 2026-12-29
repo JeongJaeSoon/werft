@@ -94,6 +94,7 @@ function egress(
       recorded.push(record);
       return record.id;
     },
+    async noteTools() {},
     async recordCall(record) {
       if (options.failCall) throw new Error("db down");
       if (options.fenced) return "fenced";

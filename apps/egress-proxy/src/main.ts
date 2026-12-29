@@ -20,6 +20,7 @@ import type { EgressGrant } from "./credential-grant.ts";
 import {
   createDenialReporter,
   createMcpServerRefusalReporter,
+  createMcpToolListReporter,
   type EgressDenial,
   type McpServerRefusal,
 } from "./denial-report.ts";
@@ -62,6 +63,7 @@ import {
 } from "./request-bodies.ts";
 import { startRequestEnds } from "./request-ends.ts";
 import { sourceDigest } from "./source.ts";
+import type { McpToolList } from "./tool-list-report.ts";
 
 const MIB = 1024 * 1024;
 /** How long a stop waits for the last log lines to reach the api. */
@@ -182,6 +184,11 @@ export async function main(
       ? {}
       : {
           reportMcpServerRefusal: createMcpServerRefusalReporter({
+            authorizerUrl: config.credential.authorizerUrl,
+            token: config.credential.authorizerToken,
+            logger,
+          }),
+          reportMcpToolList: createMcpToolListReporter({
             authorizerUrl: config.credential.authorizerUrl,
             token: config.credential.authorizerToken,
             logger,
@@ -355,6 +362,7 @@ export function listenerOptions(
     packages?: Awaited<ReturnType<typeof packageSecurity>>["routes"];
     reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
     reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
+    reportMcpToolList?: (list: McpToolList) => void;
   },
 ): { forward: EgressProxyOptions; credential: CredentialProxyOptions | null } {
   const { logger, rooms } = parts;
@@ -412,6 +420,9 @@ export function listenerOptions(
     ...(parts.reportMcpServerRefusal === undefined
       ? {}
       : { reportMcpServerRefusal: parts.reportMcpServerRefusal }),
+    ...(parts.reportMcpToolList === undefined
+      ? {}
+      : { reportMcpToolList: parts.reportMcpToolList }),
     ...(parts.reportDenial === undefined
       ? {}
       : { reportDenial: parts.reportDenial }),

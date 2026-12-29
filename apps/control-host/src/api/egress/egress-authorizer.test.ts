@@ -2537,6 +2537,69 @@ describe("egress authorizer: an MCP server's own refusal", () => {
   });
 });
 
+describe("egress authorizer: the tools an MCP server listed to a session", () => {
+  const PATH = "/mcp-tool-lists";
+  const report = () => ({
+    token: `wet_${crypto.randomUUID()}`,
+    server: "linear",
+    account: crypto.randomUUID(),
+    tools: [{ name: "create_issue", readOnly: false }],
+  });
+
+  test("a list goes to the gateway as sent, one of more than 16 KiB too", async () => {
+    const seen: unknown[] = [];
+    authorize = createEgressAuthorizer({
+      gateway: {
+        ...gateway,
+        recordMcpToolList: async (list) => {
+          seen.push(list);
+          return "noted";
+        },
+      },
+      logger: createLogger({ sinks: [] }),
+      token: AUTHORIZER_TOKEN,
+    });
+    const long = {
+      ...report(),
+      part: "docs",
+      tools: Array.from({ length: 600 }, (_, n) => ({
+        name: `tool_${n}`,
+        readOnly: true,
+      })),
+    };
+    expect(JSON.stringify(long).length).toBeGreaterThan(16 * 1024);
+    for (const sent of [report(), long]) {
+      expect((await ask(sent, { path: PATH })).status).toBe(200);
+      expect(seen.pop()).toEqual(sent);
+    }
+
+    const refused: [unknown, number][] = [
+      [{ ...report(), server: "a__b" }, 400],
+      [{ ...report(), session_id: crypto.randomUUID() }, 400],
+      [
+        {
+          ...report(),
+          tools: [{ name: "a", readOnly: true, description: "text" }],
+        },
+        400,
+      ],
+      ["not json", 400],
+      [{ ...report(), account: "x".repeat(70 * 1024) }, 413],
+    ];
+    for (const [bad, status] of refused) {
+      expect((await ask(bad, { path: PATH })).status).toBe(status);
+    }
+    expect(
+      (await ask(report(), { path: PATH, bearer: crypto.randomUUID() })).status,
+    ).toBe(401);
+    expect(seen).toEqual([]);
+  });
+
+  test("on the gateway, a token no attempt holds is refused", async () => {
+    expect((await ask(report(), { path: PATH })).status).toBe(401);
+  });
+});
+
 describe("the budget account an open holds its call on", () => {
   const reserve = {
     model: "claude-opus-5",

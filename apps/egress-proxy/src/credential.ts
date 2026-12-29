@@ -176,6 +176,7 @@ import {
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
+import { createToolListReader, type McpToolList } from "./tool-list-report.ts";
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
@@ -343,6 +344,8 @@ export type CredentialProxyOptions = {
   reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
   reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
+  /** Where the tools a workspace MCP server listed are reported; nowhere when absent. */
+  reportMcpToolList?: (list: McpToolList) => void;
   /** Where a model call refused for its web search tool is reported; nowhere when absent. */
   reportDenial?: (denial: EgressDenial) => void;
   port?: number;
@@ -617,6 +620,9 @@ export function startCredentialProxy(
     reply,
     send,
   });
+  const toolLists =
+    options.reportMcpToolList &&
+    createToolListReader(options.reportMcpToolList);
   const packageReads = createPackageReads(
     { logger, releaseTimes: new ReleaseTimes(), reply, send },
     {
@@ -694,8 +700,12 @@ export function startCredentialProxy(
     since?: ExchangeSince,
     // The packages route's word with the authorizer on the session.
     packageOf?: PackageSession,
-    // Told of an MCP server's own 401 or 403.
-    onMcpRefused?: (status: 401 | 403) => void,
+    // The MCP call this is: told of its server's own 401 or 403, and what it
+    // listed is read for the report.
+    mcp?: McpCall & {
+      refused: (status: 401 | 403) => void;
+      at: Omit<McpToolList, "account" | "tools">;
+    },
   ): Promise<Response> {
     const who = {
       purpose: route.purpose,
@@ -806,7 +816,7 @@ export function startCredentialProxy(
           { ...ledger, open: async () => null },
           since,
           packageOf,
-          onMcpRefused,
+          mcp,
         );
       }
       const headers = upstreamRequestHeaders(request.headers, grant);
@@ -1019,7 +1029,7 @@ export function startCredentialProxy(
     if (route.purpose === "mcp") {
       // A built-in server's answer is the API's own, not the server's.
       if (!grant.builtin && [401, 403].includes(response.status)) {
-        onMcpRefused?.(response.status as 401 | 403);
+        mcp?.refused(response.status as 401 | 403);
       }
       // No challenge is the worker's to answer.
       if (response.status === 401 && !grant.builtin)
@@ -1062,7 +1072,21 @@ export function startCredentialProxy(
         ),
       ) ?? null;
     if (!modelCall) {
-      return new Response(guarded, { status: response.status, headers });
+      const { account, builtin } = grant;
+      const body =
+        mcp?.method === "tools/list" && guarded && account && !builtin
+          ? toolLists?.(
+              { ...mcp.at, account },
+              sent,
+              {
+                body: guarded,
+                contentType: response.headers.get("content-type"),
+              },
+              signal,
+            )
+          : undefined;
+      const init = { status: response.status, headers };
+      return new Response(body ?? guarded, init);
     }
     const meter = usageMeter(response.headers.get("content-type"), {
       requestModel: route.purpose === "judgment",
@@ -1416,13 +1440,22 @@ export function startCredentialProxy(
             ...line,
             ...waits,
           });
-        const mcpRefusal = (rpc: McpCall) => (status: 401 | 403) =>
-          options.reportMcpServerRefusal?.({
+        const { server: mcpServer = "", part } = route;
+        const mcpOf = (rpc: McpCall) => ({
+          ...rpc,
+          at: {
             token,
-            server: route.server ?? "",
-            ...rpc,
-            status,
-          });
+            server: mcpServer,
+            ...(part === undefined ? {} : { part }),
+          },
+          refused: (status: 401 | 403) =>
+            options.reportMcpServerRefusal?.({
+              token,
+              server: mcpServer,
+              ...rpc,
+              status,
+            }),
+        });
         const clock = holdClock(ends, (ms) => untilEnded(Bun.sleep(ms), ends));
         const asker = `${purpose} ${token}`;
         const outage = { ...clock, outages, asker, backoffMs };
@@ -1523,7 +1556,7 @@ export function startCredentialProxy(
                 undefined,
                 undefined,
                 undefined,
-                mcpRefusal(rpc),
+                mcpOf(rpc),
               ),
           });
           if (next instanceof Response) {
@@ -1665,7 +1698,9 @@ export function startCredentialProxy(
             route.purpose === "packages"
               ? packageSession(token, grant, exchangeId, ends)
               : undefined,
-            mcpRefusal(question.rpc as McpCall),
+            route.purpose === "mcp"
+              ? mcpOf(question.rpc as McpCall)
+              : undefined,
           );
         // The API went away between the grant and the call, none of which was
         // written: it goes on a grant asked for now, or not at all. A
