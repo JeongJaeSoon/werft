@@ -59,7 +59,6 @@ const row = (
   repositories: ["docs"],
   features: { ...GITHUB_FEATURES_NONE },
   actionsAllow: [],
-  startRepositoryId: "docs",
   pushAttached: null,
   revision: 3,
   updatedBy: null,
@@ -91,7 +90,6 @@ describe("with no settings row, every reader answers as before", () => {
     expect(newSessionGitHubPolicy(null, undefined)).toEqual({
       source: "release",
       settings: null,
-      startRepositoryId: null,
       agentSettingsRevision: null,
       currentRepositories: null,
       startActionsAllow: null,
@@ -196,21 +194,11 @@ describe("with no settings row, every reader answers as before", () => {
 describe("an `agent` session", () => {
   test("a row moves new sessions off the pin and starts them without a repository", () => {
     const policy = newSessionGitHubPolicy(row(), SETTINGS);
-    expect(policy).toMatchObject({
-      source: "agent",
-      startRepositoryId: "docs",
-      agentSettingsRevision: 3,
-    });
-    // The row's start repository is still read, but no longer starts a session.
+    expect(policy).toMatchObject({ source: "agent", agentSettingsRevision: 3 });
     expect(startRepositoryOf(undefined, policy, "app")).toBeNull();
     expect(startRepositoryOf(null, policy, "app")).toBeNull();
     // A repository the caller names is still the session's own.
     expect(startRepositoryOf("app", policy, "app")).toBe("app");
-    const none = newSessionGitHubPolicy(
-      row({ startRepositoryId: null }),
-      SETTINGS,
-    );
-    expect(startRepositoryOf(undefined, none, "app")).toBeNull();
   });
 
   test.each([
@@ -259,38 +247,26 @@ describe("an `agent` session", () => {
   });
 
   test.each([
-    // A session of an agent with a row starts without a repository, so neither
-    // its start repository, its list nor the ceiling can stop it.
+    // A session of an agent with a row starts without a repository, so
+    // neither its list nor the ceiling can stop it.
     {
-      name: "start repository on the list, in the ceiling",
+      name: "the list inside the ceiling",
       agent: row(),
       ceiling: ceilingOf("docs"),
       starts: true,
     },
     {
-      name: "start repository off the ceiling",
+      name: "the list off the ceiling",
       agent: row(),
       ceiling: ceilingOf("app"),
       starts: true,
     },
     { name: "no ceiling", agent: row(), ceiling: null, starts: true },
     {
-      name: "start repository off the agent's list",
-      agent: row({ repositories: ["app"] }),
-      ceiling: ceilingOf("docs"),
-      starts: true,
-    },
-    {
       name: "a row this image cannot read",
       agent: row({ repositories: "a later shape" }),
       ceiling: ceilingOf("docs"),
       starts: false,
-    },
-    {
-      name: "no start repository",
-      agent: row({ startRepositoryId: null }),
-      ceiling: null,
-      starts: true,
     },
   ])("Slack's start check: $name", ({ agent, ceiling, starts }) => {
     const release = {

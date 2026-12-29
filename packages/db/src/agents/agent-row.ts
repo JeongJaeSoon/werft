@@ -1,9 +1,9 @@
 import type { Agent } from "@werft-ai/contracts";
 import { type SQLWrapper, sql } from "drizzle-orm";
 import { agentAdminTeams, agents, memberTeams } from "../schema.ts";
+import { readReason } from "../schema-shared.ts";
 import { characterOf } from "./agent-character.ts";
-
-type AgentRow = typeof agents.$inferSelect;
+import type { AgentRow } from "./live-columns.ts";
 
 /** The managing team's name beside an agents row; a deleted team keeps its name. */
 export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
@@ -30,6 +30,16 @@ export const audienceTeams = sql<
 export const emergencyStopperName = sql<string | null>`(
   SELECT u.display_name FROM users u
   WHERE u.id = ${agents.emergencyStoppedBy})`;
+
+/** The settings saved but not applied, and why, or null when there are none. */
+export const draftOf = (row: AgentRow) =>
+  row.draftVersionId === null || row.draftConnectionId === null
+    ? null
+    : {
+        version_id: row.draftVersionId,
+        connection_id: row.draftConnectionId,
+        failure: row.draftFailure && readReason(row.draftFailure),
+      };
 
 export function agentOf(
   row: AgentRow,
@@ -65,13 +75,11 @@ export function agentOf(
     awaiting_budget: awaiting,
     active_settings_id: row.activeReleaseId,
     activation_revision: row.activationRevision,
-    auto_model_migration: false,
     packages_enabled: row.packagesEnabled,
     security_level: row.securityLevel as Agent["security_level"],
     docker_policy: row.dockerPolicy as Agent["docker_policy"],
     agent_account_public_channels: row.agentAccountPublicChannels,
     dm_enabled: row.dmEnabled,
-    model_migration_failure: null,
     without_manager: ownerless,
     without_manager_since: row.ownerlessSince?.toISOString() ?? null,
     created_by: row.createdBy,

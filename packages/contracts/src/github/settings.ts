@@ -15,7 +15,6 @@ import {
   GITHUB_CEILING_DEFAULT,
   type GitHubCeiling,
   githubCeilingSchema,
-  pullRequestSettingsSchema,
 } from "./github-settings.ts";
 
 const workspace = { scope: "workspace", change: "workspace.manage" } as const;
@@ -107,18 +106,6 @@ export const GITHUB_SETTINGS = defineSettings({
       columns: ["user_link_connection_id"],
     },
     move: { file: false, why: "this_installation" },
-  },
-  github_pull_request: {
-    ...workspace,
-    schema: pullRequestSettingsSchema.nullable(),
-    default: null,
-    applies: "now",
-    receipt: null,
-    store: {
-      table: "github_workspace_settings",
-      columns: ["pull_request", "pull_request_revision"],
-    },
-    move: { file: false, why: "retired", ticket: "94S-3817" },
   },
   github_webhook_address: {
     schema: z.string().nullable(),

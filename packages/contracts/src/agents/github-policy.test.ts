@@ -49,7 +49,6 @@ const ROW: AgentGitHubSettingsRow = {
   repositories: ["infra"],
   features: { ...PIN.features, actions: false },
   actionsAllow: [{ workflow: "ci.yml" }],
-  startRepositoryId: "infra",
   pushAttached: null,
   revision: 4,
   updatedBy: null,
@@ -71,7 +70,6 @@ function policy(
   },
 ): EffectiveGitHubPolicy {
   return {
-    startRepositoryId: null,
     agentSettingsRevision: null,
     currentRepositories: null,
     startActionsAllow: null,
@@ -127,7 +125,6 @@ describe("effectiveGitHubPolicy", () => {
       policy({
         source: "agent",
         settings: SETTINGS,
-        startRepositoryId: "infra",
         agentSettingsRevision: 4,
       }),
     ],
@@ -141,7 +138,7 @@ describe("effectiveGitHubPolicy", () => {
       {
         source: "agent",
         releasePin: null,
-        agentRow: { ...ROW, repositories: [], startRepositoryId: null },
+        agentRow: { ...ROW, repositories: [] },
       },
       policy({
         source: "agent",
@@ -403,7 +400,6 @@ describe("an agent session with a start snapshot", () => {
     repositories: ["c", "d", "a"],
     features: ALL_ON,
     actionsAllow: [{ workflow: "release.yml" }],
-    startRepositoryId: null,
     pushAttached: null,
     revision: 5,
     updatedBy: PERSON,
@@ -762,9 +758,7 @@ describe("newSessionGitHubPolicy", () => {
   });
 
   test("a row makes the session the agent's", () => {
-    const read = newSessionGitHubPolicy(ROW, PIN);
-    expect(read.source).toBe("agent");
-    expect(read.startRepositoryId).toBe("infra");
+    expect(newSessionGitHubPolicy(ROW, PIN).source).toBe("agent");
   });
 });
 

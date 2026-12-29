@@ -3,7 +3,6 @@ import { type JSX, useEffect, useRef, useState } from "react";
 
 import type { ToolSort, ToolsFilterMessages } from "./messages.ts";
 import type { UsageTool } from "./tools.ts";
-import { type UsageFilterPick, UsagePick } from "./usage-filters.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 const SORTS: readonly ToolSort[] = ["calls", "failed", "time", "slow"];
@@ -42,8 +41,6 @@ export interface ToolsFilterProps {
   readonly onSortChange: (sort: ToolSort) => void;
   /** Called with the search text once typing stops. */
   readonly onQueryChange: (query: string) => void;
-  /** The one agent whose calls are counted; without it there is no pick. */
-  readonly agent?: UsageFilterPick | undefined;
   readonly messages?: Partial<ToolsFilterMessages> | undefined;
 }
 
@@ -51,7 +48,6 @@ export function ToolsFilter({
   sort,
   onSortChange,
   onQueryChange,
-  agent,
   messages: override,
 }: ToolsFilterProps): JSX.Element {
   const { messages } = useOperationsMessages("toolsFilter", override);
@@ -80,16 +76,7 @@ export function ToolsFilter({
         }}
         wrapperClassName="max-w-none flex-[1_1_100%] sm:w-60 sm:flex-none"
       />
-      {agent === undefined ? null : (
-        <UsagePick
-          label={messages.agent}
-          all={messages.allAgents}
-          unlisted={messages.unlistedAgent}
-          {...agent}
-          className="w-full sm:w-48"
-        />
-      )}
-      <div className="w-full min-w-0 sm:w-48 [&>[data-slot=native-select-wrapper]]:w-full">
+      <div className="min-w-0 flex-1 sm:w-48 sm:flex-none [&>[data-slot=native-select-wrapper]]:w-full">
         <NativeSelect
           aria-label={messages.sort}
           value={sort}

@@ -597,7 +597,7 @@ describe("a batch's fold", () => {
         judge: async () => judgment(line),
         catchUp: async () => ({
           outcome: "not_caught_up",
-          reason: "no_active_release",
+          reason: "no_active_settings",
         }),
       },
       store: {

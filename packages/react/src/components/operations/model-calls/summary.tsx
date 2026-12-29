@@ -1,17 +1,18 @@
-import { MODEL_CALL_RESULT_VALUES } from "@werft-ai/contracts";
 import {
   cn,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Skeleton,
-  StatValue,
+  StatText,
   TOUCH_CLASS,
 } from "@werft-ai/ui";
-import { ChevronDown, ChevronRight, CircleHelp } from "lucide-react";
+import { ChevronRight, CircleHelp } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
 import type { Locale } from "../../../messages/index.ts";
+import { FIGURE_GRID, UsageFigure } from "../usage-figures.tsx";
+import { UsageMeter } from "../usage-meter.tsx";
 import {
   allTokens,
   type CallConnection,
@@ -29,292 +30,120 @@ import {
   whenWords,
   wholeNumber,
 } from "./format.ts";
-import {
-  type CallFigures,
-  TOKEN_KINDS,
-  tokenName,
-  WITHIN_95_COLOR,
-} from "./graph-views.ts";
+import type { CallFigures } from "./graph-views.ts";
 import {
   CARD,
   ConnectionDot,
-  colorOf,
-  FIRST_COLOR,
   LINE_BUTTON,
-  LINK_BUTTON,
-  Swatch,
   useCallsMessages,
 } from "./marks.tsx";
-import type { CallsView, ModelCallsMessages } from "./messages.ts";
+import type { ModelCallsMessages } from "./messages.ts";
 
-export interface CallSummaryProps {
+export interface CallFiguresRowProps {
   /** All the figures of what is listed; undefined while read. */
   readonly shown: CallFigures | undefined;
   /** The calls kept by every filter but the result's, by their result. */
   readonly results: CallFigures["results"];
-  /** The median of the whole time; undefined while read. */
-  readonly tookP50Ms: number | null | undefined;
-  /** What the figures are made of shows under them. */
-  readonly detailed: boolean;
-  readonly onDetailedChange: (detailed: boolean) => void;
-  readonly onView: (view: CallsView) => void;
   /** Keeps the failed calls; undefined where they are kept now. */
   readonly onFailed?: (() => void) | undefined;
   /** In place of the figures when they could not be read. */
   readonly error?: ReactNode;
-  /** Undefined while read. */
-  readonly connections: readonly CallConnection[] | undefined;
-  readonly connectionsError?: ReactNode;
-  readonly picked: readonly string[];
-  readonly onPick: (connection: string) => void;
-  readonly now: number;
 }
 
-/** Under the graph: three figures in one line, the connections in the next. */
-export function CallSummary({
+/** Over the graph: what came of the calls, a card each. */
+export function CallFiguresRow({
   shown,
   results,
-  tookP50Ms,
-  detailed,
-  onDetailedChange,
-  onView,
   onFailed,
   error,
-  connections,
-  connectionsError,
-  picked,
-  onPick,
-  now,
-}: CallSummaryProps): JSX.Element {
+}: CallFiguresRowProps): JSX.Element {
   const { m, locale } = useCallsMessages();
-  const madeId = useId();
+  if (error) return <div className={CARD}>{error}</div>;
   const failed = failedOf(results);
+  const share = shown && cacheShare(shown.tokens);
+  const within = shown?.first_response.p95_ms ?? null;
+  const figure = (value: string | undefined) =>
+    value === undefined ? (
+      <Skeleton
+        inline
+        decorative
+        width="calc(var(--spacing) * 16)"
+        height="1lh"
+      />
+    ) : (
+      <StatText>{value}</StatText>
+    );
   return (
-    <section data-slot="call-summary" aria-label={m.title} className={CARD}>
-      {error ?? (
-        <div className="grid grid-cols-3">
-          <Figure
-            name={m.successRate}
-            value={shown && percent(successRate(results))}
-            onPress={() => onView("calls")}
-          >
-            {failed > 0 && onFailed ? (
-              <button type="button" className={LINK_BUTTON} onClick={onFailed}>
-                {m.seeFailed(wholeNumber(failed))}
+    <section
+      data-slot="call-figures"
+      aria-label={m.title}
+      className="@container/figures min-w-0"
+    >
+      <div className={FIGURE_GRID[4]}>
+        <UsageFigure
+          label={m.successRate}
+          value={figure(shown && percent(successRate(results)))}
+          note={shown && m.callsWith(wholeNumber(callsOf(results)))}
+          more={
+            failed > 0 && onFailed ? (
+              <button type="button" onClick={onFailed}>
+                <span className="max-md:sr-only">
+                  {m.seeFailed(wholeNumber(failed))}
+                </span>
+                <span aria-hidden="true" className="md:hidden">
+                  {m.failedCount(wholeNumber(failed))}
+                </span>
               </button>
-            ) : null}
-          </Figure>
-          <Figure
-            name={m.cacheRate}
-            value={shown && percent(cacheShare(shown.tokens))}
-            onPress={() => onView("tokens")}
-          >
-            {shown && callsOf(shown.results) > 0 ? (
-              <span className="text-caption text-subtle-foreground">
-                {m.tokens(shortNumber(allTokens(shown.tokens)))}
-              </span>
-            ) : null}
-          </Figure>
-          <Figure
-            name={m.firstMedian}
-            value={shown && seconds(shown.first_response.p50_ms, locale)}
-            onPress={() => onView("speed")}
-          />
-        </div>
-      )}
-      {error === undefined && detailed ? (
-        <Made id={madeId} shown={shown} tookP50Ms={tookP50Ms} />
-      ) : null}
-      <div className="flex items-start gap-x-3 border-t max-md:flex-col max-md:items-stretch">
-        {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would need a visible legend */}
-        <div role="group" aria-label={m.connections} className="min-w-0 flex-1">
-          {connectionsError ?? (
-            <Connections
-              connections={connections}
-              picked={picked}
-              onPick={onPick}
-              now={now}
-            />
-          )}
-        </div>
-        {error === undefined ? (
-          <button
-            type="button"
-            aria-expanded={detailed}
-            aria-controls={detailed ? madeId : undefined}
-            onClick={() => onDetailedChange(!detailed)}
-            className={cn(
-              LINE_BUTTON,
-              "inline-flex min-h-11 flex-none items-center gap-1.5 whitespace-nowrap text-muted-foreground hover:text-foreground max-md:border-t",
-            )}
-          >
-            {detailed ? m.less : m.more}
-            <ChevronDown
-              aria-hidden="true"
-              className={cn("size-3.5", detailed && "rotate-180")}
-            />
-          </button>
-        ) : null}
+            ) : undefined
+          }
+        />
+        <UsageFigure
+          label={m.firstMedian}
+          value={figure(shown && seconds(shown.first_response.p50_ms, locale))}
+          note={
+            within === null ? undefined : m.mostWithin(seconds(within, locale))
+          }
+        />
+        <UsageFigure
+          label={m.tokensName}
+          value={figure(shown && shortNumber(allTokens(shown.tokens)))}
+          note={m.tokensNote}
+        />
+        <UsageFigure
+          label={m.cacheRate}
+          value={figure(shown && percent(cacheShare(shown.tokens)))}
+          chart={
+            share == null ? null : (
+              <UsageMeter value={share} max={1} label={m.cacheRate} />
+            )
+          }
+          note={m.cacheNote}
+        />
       </div>
     </section>
   );
 }
 
-interface Share {
-  readonly name: string;
-  readonly value: string;
-  /** Its part of the bar; a figure with none is of something else. */
-  readonly part?: { readonly size: number; readonly color: string };
+export interface CallConnectionsProps {
+  /** Undefined while read. */
+  readonly connections: readonly CallConnection[] | undefined;
+  /** In place of the connections when they could not be read. */
+  readonly error?: ReactNode;
+  readonly picked: readonly string[];
+  readonly onPick: (connection: string) => void;
+  readonly now: number;
 }
 
-/** What each figure is made of, under it; on a phone, one after another by name. */
-function Made({
-  id,
-  shown,
-  tookP50Ms,
-}: {
-  readonly id: string;
-  readonly shown: CallFigures | undefined;
-  readonly tookP50Ms: number | null | undefined;
-}) {
-  const { m, locale } = useCallsMessages();
-  const time = (ms: number | null | undefined) =>
-    ms === undefined ? "" : seconds(ms, locale);
-  const { p50_ms: median, p95_ms: within } = shown?.first_response ?? {
-    p50_ms: null,
-    p95_ms: null,
-  };
-  const groups: readonly { name: string; shares: readonly Share[] }[] = [
-    {
-      name: m.successRate,
-      shares: MODEL_CALL_RESULT_VALUES.flatMap((result) => {
-        const calls = shown?.results[result] ?? 0;
-        return calls === 0
-          ? []
-          : [
-              {
-                name: m.results[result],
-                value: wholeNumber(calls),
-                part: { size: calls, color: colorOf(result) },
-              },
-            ];
-      }),
-    },
-    {
-      name: m.cacheRate,
-      shares: TOKEN_KINDS.map(({ kind, color }) => ({
-        name: tokenName(m, kind),
-        value: shown ? shortNumber(shown.tokens[kind]) : "",
-        part: { size: shown?.tokens[kind] ?? 0, color },
-      })),
-    },
-    {
-      name: m.firstMedian,
-      shares: [
-        {
-          name: m.median,
-          value: shown ? time(median) : "",
-          part: { size: median ?? 0, color: FIRST_COLOR },
-        },
-        {
-          name: m.within95,
-          value: shown ? time(within) : "",
-          part: {
-            size: Math.max(0, (within ?? 0) - (median ?? 0)),
-            color: WITHIN_95_COLOR,
-          },
-        },
-        { name: m.tookMedian, value: time(tookP50Ms) },
-      ],
-    },
-  ];
-  return (
-    <div
-      id={id}
-      data-slot="call-figures"
-      className="grid grid-cols-3 pt-1 pb-4 max-md:grid-cols-1 max-md:border-t"
-    >
-      {groups.map(({ name, shares }) => (
-        <div
-          key={name}
-          className="min-w-0 not-first:ml-4 not-first:border-l not-first:pl-4 max-md:pt-3 max-md:not-first:mt-4 max-md:not-first:ml-0 max-md:not-first:border-t max-md:not-first:border-l-0 max-md:not-first:pl-0"
-        >
-          <h3 className="m-0 mb-2 font-medium text-control md:sr-only">
-            {name}
-          </h3>
-          <span
-            aria-hidden="true"
-            className="flex h-1.5 gap-px overflow-hidden rounded-full bg-chart-track"
-          >
-            {shares.map(({ name: share, part }) =>
-              part && part.size > 0 ? (
-                <span
-                  key={share}
-                  className="min-w-0.75"
-                  style={{ flexGrow: part.size, background: part.color }}
-                />
-              ) : null,
-            )}
-          </span>
-          <dl className="m-0 mt-3 flex flex-wrap gap-x-5 gap-y-2">
-            {shares.map(({ name: share, value, part }) => (
-              <div key={share}>
-                <dt className="flex items-center gap-1.5 whitespace-nowrap text-caption text-muted-foreground">
-                  {part ? <Swatch color={part.color} /> : null}
-                  {share}
-                </dt>
-                <dd className="m-0 mt-0.5 min-h-5 font-medium text-control tabular-nums">
-                  {value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Figure({
-  name,
-  value,
-  onPress,
-  children,
-}: {
-  readonly name: string;
-  readonly value: string | undefined;
-  readonly onPress: () => void;
-  readonly children?: ReactNode;
-}) {
+/** Between the graph and the list: how each connection to a model is. */
+export function CallConnections({
+  error,
+  ...line
+}: CallConnectionsProps): JSX.Element {
   const { m } = useCallsMessages();
   return (
-    <div className="flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 not-first:ml-4 not-first:border-l not-first:pl-4 max-xl:flex-col max-xl:items-start max-xl:justify-center max-xl:py-2 max-md:justify-start max-md:not-first:ml-2.5 max-md:not-first:pl-2.5">
-      <button
-        type="button"
-        title={m.seeInGraph}
-        onClick={onPress}
-        className={cn(
-          LINE_BUTTON,
-          "group flex min-h-7 min-w-0 items-baseline gap-2.5 whitespace-nowrap max-md:min-h-11 max-md:flex-col max-md:justify-end max-md:gap-0.5 max-md:whitespace-normal",
-        )}
-      >
-        <span className="text-caption text-muted-foreground group-hover:text-foreground group-hover:underline">
-          {name}
-        </span>
-        {value === undefined ? (
-          <Skeleton
-            inline
-            decorative
-            width="calc(var(--spacing) * 16)"
-            height="1lh"
-          />
-        ) : (
-          <StatValue asChild>
-            <b>{value}</b>
-          </StatValue>
-        )}
-      </button>
-      {children}
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a visible legend
+    <div role="group" aria-label={m.connections} className={cn(CARD, "py-1")}>
+      {error ?? <Connections {...line} />}
     </div>
   );
 }
@@ -343,7 +172,7 @@ function Connections({
   picked,
   onPick,
   now,
-}: Pick<CallSummaryProps, "connections" | "picked" | "onPick" | "now">) {
+}: Omit<CallConnectionsProps, "error">) {
   const { m, locale } = useCallsMessages();
   const id = useId();
   const [open, setOpen] = useState<Partial<Record<Fold, boolean>>>({});

@@ -11,11 +11,7 @@
  * the agent would be; `open` (a reply to an open task) is not told apart.
  */
 import { pct, RequestError } from "./report.ts";
-import {
-  type ChatSpec,
-  CONVERSATION_CELLS_MIN,
-  type ModelCall,
-} from "./scenario.ts";
+import type { ChatSpec, ModelCall } from "./scenario.ts";
 
 // FORMAT.md: a judgment call is 4,000 in and 150 out. A conversation turn
 // that replies ends on the reply tool, so it makes this one call.
@@ -336,9 +332,11 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
       m1_judgments_per_hour: 60,
     });
     for (const rollout of ["shadow", "on"])
-      await ownerSend("POST", `/v1/agents/${agentId}/slack/notice/rollout`, {
-        rollout,
-      });
+      await ownerSend(
+        "POST",
+        `/v1/agents/${agentId}/slack/conversation/rollout`,
+        { rollout },
+      );
     channels.push({ agentId, appId: app.app_id, id });
   }
   for (const [index, user] of people.entries()) {
@@ -370,15 +368,8 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
       201,
     );
   }
-  await ownerSend("PATCH", "/v1/installation-config", {
-    conversation_cells: conversationCellsOf(chat),
-  });
   return channels;
 }
-
-/** The scene's chat slots, raised to the product's least. */
-export const conversationCellsOf = (chat: ChatSpec) =>
-  Math.max(CONVERSATION_CELLS_MIN, chat.slots);
 
 export type ChatPlay = {
   slackUrl: string;

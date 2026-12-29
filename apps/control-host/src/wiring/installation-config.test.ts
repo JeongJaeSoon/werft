@@ -206,59 +206,26 @@ describe("createInstallationConfigSource", () => {
     });
   }
 
-  describe("conversation_cells, once called conversation_slots", () => {
-    const cellsOf = async (saved: Record<string, unknown>) => {
-      const { source } = sourceOver(memoryStore(saved));
-      return {
-        value: await source.get("conversation_cells"),
-        entry: (await source.view()).conversation_cells,
-      };
+  test("rows removed keys left behind are read past: not shown, blocking nothing", async () => {
+    const left = {
+      unknown_price_session_token_limit: 0,
+      queue_long_session_sec: 1200,
+      turn_yield_after_sec: 900,
+      conversation_slots: 1,
+      conversation_cells: 12,
+      trace_content_mode: "metadata",
+      trace_content_bytes: { refused_env: "TRACE_CONTENT_MAX_BYTES" },
+      trace_bytes_per_trace: 1024,
     };
-
-    test("nothing saved is the default", async () => {
-      expect(await cellsOf({})).toEqual({
-        value: 8,
-        entry: { value: 8, default: 8, saved: false, blocked: false },
-      });
-    });
-
-    test("a row saved under the old key applies and shows as saved", async () => {
-      expect(await cellsOf({ conversation_slots: 12 })).toEqual({
-        value: 12,
-        entry: { value: 12, default: 8, saved: true, blocked: false },
-      });
-    });
-
-    test("a row saved under the new key applies", async () => {
-      expect((await cellsOf({ conversation_cells: 5 })).value).toBe(5);
-    });
-
-    test("with both saved, the new key wins, even a value the old one would not have blocked", async () => {
-      expect(
-        await cellsOf({ conversation_slots: 12, conversation_cells: 5 }),
-      ).toEqual({
-        value: 5,
-        entry: { value: 5, default: 8, saved: true, blocked: false },
-      });
-    });
-
-    test("an old row the rule refuses blocks the key, never runs on the default", async () => {
-      const { source } = sourceOver(memoryStore({ conversation_slots: 1 }));
-      await expect(source.get("conversation_cells")).rejects.toBeInstanceOf(
-        InstallationConfigUnavailableError,
-      );
-      expect((await source.view()).conversation_cells.blocked).toBe(true);
-    });
-  });
-
-  test("a row a removed key left behind is read past, never blocking the others", async () => {
-    const memory = memoryStore({ unknown_price_session_token_limit: 0 });
-    const { source } = sourceOver(memory);
+    const { source, warnings } = sourceOver(memoryStore(left));
+    const view = await source.view();
+    for (const key of Object.keys(left)) expect(view).not.toHaveProperty(key);
+    expect(Object.values(view).filter((entry) => entry.blocked)).toEqual([]);
     expect(await source.sessionBudget()).toEqual({
       costUsd: 25,
       tokens: null,
     });
-    expect(await source.get("workspace_enforce")).toBe("warn");
+    expect(warnings).toEqual([]);
   });
 
   test("a saved token limit of 0 sets none; any other is the limit", async () => {
@@ -679,8 +646,8 @@ describe("migrateStep", () => {
       const db = drizzle(client, { schema }) as unknown as schema.Database;
       // An old variable still set gets its key no row.
       expect(
-        await migrateStep(db, { TRACE_CONTENT_MODE: "metadata" }, false),
-      ).toEqual(["Ignored removed settings: TRACE_CONTENT_MODE"]);
+        await migrateStep(db, { WORKSPACE_ENFORCE: "fail" }, false),
+      ).toEqual(["Ignored removed settings: WORKSPACE_ENFORCE"]);
       const rows = await db.select().from(schema.installationConfig);
       expect(rows.map(({ key }) => key)).toEqual(["model_rates_carried"]);
       await db.insert(schema.providerConnections).values(litellm);

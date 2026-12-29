@@ -13,11 +13,7 @@ const FIELDS: Readonly<Record<string, string>> = {
   "keep.admin_team_ids":
     "`keep.admin_team_ids` is now `keep.additional_team_ids`",
   "keep.admin_user_ids": "`keep.admin_user_ids` is now `keep.manager_user_ids`",
-  org_admin_key_max_days:
-    "`org_admin_key_max_days` is now `workspace_key_max_days`",
   ownerless: "`ownerless` is now `without_manager`",
-  "settings.org_admin_key_max_days":
-    "`settings.org_admin_key_max_days` is now `settings.workspace_key_max_days`",
 };
 
 const VALUES: Readonly<Record<string, Readonly<Record<string, string>>>> = {

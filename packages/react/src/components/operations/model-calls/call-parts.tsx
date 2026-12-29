@@ -131,15 +131,13 @@ export function CallWorkText({
   );
 }
 
-/** A number, short to look at and whole when copied. */
+/** Copies a number, named by what it is of. */
 export function CopyNumber({
   value,
   name,
-  short = false,
 }: {
   readonly value: string;
   readonly name: string;
-  readonly short?: boolean;
 }): JSX.Element {
   const { m } = useCallsMessages();
   return (
@@ -151,12 +149,7 @@ export function CopyNumber({
       title={m.copy(`${name} ${value}`)}
       copiedMessage={m.copied}
       iconClassName="size-3"
-      {...(short ? { label: value.slice(0, 8) } : {})}
-      className={cn(
-        "relative z-1 border-0 text-muted-foreground",
-        short &&
-          "h-4 w-auto gap-1 p-0 font-mono font-normal text-caption hover:bg-transparent max-md:min-h-7 [&]:flex-row-reverse",
-      )}
+      className="relative z-1 border-0 text-muted-foreground"
     />
   );
 }

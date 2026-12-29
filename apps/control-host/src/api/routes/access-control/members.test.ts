@@ -785,6 +785,7 @@ describe.each([
             revokedWebSessions: 0,
             revokedPersonalKeys: 0,
             revokedLinkedAccounts: 0,
+            revokedInviteIds: [],
             sessionsFrozen: 0,
             turnsStopped: 0,
             agentsLeftWithoutAdmin: [agent],

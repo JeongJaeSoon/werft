@@ -24,8 +24,6 @@ export type EffectiveGitHubPolicy = {
    * this is the meet of that start and the agent's settings now.
    */
   settings: AgentGitHubSettings | "invalid" | null;
-  /** Kept for compatibility, not read to start a session; a release's is `repository_id`. */
-  startRepositoryId: string | null;
   agentSettingsRevision: number | null;
   /**
    * A `release` session with no pin whose agent has a person-saved row: the
@@ -59,7 +57,6 @@ function releasePushAttached(row: AgentGitHubSettingsRow): PushAttached {
 
 const UNSET = {
   pushAttached: "allow" as PushAttached,
-  startRepositoryId: null,
   agentSettingsRevision: null,
   currentRepositories: null,
   startActionsAllow: null,
@@ -198,7 +195,6 @@ export function effectiveGitHubPolicy(input: {
   const base = {
     ...UNSET,
     source: "agent" as const,
-    startRepositoryId: agentRow.startRepositoryId,
     agentSettingsRevision: agentRow.revision,
   };
   if (input.start === null || input.start === undefined) {
@@ -243,8 +239,7 @@ export function newSessionGitHubPolicy(
 /**
  * The repository a session starts on: the one the caller named, else none.
  * An agent with a settings row starts without a repository and attaches what
- * the task needs; `start_repository_id` stays on the row but no longer starts
- * anything. An agent with no row keeps its release's repository.
+ * the task needs. An agent with no row keeps its release's repository.
  */
 export function startRepositoryOf(
   requested: string | null | undefined,

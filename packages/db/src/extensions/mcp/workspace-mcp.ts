@@ -12,7 +12,7 @@ import {
   type WorkspaceMcpSubject,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, like, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { lockManager } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
@@ -158,17 +158,17 @@ export async function dropWorkspaceMcpConnectionsOf(
 }
 
 /**
- * Disconnects every connection `userId` made, the workspace's and agents',
- * in one workspace or (null) all of them, when their membership or account
- * is disabled. The tokens are dropped without revocation: there is no
- * outbound call inside the offboarding transaction.
+ * Drops `userId`'s own connections in one workspace or (null) all of them,
+ * when their membership or account is disabled, and the sign-ins they started
+ * and did not finish. The workspace's and agents' connections stay whoever
+ * made them, and however.
  */
 export async function disconnectWorkspaceMcpOf(
   tx: Database,
   userId: string,
   workspaceId: string | null,
-): Promise<number> {
-  const held = await tx
+): Promise<void> {
+  const started = await tx
     .select({
       serverId: workspaceMcpConnections.serverId,
       subject: workspaceMcpConnections.subject,
@@ -181,21 +181,10 @@ export async function disconnectWorkspaceMcpOf(
     )
     .where(
       and(
-        or(
-          eq(workspaceMcpConnections.subject, SUBJECT),
-          like(workspaceMcpConnections.subject, "agent:%"),
-        ),
-        or(
-          and(
-            eq(workspaceMcpConnections.connectedByUserId, userId),
-            ne(workspaceMcpConnections.state, "none"),
-          ),
-          eq(workspaceMcpConnections.pendingStartedByUserId, userId),
-        ),
+        eq(workspaceMcpConnections.pendingStartedByUserId, userId),
         workspaceId === null
           ? undefined
-          : eq(workspaceMcpServers.workspaceId, workspaceId),
-        notDeleted(workspaceMcpServers),
+          : eq(workspaceMcpServers.workspaceId, workspaceId.toLowerCase()),
       ),
     )
     .orderBy(
@@ -203,55 +192,25 @@ export async function disconnectWorkspaceMcpOf(
       asc(workspaceMcpConnections.subject),
     )
     .for("update", { of: workspaceMcpConnections });
-  let disconnected = 0;
-  for (const row of held) {
-    const [connection] = await tx
-      .select()
-      .from(workspaceMcpConnections)
+  for (const row of started) {
+    await deleteSecretInTx(
+      tx,
+      slotOf(row.workspaceId, row.serverId, "mcp_pkce_verifier", row.subject),
+    );
+    await tx
+      .update(workspaceMcpConnections)
+      .set({
+        pendingFlowId: null,
+        pendingStateSha256: null,
+        pendingStartedByUserId: null,
+        pendingExpiresAt: null,
+      })
       .where(connectionOf(row.serverId, row.subject));
-    if (!connection) continue;
-    if (
-      connection.connectedByUserId === userId &&
-      connection.state !== "none"
-    ) {
-      await deleteSecrets(
-        tx,
-        row.workspaceId,
-        row.serverId,
-        [...PERSON_PURPOSES, "mcp_bearer_token"],
-        row.subject,
-      );
-      await tx
-        .update(workspaceMcpConnections)
-        .set({
-          ...DISCONNECTED,
-          generation: sql`${workspaceMcpConnections.generation} + 1`,
-        })
-        .where(connectionOf(row.serverId, row.subject));
-      disconnected += 1;
-    } else {
-      // Only a sign-in they started: it can no longer finish anyway.
-      await deleteSecretInTx(
-        tx,
-        slotOf(row.workspaceId, row.serverId, "mcp_pkce_verifier", row.subject),
-      );
-      await tx
-        .update(workspaceMcpConnections)
-        .set({
-          pendingFlowId: null,
-          pendingStateSha256: null,
-          pendingStartedByUserId: null,
-          pendingExpiresAt: null,
-        })
-        .where(connectionOf(row.serverId, row.subject));
-    }
   }
-  // Their own connections go with them, not only the ones they made.
   await dropWorkspaceMcpConnectionsOf(tx, workspaceId, {
     kind: "user",
     userId: userId as UserId,
   });
-  return disconnected;
 }
 
 export function createPostgresWorkspaceMcpStore(

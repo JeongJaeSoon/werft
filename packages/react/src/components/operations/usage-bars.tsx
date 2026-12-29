@@ -9,7 +9,12 @@ import {
 import type { JSX } from "react";
 
 import { useWerft } from "../../provider.tsx";
-import type { OperationsFormat, UsageTrendMessages } from "./messages.ts";
+import {
+  type CostWords,
+  costWithUnknownPrice,
+  type OperationsFormat,
+  type UsageTrendMessages,
+} from "./messages.ts";
 import {
   USAGE_COST_TREND_MESSAGES,
   type UsageCostTrendMessages,
@@ -45,6 +50,12 @@ export interface UsageRow {
   readonly parts: readonly number[];
   readonly rest: number;
   readonly total: number;
+  /** The calls of unknown price beside each amount above; none of them in it. */
+  readonly unknown: {
+    readonly parts: readonly number[];
+    readonly rest: number;
+    readonly total: number;
+  };
   /** Its time is not over. */
   readonly open: boolean;
   /** It holds less than the others: the period cut it. */
@@ -52,6 +63,15 @@ export interface UsageRow {
   /** Some of its cost has not been reported. */
   readonly unreported: boolean;
 }
+
+/** The sessions' and the conversations' calls of unknown price together. */
+const unknownCallsOf = (
+  part:
+    | Pick<Bucket, "unknown_price" | "conversation_unknown_price">
+    | undefined,
+): number =>
+  (part?.unknown_price?.call_count ?? 0) +
+  (part?.conversation_unknown_price?.call_count ?? 0);
 
 const span = (from: string, to: string) =>
   from === to ? from : `${from}–${to}`;
@@ -103,6 +123,10 @@ export function usageRows(
       : Number(
           bucket.rest_cost_usd ?? (names.length === 0 ? spentOn(bucket) : 0),
         );
+    const unknownParts = parts.map((_, index) =>
+      unknownCallsOf(bucket.top?.[index]),
+    );
+    const unknown = pick ? 0 : unknownCallsOf(bucket);
     const short = unit === "week" && days < 7;
     return {
       key: bucket.since ?? bucket.date,
@@ -115,6 +139,11 @@ export function usageRows(
       parts,
       rest,
       total: parts.reduce((sum, part) => sum + part, rest),
+      unknown: {
+        parts: unknownParts,
+        rest: unknownParts.reduce((left, calls) => left - calls, unknown),
+        total: unknown,
+      },
       open: endOf(bucket, unit) > read,
       short,
       unreported:
@@ -163,6 +192,13 @@ export function groupRows(rows: readonly UsageRow[], size: number): UsageRow[] {
       parts: first.parts.map((_, index) => sum((row) => row.parts[index] ?? 0)),
       rest: sum((row) => row.rest),
       total: sum((row) => row.total),
+      unknown: {
+        parts: first.parts.map((_, index) =>
+          sum((row) => row.unknown.parts[index] ?? 0),
+        ),
+        rest: sum((row) => row.unknown.rest),
+        total: sum((row) => row.unknown.total),
+      },
       open: last.open,
       short,
       unreported: piece.some((row) => row.unreported),
@@ -177,11 +213,30 @@ export function usageCosts(series: Series | undefined) {
     (series?.buckets ?? []).reduce((all, bucket) => all + pick(bucket), 0);
   const sessions = sum((bucket) => Number(bucket.cost_usd));
   const conversations = sum((bucket) => Number(bucket.conversation_cost_usd));
+  // The sessions' are told for the period too, by an API from before the
+  // buckets' own; the conversations' only by the buckets.
+  const ofSessions = {
+    call_count: series?.unknown_price?.call_count ?? 0,
+    token_count: series?.unknown_price?.token_count ?? 0,
+  };
+  const ofTalk = {
+    call_count: sum((b) => b.conversation_unknown_price?.call_count ?? 0),
+    token_count: sum((b) => b.conversation_unknown_price?.token_count ?? 0),
+  };
   return {
     sessions,
     conversations,
     total: sessions + conversations,
     count: sum((bucket) => bucket.session_count),
+    /** The calls of unknown price beside each amount above. */
+    unknown: {
+      sessions: ofSessions,
+      conversations: ofTalk,
+      total: {
+        call_count: ofSessions.call_count + ofTalk.call_count,
+        token_count: ofSessions.token_count + ofTalk.token_count,
+      },
+    },
   };
 }
 
@@ -202,7 +257,8 @@ const HOUR_S = 3600;
 
 /** How a chart words what it counts. */
 export interface UsageMeasure {
-  readonly text: (value: number) => string;
+  /** `unknownCalls`: a cost's calls of unknown price, not in the value. */
+  readonly text: (value: number, unknownCalls?: number) => string;
   readonly tick: (value: number, step: number) => string;
   /** Over a phone's bar. */
   readonly short: (value: number) => string;
@@ -213,11 +269,12 @@ export interface UsageMeasure {
   readonly whole: boolean;
 }
 
-export const costMeasure = (usd: (value: number) => string): UsageMeasure => ({
-  text: usd,
+export const costMeasure = (words: CostWords): UsageMeasure => ({
+  text: (value, unknownCalls = 0) =>
+    costWithUnknownPrice(words, value, unknownCalls),
   tick: dollarTick,
   short: (value) => `$${axisNumber(value, value >= 100 ? 1 : 0.1)}`,
-  mean: usd,
+  mean: words.format.usd,
   unit: 1,
   whole: false,
 });
@@ -368,10 +425,11 @@ export function UsageBars({
   ];
   const tip = (row: UsageRow) => {
     const amounts = [...row.parts, row.rest];
+    const unknown = [...row.unknown.parts, row.unknown.rest];
     return [
       [
         row.label,
-        measure.text(row.total),
+        measure.text(row.total, row.unknown.total),
         ...(detail ? [detail(row)] : []),
         ...(row.open ? [messages.counting] : []),
         ...(row.unreported ? [messages.partial] : []),
@@ -380,7 +438,10 @@ export function UsageBars({
       ...((names?.length ?? 0) > 1
         ? (names ?? []).flatMap((name, index) => {
             const value = amounts[index] ?? 0;
-            return value > 0 ? [`${clip(name)} ${measure.text(value)}`] : [];
+            const calls = unknown[index] ?? 0;
+            return value > 0 || calls > 0
+              ? [`${clip(name)} ${measure.text(value, calls)}`]
+              : [];
           })
         : []),
     ].join("\n");

@@ -8,7 +8,7 @@ const event = (name: string, data: unknown): SseEvent =>
   ({ event: name, data: { data } }) as unknown as SseEvent;
 const moved = (from: unknown, to: unknown) =>
   event("system", {
-    subtype: "agent_release_changed",
+    subtype: "agent_settings_changed",
     from,
     to,
     from_model: "a",

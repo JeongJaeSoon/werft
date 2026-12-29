@@ -26,7 +26,6 @@ export const MODEL_CONNECTION: SettingsConnection = {
   auth_kind: "api_key",
   credential: { source: "stored", last4: "abcd" },
   models: ["claude-sonnet-5"],
-  model_families: null,
   created_at: "2026-10-01T00:00:00.000Z",
   disabled_at: null,
 };

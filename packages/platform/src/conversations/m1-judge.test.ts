@@ -745,7 +745,7 @@ describe("a post that names others and not the agent", () => {
     expect(await closed.judge.namingBots(named())).toBeNull();
     const none = judgeWith([], { release: { outcome: "no_active_release" } });
     expect((await none.judge.judge(named())).record?.verdict.reason).toBe(
-      "no_active_release",
+      "no_active_settings",
     );
     expect(await none.judge.namingBots(named())).toBeNull();
   });
@@ -1354,7 +1354,7 @@ describe("createM1Judge", () => {
 
   test("no active release or a gone model: not called, no request", async () => {
     for (const [release, reason] of [
-      [{ outcome: "no_active_release" }, "no_active_release"],
+      [{ outcome: "no_active_release" }, "no_active_settings"],
       [{ outcome: "unavailable", releaseId: "release-1" }, "model_unavailable"],
     ] as const) {
       const { judge, runs } = judgeWith([], { release });
