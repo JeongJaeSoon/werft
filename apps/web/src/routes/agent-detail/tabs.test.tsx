@@ -210,20 +210,6 @@ describe("에이전트 상세 탭", () => {
     expect(description?.textContent).toBe("결제 문의 담당 · 재무");
   });
 
-  test("게시한 에이전트의 머리에는 마지막 변경이 있고, 누르면 설정 탭의 변경 이력으로 간다", async () => {
-    const server = agentServer();
-    await published(server);
-    const { history } = renderAt(DETAIL, { ...meOk, ...server.routes });
-    const link = await screen.findByRole("link", { name: /^마지막 변경/ });
-    await (await setupUser()).click(link);
-    await waitFor(() => expect(selected()).toBe("설정"));
-    expect(tabIn(history)).toBe("settings");
-    // The keyboard lands on the history itself.
-    expect(document.activeElement === historySection()).toBe(true);
-    // The history can hold nothing newer, so the head never says "release".
-    expect(link.textContent).not.toContain("릴리스");
-  });
-
   test("주소의 tab으로 다시 열면 그 탭이고, 탭 이동은 뒤로 가기 기록을 쌓지 않는다", async () => {
     const server = agentServer();
     const user = await setupUser();

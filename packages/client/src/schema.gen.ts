@@ -6179,7 +6179,7 @@ export interface paths {
         };
         /**
          * The agent's Slack channel bindings
-         * @description Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's managers) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). Owners, the agent's managers and the active people in its managing team and additional teams.
+         * @description Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's managers) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). Owners, the agent's managers and the active people in its managing team and additional teams. Whoever may not change the bindings gets no row for a private channel they are not in now, or cannot be confirmed to be in: `hidden_private_channels` counts those, and is 0 for whoever may.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7555,7 +7555,7 @@ export interface paths {
         };
         /**
          * Resolve up to 50 Slack channel IDs by name
-         * @description Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown, and so does a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Agent managers only.
+         * @description Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown, and so does a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Owners and the agent's managers; the people in its managing team and additional teams too, for the channels the agent is connected to (any other ID is unknown to them).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -14443,6 +14443,13 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                classifier_limit?: {
+                    /** @enum {string} */
+                    kind: "in_a_row" | "in_all";
+                    count: number;
+                    reason: string;
+                };
                 /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
                 confirm?: {
                     server: string;
@@ -14584,6 +14591,13 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                classifier_limit?: {
+                    /** @enum {string} */
+                    kind: "in_a_row" | "in_all";
+                    count: number;
+                    reason: string;
+                };
                 /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
                 confirm?: {
                     server: string;
@@ -14722,6 +14736,13 @@ export interface components {
                     classifier?: {
                         /** @enum {string} */
                         verdict: "blocked" | "unavailable";
+                        reason: string;
+                    };
+                    /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                    classifier_limit?: {
+                        /** @enum {string} */
+                        kind: "in_a_row" | "in_all";
+                        count: number;
                         reason: string;
                     };
                     /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
@@ -14902,6 +14923,13 @@ export interface components {
                     classifier?: {
                         /** @enum {string} */
                         verdict: "blocked" | "unavailable";
+                        reason: string;
+                    };
+                    /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                    classifier_limit?: {
+                        /** @enum {string} */
+                        kind: "in_a_row" | "in_all";
+                        count: number;
                         reason: string;
                     };
                     /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
@@ -26584,6 +26612,7 @@ export interface components {
                 created_at: string;
                 revoked_at: string | null;
             }[];
+            hidden_private_channels?: number;
         };
         GetSlackJudgmentsResponse: {
             /** @constant */

@@ -164,13 +164,11 @@ export interface ModelCallsMessages {
   readonly interruptedWhy: string;
   readonly stoppedWhy: string;
   readonly unknownWhy: string;
-  readonly usualLine: string;
+  /** Against `usual`, the median of what succeeded in the last 7 days. */
+  readonly lateFirst: (usual: string) => string;
+  readonly lateAnswer: (usual: string) => string;
   readonly unanswered: string;
   readonly answer: string;
-  readonly usually: (now: string, usual: string) => string;
-  readonly cacheUse: string;
-  readonly usualNote: (count: string) => string;
-  readonly noUsual: string;
   readonly tools: string;
   readonly nearInSession: string;
   readonly nearInConversation: string;
@@ -179,15 +177,14 @@ export interface ModelCallsMessages {
   readonly onlySession: string;
   readonly onlyConversation: string;
   readonly tokensAndCost: string;
+  readonly tokenCount: string;
+  readonly notKnown: string;
   readonly cost: string;
   readonly estimate: string;
-  readonly noTextSession: string;
-  readonly noTextConversation: string;
   readonly numbers: string;
   readonly numbersNote: string;
   readonly numbersAdmin: string;
   readonly numberOf: Readonly<Record<CallsNumber, string>>;
-  readonly turnNumber: string;
   readonly traceId: string;
   readonly foot: string;
 }
@@ -341,8 +338,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     showFewer: (count) => `${count}개만 보기`,
     showCalls: (count) => `${count}개 보기`,
     list: "호출",
-    find: "세션, 모델, 번호로 찾기",
-    findAll: "세션, 채널, 모델, 에이전트, 연결의 이름이나 번호로 찾기",
+    find: "세션, 모델, ID로 찾기",
+    findAll: "세션, 채널, 모델, 에이전트, 연결의 이름이나 ID로 찾기",
     sort: "정렬",
     sorts: {
       recent: "최근 순",
@@ -352,12 +349,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     },
     csv: "CSV 내려받기",
     csvOf: (count) => `고른 기간과 필터의 호출 ${count}개`,
-    noneWithNumber: "이 번호의 호출을 찾지 못했습니다.",
+    noneWithNumber: "이 ID의 호출을 찾지 못했습니다.",
     noneWithNumberNote:
-      "번호가 맞는지 확인하세요. 볼 수 없는 호출도 여기에 나오지 않습니다.",
+      "ID가 맞는지 확인하세요. 볼 수 없는 호출도 여기에 나오지 않습니다.",
     notByTrace:
-      "추적 ID로는 찾을 수 없습니다. 모델 호출 번호나 세션 ID로 찾아 주세요.",
-    clearNumber: "번호 지우기",
+      "추적 ID로는 찾을 수 없습니다. 모델 호출 ID나 세션 ID로 찾아 주세요.",
+    clearNumber: "ID 지우기",
     idle: (period) => `지난 ${period} 동안 모델을 부른 일이 없습니다.`,
     seePeriod: (period) => `${period} 보기`,
     numberNeedsDay: (day) =>
@@ -369,8 +366,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       `${at}부터 기록했습니다. 그 전의 호출은 숫자와 목록에 없습니다.`,
     toFirst: "첫 응답까지",
     answerBar: (seconds) => `답 생성 (막대 0–${seconds}초)`,
-    columnTime: "시각 · 번호",
-    columnModel: "모델 · 연결",
+    columnTime: "시각",
+    columnModel: "모델",
     columnPlace: "세션 또는 채널",
     columnTokens: "토큰 · 캐시",
     firstResponse: "첫 응답",
@@ -383,7 +380,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     copied: "복사했습니다",
     notCopied: "복사하지 못했습니다",
     copyAll: "모두 복사",
-    copyLink: "이 호출의 주소 복사",
+    copyLink: "링크 복사",
     endedUnanswered: (time) => `첫 응답을 받지 못하고 ${time} 만에 끝남`,
     firstAndAnswer: (first, answer) =>
       `첫 응답까지 ${first}, 답 생성 ${answer}`,
@@ -405,15 +402,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     stoppedWhy: "사람이 이 턴을 멈춰 끝난 호출입니다. 실패로 세지 않습니다.",
     unknownWhy:
       "이 호출이 어떻게 끝났는지 알 수 없습니다. 실패로 세지 않습니다.",
-    usualLine: "세로선은 평소",
+    lateFirst: (usual) => `첫 응답이 평소(${usual})보다 늦었습니다.`,
+    lateAnswer: (usual) => `답 생성이 평소(${usual})보다 오래 걸렸습니다.`,
     unanswered: "답을 못 받음",
     answer: "답 생성",
-    usually: (now, usual) => `${now}, 평소 ${usual}`,
-    cacheUse: "캐시 사용",
-    usualNote: (count) =>
-      `평소는 같은 연결과 모델이 지난 7일 동안 성공한 호출 ${count}개의 중앙값입니다.`,
-    noUsual:
-      "지난 7일 동안 같은 연결과 모델이 성공한 호출이 없어 비교하지 않습니다.",
     tools: "이 호출이 부른 도구",
     nearInSession: "같은 세션의 앞뒤 호출",
     nearInConversation: "같은 대화의 앞뒤 호출",
@@ -422,26 +414,24 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     onlySession: "이 세션의 호출만 보기",
     onlyConversation: "이 대화의 호출만 보기",
     tokensAndCost: "토큰과 비용",
+    tokenCount: "토큰",
+    notKnown: "모름",
     cost: "이 호출의 비용",
     estimate: "추정",
-    noTextSession: "물음과 답의 글은 여기에 나오지 않습니다. 세션에서 봅니다.",
-    noTextConversation:
-      "물음과 답의 글은 여기에 나오지 않습니다. 대화에서 봅니다.",
-    numbers: "이 호출과 이어진 번호",
-    numbersNote:
-      "검색 상자에 붙여 넣으면 그 번호의 호출을 모두 찾습니다. 턴 번호는 세션 ID와 함께 봅니다.",
-    numbersAdmin: "실행 번호와 추적 ID는 오너에게만 보입니다.",
+    numbers: "ID 보기",
+    numbersNote: "목록의 검색 상자에 붙여 넣으면 그 ID의 호출을 모두 찾습니다.",
+    numbersAdmin:
+      "작업자 실행 ID와 추적 ID는 오너에게만 보이고, 추적 ID로는 찾을 수 없습니다.",
     numberOf: {
-      call: "모델 호출 번호",
+      call: "모델 호출 ID",
       session: "세션 ID",
       conversation_turn: "대화 턴 ID",
-      attempt: "시도 번호",
-      execution: "실행 번호",
+      attempt: "턴 시도 ID",
+      execution: "작업자 실행 ID",
       agent: "에이전트 ID",
-      provider_request: "모델 회사의 요청 번호",
+      provider_request: "모델 회사 요청 ID",
     },
-    turnNumber: "턴 번호",
-    traceId: "관측용 추적 ID",
+    traceId: "추적 ID",
     foot: "볼 수 있는 호출만 세어 비용 탭의 합계와 다를 수 있습니다.",
   },
   en: {
@@ -584,9 +574,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     showFewer: (count) => `Show ${count} only`,
     showCalls: (count) => `Show ${count}`,
     list: "Calls",
-    find: "Session, model or number",
+    find: "Session, model or ID",
     findAll:
-      "Find by the name or number of a session, channel, model, agent or connection",
+      "Find by the name or ID of a session, channel, model, agent or connection",
     sort: "Sort",
     sorts: {
       recent: "Newest",
@@ -597,12 +587,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     csv: "Download CSV",
     csvOf: (count) =>
       `${plural(count, "call", "calls")} of the picked period and filters`,
-    noneWithNumber: "No call was found for this number.",
+    noneWithNumber: "No call was found for this ID.",
     noneWithNumberNote:
-      "Check the number. Calls you can't see are not shown here either.",
+      "Check the ID. Calls you can't see are not shown here either.",
     notByTrace:
-      "Calls can't be found by a trace ID. Use a model call number or a session ID.",
-    clearNumber: "Clear the number",
+      "Calls can't be found by a trace ID. Use a model call ID or a session ID.",
+    clearNumber: "Clear the ID",
     idle: (period) => `No model was called in the last ${period}.`,
     seePeriod: (period) => `See ${period}`,
     numberNeedsDay: (day) =>
@@ -614,8 +604,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       `Recorded since ${at}. Earlier calls are in neither the figures nor the list.`,
     toFirst: "To first response",
     answerBar: (seconds) => `Answer (bar 0–${seconds} s)`,
-    columnTime: "Time · number",
-    columnModel: "Model · connection",
+    columnTime: "Time",
+    columnModel: "Model",
     columnPlace: "Session / channel",
     columnTokens: "Tokens",
     firstResponse: "1st response",
@@ -628,7 +618,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     copied: "Copied",
     notCopied: "Couldn't copy",
     copyAll: "Copy all",
-    copyLink: "Copy a link to this call",
+    copyLink: "Copy link",
     endedUnanswered: (time) => `Ended after ${time} with no response`,
     firstAndAnswer: (first, answer) =>
       `First response ${first}, answer ${answer}`,
@@ -651,15 +641,11 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     stoppedWhy: "A person stopped this turn. It is not counted as a failure.",
     unknownWhy:
       "How this call ended is not known. It is not counted as a failure.",
-    usualLine: "The upright line is the usual",
+    lateFirst: (usual) =>
+      `The first response came later than usual (${usual}).`,
+    lateAnswer: (usual) => `The answer took longer than usual (${usual}).`,
     unanswered: "No answer",
     answer: "Answer",
-    usually: (now, usual) => `${now}, usually ${usual}`,
-    cacheUse: "Cache use",
-    usualNote: (count) =>
-      `The usual is the median of the ${plural(count, "call", "calls")} that succeeded on this connection and model in the last 7 days.`,
-    noUsual:
-      "No call succeeded on this connection and model in the last 7 days, so there is nothing to compare with.",
     tools: "Tools this call used",
     nearInSession: "Calls before and after in this session",
     nearInConversation: "Calls before and after in this conversation",
@@ -668,27 +654,25 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     onlySession: "Only this session's calls",
     onlyConversation: "Only this conversation's calls",
     tokensAndCost: "Tokens and cost",
+    tokenCount: "Tokens",
+    notKnown: "Unknown",
     cost: "Cost of this call",
     estimate: "estimate",
-    noTextSession:
-      "The question and answer are not shown here. Read them in the session.",
-    noTextConversation:
-      "The question and answer are not shown here. Read them in the conversation.",
-    numbers: "Numbers tied to this call",
+    numbers: "Show IDs",
     numbersNote:
-      "Paste one into the search box to find every call with that number. Read a turn number together with its session ID.",
-    numbersAdmin: "Only owners see the run number and the trace ID.",
+      "Paste one into the list's search box to find every call with that ID.",
+    numbersAdmin:
+      "Only owners see the worker run ID and the trace ID, and calls can't be found by a trace ID.",
     numberOf: {
-      call: "Model call number",
+      call: "Model call ID",
       session: "Session ID",
       conversation_turn: "Conversation turn ID",
-      attempt: "Attempt number",
-      execution: "Run number",
+      attempt: "Turn attempt ID",
+      execution: "Worker run ID",
       agent: "Agent ID",
-      provider_request: "Provider's request number",
+      provider_request: "Model company request ID",
     },
-    turnNumber: "Turn number",
-    traceId: "Trace ID for monitoring",
+    traceId: "Trace ID",
     foot: "Only calls you can see are counted, so totals may differ from the Cost tab.",
   },
   ja: {
@@ -830,9 +814,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     showFewer: (count) => `${count}件だけ表示`,
     showCalls: (count) => `${count}件を表示`,
     list: "呼び出し",
-    find: "セッション、モデル、番号で検索",
+    find: "セッション、モデル、IDで検索",
     findAll:
-      "セッション、チャンネル、モデル、エージェント、接続の名前や番号で検索",
+      "セッション、チャンネル、モデル、エージェント、接続の名前やIDで検索",
     sort: "並べ替え",
     sorts: {
       recent: "新しい順",
@@ -842,12 +826,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     },
     csv: "CSVをダウンロード",
     csvOf: (count) => `選んだ期間とフィルターの呼び出し ${count}件`,
-    noneWithNumber: "この番号の呼び出しは見つかりませんでした。",
+    noneWithNumber: "このIDの呼び出しは見つかりませんでした。",
     noneWithNumberNote:
-      "番号が正しいか確認してください。見られない呼び出しもここには表示されません。",
+      "IDが正しいか確認してください。見られない呼び出しもここには表示されません。",
     notByTrace:
-      "トレースIDでは検索できません。モデル呼び出し番号かセッションIDで検索してください。",
-    clearNumber: "番号をクリア",
+      "トレースIDでは検索できません。モデル呼び出しIDかセッションIDで検索してください。",
+    clearNumber: "IDをクリア",
     idle: (period) => `過去${period}にモデルの呼び出しはありません。`,
     seePeriod: (period) => `${period}を見る`,
     numberNeedsDay: (day) =>
@@ -861,8 +845,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       `${at}から記録しています。それより前の呼び出しは数字にも一覧にもありません。`,
     toFirst: "初回応答まで",
     answerBar: (seconds) => `応答の生成 (バー 0–${seconds}秒)`,
-    columnTime: "時刻・番号",
-    columnModel: "モデル・接続",
+    columnTime: "時刻",
+    columnModel: "モデル",
     columnPlace: "セッション・チャンネル",
     columnTokens: "トークン",
     firstResponse: "初回応答",
@@ -875,7 +859,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     copied: "コピーしました",
     notCopied: "コピーできませんでした",
     copyAll: "すべてコピー",
-    copyLink: "この呼び出しのリンクをコピー",
+    copyLink: "リンクをコピー",
     endedUnanswered: (time) => `応答がないまま${time}で終了`,
     firstAndAnswer: (first, answer) =>
       `初回応答まで${first}、応答の生成${answer}`,
@@ -899,15 +883,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       "人がこのターンを停止して終わった呼び出しです。失敗には数えません。",
     unknownWhy:
       "この呼び出しがどう終わったかは分かりません。失敗には数えません。",
-    usualLine: "縦線は普段の値",
+    lateFirst: (usual) => `初回応答が普段（${usual}）より遅れました。`,
+    lateAnswer: (usual) => `応答の生成が普段（${usual}）より長くかかりました。`,
     unanswered: "応答なし",
     answer: "応答の生成",
-    usually: (now, usual) => `${now}、普段は${usual}`,
-    cacheUse: "キャッシュ利用",
-    usualNote: (count) =>
-      `普段の値は、同じ接続とモデルで過去7日間に成功した${count}件の中央値です。`,
-    noUsual:
-      "過去7日間に同じ接続とモデルで成功した呼び出しがないため、比較しません。",
     tools: "この呼び出しが使ったツール",
     nearInSession: "同じセッションの前後の呼び出し",
     nearInConversation: "同じ会話の前後の呼び出し",
@@ -916,27 +895,25 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     onlySession: "このセッションの呼び出しだけを見る",
     onlyConversation: "この会話の呼び出しだけを見る",
     tokensAndCost: "トークンと費用",
+    tokenCount: "トークン",
+    notKnown: "不明",
     cost: "この呼び出しの費用",
     estimate: "推定",
-    noTextSession:
-      "質問と回答の文章はここには表示しません。セッションで確認します。",
-    noTextConversation:
-      "質問と回答の文章はここには表示しません。会話で確認します。",
-    numbers: "この呼び出しにつながる番号",
+    numbers: "IDを見る",
     numbersNote:
-      "検索欄に貼り付けると、その番号の呼び出しをすべて探します。ターン番号はセッションIDと合わせて見ます。",
-    numbersAdmin: "実行番号とトレースIDはオーナーにだけ表示されます。",
+      "一覧の検索欄に貼り付けると、そのIDの呼び出しをすべて探します。",
+    numbersAdmin:
+      "ワーカー実行IDとトレースIDはオーナーにだけ表示され、トレースIDでは検索できません。",
     numberOf: {
-      call: "モデル呼び出し番号",
+      call: "モデル呼び出しID",
       session: "セッションID",
       conversation_turn: "会話のターンID",
-      attempt: "試行番号",
-      execution: "実行番号",
+      attempt: "ターン試行ID",
+      execution: "ワーカー実行ID",
       agent: "エージェントID",
-      provider_request: "モデル提供会社のリクエスト番号",
+      provider_request: "モデル会社リクエストID",
     },
-    turnNumber: "ターン番号",
-    traceId: "監視用トレースID",
+    traceId: "トレースID",
     foot: "見られる呼び出しだけを数えるため、コストタブの合計と異なることがあります。",
   },
 };

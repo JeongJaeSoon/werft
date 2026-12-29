@@ -64,9 +64,7 @@ export function WorkspaceNameRow() {
   return (
     <>
       <SettingRow
-        stackOnPhone
         title={t("workspace.name")}
-        description={t("workspace.nameHint")}
         actions={
           <>
             <Text as="span" className="max-w-80 wrap-anywhere">

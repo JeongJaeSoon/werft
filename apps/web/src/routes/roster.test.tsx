@@ -773,18 +773,6 @@ describe("에이전트 명단 (/dm)", () => {
     expect(tokens(cells[3])).toContain("tabular-nums");
   });
 
-  for (const [locale, text] of [
-    ["ko", "내가 쓸 수 있는 에이전트입니다."],
-    ["en", "Agents you can use."],
-    ["ja", "あなたが使えるエージェントです。"],
-  ] as const) {
-    test(`the roster says agents you can use: ${locale}`, async () => {
-      renderAt("/dm", server({ agents: [four().idle] }), locale);
-      await screen.findByRole("table");
-      expect(screen.getByText(text)).toBeDefined();
-    });
-  }
-
   for (const [locale, column, detail] of [
     ["ko", "끝나지 않은 세션", "끝나지 않은 세션 3"],
     ["en", "Unfinished sessions", "Unfinished sessions 3"],

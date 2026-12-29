@@ -141,7 +141,7 @@ describe("비밀번호 로그인 설정", () => {
     const close = await closeButton();
     expect(close.className.split(" ")).toContain("text-destructive");
     expect(zone.textContent).toContain(
-      "프라이머리 오너만 비밀번호를 쓸 수 있게 되고, 다른 비밀번호 로그인은 모두 끊깁니다.",
+      "프라이머리 오너의 것만 빼고 비밀번호 로그인이 모두 끊깁니다.",
     );
     expect(area.contains(close)).toBe(false);
     const name = "비밀번호 로그인 켜기";

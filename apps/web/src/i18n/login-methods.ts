@@ -7,9 +7,8 @@ export const loginMethodsKo = {
   "loginMethods.title": "로그인 수단",
   "loginMethods.section": "내 로그인 수단",
   "loginMethods.sectionHint":
-    "내 Werft 계정 주소는 {email}입니다. 회사 로그인의 주소가 이와 다르면 [연결]로 연결해야 그 로그인으로 들어올 수 있습니다.",
+    "내 주소는 {email}입니다. 회사 로그인의 주소가 이와 다르면 [연결]로 연결하세요.",
   "loginMethods.password": "비밀번호",
-  "loginMethods.passwordHint": "이메일 주소와 비밀번호로 로그인합니다.",
   "loginMethods.passwordClosed":
     "이 설치에서는 비밀번호 로그인이 닫혀 있습니다.",
   "loginMethods.providerGone": "삭제된 공급자",
@@ -107,9 +106,8 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.title": "Sign-in methods",
   "loginMethods.section": "My sign-in methods",
   "loginMethods.sectionHint":
-    "Your Werft account address is {email}. If your company login uses a different address, choose Connect to sign in with it.",
+    "If your company login's address is not {email}, choose Connect to link it.",
   "loginMethods.password": "Password",
-  "loginMethods.passwordHint": "Sign in with your email address and password.",
   "loginMethods.passwordClosed":
     "Password sign-in is closed on this installation.",
   "loginMethods.providerGone": "Deleted provider",
@@ -205,9 +203,8 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.title": "ログイン方法",
   "loginMethods.section": "自分のログイン方法",
   "loginMethods.sectionHint":
-    "あなたの Werft アカウントのアドレスは {email} です。会社ログインのアドレスが違う場合は [連携] で連携すると、そのログインで入れます。",
+    "会社ログインのアドレスが {email} と違う場合は、[連携] で連携してください。",
   "loginMethods.password": "パスワード",
-  "loginMethods.passwordHint": "メールアドレスとパスワードでログインします。",
   "loginMethods.passwordClosed":
     "このインストールではパスワードログインは閉じられています。",
   "loginMethods.providerGone": "削除されたプロバイダー",

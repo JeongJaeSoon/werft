@@ -357,11 +357,9 @@ export function LoginMethods() {
               }}
               description={
                 isPassword
-                  ? t(
-                      method.usable
-                        ? "loginMethods.passwordHint"
-                        : "loginMethods.passwordClosed",
-                    )
+                  ? method.usable
+                    ? null
+                    : t("loginMethods.passwordClosed")
                   : [
                       method.email_at_link ?? method.issuer,
                       t("loginMethods.linkedAt", {
