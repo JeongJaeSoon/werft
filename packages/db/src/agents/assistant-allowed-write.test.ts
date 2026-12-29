@@ -286,7 +286,7 @@ describe("[보안] a write its server asks a person about", () => {
       { file: `${WORKSPACE_FILE}notes.txt` },
       { contents: [content] },
     );
-    expect(asking).rejects.toMatchObject({ code: "NO_APPROVER" });
+    await expect(asking).rejects.toMatchObject({ code: "NO_APPROVER" });
   });
 });
 
