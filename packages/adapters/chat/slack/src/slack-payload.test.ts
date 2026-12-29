@@ -102,6 +102,7 @@ const SESSION = "019a0000-0000-7000-8000-0000000000a5";
 const LINK = "https://console.example/sessions/019a0000";
 const EXPIRES = "2026-11-03T00:00:00Z";
 const LOCALES: UserLocale[] = ["ko", "ja", "en"];
+const COMMIT = "abcdef1234567890".padEnd(40, "0");
 const MIRROR_CORRELATION = slackMirrorCorrelationIdSchema.parse(
   "019a0000-0000-7000-8000-0000000000c1",
 );
