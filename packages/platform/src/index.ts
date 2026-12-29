@@ -85,6 +85,7 @@ export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
 export * from "./access-control/approvers.ts";
 export * from "./access-control/console-session.ts";
+export { createReadingPolicy } from "./access-control/one-read.ts";
 export * from "./access-control/password-sign-in.ts";
 export * from "./access-control/permission-policy.ts";
 export * from "./access-control/permission-service.ts";

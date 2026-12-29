@@ -21,6 +21,7 @@ import {
   LookupEveryTimeSocket,
   RequestDeadline,
   RequestDeadlineExceededError,
+  returnsStar,
   runWithDeadline,
   runWithLineRank,
   runWithRequestSignal,
@@ -28,6 +29,22 @@ import {
 
 const url =
   "postgresql://user:secret@db.internal:5433/sessions?statement_timeout=0&query_timeout=0&application_name=api";
+
+test("only a star the statement itself returns counts", () => {
+  const starred = [
+    "SELECT * FROM sessions",
+    "SELECT s.id, (SELECT 1), t.* FROM sessions s, turns t",
+    "WITH a AS (SELECT id FROM turns) SELECT DISTINCT * FROM a",
+    "UPDATE turns SET step = 1 RETURNING *",
+  ];
+  const explicit = [
+    "SELECT count(*) FROM sessions",
+    "SELECT id FROM (SELECT * FROM (SELECT * FROM turns) a) b",
+    "WITH a AS (SELECT * FROM turns) SELECT id FROM a WHERE EXISTS (SELECT * FROM a)",
+  ];
+  expect(starred.map(returnsStar)).toEqual(starred.map(() => true));
+  expect(explicit.map(returnsStar)).toEqual(explicit.map(() => false));
+});
 
 describe("pool configuration", () => {
   test("keeps the URL's connection details but not its timeout overrides", () => {
