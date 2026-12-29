@@ -8,7 +8,6 @@ import {
   type ActingManager,
   type Caller,
   callerFor,
-  createAgentAdminService,
   createAgentService,
   createAuthorizationPolicy,
   type SessionCatalog,
@@ -21,7 +20,6 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";

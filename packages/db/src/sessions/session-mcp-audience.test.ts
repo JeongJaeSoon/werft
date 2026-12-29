@@ -792,7 +792,7 @@ describe("a session in no channel", () => {
         userId,
         role: "manager",
       });
-    const handedFrom = async (scope: string) => {
+    const handedFrom = async (scope: "private" | "workspace") => {
       await share(scope, giver.sessionId);
       await db
         .update(sessions)
