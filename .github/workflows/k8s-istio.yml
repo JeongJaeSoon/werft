@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The istio job installs it; report-failure names it.
+  # The istio job installs it; report names it.
   ISTIO_VERSION: 1.32.2
 
 jobs:
@@ -86,10 +86,10 @@ jobs:
 
   # A job of its own, not a last step: a job timeout cancels every step left
   # in that job, so only another job still sees a run that hung. Nightly
-  # only: a pull request shows its own red check.
-  report-failure:
+  # only: a pull request shows its own red check. A green night closes the issue.
+  report:
     needs: istio
-    if: always() && github.event_name == 'schedule' && needs.istio.result != 'success'
+    if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Open or update the failure issue
+      - name: Bring the issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -113,5 +113,5 @@ jobs:
             echo
             echo "Reproduce with \`deploy/kind/istio.sh\` (istioctl ${ISTIO_VERSION} on PATH)."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-k8s-istio-failure \
+          .github/scripts/upsert-ci-issue.sh "$RESULT" ci-k8s-istio-failure \
             "CI: K8s Istio failed (nightly)" body.md
