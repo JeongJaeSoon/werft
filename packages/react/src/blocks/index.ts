@@ -50,3 +50,4 @@ export type {
   SessionWatching,
   SessionWatchRow,
 } from "./session-watching.ts";
+export { toolLabel } from "./tool-line.ts";

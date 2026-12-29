@@ -1,4 +1,5 @@
 import type { SavedSettings } from "@werft-ai/contracts";
+import { toolLabel } from "@werft-ai/react/blocks";
 import {
   Badge,
   Button,
@@ -121,8 +122,9 @@ function valueText(
 function policyText(t: Translate, item: string): string {
   const at = item.lastIndexOf(": ");
   const words = POLICY[item.slice(at + 2)];
-  const tool = item.slice(0, at).replace(/^mcp__(.+?)__/, "$1 · ");
-  return words === undefined ? item : `${tool}: ${t(words)}`;
+  return words === undefined
+    ? item
+    : `${toolLabel(item.slice(0, at))}: ${t(words)}`;
 }
 
 // What a missing value means differs by field: no pin is the workspace's range.

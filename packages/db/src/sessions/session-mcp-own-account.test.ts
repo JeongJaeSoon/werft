@@ -1174,10 +1174,15 @@ test("an audit read is told whose connection each of a turn's tools used, from t
   await call("2", "read", "workspace");
   await call("2", "read", "user");
   await call("2", "old", undefined);
+  // Neither is the built-in server whose name it begins with.
+  await call("2", "send", undefined, { server: "github_" });
+  await call("2", "send", "user", { server: "werft_" });
   expect(await accounts("2")).toEqual({
     tools: [
+      { server: "github_", tool: "send", account: "unrecorded" },
       { server: "tracker", tool: "old", account: "unrecorded" },
       { server: "tracker", tool: "read", account: "personal" },
+      { server: "werft_", tool: "send", account: "personal" },
     ],
     beforeOrIn: true,
   });

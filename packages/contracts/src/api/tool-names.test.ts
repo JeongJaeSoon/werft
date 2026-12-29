@@ -6,6 +6,7 @@ import {
   mcpServerWildcard,
   mcpToolNameSchema,
   mcpToolOfServer,
+  mcpToolParts,
 } from "./tool-names.ts";
 
 describe("the mcp__ name rule", () => {
@@ -84,6 +85,20 @@ describe("the mcp__ name rule", () => {
         expect(builtinMcpToolOf(server, `mcp__${other}__search`)).toBeNull();
       }
     }
+  });
+
+  test.each([
+    ["mcp__werft__post_to_thread", { server: "werft", tool: "post_to_thread" }],
+    ["mcp__werft___send", { server: "werft_", tool: "send" }],
+    ["mcp__github____send", { server: "github_", tool: "_send" }],
+    ["mcp__github_x__send", { server: "github_x", tool: "send" }],
+    ["mcp__docs___read", { server: "docs", tool: "_read" }],
+    ["mcp__docs__", null],
+    ["mcp____read", null],
+    ["mcp__docs", null],
+    ["Read", null],
+  ])("%s is shown by its server and tool", (name, parts) => {
+    expect(mcpToolParts(name)).toEqual(parts);
   });
 
   test("a name past an id ending in _ must leave a tool of its own", () => {

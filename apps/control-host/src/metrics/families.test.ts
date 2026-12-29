@@ -164,6 +164,7 @@ describe("label values", () => {
   test("an MCP tool folds to its server", () => {
     expect(toolLabel("mcp__github__create_pull_request")).toBe("mcp__github");
     expect(toolLabel("mcp__my_server__do")).toBe("mcp__my_server");
+    expect(toolLabel("mcp__github___do")).toBe("mcp__github_");
     expect(toolLabel("mcp__bare")).toBe("mcp__bare");
     expect(toolLabel("Bash")).toBe("Bash");
   });

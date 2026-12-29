@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
+import { mcpToolParts } from "../api/tool-names.ts";
 import { INT4_MAX, sha256HexSchema } from "../shared/ids.ts";
 import {
   type PendingRememberRule,
@@ -77,7 +78,6 @@ export const INVALID_TOOL_NAME = "invalid_tool_name";
 
 const AUDIT_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
 const CALL_KEY_PATTERN = /^[tn]:[A-Za-z0-9_.:-]{1,128}$/;
-const MCP_TOOL_PATTERN = /^mcp__([^_](?:[^_]|_(?!_))*)__.+$/;
 
 export function auditIdOf(value: string | undefined | null): string | null {
   return typeof value === "string" && AUDIT_ID_PATTERN.test(value)
@@ -86,8 +86,8 @@ export function auditIdOf(value: string | undefined | null): string | null {
 }
 
 export function mcpServerOf(toolName: string): string | null {
-  const match = MCP_TOOL_PATTERN.exec(toolName);
-  return match?.[1] === undefined ? null : auditIdOf(match[1]);
+  const server = mcpToolParts(toolName)?.server;
+  return server?.startsWith("_") ? null : auditIdOf(server);
 }
 
 /**

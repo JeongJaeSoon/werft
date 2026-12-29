@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { MCP_SERVER_ID_PATTERN, MCP_TOOL_PREFIX } from "../agents/agents.ts";
-import type { BuiltinMcpServerName } from "../agents/builtin-mcp.ts";
+import {
+  BUILTIN_MCP_SERVER_NAMES,
+  type BuiltinMcpServerName,
+} from "../agents/builtin-mcp.ts";
 
 export const MCP_TOOL_NAME_MAX = 128;
 
@@ -70,6 +73,26 @@ export function builtinMcpToolOf(
   if (!mcpToolOfServer(name, server)) return null;
   const tool = name.slice(`${MCP_TOOL_PREFIX}${server}__`.length);
   return tool.startsWith("_") ? null : tool;
+}
+
+/**
+ * A name's server and tool, to show; null when it names none. The tool `_read`
+ * of `docs` and `read` of `docs_` share a name, read as the first; after a
+ * built-in server's name only the second can be meant.
+ */
+export function mcpToolParts(
+  name: string,
+): { server: string; tool: string } | null {
+  if (!name.startsWith(MCP_TOOL_PREFIX)) return null;
+  const rest = name.slice(MCP_TOOL_PREFIX.length);
+  let end = rest.indexOf("__");
+  const builtin = BUILTIN_MCP_SERVER_NAMES.some(
+    (server) => server === rest.slice(0, end),
+  );
+  if (builtin && rest[end + 2] === "_") end += 1;
+  return end > 0 && end < rest.length - 2
+    ? { server: rest.slice(0, end), tool: rest.slice(end + 2) }
+    : null;
 }
 
 /**

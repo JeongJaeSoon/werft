@@ -1,7 +1,7 @@
 // The platform metrics in the Prometheus text exposition format (0.0.4).
 // Every name, label and help line lives here; apps/docs/content/docs/run-server/self-hosting/reference/metrics.mdx is
 // their reference for operators.
-import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES, mcpToolParts } from "@werft-ai/contracts";
 import {
   type PlatformMetricsSnapshot,
   SEAT_HANDOVER_BUCKETS,
@@ -86,10 +86,8 @@ export function sessionState(
 
 /** `mcp__<server>__<tool>` names one server's tool; a server is one label value. */
 export function toolLabel(name: string): string {
-  if (!name.startsWith("mcp__")) return name;
-  const rest = name.slice("mcp__".length);
-  const end = rest.indexOf("__");
-  return `mcp__${end < 0 ? rest : rest.slice(0, end)}`;
+  const server = mcpToolParts(name)?.server;
+  return server === undefined ? name : `mcp__${server}`;
 }
 
 /**
