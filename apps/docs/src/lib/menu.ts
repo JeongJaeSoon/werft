@@ -64,6 +64,7 @@ export const guides: MenuEntry[] = [
     pages: [
       "members",
       "roles-and-permissions",
+      "masking-rules",
       "integrations/slack",
       "integrations/slack-data",
       "integrations/google-drive",

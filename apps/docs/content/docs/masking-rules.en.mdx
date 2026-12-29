@@ -1,0 +1,109 @@
+---
+title: "Masking rules"
+description: Mask values only your company uses, such as employee or invoice numbers, with rules set in the console or in a file of your company's repository.
+---
+
+This page explains how workspace owners add rules that mask values only their company uses, and how to keep many rules in a repository file.
+
+Werft always masks common keys and tokens. Masking rules add values whose form Werft does not know, such as employee numbers, invoice numbers and in-house keys. The base rules cannot be turned off or narrowed.
+
+Rules come from two places, and both apply together.
+
+| Where | Who changes them | When to use it |
+| --- | --- | --- |
+| The **Masking rules** tab of **Workspace settings > Connections & tools > Secrets** in the console | Workspace owners | You have a few rules and change them on the screen |
+| `.werft/masking.toml` in your company's `werft` repository | Whoever can merge into that repository's default branch | You have many rules, or want them reviewed before they change |
+
+Only workspace owners see the list of rules and their regular expressions. Other members and API keys are refused, on the screens and in the API. A rule's name stays where a value was masked, for everyone who reads that text, so do not put a secret in the name.
+
+## Add a rule on the screen [#add]
+
+1. Choose **Add rule** and enter a name. The name stays where a value was masked, as in `[Hidden value: Invoice number]`.
+2. Enter a value to mask under **Example value**, and a regular expression is made from it. You can also write your own. The example is not stored.
+3. If the value is a key, turn on **Also block git push**. For a value to be masked only in text people read, such as an employee number, leave it off. [Where the rules apply](#where) lists what changes.
+4. Look at what it matches under **Last 7 days**, then save. Only text of sessions you can see is searched, and the result is not stored. When many texts match, **May be too broad** is shown.
+
+A regular expression that cannot be used is not saved, and the reason is shown. If another owner changed the same rule while you were editing, nothing is saved and you see the changed values.
+
+A saved rule applies from the next text on. Text already stored does not change. Adding, editing and deleting a rule is written to the audit log, without the regular expression. Exporting the settings to a file includes the rules added on the screen with their regular expressions, so keep that file inside your company.
+
+## Keep rules in a repository file [#file]
+
+### Set up the repository [#repository]
+
+1. In the GitHub account (organization or personal) that owns the workspace's [GitHub App](/integrations/github), create a repository named `werft`. We recommend a private one.
+2. Give the App access to this repository.
+3. Put `.werft/masking.toml` on the default branch.
+
+- **Only the `werft` repository of the account that owns the App is read.** Installing the App in another account and creating a repository with the same name there changes nothing.
+- **Whoever can merge into this repository sets the company's rules.** In GitHub, limit who can create repositories and merge, and require reviews on the default branch.
+
+After a merge, the file is read as soon as the GitHub webhook arrives. Even if a webhook is missed, the file is read again about once a day.
+
+### Write the file [#format]
+
+```toml
+version = 1
+
+[[rules]]
+id = "employee-number"
+description = "Employee number"
+regex = '''EMP-\d{6}'''
+class = "personal"
+
+[[rules]]
+id = "internal-key"
+description = "In-house key"
+regex = '''corp-key-[0-9a-f]{32}'''
+keywords = ["corp-key-"]
+```
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `version` | Yes | Always `1` |
+| `id` | Yes | A name no other rule has |
+| `regex` | Yes | The regular expression of the value to mask. One that matches empty text cannot be used |
+| `description` | — | The name shown where a value was masked and on the screen. Without it, `id` is used |
+| `class` | — | With `"personal"`, values are masked only in text people read. Without it, the value counts as a key and pushes are blocked too |
+| `secretGroup` | — | The number of the group in the regular expression that holds the value |
+| `keywords` | — | The rule is tried only on text that has one of these |
+| `entropy` | — | Masks a match only when it is more random than this |
+| `allowlists` | — | Values this rule leaves out |
+
+The file is UTF-8 and at most 1 MiB. Settings that turn off base rules, and keys that are not in the table, are errors.
+
+When a rule added on the screen has the same name as the `description` or `id` of a rule in the file, the file's rule is used. The screen says so on the rule's row, and the rule applies again once the file no longer has that name.
+
+### When the file cannot be read [#file-problems]
+
+At all times, Werft's base rules and the rules added on the screen keep masking.
+
+| What happened | Rules in use | What to do |
+| --- | --- | --- |
+| The file has errors | Those of the last file that could be used | Fix the lines shown on the screen and merge. All errors are listed at once |
+| The file was deleted | None from the file | If that was not intended, restore it and merge |
+| The App cannot see the repository | Those of the last file read | Give the App access again. If you no longer want the rules, delete them on the screen |
+| GitHub does not answer | Those of the last file read | Wait. It is read again in about 30 minutes |
+
+When the file gets an error or is deleted, the Werft app sends the owners one DM.
+
+## Where the rules apply [#where]
+
+The server applies company rules when it takes text in.
+
+| Where | Every rule | Rules with **Also block git push** on, or without a `class` |
+| --- | --- | --- |
+| Answers, progress notes, tool calls and results, session titles made from text, posts to Slack | The value is masked | The value is masked |
+| Approval cards | Shown until someone decides, masked afterwards | Masked from the start |
+| `git push`, and text written to GitHub such as pull requests and comments | — | Not sent |
+| Names of files an agent made | — | Masked in the name |
+| Downloading a file an agent made, or posting it to Slack | — | Not opened, and the reason is given |
+| Uploading a skill, saving to agent memory | — | Not saved |
+
+Text that could not be checked is never treated as having no match. It is replaced with a sentence saying it could not be checked, or is not sent. A file whose check did not finish is not opened either.
+
+## Read next
+
+- [Secrets and API connections](/agents/network-access#api-connections): register the keys agents use
+- [The secret check before a push](/integrations/github#secret-check)
+- [Masking of logs and events](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)

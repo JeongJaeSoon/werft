@@ -35,6 +35,8 @@ Werft aims to keep no credential values and no values of files covered by `.giti
 | D20 | Skills and extension bundles, uploaded or taken from a GitHub repository (the files of every version) | bucket `workspaces/<id>/bundles/` | None. Files as they are. A version in which the check before storing finds what looks like a secret is not stored | Never deleted. Archiving a version keeps it |
 | D21 | Files uploaded in the web console to attach to messages | bucket `uploads/<workspace id>/`. Once in a session, a copy is under `sessions/<id>/` | None. Files as they are | Checkpoint GC deletes files not sent within `24` hours and files a session has its copy of. The purge job, which runs once a day, deletes those whose conversation or session was deleted. The copy is as D9. A bucket without object protection keeps them |
 
+Your company's [masking rules](/masking-rules) are kept in PostgreSQL with their names and regular expressions, and are removed when you delete them. When they are managed in a repository, the last rule file that could be used is kept whole as well. An example value tried on the screen is not stored.
+
 After a Slack app is deleted or a Slack account is disconnected, an account confirmed as a guest's, or as belonging to another company, keeps its Slack account ID and that classification in PostgreSQL. Without it the person would be treated as a member, not as a [guest](/integrations/slack#guest-use). Once an account linked again is confirmed as a member's, deleting the app removes it too.
 
 A [file the agent posted under its answer](/integrations/slack-use#sent-files) is kept in Slack too. Werft does not delete it there when the session is hidden or deleted, or when the Slack app is deleted.
@@ -107,7 +109,7 @@ The values below stay unredacted. Treat the bucket, the database, the workspace 
 - **The content of `.gitignore` files the agent read also stays in that transcript, as tool results** (D9).
 - **A key that came in through chat is redacted in events and logs but stays in the originals.** A credential pasted into input also shows unchanged on screen and in the public API (D1, D9). Have people register keys as [secrets](/agents/network-access#api-connections) instead of pasting them into chat, and replace any key that was pasted.
 - **A credential pasted into a web DM stays as is until that conversation is deleted** (D14). An owner deletes it, from [hidden conversations](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제).
-- **A key of unknown shape is redacted nowhere.** If it is neither a secret Werft gave that run nor a known secret shape, it stays as is.
+- **A key of unknown shape is redacted nowhere.** If it is not a secret Werft gave that run, and matches neither a known secret shape nor one of your company's [masking rules](/masking-rules), it stays as is. Add the shape of keys only your company uses as a masking rule.
 - **`.gitignore` files do not go into checkpoints, but stay in the working folder and on the volume (D12).** The worker ends after its idle time (`120` seconds by default) and lives longer while a background program runs. Until then the next turn reads those files, and when a session that comes back uses its working folder as it is, the next worker's turns read them too.
 - **Untracked files that are not ignored go into checkpoints and stay in the bucket** (D10). Put files that hold keys in `.gitignore`.
 - **Permission and access records have no deletion path.** D4 through D8 pile up indefinitely, so plan database size and retention rules around that.

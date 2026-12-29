@@ -1,0 +1,7 @@
+#### Release that adds a company's masking rules [#회사의-가림-규칙을-더하는-릴리스]
+
+Nothing has to be done after the upgrade. Workspace owners can add [masking rules](/masking-rules) for values only their company uses, in the console or in the company's `werft` repository. Without any, only Werft's base rules are used, as before.
+
+If the account that owns the GitHub App already has a repository named `werft` with a `.werft/masking.toml`, that file is read as rules within a day. If it is not meant for this, move it before upgrading.
+
+You can roll back to `vPREVIOUS`. **A rollback stops the company's rules from being used, so tell the owners first.** The rules stay in the database and are used again once you upgrade again. Text that was masked stays masked after a rollback, and text saved while you are rolled back is not masked later.
