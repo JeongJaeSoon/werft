@@ -1216,7 +1216,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const leaver = await person(store(), ws, "member");
       const serverId = await mcpServer(store(), box, admin);
       await mcpSignIn(store(), box, serverId, leaver);
-      // As a refresh takes them: the server, then the connection.
+      const theirs = `user:${idOf(leaver)}`;
+      // As a refresh takes them: the server, then the connection it writes.
       const goOn = Promise.withResolvers<void>();
       const held = Promise.withResolvers<void>();
       const refreshing = db.transaction(async (tx) => {
@@ -1225,9 +1226,10 @@ integration("members, identity and takeover on PostgreSQL", () => {
         );
         held.resolve();
         await goOn.promise;
-        await tx.execute(
-          sql`SELECT 1 FROM workspace_mcp_connections WHERE server_id = ${serverId}::uuid FOR UPDATE`,
+        const written = await tx.execute(
+          sql`UPDATE workspace_mcp_connections SET refresh_failed_at = now() WHERE server_id = ${serverId}::uuid AND subject = ${theirs}`,
         );
+        expect(written.rowCount).toBe(1);
       });
       await Promise.race([held.promise, refreshing]);
       const disabling = setAccess(ws, idOf(admin), idOf(leaver));
@@ -1236,9 +1238,10 @@ integration("members, identity and takeover on PostgreSQL", () => {
       await refreshing;
       expect(await disabling).toMatchObject({ outcome: "changed" });
       const left = await db.execute(
-        sql`SELECT 1 FROM workspace_mcp_connections WHERE server_id = ${serverId}::uuid`,
+        sql`SELECT subject FROM workspace_mcp_connections WHERE server_id = ${serverId}::uuid`,
       );
-      expect(left.rows).toEqual([]);
+      // The workspace's own row, made with the server, stays.
+      expect(left.rows).toEqual([{ subject: "workspace" }]);
     });
   });
 
