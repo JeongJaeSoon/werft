@@ -100,72 +100,37 @@ function flow(over: Partial<ExecutionQueueFlow> = {}): ExecutionQueueFlow {
   } as ExecutionQueueFlow;
 }
 
-const clock = (iso: string) =>
-  [new Date(iso).getHours(), new Date(iso).getMinutes()]
-    .map((part) => String(part).padStart(2, "0"))
-    .join(":");
-
 describe("QueueLineCard", () => {
-  test("names the span's longest line and when, the wait, the work ended and the seats' basis", () => {
+  test("says the last hour's wait and the work ended, and the seats' basis", () => {
     const view = withPlatform(
       <QueueLineCard
         flow={flow()}
         limits={LIMITS}
-        span="hour"
         rulesLink={(label) => <a href="/rules">{label}</a>}
       />,
     );
     expect(pairs(view.container)).toEqual([
-      ["가장 길었던 줄", `3개 · ${clock("2026-12-06T23:30:00.000Z")}`],
       ["줄에서 기다린 시간", "95%가 8.2초 안에 시작"],
       ["끝난 일", "41개"],
       ["자리 수의 바탕", "서버 메모리로 계산"],
     ]);
-    expect(
-      view.getByText(/기다린 시간과 끝난 일은 지난 1시간의 값입니다\./),
-    ).toBeTruthy();
+    expect(view.getByText("지난 1시간의 값입니다.")).toBeTruthy();
     expect(
       view.getByRole("link", { name: "먼저 내주는 기준 보기" }),
     ).toBeTruthy();
-    view.unmount();
-    const day = withPlatform(
-      <QueueLineCard flow={flow()} limits={LIMITS} span="day" />,
-    );
-    expect(pairs(day.container)[0]).toEqual([
-      "가장 길었던 줄",
-      `7개 · ${clock("2026-12-06T02:00:00.000Z")}`,
-    ]);
   });
 
-  test("tells no line from one that was not recorded, and no work from work that took no time", () => {
-    const quiet = flow({ ended_turns: null, claim_wait_p95_ms: null });
+  test("tells no work from work that took no time", () => {
     const view = withPlatform(
       <QueueLineCard
-        flow={{
-          ...quiet,
-          history: {
-            ...(quiet.history as NonNullable<ExecutionQueueFlow["history"]>),
-            sessions_in_line: [null, 0, 0],
-          },
-        }}
+        flow={flow({ ended_turns: null, claim_wait_p95_ms: null })}
         limits={LIMITS}
-        span="hour"
       />,
     );
-    expect(pairs(view.container).slice(0, 3)).toEqual([
-      ["가장 길었던 줄", "없음"],
+    expect(pairs(view.container).slice(0, 2)).toEqual([
       ["줄에서 기다린 시간", "시작한 일 없음"],
       ["끝난 일", "없음"],
     ]);
-    view.unmount();
-    const older = withPlatform(
-      <QueueLineCard
-        flow={flow({ history: undefined })}
-        limits={LIMITS}
-        span="hour"
-      />,
-    );
-    expect(pairs(older.container)[0]).toEqual(["가장 길었던 줄", "기록 없음"]);
   });
 
   test("limits that could not be read, or are older, leave their row out", () => {
@@ -175,10 +140,9 @@ describe("QueueLineCard", () => {
     } as unknown as InstallationLimitsResponse;
     for (const limits of [null, older]) {
       const view = withPlatform(
-        <QueueLineCard flow={flow()} limits={limits} span="hour" />,
+        <QueueLineCard flow={flow()} limits={limits} />,
       );
       expect(pairs(view.container).map(([label]) => label)).toEqual([
-        "가장 길었던 줄",
         "줄에서 기다린 시간",
         "끝난 일",
       ]);
@@ -332,7 +296,11 @@ describe("AgentsNowCard", () => {
     expect(
       view.getByRole("link", { name: "Reviewer" }).getAttribute("href"),
     ).toBe("/agents/Reviewer");
-    expect(view.getByText(/맨 위의 숫자와 같습니다/)).toBeTruthy();
+    // Under the name on a phone, a count of nothing is not said.
+    expect(
+      view.container.querySelectorAll('[data-slot="table-summary"]')[1]
+        ?.textContent,
+    ).toBe("쉬는 중 2");
   });
 
   test("the lines have a column only while some agent waits in one", () => {
@@ -350,7 +318,7 @@ describe("AgentsNowCard", () => {
     expect(heads(waiting)).toContain("줄 섬");
   });
 
-  test("an api that sends no counts reads as unknown, not zero, and claims no sum", () => {
+  test("an api that sends no counts reads as unknown, not zero", () => {
     const view = withPlatform(
       card(
         [
@@ -367,7 +335,9 @@ describe("AgentsNowCard", () => {
       "모름",
       "모름",
     ]);
-    expect(view.queryByText(/맨 위의 숫자와 같습니다/)).toBeNull();
+    expect(
+      view.container.querySelector('[data-slot="table-summary"]')?.textContent,
+    ).toContain("쉬는 중 모름");
   });
 
   test("says nothing runs or waits, or of an api without counts that nothing waits, in every language", () => {

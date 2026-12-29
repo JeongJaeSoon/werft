@@ -14,4 +14,7 @@ const closed = closedCallCost({
 });
 export const talkFrom = sql`${conversationCalls} ${closed.join}`;
 export const talkCost = sql`coalesce(${conversationCalls.costUsd}, ${closed.costUsd})`;
+// Settled or closed on a model nothing prices: its cost is 0 for want of one.
+// A call still open goes by what it was issued for.
+export const talkUnpriced = sql`coalesce(${conversationCalls.pricedBy}, ${conversationCalls.reservePricedBy}) = 'unknown'`;
 export const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved') AND NOT ${closed.known}`;
