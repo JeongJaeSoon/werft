@@ -137,8 +137,8 @@ const allow = (
     version: npm(name, version),
     reason,
     until,
-    userId: world.adminId,
-    principal: world.admin,
+    userId: world.ownerUserId,
+    principal: world.owner,
     receiptId: randomUUID(),
   });
 
@@ -146,7 +146,7 @@ const end = (allowanceId: string, workspaceId = world.workspaceId) =>
   store.endAllowance({
     workspaceId,
     allowanceId,
-    principal: world.admin,
+    principal: world.owner,
     receiptId: randomUUID(),
   });
 
@@ -405,7 +405,7 @@ describe("a refused version let in", () => {
 
     expect((await store.blocks(all())).items[0]?.allowance).toEqual({
       id: made.id,
-      allowedByUserId: world.adminId,
+      allowedByUserId: world.ownerUserId,
       allowedAt: expect.any(Date),
       until: expect.any(Date),
     });
@@ -425,17 +425,17 @@ describe("a refused version let in", () => {
       {
         operation: "allow_package",
         package: "bar-helper",
-        by: world.adminId,
+        by: world.ownerUserId,
       },
       {
         operation: "allow_package",
         package: "bar-helper",
-        by: world.adminId,
+        by: world.ownerUserId,
       },
       {
         operation: "end_package_allowance",
         package: "bar-helper",
-        by: world.adminId,
+        by: world.ownerUserId,
       },
     ]);
   });
@@ -487,7 +487,7 @@ test("the audit log says which package was refused to who sees its session, in a
   await malware(shared, "foo-utils");
   await malware(own, "bar-helper");
   const viewers = new Map([
-    [world.admin, world.viewer],
+    [world.owner, world.viewer],
     [world.starter, { ...world.viewer, userId: idOf(world.starter) }],
   ]);
   const log = createAuditLogService({
@@ -518,7 +518,7 @@ test("the audit log says which package was refused to who sees its session, in a
       listed.items.map((item) => [item.target.id, item.package ?? null]),
     );
   };
-  expect(await packages(world.admin)).toEqual(
+  expect(await packages(world.owner)).toEqual(
     new Map([
       [shared.sessionId, refused("foo-utils")],
       [own.sessionId, null],

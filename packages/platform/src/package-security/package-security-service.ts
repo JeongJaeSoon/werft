@@ -77,6 +77,7 @@ const installView = (row: PackageInstallRow): PackageInstallView => ({
   ...versionView(row),
   installed_at: row.installedAt.toISOString(),
   session_count: row.sessionCount,
+  advisory_id: row.advisoryId,
 });
 
 const sessionsView = (row: PackageSessions) => ({

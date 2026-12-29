@@ -58,6 +58,7 @@ const INSTALL = {
   version: "1.0.6",
   installed_at: "2026-12-24T03:02:00.000Z",
   session_count: 1,
+  advisory_id: null,
 } as const;
 const SESSIONS = {
   sessions: [
@@ -251,7 +252,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "listPackageInstalls",
     summary: "The package versions sessions took",
     description:
-      "Owners. One row for each version the sessions the caller may read took from the public package registries, the latest first; `session_count` and `installed_at` are of those sessions alone. A version only other sessions took is not listed. `q` is looked for in the package's name, whatever the case. It changes nothing.",
+      "Owners. One row for each version the sessions the caller may read took from the public package registries, the latest first; `session_count` and `installed_at` are of those sessions alone. A version only other sessions took is not listed. `advisory_id` names what says a version is malicious where that was found after it was taken, resolved or not. `q` is looked for in the package's name, whatever the case. It changes nothing.",
     query: "ListPackageInstallsQuery",
     success: {
       status: 200,

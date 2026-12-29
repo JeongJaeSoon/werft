@@ -10426,7 +10426,7 @@ export interface paths {
         };
         /**
          * The package versions sessions took
-         * @description Owners. One row for each version the sessions the caller may read took from the public package registries, the latest first; `session_count` and `installed_at` are of those sessions alone. A version only other sessions took is not listed. `q` is looked for in the package's name, whatever the case. It changes nothing.
+         * @description Owners. One row for each version the sessions the caller may read took from the public package registries, the latest first; `session_count` and `installed_at` are of those sessions alone. A version only other sessions took is not listed. `advisory_id` names what says a version is malicious where that was found after it was taken, resolved or not. `q` is looked for in the package's name, whatever the case. It changes nothing.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope.
          */
@@ -21402,6 +21402,7 @@ export interface components {
                 /** Format: date-time */
                 installed_at: string;
                 session_count: number;
+                advisory_id: string | null;
             }[];
             next_cursor: string | null;
         };
@@ -21412,6 +21413,7 @@ export interface components {
             /** Format: date-time */
             installed_at: string;
             session_count: number;
+            advisory_id: string | null;
             sessions: {
                 /** Format: uuid */
                 session_id: string;
@@ -21594,6 +21596,7 @@ export interface components {
                 /** Format: date-time */
                 installed_at: string;
                 session_count: number;
+                advisory_id: string;
                 sessions: {
                     /** Format: uuid */
                     session_id: string;
@@ -21605,7 +21608,6 @@ export interface components {
                 hidden_session_count: number;
                 /** Format: uuid */
                 id: string;
-                advisory_id: string;
                 /** Format: date-time */
                 created_at: string;
             }[];
@@ -102767,7 +102769,8 @@ export interface operations {
                      *           "name": "example-lib",
                      *           "version": "1.0.6",
                      *           "installed_at": "2026-12-24T03:02:00.000Z",
-                     *           "session_count": 1
+                     *           "session_count": 1,
+                     *           "advisory_id": null
                      *         }
                      *       ],
                      *       "next_cursor": null
@@ -102867,6 +102870,7 @@ export interface operations {
                      *       "version": "1.0.6",
                      *       "installed_at": "2026-12-24T03:02:00.000Z",
                      *       "session_count": 1,
+                     *       "advisory_id": null,
                      *       "sessions": [
                      *         {
                      *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",

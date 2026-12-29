@@ -21,8 +21,14 @@ const WORKSPACE = crypto.randomUUID();
 const NOW = Date.parse("2026-12-24T00:00:00.000Z");
 const VERSION = { registry: "npm", name: "example-lib", version: "1.0.7" };
 
+// Every member here is the manager of every team and agent.
 const policy = createAuthorizationPolicy({
   identity: { reread: async (s) => ({ status: "ok", principal: s.principal }) },
+  agents: {
+    agentOf: async () => null,
+    relationTo: async () => "manager",
+    relationToTeam: async () => "manager",
+  },
 });
 
 const person = (role: WorkspaceRole) =>
@@ -39,7 +45,7 @@ const person = (role: WorkspaceRole) =>
   );
 
 // A key holding every scope, made by an owner: still no role of its own.
-const adminsKey = callerFor(
+const ownersKey = callerFor(
   {
     kind: "api_key",
     id: crypto.randomUUID(),
@@ -252,12 +258,12 @@ describe("the repositories with updates", () => {
   ];
 
   test("are in the order of how they stand, the most critical first, on every page", async () => {
-    const admin = person("admin");
+    const owner = person("owner");
     const { service: packages } = service(null, rows);
     const seen: string[][] = [];
     let cursor: string | undefined;
     do {
-      const page = await packages.updates(admin, { limit: 2, cursor });
+      const page = await packages.updates(owner, { limit: 2, cursor });
       expect(page.pending_count).toBe(9);
       expect(page.hidden_session_count).toBe(3);
       seen.push(
@@ -269,14 +275,14 @@ describe("the repositories with updates", () => {
   });
 
   test("are kept apart by the filter, whose cursor is its own", async () => {
-    const admin = person("admin");
+    const owner = person("owner");
     const { service: packages } = service(null, rows);
     const of = async (filter: "updates" | "none") =>
-      (await packages.updates(admin, { limit: 50, filter })).items.length;
+      (await packages.updates(owner, { limit: 50, filter })).items.length;
     expect([await of("updates"), await of("none")]).toEqual([9, 1]);
-    const { next_cursor } = await packages.updates(admin, { limit: 1 });
+    const { next_cursor } = await packages.updates(owner, { limit: 1 });
     await expect(
-      packages.updates(admin, {
+      packages.updates(owner, {
         limit: 1,
         cursor: next_cursor ?? "",
         filter: "updates",
@@ -285,12 +291,12 @@ describe("the repositories with updates", () => {
   });
 
   test("offer the agents the caller may use, the one that last worked there first", async () => {
-    const admin = person("admin");
+    const owner = person("owner");
     const { service: packages } = service(null, [row("app")]);
-    expect(await packages.update(admin, "app")).toMatchObject({
+    expect(await packages.update(owner, "app")).toMatchObject({
       agents: [AGENT, OTHER],
     });
-    await expect(packages.update(admin, "elsewhere")).rejects.toMatchObject({
+    await expect(packages.update(owner, "elsewhere")).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
   });
@@ -298,20 +304,20 @@ describe("the repositories with updates", () => {
 
 describe("having an agent update a repository", () => {
   test("starts a session of the caller's that knows every package", async () => {
-    const admin = person("admin");
+    const owner = person("owner");
     const { service: packages, started } = service(null, [
       row("app", [vulnerable("lib"), vulnerable("zlib", "critical")], {
         status: "failed",
       }),
     ]);
-    expect(await packages.startUpdate(admin, "key-1", START)).toEqual({
+    expect(await packages.startUpdate(owner, "key-1", START)).toEqual({
       started: true,
       session_id: SESSION,
       pull_request: null,
     });
     expect(started).toEqual([
       [
-        admin.actor?.userId,
+        owner.actor?.userId,
         {
           idempotencyKey: "key-1",
           body: {
@@ -335,7 +341,7 @@ describe("having an agent update a repository", () => {
       const { service: packages, started } = service(null, [
         row("app", undefined, session),
       ]);
-      expect(await packages.startUpdate(person("admin"), "k", START)).toEqual({
+      expect(await packages.startUpdate(person("owner"), "k", START)).toEqual({
         started: false,
         session_id: SESSION,
         pull_request: session.pullRequest ?? null,
@@ -348,14 +354,14 @@ describe("having an agent update a repository", () => {
     const { service: packages, started } = service(null, [
       { ...row("app", undefined, { status: "failed" }), underWay: true },
     ]);
-    const admin = person("admin");
-    expect(await packages.startUpdate(admin, "k", START)).toEqual({
+    const owner = person("owner");
+    expect(await packages.startUpdate(owner, "k", START)).toEqual({
       started: false,
       session_id: null,
       pull_request: null,
     });
     expect(started).toEqual([]);
-    expect(await packages.update(admin, "app")).toMatchObject({
+    expect(await packages.update(owner, "app")).toMatchObject({
       state: "in_progress",
       session: null,
       pull_request: null,
@@ -365,7 +371,7 @@ describe("having an agent update a repository", () => {
   test("starts one session however many owners ask at once, and lets go of the repository after", async () => {
     const { service: packages, started, claimed } = service(null, [row("app")]);
     const start = (key: string) =>
-      packages.startUpdate(person("admin"), key, START);
+      packages.startUpdate(person("owner"), key, START);
     const answers = await Promise.all(["a", "b", "c"].map(start));
     expect(answers.filter((answer) => answer.started)).toHaveLength(1);
     // The session, and what it was started for.
@@ -385,7 +391,7 @@ describe("having an agent update a repository", () => {
       begun.add(repositoryId);
       return claimed;
     };
-    expect(await packages.startUpdate(person("admin"), "k", START)).toEqual({
+    expect(await packages.startUpdate(person("owner"), "k", START)).toEqual({
       started: false,
       session_id: null,
       pull_request: null,
@@ -395,12 +401,12 @@ describe("having an agent update a repository", () => {
 
   test("lets go of the repository when the session does not start", async () => {
     const { service: packages, claimed } = service(null, [row("app")]);
-    const admin = person("admin");
-    await expect(packages.startUpdate(admin, "fails", START)).rejects.toThrow(
+    const owner = person("owner");
+    await expect(packages.startUpdate(owner, "fails", START)).rejects.toThrow(
       "not started",
     );
     expect(claimed.size).toBe(0);
-    expect((await packages.startUpdate(admin, "k", START)).started).toBe(true);
+    expect((await packages.startUpdate(owner, "k", START)).started).toBe(true);
   });
 
   test("starts nothing with nothing to update, or with an agent it was not offered", async () => {
@@ -410,7 +416,7 @@ describe("having an agent update a repository", () => {
     ] as const) {
       const world = service(null, [row("app", packages && [...packages])]);
       await expect(
-        world.service.startUpdate(person("admin"), "k", { ...START, agent_id }),
+        world.service.startUpdate(person("owner"), "k", { ...START, agent_id }),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
       expect(world.started).toEqual([]);
     }
@@ -418,8 +424,8 @@ describe("having an agent update a repository", () => {
 });
 
 describe("package security", () => {
-  test("is an owner's alone: no member, no key", async () => {
-    for (const caller of [person("member"), adminsKey]) {
+  test("is an owner's alone: no member, whichever team or agent they manage, and no key", async () => {
+    for (const caller of [person("member"), ownersKey]) {
       const { service: packages, viewers, allowed, ended } = service(MALWARE);
       const { reason: _, ...install } = ALLOW;
       for (const call of [
@@ -446,22 +452,22 @@ describe("package security", () => {
   });
 
   test("reads as the owner asking", async () => {
-    const admin = person("admin");
+    const owner = person("owner");
     const { service: packages, viewers } = service(MALWARE);
-    expect(await packages.block(admin, ALLOW)).toMatchObject({
+    expect(await packages.block(owner, ALLOW)).toMatchObject({
       sessions: [],
       session_count: 0,
       hidden_session_count: 1,
     });
-    await packages.blocks(admin, { limit: 50 });
-    await packages.installs(admin, { limit: 50 });
-    expect(viewers).toEqual(Array(3).fill(admin.actor?.userId ?? ""));
+    await packages.blocks(owner, { limit: 50 });
+    await packages.installs(owner, { limit: 50 });
+    expect(viewers).toEqual(Array(3).fill(owner.actor?.userId ?? ""));
   });
 
   test("lets a malicious version in for a week, and one that is too new until it can be taken, or for a week when that is not known", async () => {
-    const admin = person("admin");
+    const owner = person("owner");
     const malicious = service(MALWARE);
-    await malicious.service.allow(admin, ALLOW);
+    await malicious.service.allow(owner, ALLOW);
     expect(malicious.allowed[0]?.until).toEqual(
       new Date("2026-12-31T00:00:00.000Z"),
     );
@@ -472,27 +478,27 @@ describe("package security", () => {
       advisoryId: null,
       availableAt,
     });
-    await young.service.allow(admin, { ...ALLOW, reason: "release_too_new" });
+    await young.service.allow(owner, { ...ALLOW, reason: "release_too_new" });
     expect(young.allowed[0]?.until).toEqual(availableAt);
     const unknown = service({
       ...MALWARE,
       reason: "release_too_new",
       advisoryId: null,
     });
-    await unknown.service.allow(admin, { ...ALLOW, reason: "release_too_new" });
+    await unknown.service.allow(owner, { ...ALLOW, reason: "release_too_new" });
     expect(unknown.allowed[0]?.until).toEqual(
       new Date("2026-12-31T00:00:00.000Z"),
     );
   });
 
   test("lets nothing in that the owner sees no refusal of", async () => {
-    const admin = person("admin");
+    const owner = person("owner");
     const { service: packages, allowed } = service(null);
-    await expect(packages.allow(admin, ALLOW)).rejects.toMatchObject({
+    await expect(packages.allow(owner, ALLOW)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
     await expect(
-      packages.endAllowance(admin, crypto.randomUUID()),
+      packages.endAllowance(owner, crypto.randomUUID()),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(allowed).toEqual([]);
   });

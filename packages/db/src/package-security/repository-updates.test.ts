@@ -514,7 +514,7 @@ describe("a version found to be malicious after it was taken", () => {
     ]);
     expect(JSON.stringify(alerts)).not.toContain(theirs.sessionId);
     const notices = await told();
-    expect(notices.get(world.adminId)).toBe("malicious_package_found");
+    expect(notices.get(world.ownerUserId)).toBe("malicious_package_found");
     expect(notices.get(idOf(world.starter))).toBe("malicious_package_found");
     expect(notices.get(idOf(member))).toBe("malicious_package_taken");
     expect(notices.has(idOf(bystander))).toBe(false);
@@ -526,8 +526,8 @@ describe("a version found to be malicious after it was taken", () => {
       version: BAD,
       reason: "known_malware",
       until: new Date(Date.now() + 86_400_000),
-      userId: world.adminId,
-      principal: world.admin,
+      userId: world.ownerUserId,
+      principal: world.owner,
       receiptId: randomUUID(),
     });
     await take(await session(true), "foo-utils");
@@ -543,8 +543,8 @@ describe("a version found to be malicious after it was taken", () => {
       store.resolveAlert({
         workspaceId,
         alertId: alert?.id ?? "",
-        userId: world.adminId,
-        principal: world.admin,
+        userId: world.ownerUserId,
+        principal: world.owner,
         receiptId: randomUUID(),
       });
     expect(await resolve(randomUUID())).toBe(false);
@@ -552,6 +552,13 @@ describe("a version found to be malicious after it was taken", () => {
     expect(await resolve(world.workspaceId)).toBe(false);
     await findings.raiseAlerts([BAD]);
     expect(await store.alerts(reader())).toEqual([]);
+    // Among the versions taken it stays marked.
+    expect((await store.installs({ ...reader(), limit: 50 })).items).toEqual([
+      expect.objectContaining({
+        name: "foo-utils",
+        advisoryId: BAD.advisoryId,
+      }),
+    ]);
     expect(
       await db
         .select({ result: receipts.result, actor: receipts.actor })
@@ -565,7 +572,7 @@ describe("a version found to be malicious after it was taken", () => {
     ).toMatchObject([
       {
         result: { package: "foo-utils", version: "2.3.0" },
-        actor: { actor_user_id: world.adminId },
+        actor: { actor_user_id: world.ownerUserId },
       },
     ]);
     expect(
@@ -573,6 +580,6 @@ describe("a version found to be malicious after it was taken", () => {
         .select({ by: packageAlerts.resolvedByUserId })
         .from(packageAlerts)
         .where(eq(packageAlerts.workspaceId, world.workspaceId)),
-    ).toEqual([{ by: world.adminId }]);
+    ).toEqual([{ by: world.ownerUserId }]);
   });
 });

@@ -51707,6 +51707,12 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "advisory_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -51714,7 +51720,8 @@
                 "name",
                 "version",
                 "installed_at",
-                "session_count"
+                "session_count",
+                "advisory_id"
               ],
               "additionalProperties": false
             }
@@ -51758,6 +51765,12 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "advisory_id": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "sessions": {
             "type": "array",
@@ -51814,6 +51827,7 @@
           "version",
           "installed_at",
           "session_count",
+          "advisory_id",
           "sessions",
           "hidden_session_count"
         ],
@@ -52673,6 +52687,9 @@
                   "minimum": 0,
                   "maximum": 9007199254740991
                 },
+                "advisory_id": {
+                  "type": "string"
+                },
                 "sessions": {
                   "type": "array",
                   "items": {
@@ -52726,9 +52743,6 @@
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
-                "advisory_id": {
-                  "type": "string"
-                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time",
@@ -52741,10 +52755,10 @@
                 "version",
                 "installed_at",
                 "session_count",
+                "advisory_id",
                 "sessions",
                 "hidden_session_count",
                 "id",
-                "advisory_id",
                 "created_at"
               ],
               "additionalProperties": false
@@ -246566,7 +246580,7 @@
           "Owner"
         ],
         "summary": "The package versions sessions took",
-        "description": "Owners. One row for each version the sessions the caller may read took from the public package registries, the latest first; `session_count` and `installed_at` are of those sessions alone. A version only other sessions took is not listed. `q` is looked for in the package's name, whatever the case. It changes nothing.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope.",
+        "description": "Owners. One row for each version the sessions the caller may read took from the public package registries, the latest first; `session_count` and `installed_at` are of those sessions alone. A version only other sessions took is not listed. `advisory_id` names what says a version is malicious where that was found after it was taken, resolved or not. `q` is looked for in the package's name, whatever the case. It changes nothing.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -246623,7 +246637,8 @@
                       "name": "example-lib",
                       "version": "1.0.6",
                       "installed_at": "2026-12-24T03:02:00.000Z",
-                      "session_count": 1
+                      "session_count": 1,
+                      "advisory_id": null
                     }
                   ],
                   "next_cursor": null
@@ -246850,6 +246865,7 @@
                   "version": "1.0.6",
                   "installed_at": "2026-12-24T03:02:00.000Z",
                   "session_count": 1,
+                  "advisory_id": null,
                   "sessions": [
                     {
                       "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",

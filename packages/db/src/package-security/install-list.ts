@@ -19,7 +19,7 @@ import {
   readPackageSessions,
   shownTo,
 } from "./package-sessions.ts";
-import { sessionPackageVersions } from "./schema.ts";
+import { packageAlerts, sessionPackageVersions } from "./schema.ts";
 
 type Row = {
   registry: string;
@@ -27,6 +27,7 @@ type Row = {
   version: string;
   installed_at: Date | string;
   sessions: number;
+  advisory_id: string | null;
   at_text: string;
   key: string;
 };
@@ -37,6 +38,7 @@ const viewOf = (row: Row): PackageInstallRow => ({
   version: row.version,
   installedAt: new Date(row.installed_at),
   sessionCount: row.sessions,
+  advisoryId: row.advisory_id,
 });
 
 /** The versions taken, one row each, by the sessions the viewer sees alone. */
@@ -52,7 +54,7 @@ const installed = (
         WHERE v.session_id = ${sessions.id} AND ${which})
       AND ${shownTo(db, viewer)}
   )
-  SELECT i.*, ${microsecondText(sql`i.installed_at`)} AS at_text
+  SELECT i.*, a.advisory_id, ${microsecondText(sql`i.installed_at`)} AS at_text
   FROM (
     SELECT v.registry, v.name, v.version, max(v.installed_at) AS installed_at,
       count(*)::int AS sessions,
@@ -60,7 +62,9 @@ const installed = (
     FROM ${sessionPackageVersions} v JOIN shown ON shown.id = v.session_id
     WHERE ${which}
     GROUP BY v.registry, v.name, v.version
-  ) i`;
+  ) i
+  LEFT JOIN ${packageAlerts} a ON a.workspace_id = ${workspaceId}
+    AND a.registry = i.registry AND a.name = i.name AND a.version = i.version`;
 
 export async function listPackageInstalls(
   db: Database,

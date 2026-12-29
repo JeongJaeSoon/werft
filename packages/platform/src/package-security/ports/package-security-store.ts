@@ -50,6 +50,8 @@ export type PackageBlockRow = PackageVersion & {
 export type PackageInstallRow = PackageVersion & {
   installedAt: Date;
   sessionCount: number;
+  /** What says it is malicious, found once it was taken; resolved or not. */
+  advisoryId: string | null;
 };
 
 type Page = { cursor?: string | undefined; limit: number };

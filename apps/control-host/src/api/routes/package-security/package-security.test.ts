@@ -229,7 +229,12 @@ describe("one package version", () => {
       },
       install: async (_caller, query) => {
         asked.push(query);
-        return { ...query, ...sessions, installed_at: at };
+        return {
+          ...query,
+          ...sessions,
+          installed_at: at,
+          advisory_id: null,
+        };
       },
     });
     for (const path of [

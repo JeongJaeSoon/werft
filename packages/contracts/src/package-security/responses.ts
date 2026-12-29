@@ -57,6 +57,8 @@ export const packageInstallSchema = z.object({
   ...versionShape,
   installed_at: timestampSchema,
   session_count: countSchema,
+  /** What says it is malicious, once that is known. */
+  advisory_id: z.string().nullable(),
 });
 export const listPackageInstallsResponseSchema =
   pageSchema(packageInstallSchema);

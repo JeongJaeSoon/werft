@@ -21,8 +21,8 @@ export type PackagesWorld = {
   workspaceId: string;
   releaseId: string;
   agentId: string;
-  admin: Caller;
-  adminId: string;
+  owner: Caller;
+  ownerUserId: string;
   /** Another owner, who started the sessions. */
   starter: Caller;
   /** The owner, as the policy judges them. */
@@ -32,9 +32,9 @@ export type PackagesWorld = {
 export async function packagesWorld(db: Database): Promise<PackagesWorld> {
   const workspaceId = randomUUID();
   const releaseId = await fixtureRelease(db, workspaceId);
-  const admin = await person(db, workspaceId, "admin");
-  const starter = await person(db, workspaceId, "admin");
-  for (const one of [admin, starter]) {
+  const owner = await person(db, workspaceId, "owner");
+  const starter = await person(db, workspaceId, "owner");
+  for (const one of [owner, starter]) {
     await joinFixtureTeam(db, workspaceId, idOf(one));
   }
   const [release] = await db
@@ -46,10 +46,10 @@ export async function packagesWorld(db: Database): Promise<PackagesWorld> {
     workspaceId,
     releaseId,
     agentId,
-    admin,
-    adminId: idOf(admin),
+    owner,
+    ownerUserId: idOf(owner),
     starter,
-    viewer: { userId: idOf(admin), apiKeyId: null, agentIds: [agentId] },
+    viewer: { userId: idOf(owner), apiKeyId: null, agentIds: [agentId] },
   };
 }
 
