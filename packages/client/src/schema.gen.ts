@@ -9753,7 +9753,7 @@ export interface paths {
          * What the sessions created in a period cost and the pull requests they made
          * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `cost_usd` is the summary's. `session_count`, `sessions_with_pr` and `sessions_with_merged_pr` do not count preview sessions, whose cost `cost_usd` still holds, so `session_count` can be smaller than the summary's.
          *
-         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. `merged_pr_file_changes` counts the files of the merged pull requests by what each merge did to them, read once when the refresher first saw the merge: `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`; an `unchanged` file counts in none. `recorded_pr_count` is how many of `merged_pr_count` have them; one merged before they were recorded, or whose files GitHub could not list whole (over 3,000 files, or a failed read), has none. It is absent from a server older than the field. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
+         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. `merged_pr_file_changes` counts the files of the merged pull requests by what each merge did to them, read once when the refresher first saw the merge: `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`; an `unchanged` file counts in none. `recorded_pr_count` is how many of `merged_pr_count` have them; one merged before they were recorded, or whose files GitHub could not list whole (over 3,000 files, or a failed read), has none. It is absent from a server older than the field. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside. `unknown_price` counts the sessions' calls on a model nothing prices, and `conversation_unknown_price_call_count` the conversation turns' own; no cost here holds either, and both are absent from a server older than the field.
          *
          *     `group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.
          *
@@ -9781,7 +9781,7 @@ export interface paths {
          *
          *     `achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge. `judge_estimated_call_count` counts those of `judge_calls` whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.
          *
-         *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read has no row, and the 20 are filled without it; the counts and costs include that session whoever asks. `hidden` is always false. A pull request row's `file_changes` counts the files its merge `added`, `modified` and `removed`, as `GET /v1/sessions/{id}/outcomes` gives them; it is null for any other row and for a pull request not merged or not recorded, and absent from a server older than the field. The period cuts on when each session was created. It changes nothing.
+         *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read has no row, and the 20 are filled without it; the counts and costs include that session whoever asks. `hidden` is always false. A pull request row's `file_changes` counts the files its merge `added`, `modified` and `removed`, as `GET /v1/sessions/{id}/outcomes` gives them; it is null for any other row and for a pull request not merged or not recorded, and absent from a server older than the field. `unknown_price`, in the totals and each `by_agent` row, counts the sessions' calls on a model nothing prices, which `cost_usd` does not hold; it too is absent from an older server. The period cuts on when each session was created. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9813,7 +9813,7 @@ export interface paths {
          *
          *     `by` (`agent`, `model`, `user` or `team`) splits each bucket's whole spend, `cost_usd` plus `conversation_cost_usd`, into the `top` keys (4 when left out, at most 10) and the rest. The keys are picked once, by their spend over the whole period, largest first and then by key with the null key last, so every bucket names the same keys in the same order; the response's `top` lists them with their label, `kind` and period spend. The null key (no agent, no person, no team, or by `model` the spend from before proxy metering) is picked as any other, with `kind` `none`; a deleted agent has `kind` `deleted`, any other key `key`. Each bucket's `top` holds their spend in it, 0 when none, and `rest_cost_usd` the sum of every other key's spend in the bucket, so the two add up to the bucket and neither is below 0. By `model` the spend is read from the per-model record of the calls instead, so where that record differs from the sessions' cost the two do not add up to the bucket. `user` is the person who started a session or asked for a call, `team` the team that managed the agent when it was spent. By `model` a session's spend counts under each model its metered calls used, not the one the session was set to, so a session on two models is split between them; a conversation call counts under the model it called. `top` without `by` is refused.
          *
-         *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.
+         *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. Each bucket, and each key in its `top`, carries its own: a cost of 0 beside such calls is unknown, not free, and the bucket's calls under none of its `top` are the rest's. `conversation_unknown_price`, on a bucket and on each key in its `top`, is the same of the conversation calls `conversation_cost_usd` counts; the period's `unknown_price` does not hold them. A bucket has neither on a server older than the field. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9897,7 +9897,7 @@ export interface paths {
         };
         /**
          * What each person's conversation calls cost in a period
-         * @description Splits the person part of the conversation cost (`by_requester.person_usd` of `GET /v1/usage/breakdown`) per person: the conversation calls created in `[since, until)` whose chain a person started (budget root `user`, or `key` for a key a person made), one row per requester, largest cost first. `user_id` is the requester and `label` their display name; a key no person made is the row whose `user_id` and `label` are null. Calls count as the breakdown counts them: `cost_usd` is the settled calls' cost, a call reserved, in flight, timed out or resolved without a report adds 0 and makes `cost_complete` false, a report that came after its call was resolved is added as its adjustment, and a released call is not one. `totals` adds up the rows. `since` and `until` work as in `GET /v1/usage/summary`; the period spans at most 366 days.
+         * @description Splits the person part of the conversation cost (`by_requester.person_usd` of `GET /v1/usage/breakdown`) per person: the conversation calls created in `[since, until)` whose chain a person started (budget root `user`, or `key` for a key a person made), one row per requester, largest cost first. `user_id` is the requester and `label` their display name; a key no person made is the row whose `user_id` and `label` are null. Calls count as the breakdown counts them: `cost_usd` is the settled calls' cost, a call reserved, in flight, timed out or resolved without a report adds 0 and makes `cost_complete` false, a report that came after its call was resolved is added as its adjustment, and a released call is not one. `unknown_price_call_count` is how many of the calls are on a model nothing prices, which `cost_usd` does not hold; it is absent from a server older than the field. `totals` adds up the rows. `since` and `until` work as in `GET /v1/usage/summary`; the period spans at most 366 days.
          *
          *     Without `agent_id` it reads the whole workspace, with it that agent's calls; an agent of another workspace, or none, is 404 for everyone. The workspace's owners alone read either: anyone else, an agent's managers included, gets 403; a member reads their own spend with `scope=me` on the other usage reads. Every place's calls count alike, a DM's and a private channel's too: what is returned is who asked and what it cost, never where or what anyone wrote.
          *
@@ -12829,7 +12829,7 @@ export interface components {
             /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
             routine_deleted?: boolean;
             /**
-             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
+             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names.
              * @default null
              */
             title: string | null;
@@ -13071,7 +13071,7 @@ export interface components {
             /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
             routine_deleted?: boolean;
             /**
-             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
+             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names.
              * @default null
              */
             title: string | null;
@@ -13823,6 +13823,25 @@ export interface components {
                 /** @enum {string} */
                 reason: "not_connected" | "no_account" | "blocked" | "unavailable";
             })[];
+            /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
+            notices?: {
+                /**
+                 * @description `cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.
+                 * @enum {string}
+                 */
+                name: "cut_off" | "reconnect_account" | "connect_account";
+                /**
+                 * @description `up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.
+                 * @enum {string}
+                 */
+                standing: "up" | "went_on" | "over";
+                server?: string;
+                /**
+                 * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
+                 * @constant
+                 */
+                only_you?: true;
+            }[];
         };
         TurnDetail: {
             turn_id: string;
@@ -14043,6 +14062,25 @@ export interface components {
                 /** @enum {string} */
                 reason: "not_connected" | "no_account" | "blocked" | "unavailable";
             })[];
+            /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
+            notices?: {
+                /**
+                 * @description `cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.
+                 * @enum {string}
+                 */
+                name: "cut_off" | "reconnect_account" | "connect_account";
+                /**
+                 * @description `up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.
+                 * @enum {string}
+                 */
+                standing: "up" | "went_on" | "over";
+                server?: string;
+                /**
+                 * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
+                 * @constant
+                 */
+                only_you?: true;
+            }[];
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -15357,6 +15395,25 @@ export interface components {
                         /** @enum {string} */
                         reason: "not_connected" | "no_account" | "blocked" | "unavailable";
                     })[];
+                    /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
+                    notices?: {
+                        /**
+                         * @description `cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.
+                         * @enum {string}
+                         */
+                        name: "cut_off" | "reconnect_account" | "connect_account";
+                        /**
+                         * @description `up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.
+                         * @enum {string}
+                         */
+                        standing: "up" | "went_on" | "over";
+                        server?: string;
+                        /**
+                         * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
+                         * @constant
+                         */
+                        only_you?: true;
+                    }[];
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false
@@ -20376,6 +20433,11 @@ export interface components {
             cost_per_merged_pr_usd: string | null;
             conversation_cost_usd: string;
             conversation_cost_complete: boolean;
+            unknown_price?: {
+                call_count: number;
+                token_count: number;
+            };
+            conversation_unknown_price_call_count?: number;
             /** @enum {string} */
             scope: "installation" | "me" | "agent";
             period: {
@@ -20407,6 +20469,11 @@ export interface components {
                 cost_per_merged_pr_usd: string | null;
                 conversation_cost_usd: string;
                 conversation_cost_complete: boolean;
+                unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
+                conversation_unknown_price_call_count?: number;
                 id: string | null;
                 name: string | null;
                 /** @constant */
@@ -20436,6 +20503,10 @@ export interface components {
             judge_cost_usd: string;
             judge_estimated_call_count?: number;
             cost_per_achievement_usd: string | null;
+            unknown_price?: {
+                call_count: number;
+                token_count: number;
+            };
             by_category: {
                 /** Format: uuid */
                 id: string;
@@ -20476,6 +20547,10 @@ export interface components {
                 cost_usd: string;
                 achievement_count: number;
                 cost_per_achievement_usd: string | null;
+                unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
             }[];
             recent: {
                 /** Format: uuid */
@@ -20554,9 +20629,25 @@ export interface components {
                 run_seconds: number;
                 conversation_cost_usd: string;
                 conversation_cost_complete: boolean;
+                unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
+                conversation_unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
                 top?: {
                     key: string | null;
                     cost_usd: string;
+                    unknown_price?: {
+                        call_count: number;
+                        token_count: number;
+                    };
+                    conversation_unknown_price?: {
+                        call_count: number;
+                        token_count: number;
+                    };
                 }[];
                 rest_cost_usd?: string;
             }[];
@@ -20684,6 +20775,7 @@ export interface components {
                 call_count: number;
                 cost_usd: string;
                 cost_complete: boolean;
+                unknown_price_call_count?: number;
                 user_id: string | null;
                 label: string | null;
                 /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
@@ -20693,6 +20785,7 @@ export interface components {
                 call_count: number;
                 cost_usd: string;
                 cost_complete: boolean;
+                unknown_price_call_count?: number;
             };
         };
         UsageSeatTimeResponse: {
@@ -99228,7 +99321,11 @@ export interface operations {
                      *           "token_count": 154200,
                      *           "run_seconds": 640,
                      *           "conversation_cost_usd": "0.011400",
-                     *           "conversation_cost_complete": false
+                     *           "conversation_cost_complete": false,
+                     *           "unknown_price": {
+                     *             "call_count": 3,
+                     *             "token_count": 41200
+                     *           }
                      *         }
                      *       ]
                      *     }

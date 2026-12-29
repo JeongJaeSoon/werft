@@ -20,6 +20,8 @@ const claimOf = (channelId: string): SurfaceCardClaim => ({
   messageTs: TS,
   dedupeKey: `approval_wait:7:first:${crypto.randomUUID()}`,
   body: { text: "waiting", locale: "ko", called: true },
+  kind: channelId.startsWith("U") ? "approval_dm" : "failure_notice",
+  surfaceUserId: null,
   rendered: null,
   uncertainRev: 0,
   uncertain: false,

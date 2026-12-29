@@ -31,7 +31,7 @@ Compose 설치의 DB와 checkpoint object를 백업하고, 별도 project와 새
 scripts/test-ops.sh backup
 ```
 
-이 명령은 `api`, `slack`, `scheduler`, `reconciler`, `maintenance`, `worker`를 중지하고, DB와 object를 상태 디렉터리의 `backups/backup-<시각>`에 묶은 뒤 서비스를 다시 시작한다. 백업이 끝났어도 서비스를 다시 열지 못하면 명령은 실패한다. 실패본(`.failed`)과 미완성본(`.partial`)은 성공본으로 쓰지 않는다.
+이 명령은 `api`, `slack`, `scheduler`, `reconciler`, `maintenance`, `worker`를 중지하고, DB와 object를 상태 디렉터리의 `backups/backup-<시각>`에 묶은 뒤, 백업 전에 실행 중이던 서비스만 다시 시작한다. 꺼 두었던 서비스는 꺼진 채로 둔다. `stop`으로 설치를 내려 둔 상태에서는 백업이 실패하고 아무것도 켜지 않는다. DB dump가 끝까지 받아지지 않았으면 dump 명령이 성공을 돌려줘도 백업은 실패한다. 백업이 끝났어도 서비스를 다시 열지 못하면 명령은 실패한다. 실패본(`.failed`)과 미완성본(`.partial`)은 성공본으로 쓰지 않는다.
 
 DB에는 HTTPS 풀기에 쓰는 설치 CA 행(`egress_cas`)도 있다. API가 처음 필요할 때 스스로 만들어 master key로 봉해 둔 것이다. 백업과 복원에서 이 표를 빼지 않는다. 빠진 채 복원하면 API가 새 CA를 만들고, 옛 CA를 믿고 시작한 세션은 풀어 보는 주소에서 인증서 오류를 본다. 봉한 키는 백업할 때의 master key로만 열리므로 비밀키의 별도 보관본도 함께 지킨다.
 

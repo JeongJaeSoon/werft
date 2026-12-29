@@ -13,7 +13,7 @@ import type {
 import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import { publicChannelsOf } from "./channel-read-audience.ts";
-import { slackReplyAgain, slackReplyInstead } from "./outbox-delivery.ts";
+import { slackPostAgain, slackReplyInstead } from "./outbox-delivery.ts";
 import {
   slackAiLabelSuffix,
   slackWerftCardLabel,
@@ -31,6 +31,7 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { slackNoticeNow } from "./slack-notice-over.ts";
 import {
   sessionUrl,
   slackOutboxFoot,
@@ -280,6 +281,10 @@ async function drawChoice(
       }),
     };
   }
+  if (claim.kind !== "input_notice" && claim.body.tells !== undefined) {
+    const standing = await store.standing(claim);
+    return slackNoticeNow(row, claim.body.tells, standing);
+  }
   if (claim.detached || (prefix !== "prompt" && prefix !== "push")) {
     if (await store.turnWaits(claim)) return open;
     return {
@@ -323,7 +328,7 @@ async function drawReply(
   return {
     rendered: now.rendered,
     ...(now.instead === undefined
-      ? await slackReplyAgain(claim, now.foot, claim.aiLabel)
+      ? await slackPostAgain(claim, now.foot, claim.aiLabel)
       : slackReplyInstead(now.instead)),
     whole: true,
     ...(now.gone ? { removed: true } : {}),
@@ -446,6 +451,7 @@ export async function settleSlackCards(deps: {
     for (const claim of batch) {
       pass.claimed += 1;
       const ids = { id: claim.id, channel_id: claim.channelId };
+      const reply = claim.kind === "reply";
       try {
         if (now() >= deps.deadline) {
           // Out of time: hand the row back for the next pass.
@@ -464,7 +470,7 @@ export async function settleSlackCards(deps: {
         // A reply is only ever drawn again with its own words, so where they
         // may not be told any more it stays as it is.
         if (
-          claim.reply === true &&
+          reply &&
           (claim.detached === true || may === "no" || deps.foot === undefined)
         ) {
           await store.abandon(claim, "reply_withheld");
@@ -475,9 +481,7 @@ export async function settleSlackCards(deps: {
         // asked and answered once it ends.
         if (
           may === undefined ||
-          (may !== "yes" &&
-            claim.reply !== true &&
-            (await store.turnWaits(claim)))
+          (may !== "yes" && !reply && (await store.turnWaits(claim)))
         ) {
           await store.defer(claim, {
             retryInMs: may === undefined ? 1_000 : timing.retryMs,
@@ -502,17 +506,16 @@ export async function settleSlackCards(deps: {
           await failed(claim, "no_bot_token");
           continue;
         }
-        const drawn =
-          claim.reply === true
-            ? await drawReply(claim, foot && (() => foot(post, botToken)))
-            : await drawChoice(
-                store,
-                may === "yes"
-                  ? ((await deps.forReaders?.(claim)) ?? claim)
-                  : { ...claim, detached: true },
-                deps.consoleOrigin ?? null,
-                (ids) => publicChannelsOf(deps.slack, botToken, ids),
-              );
+        const drawn = reply
+          ? await drawReply(claim, foot && (() => foot(post, botToken)))
+          : await drawChoice(
+              store,
+              may === "yes"
+                ? ((await deps.forReaders?.(claim)) ?? claim)
+                : { ...claim, detached: true },
+              deps.consoleOrigin ?? null,
+              (ids) => publicChannelsOf(deps.slack, botToken, ids),
+            );
         if (drawn === null) {
           deps.logger.warn("Slack card's request is gone; left as it is", ids);
           await store.abandon(claim, "request_gone");
@@ -554,13 +557,13 @@ export async function settleSlackCards(deps: {
               : slackWerftCardLabel(claim.aiLabel);
         const edit = async (blocks: unknown[]) => {
           // Slack edits a direct message by its own channel's id.
+          const to = claim.body.by_dm
+            ? (claim.surfaceUserId ?? claim.channelId)
+            : claim.channelId;
           const at = {
-            channelId: DIRECT.test(claim.channelId)
-              ? ((await deps.slack.openDirectMessage?.(
-                  botToken,
-                  claim.channelId,
-                )) ?? claim.channelId)
-              : claim.channelId,
+            channelId: DIRECT.test(to)
+              ? ((await deps.slack.openDirectMessage?.(botToken, to)) ?? to)
+              : to,
             ts: claim.messageTs,
           };
           if (drawn.removed) {

@@ -262,8 +262,7 @@ describe("what a session watches", () => {
       expect(lines).toHaveLength(1);
       return lines[0];
     });
-    expect(reminded).toContain("12월 15일 10:30");
-    expect(reminded).toEndWith("리마인드스레드를 다시 보기");
+    expect(reminded).toBe("리마인드 · 12월 15일 10:30스레드를 다시 보기");
   });
 
   test("the log says of each line its state, when it was set, when and why it ended, and its own asker", async () => {

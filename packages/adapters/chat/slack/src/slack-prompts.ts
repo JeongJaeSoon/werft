@@ -467,8 +467,7 @@ export const consoleLink = (label: string, linkUrl: string | undefined) =>
 
 /**
  * The notice of a cut-off turn a person goes on from: what happened, the
- * button that goes on from it, and the console link. A reason with words of
- * its own (`slackCutOffWords`) rides on the button; `continued`: no button.
+ * button that goes on from it, and the console link.
  * `gaveUp`: the turn was the platform's last run of the input again, which
  * the first line says; what may remain is added whatever the reason.
  * `reachedOutside`: the turn may have done something outside, which whoever
@@ -480,7 +479,6 @@ export function slackOwnershipLostNotice(input: {
   turnId: number;
   reason?: string | null | undefined;
   linkUrl?: string;
-  continued?: boolean;
   gaveUp?: boolean;
   reachedOutside?: boolean;
 }): SlackSaid & { blocks: unknown[] } {
@@ -489,19 +487,14 @@ export function slackOwnershipLostNotice(input: {
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
-    ...(own && input.reason ? { o: input.reason } : {}),
   };
   const elements = [
-    ...(input.continued
-      ? []
-      : [
-          button(
-            copy.ownershipLostContinue,
-            SLACK_INTERACTION_ACTIONS.turnContinue,
-            JSON.stringify(value),
-            "primary",
-          ),
-        ]),
+    button(
+      copy.ownershipLostContinue,
+      SLACK_INTERACTION_ACTIONS.turnContinue,
+      JSON.stringify(value),
+      "primary",
+    ),
     ...consoleLink(SLACK_PROMPT_MESSAGES[input.locale].link, input.linkUrl),
   ];
   const said = input.gaveUp
@@ -515,23 +508,20 @@ export function slackOwnershipLostNotice(input: {
       : [left, SLACK_CUT_TURN_OUTSIDE[input.locale].afterNote].join(
           input.locale === "ja" ? "" : " ",
         );
-  const aside = input.continued ? copy.ownershipLostContinued : note;
-  const tells = input.continued
-    ? "ownershipLostContinued"
-    : input.gaveUp
-      ? "cutTurnGaveUp"
-      : own === undefined
-        ? "ownershipLost"
-        : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
-          ? "storageUnavailable"
-          : "workerGone";
+  const tells = input.gaveUp
+    ? "cutTurnGaveUp"
+    : own === undefined
+      ? "ownershipLost"
+      : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
+        ? "storageUnavailable"
+        : "workerGone";
   return {
     tells,
     text: note === "" ? said : `${said} ${note}`,
     blocks: [
       ...(slackWerftSaid(tells, escapeMrkdwn(said)) ?? []),
-      ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),
-      ...(elements.length === 0 ? [] : [{ type: "actions", elements }]),
+      ...(note === "" ? [] : [{ type: "context", elements: [plain(note)] }]),
+      { type: "actions", elements },
     ],
   };
 }
