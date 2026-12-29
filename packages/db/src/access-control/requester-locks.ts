@@ -60,6 +60,10 @@ import { openedToTeam } from "./session-team.ts";
 //   agent_admin_teams · agent_usage_targets · session_shares ·
 //   session_share_targets → member_team_members (id order)
 //
+// A person's input to a session takes the workspace before the session, as
+// the workspace's emergency stop does. A session's start takes, after all of
+// these, skill_repositories → skill_repository_skills of its skills.
+//
 // A routine's run has none of the first four: its routine row is taken in
 // their place, before the session.
 //
