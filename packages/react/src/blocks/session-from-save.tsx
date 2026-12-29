@@ -14,9 +14,7 @@ import {
   type TimestampLocale,
 } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
-import type { ReactNode } from "react";
 import type { SessionEventFrame } from "../sessions.ts";
-import { cutTurnNotes } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
 
 /** The clock alone for a time of today, else with its date. */
@@ -228,34 +226,13 @@ export function RestartLosesNote({
   );
 }
 
-/** The button that goes on from a cut-off turn, and what to know of it. */
-export function CutTurnGoOn({
-  workerGone,
-  outside,
-  action,
-}: {
-  readonly workerGone: boolean | undefined;
-  readonly outside: boolean | undefined;
-  readonly action: ReactNode;
-}) {
-  const { t, locale } = useBlockText();
-  const goesOn = Boolean(action);
-  const notes = cutTurnNotes({ workerGone, outside, goesOn }, t, locale);
-  return (
-    <>
-      {action}
-      {notes ? <span className="text-muted-foreground">{notes}</span> : null}
-    </>
-  );
-}
-
 /** Where a session went on from its last save, over the first message after. */
 export function WentOnLine({ savedAt }: { readonly savedAt: string }) {
   const { t, locale } = useBlockText();
   return (
     <p
       data-slot="session-went-on"
-      className="m-0 flex items-center gap-3 text-control before:flex-1 before:border-t after:flex-1 after:border-t"
+      className="m-0 flex items-center gap-3 text-caption text-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t"
     >
       <span className="min-w-0 text-center [overflow-wrap:anywhere]">
         {t("session.event.continuedFromSave", {

@@ -83,11 +83,7 @@ export function slackListenChanger(deps: {
         case "changed":
           return { kind: "changed" };
         case "undone":
-          return {
-            kind: "undone",
-            line: result.line,
-            agentOff: result.agentOff,
-          };
+          return { kind: "undone" };
         case "already":
           return {
             kind: "told",

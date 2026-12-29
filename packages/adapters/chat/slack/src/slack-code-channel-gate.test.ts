@@ -156,7 +156,6 @@ describe("[보안] words of work moved to a code channel, as they are about to g
         return "enqueued";
       },
       readerLocale: async () => null,
-      aiLabelFor: async () => null,
       advanceAnswered: async () => 0,
       closeFinishedLinks: async () => 0,
       closeOverdueHeld: async () => 0,

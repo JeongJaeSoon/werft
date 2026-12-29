@@ -38,11 +38,16 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
-import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
+import {
+  fixtureTeam,
+  joinFixtureTeam,
+  managedAllAlong,
+} from "../testing/fixture-team.ts";
 import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import { idOf, person, teamPerson } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { queuedSession } from "../testing/sessions.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import { nextMcpTurn } from "./session-mcp-audience.ts";
 
 // What the egress reads to choose whose connection a session's call uses: the
@@ -247,16 +252,16 @@ const leaveSlack = () =>
     .set({ revokedAt: new Date() })
     .where(eq(sessionLinks.sessionId, world.sessionId));
 
-async function share(scope: string) {
+async function share(scope: string, sessionId = world.sessionId) {
   const [session] = await db
     .select({ ownerId: sessions.ownerId })
     .from(sessions)
-    .where(eq(sessions.id, world.sessionId));
+    .where(eq(sessions.id, sessionId));
   if (session === undefined) throw new Error("no session");
   await db
     .insert(sessionShares)
     .values({
-      sessionId: world.sessionId,
+      sessionId,
       ownerId: session.ownerId,
       workspaceId: world.workspaceId,
       scope,
@@ -750,6 +755,72 @@ describe("a session in no channel", () => {
       });
     });
   }
+
+  describe("work another agent handed on", () => {
+    let giver: { sessionId: string; teamId: string };
+
+    // The giving agent's team: the insider, and whoever a test adds.
+    beforeEach(async () => {
+      const teamId = randomUUID();
+      await db
+        .insert(memberTeams)
+        .values({ id: teamId, workspaceId: world.workspaceId, name: "Giving" });
+      giver = { sessionId: world.sessionId, teamId };
+      await joinGiving(insider);
+      const by = await releaseAgent(
+        db,
+        await makeFixtureRelease(db, { workspaceId: world.workspaceId }),
+      );
+      await managedAllAlong(db, by.agentId, teamId);
+      await inNewSession();
+      await db
+        .update(sessions)
+        .set({
+          handedByAgentId: by.agentId,
+          handedFromSessionId: giver.sessionId,
+        })
+        .where(eq(sessions.id, world.sessionId));
+      await turn(1, { status: "running", ...asked(insider) });
+      await startedBy({ createdByUserId: insider }, giver.sessionId);
+    });
+
+    const joinGiving = (userId: string) =>
+      db.insert(memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        teamId: giver.teamId,
+        userId,
+        role: "manager",
+      });
+    const handedFrom = async (scope: string) => {
+      await share(scope, giver.sessionId);
+      await db
+        .update(sessions)
+        .set({ handedShareScope: scope })
+        .where(eq(sessions.id, world.sessionId));
+    };
+
+    test("is the team's only while everyone on the giving agent's is inside this one", async () => {
+      await handedFrom("workspace");
+      expect(await seen()).toEqual({ kind: "team_web" });
+      const other = await outsider();
+      await joinGiving(other);
+      expect(await seen()).toEqual({ kind: "wide_web" });
+      await joinFixtureTeam(db, world.workspaceId, other);
+      expect(await seen()).toEqual({ kind: "team_web" });
+    });
+
+    test("is seen by who started what it was handed on from, who is to be inside this agent and not only the giving one", async () => {
+      await handedFrom("private");
+      expect(await seen()).toEqual(personal(true));
+      const starter = await outsider();
+      await joinGiving(starter);
+      await startedBy({ createdByUserId: starter }, giver.sessionId);
+      expect(await seen()).toEqual({ ...personal(false), todo: "new_session" });
+      await joinFixtureTeam(db, world.workspaceId, starter);
+      expect(await seen()).toEqual(personal(true));
+    });
+  });
 
   test("opened to a team that managed the agent before is wide, until it is opened to the present one", async () => {
     const manage = (managingTeamId: string) =>

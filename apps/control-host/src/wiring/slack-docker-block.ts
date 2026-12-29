@@ -1,5 +1,5 @@
 import { scopesForRole } from "@werft-ai/contracts";
-import { type Database, userDisplayName } from "@werft-ai/db";
+import { type Database, tellDockerBlocked } from "@werft-ai/db";
 import {
   type AgentService,
   callerFor,
@@ -55,10 +55,8 @@ export function slackDockerBlocker(deps: {
         }
         throw error;
       }
-      return {
-        result: "blocked",
-        name: await userDisplayName(deps.db, userId),
-      };
+      await tellDockerBlocked(deps.db, agentId, userId);
+      return { result: "blocked" };
     },
   };
 }

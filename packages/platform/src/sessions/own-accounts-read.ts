@@ -26,9 +26,9 @@ const toldToOthers = ({ reason }: McpRefusal, actor: Caller): boolean =>
   (reason === "new_session" && viewerOf(actor).apiKeyId !== null);
 
 /**
- * The turn as `actor` reads it: where its asker's own account was not used, and
- * which calls were refused, is told to them alone, as either says how their
- * accounts stand (but `toldToOthers`).
+ * The turn as `actor` reads it: where its asker's own account was not used,
+ * which calls were refused, and the notices for one person are told to them
+ * alone, as each says how their accounts stand (but `toldToOthers`).
  */
 export function withOwnAccounts<T extends TurnRecord>(
   turn: T,
@@ -38,14 +38,18 @@ export function withOwnAccounts<T extends TurnRecord>(
     askedByUserId: _,
     own_accounts_unused: unused,
     mcp_refusals: refusals,
+    notices,
     ...rest
   } = turn;
-  if (!isAskedBy(turn, actor)) {
-    const told = refusals?.filter((refusal) => toldToOthers(refusal, actor));
-    return { ...rest, ...(told?.length && { mcp_refusals: told }) } as T;
+  const asked = isAskedBy(turn, actor);
+  const told = notices?.filter((notice) => asked || notice.only_you !== true);
+  const read = { ...rest, ...(told?.length && { notices: told }) };
+  if (!asked) {
+    const others = refusals?.filter((refusal) => toldToOthers(refusal, actor));
+    return { ...read, ...(others?.length && { mcp_refusals: others }) } as T;
   }
   return {
-    ...rest,
+    ...read,
     ...(unused?.length && { own_accounts_unused: unused }),
     ...(refusals && { mcp_refusals: refusals }),
   } as T;

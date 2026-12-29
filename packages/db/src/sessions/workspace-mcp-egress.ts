@@ -77,8 +77,17 @@ function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
   return workspaceMcpStartSchema.safeParse(value).data?.servers ?? [];
 }
 
+/** The servers the session goes without, for its claim to tell, and why. */
+export const sessionMcpGoneWithoutOf = (session: {
+  workspaceMcpStart: unknown;
+}) => ({
+  workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
+  signInAgain: sessionSignInAgainOf(session),
+  agentAccountOff: sessionAgentAccountOffOf(session),
+});
+
 /** The servers its person has to sign in to again for the session to have. */
-export const sessionSignInAgainOf = (session: {
+const sessionSignInAgainOf = (session: {
   workspaceMcpStart: unknown;
 }): string[] =>
   (
@@ -87,7 +96,7 @@ export const sessionSignInAgainOf = (session: {
   ).map(({ name }) => name);
 
 /** The servers only the agent's own account would do for, and what would. */
-export function sessionAgentAccountOffOf(session: {
+function sessionAgentAccountOffOf(session: {
   workspaceMcpStart: unknown;
 }): Pick<AgentAccountOff, "name" | "todo">[] | undefined {
   return workspaceMcpStartSchema

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { userLocaleSchema } from "@werft-ai/contracts";
 import {
   messagePlaceRef,
   type SessionLinkRecord,
@@ -9,7 +8,7 @@ import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { lockedThreadHiding } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { sessionLinks, slackOutbox } from "../schema.ts";
+import { sessionLinks } from "../schema.ts";
 import {
   lastCutOffTurn,
   lockSessionForControl,
@@ -29,7 +28,7 @@ import {
 } from "./channel-stop.ts";
 import { hideJoiningSession } from "./hidden-threads.ts";
 import { reportModeOf } from "./link-posting.ts";
-import { closeProgressLines } from "./muted-lines.ts";
+import { closeProgressMessage } from "./muted-lines.ts";
 import { reservationHold } from "./session-link-openers.ts";
 
 const t = sessionLinks;
@@ -288,39 +287,8 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
       return turnOfOrigin(db, sessionId, messagePlaceRef(message));
     },
 
-    async cutOffTurn(link) {
-      const cut = await lastCutOffTurn(db, link.sessionId);
-      if (cut === null) return null;
-      const o = slackOutbox;
-      // slackTurnDedupeKey of a failed turn, under the link's own row.
-      const [posted] = await db
-        .select({
-          ts: o.slackTs,
-          locale: sql<string | null>`${o.body}->>'locale'`,
-        })
-        .from(o)
-        .where(
-          and(
-            eq(o.sessionLinkId, link.id.toLowerCase()),
-            eq(o.sessionId, link.sessionId.toLowerCase()),
-            eq(o.kind, "failure_notice"),
-            sql`${o.dedupeKey} = 'failure:' || ${o.sessionLinkId}::text || ':' || ${cut.sequence}::text`,
-            isNotNull(o.slackTs),
-          ),
-        )
-        .limit(1);
-      return {
-        turnId: cut.sequence,
-        reason: cut.reason,
-        notice:
-          posted?.ts == null
-            ? null
-            : {
-                ts: posted.ts,
-                // A row from before its language reads English.
-                locale: userLocaleSchema.safeParse(posted.locale).data ?? "en",
-              },
-      };
+    async cutOffTurn(sessionId) {
+      return (await lastCutOffTurn(db, sessionId))?.sequence ?? null;
     },
 
     async statusOf(link) {
@@ -352,18 +320,9 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
               ne(t.muted, muted),
             ),
           )
-          .returning({
-            agentId: t.agentId,
-            channelId: t.channelId,
-            threadTs: t.threadId,
-          });
+          .returning({ id: t.id });
         if (changed === undefined) return false;
-        if (muted) {
-          await closeProgressLines(tx, changed, {
-            id: link.id.toLowerCase(),
-            sessionId: link.sessionId.toLowerCase(),
-          });
-        }
+        if (muted) await closeProgressMessage(tx, link.id.toLowerCase());
         return true;
       });
     },

@@ -28,6 +28,7 @@ export {
 export { holdsRight, lockAgentKeyIssue } from "./api-keys.ts";
 export {
   agentAdminDmHolds,
+  agentAdminDmReaderHolds,
   approvalDmRecipientHolds,
   noticeRecipientHolds,
   repositoryNoticeFallback,

@@ -453,6 +453,8 @@ describe("a card redrawn", () => {
           { type: "section", text: { type: "plain_text", text: HOSTILE } },
         ],
       },
+      kind: "input_notice",
+      surfaceUserId: null,
       rendered: null,
       uncertainRev: 0,
       uncertain: false,

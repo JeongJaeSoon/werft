@@ -921,6 +921,13 @@ describe("going back by the guide's SQL", () => {
     await w.client.exec(wayBackFromRoles());
     const open = await w.client.query<{ id: string }>(FORMER_OPEN);
     expect(open.rows.map(({ id }) => id)).toEqual([ids.public]);
+    // Another team's is shut there already: its share is left as it was.
+    expect(
+      await db
+        .select()
+        .from(schema.sessionShares)
+        .where(eq(schema.sessionShares.sessionId, ids.other)),
+    ).toEqual([]);
     // Up again, the shares are still the team's, and nobody's who had none.
     await w.up();
     expect(await seen()).toEqual(now);

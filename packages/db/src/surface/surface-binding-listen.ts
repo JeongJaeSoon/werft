@@ -3,6 +3,7 @@ import {
   type BindingListen,
   type ConversationTurnId,
   listenChangedText,
+  listenUndoneText,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -51,12 +52,8 @@ export type ListenChangeInput = {
 
 export type ListenChangeResult =
   | { outcome: "changed" }
-  /** `line` is the stored line to show again, its [Undo] gone. */
-  | {
-      outcome: "undone";
-      line: { text: string; locale: UserLocale; mentionUserIds: string[] };
-      agentOff: boolean;
-    }
+  /** The line's row says who undid it; its post's redraw shows that. */
+  | { outcome: "undone" }
   /** The channel does not suggest first already; nothing was written. */
   | { outcome: "already" }
   | { outcome: "shared" }
@@ -164,9 +161,9 @@ export function changeBindingListen(
     if (listenChangedAt === null || listenChangedVia !== "slack") {
       return { outcome: "unavailable" };
     }
-    const [line] = rowsOf<{ body: SurfaceOutboxBody }>(
+    const [line] = rowsOf<{ id: string; body: SurfaceOutboxBody }>(
       await tx.execute(sql`
-        SELECT body FROM slack_outbox
+        SELECT id, body FROM slack_outbox
         WHERE dedupe_key = ${listenChangeKey(binding.id, listenChangedAt)}
           AND kind = 'listen_change' AND status = 'sent'
           AND workspace_id = ${input.workspaceId}::uuid
@@ -181,15 +178,23 @@ export function changeBindingListen(
       .select({ speaksFirst: agents.proactiveEnabled })
       .from(agents)
       .where(eq(agents.id, input.agentId));
-    return {
-      outcome: "undone",
-      line: {
-        text: line.body.text,
-        locale: line.body.locale ?? input.locale,
-        mentionUserIds: line.body.mention_user_ids ?? [],
-      },
-      agentOff: agent?.speaksFirst !== true,
+    const body: SurfaceOutboxBody = {
+      ...line.body,
+      over: listenUndoneText(line.body.locale ?? input.locale, {
+        person: `<@${input.slackUserId}>`,
+        agentOff: agent?.speaksFirst !== true,
+      }),
+      mention_user_ids: [
+        ...(line.body.mention_user_ids ?? []),
+        input.slackUserId,
+      ],
     };
+    await tx
+      .update(slackOutbox)
+      .set({ body })
+      .where(eq(slackOutbox.id, line.id));
+    await wakeSlack(tx, "outbox");
+    return { outcome: "undone" };
   });
 }
 

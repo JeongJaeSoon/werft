@@ -15,7 +15,6 @@ import {
   linkedAccounts,
   slackOutbox,
 } from "../schema.ts";
-import { closeProgressLines } from "./muted-lines.ts";
 import {
   cameInLate,
   mentionOf,
@@ -111,21 +110,17 @@ export function createPostgresThreadConversationReads(
           })
         ).id;
       }
-      return db.transaction(async (tx) => {
-        const changed = await tx
-          .update(topic)
-          .set({ mutedAt: muted ? sql`now()` : null })
-          .where(
-            and(
-              eq(topic.id, id),
-              muted ? isNull(topic.mutedAt) : isNotNull(topic.mutedAt),
-            ),
-          )
-          .returning({ id: topic.id });
-        if (changed.length === 0) return "same";
-        if (muted) await closeProgressLines(tx, thread);
-        return "changed";
-      });
+      const changed = await db
+        .update(topic)
+        .set({ mutedAt: muted ? sql`now()` : null })
+        .where(
+          and(
+            eq(topic.id, id),
+            muted ? isNull(topic.mutedAt) : isNotNull(topic.mutedAt),
+          ),
+        )
+        .returning({ id: topic.id });
+      return changed.length === 0 ? "same" : "changed";
     },
 
     stopHandedOn(thread, slackUserId, line) {
