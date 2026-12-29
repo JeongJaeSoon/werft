@@ -11,9 +11,11 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { AccessEnds } from "@werft-ai/platform";
 import {
+  agentSlackBotToken,
   type SlackPeopleDirectoryApi,
   SlackRateLimitedError,
 } from "../wiring/chat-slack.ts";
+import type { SecretStoreSource } from "../wiring/slack-api.ts";
 
 /** From one read of a team to its next: with a long read, within the hour. */
 export const PEOPLE_READ_EVERY_MS = 30 * 60_000;
@@ -52,9 +54,26 @@ type SlackSide = {
   logger: Pick<StructuredLogger, "warn">;
 };
 
-export const slackDeactivatedAccountStep = (db: Database, deps: SlackSide) =>
+export const slackDeactivatedAccountStep = ({
+  db,
+  appStore,
+  secrets,
+  slack,
+  logger,
+}: Omit<SlackSide, "botToken"> & {
+  db: Database;
+  appStore: Parameters<typeof agentSlackBotToken>[0]["apps"];
+  secrets: SecretStoreSource;
+}) =>
   slackDeactivatedAccounts({
-    ...deps,
+    slack,
+    botToken: (workspaceId, agentId) =>
+      agentSlackBotToken(
+        { apps: appStore, secrets: secrets() },
+        workspaceId,
+        agentId,
+      ),
+    logger,
     teams: () => linkedSlackTeams(db),
     accountsSeen: createPostgresAccessEnds(db).slackAccountsSeen,
   });

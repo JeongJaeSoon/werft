@@ -1405,17 +1405,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       kinds: linkedKinds,
       logger,
     });
-    const tokenOfAgent = (workspaceId: string, agentId: string) =>
-      agentSlackBotToken(
-        { apps: createPostgresSlackAppStore(db, secretKey), secrets },
-        workspaceId,
-        agentId,
-      );
-    await slackDeactivatedAccountStep(db, {
-      slack: slackApi,
-      botToken: tokenOfAgent,
-      logger,
-    });
+    await slackDeactivatedAccountStep({ ...reads, slack: slackApi });
     // Before the outbox, so a line a changed channel writes goes out now.
     await slackChannelKindCheckStep(
       slackChannelKindCheck({
@@ -1433,7 +1423,12 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
         slackCarriedAuthors({
           db,
           slack: slackApi,
-          botToken: tokenOfAgent,
+          botToken: (workspaceId, agentId) =>
+            agentSlackBotToken(
+              { apps: createPostgresSlackAppStore(db, secretKey), secrets },
+              workspaceId,
+              agentId,
+            ),
           authorsOf: async () => authors,
           logger,
         })(agent, null),
