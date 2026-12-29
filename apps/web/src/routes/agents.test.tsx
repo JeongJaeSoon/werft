@@ -524,14 +524,14 @@ describe("에이전트 목록", () => {
       on.querySelector("[data-slot=avatar]")?.getAttribute("aria-hidden"),
     ).toBe("true");
     // As designed: a plus on the new-agent button, a search that says
-    // "이름으로 찾기", a phone toolbar with the search on top and no sum row on a
-    // phone, whose rows show no cost.
+    // "이름으로 찾기", a phone toolbar with the search on top and no sum where
+    // the table is drawn as rows.
     const add = screen.getByRole("button", { name: "새 에이전트" });
     expect(add.querySelector("svg.lucide-plus")).not.toBeNull();
     expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
       "이름으로 찾기",
     );
-    expect(table.querySelector("tfoot")?.className).toContain("max-md:hidden!");
+    expect(table.querySelector("tfoot")?.className).toContain("as-rows:hidden");
     // A draft knows no sessions or settings: each a dash read as "없음". Its
     // model is the one it names. Its cost is 0, not withheld: the design's
     // dash, read as the amount.

@@ -26,6 +26,11 @@ import { useManagesAgent } from "../../components/agent-access.tsx";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
 import { settingsLine } from "../../components/settings-id.tsx";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../components/stacked-cells.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
   mcpChange,
@@ -42,6 +47,10 @@ import {
   SettingsChangeList,
   SettingsChangesSummary,
 } from "./settings-changes-view.tsx";
+
+// Drawn as rows, the time and the row's button share the first line.
+const WHEN_CELL =
+  "whitespace-normal py-2 tabular-nums as-rows:order-first as-rows:first:pl-0";
 
 /** The connection the agent runs on now: its active settings', else its newest. */
 export function settingsConnection(detail: AgentDetail): string | undefined {
@@ -214,13 +223,13 @@ export function SettingsHistory({
         />
       ) : (
         <TableContainer label={t("agent.settingsHistory.title")} framed>
-          <Table aria-label={t("agent.settingsHistory.title")}>
+          <Table aria-label={t("agent.settingsHistory.title")} stackOnPhone>
             <TableHeader>
               <TableRow>
-                <TableHead scope="col" ratio={1} className="max-md:hidden">
+                <TableHead scope="col" ratio={1}>
                   {t("agent.settingsHistory.colWhen")}
                 </TableHead>
-                <TableHead scope="col" ratio={1} className="max-md:hidden">
+                <TableHead scope="col" ratio={1}>
                   {t("agent.settingsHistory.colBy")}
                 </TableHead>
                 <TableHead scope="col" ratio={3}>
@@ -237,17 +246,18 @@ export function SettingsHistory({
               {entries.map((entry) => {
                 if (entry.kind === "access") {
                   return (
-                    <TableRow key={entry.item.id} data-kind="access">
-                      <TableCell className="tabular-nums max-md:hidden">
+                    <TableRow
+                      key={entry.item.id}
+                      data-kind="access"
+                      className={PHONE_ROW}
+                    >
+                      <TableCell className={WHEN_CELL}>
                         {at(entry.item.created_at)}
                       </TableCell>
                       {/* The activity feed names no one. */}
-                      <TableCell className="max-md:hidden">—</TableCell>
-                      <TableCell className="whitespace-normal py-2">
+                      <TableCell>—</TableCell>
+                      <TableCell keepOnPhone className={WRAPPED_CELL}>
                         <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
-                          <span className="block text-caption tabular-nums md:hidden">
-                            {at(entry.item.created_at)}
-                          </span>
                           <Text as="span" weight="medium">
                             {receiptTitle(entry.item, t)}
                           </Text>
@@ -293,11 +303,13 @@ export function SettingsHistory({
                   </span>
                 );
                 return (
-                  <TableRow key={item.id} data-active={active}>
-                    <TableCell className="whitespace-normal py-2 max-md:hidden">
-                      {when}
-                    </TableCell>
-                    <TableCell className="max-md:hidden">
+                  <TableRow
+                    key={item.id}
+                    data-active={active}
+                    className={PHONE_ROW}
+                  >
+                    <TableCell className={WHEN_CELL}>{when}</TableCell>
+                    <TableCell keepOnPhone className={PHONE_LINE}>
                       <span className="flex min-w-0 items-center gap-2">
                         {maker ? (
                           <MemberPhoto
@@ -308,13 +320,8 @@ export function SettingsHistory({
                         <span className="truncate">{by}</span>
                       </span>
                     </TableCell>
-                    <TableCell className="whitespace-normal py-2">
+                    <TableCell keepOnPhone className={WRAPPED_CELL}>
                       <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
-                        {/* A phone drops the first two columns. */}
-                        <span className="flex flex-col text-caption md:hidden">
-                          {when}
-                          {by}
-                        </span>
                         <SettingsChangesSummary
                           settings={item}
                           previous={previous}
@@ -328,7 +335,11 @@ export function SettingsHistory({
                         <InstructionsNote settings={item} />
                       </div>
                     </TableCell>
-                    <TableCell variant="actions">
+                    <TableCell
+                      variant="actions"
+                      keepOnPhone
+                      className="as-rows:order-first"
+                    >
                       {active || !manages ? null : (
                         <RowAction
                           disabled={activating !== undefined}

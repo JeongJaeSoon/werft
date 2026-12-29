@@ -45,7 +45,7 @@ export function Switch({
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className="group pointer-events-none relative flex size-[calc(var(--werft-switch-height)-4px)] items-center justify-center rounded-full bg-card transition-transform duration-[var(--werft-motion-fast)] data-[state=checked]:translate-x-[calc(var(--werft-switch-width)-var(--werft-switch-height))]data-[state=unchecked]:translate-x-0 motion-reduce:transition-none"
+        className="group pointer-events-none relative flex size-[calc(var(--werft-switch-height)-4px)] items-center justify-center rounded-full bg-card transition-transform duration-[var(--werft-motion-fast)] data-[state=checked]:translate-x-[calc(var(--werft-switch-width)-var(--werft-switch-height))] data-[state=unchecked]:translate-x-0 motion-reduce:transition-none"
       >
         {busy && (
           <span

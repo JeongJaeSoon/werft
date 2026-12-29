@@ -379,7 +379,7 @@ function TurnTable({
                       clockAlone
                     />
                   </TableCell>
-                  <TableCell className="whitespace-normal wrap-anywhere md:py-2">
+                  <TableCell className="whitespace-normal wrap-anywhere py-2">
                     <RowLines>
                       <span>{placeText(t, row)}</span>
                       {row.slack_thread ? (
@@ -394,7 +394,7 @@ function TurnTable({
                       ) : null}
                     </RowLines>
                   </TableCell>
-                  <TableCell className="whitespace-normal wrap-anywhere md:py-2">
+                  <TableCell className="whitespace-normal wrap-anywhere py-2">
                     <RowLines>
                       {row.state === "decided" && row.decision ? (
                         <span>{outcomeText(t, row)}</span>

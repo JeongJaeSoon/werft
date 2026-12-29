@@ -30,13 +30,13 @@ import {
   NativeSelect,
   NativeSelectOption,
   RefusalNote,
-  RowLines,
   RowMenu,
   RowMenuItem,
   Skeleton,
   Table,
   TableBody,
   TableCell,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -73,9 +73,8 @@ export const repositoriesKey = (client: ApiClient, workspaceId: string) =>
 
 const NAME_CELL = "whitespace-normal py-2";
 
-// The repository takes the leftover; the branch or the status, which a phone
-// puts under the name, the agent count and the menu are as wide as their
-// widest cell.
+// The repository takes the leftover; the branch or the status, the agent count
+// and the menu are as wide as their widest cell.
 function RepositoryTable({
   second,
   children,
@@ -88,18 +87,13 @@ function RepositoryTable({
 }) {
   const { t } = useI18n();
   return (
-    <Table {...label} className="[--werft-row-padding-x:0px]">
+    <Table {...label} stackOnPhone className="[--werft-row-padding-x:0px]">
       <TableHeader>
         <TableRow>
           <TableHead scope="col" ratio={1}>
             {t("github.sheet.col.repository")}
           </TableHead>
-          <TableHead
-            scope="col"
-            ratio={0}
-            variant="nowrap"
-            className="max-md:hidden"
-          >
+          <TableHead scope="col" ratio={0} variant="nowrap">
             {second}
           </TableHead>
           <TableHead scope="col" ratio={0} variant="numeric">
@@ -260,6 +254,7 @@ export function RepositorySheet({
       })
     : t("github.sheet.title");
 
+  const agents = (count: number) => `${t("github.sheet.col.agents")} ${count}`;
   const menu = (row: CatalogRow | undefined, name: string) =>
     row ? (
       <RowMenu label={t("github.sheet.rowMenu", { name })}>
@@ -356,40 +351,39 @@ export function RepositorySheet({
                 >
                   {data.repositories.map((repository) => {
                     const row = catalogOf(repository.catalog_id);
+                    const branch = row?.branch ?? repository.default_branch;
                     return (
                       <TableRow key={repository.github_repository_id}>
-                        <TableCell role="rowheader" className={NAME_CELL}>
-                          <RowLines>
-                            <Text
-                              as="span"
-                              className="flex min-w-0 items-center gap-2"
-                            >
-                              <Text as="span" truncate>
-                                {repository.full_name}
-                              </Text>
-                              {repository.private ? (
-                                <Badge>{t("github.repo.private")}</Badge>
-                              ) : null}
+                        <TableCell
+                          role="rowheader"
+                          className={NAME_CELL}
+                          summary={
+                            <TableFacts
+                              facts={[branch, agents(repository.agent_count)]}
+                            />
+                          }
+                        >
+                          <Text
+                            as="span"
+                            className="flex min-w-0 items-center gap-2"
+                          >
+                            <Text as="span" truncate>
+                              {repository.full_name}
                             </Text>
-                            <Text
-                              as="span"
-                              variant="meta"
-                              truncate
-                              className="md:hidden"
-                            >
-                              {row?.branch ?? repository.default_branch}
-                            </Text>
-                          </RowLines>
+                            {repository.private ? (
+                              <Badge>{t("github.repo.private")}</Badge>
+                            ) : null}
+                          </Text>
                         </TableCell>
-                        <TableCell className="max-md:hidden">
+                        <TableCell>
                           <Text as="span" truncate className="block max-w-28">
-                            {row?.branch ?? repository.default_branch}
+                            {branch}
                           </Text>
                         </TableCell>
                         <TableCell variant="numeric">
                           {repository.agent_count}
                         </TableCell>
-                        <TableCell variant="actions">
+                        <TableCell variant="actions" keepOnPhone>
                           {menu(row, repository.full_name)}
                         </TableCell>
                       </TableRow>
@@ -418,29 +412,31 @@ export function RepositorySheet({
                 >
                   {outside.map((row) => {
                     const name = row.full_name ?? row.id;
+                    const badge = (
+                      <Badge variant="amber">
+                        {t("github.sheet.outsideBadge")}
+                      </Badge>
+                    );
                     return (
                       <TableRow key={row.id}>
-                        <TableCell role="rowheader" className={NAME_CELL}>
-                          <RowLines>
-                            <Text as="span" truncate>
-                              {name}
-                            </Text>
-                            <Text as="span" className="md:hidden">
-                              <Badge variant="amber">
-                                {t("github.sheet.outsideBadge")}
-                              </Badge>
-                            </Text>
-                          </RowLines>
+                        <TableCell
+                          role="rowheader"
+                          className={NAME_CELL}
+                          summary={
+                            <TableFacts
+                              facts={[badge, agents(row.agent_count)]}
+                            />
+                          }
+                        >
+                          <Text as="span" truncate>
+                            {name}
+                          </Text>
                         </TableCell>
-                        <TableCell variant="nowrap" className="max-md:hidden">
-                          <Badge variant="amber">
-                            {t("github.sheet.outsideBadge")}
-                          </Badge>
-                        </TableCell>
+                        <TableCell variant="nowrap">{badge}</TableCell>
                         <TableCell variant="numeric">
                           {row.agent_count}
                         </TableCell>
-                        <TableCell variant="actions">
+                        <TableCell variant="actions" keepOnPhone>
                           {menu(row, name)}
                         </TableCell>
                       </TableRow>

@@ -575,11 +575,11 @@ function AppTable({
       <TextLink
         asChild
         variant="table"
-        className="font-normal text-inherit md:text-foreground"
+        className="font-normal text-foreground as-rows:text-inherit"
       >
         <button
           type="button"
-          className="max-w-full cursor-pointer text-left align-middle max-md:-my-2.5 max-md:py-2.5 md:truncate"
+          className="max-w-full cursor-pointer truncate text-left align-middle as-rows:-my-2.5 as-rows:whitespace-normal as-rows:py-2.5"
           aria-label={t("slackApprovals.showOff", {
             agent: app.agent.name,
             features,

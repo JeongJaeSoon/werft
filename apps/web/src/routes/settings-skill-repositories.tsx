@@ -232,7 +232,7 @@ function RepositoryRow({
       <TableCell
         keepOnPhone
         variant="nowrap"
-        className={`${PHONE_LINE} text-right max-md:text-left`}
+        className={`${PHONE_LINE} text-right as-rows:text-left`}
         data-label={t("skills.repos.column.skills")}
       >
         {repository.skill_count}

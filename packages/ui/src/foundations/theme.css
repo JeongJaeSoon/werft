@@ -18,6 +18,10 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @custom-variant beside (@container (width >= 70rem));
 
+/* Inside a stacked table drawn as rows, for it does not hold its columns (table.tsx). */
+/* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+@custom-variant as-rows (&:is(:where([data-slot="table"])[data-narrow] *));
+
 /* The width from which a list of eight columns has each row on one line. */
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @custom-variant one-line (@container (width >= 63.75rem));

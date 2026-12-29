@@ -252,7 +252,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
     expect(lists.at(-1)).toBe("?installation_id=78&page=1&per_page=10");
   });
 
-  test("좁은 폭에서 접히는 기본 브랜치·상태는 이름 칸 안에 들어 있다", async () => {
+  test("좁은 폭에서 접히는 기본 브랜치·상태와 에이전트 수는 이름 칸 안에 들어 있다", async () => {
     renderAt(PATH, routes());
     const { sheet } = await openSheet();
     const table = await within(sheet).findByRole("table", {
@@ -261,25 +261,10 @@ describe("GitHub 연결 › 저장소 시트", () => {
     const outside = within(sheet).getByRole("table", {
       name: "설치 밖 저장소",
     });
-    for (const each of [table, outside]) {
-      for (const row of within(each).getAllByRole("row")) {
-        // Name, agents, menu stay; the second column folds into the name.
-        expect(
-          Array.from(row.children).filter(
-            (cell) => !cell.classList.contains("max-md:hidden"),
-          ),
-        ).toHaveLength(3);
-      }
-    }
     const moved = (each: HTMLElement) =>
-      Array.from(
-        within(each)
-          .getAllByRole("rowheader")[0]
-          ?.querySelectorAll("[class~='md:hidden']") ?? [],
-        (line) => line.textContent,
-      );
-    expect(moved(table)).toEqual(["main"]);
-    expect(moved(outside)).toEqual(["설치 밖"]);
+      each.querySelector("[data-slot=table-summary]")?.textContent;
+    expect(moved(table)).toMatch(/^main · 에이전트 \d+$/);
+    expect(moved(outside)).toMatch(/^설치 밖 · 에이전트 \d+$/);
   });
 
   test("닫기 버튼으로 시트를 닫으면 저장소 관리로 포커스가 돌아온다", async () => {

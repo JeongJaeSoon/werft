@@ -604,6 +604,8 @@ function MemberTable({
                       as="span"
                       weight="medium"
                       truncate
+                      // Before its badge gives way, not after.
+                      className="min-w-12"
                       title={member.display_name}
                     >
                       {member.display_name}

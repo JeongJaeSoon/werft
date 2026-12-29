@@ -709,13 +709,15 @@ function AgentTable({
                 <TableCell variant="nowrap" className="text-subtle-foreground">
                   <AgentLastChange agent={agent} />
                 </TableCell>
-                <TableCell variant="numeric">{costOf(agent.id)}</TableCell>
+                <TableCell variant="numeric" keepOnTablet>
+                  {costOf(agent.id)}
+                </TableCell>
               </TableRow>
             );
           })}
         </TableBody>
-        {/* A phone's rows have no cost, so it has no sum either. */}
-        <TableFooter className="max-md:hidden!">
+        {/* Rows leave the sum out: a phone's have no cost. */}
+        <TableFooter className="as-rows:hidden">
           <TableRow>
             <TableCell />
             <TableCell />

@@ -358,7 +358,7 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
               ) : (
                 <span
                   key="locked"
-                  className="text-subtle-foreground max-md:hidden"
+                  className="text-subtle-foreground as-rows:hidden"
                 >
                   {t("permissions.locked")}
                 </span>
