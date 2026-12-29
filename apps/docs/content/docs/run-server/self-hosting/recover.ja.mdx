@@ -152,7 +152,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### プライマリーオーナー がいなくなったとき [#프라이머리-오너가-사라졌을-때]
 
-[プライマリーオーナー](/members#primary-owner) が退職した、ログインできない、または[ログインサービスが再ログインを確認しない](/run-server/self-hosting/reference/sso-providers#reauth)ためコンソールで移せない場合は、運用者が有効な別のワークスペースオーナーを プライマリーオーナー に指定します。前の人はワークスペースオーナーのままです。対象がまだオーナーでなければ、先にオーナーにします。これは、有効なオーナーがいないときに最初のオーナーを作る `bootstrap-owner` とは別のコマンドです。
+[プライマリーオーナー](/members#primary-owner) が退職した、ログインできない、または[ログインサービスが再ログインを確認しない](/run-server/self-hosting/reference/sso-providers#reauth)ためコンソールで移せない場合は、運用者が有効な別のワークスペースオーナーを プライマリーオーナー に指定します。前の人はワークスペースオーナーのままです。ただし、前の人が [Slack アカウントの無効化でログインが止まっている人](/members#slack-deactivated)で、ログインできる別のオーナーがいれば、約 1 分後に無効になります。対象がまだオーナーでなければ、先にオーナーにします。これは、有効なオーナーがいないときに最初のオーナーを作る `bootstrap-owner` とは別のコマンドです。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com

@@ -366,8 +366,12 @@ import {
   memberLimitsResponseSchema,
   memberParamsSchema,
   memberPhotoQuerySchema,
+  memberDepartureSchema,
+  memberTokenRevocationParamsSchema,
   memberUserParamsSchema,
   memberViewSchema,
+  unblockMemberResponseSchema,
+  confirmMemberTokenRevokedResponseSchema,
   memoryCeilingSchema,
   memoryFileParamsSchema,
   memoryFileResponseSchema,
@@ -1045,6 +1049,9 @@ const responseComponents = {
   AcceptInviteResponse: acceptInviteResponseSchema,
   ListMembersResponse: listMembersResponseSchema,
   MemberView: memberViewSchema,
+  MemberDeparture: memberDepartureSchema,
+  UnblockMemberResponse: unblockMemberResponseSchema,
+  ConfirmMemberTokenRevokedResponse: confirmMemberTokenRevokedResponseSchema,
   SetAccessResponse: setAccessResponseSchema,
   ListSessionPushesResponse: listSessionPushesResponseSchema,
   ListPullRequestsResponse: listPullRequestsResponseSchema,
@@ -9077,7 +9084,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Change a member's role",
     description:
-      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live owner (409 LAST_OWNER), demoting the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`) or whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `change_member_role` receipt when the role changes.",
+      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last owner who can sign in, one whose login is blocked not counted (409 LAST_OWNER), demoting the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`) or whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `change_member_role` receipt when the role changes.",
     auth: "session",
     body: "UpdateMemberRequest",
     success: { status: 200, schema: "MemberView" },
@@ -9150,7 +9157,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Disable a member of the workspace",
     description:
-      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace and the pending invites they sent to it are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again. Owners may end them from `GET /v1/workspace/frozen-sessions`. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live owner 409 LAST_OWNER. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live owner (409), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`), whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `disable_member` receipt, which names the revoked invites in `revoked_invite_ids`, unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no active manager: `agents_left_without_manager` names them. The active people of their teams still answer what they ask; an owner names a manager.",
+      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace, their linked Slack and GitHub accounts, their own MCP connections and the pending invites they sent to it are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. What they had an agent wait for or come back to ends too. The services of their MCP connections are asked to revoke the tokens, for up to a day (`token_revocations` of the member list). Their open private sessions freeze: they take no input, answers or resume until the person is enabled again. Owners may end them from `GET /v1/workspace/frozen-sessions`. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last owner who can sign in 409 LAST_OWNER: one whose login is blocked is not counted. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last owner who can sign in (409), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`), whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `disable_member` receipt, which names the revoked invites in `revoked_invite_ids`, unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no active manager: `agents_left_without_manager` names them. The active people of their teams still answer what they ask; an owner names a manager.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -9171,7 +9178,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Enable a disabled member again",
     description:
-      "Revoked web sessions and personal keys stay revoked: the person signs in again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
+      "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -9180,6 +9187,75 @@ export const API_ROUTE_DECLARATIONS = [
       403: ["FORBIDDEN", "SELF_PROTECTED"],
       409: ["ACCOUNT_DISABLED"],
     },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/members/{user_id}/departure",
+    operationId: "getMemberDeparture",
+    tag: "Members",
+    summary: "What a member's leaving would leave the team to see to",
+    description:
+      "Signed-in workspace owners (`member.manage`). As it is now: the agents that would have no active manager without the member, and how many invites they sent would be canceled if they were disabled or stopped being an owner. A user who is no member of the workspace answers 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "MemberDeparture",
+      description: "What there is to see to; both are empty when nothing is.",
+      example: {
+        agents_without_manager: [
+          { id: EXAMPLE_AGENT_ID, name: "Support triage" },
+        ],
+        pending_invites: 2,
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/members/{user_id}/unblock",
+    operationId: "unblockMember",
+    tag: "Members",
+    summary: "Let a blocked member sign in again",
+    description:
+      "For a member whose sign-ins Werft blocked because their Slack account was deactivated and the workspace cannot do without them. Personal API keys that ended stay revoked. The same deactivation does not block them again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), not blocked (200, nothing written). Writes an `unblock_member` receipt when a block was lifted (`receipt_id` null otherwise).",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "UnblockMemberResponse",
+      description: "The member, who can sign in again.",
+      example: {
+        member: {
+          user_id: EXAMPLE_USER_ID,
+          email: "ada@example.com",
+          display_name: "Ada Owner",
+          role: "owner",
+          disabled_at: null,
+          created_at: "2026-10-23T09:00:00Z",
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [401, 403, 404, 503],
+    errorCodes: { 403: ["FORBIDDEN", "SELF_PROTECTED"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/members/{user_id}/token-revocations/{revocation_id}/confirm",
+    operationId: "confirmMemberTokenRevoked",
+    tag: "Members",
+    summary: "Say a token was cut off by hand",
+    description:
+      "Signed-in workspace owners (`member.manage`). Takes an `unconfirmed` entry off a disabled member's `token_revocations`, once somebody cut the connection off at the service itself. Werft asks the service nothing. An entry still `revoking`, or already gone, answers 404. Writes a `confirm_mcp_token_revoked` receipt.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ConfirmMemberTokenRevokedResponse",
+      description: "The entry is off the list.",
+      example: { receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -17644,6 +17720,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/api-keys/{id}") return apiKeyIdParamsSchema;
   if (path === "/v1/members/{user_id}/api-keys/{key_id}/revoke") {
     return memberApiKeyParamsSchema;
+  }
+  if (path.includes("/token-revocations/{revocation_id}")) {
+    return memberTokenRevocationParamsSchema;
   }
   if (path.startsWith("/v1/members/{user_id}")) return memberUserParamsSchema;
   if (path.startsWith("/v1/users/{user_id}")) return memberUserParamsSchema;

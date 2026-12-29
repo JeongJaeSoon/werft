@@ -9,6 +9,7 @@ export * from "./auth.ts";
 export * from "./authorization.ts";
 export * from "./authorization-requests.ts";
 export * from "./credential-lifetimes.ts";
+export * from "./departed-memory.ts";
 export * from "./linked-accounts.ts";
 export * from "./login-providers.ts";
 export * from "./managing-team-change.ts";

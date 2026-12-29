@@ -69,6 +69,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/agent-detail/slack/emergency-stop.tsx": 1,
   "apps/web/src/routes/hidden-conversations.tsx": 1,
   "apps/web/src/routes/invite-dialog.tsx": 1,
+  "apps/web/src/routes/member-dialogs.tsx": 1,
   "apps/web/src/routes/model-calls.tsx": 1,
   "apps/web/src/routes/ownerless-agents.tsx": 1,
   "apps/web/src/routes/package-security-windows.tsx": 1,
