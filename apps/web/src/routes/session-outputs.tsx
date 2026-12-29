@@ -552,6 +552,21 @@ function listed(query: {
   return query.isPending && query.fetchStatus === "idle" ? 0 : undefined;
 }
 
+const WITHHELD = {
+  session_request: {
+    why: "session.outputs.withheld.session_request",
+    files: "session.outputs.withheld.session_request.files",
+  },
+  later_request: {
+    why: "session.outputs.withheld.later_request",
+    files: "session.outputs.withheld.later_request.files",
+  },
+  copied_request: {
+    why: "session.outputs.withheld.copied_request",
+    files: "session.outputs.withheld.copied_request.files",
+  },
+} as const;
+
 /**
  * The outputs tab, one list: the files the session changed, its pull
  * requests and reviews, its pushes, then its `out/` files; achievements and
@@ -605,10 +620,10 @@ export function SessionOutputsPanel({
               icon={Lock}
               title={
                 <span className="block whitespace-normal font-normal text-muted-foreground">
-                  {t(`session.outputs.withheld.${withheld}`)}
+                  {t(WITHHELD[withheld].why)}
                 </span>
               }
-              meta={t(`session.outputs.withheld.${withheld}.files`)}
+              meta={t(WITHHELD[withheld].files)}
             />
           </OutputRows>
         )}

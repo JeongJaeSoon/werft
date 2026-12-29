@@ -537,6 +537,8 @@ test("every person is answered as recorded, but for what is written here, for ev
       "ok",
     );
   }
+  // It was the primary owner's alone.
+  change(after, "workspace: conversation.delete", "owner", "role", "ok");
   const got = cellsOf(await results());
   expect(got).toEqual(after);
 
@@ -546,8 +548,9 @@ test("every person is answered as recorded, but for what is written here, for ev
       (who) => told[who] === "ok" && before[at]?.[who] !== "ok",
     ).map((who) => `${at}: ${who}`),
   );
-  expect(wider).toEqual([
-    "managing team: team.members.manage: managing_team_manager",
+  expect(wider.sort()).toEqual([
     "additional team: team.members.manage: additional_team_manager",
+    "managing team: team.members.manage: managing_team_manager",
+    "workspace: conversation.delete: owner",
   ]);
 }, 600_000);
