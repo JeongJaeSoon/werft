@@ -1,10 +1,27 @@
-import { saidOfWithheld } from "@werft-ai/contracts";
-import { type CheckpointOutput, storedOutputs } from "@werft-ai/runtime-core";
-import type {
-  CheckpointCore,
-  SessionOutputBodyResult,
-  SessionOutputsResult,
-} from "./checkpoint-service.ts";
+import { type FilesWithheld, saidOfWithheld } from "@werft-ai/contracts";
+import {
+  type CheckpointOutput,
+  type StoredOutput,
+  storedOutputs,
+} from "@werft-ai/runtime-core";
+import type { CheckpointCore } from "./checkpoint-service.ts";
+
+export type SessionOutputsResult =
+  | {
+      outputs: readonly CheckpointOutput[];
+      revision: number;
+      status: "ready";
+      /** Why files of the session, `outputs` or not, are left out. */
+      withheld?: FilesWithheld | null;
+    }
+  | { status: "none"; withheld?: FilesWithheld | null }
+  | { reason: string; status: "unavailable" };
+
+export type SessionOutputBodyResult =
+  | { body: AsyncIterable<Uint8Array>; output: StoredOutput; status: "ready" }
+  /** No checkpoint, no such path, or a path listed without its bytes. */
+  | { status: "missing" }
+  | { reason: string; status: "unavailable" };
 
 export function checkpointOutputs(core: CheckpointCore) {
   const {

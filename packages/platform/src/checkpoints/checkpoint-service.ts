@@ -5,7 +5,6 @@ import { join } from "node:path";
 import {
   CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   type CheckpointRef,
-  type FilesWithheld,
   MAX_PROTECTED_COMMITS,
 } from "@werft-ai/contracts";
 import type {
@@ -13,11 +12,9 @@ import type {
   CheckpointCodec,
   CheckpointManifest,
   CheckpointObjectStore,
-  CheckpointOutput,
   CheckpointPreparation,
   ObjectHead,
   ObjectRef,
-  StoredOutput,
   TranscriptLimits,
   TranscriptSizeProblem,
   WorkspaceArtifact,
@@ -40,8 +37,9 @@ import { createCooldown, createGate } from "./bundle-throttle.ts";
 import {
   type ChangesRequest,
   changesBasis,
-  changesOf,
   diffFromOf,
+  type RecordedChanges,
+  recordedChanges,
 } from "./checkpoint-changes.ts";
 import { checkpointOutputs } from "./checkpoint-outputs.ts";
 import { checkpointRestore } from "./checkpoint-restore.ts";
@@ -65,11 +63,6 @@ import type {
   CheckpointPointer,
   CheckpointStore,
 } from "./ports/checkpoint-store.ts";
-import {
-  type ChangedOutput,
-  type CheckpointChanges,
-  changedOutputs,
-} from "./ports/checkpoint-verifier.ts";
 import type { WithheldFilesReader } from "./ports/withheld-files.ts";
 import {
   rejectUnverifiedWorkspaceBundles,
@@ -89,14 +82,8 @@ export type CheckpointRequestDecision =
   | { detail: string; reason: CheckpointBlockReason; status: "blocked" };
 
 export type ManifestVerdict =
-  | {
-      /**
-       * Finalize only: the out/ files new or changed since the revision right
-       * before; none when that one's manifest cannot be read.
-       */
-      changedOutputs?: readonly ChangedOutput[];
-      /** Finalize only: what it changed, when that could be counted. */
-      changes?: CheckpointChanges;
+  // `RecordedChanges`: of a finalize only.
+  | (RecordedChanges & {
       manifest: CheckpointManifest;
       status: "verified";
       /**
@@ -107,7 +94,7 @@ export type ManifestVerdict =
        * that lets a later read trust those versions unhashed.
        */
       versionsHeld?: true;
-    }
+    })
   | {
       /**
        * Set when the transcript is past `TRANSCRIPT_LIMITS`: that is not a
@@ -196,23 +183,6 @@ export type RestoreFallback = {
    */
   skipped: readonly RestoreFallbackSkip[];
 };
-
-export type SessionOutputsResult =
-  | {
-      outputs: readonly CheckpointOutput[];
-      revision: number;
-      status: "ready";
-      /** Why files of the session, `outputs` or not, are left out. */
-      withheld?: FilesWithheld | null;
-    }
-  | { status: "none"; withheld?: FilesWithheld | null }
-  | { reason: string; status: "unavailable" };
-
-export type SessionOutputBodyResult =
-  | { body: AsyncIterable<Uint8Array>; output: StoredOutput; status: "ready" }
-  /** No checkpoint, no such path, or a path listed without its bytes. */
-  | { status: "missing" }
-  | { reason: string; status: "unavailable" };
 
 export type CheckpointServiceDependencies = {
   /** Manifest codecs by engine name. */
@@ -1603,15 +1573,13 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       ),
     });
     if (verdict.status === "rejected") return verdict;
-    const counted = changesOf(changes, verdict.manifest);
-    const before = await outputsBefore(input.checkpoint.revision, reads);
-    const verified = {
-      ...verdict,
-      ...(counted === undefined ? {} : { changes: counted }),
-      ...(before && {
-        changedOutputs: changedOutputs(before, verdict.manifest.outputs ?? []),
-      }),
-    };
+    const recorded = await recordedChanges(
+      changes,
+      verdict.manifest,
+      input.checkpoint.revision,
+      reads,
+    );
+    const verified = { ...verdict, ...recorded };
     if (protection === "locked") {
       const stray = await strayTranscriptPart(
         verdict.manifest,
@@ -1624,22 +1592,6 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       return { ...verified, versionsHeld: true };
     }
     return verified;
-  }
-
-  /** The out/ list right before `revision`; undefined when it cannot be read. */
-  async function outputsBefore(
-    revision: number,
-    reads: CommittedReads,
-  ): Promise<readonly CheckpointOutput[] | undefined> {
-    if (revision === 0) return [];
-    try {
-      const pointer = await reads.pointer();
-      if (pointer?.revision !== revision - 1) return undefined;
-      const manifest = await reads.manifest(pointer);
-      return manifest && (manifest.outputs ?? []);
-    } catch {
-      return undefined;
-    }
   }
 
   /**

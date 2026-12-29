@@ -17,9 +17,11 @@ import {
   type CheckpointPointer,
   type CheckpointStore,
 } from "./ports/checkpoint-store.ts";
-import type {
-  CheckpointChanges,
-  CheckpointFileChangeRecord,
+import {
+  type ChangedOutput,
+  type CheckpointChanges,
+  type CheckpointFileChangeRecord,
+  changedOutputs,
 } from "./ports/checkpoint-verifier.ts";
 import type {
   WorkspaceBundleFile,
@@ -171,8 +173,45 @@ export async function diffFromOf(
   }
 }
 
+export type RecordedChanges = {
+  /**
+   * The out/ files new or changed since the revision right before; none when
+   * that one's manifest cannot be read.
+   */
+  changedOutputs?: readonly ChangedOutput[];
+  /** What it changed, when that could be counted. */
+  changes?: CheckpointChanges;
+};
+
+/** What a finalize records of what the verified candidate `revision` changed. */
+export async function recordedChanges(
+  request: ChangesRequest | undefined,
+  manifest: CheckpointManifest,
+  revision: number,
+  reads: {
+    pointer(): Promise<CheckpointPointer | null>;
+    manifest(at: CheckpointPointer): Promise<CheckpointManifest | undefined>;
+  },
+): Promise<RecordedChanges> {
+  const changes = changesOf(request, manifest);
+  const before = async () => {
+    if (revision === 0) return [];
+    const pointer = await reads.pointer();
+    if (pointer?.revision !== revision - 1) return undefined;
+    const committed = await reads.manifest(pointer);
+    return committed && (committed.outputs ?? []);
+  };
+  const outputs = await before().catch(() => undefined);
+  return {
+    ...(changes && { changes }),
+    ...(outputs && {
+      changedOutputs: changedOutputs(outputs, manifest.outputs ?? []),
+    }),
+  };
+}
+
 /** The changes a verified candidate records, when git counted them. */
-export function changesOf(
+function changesOf(
   request: ChangesRequest | undefined,
   manifest: CheckpointManifest,
 ): CheckpointChanges | undefined {

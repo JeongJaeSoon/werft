@@ -46,6 +46,10 @@ export * from "./workers/runtime-config-of-spec.ts";
 export { createGate, type GateTurn } from "./checkpoints/bundle-throttle.ts";
 export * from "./checkpoints/checkpoint-collector.ts";
 export * from "./checkpoints/checkpoint-fork.ts";
+export type {
+  SessionOutputBodyResult,
+  SessionOutputsResult,
+} from "./checkpoints/checkpoint-outputs.ts";
 export * from "./checkpoints/checkpoint-service.ts";
 export * from "./checkpoints/durability.ts";
 export * from "./limits/budget-accounts.ts";
