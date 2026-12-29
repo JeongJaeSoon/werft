@@ -1,4 +1,5 @@
 import {
+  type AgentAccountOff,
   permissionModeOf,
   specSourceSchema,
   type UserId,
@@ -15,11 +16,11 @@ import {
   inPublicChannel,
   insideAgent,
   liveMember,
+  openedToPresentTeam,
   sessionStarter,
 } from "../access-control/index.ts";
-import { audienceLimited } from "../agents/index.ts";
 import type { SessionMcpTurn } from "../extensions/index.ts";
-import { causeOfTurn } from "../github/index.ts";
+import { causeOfTurn, type TurnCause } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -44,7 +45,22 @@ import type {
   SessionPlaceParticipation,
 } from "./workspace-mcp-egress.ts";
 
-type Shown = "personal" | "team_web" | "wide_web";
+type Shown = {
+  to: "personal" | "team_web" | "wide_web";
+  /** Whether whoever started it, who always reads it, is inside the agent. */
+  starterInside: boolean;
+  /** Wide only for being opened to a team that managed the agent before. */
+  earlierTeam: boolean;
+};
+
+type TurnOfSession = {
+  sessionId: string;
+  agentId: string;
+  routine: boolean;
+  /** Whose request the turn is (`causeOfTurn`). */
+  cause: Pick<TurnCause, "kind" | "id"> | null;
+  askedInside: () => Promise<boolean>;
+};
 
 /**
  * Who sees what a session's MCP calls bring back: the Slack channels it
@@ -53,18 +69,14 @@ type Shown = "personal" | "team_web" | "wide_web";
  * so what only the session's owner sees is, for it, what the team sees.
  *
  * A web session is the team's, and a direct message or a session its owner
- * alone sees is inside the agent, only while `askedInside`: its share says who
- * reads it, not whose words its turns act on.
+ * alone sees is inside the agent, only while whoever started it is, and
+ * `askedInside`: its share says who reads it, not whose words its turns act
+ * on.
  */
 export async function sessionMcpAudience(
   db: Database,
   answered: readonly SessionPlaceChannel[],
-  input: {
-    sessionId: string;
-    agentId: string;
-    routine: boolean;
-    askedInside: () => Promise<boolean>;
-  },
+  input: TurnOfSession,
 ): Promise<WorkspaceMcpAudience> {
   const channels = answered.filter((channel) => channel.surfaceKind !== "dm");
   if (channels.length > 0) {
@@ -82,28 +94,69 @@ export async function sessionMcpAudience(
     };
   }
   const shown = await shownTo(db, input);
-  if (shown === "wide_web") return { kind: "wide_web" };
-  const insideAgent = await input.askedInside();
-  if (shown === "personal" && !input.routine) {
-    return { kind: "personal", insideAgent };
+  if (shown.to === "wide_web" && !shown.earlierTeam) {
+    return { kind: "wide_web" };
   }
-  return { kind: insideAgent ? "team_web" : "wide_web" };
+  const asked = await input.askedInside();
+  const insideAgent = shown.to !== "wide_web" && shown.starterInside && asked;
+  const personal = shown.to === "personal" && !input.routine;
+  if (insideAgent) {
+    return personal ? { kind: "personal", insideAgent } : { kind: "team_web" };
+  }
+  const todo = await agentAccountTodo(db, asked, input);
+  return {
+    ...(personal ? { kind: "personal", insideAgent } : { kind: "wide_web" }),
+    ...(todo === null ? {} : { todo }),
+  };
+}
+
+/**
+ * What whoever asked can do to have the agent's account used, where that is
+ * known: with all of them inside, any of them may start a session it is used
+ * in; a key made by no one inside is used nowhere.
+ */
+async function agentAccountTodo(
+  db: Database,
+  asked: boolean,
+  { cause, agentId }: Pick<TurnOfSession, "cause" | "agentId">,
+): Promise<AgentAccountOff["todo"] | null> {
+  if (asked) return "new_session";
+  if (cause?.kind !== "api_key" || cause.id === null) return null;
+  const [row] = rowsOf<{ inside: boolean | null }>(
+    await db.execute(sql`
+      SELECT k.created_by_user_id IS NOT NULL AND ${insideAgent(
+        db,
+        sql`ka.workspace_id`,
+        sql`k.created_by_user_id`,
+        sql`ka.id`,
+      )} AS inside
+      FROM agents ka JOIN api_keys k ON k.id::text = ${cause.id}
+      WHERE ka.id = ${agentId}::uuid`),
+  );
+  return row?.inside === false ? "new_key" : null;
 }
 
 /**
  * Whom the session's share shows it to. What work handed on brings back goes
  * where it was handed on from, so that place's audience is this one's too:
- * the team's only when everyone it shows the results to is inside this agent.
+ * the team's only when everyone it shows the results to is inside `readBy`,
+ * the agent whose account it is.
  */
 async function shownTo(
   db: Database,
   { sessionId, agentId }: { sessionId: string; agentId: string },
+  readBy = agentId,
 ): Promise<Shown> {
+  const wide: Shown = {
+    to: "wide_web",
+    starterInside: false,
+    earlierTeam: false,
+  };
   const [row] = await db
     .select({
       scope: sql<string>`${shareScopeOf("sessions")}`,
-      limited: audienceLimited,
       inPublic: sql<boolean>`${inPublicChannel}`,
+      openedToPresent: sql<boolean>`${openedToPresentTeam}`,
       handedBy: sessions.handedByAgentId,
       handedFrom: sessions.handedFromSessionId,
     })
@@ -111,25 +164,57 @@ async function shownTo(
     .innerJoin(sessions, eq(sessions.id, sessionId))
     .where(eq(agents.id, agentId))
     .limit(1);
-  if (row === undefined) return "wide_web";
+  if (row === undefined) return wide;
   if (row.handedBy !== null && row.handedFrom !== null) {
     const giver = { sessionId: row.handedFrom, agentId: row.handedBy };
-    const shown = await shownTo(db, giver);
-    return shown === "team_web" &&
+    const shown = await shownTo(db, giver, readBy);
+    return shown.to === "team_web" &&
       !(await allInside(db, { of: row.handedBy, in: agentId }))
-      ? "wide_web"
+      ? wide
       : shown;
   }
-  if (row.scope === "private") return "personal";
   // One a public channel asked for is read by all who may use the agent,
   // though its answers no longer go there; a conversation that handed work
   // on is a channel's too.
-  return row.scope === "workspace" &&
-    row.limited &&
-    !row.inPublic &&
-    row.handedBy === null
-    ? "team_web"
-    : "wide_web";
+  const teams =
+    row.scope === "workspace" && !row.inPublic && row.handedBy === null;
+  if (row.scope !== "private" && !teams) return wide;
+  // A team that managed the agent before still reads what was opened to it.
+  if (teams && !row.openedToPresent) return { ...wide, earlierTeam: true };
+  return {
+    to: teams ? "team_web" : "personal",
+    starterInside: await starterInside(db, sessionId, readBy),
+    earlierTeam: false,
+  };
+}
+
+/**
+ * Whether whoever holds the session (`ownedBy` in session-shares.ts), a key as
+ * its maker, is inside the agent now. True of one nobody holds.
+ */
+async function starterInside(
+  db: Database,
+  sessionId: string,
+  agentId: string,
+): Promise<boolean> {
+  const [row] = rowsOf<{ inside: boolean | null }>(
+    await db.execute(sql`
+      SELECT NOT holder.held OR (holder.id IS NOT NULL AND ${insideAgent(
+        db,
+        sql`ra.workspace_id`,
+        sql`holder.id`,
+        sql`ra.id`,
+      )}) AS inside
+      FROM agents ra CROSS JOIN LATERAL (
+        SELECT coalesce(hs.created_by_user_id, hk.created_by_user_id) AS id,
+          num_nonnulls(hs.created_by_user_id, hs.created_by_api_key_id) > 0
+            AS held
+        FROM sessions hs
+        LEFT JOIN api_keys hk ON hk.id = hs.created_by_api_key_id
+        WHERE hs.id = ${sessionId}::uuid) holder
+      WHERE ra.id = ${agentId}::uuid`),
+  );
+  return row?.inside === true;
 }
 
 /** Whether everyone inside the one agent is inside the other. */
@@ -306,6 +391,7 @@ function mcpTurn(
         sessionId,
         agentId: agent.agentId,
         routine: cause?.kind === "routine",
+        cause,
         askedInside: async () =>
           turns !== null &&
           (await attemptAskedInside(db, agent, sessionId, turns)),

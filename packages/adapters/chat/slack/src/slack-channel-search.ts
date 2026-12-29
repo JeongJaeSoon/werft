@@ -20,6 +20,7 @@ import {
   type SurfaceAppLookup,
   type SurfaceAppRecord,
   type SurfaceBindingService,
+  wouldAllow,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import {
@@ -316,6 +317,8 @@ export function createSlackChannelSearchService(deps: {
   api: SlackChannelApi;
   /** Who is in a private channel now: its name is told to them alone. */
   members: Pick<ChannelMemberCheckable, "isMember">;
+  /** The channels the agent is connected to. */
+  connected(workspaceId: string, agentId: string): Promise<ReadonlySet<string>>;
   cache?: SlackChannelCache;
   /** Revokes the install when Slack says the bot token was revoked. */
   tokenRevoked?: SlackTokenRevoked;
@@ -353,10 +356,18 @@ export function createSlackChannelSearchService(deps: {
       agentId: string,
       query: LookupSlackChannelsQuery,
     ): Promise<LookupSlackChannelsResponse> {
-      await requirePermitted(authorization, caller, ACTION, {
-        kind: "agent",
-        id: agentId,
-      });
+      const agent = { kind: "agent", id: agentId } as const;
+      const manages = await wouldAllow(authorization, caller, ACTION, agent);
+      await requirePermitted(
+        authorization,
+        caller,
+        manages ? ACTION : "agent.settings_read",
+        agent,
+      );
+      // Whoever only reads the settings names the agent's own channels.
+      const asked = manages
+        ? null
+        : await deps.connected(caller.ownerId, agentId);
       if (
         deps.apps === null ||
         deps.secrets === null ||
@@ -397,6 +408,8 @@ export function createSlackChannelSearchService(deps: {
       const channelInfo = api.channelInfo;
       const channels = await Promise.all(
         [...new Set(query.ids)].map(async (id) => {
+          if (asked !== null && !asked.has(id))
+            return { id, name: null, isPrivate: false };
           const key = `${app.id}:${id}`;
           const cached = names.get(key);
           if (cached && Date.now() - cached.at < SLACK_CHANNEL_CACHE_TTL_MS)

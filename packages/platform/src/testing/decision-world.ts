@@ -33,15 +33,13 @@ export const PLACE = {
 };
 
 // Everyone but the primary owner is a member. `agent_admin` is
-// the agent's manager, by managing one of its teams, `team_member` is in that
-// team, and `team` in the one that keeps the agents no team was named for;
-// `outside` only uses the agent.
+// the agent's manager, by managing one of its teams, and `team_member` is in
+// that team; `outside` only uses the agent.
 export const PEOPLE = {
   primary: id(),
   admin: id(),
   agent_admin: id(),
   team_member: id(),
-  team: id(),
   outside: id(),
 };
 export type Person = keyof typeof PEOPLE;
@@ -115,9 +113,7 @@ export async function reason(
           ? "manager"
           : userId === PEOPLE.team_member
             ? "team_member"
-            : userId === PEOPLE.team
-              ? "team_viewer"
-              : null,
+            : null,
       relationToTeam: async (_w, _t, userId) =>
         userId === PEOPLE.agent_admin
           ? "manager"

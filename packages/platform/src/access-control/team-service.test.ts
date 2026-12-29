@@ -438,35 +438,6 @@ describe("changing a team by role", () => {
   });
 });
 
-test("the agent's last owner's removal is LAST_AGENT_MANAGER", async () => {
-  const service = createAgentAdminService({
-    authorization: createAuthorizationPolicy({ agents }),
-    store: {
-      async list() {
-        return NO_ADMINS;
-      },
-      async add() {
-        return { outcome: "not_found" };
-      },
-      async remove() {
-        return { outcome: "last_manager" };
-      },
-      async listAdministered() {
-        return [];
-      },
-      ...NO_OWNERLESS,
-    },
-  });
-  for (const remove of [
-    service.removeAgentManager,
-    service.removeAgentAdditionalTeam,
-  ]) {
-    expect(await refusal(remove(caller("admin"), AGENT, TEAM))).toMatchObject({
-      code: "LAST_AGENT_MANAGER",
-    });
-  }
-});
-
 test("a disabled member's removal from a team is MEMBER_DISABLED", async () => {
   const { store } = recordingStore();
   const teams = createTeamService({

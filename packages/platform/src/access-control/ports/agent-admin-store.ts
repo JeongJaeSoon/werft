@@ -35,8 +35,6 @@ export type AgentAdmins = {
 /**
  * `subject_not_found`: no live member or live team by that id in the agent's
  * workspace. `unchanged`: already a manager (add) or already not (remove).
- * `last_manager`: the removal would leave an agent of the holding team with no
- * manager row; any other agent's managers are its managing team's members.
  */
 export type AgentAdminChangeResult =
   | { outcome: "added" | "removed" | "unchanged"; admins: AgentAdmins }
@@ -46,10 +44,7 @@ export type AgentAdminChangeResult =
         | "subject_not_found"
         | "actor_inactive"
         /** A team to add by an actor whose role, read in the transaction, does not manage teams. */
-        | "team_not_allowed"
-        /** The holding team of migration 0243, which is added to no agent. */
-        | "team_holding"
-        | "last_manager";
+        | "team_not_allowed";
     };
 
 /**
@@ -70,7 +65,6 @@ export type AssignOwnerlessResult =
         | "subject_not_found"
         | "not_ownerless"
         | "subject_changing"
-        | "team_holding"
         | "actor_inactive";
     };
 

@@ -1061,6 +1061,25 @@ describe("work that stopped for want of an account", () => {
     expect(await needs().unconnected(of)).toEqual(["calendar"]);
   });
 
+  test("one whose agent's account only another session would use is not waited for", async () => {
+    const of = await directSession();
+    await personal(of);
+    await run("UPDATE memberships SET role = 'owner' WHERE user_id = $1", [
+      MINJI,
+    ]);
+    // Started by one who is not inside the agent.
+    await run("UPDATE sessions SET created_by_user_id = $1", [JUN]);
+    await run(
+      "UPDATE workspace_mcp_servers SET connection_layers = '{workspace,agent}' WHERE id = $1",
+      [LINEAR],
+    );
+    expect(await needs().unconnected(of)).toContain("linear");
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    expect(await needs().unconnected(of)).not.toContain("linear");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
+    expect(await states()).toEqual([]);
+  });
+
   test("a server they have to sign in to again is told as such", async () => {
     const of = await directSession();
     await personal(of);

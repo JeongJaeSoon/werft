@@ -337,7 +337,7 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
     UNION ALL
     SELECT si.told->>'name', 'sign_in_again', 'none'
     FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
-    WHERE ${privateSession(sessionAlias("sessions"))}
+    WHERE NOT si.told ? 'todo' AND ${privateSession(sessionAlias("sessions"))}
       -- One its work waits for has a notice of its own.
       AND NOT EXISTS (
         SELECT 1 FROM mcp_connection_waits cw
@@ -358,12 +358,17 @@ const toldInTurn = sql`mr.owner_id = ${sessions.ownerId}
 
 /**
  * What the person who asked for the turn was told of the MCP servers that did
- * not take a call of it (`tellMcpRefusal`), each once. Null when nothing was.
+ * not take a call of it (`tellMcpRefusal`), and of those it started without
+ * for want of the agent's own account, each once. Null when nothing was.
  */
 export const mcpRefusalsOfTurn = sql<McpRefusal[] | null>`(
   SELECT jsonb_agg(m.told ORDER BY m.told->>'server' COLLATE "C", m.told->>'reason')
   FROM (
-    SELECT DISTINCT mr.result->'told' AS told
+    SELECT jsonb_build_object('server', ao.told->>'name', 'reason', ao.told->>'todo') AS told
+    FROM jsonb_array_elements(${turns.signInAgain}) AS ao(told)
+    WHERE ao.told ? 'todo'
+    UNION
+    SELECT mr.result->'told'
     FROM receipts mr
     WHERE ${toldInTurn}
   ) m

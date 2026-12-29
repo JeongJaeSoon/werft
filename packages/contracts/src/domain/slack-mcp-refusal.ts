@@ -8,6 +8,8 @@ type Said = {
   forbidden: Record<"own" | "agent" | "workspace", string>;
   not_connected: string;
   no_account: string;
+  new_session: string;
+  new_key: string;
   blocked: string;
   unavailable: string;
 };
@@ -32,6 +34,10 @@ const MESSAGES: Readonly<Record<UserLocale, Said>> = {
       "{server} 계정이 연결되어 있지 않아 쓰지 못했어요. 웹에서 연결한 뒤 다시 부탁해 주세요.",
     no_account:
       "{server}에 연결된 계정이 없어 쓰지 못했어요. 에이전트 관리자에게 연결해 달라고 해 주세요.",
+    new_session:
+      "이 작업에서는 에이전트의 {server} 계정을 쓸 수 없어요. 새 작업을 직접 시작해 다시 부탁해 주세요.",
+    new_key:
+      "이 API 키로는 에이전트의 {server} 계정을 쓸 수 없어요. 에이전트의 팀 사람이나 에이전트 관리자가 새 키를 만들고, 그 키로 새 세션을 시작해 주세요.",
     blocked:
       "{server}의 이 도구는 쓰지 못하게 설정되어 있어요. 필요하면 에이전트 관리자에게 물어봐 주세요.",
     unavailable:
@@ -56,6 +62,10 @@ const MESSAGES: Readonly<Record<UserLocale, Said>> = {
       "I couldn't use {server} because your account isn't connected. Connect it on the web, then ask me again.",
     no_account:
       "I couldn't use {server} because no account is connected to it. Ask an agent manager to connect one.",
+    new_session:
+      "I can't use the agent's {server} account in this work. Start new work yourself and ask me again there.",
+    new_key:
+      "The agent's {server} account can't be used with this API key. Have someone on the agent's team or an agent manager make a new key, and start a new session with it.",
     blocked:
       "This {server} tool is set not to be used. If you need it, ask an agent manager.",
     unavailable:
@@ -80,6 +90,10 @@ const MESSAGES: Readonly<Record<UserLocale, Said>> = {
       "{server}のアカウントが連携されていないため、使えませんでした。ウェブで連携してから、もう一度依頼してください。",
     no_account:
       "{server}に接続されたアカウントがないため、使えませんでした。エージェント管理者に接続を依頼してください。",
+    new_session:
+      "この作業では、エージェントの{server}アカウントを使えません。ご自身で新しい作業を開始して、もう一度依頼してください。",
+    new_key:
+      "このAPIキーでは、エージェントの{server}アカウントを使えません。エージェントのチームの人かエージェント管理者が新しいキーを作り、そのキーで新しいセッションを開始してください。",
     blocked:
       "{server}のこのツールは、使わないように設定されています。必要な場合は、エージェント管理者に相談してください。",
     unavailable:
@@ -195,6 +209,8 @@ function tellsOf(refusal: McpRefusal): SlackNoticeName {
       return "tool.connect_own";
     case "no_account":
       return "tool.unconnected";
+    case "new_session":
+    case "new_key":
     case "blocked":
     case "unavailable":
       return "tool.off";
