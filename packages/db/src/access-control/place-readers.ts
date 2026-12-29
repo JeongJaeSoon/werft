@@ -1,12 +1,12 @@
 import type { MemoryAudience } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { agentUsable } from "./administers.ts";
 import { codeChannelOpenTo } from "./code-channel-door.ts";
 import {
   channelKindOf,
   conversationSeenBy,
 } from "./conversation-visibility.ts";
+import { agentUsable } from "./relations.ts";
 import {
   andOfGiver,
   inPublicChannel,

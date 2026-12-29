@@ -82,7 +82,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   CHANNEL_OFF: told("forbidden", {
     message: "The channel was not read: this agent is turned off there.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     actor: "werft",
   }),
   CHANNEL_PRIVATE_ELSEWHERE: final(
@@ -121,7 +121,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     message:
       "Nothing was set: what this agent does by itself is paid from its budget for the month, and {why}.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "agent_budget",
     actor: "werft",
   }),
@@ -145,7 +145,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     message:
       "Nothing was changed: someone else asked for the reminder this thread has, and a thread has one at a time. Another can be set in a new thread, and scheduled_work stops this one for a person who may.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_team",
     actor: "werft",
   }),
   REMINDER_OUT_OF_SIGHT: final(
@@ -169,9 +169,9 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   SCHEDULE_NOT_THEIRS: told("forbidden", {
     message:
-      "It was not stopped: the person who asked may not stop it. Whoever made it, the team that manages this agent or an admin can.",
+      "It was not stopped: the person who asked may not stop it. Whoever made it, this agent's managers and teams, or a workspace owner can.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_team",
     actor: "werft",
   }),
   SCHEDULE_NOT_TOLD_HERE: asksRequester(
@@ -268,7 +268,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     message:
       "Not pushed: this would bring the commits of an open pull request into the branch it merges into, and merging is turned off for this agent in Werft's settings. The push can go without those commits.",
     next: ["ask_person", "fix_call"],
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_github",
     actor: "werft",
   }),
@@ -299,7 +299,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     message:
       "Nothing was pushed: this agent's GitHub settings in Werft do not let it push to this repository. GitHub was not asked.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_github",
     actor: "werft",
   }),
@@ -341,7 +341,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     message:
       "Werft pushed nothing: this agent's budget for the month is 0 or used up. GitHub was not asked.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "agent_budget",
     actor: "werft",
   }),
@@ -349,7 +349,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     message:
       "Not pushed: this changes a file under .github/workflows, and changing those is turned off for this agent in Werft's settings.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_github",
     actor: "werft",
   }),
@@ -358,11 +358,11 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ADDRESS_ASK_HANDED: final(
     "No card was shown: another agent handed over this work, and an address is not asked for from here. The answer to that agent can say which address was refused.",
   ),
-  ADDRESS_ASK_NEEDS_ADMIN: told("forbidden", {
+  ADDRESS_ASK_NEEDS_MANAGER: told("forbidden", {
     message:
-      "No card was shown: only an admin of this agent or of the workspace can ask for an address, and this turn is not of one.",
+      "No card was shown: only a manager of this agent or a workspace owner can ask for an address, and this turn is not of one.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     actor: "werft",
   }),
   ADDRESS_ASK_OUTSIDERS: final(
@@ -376,9 +376,9 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   ADDRESS_SHUT: told("forbidden", {
     message:
-      "No card was shown: a workspace admin blocked {host}, and a block wins over every allowed address.",
+      "No card was shown: a workspace owner blocked {host}, and a block wins over every allowed address.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_network",
     actor: "werft",
   }),
@@ -388,7 +388,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     message:
       "Nothing was handed on: the person who asked for this work may not start work here now.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     actor: "werft",
   }),
   CODE_CHANNEL_NOT_OPENED: told("conflict", {

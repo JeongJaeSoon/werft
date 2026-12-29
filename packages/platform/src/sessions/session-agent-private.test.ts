@@ -79,10 +79,10 @@ function setup(options: {
           usageOfRelease: async () => ({
             agentId: AGENT,
             relation: !options.usage?.allowed
-              ? "outside"
+              ? null
               : (options.inside ?? true)
-                ? "inside"
-                : "usage",
+                ? "team_viewer"
+                : "member",
           }),
         }),
   };
@@ -356,7 +356,7 @@ describe("an input to a session whose agent is private to the requester", () => 
       body: { message: "more", mode: "enqueue" },
     });
 
-  test("is 403 FORBIDDEN agent_private with no admin contact", async () => {
+  test("is 403 FORBIDDEN agent_private with no owner contact", async () => {
     const { service, appended } = setup({
       decides: "agent_private",
       append: "agent_private",

@@ -59,7 +59,7 @@ export interface ApprovalInboxProps extends SessionActionProps {
   readonly more?: ((count: string) => ReactNode) | undefined;
   /**
    * "answerable" lists every open request the reader may answer, sessions
-   * not shared with them included (an agent's admin answers without seeing
+   * not shared with them included (an agent's manager answers without seeing
    * the session); the default lists the waiting sessions the reader sees.
    */
   readonly source?: "waiting" | "answerable" | undefined;
@@ -130,7 +130,7 @@ function InboxSkeleton({
 const REASONS = [
   "started",
   "shared",
-  "administered",
+  "assigned",
 ] as const satisfies readonly SessionRelation[];
 type Reason = (typeof REASONS)[number];
 

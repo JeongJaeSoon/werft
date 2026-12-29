@@ -559,9 +559,12 @@ describe("a session passes the door of where it was asked for, then its share", 
       .insert(memberships)
       .values({ workspaceId: ws, userId, role: "member" });
     for (const teamId of [teams.managing, teams.usage]) {
-      await db
-        .insert(memberTeamMembers)
-        .values({ id: randomUUID(), workspaceId: ws, teamId, userId });
+      await db.insert(memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        teamId,
+        userId,
+      });
     }
     for (const [origin] of MADE) {
       await db.insert(sessionShareTargets).values({
@@ -964,7 +967,7 @@ describe("a session passes the door of where it was asked for, then its share", 
 
 describe("[보안] the words of a session may leave Werft", () => {
   const undo = new Error("undo");
-  /** An admin who began nothing, and is in no team, channel or share. */
+  /** An owner who began nothing, and is in no team, channel or share. */
   const admin = randomUUID();
   beforeAll(async () => {
     await db.insert(schema.users).values({
@@ -974,12 +977,12 @@ describe("[보안] the words of a session may leave Werft", () => {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: ws, userId: admin, role: "admin" });
+      .values({ workspaceId: ws, userId: admin, role: "owner" });
   });
 
   /**
    * What is open once `change` is made, which is undone after: always what
-   * that admin is shown in Werft.
+   * that owner is shown in Werft.
    */
   const openAfter = async (
     change: (tx: Database) => Promise<unknown> = async () => {},
@@ -1019,7 +1022,7 @@ describe("[보안] the words of a session may leave Werft", () => {
   const without = (name: string) =>
     [...OF_CONSOLE, ...OF_PUBLIC].filter((one) => one !== name);
 
-  test("only of one every admin of the workspace may open", async () => {
+  test("only of one every owner of the workspace may open", async () => {
     expect(await openAfter()).toEqual([...OF_CONSOLE, ...OF_PUBLIC]);
   });
 

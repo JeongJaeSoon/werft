@@ -23,7 +23,7 @@ export function createManagingTeamService(deps: {
 
   /** The person who administers the agent, as the store judges them again. */
   const adminOf = async (caller: Caller, agentId: string) => {
-    await requirePermitted(authorization, caller, "agent.admin.manage", {
+    await requirePermitted(authorization, caller, "agent.managers.manage", {
       kind: "agent",
       id: agentId,
     });
@@ -33,7 +33,7 @@ export function createManagingTeamService(deps: {
   return {
     /**
      * Replaces the agent's managing team, and cuts what `keep` does not name.
-     * Admins name any live team; anyone else who administers the agent only a
+     * Owners name any live team; anyone else who administers the agent only a
      * team they are in.
      */
     async set(

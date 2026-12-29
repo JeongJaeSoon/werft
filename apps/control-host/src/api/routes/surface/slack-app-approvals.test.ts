@@ -55,7 +55,7 @@ const startPath = (agentId: string) =>
   `/v1/agents/${agentId}/slack/app/approval/start`;
 
 const { cookieFor, identity, keyStore, key } = fakeWebSessions(WORKSPACE);
-const owner = cookieFor("admin", { userId: OWNER });
+const owner = cookieFor("owner", { userId: OWNER });
 const agentAdmin = cookieFor("member", { userId: AGENT_ADMIN });
 
 const agentAuthority: AgentAuthority = {
@@ -63,7 +63,8 @@ const agentAuthority: AgentAuthority = {
     resource.kind === "agent" && resource.id !== UNKNOWN_AGENT
       ? resource.id
       : null,
-  isAdmin: async (_workspace, _agent, userId) => userId === AGENT_ADMIN,
+  relationTo: async (_workspace, _agent, userId) =>
+    userId === AGENT_ADMIN ? "manager" : null,
 };
 
 const code = (json: unknown) => apiErrorResponseSchema.parse(json).error;
@@ -129,7 +130,7 @@ async function world() {
     eventsPublicUrl: async () => eventsUrl.base,
   });
   const ownerCaller = callerFor(
-    userPrincipal(OWNER, WORKSPACE, "admin"),
+    userPrincipal(OWNER, WORKSPACE, "owner"),
     { kind: "web" },
     crypto.randomUUID(),
   );
@@ -377,7 +378,7 @@ describe("which apps need an approval", () => {
     expect((await w.list("?page=3")).items).toEqual([]);
   });
 
-  test("an admin is read every app, anyone else only those they administer, and someone who administers none is refused", async () => {
+  test("an owner is read every app, anyone else only those they administer, and someone who administers none is refused", async () => {
     await w.list();
     await w.list("", agentAdmin);
     expect(w.listed.asked).toEqual([

@@ -66,7 +66,7 @@ export const SLACK_INTERACTION_ACTIONS = {
   dockerBlock: "docker.block",
   /**
    * [Ask to allow] on the card about an address the session was refused: the
-   * presser asks the workspace's admins for it. Its value is a
+   * presser asks the workspace's owners for it. Its value is a
    * {@link slackAddressAskValueSchema}.
    */
   addressAsk: "address.ask",

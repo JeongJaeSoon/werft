@@ -2,7 +2,9 @@ export { readAgentBudget } from "./agent-budget.ts";
 export {
   agentOf,
   audienceLimited,
+  audienceTeams,
   emergencyStopperName,
+  insideTeamNames,
   managingTeamName,
 } from "./agent-row.ts";
 export { lockAgent, lockAgentToChange, releaseSuperseded } from "./agents.ts";

@@ -299,7 +299,7 @@ describe("the activity tab's record", () => {
     [
       "agent_turn",
       [
-        "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 턴에서는 워크스페이스에 연결된 도구를 쓰지 않았습니다. 구성원이 글을 쓰면 이어서 할 수 있습니다",
+        "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 턴에서는 워크스페이스에 연결된 도구를 쓰지 않았습니다. 멤버가 글을 쓰면 이어서 할 수 있습니다",
         "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used in the turn the agent carried on by itself. It can go on once a member writes",
         "この作業にゲストまたは確認できない人が加わったため、エージェントが自分で続けたターンでは、ワークスペースに接続されたツールは使いませんでした。メンバーが書き込むと続けられます",
       ],
@@ -411,7 +411,7 @@ describe("the activity tab's record", () => {
     [
       "en",
       "mail couldn't be used because its connection has ended. Connect it again, then ask again · Open my account",
-      "docs said this account can't do that. Ask an agent admin to check the account's permissions",
+      "docs said this account can't do that. Ask an agent manager to check the account's permissions",
     ],
     [
       "ja",
@@ -459,7 +459,7 @@ describe("the activity tab's record", () => {
       rows.map((row) => row.what ?? "").filter((what) => what.includes(server));
     expect(of("mail")).toHaveLength(2);
     expect(of("mail").join()).toContain("워크스페이스 계정으로 했습니다");
-    expect(of("mail").join()).toContain("워크스페이스 어드민에게");
+    expect(of("mail").join()).toContain("워크스페이스 오너에게");
     // One call went out on the agent's account, another had none to go out on.
     expect(of("docs")).toHaveLength(2);
   });

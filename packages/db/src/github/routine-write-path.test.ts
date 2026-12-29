@@ -24,7 +24,7 @@ import { causeOfTurn } from "./routine-of-turn.ts";
 
 // What a routine's session records and asks when the agent's own turn writes
 // to GitHub: the same path as a person's session, with the routine named on
-// the push's receipt and the approval card going to the agent's admins.
+// the push's receipt and the approval card going to the agent's managers.
 
 let client: PGlite;
 let db: Database;
@@ -118,17 +118,17 @@ describe("where a request is asked", () => {
   const placeOf = async (turnRowId: number) =>
     (await requestPlaceOf(turnRowId)).place;
 
-  test("the agent's own turn after a routine's turn goes to the agent's admins, and no one else", async () => {
+  test("the agent's own turn after a routine's turn goes to the agent's managers, and no one else", async () => {
     await routineRun(2);
     expect(await placeOf(await agentAsks(3))).toBe("scheduled");
     expect(await placeOf(await agentAsks(4))).toBe("scheduled");
     const rule = approverRule("scheduled");
     expect(rule).toMatchObject({
       requester: false,
-      agentAdmins: true,
-      managers: false,
+      agent: "team_member",
       notify: "agent_admins",
     });
+    expect(rule.workspace).toBeUndefined();
   });
 
   test("the agent's own turn before the routine's turn is asked where it runs", async () => {
@@ -144,7 +144,7 @@ describe("where a request is asked", () => {
     expect(own.place).not.toBe("scheduled");
     expect(own.place).toBe(person.place);
     expect(own.requesterUserId).toBe(sender);
-    // Not the agent's admins alone: the person's place keeps its requester.
+    // Not the agent's managers alone: the person's place keeps its requester.
     expect(approverRule(own.place).requester).toBe(true);
   });
 

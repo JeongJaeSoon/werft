@@ -152,7 +152,7 @@ describe("requests", () => {
         error: {
           code: "merge_off",
           message: "Merging is turned off for this agent.",
-          who: "a workspace admin",
+          who: "a workspace owner",
           where: "https://werft.example.com/agents/a-12?tab=github",
           next: "ask_person",
           id: "e_3f0c1b7e",

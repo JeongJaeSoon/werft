@@ -69,7 +69,7 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
   workspace_server_unavailable:
     "The workspace MCP server is gone, moved, or no longer on for this agent",
   oauth_needs_reauth:
-    "The workspace MCP server has to be connected again by a workspace admin",
+    "The workspace MCP server has to be connected again by a workspace owner",
   credential_unavailable:
     "The workspace MCP server has no credential to call it with",
   egress_proxy_outdated:
@@ -88,12 +88,12 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
   attempt_no_turn:
     "Workspace MCP servers' tools are not called before the session's worker has taken a turn",
   address_not_allowed:
-    "The workspace MCP server now resolves to one of the installation's own addresses, or to one it may not reach; a workspace admin has to check where its name points",
+    "The workspace MCP server now resolves to one of the installation's own addresses, or to one it may not reach; a workspace owner has to check where its name points",
 };
 
 /** `oauth_needs_reauth` where the agent's own connection is the call's. */
 const AGENT_NEEDS_REAUTH =
-  "The agent's own connection to the MCP server has to be connected again by an admin of the agent";
+  "The agent's own connection to the MCP server has to be connected again by a manager of the agent";
 
 /**
  * The code of a refusal an egress proxy from before `agent` has words for;
@@ -123,7 +123,7 @@ function toldOf(
   why: WorkspaceMcpRefusalReason,
   owner: WorkspaceMcpConnectionOwner | undefined,
 ): AgentError {
-  const byAdmin = { who: "workspace_admin", where: "workspace_mcp" } as const;
+  const byOwner = { who: "workspace_owner", where: "workspace_mcp" } as const;
   switch (why) {
     case "shared_tools_workspace_off":
     case "shared_tools_channel_off":
@@ -139,12 +139,12 @@ function toldOf(
     case "oauth_needs_reauth":
       if (owner === "agent") return agentError("MCP_SIGN_IN_EXPIRED");
       return owner === "workspace"
-        ? agentError("MCP_SIGN_IN_EXPIRED", byAdmin)
+        ? agentError("MCP_SIGN_IN_EXPIRED", byOwner)
         : agentError("MCP_ACCOUNT_UNAVAILABLE");
     case "credential_unavailable":
       return agentError("MCP_ACCOUNT_UNAVAILABLE");
     case "address_not_allowed":
-      return agentError("MCP_SERVER_UNAVAILABLE", byAdmin);
+      return agentError("MCP_SERVER_UNAVAILABLE", byOwner);
     case "egress_proxy_outdated":
       return agentError("MCP_SERVER_UNAVAILABLE", { who: "operator" });
     case "workspace_server_unavailable":

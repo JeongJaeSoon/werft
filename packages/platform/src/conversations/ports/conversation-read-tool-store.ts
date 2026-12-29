@@ -276,8 +276,8 @@ export interface ConversationReadToolStore {
    */
   markInternalRead(turnId: ConversationTurnId): Promise<boolean>;
   /**
-   * The places among `places` no agent reads any more: Slack or an admin
-   * deleted the post, or an admin hid the thread it is in.
+   * The places among `places` no agent reads any more: Slack or an owner
+   * deleted the post, or an owner hid the thread it is in.
    */
   withheldAmong(
     workspaceId: string,

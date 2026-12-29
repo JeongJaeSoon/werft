@@ -31,7 +31,7 @@ import {
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import { taskProposalViewSchema } from "./task-proposals.ts";
 
-// An agent's conversation turns as its admins read them: when, for whom, how
+// An agent's conversation turns as its managers read them: when, for whom, how
 // each ended and what it cost; what was said only where the reader may see
 // the conversation itself.
 

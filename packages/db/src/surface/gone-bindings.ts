@@ -18,7 +18,7 @@ import {
 } from "./surface-binding-record.ts";
 
 /**
- * Closes every row waiting for a channel an admin gave up, those of `still`
+ * Closes every row waiting for a channel an owner gave up, those of `still`
  * aside.
  */
 export async function closeWaitingOf(

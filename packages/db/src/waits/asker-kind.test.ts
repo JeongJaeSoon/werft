@@ -74,7 +74,7 @@ afterEach(async () => {
   await client.close();
 });
 
-const setRole = (role: "member" | "admin") =>
+const setRole = (role: "member" | "owner") =>
   db
     .update(memberships)
     .set({ role })
@@ -190,7 +190,7 @@ type Case = {
   as: Known;
   now: Known;
   guests: "on" | "off";
-  who?: "an admin" | "no install left";
+  who?: "an owner" | "no install left";
   is: SlackUserKind | "unknown" | "gone";
 };
 
@@ -209,7 +209,7 @@ const CASES: Case[] = [
   { as: "never told", now: "never told", guests: "off", is: "gone" },
   { as: "never told", now: "never told", guests: "on", is: "unknown" },
 ];
-const EXEMPT: Case[] = (["an admin", "no install left"] as const).flatMap(
+const EXEMPT: Case[] = (["an owner", "no install left"] as const).flatMap(
   (who): Case[] => [
     {
       as: "never told",
@@ -225,7 +225,7 @@ const EXEMPT: Case[] = (["an admin", "no install left"] as const).flatMap(
 async function becomes({ now, guests, who }: Case) {
   if (now !== "never told") await slackSays(now);
   await admitGuests(guests === "on");
-  if (who === "an admin") await setRole("admin");
+  if (who === "an owner") await setRole("owner");
   if (who === "no install left") await uninstall();
 }
 
@@ -428,13 +428,13 @@ describe("whose word on them counts", () => {
     expect(await turnKind()).toBe("member");
   });
 
-  test("an admin of another workspace is no admin here", async () => {
+  test("an owner of another workspace is no owner here", async () => {
     const id = randomUUID();
     await db.insert(workspaces).values({ id, slug: id, name: "Other" });
     await db.insert(memberships).values({
       workspaceId: id,
       userId: idOf(world.asker),
-      role: "admin",
+      role: "owner",
     });
     await admitGuests(true);
     const wait = await happened("never told");

@@ -692,7 +692,7 @@ describe("a session under the agent's settings", () => {
     });
     expect(await errorOf(agentOff)).toMatchObject({
       code: "review_off",
-      who: "an admin of this agent or a workspace admin",
+      who: "a manager of this agent or a workspace owner",
       where: `https://werft.example/agents/${creator.agent_id}?tab=github`,
       next: "ask_person",
     });
@@ -703,7 +703,7 @@ describe("a session under the agent's settings", () => {
     for (const h of [ceilingOff, under({ ceiling: GITHUB_CEILING_NONE })]) {
       expect(await errorOf(h)).toMatchObject({
         code: "review_off",
-        who: "a workspace admin",
+        who: "a workspace owner",
         where: "https://werft.example/settings/workspace/integrations/github",
       });
       expect(h.works).toEqual([]);
@@ -738,7 +738,7 @@ describe("a session under the agent's settings", () => {
       expect(payload(answer).isError).toBeUndefined();
       expect(payload(answer).body.error).toMatchObject({
         code: "app_permission_missing",
-        who: "an admin of the GitHub organization or repository",
+        who: "whoever administers the GitHub organization or repository",
         id: agentErrorIdOf("receipt-gate"),
       });
     }

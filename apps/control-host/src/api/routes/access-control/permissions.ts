@@ -6,6 +6,7 @@ import {
   permissionPolicySnapshotSchema,
   permissionPreviewRequestSchema,
   permissionPreviewSchema,
+  replaceWorkspacePermissionsRequestSchema,
   workspacePermissionsSchema,
 } from "@werft-ai/contracts";
 import type { createPermissionService } from "@werft-ai/platform";
@@ -32,7 +33,10 @@ export function registerPermissionRoutes(
     return jsonWithSchema(context, permissionPreviewSchema, result);
   });
   apiRoute(router, "replaceWorkspacePermissions", async (context) => {
-    const body = await parseJsonBody(context, permissionPolicySnapshotSchema);
+    const body = await parseJsonBody(
+      context,
+      replaceWorkspacePermissionsRequestSchema,
+    );
     const result = await service.replace(context.get("caller"), body);
     return jsonWithSchema(context, permissionPolicySnapshotSchema, result);
   });

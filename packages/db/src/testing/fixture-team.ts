@@ -1,6 +1,7 @@
 // Test fixtures only: an agent row needs a managing team, so a test that
 // inserts one directly takes the workspace's fixture team from here.
 import { randomUUID } from "node:crypto";
+import type { TeamMemberRole } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -41,39 +42,51 @@ export async function fixtureTeam(
 }
 
 /**
- * Puts a member on the workspace's fixture team, inside every agent it
- * manages: only those inside an agent start it.
+ * Puts a member on the workspace's fixture team: a manager of it, and so of
+ * every agent it manages, unless `role` or `holdFixtureTeam` says otherwise.
  */
 export async function joinFixtureTeam(
   db: Database,
   workspaceId: string,
   userId: string,
+  role?: TeamMemberRole,
 ): Promise<void> {
+  const teamId = await fixtureTeam(db, workspaceId);
+  const [team] = await db
+    .select({ held: memberTeams.holdsUnassigned })
+    .from(memberTeams)
+    .where(eq(memberTeams.id, teamId));
   await db
     .insert(memberTeamMembers)
     .values({
       id: randomUUID(),
       workspaceId,
-      teamId: await fixtureTeam(db, workspaceId),
+      teamId,
       userId,
+      role: role ?? (team?.held ? "member" : "manager"),
     })
     .onConflictDoNothing();
 }
 
 /**
  * Marks the workspace's fixture team as the holding team of migration 0243:
- * its members stay inside every agent it manages but administer none (only
- * its leads would), for a test about someone inside an agent who is not its
- * admin. Workspace-wide sessions of its agents reach every member.
+ * its people, plain members of it, stay inside every agent it manages but
+ * manage none, for a test about someone inside an agent who is not its
+ * manager. Workspace-wide sessions of its agents reach every member.
  */
 export async function holdFixtureTeam(
   db: Database,
   workspaceId: string,
 ): Promise<void> {
+  const teamId = await fixtureTeam(db, workspaceId);
   await db
     .update(memberTeams)
     .set({ holdsUnassigned: true })
-    .where(eq(memberTeams.id, await fixtureTeam(db, workspaceId)));
+    .where(eq(memberTeams.id, teamId));
+  await db
+    .update(memberTeamMembers)
+    .set({ role: "member" })
+    .where(eq(memberTeamMembers.teamId, teamId));
 }
 
 /**

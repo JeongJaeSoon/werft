@@ -34,7 +34,7 @@ export const unavailable = (error: unknown) =>
     },
   );
 
-/** The person changing skills: a workspace manager in a console session. */
+/** The person changing skills: a workspace owner in a console session. */
 export async function skillManager(
   authorization: AuthorizationPolicy,
   caller: Caller,

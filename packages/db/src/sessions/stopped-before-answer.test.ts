@@ -326,7 +326,7 @@ describe("a stopped session that its next message does not start over", () => {
     "a deleted source": (tx, { id }) => set(tx, id, { sourceDeletedAt: at() }),
     "a revoked execution": (tx, { id }) =>
       set(tx, id, { executionRevokedAt: at(), executionRevokedReason: "test" }),
-    "an admin's end": (tx, { id }) =>
+    "an owner's end": (tx, { id }) =>
       set(tx, id, { adminStop: { at: at().toISOString(), reason: "test" } }),
     "a wait for a new owner": (tx, { id }) =>
       set(tx, id, { takeoverRequiredAt: at() }),

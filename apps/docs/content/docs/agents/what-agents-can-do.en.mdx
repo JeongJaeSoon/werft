@@ -5,16 +5,16 @@ description: What you can ask an agent about and have it do in words, and what o
 
 These are the things about Werft you can ask an agent, or have it do. They work in Slack channels, direct messages, web conversations and work sessions. The agent checks the asker's rights each time, and does nothing in words that the person could not do in the console.
 
-Where the table says button, the agent puts up a button and nothing changes until someone with the right presses it. Here, admins are the agent's admins, its managing team and workspace admins.
+Where the table says button, the agent puts up a button and nothing changes until someone with the right presses it. Here, managers are the agent's managers and workspace owners, and the team is everyone in the agent's managing team and the teams added to it.
 
 ## Connections and access
 
 | What | Who |
 | --- | --- |
-| Ask: Whether GitHub, Slack and MCP servers are connected | Anyone. Names are given only to admins in a direct message |
+| Ask: Whether GitHub, Slack and MCP servers are connected | Anyone. Names are given only to managers and the team, in a direct message |
 | Ask: The addresses and packages blocked in this work, and why | Anyone |
-| Ask: All allowed addresses and the names of secrets (never their values) | Admins, in a direct message |
-| Do: [Ask to allow](/agents/network-access) a blocked address (button) | Admins. Only a workspace admin allows it |
+| Ask: All allowed addresses and the names of secrets (never their values) | Managers and the team, in a direct message |
+| Do: [Ask to allow](/agents/network-access) a blocked address (button) | Managers. Only a workspace owner allows it |
 
 ## Routines and waiting
 
@@ -22,8 +22,9 @@ Where the table says button, the agent puts up a button and nothing changes unti
 | --- | --- |
 | Ask: The [routines](/integrations/slack-use#routine), when each runs next, how the last run went and why one did not run | In a channel, routines of that channel and of public channels. In a direct message, those you can see |
 | Ask: What the agent is waiting for now | Anyone |
-| Do: Create a routine or turn one back on (button) | Admins |
-| Do: Pause a routine | Admins and the person who created it |
+| Do: Create a routine (button) | Managers and the team |
+| Do: Turn a routine back on (button) | Managers and the person who created it |
+| Do: Pause a routine | Managers, the team and the person who created it |
 | Do: [Wait for a PR, CI or an answer and carry on](/sessions/waiting-and-resume#waits), or stop waiting | Anyone |
 
 ## Work and records
@@ -45,7 +46,7 @@ Where the table says button, the agent puts up a button and nothing changes unti
 | What | Who |
 | --- | --- |
 | Ask: Approvals that are waiting, and who can answer them | Anyone |
-| Ask: Whether the budget is fine, over 80% or used up, and this month's amounts | Admins, in a direct message. Others are told only that the budget stopped the work, when it did |
+| Ask: Whether the budget is fine, over 80% or used up, and this month's amounts | Managers and the team, in a direct message. Others are told only that the budget stopped the work, when it did |
 
 ## GitHub and help
 

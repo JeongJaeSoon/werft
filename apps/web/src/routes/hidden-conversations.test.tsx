@@ -21,9 +21,9 @@ import { appHarness } from "../test-support/render-app.tsx";
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/sessions/hidden";
-const LIST = "/v1/admin/hidden-conversations";
-const REQUESTS = "/v1/admin/conversation-hide-requests";
-const PREVIEW = "GET /v1/admin/conversation-hiding-preview";
+const LIST = "/v1/workspace/hidden-conversations";
+const REQUESTS = "/v1/workspace/conversation-hide-requests";
+const PREVIEW = "GET /v1/workspace/conversation-hiding-preview";
 const METHODS = "GET /v1/auth/me/login-methods";
 const REAUTH = "POST /v1/auth/me/reauth/start";
 const CALLBACK = "POST /v1/auth/oidc/callback";
@@ -47,7 +47,7 @@ const who = (
   "GET /v1/auth/me": () =>
     json(200, {
       ...me(),
-      permissions: [...me().permissions, "session.admin_list", ...more],
+      permissions: [...me().permissions, "session.workspace_list", ...more],
     }),
 });
 const ADMIN = who("conversation.hide");
@@ -288,7 +288,7 @@ describe("링크로 숨기기", () => {
 });
 
 describe("숨긴 대화 목록", () => {
-  test("[보안] 어드민에게 볼 수 없는 대화는 ID와 시각만 나오고, 되살리기와 삭제 취소가 없다", async () => {
+  test("[보안] 오너에게 볼 수 없는 대화는 ID와 시각만 나오고, 되살리기와 삭제 취소가 없다", async () => {
     const unseen = rowOf({ conversation: null });
     const booked = rowOf({
       state: "delete_scheduled",
@@ -472,7 +472,7 @@ describe("한 대화와 삭제", () => {
     expect(history.location.pathname).toBe(one);
   };
 
-  test("[보안] 어드민에게는 한 대화 화면도 삭제 화면도 없다", async () => {
+  test("[보안] 오너에게는 한 대화 화면도 삭제 화면도 없다", async () => {
     for (const path of [one, `${one}/delete`]) {
       const { api } = renderAt(
         path,

@@ -47,7 +47,7 @@ const SLACK_APPS_ANCHOR = "slack-apps";
 export const agentSlackApps = (items: readonly MadeApp[]) =>
   items.filter((item) => item.slack_app.kind === "agent");
 
-/** The apps the console made; only admins may read them. */
+/** The apps the console made; only owners may read them. */
 export function useWorkspaceSlackApps() {
   const { client } = useWerft();
   const workspaceId = useMe()?.workspace?.id ?? "";
@@ -66,7 +66,7 @@ export function useWorkspaceSlackApps() {
 
 /**
  * The Slack apps the console made: their state, changed elsewhere. Only an
- * admin reads them, so only the Slack card of one shows this.
+ * owner reads them, so only the Slack card of one shows this.
  */
 export function SlackApps() {
   const { t } = useI18n();
@@ -133,7 +133,7 @@ const nameInSlack = (item: MadeApp, workspace: string, t: Translate) =>
     ? `Werft · ${workspace}`
     : (item.agent?.name ?? t("workspace.slackAppsNoAgent"));
 
-/** Apps deleted here that wait for an admin to take them out of Slack. */
+/** Apps deleted here that wait for an owner to take them out of Slack. */
 function LeftInSlack({
   items,
   onOutcome,

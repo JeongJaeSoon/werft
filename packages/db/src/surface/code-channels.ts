@@ -93,7 +93,7 @@ const secondsOf = (ms: number) =>
 /** How long the origin thread is told of an end that does not get there. */
 const END_TELL_MS = 24 * 60 * 60_000;
 
-// While an admin hid the work nothing is done with its channel, which stays as
+// While an owner hid the work nothing is done with its channel, which stays as
 // it is: restored, the work goes on there.
 const shown = sql`NOT ${sessionHiddenByAdmin(sql`cc.session_id`)}`;
 // Nor while an emergency stop holds the work (markCodeChannelsTold).

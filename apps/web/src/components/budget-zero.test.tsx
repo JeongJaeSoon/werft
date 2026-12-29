@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { SessionDetail } from "@werft-ai/contracts";
+import type { AgentDetail, SessionDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import type { Locale } from "../i18n/i18n.tsx";
-import { AGENT_ID, agentServer, TEAM } from "../test-support/fake-agents.ts";
+import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
@@ -63,7 +63,10 @@ function openSession({
   routes = {},
   tab = "",
   failures = [],
+  actions,
 }: {
+  /** What the viewer may do on the agent; a manager's by default. */
+  actions?: AgentDetail["actions"];
   tab?: "" | "?tab=info";
   /** The error event of each failed turn, as streamed. */
   failures?: readonly Record<string, string>[];
@@ -76,7 +79,9 @@ function openSession({
 } = {}) {
   return renderAt(`/sessions/${SESSION_ID}${tab}`, {
     ...agentServer({
-      awaitingBudget: () => (budgeted() ? null : { admins, more_admins: more }),
+      ...(actions && { actions }),
+      awaitingBudget: () =>
+        budgeted() ? null : { owners: admins, more_owners: more },
     }).routes,
     "GET /v1/auth/me": () => json(200, who),
     ...routes,
@@ -114,11 +119,11 @@ const banner = () =>
     return found;
   });
 
-describe("naming the admins who can set a budget", () => {
-  const named = (locale: Locale, admins: string[], more_admins: number) =>
+describe("naming the owners who can set a budget", () => {
+  const named = (locale: Locale, owners: string[], more_owners: number) =>
     adminNames((key, vars) => translate(locale, key, vars), locale, {
-      admins,
-      more_admins,
+      owners,
+      more_owners,
     });
 
   test("two by name and the rest counted, in each language's own form", () => {
@@ -151,10 +156,10 @@ describe("a session whose agent has a budget of 0", () => {
       return field;
     });
 
-  test("an admin reads why and gets the way to the budget; the composer is closed with the reason under it", async () => {
+  test("an owner reads why and gets the way to the budget; the composer is closed with the reason under it", async () => {
     const opened = openSession();
     const top = await banner();
-    // Whether they are the agent's own admin changes nothing they read.
+    // Whether they are the agent's own manager changes nothing they read.
     await settled(opened);
     expect(agentReads(opened)).toEqual([`/v1/agents/${AGENT_ID}`]);
     expect(top.textContent).toContain(
@@ -178,20 +183,18 @@ describe("a session whose agent has a budget of 0", () => {
     expect(document.querySelector("textarea")?.disabled ?? true).toBe(true);
   });
 
-  test("a member reads whom to ask, the agent's own admin also that it is $0, and neither gets a button", async () => {
+  test("a member reads whom to ask, the agent's own manager also that it is $0, and neither gets a button", async () => {
     const who = memberMe();
     const names = { admins: ["정서윤", "박민수"], more: 1 };
     const member = openSession({
       who,
       ...names,
-      routes: {
-        "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      },
+      actions: [],
     });
     const top = await banner();
     await settled(member);
     expect(top.textContent).toBe(
-      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 1명)이 예산을 정하면 쓸 수 있습니다.",
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(정서윤, 박민수 외 1명)가 예산을 정하면 쓸 수 있습니다.",
     );
     expect(top.querySelector("a") === null).toBe(true);
     cleanup();
@@ -200,7 +203,7 @@ describe("a session whose agent has a budget of 0", () => {
     const own = await banner();
     await waitFor(() =>
       expect(own.textContent).toBe(
-        "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 1명)이 예산을 정하면 움직입니다.",
+        "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 오너(정서윤, 박민수 외 1명)가 예산을 정하면 움직입니다.",
       ),
     );
     expect(own.querySelector("a") === null).toBe(true);
@@ -214,7 +217,7 @@ describe("a session whose agent has a budget of 0", () => {
     };
     const ZERO = { ...REFUSED, budget_zero: "true" };
     const BOX =
-      "에이전트에 월 예산이 없어 모델을 부르지 않았습니다. 워크스페이스 어드민이 예산을 정하면 바로 쓸 수 있습니다.";
+      "에이전트에 월 예산이 없어 모델을 부르지 않았습니다. 워크스페이스 오너가 예산을 정하면 바로 쓸 수 있습니다.";
     const stopped = () =>
       session({
         attention: {
@@ -270,49 +273,34 @@ describe("a session whose agent has a budget of 0", () => {
     });
   });
 
-  test("until it is read whether the viewer is the agent's admin the banner waits and the composer is closed; a read that fails leaves the words that hold for anyone", async () => {
+  test("the agent's own answer says whether its manager is reading; without that word they are anyone's", async () => {
     const MEMBER =
-      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤)이 예산을 정하면 쓸 수 있습니다.";
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(정서윤)가 예산을 정하면 쓸 수 있습니다.";
     const AGENT_ADMIN =
-      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(정서윤)이 예산을 정하면 움직입니다.";
+      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 오너(정서윤)가 예산을 정하면 움직입니다.";
+    const { actions: _, ...unsaid } = agentServer({
+      awaitingBudget: () => ({ owners: ["정서윤"], more_owners: 0 }),
+    }).detail();
     for (const [answer, words] of [
-      [
-        () =>
-          json(200, {
-            items: [{ id: TEAM.id, name: TEAM.name, role: "member" }],
-            next_cursor: null,
-          }),
-        AGENT_ADMIN,
-      ],
-      [() => json(200, { items: [], next_cursor: null }), MEMBER],
-      [() => apiError(403, "FORBIDDEN", "refused"), MEMBER],
+      [{ ...unsaid, actions: ["agent.manage"] }, AGENT_ADMIN],
+      [{ ...unsaid, actions: ["agent.emergency_stop"] }, MEMBER],
+      [unsaid, MEMBER],
     ] as const) {
       const gate = Promise.withResolvers<void>();
       openSession({
         who: memberMe(),
         routes: {
-          // Answers first, and with nothing that settles it.
-          [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-            apiError(403, "FORBIDDEN", "refused"),
-          "GET /v1/my-teams": async () => {
+          [`GET /v1/agents/${AGENT_ID}`]: async () => {
             await gate.promise;
-            return answer();
+            return json(200, answer);
           },
         },
       });
-      const field = await composer();
-      await waitFor(() => expect(field.disabled).toBe(true));
-      await screen.findByText(
-        "이 에이전트의 월 예산이 없어 세션이 멈췄습니다. 예산이 정해지면 이어서 쓸 수 있습니다.",
-      );
-      await waitFor(() =>
-        expect(
-          document.querySelector("[data-status=budget-zero]") === null,
-        ).toBe(true),
-      );
-      expect(document.body.textContent).not.toContain("지금은 움직이지");
+      await composer();
+      expect(document.body.textContent).not.toContain("월 예산이");
       gate.resolve();
       expect((await banner()).textContent).toBe(words);
+      expect((await composer()).disabled).toBe(true);
       cleanup();
     }
   });
@@ -384,7 +372,7 @@ describe("a session whose agent has a budget of 0", () => {
     expect(
       (
         await screen.findByText(
-          "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민이 예산을 정하면 쓸 수 있습니다.",
+          "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너가 예산을 정하면 쓸 수 있습니다.",
         )
       ).isConnected,
     ).toBe(true);

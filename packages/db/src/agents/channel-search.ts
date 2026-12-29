@@ -7,7 +7,7 @@ import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockAgent } from "./agents.ts";
 
-/** On unless an admin turned it off: a workspace that never chose has it. */
+/** On unless an owner turned it off: a workspace that never chose has it. */
 const workspaceChannelSearch = sql<boolean>`COALESCE(${workspaces.settings} -> 'channel_search', 'true'::jsonb) = 'true'::jsonb`;
 
 /** Those of the agents that both their workspace and they themselves let search. */

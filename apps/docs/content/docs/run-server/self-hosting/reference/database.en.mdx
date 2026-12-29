@@ -120,6 +120,16 @@ The address report pools (`werft:api-addresses` on the api, `werft:<role>-addres
 
 The api's heartbeat pool (`werft:api-heartbeat`) sets `lock_timeout` to 2 seconds on each connection, on top of the api values in the table. A heartbeat's renewal is one statement: when another transaction holds the session row for more than 2 seconds, that heartbeat ends in a 503 and the worker sends its next one.
 
+<a id="큰-문장의-계획을-다시-쓰기" />
+### Reusing the plans of large statements
+
+The api's request pool sends statements of 2,000 characters or more under a name on each connection (prepared statements), so PostgreSQL does not plan the same statement again for every request. Only the plan is reused. Rows are read anew on every run, so access that was taken away is refused from the very next request.
+
+- Kept statements take memory on the database server. One connection keeps up to 200,000 characters of statement text and, past that, closes the least recently used first. That is usually about 20 MB per connection and at most about 26 MB, given back when the connection closes. At most 8 connections of one api keep statements, so one api takes at most about 210 MB. The other connections send large statements without a name too. This does not grow when the [api pool size](#api-풀의-크기) goes past 8, so it stays the same if you raise `max_connections` or a managed database sets it high to match its memory.
+- Leave the database server about 210 MB of memory times the most apis that run at once, counting the one extra that runs during a rolling update. That is about 210 MB for the Compose default (1 api) and about 630 MB for the chart default (2 apis, 3 during a rolling update). With `api.autoscaling` on, multiply by `maxReplicas` plus 1: about 1,050 MB for the default of 4.
+- Behind a transaction-mode pooler nothing is kept. Ahead of the first large statement on a connection, `SELECT pg_backend_pid()` tells whether the server that answers is the one that opened the connection; if not, that connection sends statements without a name, as before. There is no setting to turn this on or off.
+- The statements being kept show only in `pg_prepared_statements` on that same connection. Their names start with `kept_`.
+
 <a id="migration이-잠그는-시간" />
 ## Locks during migrations
 

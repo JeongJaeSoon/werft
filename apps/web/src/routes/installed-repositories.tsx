@@ -22,7 +22,7 @@ const UNAVAILABLE: Record<string, MessageKey> = {
   installation_suspended: "error.INSTALLATION_SUSPENDED",
 };
 
-/** For a reader who cannot fix the connection: why, and to ask an admin. */
+/** For a reader who cannot fix the connection: why, and to ask an owner. */
 const UNAVAILABLE_ASK: Record<string, MessageKey> = {
   no_author_app: "agentGitHub.unavailable.noApp",
   no_installation: "agentGitHub.unavailable.noInstallation",

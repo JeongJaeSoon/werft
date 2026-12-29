@@ -49,7 +49,7 @@ beforeEach(async () => {
     workspaceId,
     query: (text, params) => client.query(text, params),
   };
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   bucket = deletionBucket();
 }, 60_000);
 afterEach(() => client.close());

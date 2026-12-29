@@ -99,7 +99,7 @@ export const launchPlans = pgTable(
     uniqueIndex("launch_plans_worker_launch_idx")
       .on(table.workerLaunchId)
       .where(sql`${table.workerLaunchId} IS NOT NULL`),
-    // The agent's last launch at the highest level, which the admins' line
+    // The agent's last launch at the highest level, which the owners' line
     // about a lowered launch is keyed by.
     index("launch_plans_agent_highest_idx")
       .on(table.agentId, table.createdAt)

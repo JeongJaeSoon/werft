@@ -918,7 +918,7 @@ describe("the registered-private mark", () => {
         `${address} is ${kind}, not private`,
       );
     }
-    // A private IPv4 address inside IPv6 is not the address the admin saw.
+    // A private IPv4 address inside IPv6 is not the address the owner saw.
     for (const address of [
       "::ffff:10.0.0.5",
       "::ffff:a00:5",

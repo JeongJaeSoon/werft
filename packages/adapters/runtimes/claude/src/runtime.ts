@@ -382,7 +382,7 @@ const WEB_FETCH_PREFLIGHT_FAILURE =
   /Unable to verify if domain \S+ is safe to fetch/;
 
 export const WEB_FETCH_PREFLIGHT_NOTE =
-  "This WebFetch call failed before reaching its target: the engine checks each host with api.anthropic.com first, and that check could not be completed. Retrying will not help while the check is unreachable. When you tell the user the fetch failed, say in the language you answer in that the domain check before the fetch could not be reached, and that it can be turned off in the settings. A workspace admin can turn the check off in the workspace settings; the egress allowlist still limits what can be fetched.";
+  "This WebFetch call failed before reaching its target: the engine checks each host with api.anthropic.com first, and that check could not be completed. Retrying will not help while the check is unreachable. When you tell the user the fetch failed, say in the language you answer in that the domain check before the fetch could not be reached, and that it can be turned off in the settings. A workspace owner can turn the check off in the workspace settings; the egress allowlist still limits what can be fetched.";
 
 export function isWebFetchPreflightFailure(
   tool: string,

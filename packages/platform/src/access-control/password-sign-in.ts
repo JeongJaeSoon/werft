@@ -34,7 +34,7 @@ export type CurrentPasswordCheck = {
 
 export type BootstrapOutcome =
   | ({ outcome: "done" } & BootstrapResult)
-  /** The loser of two requests with one link: the winner made the admin. */
+  /** The loser of two requests with one link: the winner made the owner. */
   | { outcome: "already_done" }
   /** Expired, or replaced by a newer link, since it was checked. */
   | { outcome: "link_invalid" }
@@ -43,9 +43,9 @@ export type BootstrapOutcome =
 
 /**
  * Whether a password is of no use to this user now (null: no such account):
- * passwords are closed and they are not the emergency admin. Read without a
- * lock, before the password decides anything, so that while passwords are
- * closed a right one and a wrong one take the same road. The transaction
+ * passwords are closed and they are not the one who still signs in with one.
+ * Read without a lock, before the password decides anything, so that while
+ * passwords are closed a right one and a wrong one take the same road. The transaction
  * that makes the session reads the rule again under its lock.
  */
 export async function passwordClosedTo(
@@ -54,11 +54,12 @@ export async function passwordClosedTo(
   storage: StorageCall,
 ): Promise<boolean> {
   if (!loginSettings) return false;
-  const { passwordLogin, emergencyAdmin } = await storage(() =>
+  const { passwordLogin, emergencyLogin } = await storage(() =>
     loginSettings.read(),
   );
   return (
-    passwordLogin === "emergency_only" && emergencyAdmin?.userId !== userId
+    passwordLogin === "emergency_only" &&
+    (userId === null || emergencyLogin.userId !== userId)
   );
 }
 

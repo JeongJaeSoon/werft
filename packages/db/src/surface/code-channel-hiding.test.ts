@@ -556,7 +556,7 @@ describe("work a private channel moved to a private code channel", () => {
     };
   }
 
-  test("an admin in the code channel alone hides it and is told nothing of where it came from", async () => {
+  test("an owner in the code channel alone hides it and is told nothing of where it came from", async () => {
     const { work, other, channel, inCodeChannel } = await privately();
     const nothing = (of: unknown) => {
       const said = JSON.stringify(of);

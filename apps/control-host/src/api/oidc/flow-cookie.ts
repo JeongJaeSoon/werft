@@ -8,7 +8,7 @@ const FORMAT_VERSION = 1;
 
 /**
  * What a flow may end in. `login` signs someone in; the others (an invite
- * sign-up, linking to a signed-in account, an admin's test sign-in, signing
+ * sign-up, linking to a signed-in account, an owner's test sign-in, signing
  * in again to do one thing) carry more than this and are checked again by
  * the callback that handles them.
  */
@@ -47,7 +47,7 @@ export type LoginFlow = {
   /** Milliseconds since the epoch, on this server's clock. */
   startedAt: number;
   /**
-   * A `test` flow: the admin who started it, their session, and the stored
+   * A `test` flow: the owner who started it, their session, and the stored
    * secret it tries (the row and its version: a slot emptied and filled
    * again counts from 1 on another row).
    */
@@ -69,6 +69,8 @@ export type LoginFlow = {
     userId: string;
     sessionId: string;
     action: ReauthAction;
+    /** Of the password `create_password` sets: the person typed it before. */
+    passwordHash?: string;
     confirmationId: string;
   };
 };
@@ -117,9 +119,14 @@ function linkOf(value: unknown): boolean {
 }
 
 function reauthOf(value: unknown): boolean {
+  if (!textsOf(value, ["userId", "sessionId", "confirmationId"])) return false;
+  const { action, passwordHash } = value as Record<string, unknown>;
+  const parsed = reauthActionSchema.safeParse(action);
   return (
-    textsOf(value, ["userId", "sessionId", "confirmationId"]) &&
-    reauthActionSchema.safeParse((value as { action?: unknown }).action).success
+    parsed.success &&
+    (parsed.data.kind === "create_password"
+      ? textsOf(value, ["passwordHash"])
+      : passwordHash === undefined)
   );
 }
 

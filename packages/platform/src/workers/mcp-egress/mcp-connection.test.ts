@@ -413,7 +413,7 @@ describe("whose connection a workspace MCP call goes out on", () => {
     });
     expect(at.subjects).toEqual([]);
     expect(at.refusals[0]).toMatchObject({
-      message: expect.stringContaining("by an admin of the agent"),
+      message: expect.stringContaining("by a manager of the agent"),
       result: {
         reason: "oauth_needs_reauth",
         connection_owner: "agent",

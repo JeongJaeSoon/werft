@@ -790,7 +790,7 @@ describe("A channel shared with another organization", () => {
   const TOOLS = { name: "연결한 도구 쓰기" };
   const FILES = { name: "파일 올리기" };
   const LOCKED =
-    "워크스페이스 설정에서 꺼져 있습니다. 어드민만 바꿀 수 있습니다.";
+    "워크스페이스 설정에서 꺼져 있습니다. 오너만 바꿀 수 있습니다.";
 
   test.each([
     [

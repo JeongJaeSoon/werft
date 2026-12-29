@@ -35,7 +35,7 @@ const settings = (saved: string | null): SlackSettings => ({
   events_url_template: `${saved ?? CONSOLE}${TEMPLATE}`,
 });
 
-const routes = (saved: string | null, role: "admin" = "admin") => ({
+const routes = (saved: string | null, role: "owner" = "owner") => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   [`GET ${CONFIG}`]: () => json(200, TOKEN),
   [`GET ${APPS}`]: () => json(200, { items: [] }),

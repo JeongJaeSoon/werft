@@ -60,10 +60,10 @@ const withAgent = <const Agent extends AgentTelling>(
 
 const API_ROWS = {
   ACCOUNT_DISABLED: row("conflict", 409),
-  ADMIN_SUBJECT_INACTIVE: row("conflict", 409),
+  MANAGER_SUBJECT_INACTIVE: row("conflict", 409),
   AGENT_IDENTITY_TAKEN: row("conflict", 409),
   AGENT_NOT_ACTIVE: row("conflict", 409),
-  AGENT_NOT_OWNERLESS: row("conflict", 409),
+  AGENT_HAS_MANAGER: row("conflict", 409),
   AGENT_NOT_RUNNABLE: row("conflict", 409),
   ALREADY_EXISTS: row("conflict", 409),
   BACKEND_UNAVAILABLE: withAgent(row("unavailable", 503, true), {
@@ -83,7 +83,7 @@ const API_ROWS = {
     message:
       "Werft did not {action}: this agent's budget for the month is used up.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "agent_budget",
     actor: "werft",
   }),
@@ -91,7 +91,7 @@ const API_ROWS = {
     message:
       "Nothing was done: the repository is no longer registered in Werft as it was when this session started. GitHub was not asked.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_github",
     actor: "werft",
   }),
@@ -143,8 +143,9 @@ const API_ROWS = {
   }),
   INVITE_EXPIRED: row("not_found", 410),
   INVITE_USED: row("conflict", 409),
-  LAST_ADMIN: row("conflict", 409),
-  LAST_AGENT_ADMIN: row("conflict", 409),
+  LAST_OWNER: row("conflict", 409),
+  LAST_AGENT_MANAGER: row("conflict", 409),
+  LAST_TEAM_MANAGER: row("conflict", 409),
   LAUNCH_FAILED: withAgent(row("conflict", 409), {
     message:
       "The turn did not start: Werft could not start a worker for this session.",
@@ -298,7 +299,7 @@ const API_ROWS = {
     message:
       "The turn did not go on: the workspace reached the most its model use may cost for now.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_limits",
     actor: "werft",
   }),
@@ -356,7 +357,7 @@ const PROVIDER_ERROR_DEFINITIONS = {
     message:
       "The model provider refused the call with the model connection's key, so there was no answer. Its key, permission or payment has to be put right.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_models",
     actor: "service",
   }),

@@ -94,7 +94,7 @@ describe("Google Drive's accounts", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const manager = await person(db, ws, "member");
     let clock = new Date();
     const clientId = `client-${randomUUID()}`;
@@ -285,7 +285,7 @@ describe("Google Drive's accounts", () => {
     expect(await told(manager)).toEqual([ROBOT, OWN]);
     expect(await told(admin)).toEqual([ROBOT, TEAM]);
 
-    // Of the holding team: inside the agent, and no admin of it.
+    // Of the holding team: inside the agent, and no manager of it.
     const reader = await person(db, w.ws, "member");
     await joinFixtureTeam(db, w.ws, idOf(reader));
     const published = { workspaceId: w.ws, agentId };

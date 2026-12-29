@@ -4,13 +4,13 @@ export const secretsKo = {
     "모든 에이전트가 쓰는 키와 토큰입니다. 세션에는 가짜 값만 있고, 정한 주소로 보낼 때만 진짜 값이 붙습니다.",
   "secrets.agent.description":
     "이 에이전트가 허용 주소로 요청할 때 붙는 키와 토큰입니다. 세션에는 가짜 값만 있습니다.",
-  "secrets.onlyManagers": "에이전트 관리자와 어드민만 볼 수 있습니다.",
+  "secrets.onlyManagers": "에이전트 관리자와 오너만 볼 수 있습니다.",
   "secrets.onlyOne":
     "한 에이전트만 쓰는 값은 그 에이전트의 연결 탭에서 넣습니다.",
   "secrets.elsewhere":
     "MCP 서버의 키는 {mcp}, Slack과 GitHub 연결은 {integrations}에서 정합니다.",
   "secrets.workspaceValues":
-    "워크스페이스 표시가 있는 값은 어드민이 워크스페이스 설정에서 바꿉니다.",
+    "워크스페이스 표시가 있는 값은 오너가 워크스페이스 설정에서 바꿉니다.",
   "secrets.workspaceValues.go": "워크스페이스 비밀 값",
   "secrets.column.name": "이름",
   "secrets.column.address": "주소",
@@ -39,24 +39,24 @@ export const secretsKo = {
   "secrets.blocked.allow":
     "아직 막힌 주소입니다. 허용하면 요청에 이 값이 붙습니다.",
   "secrets.blocked.ask":
-    "아직 막힌 주소입니다. 어드민이 허용해야 요청에 이 값이 붙습니다.",
+    "아직 막힌 주소입니다. 오너가 허용해야 요청에 이 값이 붙습니다.",
   "secrets.blocked.asked":
-    "어드민에게 이 주소의 허용을 요청했습니다. 허용되면 요청에 이 값이 붙습니다.",
+    "오너에게 이 주소의 허용을 요청했습니다. 허용되면 요청에 이 값이 붙습니다.",
   "secrets.blocked.noRecord":
-    "이 주소는 아직 막혀 있습니다. 에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 어드민에게 바로 부탁해도 됩니다.",
+    "이 주소는 아직 막혀 있습니다. 에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 오너에게 바로 부탁해도 됩니다.",
   "secrets.blocked.unchecked":
-    "아직 막힌 주소입니다. 허용을 요청할 수 있는지 확인하지 못했습니다. 어드민에게 바로 부탁해도 됩니다.",
+    "아직 막힌 주소입니다. 허용을 요청할 수 있는지 확인하지 못했습니다. 오너에게 바로 부탁해도 됩니다.",
   "secrets.unused":
     "{address} 주소로 가는 요청에는 Werft가 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
   "secrets.unusedFor":
     "{address} 주소로 가는 요청에 Werft가 관리하는 자격 증명이 붙어, 이 값을 쓰지 않는 에이전트: {agents}",
   "secrets.agentsMore": "{agents} 외 {count}개",
   "secrets.blocked.workspace":
-    "어드민이 차단한 주소라 이 값이 붙지 않습니다. 쓰려면 어드민이 외부 사이트 접속에서 차단을 풀어야 합니다.",
+    "오너가 차단한 주소라 이 값이 붙지 않습니다. 쓰려면 오너가 외부 사이트 접속에서 차단을 풀어야 합니다.",
   "secrets.noValue":
     "아직 값이 없어 요청에 붙지 않습니다. [변경]에서 값을 넣으세요.",
   "secrets.noValue.workspace":
-    "아직 값이 없어 요청에 붙지 않습니다. 어드민이 워크스페이스 설정에서 값을 넣어야 합니다.",
+    "아직 값이 없어 요청에 붙지 않습니다. 오너가 워크스페이스 설정에서 값을 넣어야 합니다.",
   "secrets.change": "변경",
   "secrets.change.for": "{name} 변경",
   "secrets.add": "비밀 값 추가",
@@ -78,7 +78,7 @@ export const secretsKo = {
   "secrets.form.opens":
     "저장하면 이 주소가 열립니다. 이 값을 붙인 요청에만 열립니다.",
   "secrets.form.staysBlocked":
-    "아직 막힌 주소입니다. 저장해도 어드민이 허용해야 값이 붙습니다.",
+    "아직 막힌 주소입니다. 저장해도 오너가 허용해야 값이 붙습니다.",
   "secrets.form.save": "저장",
   "secrets.form.saving": "저장하는 중…",
   "secrets.form.saved": "{name} 비밀 값을 저장했습니다.",
@@ -86,7 +86,7 @@ export const secretsKo = {
     "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
   "secrets.error.reserved": "Werft가 쓰는 이름입니다. 다른 이름을 쓰세요.",
   "secrets.error.takenAddress":
-    "Werft가 관리하는 자격 증명이 붙는 주소라 이 값을 쓸 수 없습니다. AI 모델의 주소라면 어드민이 외부 사이트 접속에서 먼저 허용해야 합니다.",
+    "Werft가 관리하는 자격 증명이 붙는 주소라 이 값을 쓸 수 없습니다. AI 모델의 주소라면 오너가 외부 사이트 접속에서 먼저 허용해야 합니다.",
   "secrets.error.taken":
     "이미 있는 이름입니다. 그 줄의 [변경]에서 새 값을 넣으세요.",
   "secrets.error.value":
@@ -183,13 +183,13 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "Keys and tokens every agent uses. Sessions hold only a stand-in; the real value is attached only on requests to its address.",
   "secrets.agent.description":
     "Keys and tokens attached to this agent's requests to allowed addresses. Sessions hold only a stand-in.",
-  "secrets.onlyManagers": "Only the agent's admins and admins can see this.",
+  "secrets.onlyManagers": "Only the agent's managers and owners can see this.",
   "secrets.onlyOne":
     "A value only one agent needs goes in that agent's Connections tab.",
   "secrets.elsewhere":
     "Keys of MCP servers are set in {mcp}, and Slack and GitHub in {integrations}.",
   "secrets.workspaceValues":
-    "Values marked Workspace are changed by admins in the workspace settings.",
+    "Values marked Workspace are changed by owners in the workspace settings.",
   "secrets.workspaceValues.go": "Workspace secrets",
   "secrets.column.name": "Name",
   "secrets.column.address": "Address",
@@ -220,24 +220,24 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.blocked.allow":
     "This address is still blocked. Once allowed, this value is attached to requests to it.",
   "secrets.blocked.ask":
-    "This address is still blocked. This value is attached only after an admin allows it.",
+    "This address is still blocked. This value is attached only after an owner allows it.",
   "secrets.blocked.asked":
-    "The admins were asked to allow this address. Once allowed, this value is attached to requests to it.",
+    "The owners were asked to allow this address. Once allowed, this value is attached to requests to it.",
   "secrets.blocked.noRecord":
-    "This address is still blocked. Once the agent has called it, you can ask here to allow it. You can also ask an admin directly.",
+    "This address is still blocked. Once the agent has called it, you can ask here to allow it. You can also ask an owner directly.",
   "secrets.blocked.unchecked":
-    "This address is still blocked. Could not check whether you can ask here to allow it. You can also ask an admin directly.",
+    "This address is still blocked. Could not check whether you can ask here to allow it. You can also ask an owner directly.",
   "secrets.unused":
     "Werft attaches credentials of its own to requests to {address}, so this value is not used.",
   "secrets.unusedFor":
     "Werft attaches credentials of its own to requests to {address}, so this value is not used by: {agents}",
   "secrets.agentsMore": "{agents} and {count} more",
   "secrets.blocked.workspace":
-    "An admin blocked this address, so this value is not attached. To use it, an admin has to lift the block in Website access.",
+    "An owner blocked this address, so this value is not attached. To use it, an owner has to lift the block in Website access.",
   "secrets.noValue":
     "It has no value yet, so nothing is attached. Enter one from its Change button.",
   "secrets.noValue.workspace":
-    "It has no value yet, so nothing is attached. An admin has to enter one in the workspace settings.",
+    "It has no value yet, so nothing is attached. An owner has to enter one in the workspace settings.",
   "secrets.change": "Change",
   "secrets.change.for": "Change {name}",
   "secrets.add": "Add a secret",
@@ -258,7 +258,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.form.opens":
     "Saving opens this address, only for requests that carry this value.",
   "secrets.form.staysBlocked":
-    "This address is still blocked. Even after you save, the value is attached only once an admin allows the address.",
+    "This address is still blocked. Even after you save, the value is attached only once an owner allows the address.",
   "secrets.form.save": "Save",
   "secrets.form.saving": "Saving…",
   "secrets.form.saved": "Saved {name}.",
@@ -266,7 +266,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "Start with a capital and use only capitals, digits and underscores, up to 64.",
   "secrets.error.reserved": "Werft uses this name. Choose another.",
   "secrets.error.takenAddress":
-    "Werft attaches credentials of its own to this address, so this value cannot be used there. If it is an AI model's address, an admin has to allow it in Website access first.",
+    "Werft attaches credentials of its own to this address, so this value cannot be used there. If it is an AI model's address, an owner has to allow it in Website access first.",
   "secrets.error.taken":
     "This name exists. Enter a new value from its Change button.",
   "secrets.error.value":
@@ -363,13 +363,13 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.agent.description":
     "このエージェントが許可した接続先へ送るリクエストに付くキーとトークンです。セッションには仮の値だけがあります。",
   "secrets.onlyManagers":
-    "エージェントの管理者とワークスペースの管理者だけが見られます。",
+    "エージェントの管理者とワークスペースオーナーだけが見られます。",
   "secrets.onlyOne":
     "1つのエージェントだけが使う値は、そのエージェントの接続タブで登録します。",
   "secrets.elsewhere":
     "MCP サーバーのキーは{mcp}、Slack と GitHub の接続は{integrations}で設定します。",
   "secrets.workspaceValues":
-    "「ワークスペース」の値は、管理者がワークスペース設定で変更します。",
+    "「ワークスペース」の値は、オーナーがワークスペース設定で変更します。",
   "secrets.workspaceValues.go": "ワークスペースのシークレット",
   "secrets.column.name": "名前",
   "secrets.column.address": "接続先",
@@ -399,24 +399,24 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.blocked.allow":
     "まだブロックされている接続先です。許可するとリクエストにこの値が付きます。",
   "secrets.blocked.ask":
-    "まだブロックされている接続先です。管理者が許可するとリクエストにこの値が付きます。",
+    "まだブロックされている接続先です。オーナーが許可するとリクエストにこの値が付きます。",
   "secrets.blocked.asked":
-    "この接続先の許可を管理者に申請しました。許可されるとリクエストにこの値が付きます。",
+    "この接続先の許可をオーナーに申請しました。許可されるとリクエストにこの値が付きます。",
   "secrets.blocked.noRecord":
-    "この接続先はまだブロックされています。エージェントがこの接続先を一度呼び出すと、ここで許可を申請できます。管理者に直接頼むこともできます。",
+    "この接続先はまだブロックされています。エージェントがこの接続先を一度呼び出すと、ここで許可を申請できます。オーナーに直接頼むこともできます。",
   "secrets.blocked.unchecked":
-    "まだブロックされている接続先です。許可を申請できるか確認できませんでした。管理者に直接頼むこともできます。",
+    "まだブロックされている接続先です。許可を申請できるか確認できませんでした。オーナーに直接頼むこともできます。",
   "secrets.unused":
     "{address} へのリクエストには Werft が管理する認証情報が付くため、この値は使われません。",
   "secrets.unusedFor":
     "{address} へのリクエストに Werft が管理する認証情報が付くため、この値を使わないエージェント: {agents}",
   "secrets.agentsMore": "{agents} ほか{count}件",
   "secrets.blocked.workspace":
-    "管理者が遮断した接続先のため、この値は付きません。使うには、管理者が「外部サイトへのアクセス」で遮断を解除する必要があります。",
+    "オーナーが遮断した接続先のため、この値は付きません。使うには、オーナーが「外部サイトへのアクセス」で遮断を解除する必要があります。",
   "secrets.noValue":
     "まだ値がないため、リクエストに付きません。［変更］から値を入力してください。",
   "secrets.noValue.workspace":
-    "まだ値がないため、リクエストに付きません。管理者がワークスペース設定で値を入力する必要があります。",
+    "まだ値がないため、リクエストに付きません。オーナーがワークスペース設定で値を入力する必要があります。",
   "secrets.change": "変更",
   "secrets.change.for": "{name} を変更",
   "secrets.add": "シークレットを追加",
@@ -437,7 +437,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.form.opens":
     "保存するとこの接続先が開きます。この値を付けたリクエストに限ります。",
   "secrets.form.staysBlocked":
-    "まだブロックされている接続先です。保存しても、管理者が許可するまで値は付きません。",
+    "まだブロックされている接続先です。保存しても、オーナーが許可するまで値は付きません。",
   "secrets.form.save": "保存",
   "secrets.form.saving": "保存中…",
   "secrets.form.saved": "{name} を保存しました。",
@@ -445,7 +445,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "大文字で始め、大文字・数字・アンダースコアだけを64文字以内で使ってください。",
   "secrets.error.reserved": "Werft が使う名前です。別の名前にしてください。",
   "secrets.error.takenAddress":
-    "Werft が管理する認証情報が付く接続先のため、この値は使えません。AI モデルの接続先の場合は、先に管理者が「外部サイトへのアクセス」で許可する必要があります。",
+    "Werft が管理する認証情報が付く接続先のため、この値は使えません。AI モデルの接続先の場合は、先にオーナーが「外部サイトへのアクセス」で許可する必要があります。",
   "secrets.error.taken":
     "すでにある名前です。その行の［変更］から新しい値を入力してください。",
   "secrets.error.value":

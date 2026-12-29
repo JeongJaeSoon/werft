@@ -12,8 +12,9 @@ import { STATUS_ABOUT_VALUES, statusTool } from "./status.ts";
 
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
-const AGENT_ADMIN = crypto.randomUUID();
-const WORKSPACE_ADMIN = crypto.randomUUID();
+const MANAGER = crypto.randomUUID();
+const OWNER = crypto.randomUUID();
+const TEAMMATE = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
 const GONE = crypto.randomUUID();
 const SECRET_CHANNEL = crypto.randomUUID();
@@ -164,7 +165,7 @@ function storeOf(over: Partial<WerftStatusStore> = {}) {
         what: "Bash",
         kind: "permission",
         since: AT,
-        who: ["requester", "agent_admin"],
+        who: ["requester", "agent_team"],
       },
     ],
     waits: async () => [
@@ -201,7 +202,7 @@ const member = (channelId: string, userId: string) =>
 
 /** The policy the console asks, over who is what. */
 const policy = (
-  over: { admins?: string[]; pending?: boolean; down?: Error } = {},
+  over: { managers?: string[]; pending?: boolean; down?: Error } = {},
 ) =>
   createAuthorizationPolicy({
     identity: {
@@ -209,7 +210,7 @@ const policy = (
         const { id } = principal as { id: string };
         if (id === GONE) return { status: "inactive" } as never;
         const role: WorkspaceRole =
-          id === WORKSPACE_ADMIN ? "admin" : ("member" as WorkspaceRole);
+          id === OWNER ? "owner" : ("member" as WorkspaceRole);
         return {
           status: "ok",
           principal: { ...principal, role } as typeof principal,
@@ -221,8 +222,12 @@ const policy = (
         if (over.down) throw over.down;
         return resource.kind === "agent" ? resource.id : null;
       },
-      isAdmin: async (_workspaceId, _agentId, userId) =>
-        (over.admins ?? [AGENT_ADMIN]).includes(userId),
+      relationTo: async (_workspaceId, _agentId, userId) =>
+        (over.managers ?? [MANAGER]).includes(userId)
+          ? "manager"
+          : userId === TEAMMATE
+            ? "team_member"
+            : null,
     },
     sessions: {
       visibleTo: async () => true,
@@ -279,10 +284,11 @@ const asking =
       : (answer.structuredContent ?? {});
   };
 
-/** The four who may read the answer alone, and the places nobody does. */
+/** Those who may read the answer alone, and the places nobody does. */
 const PEOPLE = {
-  "an agent admin alone": { alone: AGENT_ADMIN, manages: true },
-  "a workspace admin alone": { alone: WORKSPACE_ADMIN, manages: true },
+  "a manager of the agent alone": { alone: MANAGER, manages: true },
+  "a workspace owner alone": { alone: OWNER, manages: true },
+  "someone in its team alone": { alone: TEAMMATE, manages: true },
   "a member alone": { alone: MEMBER, manages: false },
   "a person who left": { alone: GONE, manages: false },
   "a channel, whoever asks": { alone: null, manages: false },
@@ -354,7 +360,7 @@ describe("[보안] who is told what of an agent's standing", () => {
             what: "Bash",
             who: [
               "the person who asked for this",
-              "an admin of this agent or a workspace admin",
+              "a manager of this agent, someone in a team it is assigned to, or a workspace owner",
             ],
           },
         ],
@@ -371,7 +377,7 @@ describe("[보안] who is told what of an agent's standing", () => {
 
   test("where someone from outside may read, only whether it is connected", async () => {
     const { store, asked } = storeOf();
-    const get = asking({ alone: AGENT_ADMIN, outsiders: true }, store);
+    const get = asking({ alone: MANAGER, outsiders: true }, store);
     for (const about of STATUS_ABOUT_VALUES) {
       const told = await get({ about });
       if (about === "connections") {
@@ -402,10 +408,10 @@ describe("[보안] who is told what of an agent's standing", () => {
   });
 
   test("a right taken away mid-session is gone at the next call", async () => {
-    const admins = [AGENT_ADMIN];
-    const get = asking({ alone: AGENT_ADMIN }, {}, policy({ admins }));
+    const managers = [MANAGER];
+    const get = asking({ alone: MANAGER }, {}, policy({ managers }));
     expect(await get({ about: "secrets" })).toMatchObject({ state: "told" });
-    admins.pop();
+    managers.pop();
     expect(await get({ about: "secrets" })).toMatchObject({
       state: "not_told_here",
     });
@@ -416,11 +422,11 @@ describe("[보안] who is told what of an agent's standing", () => {
       (told.slack as { channels: { id: string }[] }).channels.map(
         ({ id }) => id,
       );
-    const told = await asking({ alone: AGENT_ADMIN })({ about: "connections" });
+    const told = await asking({ alone: MANAGER })({ about: "connections" });
     expect(idsOf(told)).toEqual(["C0PUBLIC", "C0SECRET"]);
     expect(told).not.toHaveProperty("incomplete");
     const checking = await asking(
-      { alone: AGENT_ADMIN },
+      { alone: MANAGER },
       {},
       policy({ pending: true }),
     )({ about: "connections" });
@@ -431,11 +437,7 @@ describe("[보안] who is told what of an agent's standing", () => {
   test("a store that cannot be read fails the call instead of hiding what it holds", async () => {
     const down = new Error("connection terminated");
     expect(
-      asking(
-        { alone: AGENT_ADMIN },
-        {},
-        policy({ down }),
-      )({ about: "secrets" }),
+      asking({ alone: MANAGER }, {}, policy({ down }))({ about: "secrets" }),
     ).rejects.toThrow();
   });
 
@@ -461,7 +463,7 @@ describe("[보안] who is told what of an agent's standing", () => {
     }
     expect(
       await asking(
-        { alone: AGENT_ADMIN },
+        { alone: MANAGER },
         { budget: async () => budgetOf(85) },
       )({ about: "budget" }),
     ).toMatchObject({
@@ -503,10 +505,10 @@ describe("what the status tool answers", () => {
       approve_reviews: { state: "on" },
       run_workflows: {
         state: "off",
-        who: "an admin of this agent or a workspace admin",
+        who: "a manager of this agent or a workspace owner",
         where: expect.stringContaining(AGENT),
       },
-      merge_pull_requests: { state: "off", who: "a workspace admin" },
+      merge_pull_requests: { state: "off", who: "a workspace owner" },
     });
   });
 

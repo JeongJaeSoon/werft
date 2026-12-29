@@ -13,7 +13,7 @@ import type {
 } from "./ports/member-store.ts";
 import { managingWrite, requirePermitted } from "./require-permitted.ts";
 import {
-  EMERGENCY_ADMIN,
+  EMERGENCY_LOGIN,
   NOT_FOUND,
   PRIMARY_OWNER,
   SessionServiceError,
@@ -21,12 +21,12 @@ import {
 
 const REFUSALS = {
   not_found: NOT_FOUND,
-  last_admin: () =>
+  last_owner: () =>
     new SessionServiceError(
-      "LAST_ADMIN",
-      "The workspace must keep at least one live admin",
+      "LAST_OWNER",
+      "The workspace must keep at least one live owner",
     ),
-  emergency_admin: EMERGENCY_ADMIN,
+  emergency_login: EMERGENCY_LOGIN,
   primary_owner: PRIMARY_OWNER,
   elsewhere: () =>
     new SessionServiceError(
@@ -146,15 +146,15 @@ export function createMemberService(deps: {
     },
 
     /**
-     * For an agent's admins and the workspace's: the sessions of the agent
-     * that go on without the person who asked for them.
+     * For the people of an agent's teams and the workspace's owners: the
+     * sessions of the agent that go on without the person who asked for them.
      */
     async listDepartedRequesterSessions(
       caller: Caller,
       rawAgentId: string,
     ): Promise<ListDepartedRequesterSessionsResponse> {
       const agentId = rawAgentId.toLowerCase();
-      await requirePermitted(authorization, caller, "agent.manage", {
+      await requirePermitted(authorization, caller, "launch_record.read", {
         kind: "agent",
         id: agentId,
       });

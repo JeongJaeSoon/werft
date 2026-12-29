@@ -89,7 +89,7 @@ afterEach(async () => {
 });
 
 /**
- * A workspace admin's session of an agent of the workspace, with no
+ * A workspace owner's session of an agent of the workspace, with no
  * repository: caller limits and workspace servers are a workspace's.
  */
 async function sessionOfWorkspace(
@@ -110,7 +110,7 @@ async function sessionOfWorkspace(
     .values({ agentId, workspaceId })
     .onConflictDoNothing();
   await options.before?.({ workspaceId, agentId });
-  const by = await person(db, workspaceId, "admin");
+  const by = await person(db, workspaceId, "owner");
   const sessionId = await queuedSession(db, {
     principal: by,
     agentReleaseId: releaseId,
@@ -156,7 +156,7 @@ async function register(
   return id;
 }
 
-/** A caller limit rule of the agent, as an admin's save writes it. */
+/** A caller limit rule of the agent, as an owner's save writes it. */
 async function limit(
   agent: { workspaceId: string; agentId: string },
   rule: Partial<typeof schema.agentCallerLimits.$inferInsert>,

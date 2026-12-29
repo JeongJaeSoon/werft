@@ -73,8 +73,8 @@ describe("a routine's pause line", () => {
     );
   const inManagingTeam = async (userId: string, removed = false) => {
     await client.query(
-      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at)
-       SELECT $1, $2, a.managing_team_id, $3, CASE WHEN $4 THEN now() END
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at, role)
+       SELECT $1, $2, a.managing_team_id, $3, CASE WHEN $4 THEN now() END, 'manager'
        FROM agents a WHERE a.id = $5`,
       [randomUUID(), world.workspaceId, userId, removed, world.agentId],
     );
@@ -85,7 +85,7 @@ describe("a routine's pause line", () => {
       routineInput(world, { createdByUserId }),
     );
 
-  test("calls the maker and every admin of the agent, its managing team's members among them, once each", async () => {
+  test("calls the maker and every manager of the agent, the people in its managing team among them, once each", async () => {
     const maker = await member("U0MAKER");
     await admin(maker);
     await inManagingTeam(maker);
@@ -120,7 +120,7 @@ describe("a routine's pause line", () => {
     expect(await routinePauseMentions(db, routine)).toEqual(["U0KEPT"]);
   });
 
-  test("a routine with no maker left calls its agent's admins", async () => {
+  test("a routine with no maker left calls its agent's managers", async () => {
     await admin(await member("U0ADMIN"));
     const routine = await routineMadeBy(null);
     expect(await routinePauseMentions(db, routine)).toEqual(["U0ADMIN"]);

@@ -212,7 +212,7 @@ test.each([
     "its worker was revoked",
     { executionRevokedAt: new Date(), executionRevokedReason: "test" },
   ],
-  ["an admin ended it", { adminStop: { at: "", reason: "" } }],
+  ["an owner ended it", { adminStop: { at: "", reason: "" } }],
 ] as const)(
   "a session before its first answer reads recovery when %s",
   async (_, stop) => {

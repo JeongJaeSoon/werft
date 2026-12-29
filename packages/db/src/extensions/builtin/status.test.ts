@@ -50,11 +50,11 @@ const store = () =>
 
 /** A session under way, and `get_status` asked in it. */
 async function asked() {
-  const admin = await newWorkspaceAdmin(db);
+  const owner = await newWorkspaceAdmin(db);
   const { scope } = await claimedSession(
     db,
     testWorkerGateway(db as never, CATALOG),
-    admin,
+    owner,
   );
   const [session] = await db
     .select({ agentId: schema.agentReleases.agentId })
@@ -65,7 +65,7 @@ async function asked() {
     )
     .where(eq(schema.sessions.id, scope.session_id));
   const ask: StatusAsk = {
-    workspaceId: admin.ownerId,
+    workspaceId: owner.ownerId,
     agentId: session?.agentId ?? "",
     sessionId: scope.session_id,
     topicId: null,

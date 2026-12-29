@@ -288,7 +288,7 @@ describe("ConversationTools", () => {
       code: "a_later_code",
       message: "Something this release has no words for.",
       next: "ask_person",
-      who: "an admin",
+      who: "a manager",
     } as const;
     const { t } = tools(() => ({
       outcome: "refused",

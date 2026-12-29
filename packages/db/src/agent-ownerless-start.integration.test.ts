@@ -108,14 +108,14 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     const ws = randomUUID();
     const slug = `ws-${ws.slice(0, 8)}`;
     await db.insert(workspaces).values({ id: ws, slug, name: slug });
-    const owner = await person(ws, "admin");
+    const owner = await person(ws, "owner");
     const keeper = await person(ws);
     return { ws, owner, keeper, ...(await agentIn(ws, owner, keeper)) };
   }
 
   async function agentIn(ws: string, owner: Caller, keeper: Caller) {
     const agentId = randomUUID();
-    // Holds the agent's admin row once the keeper goes, and administers nothing.
+    // Holds the agent's manager row once the keeper goes, and administers nothing.
     const adminTeamId = randomUUID();
     await db.insert(memberTeams).values({
       id: adminTeamId,
@@ -208,7 +208,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     return row?.at !== null && row?.at !== undefined;
   }
 
-  // Takes every admin row off the agent: the keeper, then the empty admin
+  // Takes every manager row off the agent: the keeper, then the empty owner
   // team, which goes only with the team archived in the same transaction.
   async function noAdminRows(w: {
     owner: Caller;
@@ -251,7 +251,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       ownerId: w.ws,
       workspaceId: w.ws,
       kind,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
       createdByUserId: creatorId,
       agentId: kind === "agent" ? w.agentId : null,
     });
@@ -261,7 +261,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
         id,
         owner_id: w.ws,
         workspace_id: w.ws,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "api" },
       randomUUID(),
@@ -273,7 +273,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     );
   }
 
-  test("an agent with no admin row, marked 15 days ago, starts from the web, a personal key and its agent key", async () => {
+  test("an agent with no manager row, marked 15 days ago, starts from the web, a personal key and its agent key", async () => {
     const w = await world();
     await noAdminRows(w);
     await markedAgo(w.agentId, "15 days");
@@ -289,8 +289,8 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     ).toBeNull();
   });
 
-  test("an agent whose last admin was disabled 15 days ago still starts", async () => {
-    // Its admin rows stay; no one live administers it.
+  test("an agent whose last owner was disabled 15 days ago still starts", async () => {
+    // Its manager rows stay; no one live administers it.
     const w = await world();
     expect(await disable(w.owner, w.keeper)).toMatchObject({
       outcome: "changed",
@@ -326,10 +326,10 @@ integration("starting an ownerless agent on PostgreSQL", () => {
   test.each([
     ["paused", "paused", false],
     ["archived", "archived", true],
-    // The admin trigger counts this row as alive; the start check must not.
+    // The owner trigger counts this row as alive; the start check must not.
     ["archived with no deleted_at", "archived", false],
   ] as const)(
-    "a %s agent with no admin answers agent_inactive",
+    "a %s agent with no manager answers agent_inactive",
     async (_, status, deleted) => {
       const w = await world();
       await noAdminRows(w);
@@ -397,7 +397,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     expect(await create(w.owner, w.releaseId)).toEqual(INACTIVE);
   });
 
-  test("succession names an admin and leaves a frozen session frozen", async () => {
+  test("succession names an owner and leaves a frozen session frozen", async () => {
     const w = await world();
     const sessionId = await started(w.keeper, w.releaseId);
     expect(await disable(w.owner, w.keeper)).toMatchObject({

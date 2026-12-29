@@ -374,7 +374,6 @@ test("a revocation after the Slack decision stops a new session and a reply befo
         {
           target: { kind: "user", id: s.userId },
           roles: [],
-          groups: [],
           permissions: [{ action: "session.submit", effect: "deny" }],
         },
       ],

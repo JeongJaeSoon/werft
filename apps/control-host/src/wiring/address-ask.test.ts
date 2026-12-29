@@ -43,7 +43,7 @@ import { slackAddressAsker } from "./slack-address-ask.ts";
 const TEAM = "T0ACME";
 const ROOM = "C0ROOM";
 const HOST = "api.example.com";
-const WHO = ["member", "agentAdmin", "teammate", "admin"] as const;
+const WHO = ["member", "manager", "teamManager", "teammate", "owner"] as const;
 type Who = (typeof WHO)[number];
 
 let client: PGlite;
@@ -67,7 +67,7 @@ beforeAll(async () => {
   release = await makeFixtureRelease(db, { workspaceId: ws });
   ({ agentId } = await releaseAgent(db, release));
   for (const who of WHO) {
-    const role: WorkspaceRole = who === "admin" ? "admin" : "member";
+    const role: WorkspaceRole = who === "owner" ? "owner" : "member";
     people[who] = await person(db, ws, role);
     await run(
       "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, 'slack_oidc', now())",
@@ -81,9 +81,10 @@ beforeAll(async () => {
   await db.insert(schema.agentAdmins).values({
     workspaceId: ws,
     agentId,
-    userId: idOf(people.agentAdmin),
+    userId: idOf(people.manager),
   });
-  await joinFixtureTeam(db, ws, idOf(people.teammate));
+  await joinFixtureTeam(db, ws, idOf(people.teamManager), "manager");
+  await joinFixtureTeam(db, ws, idOf(people.teammate), "member");
   await run(
     "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0APP', $3)",
     [installation, ws, TEAM],
@@ -255,7 +256,7 @@ const press = (
   });
 
 describe("offering the card", () => {
-  test.each(["agentAdmin", "teammate", "admin"] as const)(
+  test.each(["manager", "teamManager", "owner"] as const)(
     "[보안] %s, who asked, is shown it alone in the channel, and nothing is asked yet",
     async (who) => {
       const call = await asked(who);
@@ -280,30 +281,33 @@ describe("offering the card", () => {
     },
   );
 
-  test("[보안] a member is shown none, and the agent is told who can ask", async () => {
-    const call = await asked("member");
-    await refuse(call);
-    const { said, code } = await offer(call);
-    expect(code).toBe("address_ask_needs_admin");
-    expect(said).toMatchObject({
-      error: {
-        next: "ask_person",
-        who: "an admin of this agent or a workspace admin",
-      },
-    });
-    expect(await cards()).toEqual([]);
-  });
+  test.each(["member", "teammate"] as const)(
+    "[보안] a %s is shown none, and the agent is told who can ask",
+    async (who) => {
+      const call = await asked(who);
+      await refuse(call);
+      const { said, code } = await offer(call);
+      expect(code).toBe("address_ask_needs_manager");
+      expect(said).toMatchObject({
+        error: {
+          next: "ask_person",
+          who: "a manager of this agent or a workspace owner",
+        },
+      });
+      expect(await cards()).toEqual([]);
+    },
+  );
 
   test("[보안] a turn no person asked, a session handed on, and one outsiders read are shown none", async () => {
-    const routine = await asked("admin", {
+    const routine = await asked("owner", {
       by: { kind: "routine", id: crypto.randomUUID() },
     });
     await refuse(routine);
     expect((await offer(routine)).code).toBe("no_person_asked");
-    const handed = await asked("admin", { handed: true });
+    const handed = await asked("owner", { handed: true });
     await refuse(handed);
     expect((await offer(handed)).code).toBe("address_ask_handed");
-    const guests = await asked("admin");
+    const guests = await asked("owner");
     await refuse(guests);
     await run(
       "UPDATE slack_people_kinds SET kind = 'guest' WHERE slack_user_id = $1",
@@ -314,7 +318,7 @@ describe("offering the card", () => {
   });
 
   test("[보안] an address refused in another session alone is told as one never refused", async () => {
-    const [call, other] = [await asked("admin"), await asked("admin")];
+    const [call, other] = [await asked("owner"), await asked("owner")];
     await refuse(other);
     const never = await offer(call, { host: "never.example.com" });
     const elsewhere = await offer(call);
@@ -326,13 +330,13 @@ describe("offering the card", () => {
   });
 
   test("[보안] once the turn is over there is none", async () => {
-    const call = await asked("admin");
+    const call = await asked("owner");
     await refuse(call);
     await run("UPDATE turns SET status = 'completed' WHERE session_id = $1", [
       call.sessionId,
     ]);
     expect((await offer(call)).code).toBe("turn_over");
-    const lost = await asked("admin");
+    const lost = await asked("owner");
     await refuse(lost);
     await run("UPDATE attempts SET lease_epoch = 7 WHERE id = $1", [
       lost.attemptId,
@@ -342,9 +346,9 @@ describe("offering the card", () => {
   });
 
   test("one allowed or blocked by now, or asked for already, needs no card", async () => {
-    const call = await asked("admin");
+    const call = await asked("owner");
     await refuse(call);
-    await press("admin");
+    await press("owner");
     expect((await offer(call)).said).toMatchObject({ state: "asked_already" });
     await fixtureEgressEntry(db, {
       workspaceId: ws,
@@ -365,7 +369,7 @@ describe("offering the card", () => {
   });
 
   test("offered again it is one card, and another port is another", async () => {
-    const call = await asked("admin");
+    const call = await asked("owner");
     await refuse(call);
     await offer(call);
     await offer(call, { host: "API.example.com" });
@@ -376,20 +380,20 @@ describe("offering the card", () => {
   });
 
   test("a direct message gets it too, and a question from the web gets none in Slack", async () => {
-    const dm = await asked("admin", { channel: "D0ADMIN" });
+    const dm = await asked("owner", { channel: "D0OWNER" });
     await refuse(dm);
     await offer(dm);
     expect(await cards()).toMatchObject([
-      { channel_id: "D0ADMIN", slack_user_id: slackIdOf("admin") },
+      { channel_id: "D0OWNER", slack_user_id: slackIdOf("owner") },
     ]);
-    const web = await asked("admin", { channel: null });
+    const web = await asked("owner", { channel: null });
     await refuse(web);
     expect((await offer(web)).said).toMatchObject({ state: "card_shown" });
     expect(await cards()).toHaveLength(1);
   });
 
   test("[보안] the reason goes on one line with its secrets masked", async () => {
-    const call = await asked("admin");
+    const call = await asked("owner");
     await refuse(call);
     const secret = fakeSecret("github-pat");
     const { said } = await offer(call, { why: `It needs\n\nthis: ${secret}` });
@@ -400,7 +404,7 @@ describe("offering the card", () => {
 
 describe("[Ask to allow] in Slack", () => {
   test("[보안] a person linked in another workspace is refused", async () => {
-    await refuse(await asked("admin"));
+    await refuse(await asked("owner"));
     const real = createPostgresLinkedAccountStore(db);
     const elsewhere: typeof real = {
       ...real,
@@ -410,20 +414,21 @@ describe("[Ask to allow] in Slack", () => {
         return { ...linked, workspaceId: crypto.randomUUID() };
       },
     };
-    expect(await press("admin", HOST, elsewhere)).toBe("refused");
+    expect(await press("owner", HOST, elsewhere)).toBe("refused");
     expect(await requests()).toEqual([]);
   });
 
   test.each([
     ["member", "refused"],
-    ["agentAdmin", "asked"],
-    ["teammate", "asked"],
-    ["admin", "asked"],
+    ["manager", "asked"],
+    ["teamManager", "asked"],
+    ["teammate", "refused"],
+    ["owner", "asked"],
     ["stranger", "refused"],
   ] as const)(
     "[보안] is judged by who pressed it: %s is %s",
     async (who, outcome) => {
-      await refuse(await asked("admin"));
+      await refuse(await asked("owner"));
       expect(await press(who)).toBe(outcome);
       expect(await requests()).toEqual(
         outcome === "asked" ? [{ host: HOST, port: 443, note: WHY }] : [],
@@ -432,27 +437,27 @@ describe("[Ask to allow] in Slack", () => {
   );
 
   test("pressed twice, or by another person after, it is one request", async () => {
-    await refuse(await asked("admin"));
-    expect(await press("admin")).toBe("asked");
-    expect(await press("admin")).toBe("asked_before");
-    expect(await press("agentAdmin")).toBe("asked_before");
+    await refuse(await asked("owner"));
+    expect(await press("owner")).toBe("asked");
+    expect(await press("owner")).toBe("asked_before");
+    expect(await press("manager")).toBe("asked_before");
     expect(await requests()).toHaveLength(1);
   });
 
   test("an address allowed since says so and asks nothing", async () => {
-    await refuse(await asked("admin"));
+    await refuse(await asked("owner"));
     await fixtureEgressEntry(db, {
       workspaceId: ws,
       agentId,
       host: HOST,
       port: 443,
     });
-    expect(await press("admin")).toBe("allowed");
+    expect(await press("owner")).toBe("allowed");
     expect(await requests()).toEqual([]);
   });
 
   test("joins the request another agent made of the same address", async () => {
-    await refuse(await asked("admin"));
+    await refuse(await asked("owner"));
     const { agentId: other } = await releaseAgent(
       db,
       await makeFixtureRelease(db, { workspaceId: ws }),
@@ -462,7 +467,7 @@ describe("[Ask to allow] in Slack", () => {
       "INSERT INTO egress_allow_requests (id, workspace_id, host, port, state) VALUES ($1, $2, $3, 443, 'open')",
       [id, ws, HOST],
     );
-    expect(await press("admin")).toBe("asked");
+    expect(await press("owner")).toBe("asked");
     const page = await createPostgresEgressAllowRequestStore(db).list({
       workspaceId: ws as never,
       state: "open",

@@ -39,7 +39,7 @@ function service(stored: Receipt | null = receipt, identity = bound) {
         if (resource.id === "unread-session") throw DOWN;
         return resource.id === "own-session" ? "own-agent" : "other-agent";
       },
-      isAdmin: async () => false,
+      relationTo: async () => null,
     },
     storageUnavailable: (error) => error === DOWN,
   });

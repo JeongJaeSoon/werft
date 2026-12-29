@@ -42,7 +42,7 @@ export function carryRefused(
   switch (reason) {
     case "not_found":
       return NOT_FOUND();
-    case "admin_terminated":
+    case "terminated":
       return ADMIN_TERMINATED();
     case "execution_revoked":
       return EXECUTION_REVOKED();

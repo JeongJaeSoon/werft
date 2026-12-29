@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { useMinute } from "@werft-ai/react/components";
 import { formatElapsed } from "@werft-ai/ui";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, memberMe } from "../test-support/fake-api.ts";
 import {
@@ -46,8 +47,8 @@ const ownerReads: Routes = {
 };
 const agentAdminReads: Routes = {
   "GET /v1/auth/me": () => json(200, memberMe()),
-  "GET /v1/administered-agents": () =>
-    json(200, { items: [agentServer().detail().agent] }),
+  "GET /v1/assigned-agents": () =>
+    assignedAgents([agentServer().detail().agent]),
 };
 
 const region = (name: string) => screen.findByRole("region", { name });
@@ -214,8 +215,8 @@ describe("the agents", () => {
   test.each([
     ["2026-12-31T23:59:00.000Z", "admin", 3],
     ["2027-01-01T00:01:00.000Z", "admin", 2],
-    ["2026-12-31T23:59:00.000Z", "agent admin", 3],
-    ["2027-01-01T00:01:00.000Z", "agent admin", 2],
+    ["2026-12-31T23:59:00.000Z", "agent manager", 3],
+    ["2027-01-01T00:01:00.000Z", "agent manager", 2],
   ])(
     "at %s the month's achievements an %s opens add up to the same figure",
     async (now, reader, count) => {
@@ -299,7 +300,7 @@ describe("the agents", () => {
   });
 });
 
-describe("an agent admin's overview", () => {
+describe("an agent manager's overview", () => {
   test("is of the agents they administer, with no cost card and no seats", async () => {
     const { api } = renderAt("/", {
       ...agentAdminReads,
@@ -314,14 +315,14 @@ describe("an agent admin's overview", () => {
     expect(linksOf(today)).toEqual([
       [
         "끝낸 일1,041사람에게 묻지 않고 988",
-        "/sessions?pick=finished&relation=administered",
+        "/sessions?pick=finished&relation=assigned",
       ],
       ["바로 답한 메시지212", "/sessions?pick=replies"],
-      ["실패7", "/sessions?pick=failed&relation=administered"],
-      ["진행 중9", "/sessions?status=running&relation=administered"],
+      ["실패7", "/sessions?pick=failed&relation=assigned"],
+      ["진행 중9", "/sessions?status=running&relation=assigned"],
     ]);
     const table = await screen.findByRole("table", {
-      name: "내가 관리하는 에이전트",
+      name: "내가 맡은 에이전트",
     });
     const cost = await within(table).findByRole("link", { name: "$20.00" });
     expect(cost.getAttribute("href")).toBe(
@@ -331,10 +332,8 @@ describe("an agent admin's overview", () => {
       within(table)
         .getByRole("link", { name: "끝낸 일 12" })
         .getAttribute("href"),
-    ).toBe(
-      `/sessions?pick=finished&agent_id=${AGENT_ID}&relation=administered`,
-    );
-    expect(headings()).toEqual(["볼 일", "오늘", "내가 관리하는 에이전트"]);
+    ).toBe(`/sessions?pick=finished&agent_id=${AGENT_ID}&relation=assigned`);
+    expect(headings()).toEqual(["볼 일", "오늘", "내가 맡은 에이전트"]);
     // Not hidden by the screen alone: it never asks for the installation's.
     expect(
       api.calls
@@ -350,7 +349,7 @@ describe("an agent admin's overview", () => {
   test("is on their menu, and a member who looks after none goes to the inbox", async () => {
     const { history } = renderAt("/", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
   });
@@ -360,10 +359,10 @@ describe("an agent admin's overview", () => {
     renderAt("/", {
       ...agentAdminReads,
       ...answering(),
-      "GET /v1/administered-agents": () =>
+      "GET /v1/assigned-agents": () =>
         down
           ? apiError(500, "INTERNAL", "down")
-          : json(200, { items: [agentServer().detail().agent] }),
+          : assignedAgents([agentServer().detail().agent]),
     });
     const retry = await screen.findByRole("button", { name: "다시 시도" });
     down = false;

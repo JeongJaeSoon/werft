@@ -619,7 +619,7 @@ describe("what the server takes for an allow", () => {
   );
 
   test("the person's alone: nobody else can answer the card", async () => {
-    const other = await person(db, world.workspaceId, "admin");
+    const other = await person(db, world.workspaceId, "owner");
     const requestId = await asks(CONFIRMED_HAND_OFF_TOOL, work());
     expect(await answers(requestId, "allow", { by: other })).not.toBe("ok");
     expect((await sends()).isError).toBe(true);

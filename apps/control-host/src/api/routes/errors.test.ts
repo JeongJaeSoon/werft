@@ -26,7 +26,7 @@ describe("the variable error a session start can answer", () => {
     const error = await mapped(async () => {
       throw new SessionServiceError(
         "VARIABLE_UNRESOLVED",
-        "A variable this agent's card declares has no value for it; ask the agent's administrator",
+        "A variable this agent's card declares has no value for it; ask the agent's manager",
         undefined,
         details,
       );
@@ -74,10 +74,10 @@ describe("a start on a release this build cannot read", () => {
 // A PR that changes an answer on purpose edits the literal here and says so.
 const STATUS_TODAY: Record<ApiErrorCode, number> = {
   ACCOUNT_DISABLED: 409,
-  ADMIN_SUBJECT_INACTIVE: 409,
+  MANAGER_SUBJECT_INACTIVE: 409,
   AGENT_IDENTITY_TAKEN: 409,
   AGENT_NOT_ACTIVE: 409,
-  AGENT_NOT_OWNERLESS: 409,
+  AGENT_HAS_MANAGER: 409,
   AGENT_NOT_RUNNABLE: 409,
   ALREADY_EXISTS: 409,
   BACKEND_UNAVAILABLE: 503,
@@ -101,8 +101,9 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   INSTALLATION_SUSPENDED: 409,
   INVITE_EXPIRED: 410,
   INVITE_USED: 409,
-  LAST_ADMIN: 409,
-  LAST_AGENT_ADMIN: 409,
+  LAST_OWNER: 409,
+  LAST_AGENT_MANAGER: 409,
+  LAST_TEAM_MANAGER: 409,
   LINK_EXISTS: 409,
   LINK_TAKEN: 409,
   LINK_TEAM_MISMATCH: 409,

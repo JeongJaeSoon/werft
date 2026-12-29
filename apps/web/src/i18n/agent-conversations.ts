@@ -6,7 +6,7 @@ export const agentConversationsKo = {
   "agent.conversations.privateChannels":
     "비공개 채널의 대화는 그 채널에 있는 사람에게만 보입니다.",
   "agent.conversations.forbidden":
-    "대화 기록은 워크스페이스 어드민, 이 에이전트의 관리자와 담당 팀 구성원만 봅니다.",
+    "대화 기록은 워크스페이스 오너, 이 에이전트의 관리자와 담당 팀의 사람만 봅니다.",
   "agent.conversations.dm.title": "개인 대화",
   "agent.conversations.dm.hint":
     "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
@@ -215,7 +215,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.privateChannels":
     "Conversations in a private channel are shown only to people in that channel.",
   "agent.conversations.forbidden":
-    "Only workspace admins, this agent's admins and its managing team's members see its conversations.",
+    "Only workspace owners, this agent's managers and the people in its managing team see its conversations.",
   "agent.conversations.dm.title": "One-to-one conversations",
   "agent.conversations.dm.hint":
     "When on, people who can use this agent can talk with it one to one. This applies to the web console and Slack DMs alike.",
@@ -429,7 +429,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.privateChannels":
     "非公開チャンネルの会話は、そのチャンネルにいる人だけに表示されます。",
   "agent.conversations.forbidden":
-    "会話の記録は、ワークスペースの管理者、このエージェントの管理者と担当チームのメンバーだけが見られます。",
+    "会話の記録は、ワークスペースオーナー、このエージェントの管理者と担当チームの人だけが見られます。",
   "agent.conversations.dm.title": "1対1の会話",
   "agent.conversations.dm.hint":
     "オンにすると、このエージェントを使える人が1対1で会話できます。ウェブコンソールと Slack の DM の両方に適用されます。",

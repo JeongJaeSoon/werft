@@ -67,7 +67,7 @@ const turnOver = (turnId: SQL) => sql`NOT EXISTS (
   SELECT 1 FROM conversation_turns t
   WHERE t.id = ${turnId} AND t.state IN ('received', 'running'))`;
 
-/** Ends an admin decided: the turn is not brought back. */
+/** Ends an owner decided: the turn is not brought back. */
 const STOPPED: ReadonlySet<string | null> = new Set([
   "emergency_stopped",
   "rollout_lowered",

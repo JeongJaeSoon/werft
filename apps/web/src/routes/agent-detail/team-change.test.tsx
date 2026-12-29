@@ -71,12 +71,10 @@ const PREVIEW: ManagingTeamChangePreview = {
   connections: own,
   routines_on: 2,
   waiting_requests: 3,
-  admins: {
-    users: [],
-    teams: [
-      { team_id: crypto.randomUUID(), name: "고객지원 팀", member_count: 2 },
-    ],
-  },
+  managers: [],
+  additional_teams: [
+    { team_id: crypto.randomUUID(), name: "고객지원 팀", member_count: 2 },
+  ],
   api_keys: [
     {
       id: KEY_ID,
@@ -149,13 +147,13 @@ describe("담당 팀을 바꾸는 확인 창", () => {
     for (const line of [
       "연결 4개, 저장소 1개를 끊습니다",
       "켜진 루틴 2개를 멈춥니다",
-      "결제 팀 구성원이 확인하고 다시 켭니다.",
+      "결제 팀의 사람이 확인하고 다시 켭니다.",
       "기다리는 승인, 질문, 주소 허용 요청 3개를 취소합니다",
       FINAL,
-      "결제 팀 4명과 어드민이 관리합니다",
+      "결제 팀 4명과 오너가 관리합니다",
       "따로 지정한 팀 1개, API 키 1개를 뺍니다",
-      "재무 구성원은 더 쓸 수 없습니다",
-      "결제 팀 구성원이 새로 보는 것",
+      "재무의 사람은 더 쓸 수 없습니다",
+      "결제 팀의 사람이 새로 보는 것",
       "설정, 지침, 스킬, 변경 이력, 기억 5개",
       "재무만 보던 세션은 열리지 않습니다",
     ]) {
@@ -197,8 +195,8 @@ describe("담당 팀을 바꾸는 확인 창", () => {
           address_ids: [],
           mcp_server_ids: [SERVER.server_id],
           repository_ids: ["acme/payments"],
-          admin_user_ids: [],
-          admin_team_ids: [],
+          manager_user_ids: [],
+          additional_team_ids: [],
           api_key_ids: [KEY_ID],
         },
       }),
@@ -239,7 +237,7 @@ const REVIEW: ManagingTeamReview = {
   changed_at: AT,
   cut: own,
   paused_routine_count: 2,
-  removed_admins: ["이준우", "고객지원 팀"],
+  removed_managers: ["이준우", "고객지원 팀"],
   revoked_api_key_count: 2,
   cancelled_request_count: 1,
   earlier_api_key_count: 1,
@@ -263,7 +261,7 @@ describe("새 담당 팀이 확인할 것", () => {
       }),
     );
     const section = await screen.findByRole("region", {
-      name: "결제 팀 구성원이 확인할 것",
+      name: "결제 팀의 사람이 확인할 것",
     });
     for (const line of [
       "끊긴 연결 4개",
@@ -316,7 +314,7 @@ describe("새 담당 팀이 확인할 것", () => {
     await user.click(await screen.findByRole("button", { name: "계속 쓰기" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("region", { name: "결제 팀 구성원이 확인할 것" }),
+        screen.queryByRole("region", { name: "결제 팀의 사람이 확인할 것" }),
       ).toBeNull(),
     );
     expect(posts()).toEqual([{ part: "api_keys", keep: true, changed_at: AT }]);
@@ -469,7 +467,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
     ).toEqual(["POST", "PUT", "DELETE"]);
   });
 
-  test("워크스페이스 어드민이 아니면 주소를 따로 허용받아야 한다고 알린다", async () => {
+  test("워크스페이스 오너가 아니면 주소를 따로 허용받아야 한다고 알린다", async () => {
     renderAt(`${DETAIL}?tab=connect`, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -481,7 +479,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
       }),
     );
     expect(
-      await screen.findByText(/워크스페이스 어드민이 허용해야 열립니다/),
+      await screen.findByText(/워크스페이스 오너가 허용해야 열립니다/),
     ).toBeDefined();
   });
 });

@@ -20,14 +20,16 @@ export type AgentNext = (typeof AGENT_NEXT_VALUES)[number];
 
 /** Who can change it, by what they are to the agent or the installation. */
 export const AGENT_WHO = {
-  workspace_admin: "a workspace admin",
-  agent_admin: "an admin of this agent or a workspace admin",
+  workspace_owner: "a workspace owner",
+  agent_manager: "a manager of this agent or a workspace owner",
+  agent_team:
+    "a manager of this agent, someone in a team it is assigned to, or a workspace owner",
   requester: "the person who asked for this",
   approver: "a person who may approve in this session",
   merger: "a person who may merge on GitHub",
   reviewer: "a person who may review on GitHub",
-  github_admin: "an admin of the GitHub organization or repository",
-  operator: "whoever runs this Werft installation",
+  github_admin: "whoever administers the GitHub organization or repository",
+  operator: "the server's operator",
 } as const;
 export type AgentWho = keyof typeof AGENT_WHO;
 
@@ -118,7 +120,7 @@ const inGitHubSettings = <const Message extends string>(message: Message) =>
   told("forbidden", {
     message,
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_github",
     actor: "werft",
   });
@@ -128,7 +130,7 @@ const inWorkspaceGitHub = <const Message extends string>(message: Message) =>
   told("forbidden", {
     message,
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_github",
     actor: "werft",
   });
@@ -196,9 +198,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   }),
   SESSION_NOT_GUARDED: told("internal", {
     message:
-      "Werft runs no tool in this session: {why}. Every call is refused until an admin has looked at it.",
+      "Werft runs no tool in this session: {why}. Every call is refused until a workspace owner has looked at it.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     actor: "werft",
   }),
   TOOL_NOT_GIVEN: final(
@@ -252,9 +254,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
 
   WORKSPACE_STOPPED: told("forbidden", {
     message:
-      "Werft did not do this: a workspace admin stopped all work of the workspace.",
+      "Werft did not do this: a workspace owner stopped all work of the workspace.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     actor: "person",
   }),
 
@@ -320,7 +322,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   GITHUB_PACKAGE_REFUSED: told("forbidden", {
     message: "Werft did not ask GitHub's package registry: {why}.",
     next: ["ask_person", "fix_call"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_github",
     actor: "werft",
   }),
@@ -362,7 +364,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft got no access to GitHub for this repository, so nothing was done there. Whether no GitHub App is connected for it or GitHub did not answer is not known.",
     next: ["ask_person", "retry_later"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_github",
     reason: "unknown",
   }),
@@ -444,7 +446,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not let this session connect to {host}: the address is not on this agent's allowed list. The site was not reached.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_network",
     actor: "werft",
   }),
@@ -464,7 +466,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not let this session connect to {host}: only some methods or paths are allowed there, and Werft could not check this connection's requests against them.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_network",
     actor: "werft",
   }),
@@ -499,7 +501,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   CONNECTION_KEY_NOT_USED: told("forbidden", {
     message: "Werft did not send this request to {host}: {why}.",
     next: ["ask_person", "fix_call", "stop"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "agent_connections",
     actor: "werft",
   }),
@@ -533,7 +535,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   PACKAGES_OFF: told("forbidden", {
     message: "Werft did not ask the public package registry: {why}.",
     next: ["ask_person", "stop"],
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_connections",
     actor: "werft",
   }),
@@ -547,7 +549,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not send this {method} request to {host}: the address is allowed for this agent, but not with this method or path.",
     next: ["ask_person", "fix_call"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "workspace_network",
     actor: "werft",
   }),
@@ -557,7 +559,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   WEB_SEARCH_OFF: told("forbidden", {
     message: "Web search is turned off for this agent in Werft's settings.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "agent_connections",
     actor: "werft",
   }),
@@ -573,7 +575,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "The MCP server did not take the account this call was sent with (HTTP 401).",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_connections",
     actor: "service",
   }),
@@ -595,7 +597,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not send this call: this tool of the MCP server is turned off or not offered here. The server was not asked.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_connections",
     actor: "werft",
   }),
@@ -618,7 +620,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not send this call: this MCP server is not available to this agent now.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_connections",
     actor: "werft",
   }),
@@ -626,7 +628,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not send this call: the sign-in to this MCP server has expired.",
     next: ["ask_person"],
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_connections",
     actor: "werft",
   }),
@@ -642,7 +644,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not {action}: what is left of this agent's budget for the month is less than one model call can cost.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "agent_budget",
     actor: "werft",
   }),
@@ -650,7 +652,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not {action}: this agent has no budget for the month, so it makes no model call.",
     next: ["ask_person"],
-    who: "workspace_admin",
+    who: "workspace_owner",
     where: "agent_budget",
     actor: "werft",
   }),

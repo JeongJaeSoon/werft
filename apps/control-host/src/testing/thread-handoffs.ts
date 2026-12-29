@@ -23,7 +23,7 @@ import {
 } from "@werft-ai/platform";
 import { asc, eq } from "drizzle-orm";
 import { slackHandoffWakes } from "../slack/handoff-wakes.ts";
-import { wireWorkFinding } from "../wiring/work-finding.ts";
+import { wireWorkFinding } from "../wiring/agent-status.ts";
 import { TEST_RUNTIMES, testCatalog } from "./catalog.ts";
 import {
   callTool as callSessionTool,

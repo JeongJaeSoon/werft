@@ -16,20 +16,12 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, type RefObject, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
+import { refusalText, useRole } from "../../auth/guard.tsx";
 import { ReasonDialog } from "../../components/reason-dialog.tsx";
 import { isolatedLine, useI18n } from "../../i18n/i18n.tsx";
 
 type Stop = NonNullable<Agent["emergency_stop"]>;
 type Kind = "stop" | "resume";
-
-/**
- * The server's rule for both writes: workspace admins (by role) and the
- * agent's own admins. Anyone else is not offered them.
- */
-export function useCanEmergencyStop(administers: boolean): boolean {
-  return useHasPermission("agent.emergency_stop") || administers;
-}
 
 /** Who stopped the agent, when and why. */
 export function emergencyStopLine(

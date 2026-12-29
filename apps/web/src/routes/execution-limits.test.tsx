@@ -101,7 +101,7 @@ function open(
   const app = renderAt(
     PAGE,
     {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${API}`]: () => json(200, current),
       [`PATCH ${API}`]: async (request) => {
         const saved = Object.entries(
@@ -311,7 +311,7 @@ describe("the page", () => {
   });
 
   test("links to what is running, to the cleaned up sessions and to the programs, for whom may read them", async () => {
-    const self = me(undefined, "admin");
+    const self = me(undefined, "owner");
     open(DEFAULTS, {
       "GET /v1/auth/me": () =>
         json(200, {
@@ -320,7 +320,7 @@ describe("the page", () => {
             ...new Set([
               ...self.permissions,
               "usage.installation_read" as const,
-              "session.admin_list" as const,
+              "session.workspace_list" as const,
             ]),
           ],
         }),
@@ -338,7 +338,7 @@ describe("the page", () => {
   });
 
   test("without those rights the two links are not there, and the use is never asked for", async () => {
-    const self = me(undefined, "admin");
+    const self = me(undefined, "owner");
     const { api } = open(DEFAULTS, {
       "GET /v1/auth/me": () =>
         json(200, {
@@ -346,7 +346,7 @@ describe("the page", () => {
           permissions: self.permissions.filter(
             (permission) =>
               permission !== "usage.installation_read" &&
-              permission !== "session.admin_list",
+              permission !== "session.workspace_list",
           ),
         }),
     });
@@ -521,7 +521,7 @@ describe("a switch", () => {
     expect((await toggle()).getAttribute("aria-checked")).toBe("true");
   });
 
-  test("shows what the server answers, with what another admin saved meanwhile", async () => {
+  test("shows what the server answers, with what another owner saved meanwhile", async () => {
     open(DEFAULTS, {
       [`PATCH ${API}`]: () =>
         json(200, {
@@ -610,16 +610,18 @@ describe("the budget month's time zone", () => {
 });
 
 describe("deleting unused sessions", () => {
-  const CLEANUPS = "GET /v1/admin/session-cleanups";
+  const CLEANUPS = "GET /v1/workspace/session-cleanups";
   const primary = (lists: boolean) => ({
     "GET /v1/auth/me": () => {
       const self = me();
       const kept = self.permissions.filter(
-        (permission) => permission !== "session.admin_list",
+        (permission) => permission !== "session.workspace_list",
       );
       return json(200, {
         ...self,
-        permissions: lists ? [...kept, "session.admin_list" as const] : kept,
+        permissions: lists
+          ? [...kept, "session.workspace_list" as const]
+          : kept,
       });
     },
   });
@@ -635,7 +637,7 @@ describe("deleting unused sessions", () => {
     session_cleanup_after_days: { value: 30, saved: true },
   });
 
-  test("[보안] an admin who is not the primary owner finds it locked, with who may change it", async () => {
+  test("[보안] an owner who is not the primary owner finds it locked, with who may change it", async () => {
     open(DEFAULTS, { "GET /v1/auth/me": () => json(200, coAdminMe()) });
     const button = (await changeButton("cleanup")) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
@@ -703,7 +705,7 @@ describe("deleting unused sessions", () => {
     await within(dialog).findByText(warning);
     expect(within(dialog).queryByRole("link") === null).toBe(true);
     expect(
-      api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+      api.calls.some((call) => call.path === "/v1/workspace/session-cleanups"),
     ).toBe(false);
   });
 
@@ -714,7 +716,9 @@ describe("deleting unused sessions", () => {
     await type(user, input(dialog, "cleanup"), "0");
     await waitFor(() =>
       expect(
-        api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+        api.calls.some(
+          (call) => call.path === "/v1/workspace/session-cleanups",
+        ),
       ).toBe(true),
     );
     await waitFor(() =>

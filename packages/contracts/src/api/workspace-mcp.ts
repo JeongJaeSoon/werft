@@ -171,7 +171,7 @@ const scopeSchema = z
   });
 
 /**
- * What a server lets through of a tool no admin chose for: `read_only` lets
+ * What a server lets through of a tool no owner chose for: `read_only` lets
  * only the tools the server marks `readOnlyHint: true`, `allow_all` every
  * one. A server registered from this release starts `read_only`; one
  * registered before keeps `allow_all`.
@@ -184,7 +184,7 @@ export const workspaceMcpToolChoiceSchema = z.enum(["allow", "block"]);
 
 const toolNameSchema = z.string().min(1).max(128);
 
-/** An admin's word by tool name; a tool left out follows `tool_default`. */
+/** An owner's word by tool name; a tool left out follows `tool_default`. */
 const toolChoicesSchema = z.record(
   toolNameSchema,
   workspaceMcpToolChoiceSchema,
@@ -196,7 +196,7 @@ export const workspaceMcpToolSchema = z
     description: z.string().max(WORKSPACE_MCP_TOOL_DESCRIPTION_MAX).nullable(),
     /** The server marked it `readOnlyHint: true` when the list was last read. */
     read_only: z.boolean(),
-    /** An admin's word for it; null follows the server's `tool_default`. */
+    /** An owner's word for it; null follows the server's `tool_default`. */
     choice: workspaceMcpToolChoiceSchema.nullable(),
     /** Agents may call it, unless an agent manager blocks it for one. */
     allowed: z.boolean(),
@@ -536,7 +536,7 @@ export const personalMcpConnectionSchema = z
       .strict(),
     /**
      * False for a server that signs in with OAuth and has no client yet, so
-     * no one can sign in until an admin sets one. Absent from a release
+     * no one can sign in until an owner sets one. Absent from a release
      * before it.
      */
     sign_in_ready: z.boolean().optional(),
@@ -578,7 +578,7 @@ export type DisconnectPersonalMcpConnectionResponse = z.infer<
 
 const LAST_READ = "as last read. Nothing changes when it is another by now.";
 
-/** Replaces the server's default and every admin word for its tools. */
+/** Replaces the server's default and every owner word for its tools. */
 export const putWorkspaceMcpToolsRequestSchema = z
   .object({
     tool_default: workspaceMcpToolDefaultSchema,
@@ -587,7 +587,7 @@ export const putWorkspaceMcpToolsRequestSchema = z
       description: `The server's \`tool_default\` ${LAST_READ}`,
     }),
     expected_tool_choices: toolChoicesSchema.meta({
-      description: `The admins' words by tool name ${LAST_READ}`,
+      description: `The owners' words by tool name ${LAST_READ}`,
     }),
   })
   .strict();
@@ -726,7 +726,7 @@ export const agentWorkspaceMcpServerSchema = z
     /** The agent's sessions may call it: a new one at once, a running one from its next turn. */
     on: z.boolean(),
     /**
-     * Imported and not yet connected by a workspace manager: no session gets
+     * Imported and not yet connected by a workspace owner: no session gets
      * it, and the agent cannot connect it. Absent once it has.
      */
     unchecked: z.boolean().optional(),

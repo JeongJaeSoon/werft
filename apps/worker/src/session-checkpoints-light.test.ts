@@ -1512,6 +1512,34 @@ describe("a light checkpoint whose base commit is gone", () => {
     ).toEqual([]);
   });
 
+  test("is restored as it was where a branch the session pushed still holds that commit", async () => {
+    const from = await session(async () => {
+      await commit(workspace, { "local.txt": "the session's\n" });
+      await git(workspace, "push", "--quiet", origin, "HEAD:kept");
+      await git(workspace, "switch", "--quiet", "--create", "side");
+      await commit(workspace, { "side.txt": "not pushed\n" });
+      await git(workspace, "switch", "--quiet", "main");
+      await writeFile(join(workspace, "edited.txt"), "set aside\n");
+      await git(workspace, "stash", "push", "--quiet");
+      await writeFile(join(workspace, "both.txt"), "not committed\n");
+    });
+    const all = async () => ({
+      ...(await state()),
+      branches: await git(
+        workspace,
+        ...["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"],
+      ),
+      stash: await git(workspace, "stash", "list", "--format=%H"),
+    });
+    const saved = await all();
+    await rewriteRemote(rewritten);
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase).toBeUndefined();
+    expect(await all()).toEqual(saved);
+  });
+
   test("is merged however long the files took to move up from the clone", async () => {
     const from = await session(everyKindOfChange);
     await rewriteRemote(rewritten);

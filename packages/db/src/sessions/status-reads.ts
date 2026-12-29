@@ -123,11 +123,8 @@ async function openApprovals(
       since,
       who: [
         ...(rule?.requester ? (["requester"] as const) : []),
-        // The agent's admins, whom its words name with the workspace's.
-        ...(rule?.agentAdmins ? (["agent_admin"] as const) : []),
-        ...(rule?.managers && !rule.agentAdmins
-          ? (["workspace_admin"] as const)
-          : []),
+        // The agent's people, whom its words name with the workspace's owners.
+        ...(rule?.agent !== undefined ? (["agent_team"] as const) : []),
       ],
     };
   });

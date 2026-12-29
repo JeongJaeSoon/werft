@@ -75,7 +75,7 @@ export interface DirectMessageReadStore {
     places: Map<ConversationTopicId, DirectMessageTopicPlace>;
     messages: DmConversationMessage[];
     nextCursor: string | null;
-    /** The conversation's topics an admin hid, on every page. */
+    /** The conversation's topics an owner hid, on every page. */
     hiddenTopics: DmHiddenTopic[];
     /** A turn of the conversation waits or runs. */
     open: boolean;

@@ -6,7 +6,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
@@ -24,7 +24,7 @@ import { createPostgresTeamStore } from "./member-teams.ts";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const PAGE = { limit: 50 };
 
-integration("teams and teams as agent admins on PostgreSQL", () => {
+integration("teams and teams as agent managers on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
@@ -68,10 +68,10 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
       userId: idOf(who),
     });
 
-  test("owners and admins create, rename and delete teams; names are unique while live", async () => {
+  test("owners create, rename and delete teams; names are unique while live", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
-    const admin = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
+    const admin = await person(db, workspaceId, "owner");
     const plain = await person(db, workspaceId, "member");
 
     const team = await newTeam(owner, "research");
@@ -151,7 +151,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
     // Another workspace's team does not exist here.
     const elsewhere = await workspace();
-    const stranger = await person(db, elsewhere, "admin");
+    const stranger = await person(db, elsewhere, "owner");
     expect(
       await teams().rename({
         actor: acting(stranger),
@@ -164,7 +164,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("members join at once, leave at once, and the receipt names the person", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const joiner = await person(db, workspaceId, "member");
     const disabled = await person(db, workspaceId, "member");
     await db
@@ -173,9 +173,12 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
       .where(eq(memberships.userId, idOf(disabled)));
     const outsider = await person(db, await workspace(), "member");
     const team = await newTeam(owner);
+    // The first one in is its manager, and stays.
+    const lead = await person(db, workspaceId, "member");
+    await member(owner, team.id, lead);
 
     const added = await member(owner, team.id, joiner);
-    expect(added).toMatchObject({ outcome: "added", team: { memberCount: 1 } });
+    expect(added).toMatchObject({ outcome: "added", team: { memberCount: 2 } });
     expect(await member(owner, team.id, joiner)).toMatchObject({
       outcome: "unchanged",
     });
@@ -185,13 +188,17 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     expect(await member(owner, team.id, outsider)).toEqual({
       outcome: "not_member",
     });
-    expect(await member(joiner, team.id, owner)).toEqual({
+    const plain = await person(db, workspaceId, "member");
+    expect(await member(plain, team.id, owner)).toEqual({
       outcome: "actor_inactive",
     });
 
     const detail = await teams().get(workspaceId, team.id);
-    expect(detail?.members.map((m) => m.userId)).toEqual([idOf(joiner)]);
-    expect(detail?.members[0]?.addedBy).toBe(idOf(owner));
+    expect(detail?.members.map((m) => m.userId)).toEqual([
+      idOf(lead),
+      idOf(joiner),
+    ]);
+    expect(detail?.members[1]?.addedBy).toBe(idOf(owner));
 
     const written = await db
       .select()
@@ -200,6 +207,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
         and(
           eq(receipts.ownerId, workspaceId),
           eq(receipts.operation, "add_team_member"),
+          sql`${receipts.targetRef}->>'user_id' = ${idOf(joiner)}`,
         ),
       );
     expect(written).toHaveLength(1);
@@ -209,6 +217,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
       workspace_id: workspaceId,
     });
     expect(written[0]?.result).toEqual({
+      role: "member",
       team_id: team.id,
       team_name: team.name,
     });
@@ -217,7 +226,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
     expect(await member(owner, team.id, joiner, false)).toMatchObject({
       outcome: "removed",
-      team: { memberCount: 0 },
+      team: { memberCount: 1 },
     });
     expect(await member(owner, team.id, joiner, false)).toMatchObject({
       outcome: "unchanged",
@@ -244,20 +253,26 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
       await db
         .select()
         .from(memberTeamMembers)
-        .where(eq(memberTeamMembers.teamId, team.id)),
+        .where(
+          and(
+            eq(memberTeamMembers.teamId, team.id),
+            eq(memberTeamMembers.userId, idOf(joiner)),
+          ),
+        ),
     ).toHaveLength(2);
   });
 
   test("the team list counts each team's current members", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const first = await person(db, workspaceId, "member");
     const second = await person(db, workspaceId, "member");
     const team = await newTeam(owner, "a-staffed");
     const empty = await newTeam(owner, "b-empty");
 
-    await member(owner, team.id, first);
+    // The first one in is its manager, and stays.
     await member(owner, team.id, second);
+    await member(owner, team.id, first);
     await member(owner, team.id, first, false);
 
     expect(
@@ -273,7 +288,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("a person's joined teams are the live teams they are in now; isMember agrees", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const mine = await person(db, workspaceId, "member");
     const other = await person(db, workspaceId, "member");
     const kept = await newTeam(owner, "b-kept");
@@ -293,10 +308,10 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     const joined = async (caller: Caller) =>
       (await teams().listJoined(workspaceId, idOf(caller), PAGE)).items;
     expect(await joined(mine)).toEqual([
-      { id: kept.id, name: "b-kept", role: "member" },
+      { id: kept.id, name: "b-kept", role: "manager" },
     ]);
     expect(await joined(other)).toEqual([
-      { id: theirs.id, name: "d-theirs", role: "member" },
+      { id: theirs.id, name: "d-theirs", role: "manager" },
     ]);
     expect(
       await teams().listJoined(await workspace(), idOf(mine), PAGE),
@@ -323,12 +338,18 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("a disabled member's team row is frozen: no removal, no role change, no receipt", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const off = await person(db, workspaceId, "member");
     const suspended = await person(db, workspaceId, "member");
     const team = await newTeam(owner);
-    await member(owner, team.id, off);
-    await member(owner, team.id, suspended);
+    await db.insert(memberTeamMembers).values(
+      [off, suspended].map((who) => ({
+        id: randomUUID(),
+        workspaceId,
+        teamId: team.id,
+        userId: idOf(who),
+      })),
+    );
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })
@@ -361,7 +382,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
           receiptId: randomUUID(),
           teamId: team.id,
           userId: idOf(who),
-          role: "lead",
+          role: "manager",
         }),
       ).toEqual({ outcome: "member_disabled" });
     }
@@ -463,7 +484,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("one's own teams page by name too", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const mine = await person(db, workspaceId, "member");
     const joined = await seedTeams(workspaceId, ["c", "a", "e", "b", "d"]);
     for (const team of joined)
@@ -481,7 +502,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("a rename mid-walk moves that team only; the others show once", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const [, , early] = await seedTeams(workspaceId, ["b", "c", "a", "d", "e"]);
     const first = await teams().list(workspaceId, { limit: 2 });
     expect(first.items.map((team) => team.name)).toEqual(["a", "b"]);
@@ -547,7 +568,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     // The suspension below locks the lower user_id first; make that the
     // joiner, the order in which the add used to deadlock.
     const [lower, higher] = [randomUUID(), randomUUID()].sort();
-    const owner = await person(db, workspaceId, "admin", higher);
+    const owner = await person(db, workspaceId, "owner", higher);
     const joiner = await person(db, workspaceId, "member", lower);
     const team = await newTeam(owner);
 
@@ -588,7 +609,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("a reused receipt id fails the write rather than reading as a name clash", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const receiptId = randomUUID();
     const create = (name: string) =>
       teams().create({

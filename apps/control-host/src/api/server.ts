@@ -146,7 +146,7 @@ import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
-import { wireAgentStatus } from "../wiring/agent-status.ts";
+import { wireAgentStatus, wireWorkFinding } from "../wiring/agent-status.ts";
 import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
@@ -209,7 +209,6 @@ import {
   werftMcpStores,
   wireLookAroundTargetReader,
 } from "../wiring/werft-mcp-stores.ts";
-import { wireWorkFinding } from "../wiring/work-finding.ts";
 import { wireSlackTurns } from "../wiring/worker-turns.ts";
 import { wireAgentMcp, wireMcpEgress } from "../wiring/workspace-mcp.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
@@ -387,6 +386,7 @@ import {
   checkBeyondRequest,
   listingBeyondRequest,
   registerSkillRepositoryRoutes,
+  skillCheckLogs,
 } from "./routes/extensions/skills/skill-repositories.ts";
 import { registerSkillRoutes } from "./routes/extensions/skills/skills.ts";
 import { registerAgentGitHubRoutes } from "./routes/github/agent-github.ts";
@@ -736,6 +736,7 @@ const agents = createAgentService({
     logger,
   }),
   extensions: extensionDeps,
+  relationTo: createDatabaseAgentAuthority(db).relationTo,
   fleet: createPostgresSessionFleet(db),
 });
 const archive = archivedObjectSource(checkpointStorage);
@@ -1585,18 +1586,10 @@ const slackFiles = wireSlackTurns(
   checkpoints.outputs,
   skillObjects,
 );
-const work = wireWorkFinding({
-  db,
-  events: sessionReader,
-  consoleOrigin,
-  readers: sessionPlace,
-  authorization,
-});
+const asked = { db, consoleOrigin, readers: sessionPlace, authorization };
+const work = wireWorkFinding({ ...asked, events: sessionReader });
 const agentStatus = wireAgentStatus({
-  db,
-  consoleOrigin,
-  readers: sessionPlace,
-  authorization,
+  ...asked,
   version: werftVersion,
   objectStoreUrl,
   minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
@@ -1654,22 +1647,7 @@ const skillRepositories =
         installation: (app, installationId) =>
           githubAppDirectory.installation(app, installationId),
         bundles: checkBeyondRequest(skillBundles),
-        // No error message: a store's can quote what a check found in a file.
-        failed: (error, fields) =>
-          logger.warn("A skill repository check failed", {
-            ...fields,
-            error_name: error instanceof Error ? error.name : typeof error,
-          }),
-        skipped: (fields) =>
-          logger.info(
-            "A skill repository check skipped skills whose tree already passed",
-            fields,
-          ),
-        unguarded: (fields) =>
-          logger.info(
-            "A skill repository write came without If-Match, so no generation was checked",
-            fields,
-          ),
+        ...skillCheckLogs(logger),
       });
 startDailySkillCheck(skillRepositories, logger);
 const skillGitSources = createPostgresSkillGitSourceStore(db);
@@ -2010,9 +1988,7 @@ const auth = {
   profiles,
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
-  scheduleDeletion: conversationConsole.scheduleDeletion,
-  bookedDeletions: conversationConsole.bookedDeletions,
-  releasedDeletions: conversationConsole.releasedDeletions,
+  ...conversationConsole.deletions,
   authorization,
   ...access.signedIn,
   providers: providerLogin,

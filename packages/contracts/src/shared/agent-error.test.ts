@@ -88,7 +88,7 @@ describe("an error for an agent", () => {
       code: "review_off",
       message:
         "Approving reviews is turned off for this agent in Werft's settings. GitHub was not asked.",
-      who: "an admin of this agent or a workspace admin",
+      who: "a manager of this agent or a workspace owner",
       where: `https://werft.example/agents/${agentId}?tab=github`,
       next: "ask_person",
       id: `e_${id.slice(0, 8)}`,

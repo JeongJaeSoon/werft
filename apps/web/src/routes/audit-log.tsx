@@ -256,7 +256,7 @@ function auditActorsQuery(client: ApiClient) {
 }
 
 /**
- * The audit log and how long it shows. A workspace manager denied the log
+ * The audit log and how long it shows. A workspace owner denied the log
  * still has the retention setting here, and no records.
  */
 export function AuditLogScreen() {

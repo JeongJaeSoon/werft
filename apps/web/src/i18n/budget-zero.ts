@@ -3,9 +3,9 @@ export const budgetZeroKo = {
   "budgetZero.admin":
     "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
   "budgetZero.agentAdmin":
-    "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민({admins})이 예산을 정하면 움직입니다.",
+    "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 오너({admins})가 예산을 정하면 움직입니다.",
   "budgetZero.member":
-    "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민({admins})이 예산을 정하면 쓸 수 있습니다.",
+    "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너({admins})가 예산을 정하면 쓸 수 있습니다.",
   "budgetZero.moreAdmins": "{names} 외 {count}명",
   "budgetZero.set": "월 예산 정하기",
   "budgetZero.change": "예산 바꾸기",
@@ -30,16 +30,16 @@ export const budgetZeroKo = {
   "agents.flow.budgetSome":
     "80%를 쓰면 스스로 하는 일이, 다 쓰면 모두 다음 달 1일까지 멈춥니다.",
   "agents.flow.budgetByAdmin":
-    "예산은 워크스페이스 어드민만 정합니다. 만든 뒤 어드민이 예산을 정해야 움직입니다.",
+    "예산은 워크스페이스 오너만 정합니다. 만든 뒤 오너가 예산을 정해야 움직입니다.",
 } as const;
 
 export const budgetZeroEn: Record<keyof typeof budgetZeroKo, string> = {
   "budgetZero.admin":
     "The monthly budget is $0, so this agent does not run for anyone. It runs as soon as you set one.",
   "budgetZero.agentAdmin":
-    "The monthly budget is $0, so this agent does not run for anyone. It runs once a workspace admin ({admins}) sets one.",
+    "The monthly budget is $0, so this agent does not run for anyone. It runs once a workspace owner ({admins}) sets one.",
   "budgetZero.member":
-    "It has no monthly budget, so it does not run now. You can use it once a workspace admin ({admins}) sets one.",
+    "It has no monthly budget, so it does not run now. You can use it once a workspace owner ({admins}) sets one.",
   "budgetZero.moreAdmins": "{names} +{count}",
   "budgetZero.set": "Set a budget",
   "budgetZero.change": "Change the budget",
@@ -65,16 +65,16 @@ export const budgetZeroEn: Record<keyof typeof budgetZeroKo, string> = {
   "agents.flow.budgetSome":
     "At 80% its own work stops. Once used up, everything stops until the 1st of next month.",
   "agents.flow.budgetByAdmin":
-    "Only workspace admins set the budget. It runs once an admin sets one after you create it.",
+    "Only workspace owners set the budget. It runs once an owner sets one after you create it.",
 };
 
 export const budgetZeroJa: Record<keyof typeof budgetZeroKo, string> = {
   "budgetZero.admin":
     "月間予算が$0のため、誰が呼び出しても動きません。予算を設定するとすぐに動きます。",
   "budgetZero.agentAdmin":
-    "月間予算が$0のため、誰が呼び出しても動きません。ワークスペースの管理者（{admins}）が予算を設定すると動きます。",
+    "月間予算が$0のため、誰が呼び出しても動きません。ワークスペースオーナー（{admins}）が予算を設定すると動きます。",
   "budgetZero.member":
-    "月間予算がないため、今は動きません。ワークスペースの管理者（{admins}）が予算を設定すると使えます。",
+    "月間予算がないため、今は動きません。ワークスペースオーナー（{admins}）が予算を設定すると使えます。",
   "budgetZero.moreAdmins": "{names} ほか{count}",
   "budgetZero.set": "予算を設定",
   "budgetZero.change": "予算を変更",
@@ -100,5 +100,5 @@ export const budgetZeroJa: Record<keyof typeof budgetZeroKo, string> = {
   "agents.flow.budgetSome":
     "80%で自発的な作業が、使い切るとすべてが翌月1日まで止まります。",
   "agents.flow.budgetByAdmin":
-    "予算を設定できるのはワークスペースの管理者だけです。作成後、管理者が予算を設定すると動きます。",
+    "予算を設定できるのはワークスペースオーナーだけです。作成後、オーナーが予算を設定すると動きます。",
 };

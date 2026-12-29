@@ -4,7 +4,7 @@ import type { SESSION_CLEANUP_STATES } from "./schema-cleanups.ts";
 export type CleanupState = "none" | (typeof SESSION_CLEANUP_STATES)[number];
 
 /**
- * What keeps a session that is due: an admin hid it, a person's answer it
+ * What keeps a session that is due: an owner hid it, a person's answer it
  * waits on, work running for it, a recovery decision, an input of its thread
  * kept unanswered, or a wait it has open.
  */

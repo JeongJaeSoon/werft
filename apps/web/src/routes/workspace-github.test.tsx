@@ -124,7 +124,7 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
     ).toEqual(["이름", "유형", "저장소", "App", "연결한 사람", "상태", "메뉴"]);
   });
 
-  test("구성원이 주소로 열면 볼 권한이 없다고 하고 아무것도 읽지 않는다", async () => {
+  test("멤버가 주소로 열면 볼 권한이 없다고 하고 아무것도 읽지 않는다", async () => {
     const { api } = renderAt(PATH, routes(twoAccounts(), {}, memberMe()));
     await screen.findByText("이 화면을 볼 권한이 없습니다");
     expect(api.calls.filter((call) => call.path.includes("/github-"))).toEqual(
@@ -386,7 +386,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "구성원 GitHub 계정 연결 메뉴",
+        name: "멤버 GitHub 계정 연결 메뉴",
       }),
     );
     await user.click(
@@ -441,7 +441,7 @@ describe("GitHub 연결 › App 연결 해제", () => {
       },
     });
 
-  test("구성원 계정 연결에 쓰는 App은 다른 작성용 App이 있으면 해제하지 않게 한다", async () => {
+  test("멤버 계정 연결에 쓰는 App은 다른 작성용 App이 있으면 해제하지 않게 한다", async () => {
     const { api } = renderAt(
       PATH,
       routes(

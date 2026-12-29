@@ -124,7 +124,7 @@ describe("get_status in a session", () => {
     expect(await told({})).toMatchObject({ state: "told" });
     expect(await told({ handed: true })).toMatchObject({
       state: "not_told_here",
-      reason: expect.stringContaining("admin of this agent"),
+      reason: expect.stringContaining("this agent's managers"),
     });
     expect(
       await told({ audiences: [person(asker), { kind: "unknown" }] }),

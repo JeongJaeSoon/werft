@@ -4,7 +4,7 @@ import { mcpPrefixedToolNameSchema, mcpServerIdSchema } from "./agents.ts";
 // What a session carries of the workspace's MCP servers is sized in bytes,
 // never counted: the engine defers tool definitions itself (tool search), so
 // the only size Werft fixes is what rides in the snapshot and the claim. A
-// protocol size, not policy: no admin setting moves it.
+// protocol size, not policy: no owner setting moves it.
 
 /**
  * The serialized servers (id, name, URL, tool names) one session's snapshot

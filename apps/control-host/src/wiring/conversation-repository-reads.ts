@@ -34,7 +34,7 @@ import {
   turnToolOf,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../api/werft-docs.ts";
-import type { wireAgentStatus } from "./agent-status.ts";
+import type { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
 import { wireConversationHandoffs } from "./handoffs.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
@@ -45,7 +45,6 @@ import {
   waitAskerTimeZoneOf,
 } from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
-import type { wireWorkFinding } from "./work-finding.ts";
 
 type RepositoryReadDeps = Parameters<
   typeof createConversationRepositoryReads

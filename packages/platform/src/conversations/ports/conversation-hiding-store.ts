@@ -121,7 +121,7 @@ export type HidingTold = {
     /** When they asked for it, if they did. */
     requestedAt: Date | null;
     /** Whom they ask to bring it back. */
-    restoredBy: "admin" | "primary_owner";
+    restoredBy: "owner" | "primary_owner";
     /** Its content is being deleted, or is. */
     deletion: ConversationDeletion | null;
     inSlack: boolean;
@@ -144,7 +144,7 @@ export type HiddenChange =
   | { outcome: "done" }
   | { outcome: "not_found" }
   | { outcome: "wrong_state"; state: HiddenConversationState }
-  /** Hidden by an admin who could not see it: the primary owner's to do. */
+  /** Hidden by an owner who could not see it: the primary owner's to do. */
   | { outcome: "primary_owner_only" };
 
 export interface ConversationHidingStore {

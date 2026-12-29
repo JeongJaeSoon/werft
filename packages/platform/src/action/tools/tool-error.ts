@@ -56,7 +56,7 @@ export const switchOffError = (
     id,
     ...(offIn === "agent"
       ? {}
-      : { who: "workspace_admin", where: "workspace_github" }),
+      : { who: "workspace_owner", where: "workspace_github" }),
   });
 
 /** A call that read, by what the forge adapter names it: nothing was changed. */

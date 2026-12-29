@@ -1,7 +1,8 @@
 export const agentListKo = {
   "agents.title": "에이전트 관리",
   "agents.new": "새 에이전트",
-  "agents.intro": "관리자는 그 에이전트의 세션에서 온 요청에 답합니다.",
+  "agents.intro":
+    "담당 팀과 에이전트 관리자는 그 에이전트의 세션에서 온 요청에 답합니다.",
   "agents.column.name": "에이전트",
   "agents.column.description": "소개",
   "agents.column.now": "지금",
@@ -20,7 +21,7 @@ export const agentListKo = {
   "agents.team.showAll": "모든 팀 보기",
   "agents.slackActionShort": "Slack 조치 필요",
   "agents.listWithheld":
-    "전체 에이전트 목록은 어드민만 봅니다. 새 에이전트를 만들면 아래 '내가 관리하는 에이전트'에 나옵니다.",
+    "전체 에이전트 목록은 오너만 봅니다. 새 에이전트를 만들면 아래 '내가 맡은 에이전트'에 나옵니다.",
   "agent.notFound.title": "에이전트를 찾을 수 없습니다",
   "agent.notFound.body":
     "삭제되었거나, 주소가 틀렸거나, 볼 수 없는 에이전트입니다.",
@@ -33,7 +34,7 @@ export const agentListKo = {
   "agents.shown": "{count}개 표시",
   "agents.tabs.label": "보여 줄 에이전트",
   "agents.tabs.all": "전체",
-  "agents.tabs.administered": "관리하는 에이전트",
+  "agents.tabs.assigned": "맡은 에이전트",
   "agents.cards.unavailable": "불러오지 못함",
   "agents.slackAction": "Slack 조치 필요: {reason}",
   "agents.slackAction.events_failed": "이벤트 주소 등록 실패",
@@ -63,7 +64,8 @@ export const agentListKo = {
 export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.title": "Manage agents",
   "agents.new": "New agent",
-  "agents.intro": "An agent's admins answer what its sessions ask.",
+  "agents.intro":
+    "The managing team and an agent's managers answer what its sessions ask.",
   "agents.column.name": "Agent",
   "agents.column.description": "About",
   "agents.column.now": "Now",
@@ -83,7 +85,7 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.team.showAll": "Show all teams",
   "agents.slackActionShort": "Slack needs attention",
   "agents.listWithheld":
-    "Only admins can see the full agent list. Agents you create appear under 'Agents I manage' below.",
+    "Only owners can see the full agent list. Agents you create appear under 'Agents I look after' below.",
   "agent.notFound.title": "Agent not found",
   "agent.notFound.body":
     "It was deleted, the address is wrong, or you cannot see it.",
@@ -96,7 +98,7 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.shown": "{count} shown",
   "agents.tabs.label": "Agents to show",
   "agents.tabs.all": "All",
-  "agents.tabs.administered": "Agents I manage",
+  "agents.tabs.assigned": "Agents I look after",
   "agents.cards.unavailable": "Could not load",
   "agents.slackAction": "Slack needs attention: {reason}",
   "agents.slackAction.events_failed": "events URL failed",
@@ -115,19 +117,19 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.status.on": "On",
   "agents.status.paused": "Paused",
   "agents.status.archived": "Archived",
-  "agents.ownerless.alert": "{count} agents have no admin",
+  "agents.ownerless.alert": "{count} agents have no manager",
   "agents.ownerless.alertText":
-    "Having no admin does not block their runs. Name an admin for each one.",
+    "Having no manager does not block their runs. Name a manager for each one.",
   "agents.ownerless.show": "Show them",
-  "agents.ownerless.assign": "Name admins",
-  "agents.tabs.ownerless": "No admin",
+  "agents.ownerless.assign": "Name managers",
+  "agents.tabs.ownerless": "No manager",
 };
 
 export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.title": "エージェント管理",
   "agents.new": "新規エージェント",
   "agents.listWithheld":
-    "すべてのエージェントの一覧を見られるのは管理者のみです。新しく作成したエージェントは、下の「管理しているエージェント」に表示されます。",
+    "すべてのエージェントの一覧を見られるのはオーナーのみです。新しく作成したエージェントは、下の「担当しているエージェント」に表示されます。",
   "agent.notFound.title": "エージェントが見つかりません",
   "agent.notFound.body":
     "削除されたか、アドレスが間違っているか、閲覧できないエージェントです。",
@@ -140,7 +142,7 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.shown": "{count}件を表示",
   "agents.tabs.label": "表示するエージェント",
   "agents.tabs.all": "すべて",
-  "agents.tabs.administered": "管理しているエージェント",
+  "agents.tabs.assigned": "担当エージェント",
   "agents.cards.unavailable": "読み込めません",
   "agents.slackAction": "Slack の対応が必要: {reason}",
   "agents.slackAction.events_failed": "イベント URL の登録に失敗",
@@ -160,7 +162,7 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.status.paused": "一時停止",
   "agents.status.archived": "アーカイブ済み",
   "agents.intro":
-    "管理者は、そのエージェントのセッションからの依頼に回答します。",
+    "担当チームとエージェント管理者は、そのエージェントのセッションからの依頼に回答します。",
   "agents.column.name": "エージェント",
   "agents.column.description": "紹介",
   "agents.column.now": "現在",

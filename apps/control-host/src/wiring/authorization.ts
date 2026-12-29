@@ -20,9 +20,9 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createAgentAdminService,
-  createAuthorizationPolicy,
   createManagingTeamService,
   createPermissionService,
+  createReadingPolicy,
   createTeamService,
   type SurfaceAppStore,
 } from "@werft-ai/platform";
@@ -91,7 +91,7 @@ export function wireAuthorization(deps: {
     logger,
   });
   const permissionReader = createPostgresPermissionStore(db);
-  const authorization = createAuthorizationPolicy({
+  const authorization = createReadingPolicy({
     identity: createDatabaseIdentityReader(db),
     permissions: permissionReader,
     agents: createDatabaseAgentAuthority(db),

@@ -56,7 +56,7 @@ beforeAll(async () => {
     "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
     [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
   );
-  admin = await user("admin");
+  admin = await user("owner");
   member = await user("member");
 }, 60_000);
 
@@ -153,7 +153,7 @@ const set = (enabled: boolean, userId = admin) =>
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "admin",
+        role: "owner",
         scopes: [],
       },
       { kind: "web" },
@@ -494,7 +494,7 @@ describe("who changes it", () => {
     expect(await receipts("set_agent_proactive")).toEqual([]);
   });
 
-  test("an admin of the agent who is a plain member of the workspace may", async () => {
+  test("a manager of the agent who is a plain member of the workspace may", async () => {
     await hold({ enabled: true, rollout: "on" });
     await client.query(
       "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
@@ -507,7 +507,7 @@ describe("who changes it", () => {
 
   test("an account disabled after the policy decided is refused and nothing changes", async () => {
     await hold({ enabled: true, rollout: "on" });
-    const gone = await user("admin", true);
+    const gone = await user("owner", true);
 
     expect(await set(false, gone)).toEqual({ outcome: "actor_inactive" });
 

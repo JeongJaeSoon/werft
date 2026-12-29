@@ -33,7 +33,7 @@ const sessionId = randomUUID();
 const COST = "2.738322";
 const LEFT = "0.991000";
 const WHO = {
-  admin: { role: "admin", sees: true },
+  admin: { role: "owner", sees: true },
   agentAdmin: { role: "member", sees: true },
   teammate: { role: "member", sees: false },
   member: { role: "member", sees: false },
@@ -241,7 +241,7 @@ async function streamed(
   return text;
 }
 
-// No API key reads a budget, an admin's own neither: it is told no amount.
+// No API key reads a budget, an owner's own neither: it is told no amount.
 const readers = Object.entries(WHO).flatMap(([who, { sees }]) => [
   [who, sees] as const,
   [`${who}'s key`, false] as const,

@@ -1,4 +1,4 @@
-/** The card that offers to ask the workspace's admins for a refused address. */
+/** The card that offers to ask the workspace's owners for a refused address. */
 export type AddressAskCard = {
   workspaceId: string;
   agentId: string;

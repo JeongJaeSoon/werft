@@ -23,7 +23,7 @@ export type ChannelIntroductionSource = { ts: string; slackUserId: string };
  * console, is introduced once, whatever is sent again. A channel chosen in the
  * console is `awaiting_join` until the agent's app is in it and the agent is
  * published; an invite of it names the inviter then. Then `awaiting_approval`
- * while its private channel waits for one of the agent's admins, and `queued`
+ * while its private channel waits for one of the agent's managers, and `queued`
  * for its turn. Its turn
  * written, `turn_queued`; then, by what the turn decided, `recorded` (an
  * introduction kept and not posted while posting is off), `posting` and
@@ -85,7 +85,7 @@ export type ChannelIntroductionStore = {
     | "no_binding"
   >;
   /**
-   * After one of the agent's admins approved the private channel: an
+   * After one of the agent's managers approved the private channel: an
    * introduction awaiting that approval is queued, or removed when the
    * channel is no longer one to introduce, so a later invite may write it
    * again. `none` when no introduction awaits it.

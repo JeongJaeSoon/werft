@@ -278,7 +278,7 @@ describe("an answer is not posted", () => {
   ] as const)(
     "[보안] given before an emergency stop of its %s was over, a pass in between (%p) or not, while the next one is",
     async (reach, passed) => {
-      const principal = await person(db(), WORKSPACE, "admin");
+      const principal = await person(db(), WORKSPACE, "owner");
       const by = { principal, workspaceId: WORKSPACE, reason: "a drill" };
       const ofAgent = { ...by, agentId: AGENT };
       const ofChannel = { ...ofAgent, bindingId: BINDINGS.C0WORK };
@@ -315,7 +315,7 @@ describe("an answer is not posted", () => {
   );
 
   test("[보안] of the stopped channel alone: a direct message still gets its answers from before the stop", async () => {
-    const principal = await person(db(), WORKSPACE, "admin");
+    const principal = await person(db(), WORKSPACE, "owner");
     const channel = {
       principal,
       workspaceId: WORKSPACE,

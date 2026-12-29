@@ -87,14 +87,8 @@ import {
   repositoryPinsResponseSchema,
 } from "./repository-pins.ts";
 import { claimTelemetryShape, traceContentModeSchema } from "./telemetry.ts";
-import {
-  toldErrorsRequestSchema,
-  toldErrorsResponseSchema,
-} from "./told-errors.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
-  sentFilesRequestSchema,
-  sentFilesResponseSchema,
   sessionFileAnswerSchema,
   sessionFileRequestSchema,
   turnFileSchema,
@@ -792,7 +786,7 @@ function sourced<V extends (typeof v)[keyof typeof v]>(variant: V) {
     source_sequence: z.number().int().positive().max(INT4_MAX),
     occurred_at: timestampSchema,
     // How many values shaped like a credential the worker masked out of what
-    // it sends here. Counted for the agent's admins and never part of the
+    // it sends here. Counted for the agent's managers and never part of the
     // event a client reads. A server older than the field drops it, and an
     // older worker leaves it out.
     masked_secrets: z.number().int().positive().max(INT4_MAX).optional(),
@@ -1756,14 +1750,6 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/session-file": {
     request: sessionFileRequestSchema,
     response: sessionFileAnswerSchema,
-  },
-  "/sent-files": {
-    request: sentFilesRequestSchema,
-    response: sentFilesResponseSchema,
-  },
-  "/told-errors": {
-    request: toldErrorsRequestSchema,
-    response: toldErrorsResponseSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

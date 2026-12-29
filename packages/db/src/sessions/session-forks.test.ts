@@ -339,7 +339,7 @@ describe("asking for a fork", () => {
     expect(await db.select().from(sessionForks)).toHaveLength(0);
   });
 
-  test("[보안] a session an admin hid is forked no more, and another's hiding changes nothing", async () => {
+  test("[보안] a session an owner hid is forked no more, and another's hiding changes nothing", async () => {
     await commitSource(0);
     const hide = (sessionId: string) =>
       db.transaction(async (tx) => {
@@ -797,7 +797,7 @@ describe("opening a fork's session", () => {
     // A source of a workspace, whose claim ran a workspace server.
     const workspaceId = randomUUID();
     const agentReleaseId = await makeFixtureRelease(db, { workspaceId });
-    const by = await person(db, workspaceId, "admin");
+    const by = await person(db, workspaceId, "owner");
     const start = {
       limits: { storageLimitBytes: 1e15 },
       principal: by,

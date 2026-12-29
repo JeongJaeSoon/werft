@@ -1817,7 +1817,7 @@ describe("the read tools' store on PostgreSQL", () => {
     const deleted = await turnsOf(gone, goneChannel);
     const kept = await turnsOf(agentId, open);
 
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     expect(
       (
         await createPostgresAgentStore(db).archive({

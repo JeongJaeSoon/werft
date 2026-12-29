@@ -548,11 +548,11 @@ describe("a delete of a conversation's records", () => {
     const ADMIN = randomUUID();
     beforeEach(async () => {
       await client.query(
-        "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, 'admin@example.com', 'x', 'Admin')",
+        "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, 'admin@example.com', 'x', 'Owner')",
         [ADMIN],
       );
       await client.query(
-        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
         [WORKSPACE, ADMIN],
       );
     });

@@ -202,7 +202,7 @@ describe("a thread's task is told only to those who may see it", () => {
     await db
       .insert(schema.slackPeopleReads)
       .values({ installationId, readAt: new Date() } as never);
-    // The agent is its teams' own: whoever may use it is an admin of it.
+    // The agent is its teams' own: whoever may use it is an owner of it.
     await db
       .insert(agentUsage)
       .values({ agentId, workspaceId: ws, scope: "private" })

@@ -16,7 +16,7 @@ import type { PressApp, PressHost } from "./slack-press-host.ts";
 import { button } from "./slack-prompts.ts";
 
 /**
- * Judges the presser as the console would and asks the workspace's admins for
+ * Judges the presser as the console would and asks the workspace's owners for
  * the address, or joins the request there is.
  */
 export type AddressAsker = {

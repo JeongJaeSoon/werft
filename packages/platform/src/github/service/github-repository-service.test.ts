@@ -35,7 +35,7 @@ const caller = callerFor(
     kind: "user",
     id: "019a0000-0000-7000-8000-0000000000d1",
     workspace_id: WORKSPACE,
-    role: "admin",
+    role: "owner",
     scopes: ["sessions:read", "sessions:write"],
   },
   { kind: "web" },
@@ -913,7 +913,7 @@ describe("several Apps of one role", () => {
     expect((await single.list()).installation_id).toBe(INSTALLATION);
   });
 
-  test("an admin pin needs a connection of the role whose App covers the repository", async () => {
+  test("an owner pin needs a connection of the role whose App covers the repository", async () => {
     const pins = memoryPins();
     const { setPin } = serviceWith(byApp, twoAuthors, pins, [ROW]);
     expect(await reasonOf(setPin("author", "author-a"))).toBe("not_installed");

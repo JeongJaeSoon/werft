@@ -56,7 +56,7 @@ afterEach(async () => {
 /** Someone else of the workspace, their Slack account linked. */
 async function colleague() {
   const { workspaceId, agentId } = world;
-  const userId = idOf(await person(db, workspaceId, "admin"));
+  const userId = idOf(await person(db, workspaceId, "owner"));
   await linkSlackAccount(db, { workspaceId, agentId, userId, kind: "untold" });
   const { rows } = await client.query<{ id: string; revision: number }>(
     "SELECT id, revision FROM linked_accounts WHERE user_id = $1",
@@ -66,7 +66,7 @@ async function colleague() {
     status: "linked",
     workspaceId,
     userId,
-    role: "admin",
+    role: "owner",
     linkedAccount: rows[0],
   } as unknown as LinkedSubject;
 }

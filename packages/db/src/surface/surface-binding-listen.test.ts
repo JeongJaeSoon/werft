@@ -69,7 +69,7 @@ beforeAll(async () => {
     "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
     [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
   );
-  admin = await user("admin");
+  admin = await user("owner");
   member = await user("member");
   outsider = await user(null);
 }, 60_000);
@@ -171,7 +171,7 @@ function inputOf(
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "admin",
+        role: "owner",
         scopes: [],
       },
       { kind: "web" },
@@ -272,7 +272,7 @@ async function holdChatter(count: number) {
 describe("the mention-only button", () => {
   beforeEach(() => seat("free"));
 
-  test("a workspace admin's press flips free to mention once, with who, when, a receipt and one line in the proposal's thread", async () => {
+  test("a workspace owner's press flips free to mention once, with who, when, a receipt and one line in the proposal's thread", async () => {
     const result = await mentionOnly();
 
     expect(result).toEqual({ outcome: "changed" });

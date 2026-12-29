@@ -233,14 +233,14 @@ export function createSessionService(deps: SessionServiceDeps) {
       input: {
         idempotencyKey: string;
         body: TerminateSessionRequest;
-        // An admin stopping a session outside its share; the
+        // An owner stopping a session outside its share; the
         // reason then also becomes the stop reason.
         justification?: string;
       },
     ): Promise<TerminateSessionResponse> {
       // A stop with a reason is a manager's, whoever else sees the session.
       if (input.justification !== undefined) {
-        await requirePermitted(authorization, actor, "session.admin_list", {
+        await requirePermitted(authorization, actor, "session.workspace_list", {
           kind: "workspace",
           id: actor.ownerId,
         });

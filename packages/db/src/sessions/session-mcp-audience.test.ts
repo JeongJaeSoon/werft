@@ -298,7 +298,7 @@ describe("the agent's own connection", () => {
 describe("a session's channels", () => {
   beforeEach(() => connect(agentSubject(), 4));
 
-  test("read off until an admin turns the channel on, and paused once a guest was seen", async () => {
+  test("read off until an owner turns the channel on, and paused once a guest was seen", async () => {
     expect(await switchOf()).toEqual(["off"]);
     await setChannel({ agentAccount: true });
     expect((await state()).audience).toEqual({
@@ -824,7 +824,7 @@ describe("the tools the session's next turn is listed", () => {
     expect(await listed()).toEqual([OWN]);
   });
 
-  test("go by the admin's rules for the server and the agent's blocks, with the read-only marks of that list", async () => {
+  test("go by the owner's rules for the server and the agent's blocks, with the read-only marks of that list", async () => {
     await leaveSlack();
     await share("workspace");
     const rule = (set: Partial<typeof workspaceMcpServers.$inferInsert>) =>
@@ -895,7 +895,7 @@ describe("what a call's receipt says of the turn", () => {
     await turn(1, { ...asked(insider), requesterAuth: auth });
     expect((await state()).recoveredBy).toBeUndefined();
     await turn(1, { status: "outcome_unknown" });
-    const presser = idOf(await person(db, world.workspaceId, "admin"));
+    const presser = idOf(await person(db, world.workspaceId, "owner"));
     const by = {
       principal: { kind: "user" as const, id: presser },
       actor_user_id: presser,

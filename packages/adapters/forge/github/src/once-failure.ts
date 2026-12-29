@@ -91,6 +91,17 @@ export function failure(
   );
 }
 
+/** `failure` with what GitHub answered behind it, for the caller alone. */
+export function answeredFailure(
+  ...[logger, what, cause, writes]: Parameters<typeof failure>
+): ReturnType<typeof failure> {
+  const failed = failure(logger, what, cause, writes);
+  if (failed !== cause && failed instanceof ForgeCredentialError) {
+    failed.cause = callErrorOf(what, cause);
+  }
+  return failed;
+}
+
 const mayMend = (what: string, cause: unknown): boolean =>
   githubFailureOf(
     new GitHubCallError(

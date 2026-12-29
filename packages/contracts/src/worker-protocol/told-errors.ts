@@ -15,3 +15,8 @@ export const toldErrorsResponseSchema = z.object({
   errors: z.array(toldErrorSchema).max(TOLD_ERRORS_MAX),
 });
 export type ToldErrorsResponse = z.infer<typeof toldErrorsResponseSchema>;
+
+export const toldErrorsRoute = {
+  request: toldErrorsRequestSchema,
+  response: toldErrorsResponseSchema,
+} as const;

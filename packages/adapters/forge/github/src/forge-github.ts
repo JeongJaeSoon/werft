@@ -48,7 +48,12 @@ import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { mergeReadsOf } from "./merge-reads.ts";
-import { callErrorOf, failure, onceFailure, statusOf } from "./once-failure.ts";
+import {
+  answeredFailure,
+  failure,
+  onceFailure,
+  statusOf,
+} from "./once-failure.ts";
 import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { reviewRepliesOf } from "./review-replies.ts";
@@ -270,19 +275,11 @@ export function createGitHubConnection(
       beforeWrite,
       sendTimed(options.fetch),
     );
-    /** `failure` with what GitHub answered behind it, for the caller alone. */
-    const answered = (what: string, error: unknown, writes = false) => {
-      const failed = failure(logger, what, error, writes);
-      if (failed !== error && failed instanceof ForgeCredentialError) {
-        failed.cause = callErrorOf(what, error);
-      }
-      return failed;
-    };
     async function call<T>(what: string, send: () => Promise<T>): Promise<T> {
       try {
         return await send();
       } catch (error) {
-        throw answered(what, error);
+        throw answeredFailure(logger, what, error);
       }
     }
     // One that reads before it writes counts as the write: which of the two
@@ -294,7 +291,7 @@ export function createGitHubConnection(
       try {
         return await send();
       } catch (error) {
-        throw answered(what, error, true);
+        throw answeredFailure(logger, what, error, true);
       }
     }
     // The work added with the gate: its errors keep GitHub's status and
@@ -457,7 +454,7 @@ export function createGitHubConnection(
             );
             if (open?.state === "open") return { ...open, created: false };
           }
-          throw answered("pull request create", error, true);
+          throw answeredFailure(logger, "pull request create", error, true);
         }
       },
       async getPullRequest(number) {

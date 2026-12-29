@@ -388,7 +388,7 @@ describe("an agent finds its own work", () => {
     expect(await finder().read(inPublic(), id)).toMatchObject({ answer: null });
   });
 
-  test("[보안] none an admin hid, by its words or its id", async () => {
+  test("[보안] none an owner hid, by its words or its id", async () => {
     const mark = `shut${randomUUID().slice(0, 8)}`;
     const id = await work({ title: mark });
     expect(await search({ words: [mark] })).toHaveLength(1);
@@ -652,7 +652,7 @@ describe("an agent finds its own work", () => {
       expect(await search({ words: [others] }, inDm())).toHaveLength(1);
     });
 
-    test("[보안] of a thread an admin hid, or made from one, is told nowhere", async () => {
+    test("[보안] of a thread an owner hid, or made from one, is told nowhere", async () => {
       const mark = `shut${randomUUID().slice(0, 8)}`;
       const hide = (thread: string, topicId: string) =>
         client.query(

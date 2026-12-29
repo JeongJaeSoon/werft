@@ -60,7 +60,7 @@ export function saidOf(
 export function reservedSaid(purpose: EgressPurpose, words: string): Said {
   if (purpose === "mcp") {
     return agentError("MCP_SERVER_UNAVAILABLE", {
-      who: "workspace_admin",
+      who: "workspace_owner",
       where: "workspace_mcp",
     });
   }

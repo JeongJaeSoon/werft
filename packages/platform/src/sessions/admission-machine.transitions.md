@@ -295,7 +295,7 @@
 
 ## 표에 없는 것
 
-상태를 보기 전에 다른 까닭으로 거절하는 것은 표에 없습니다. 삭제한 에이전트, 비상 정지, 실행 권한 회수, 삭제한 출처, 어드민의 종료, workspace 회수, 0인 예산, 어긋난 revision이 그렇습니다.
+상태를 보기 전에 다른 까닭으로 거절하는 것은 표에 없습니다. 삭제한 에이전트, 비상 정지, 실행 권한 회수, 삭제한 출처, 오너의 종료, workspace 회수, 0인 예산, 어긋난 revision이 그렇습니다.
 
 사람의 요청이나 worker의 말이 아니라 플랫폼이 스스로 상태를 옮기는 길도 표에 없습니다.
 
@@ -303,7 +303,7 @@
 | --- | --- |
 | 답을 오래 기다리는 세션을 멈춰 두고, 답이 오면 되돌림 | `sessions/pause-control.ts`, `sessions/pending-control.ts` |
 | token을 많이 쓴 세션을 멈춰 둠 | `sessions/token-pause.ts` |
-| 비상 정지와 그 해제, 어드민의 대화 숨기기 | `sessions/emergency-stop.ts` |
+| 비상 정지와 그 해제, 오너의 대화 숨기기 | `sessions/emergency-stop.ts` |
 | 실행 권한 회수, 출처 삭제 | `sessions/execution-revocation.ts`, `sessions/source-deletion.ts` |
 | 저장본을 잃었거나 지금 worker가 열 수 없음 | `sessions/lost-checkpoints.ts`, `sessions/restore-failures.ts` |
 | 끊긴 턴이 바깥에 한 일이 모두 확인되어, 기다리던 세션이 저장본에서 이어 감 | `sessions/session-endings.ts` |

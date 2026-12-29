@@ -801,7 +801,7 @@ describe("the line of handed-on work", () => {
     expect(plansOf(await after(2 * MINUTE))).toHaveLength(1);
   });
 
-  test("is left as it stands in a thread an admin hid, and put right once it is restored", async () => {
+  test("is left as it stands in a thread an owner hid, and put right once it is restored", async () => {
     const { thread, post } = await working();
     const { hide, restore } = hidingBy(w.db, w.world.workspaceId, w.admin);
     const hiddenId = await hide(thread.topicId);

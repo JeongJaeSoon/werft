@@ -19,10 +19,10 @@ export {
   SERVICE_ACCOUNT_KEY_FILE_MAX,
 } from "@werft-ai/contracts/google-drive-mcp";
 export {
-  administeredAgentsQuery,
-  agentAdminsQuery,
+  agentAdditionalTeamsQuery,
   agentCountsQuery,
   agentListsFilter,
+  agentManagersQuery,
   agentPagesQuery,
   agentQuery,
   agentSessionListsFilter,
@@ -33,6 +33,7 @@ export {
   answerablePendingRequestsQuery,
   answerListKeys,
   apiKeysQuery,
+  assignedAgentsQuery,
   connectionsQuery,
   consoleFrameFilter,
   consoleFrameKey,
@@ -42,6 +43,7 @@ export {
   invitesQuery,
   linkedAccountsQuery,
   loginMethodsQuery,
+  memberCandidatesQuery,
   memberPagesQuery,
   memberPermissionsQuery,
   memberSummariesQuery,

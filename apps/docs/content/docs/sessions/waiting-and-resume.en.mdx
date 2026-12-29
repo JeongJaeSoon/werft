@@ -5,7 +5,7 @@ description: Answer pending permission requests and questions, and pause, resume
 
 This page shows HTTP API developers and teammates how to inspect and answer pending permission requests and questions in `needs_input`, and how to `pause`, `resume`, or `restart` a session.
 
-Examples reuse the session (`SID`) from [Start a session](/sessions/start). `pause`, `resume`, and `restart` require `sessions:control`. Only signed-in humans who are the turn requester, an agent admin, or a workspace admin can answer requests ([Permissions](/agents/permissions)); workspace API keys (personal or agent) receive `403 FORBIDDEN` (`reason_code: web_session_required`). The HTTP examples below sign in via `POST /v1/auth/login` and send the `Cookie` plus `X-Requested-With: werft-web`.
+Examples reuse the session (`SID`) from [Start a session](/sessions/start). `pause`, `resume`, and `restart` require `sessions:control`. Only signed-in humans who are the turn requester, an agent manager, or a workspace owner can answer requests ([Permissions](/agents/permissions)); workspace API keys (personal or agent) receive `403 FORBIDDEN` (`reason_code: web_session_required`). The HTTP examples below sign in via `POST /v1/auth/login` and send the `Cookie` plus `X-Requested-With: werft-web`.
 
 ## 1. Inspect pending requests
 
@@ -40,7 +40,7 @@ When you open a session that started in Slack after more than an hour away, the 
 - **Auto-pause (park)**: After 5 minutes without an answer—or immediately when no execution slot is free and another session is waiting—the session pauses (`pause_reason: awaiting_input`) and releases its worker. The notice is posted where the work started ([Who is called, and where](#who-is-called)).
 - **Expiry (default 7 days)**: When `on_expiry` is `hold` (parked), an expired request keeps the session paused (`expired: true`, omitted from `pending_request_count`) and still accepts late answers without `409`. When `on_expiry` is `carry_on` (unparked), expiry declines and continues. After expiry, a human message (web or Slack thread; response includes `resumed: true`) or `resume` treats the request as declined and continues (API keys and Slack bots do not wake it). Once a human takes over the pause or the session resumes, late answers return `409 REQUEST_EXPIRED`.
 - **Non-parkable requests**: Requests without an approval checkpoint (for example, one asked while another tool was running) expire after 30 minutes. The agent does not go on without the answer: its turn ends there (turn `interrupted`, `terminal_reason: input_wait_expired`), and the expiry cancels any other request that turn was waiting on. A notice that the request expired and the work stopped posts to the linked Slack thread (or the requester's Slack DM) and web chat, and a human message carries the session on. Answers after the expiry return `409 REQUEST_EXPIRED`, those to the other requests included. An answer given just before the expiry that nothing had acted on yet shows as cancelled by the expiry, not as allowed.
-- **Outside work cut off by an expiry**: When the result of work under way outside at the expiry (a call to an MCP tool that is not read-only, a request to an allowed address) cannot be confirmed, the same notice says so, after why it was cut off. A person who asked for the work and whom that notice does not reach is told in a Slack DM or the console's inbox; if they are no longer a member, the agent's administrators are. If the agent has none either, it appears only in the workspace admins' inbox. Calls the server knows only read, and web requests that all went out through public web read, are not reported.
+- **Outside work cut off by an expiry**: When the result of work under way outside at the expiry (a call to an MCP tool that is not read-only, a request to an allowed address) cannot be confirmed, the same notice says so, after why it was cut off. A person who asked for the work and whom that notice does not reach is told in a Slack DM or the console's inbox; if they are no longer a member, the agent's managers are. If the agent has none either, it appears only in the workspace owners' inbox. Calls the server knows only read, and web requests that all went out through public web read, are not reported.
 - **Calls `auto` mode hands to a person**: These are calls the classifier [blocked repeatedly or could not judge](/agents/permissions). Their requests park and expire by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs. If the agent's permission settings changed in the meantime, the call does not run in that turn. If you deny it, it expires, or the person who allowed it can no longer approve by then, an identical call is refused without asking again until a person sends a new message.
 - **Queued messages while parked**: Messages sent during `awaiting_input` queue as turns (receipt `accepted`). When answered or woken, turns run in order: pre-park queued messages → answered turn → post-park queued messages. After a human takes over the pause, messages return `409 SESSION_PAUSED`.
 - **The folder of an allow**: For a call whose effect depends on the working folder, such as a command or a search, an allow given after the session parked counts only in the folder the card showed. The shell of the turn that continues starts at the top of the workspace, so the agent is told that folder and goes there before it makes the call again. If the call is made in another folder, the allow names no folder, or the folder is outside the workspace, you are asked again with a card that names the current folder. "Allow for session" does not follow this rule.
@@ -74,9 +74,9 @@ When the call cannot be posted, such as when the thread is closed or muted or th
 
 | When | Who is called |
 | --- | --- |
-| At the auto-pause | Whoever asked for the work. If there is no such person (a routine, or someone who left the workspace), the agent's admins |
-| Four hours after the pause | The agent's admins |
-| Once a day after that, and the day before expiry | Whoever asked and the agent's admins |
+| At the auto-pause | Whoever asked for the work. If there is no such person (a routine, or someone who left the workspace), the agent's managers |
+| Four hours after the pause | The agent's managers |
+| Once a day after that, and the day before expiry | Whoever asked and the agent's managers |
 
 The DM is a fixed message with the expiry time and an **Open session** button. It does not describe the work, and names the channel only for someone who is not in the public channel the work started in. People without a linked Slack account are not called in Slack. Once someone answers, no one is called again: the call in the thread is removed, and DMs already sent change to say no answer is needed. After the request expires, both stay as they are for as long as an answer still carries the work on.
 
@@ -241,11 +241,11 @@ When a session's agent opens a PR, it waits for reviews of that PR without being
 | Reason | To carry on |
 |---|---|
 | The same failure came three times in a row, or three of the turns it started failed | Write in the session or its Slack thread |
-| The agent's budget for this month ran short | It carries on by itself once an admin raises the monthly budget, or the next month starts |
-| The session reached the [session limit](/usage-and-limits) | It carries on by itself once an admin raises the session limit |
+| The agent's budget for this month ran short | It carries on by itself once an owner raises the monthly budget, or the next month starts |
+| The session reached the [session limit](/usage-and-limits) | It carries on by itself once an owner raises the session limit |
 | The session was stopped, or waits for a person's answer | Resume the session, or answer |
 | An emergency stop paused it | Once the stop is lifted, call the agent again in the Slack thread, or resume the session |
-| The provider refuses the model connection's key or model | It carries on by itself once an admin fixes the [model connection](/run-server/self-hosting/model-connections) |
+| The provider refuses the model connection's key or model | It carries on by itself once an owner fixes the [model connection](/run-server/self-hosting/model-connections) |
 | The end date passed. It is seven days unless you name another | Ask again |
 | The person who asked can no longer use this agent or session | Someone who can asks again |
 | What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
@@ -263,7 +263,7 @@ An emergency stop of the agent, the channel, or the workspace pauses the waits s
 ### See and turn off waits
 
 - **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. Once the wait ends or is turned off, that message goes away. While an emergency stop has the wait paused, that message says so, and no new one is posted. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
-- **Web console**: **Watching** on the agent's **Conversation log** tab shows the status and end date of each wait. Expand a row to see what has come in. The same waits show under the **Watching** tab of **My sessions** (those you asked for) and as a card at the end of the session's conversation. The person who asked and the agent's admins can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
+- **Web console**: **Watching** on the agent's **Conversation log** tab shows the status and end date of each wait. Expand a row to see what has come in. The same waits show under the **Watching** tab of **My sessions** (those you asked for) and as a card at the end of the session's conversation. The person who asked, the agent's managers, the team members of its responsible team and additional teams, and workspace owners can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
 - **What turning off stops**: A turn that was queued because of that wait is canceled with it. A turn already running goes on to its end, and you are told so where you pressed. To stop that work too, stop the task. Turns a person asked for, or another wait started, are not affected.
 - **Inbox**: When work stops in a session with no Slack thread, the person who asked finds the reason under **Inbox** › **Stopped work**. It leaves the list once they press **Open session**.
 
@@ -298,7 +298,7 @@ A turn that read [posts in other channels](/integrations/slack-use#other-channel
 - **Approvals**: Only the person who first asked can answer an approval request in handed work. They are told by Slack direct message. If they have no linked Slack account, or the agent has no Slack app, the request is only on the web. What the first agent writes never counts as an approval.
 - **Questions asked back**: Only the person who first asked can answer what the other agent asks back, too. When someone else answers for them, the agent says once for each question that it waits for that person, and does not pass the answer on.
 - **Cost**: It is paid from the [monthly budget](/usage-and-limits) of the agent that does the work. If that budget is 0 or used up, the work does not start and comes straight back. If the budget runs out while the agent works, the work ends there. Either way the agent that handed it over is told why, and the reason shows on its session's screen and in a Slack thread that only company members read, without any amount.
-- **Who can see it**: Only people who can see the session or conversation that handed the work over, and can use the agent that does it. When a session made on the web or through the API hands work over, only the person who asked, workspace admins, and the admins and managing team of the agent that does it are among them. When the first one's audience narrows, this one narrows with it. The sharing of a session with handed work cannot be changed on its own.
+- **Who can see it**: Only people who can see the session or conversation that handed the work over, and can use the agent that does it. When a session made on the web or through the API hands work over, only the person who asked, workspace owners, and the managers and managing team of the agent that does it are among them. When the first one's audience narrows, this one narrows with it. The sharing of a session with handed work cannot be changed on its own.
 
 ### When it stops
 
@@ -321,7 +321,7 @@ The screens of both sessions show who was handed what, how far it is, and what t
 Unmetered (no-billing) sessions automatically pause between turns every 10,000,000 additional model tokens (fixed value; the active turn finishes cleanly) with `pause_reason: heavy_token_use`. Web chat shows "Paused because this work has used a lot of tokens. Send a message to keep going.", and an unmentioned Slack thread reply posts one reminder per pause. Metered or not, a session holding an open routine run also takes the same pause (`heavy_token_use`) between turns once the run has used its routine's max tokens per run ([Routines](/integrations/slack-use#routine)).
 
 - **Waking the session**: A human message (web, Slack mention, or personal key) wakes it (`resumed: true`). Bot mentions, agent keys, and unmentioned Slack replies only queue input; API-only sessions resume via `resume`.
-- **When session budget is reached**: If the session cost or token budget was already hit, human messages queue with `held_by: "session_limit"` instead of `resumed: true`, and `resume` returns `403 BUDGET_EXCEEDED` until an admin raises the budget in [Usage and budgets](/usage-and-limits).
+- **When session budget is reached**: If the session cost or token budget was already hit, human messages queue with `held_by: "session_limit"` instead of `resumed: true`, and `resume` returns `403 BUDGET_EXCEEDED` until an owner raises the budget in [Usage and budgets](/usage-and-limits).
 
 ## Next steps
 

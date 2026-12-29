@@ -140,7 +140,7 @@ async function savedKey(agoMs: number) {
   );
 }
 
-test("a connection is listed with its own refusals; a key saved for it, or an admin trying it again, ends its refusals and no other connection's, and trying again leaves a receipt", async () => {
+test("a connection is listed with its own refusals; a key saved for it, or an owner trying it again, ends its refusals and no other connection's, and trying again leaves a receipt", async () => {
   const userId = randomUUID();
   const workspaceId = base.scope.workspace_id;
   await db.insert(schema.users).values({
@@ -150,15 +150,15 @@ test("a connection is listed with its own refusals; a key saved for it, or an ad
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId, role: "admin" });
+    .values({ workspaceId, userId, role: "owner" });
   const owner: TeamActor = {
     principal: callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),

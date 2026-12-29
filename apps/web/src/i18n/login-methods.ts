@@ -17,6 +17,7 @@ export const loginMethodsKo = {
   "loginMethods.state.linked": "연결됨",
   "loginMethods.state.notLinked": "연결 안 됨",
   "loginMethods.state.unusable": "지금은 쓸 수 없음",
+  "loginMethods.state.none": "없음",
   "loginMethods.linkedAt": "{at}에 연결",
   "loginMethods.notLinkedHint":
     "이 로그인으로 들어오려면 계정을 연결해야 합니다.",
@@ -38,6 +39,26 @@ export const loginMethodsKo = {
     "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 연결하지 않았습니다. 그 서비스에서 로그아웃한 뒤 다시 해 보세요.",
   "loginMethods.confirm.otherAccount":
     "지금 쓰는 계정과 다른 계정으로 다시 로그인해 연결하지 않았습니다. 같은 계정으로 다시 해 보세요.",
+  "loginMethods.create": "만들기",
+  "loginMethods.create.title": "비밀번호 만들기",
+  "loginMethods.create.hint":
+    "비밀번호를 만들면 이메일 주소와 비밀번호로도 로그인할 수 있습니다.",
+  "loginMethods.create.description":
+    "본인인지 먼저 확인합니다. 새 비밀번호를 정하고 지금 쓰는 로그인 서비스에서 다시 로그인하면 만들어집니다.",
+  "loginMethods.create.label": "새 비밀번호",
+  "loginMethods.create.submit": "다시 로그인하고 만들기",
+  "loginMethods.create.done": "비밀번호를 만들었습니다.",
+  "loginMethods.create.stale":
+    "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 비밀번호를 만들지 않았습니다. 그 서비스에서 로그아웃한 뒤 다시 해 보세요.",
+  "loginMethods.create.otherAccount":
+    "지금 쓰는 계정과 다른 계정으로 다시 로그인해 비밀번호를 만들지 않았습니다. 같은 계정으로 다시 해 보세요.",
+  "loginMethods.create.domain":
+    "워크스페이스가 허용한 도메인의 계정이 아니라 비밀번호를 만들지 않았습니다.",
+  "loginMethods.create.exists": "이 계정에는 이미 비밀번호가 있습니다.",
+  "loginMethods.create.cancelled":
+    "로그인 서비스에서 로그인을 마치지 않아 비밀번호를 만들지 않았습니다.",
+  "loginMethods.create.failed":
+    "비밀번호를 만들지 못했습니다. 다시 시도하세요.",
   "loginMethods.unlink": "연결 해제",
   "loginMethods.unlinkNamed": "{name} 로그인 연결 해제",
   "loginMethods.stale":
@@ -48,8 +69,8 @@ export const loginMethodsKo = {
     "쓸 수 있는 로그인 수단이 이것뿐이라 연결을 해제할 수 없습니다.",
   "loginMethods.reason.unconfirmed":
     "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
-  "loginMethods.reason.emergencyAdmin":
-    "비상 어드민의 비밀번호는 해제할 수 없습니다. 먼저 다른 어드민을 비상 어드민으로 지정하세요.",
+  "loginMethods.reason.emergencyLogin":
+    "비밀번호 로그인이 꺼져 있는 동안 비밀번호로 들어올 수 있는 유일한 사람이라 비밀번호를 해제할 수 없습니다.",
   "loginMethods.none.title": "켜진 회사 로그인이 없습니다",
   "loginMethods.none.detail":
     "프라이머리 오너가 회사 로그인을 켜면 이 목록에 나타나고, 여기서 연결할 수 있습니다.",
@@ -61,7 +82,7 @@ export const loginMethodsKo = {
   "loginMethods.unlinkRemaining":
     "이 수단을 끊으면 남은 수단으로만 로그인할 수 있습니다. 남은 수단으로 로그인되는지 먼저 확인하세요.",
   "loginMethods.unlinkConsequence.password":
-    "비밀번호가 지워지고, 다시 정할 수 없습니다. 비밀번호로 로그인한 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다.",
+    "비밀번호가 삭제됩니다. 새 비밀번호는 워크스페이스 오너만 만들 수 있습니다. 비밀번호로 로그인한 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다.",
   "loginMethods.done.unlinked":
     "{name} 로그인을 해제했습니다. 세션 {count}개가 로그아웃됐습니다.",
   "loginMethods.done.linked":
@@ -96,6 +117,7 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.state.linked": "Connected",
   "loginMethods.state.notLinked": "Not connected",
   "loginMethods.state.unusable": "Cannot be used now",
+  "loginMethods.state.none": "None",
   "loginMethods.linkedAt": "connected {at}",
   "loginMethods.notLinkedHint": "Connect your account to sign in this way.",
   "loginMethods.link": "Connect",
@@ -116,6 +138,25 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "Your sign-in service does not confirm that you just signed in again, so nothing was connected. Log out of that service, then try again.",
   "loginMethods.confirm.otherAccount":
     "You signed in again with another account than the one you are using, so nothing was connected. Try again with the same account.",
+  "loginMethods.create": "Create",
+  "loginMethods.create.title": "Create a password",
+  "loginMethods.create.hint":
+    "Create a password to sign in with your email address too.",
+  "loginMethods.create.description":
+    "First confirm it is you. Choose a new password, then sign in again with the sign-in service you are using now, and it is created.",
+  "loginMethods.create.label": "New password",
+  "loginMethods.create.submit": "Sign in again and create",
+  "loginMethods.create.done": "Created your password.",
+  "loginMethods.create.stale":
+    "Your sign-in service does not confirm that you just signed in again, so no password was created. Log out of that service, then try again.",
+  "loginMethods.create.otherAccount":
+    "You signed in again with another account than the one you are using, so no password was created. Try again with the same account.",
+  "loginMethods.create.domain":
+    "That account is not from a domain this workspace allows, so no password was created.",
+  "loginMethods.create.exists": "This account already has a password.",
+  "loginMethods.create.cancelled":
+    "The sign-in at the service was not finished, so no password was created.",
+  "loginMethods.create.failed": "The password was not created. Try again.",
   "loginMethods.unlink": "Disconnect",
   "loginMethods.unlinkNamed": "Disconnect {name} login",
   "loginMethods.stale":
@@ -126,8 +167,8 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "This is the only way you can sign in, so it cannot be disconnected.",
   "loginMethods.reason.unconfirmed":
     "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If your original sign-in service does not say that you just signed in, connecting again does not confirm it.",
-  "loginMethods.reason.emergencyAdmin":
-    "The emergency admin keeps their password. Name another admin as emergency admin first.",
+  "loginMethods.reason.emergencyLogin":
+    "Password login is off and you are the one person who can still use a password, so it cannot be removed.",
   "loginMethods.none.title": "No company login is turned on",
   "loginMethods.none.detail":
     "When the primary owner turns on a company login, it appears in this list and you can connect it here.",
@@ -139,7 +180,7 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.unlinkRemaining":
     "Once you disconnect this method, you can sign in only with the ones that remain. Check first that you can sign in with one of them.",
   "loginMethods.unlinkConsequence.password":
-    "Your password is erased and cannot be set again. Every session signed in with the password is logged out, this one included if it is one of them.",
+    "Your password is deleted. Only a workspace owner can create a new one for themselves. Every session signed in with the password is logged out, this one included if it is one of them.",
   "loginMethods.done.unlinked":
     "Disconnected the {name} login. {count} sessions were logged out.",
   "loginMethods.done.linked":
@@ -174,6 +215,7 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.state.linked": "連携済み",
   "loginMethods.state.notLinked": "未連携",
   "loginMethods.state.unusable": "今は使用できません",
+  "loginMethods.state.none": "なし",
   "loginMethods.linkedAt": "{at} に連携",
   "loginMethods.notLinkedHint":
     "このログインで入るにはアカウントの連携が必要です。",
@@ -195,6 +237,27 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "再ログインした直後かどうかをログインサービスが知らせないため、連携しませんでした。そのサービスからログアウトして、もう一度お試しください。",
   "loginMethods.confirm.otherAccount":
     "使用中のアカウントとは別のアカウントで再ログインしたため、連携しませんでした。同じアカウントでやり直してください。",
+  "loginMethods.create": "作成",
+  "loginMethods.create.title": "パスワードを作成",
+  "loginMethods.create.hint":
+    "パスワードを作成すると、メールアドレスとパスワードでもログインできます。",
+  "loginMethods.create.description":
+    "先に本人確認をします。新しいパスワードを決め、使用中のログインサービスで再ログインすると作成されます。",
+  "loginMethods.create.label": "新しいパスワード",
+  "loginMethods.create.submit": "再ログインして作成",
+  "loginMethods.create.done": "パスワードを作成しました。",
+  "loginMethods.create.stale":
+    "再ログインした直後かどうかをログインサービスが知らせないため、パスワードを作成しませんでした。そのサービスからログアウトして、もう一度お試しください。",
+  "loginMethods.create.otherAccount":
+    "使用中のアカウントとは別のアカウントで再ログインしたため、パスワードを作成しませんでした。同じアカウントでやり直してください。",
+  "loginMethods.create.domain":
+    "ワークスペースが許可したドメインのアカウントではないため、パスワードを作成しませんでした。",
+  "loginMethods.create.exists":
+    "このアカウントにはすでにパスワードがあります。",
+  "loginMethods.create.cancelled":
+    "ログインサービスでのログインが完了しなかったため、パスワードを作成しませんでした。",
+  "loginMethods.create.failed":
+    "パスワードを作成できませんでした。もう一度お試しください。",
   "loginMethods.unlink": "連携を解除",
   "loginMethods.unlinkNamed": "{name} ログインの連携を解除",
   "loginMethods.stale":
@@ -205,8 +268,8 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "使用できるログイン方法がこれだけのため、連携を解除できません。",
   "loginMethods.reason.unconfirmed":
     "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。ただし、ログインした直後かどうかを元のログインサービスが知らせない場合は、もう一度連携しても確認されません。",
-  "loginMethods.reason.emergencyAdmin":
-    "緊急管理者のパスワードは解除できません。先に別の管理者を緊急管理者に指定してください。",
+  "loginMethods.reason.emergencyLogin":
+    "パスワードログインがオフの間、パスワードでログインできるのは自分だけなので、パスワードを解除できません。",
   "loginMethods.none.title": "有効な会社ログインがありません",
   "loginMethods.none.detail":
     "プライマリーオーナーが会社ログインを有効にすると、この一覧に表示され、ここで連携できます。",
@@ -218,7 +281,7 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.unlinkRemaining":
     "この方法の連携を解除すると、残りの方法でしかログインできません。残りの方法でログインできるか、先に確認してください。",
   "loginMethods.unlinkConsequence.password":
-    "パスワードは消去され、設定し直すことはできません。パスワードでログインしたセッションはすべてログアウトされ、現在のセッションがその一つであれば一緒にログアウトされます。",
+    "パスワードは削除されます。新しいパスワードを作成できるのはワークスペースオーナーだけです。パスワードでログインしたセッションはすべてログアウトされ、現在のセッションがその一つであれば一緒にログアウトされます。",
   "loginMethods.done.unlinked":
     "{name} ログインの連携を解除しました。セッションを {count} 件ログアウトしました。",
   "loginMethods.done.linked":

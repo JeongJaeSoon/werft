@@ -248,8 +248,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",
-  grants:
-    "actor_id service_principal_id actions resource_id audience_id scopes",
   skill_default_installs: "name",
   skill_git_sources:
     "name repository path ref last_check check_again auto_approve",

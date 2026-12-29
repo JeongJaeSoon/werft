@@ -51,8 +51,8 @@ const STEP_ACTION = {
 } as const satisfies Record<NonNullable<Step["to"]>, MessageKey>;
 
 /**
- * The overview, for whoever looks after agents: a workspace admin all of them,
- * an agent admin their own. Anyone else goes on to the inbox.
+ * The overview, for whoever looks after agents: a workspace owner all of them,
+ * an agent manager their own. Anyone else goes on to the inbox.
  */
 export function HomeScreen() {
   const { t } = useI18n();
@@ -117,7 +117,7 @@ function Overview({ admin }: { readonly admin: boolean }) {
         ? "unknown"
         : stateOf(members);
   const firstPage = sessions.data?.pages[0];
-  // An empty installation's first steps are the admins' alone.
+  // An empty installation's first steps are the owners' alone.
   const installs = useHasPermission("installation.settings.manage");
   const connections = useQuery({
     ...settingsConnectionsQuery(client, installs),
@@ -146,7 +146,7 @@ function Overview({ admin }: { readonly admin: boolean }) {
         },
       ]
     : [];
-  // Installing the GitHub App is the workspace managers' alone.
+  // Installing the GitHub App is the workspace owners' alone.
   const installsGitHub = useHasPermission("workspace.manage");
   const githubApp = useGitHubSettings(installsGitHub);
   const githubSkip = useGitHubSkip();
@@ -226,7 +226,7 @@ function Overview({ admin }: { readonly admin: boolean }) {
   // Nothing has worked yet: the first steps are all there is to look at.
   if (checklistShown && shown?.agents.length === 0)
     return <Checklist steps={steps} failure={githubSkip.failure} />;
-  const scope = admin ? {} : { relation: "administered" as const };
+  const scope = admin ? {} : { relation: "assigned" as const };
   return (
     <>
       {checklistShown ? (

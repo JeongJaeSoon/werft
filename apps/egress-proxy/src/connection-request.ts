@@ -97,7 +97,7 @@ const KEY_NOT_USED: Record<
   github_unavailable: {
     why: "no GitHub App token could be issued for this session's repositories",
     next: "ask_person",
-    who: "agent_admin",
+    who: "agent_manager",
     where: "agent_github",
   },
   access_lost: {

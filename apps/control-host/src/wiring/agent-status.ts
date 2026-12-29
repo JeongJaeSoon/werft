@@ -2,12 +2,18 @@ import {
   createPostgresAddressAskStore,
   createPostgresWerftStatusStore,
   createPostgresWorkReadStore,
+  createPostgresWorkStore,
   type Database,
   openWaitsOf,
   sessionStatusReads,
   type WerftStatusReads,
 } from "@werft-ai/db";
-import { sessionAddressAskPart, sessionStatusPart } from "@werft-ai/platform";
+import {
+  createWorkFinder,
+  findWorkPart,
+  sessionAddressAskPart,
+  sessionStatusPart,
+} from "@werft-ai/platform";
 import { egressCredentialRoutesOf } from "../api/egress/egress-credential-route.ts";
 
 type PartDeps = Parameters<typeof sessionStatusPart>[0];
@@ -55,4 +61,30 @@ export function wireAgentStatus({
       }),
     ],
   };
+}
+
+type FindingDeps = Parameters<typeof findWorkPart>[0];
+
+/**
+ * An agent's own past and present work, found by one judgment of who reads
+ * the answer: as the tool of its sessions, and what its conversations' turns
+ * call the same tool with.
+ */
+export function wireWorkFinding({
+  db,
+  events,
+  consoleOrigin,
+  ...asked
+}: Pick<FindingDeps, "authorization" | "readers"> &
+  Omit<Parameters<typeof createWorkFinder>[0], "store"> & { db: Database }) {
+  const deps = {
+    ...asked,
+    finder: createWorkFinder({
+      store: createPostgresWorkStore(db),
+      events,
+      consoleOrigin,
+    }),
+    reads: createPostgresWorkReadStore(db),
+  };
+  return { deps, part: findWorkPart(deps) };
 }

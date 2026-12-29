@@ -93,7 +93,7 @@ afterEach(async () => {
 });
 
 /**
- * A session a workspace admin started with the workspace's agent, claimed;
+ * A session a workspace owner started with the workspace's agent, claimed;
  * `channelId` is the channel its first input came from.
  */
 async function workspaceSession(channelId?: string) {
@@ -108,7 +108,7 @@ async function workspaceSession(channelId?: string) {
     .insert(agentUsage)
     .values({ agentId: release.agentId, workspaceId })
     .onConflictDoNothing();
-  const by: Caller = await person(db, workspaceId, "admin");
+  const by: Caller = await person(db, workspaceId, "owner");
   await joinFixtureTeam(db, workspaceId, by.actor?.userId ?? "");
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
     limits: { storageLimitBytes: 1e15 },
@@ -188,7 +188,7 @@ async function allowedRequest(
     workspace === null
       ? owner
       : anotherAdminAnswers
-        ? await person(db, workspace.workspaceId, "admin")
+        ? await person(db, workspace.workspaceId, "owner")
         : managingMemberAnswers
           ? await managingMember(workspace.workspaceId)
           : workspace.by;
@@ -304,7 +304,7 @@ async function allowedRequest(
       attemptId: scope.attempt_id,
     });
   };
-  // An agent admin's caller limit for everyone in the workspace, or in one
+  // An agent manager's caller limit for everyone in the workspace, or in one
   // channel, set after the session started.
   const limit = async (toolsDeny: string[], channel?: string) => {
     if (workspace === null) throw new Error("no workspace to limit");
@@ -399,7 +399,7 @@ describe("a grant judged again on /allow-check", () => {
     expect(await check("grant")).toEqual({ allowed: false });
   });
 
-  test("an admin who answered and is no longer one allows nothing", async () => {
+  test("an owner who answered and is no longer one allows nothing", async () => {
     const { by, check, grantIt } = await allowedRequest(undefined, {
       anotherAdminAnswers: true,
     });
@@ -456,13 +456,13 @@ describe("a grant judged again on /allow-check", () => {
     const promote = (caller: Caller) =>
       db
         .update(memberships)
-        .set({ role: "admin" })
+        .set({ role: "owner" })
         .where(eq(memberships.userId, caller.actor?.userId ?? ""));
     const withdrawn = [{ input_hash: HASH, outcome: "withdrawn" as const }];
     const byAnotherAdmin = { anotherAdminAnswers: true, refusedCall: true };
 
     test.each(["grant", "answer"] as const)(
-      "stands as a refusal though asked again, its giver an admin once more (%s)",
+      "stands as a refusal though asked again, its giver an owner once more (%s)",
       async (way) => {
         const { by, check, grantIt, answered, requestId } =
           await allowedRequest(undefined, byAnotherAdmin);

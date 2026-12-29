@@ -144,7 +144,7 @@ type Section = { state: string } & Record<string, unknown>;
 const NOT_TOLD: Section = {
   state: "not_told_here",
   reason:
-    "Only an admin of this agent or a workspace admin is told this, and only where they talk with you alone.",
+    "Only this agent's managers, the teams it is assigned to and workspace owners are told this, and only where they talk with you alone.",
 };
 const OUTSIDERS: Section = {
   state: "not_told_here",
@@ -178,7 +178,7 @@ const switchView = (
   const { message, who, where } = agentError(code, {
     place,
     ...(state === "off_for_workspace"
-      ? { who: "workspace_admin", where: "workspace_github" }
+      ? { who: "workspace_owner", where: "workspace_github" }
       : {}),
   });
   return { state: "off", reason: message, who, where };

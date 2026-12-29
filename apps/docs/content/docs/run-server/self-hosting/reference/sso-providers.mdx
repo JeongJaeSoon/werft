@@ -3,7 +3,7 @@ title: "SSO 공급자별 값과 이유 코드"
 description: "공급자별 입력 값과 화면의 이유 코드를 찾는다"
 pageId: "P36"
 docType: "레퍼런스"
-audience: "설치 admin"
+audience: "프라이머리 오너"
 outcome: "공급자별 입력 값과 화면의 이유 코드를 찾는다"
 ---
 
@@ -45,7 +45,7 @@ outcome: "공급자별 입력 값과 화면의 이유 코드를 찾는다"
 
 - 이름, client ID, secret 같은 다른 설정은 전처럼 바꿀 수 있다.
 - **누가 들어올 수 있나**의 규칙을 저장하려면 허용 도메인을 하나 이상 적거나 로그인 화면의 **초대받은 사람만**을 켠다. 둘 다 아니면 `400 jit_requires_domains`로 거절된다.
-- 주소를 보증하는 공급자(Okta, Keycloak 등)는 허용 도메인을 적는다. 적기 전에 구성원 목록에서 이미 들어온 member의 이메일 도메인을 본다. 이미 가입한 계정은 그대로 남지만, 허용 도메인 밖의 계정은 다음 로그인부터 거절된다(연결된 계정도 같다).
+- 주소를 보증하는 공급자(Okta, Keycloak 등)는 허용 도메인을 적는다. 적기 전에 멤버 목록에서 이미 들어온 member의 이메일 도메인을 본다. 이미 가입한 계정은 그대로 남지만, 허용 도메인 밖의 계정은 다음 로그인부터 거절된다(연결된 계정도 같다).
 - 주소를 보증하지 않는 공급자(Entra ID, 기본 설정의 OneLogin)는 허용 도메인을 적지 말고 **초대받은 사람만**을 켠다. 허용 도메인을 적으면 주소가 증명되지 않은 계정은 모두 거절되므로, 이미 연결된 계정도 로그인하지 못한다.
 
 ### 다시 로그인으로 본인 확인 [#reauth]
@@ -191,7 +191,7 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 | 연결된 계정으로 로그인됩니다 | 이 공급자 계정이 werft 사용자에 연결돼 있다 |
 | 같은 주소의 계정에 자동으로 연결되어 그 계정으로 로그인됩니다 | 연결은 없고 증명된 주소의 계정이 있다. 첫 로그인에서 그 계정에 연결된다 |
 | 같은 주소의 계정이 있지만 … 로그인되지 않습니다 | 연결은 없고, 증명된 주소의 계정에 이 공급자의 다른 계정이 이미 연결돼 있다 |
-| 새 구성원으로 가입됩니다 | **초대 없이 가입**으로 member가 된다 |
+| 새 멤버로 가입됩니다 | **초대 없이 가입**으로 member가 된다 |
 | 이 주소로 온 초대가 있어야 들어옵니다 | 계정이 없다. 초대가 있으면 그 역할로 들어온다 |
 | 허용 도메인 밖이라 거절됩니다 | 허용 도메인 밖이거나, 목록이 있는데 주소가 증명되지 않았다. 연결된 계정이어도 거절한다 |
 | 거절됩니다. … | 연결된 사용자가 꺼져 있거나, 주소가 증명되지 않았다. 초대 링크나 계정 연결로 들어온다 |
@@ -208,10 +208,9 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 | `409 REVISION_CONFLICT` | `provider_enabled` | 켜진 공급자의 client ID·인증 방식·설정 문서를 바꾸거나 지우려 했다 |
 | `409 REVISION_CONFLICT` | `last_provider` | 비밀번호 로그인이 닫힌 동안 켜진 마지막 공급자를 끄려 했다 |
 | `409 REVISION_CONFLICT` | `no_provider` | 켜진 공급자 없이 비밀번호 로그인을 닫으려 했다 |
-| `409 REVISION_CONFLICT` | `no_emergency_admin` | 비상 어드민이 없거나 비밀번호로 로그인할 수 없는데 닫으려 했다 |
-| `409 REVISION_CONFLICT` | `locks_out_actor` | 닫거나 비상 어드민을 바꾸면 요청한 프라이머리 오너가 다시 들어올 수 없다 |
-| `409 REVISION_CONFLICT` | `not_eligible` | 비상 어드민으로 고른 사람이 켜진 어드민이 아니거나 비밀번호가 없다 |
-| `409 REVISION_CONFLICT` | `emergency_admin` | 비상 어드민을 끄거나, 어드민이 아니게 바꾸거나, 그 비밀번호를 끊으려 했다 |
+| `409 REVISION_CONFLICT` | `no_password` | 프라이머리 오너에게 비밀번호가 없는데 닫으려 했거나, 닫힌 동안 비밀번호가 없는 사람에게 프라이머리 오너를 넘기려 했다 |
+| `409 REVISION_CONFLICT` | `not_eligible` | 프라이머리 오너를 넘겨받을 사람이 활성 워크스페이스 오너가 아니다 |
+| `409 REVISION_CONFLICT` | `emergency_login` | 비밀번호 로그인이 닫힌 동안 비밀번호로 들어올 수 있는 유일한 사람의 비밀번호를 끊거나, 그 사람을 비활성화·정지하거나 역할을 내리려 했다(프라이머리 오너 자신의 비활성화·정지·역할 내리기는 `primary_owner`) |
 | `409 REVISION_CONFLICT` | `last_login_method` | 쓸 수 있는 마지막 로그인 수단을 끊으려 했다 |
 | `409 REVISION_CONFLICT` | `password_login_closed` | 비밀번호 로그인이 닫힌 동안 재설정 링크를 발급하려 했다(받는 사람이 누구든) |
 | `403` | `password_login_closed` | 비밀번호 로그인이 닫힌 동안 초대를 비밀번호로 수락하려 했다 |
@@ -238,7 +237,8 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 | `refresh_login_provider_discovery` | 설정 문서 다시 읽기 |
 | `test_login_provider` | 테스트 로그인 통과 |
 | `enable_login_provider`, `disable_login_provider` | 켜기, 끄기(끊은 세션 수) |
-| `set_password_login`, `set_emergency_admin` | 비밀번호 로그인 열기·닫기, 비상 어드민 바꾸기 |
+| `set_password_login` | 비밀번호 로그인 열기·닫기 |
+| `set_emergency_admin` | 비상 로그인 담당(이전 설정) 바꾸기. 지금은 남지 않으며 앞 판의 기록에만 있다 |
 | `set_credential_lifetimes` | 로그인과 API key의 최대 수명 바꾸기 |
 | `apply_credential_lifetimes` | 만료 없는 API key에 30일 뒤 만료 주기 |
 | `link_login_method`, `unlink_login_method` | 계정 연결, 끊기. 화면에서 연결했으면 `result`의 `confirmed_with`가 본인 확인에 쓴 것(`password`, `provider`)이고, 확인을 거치지 못했으면 `null`이다. 비밀번호와 증거의 값은 남기지 않는다 |

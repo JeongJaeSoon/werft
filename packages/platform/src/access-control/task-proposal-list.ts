@@ -60,7 +60,7 @@ function itemOf(
 
 /**
  * The open proposals of the agents a signed-in person is inside: a
- * workspace manager, one of the agent's admins, or a member of its managing
+ * workspace owner, one of the agent's managers, or a member of its managing
  * team. A proposal is made of its thread, or posted in its routine's channel,
  * so it is listed only to those who may view that conversation. The routine
  * is named to those who may read it, as its own page is. A list offers a

@@ -365,7 +365,7 @@ async function managerCheck(
 
 /**
  * A version of a registered repository's skill. Content the gate passed is
- * written waiting, the pass kept with it, until a manager approves it (the
+ * written waiting, the pass kept with it, until an owner approves it (the
  * review below); content upstream went back to becomes the current version
  * again only where `repositoryVersionUsable` says so. What a write stands
  * on is read again here, under the locks every writer of it takes in this
@@ -616,7 +616,7 @@ async function registerRepositoryVersion(
   };
 
   if (existing) {
-    // What a manager rejected or archived stays out, whatever upstream holds.
+    // What an owner rejected or archived stays out, whatever upstream holds.
     if (existing.review === "rejected" || existing.archivedAt !== null) {
       await checked("withheld", existing.id);
       await sourceChecked("unchanged", existing.id);
@@ -1372,7 +1372,7 @@ export function createPostgresExtensionBundleStore(
             return { outcome: "not_approved" };
           }
           // A registered repository's version is handed to an agent anew only
-          // where a manager approved it over a pass of the gate, or it is the
+          // where an owner approved it over a pass of the gate, or it is the
           // current version a gate approved before managers did.
           if (
             mode !== "forbidden" &&

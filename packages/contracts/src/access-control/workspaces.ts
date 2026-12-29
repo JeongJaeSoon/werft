@@ -210,7 +210,7 @@ const workspaceSettingsFields = (
    * Whether an agent made from now on starts with the public package
    * registries on (`packages_enabled`). Absent is off: only a workspace made
    * with its installation has it written on, so one made before this setting,
-   * and one restored from a backup of that time, stays off until an admin
+   * and one restored from a backup of that time, stays off until an owner
    * turns it on. No agent that exists already changes with it.
    */
   new_agent_packages: z.boolean().default(false),
@@ -232,15 +232,15 @@ const workspaceSettingsFields = (
   /**
    * What agents may do in Slack channels shared with another organization.
    * `calls`: be called there and post there. `tools` and `files`: whether an
-   * agent's admins may turn each on, channel by channel; neither holds while
+   * agent's managers may turn each on, channel by channel; neither holds while
    * `calls` is off.
    */
   shared_channel_calls: z.boolean().default(true),
   shared_channel_tools: z.boolean().default(false),
   shared_channel_files: z.boolean().default(false),
   /**
-   * Whether an admin left the GitHub step out of the workspace's first steps,
-   * for every admin. It connects and disconnects nothing.
+   * Whether an owner left the GitHub step out of the workspace's first steps,
+   * for every owner. It connects and disconnects nothing.
    */
   github_setup_skipped: z.boolean().default(false),
   achievement_judge: judge.prefault({}),
@@ -407,12 +407,12 @@ export type AgentPublicWebRead = z.infer<typeof agentPublicWebReadSchema>;
  * `details.reason_code` of every refusal an emergency stop of the whole
  * workspace makes while it holds: a new session, a session's input, resume
  * or recovery decision, and the egress authorizer's answer to a call of that
- * workspace. An admin's stop, not a failure of the worker or the platform.
+ * workspace. An owner's stop, not a failure of the worker or the platform.
  */
 export const WORKSPACE_STOPPED_REASON = "workspace_stopped";
 /** What each of those refusals says. */
 export const WORKSPACE_STOPPED_MESSAGE =
-  "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again";
+  "An owner emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again";
 
 /** Why the workspace is stopped, or turned on again: required, kept in the receipt. */
 export const workspaceEmergencyStopRequestSchema = z
@@ -485,13 +485,13 @@ export const memberViewSchema = z
  * Why the caller may not do something to a member: the lower-cased error code
  * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
  * reason), or `unchanged` when it would answer 200 and change nothing. A list
- * never says `last_admin`: only two admins demoting or disabling each other at
+ * never says `last_owner`: only two owners demoting or disabling each other at
  * once reach it, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
   "primary_owner",
-  "last_admin",
+  "last_owner",
   "member_disabled",
   "account_disabled",
   "unchanged",
@@ -508,7 +508,7 @@ export const memberActionsSchema = z
   .object({
     change_role: z
       .object({
-        admin: memberVerdictSchema,
+        owner: memberVerdictSchema,
         member: memberVerdictSchema,
       })
       .strict(),
@@ -525,7 +525,7 @@ export const administeredAgentSchema = z
     name: z.string(),
     via: z.enum(ADMINISTERED_VIA_VALUES).meta({
       description:
-        "`user` when the member is the agent's admin themselves, `team` when only a team they belong to is. A member who is both is listed once, as `user`.",
+        "`user` when the member is the agent's manager themselves, `team` when only a team they belong to is. A member who is both is listed once, as `user`.",
     }),
   })
   .strict();
@@ -535,10 +535,10 @@ export const memberRowSchema = memberViewSchema
   .extend({
     primary_owner: z.boolean().exactOptional().meta({
       description:
-        "Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
+        "Whether the member is the workspace's primary owner: an owner, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
     }),
     actions: memberActionsSchema,
-    administered_agents: z.array(administeredAgentSchema).meta({
+    assigned_agents: z.array(administeredAgentSchema).meta({
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
     }),
@@ -677,11 +677,11 @@ export const setAccessResponseSchema = z
     member: memberViewSchema,
     /** Null when the state already was what was asked: nothing was written. */
     receipt_id: receiptIdSchema.nullable(),
-    agents_left_without_admin: z
+    agents_left_without_manager: z
       .array(z.object({ id: agentIdSchema, name: z.string() }).strict())
       .meta({
         description:
-          "Agents of this workspace whose managing team this disable left with no active member, so with no admin through it; empty otherwise. A disable is never refused for this: add someone active to each team.",
+          "Agents of this workspace whose managing team this disable left with no active member, so with no manager through it; empty otherwise. A disable is never refused for this: add someone active to each team.",
       }),
   })
   .strict();
