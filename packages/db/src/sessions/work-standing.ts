@@ -68,13 +68,15 @@ export const endedTurnMark = (session: Expression) => sql`(
 /**
  * Whether the work of `session`, now closed, was done by then: its last turn
  * completed, no person's stop stood, and it waited for nothing outside, whose
- * wait the close ends (`place_gone`).
+ * wait the close ends (`place_gone`). A review the server alone waited for is
+ * none of the work.
  */
 const doneWhenClosed = (id: Expression) => sql`(
   (${endedTurnMark(id)}) NOT LIKE '%:cut'
   AND NOT EXISTS (${personStop(id)})
   AND NOT EXISTS (SELECT 1 FROM agent_waits cw WHERE cw.session_id = ${id}
-    AND (cw.state <> 'ended' OR cw.end_reason = 'place_gone')))`;
+    AND (cw.state <> 'ended' OR cw.end_reason = 'place_gone')
+    AND NOT (cw.follows_reviews AND cw.note IS NULL)))`;
 
 /**
  * How a closed `session` ended, as a mark: :cancelled for one cancelled, or

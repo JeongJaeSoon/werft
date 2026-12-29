@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  type AppendEventsRequest,
   type ClaimPrincipal,
   EGRESS_TURN_STOPPED_REASON,
   type FinalizeRequest,
@@ -25,6 +26,7 @@ import type {
   EngineMessage,
   ScriptedStep,
 } from "@werft-ai/runtime-core/testing";
+import { installedRuntimes } from "@werft-ai/runtime-registry";
 
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
@@ -143,6 +145,7 @@ function harness(
   };
   const host = new WorkerHost({
     checkpoints: overrides.checkpoints ?? unwiredCheckpoints,
+    eventCodecFor: () => installedRuntimes[0]?.eventCodec,
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
     gateway,
     logger: overrides.logger ?? silent,
@@ -5061,6 +5064,118 @@ describe("WorkerHost checkpoint publishing", () => {
     ).toBe(true);
   });
 });
+
+describe("tool results larger than one request takes", () => {
+  const KB = 1024;
+  const media = (type: string, mediaType: string, bytes: number) => ({
+    type,
+    source: {
+      type: "base64",
+      media_type: mediaType,
+      data: Buffer.alloc(bytes, 7).toString("base64"),
+    },
+  });
+  const text = (id: string, bytes: number) =>
+    `${id} first\n${"x".repeat(bytes)}\n${id} last`;
+
+  test.each<[string, unknown[], string[]]>([
+    [
+      "a PDF over 128 KB",
+      [[media("document", "application/pdf", 358 * KB)]],
+      ["[PDF 358 KB]"],
+    ],
+    ["a text over 64 KB", [text("a", 70 * KB)], ["a first", "a last"]],
+    [
+      "many that fit alone and not together",
+      Array.from({ length: 12 }, (_, at) => text(`r${at}`, 12 * KB)),
+      Array.from({ length: 12 }, (_, at) => `r${at} last`),
+    ],
+  ])(
+    "%s: the turn goes to its end and the record holds each in order",
+    async (_, results, kept) => {
+      // Slow enough that what is published meanwhile goes out together.
+      const gateway = new (class extends FakeWorkerGateway {
+        override async appendEvents(request: AppendEventsRequest) {
+          await Bun.sleep(10);
+          return super.appendEvents(request);
+        }
+      })();
+      const { host } = harness(
+        [
+          { type: "await-input" },
+          ...results.map(
+            (content, at): ScriptedStep => ({
+              type: "emit",
+              message: {
+                type: "user",
+                message: {
+                  role: "user",
+                  content: [
+                    {
+                      type: "tool_result",
+                      tool_use_id: `toolu_${at}`,
+                      content,
+                    },
+                  ],
+                },
+                parent_tool_use_id: null,
+                session_id: "fake-session",
+              },
+            }),
+          ),
+          { type: "emit", message: resultMessage(uuidForTurn(1)) },
+          { type: "await-input" },
+        ],
+        { gateway },
+      );
+      gateway.enqueue("read them");
+
+      const summary = await host.runLoop();
+
+      expect(summary.outcome).toBe("idle");
+      expect(summary.turns).toMatchObject([{ status: "completed" }]);
+      const stored = gateway.events.filter(
+        ({ event }) => event === "tool_result",
+      );
+      expect(stored.map(({ data }) => data)).toMatchObject(
+        results.map((__, at) => ({ tool_use_id: `toolu_${at}` })),
+      );
+      const record = JSON.stringify(stored);
+      for (const words of kept) expect(record).toContain(words);
+    },
+  );
+});
+
+test.each([20_000, 60_000])(
+  "an answer of %i Korean letters is in the record whole, and the turn goes to its end",
+  async (length) => {
+    const answer = "빠진곳없이읽는아주긴답 ".repeat(length).slice(0, length);
+    const { gateway, host } = harness([
+      { type: "await-input" },
+      { type: "emit", message: assistantMessage(answer) },
+      { type: "emit", message: resultMessage(uuidForTurn(1)) },
+      { type: "await-input" },
+    ]);
+    gateway.enqueue("write it all");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toMatchObject([{ status: "completed" }]);
+    const parts = gateway.events.flatMap((event) =>
+      event.event === "assistant" ? [event.data] : [],
+    );
+    expect(
+      parts
+        .flatMap(({ message }) => (message as { content: unknown }).content)
+        .map((block) => (block as { text: string }).text)
+        .join(""),
+    ).toBe(answer);
+    expect(parts.map(({ continues }) => continues)).toEqual(
+      parts.map((_, at) => (at === 0 ? undefined : true)),
+    );
+    expect(parts.length).toBeGreaterThan(1);
+  },
+);
 
 describe("secrets in what the engine prints", () => {
   test("a Bash that dumps the environment and the remote leaves no secret in events", async () => {

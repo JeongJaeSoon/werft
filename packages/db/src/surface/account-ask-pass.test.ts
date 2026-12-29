@@ -30,7 +30,7 @@ import {
   noteAccountNeed,
 } from "./account-needs.ts";
 import { tellMcpRefusal } from "./mcp-refusal-notices.ts";
-import { postFootOf } from "./post-foot.ts";
+import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // A turn asked in a channel's thread that needs its person's own account
@@ -196,7 +196,17 @@ async function threadSession(asked: Asked = {}) {
 }
 type Session = Awaited<ReturnType<typeof threadSession>>;
 
-const needs = () => createPostgresAccountNeedStore(db);
+const needs = () => {
+  const store = createPostgresAccountNeedStore(db);
+  return {
+    ...store,
+    note: (
+      call: Omit<Parameters<typeof store.note>[0], "answeredRest"> & {
+        answeredRest?: boolean;
+      },
+    ) => store.note({ answeredRest: false, ...call }),
+  };
+};
 const store = () => createPostgresAccountAskPassStore(db);
 const need = (of: Session, serverId = LINEAR) =>
   noteAccountNeed(db, { sessionId: of.sessionId, turn: 1, serverId });
@@ -757,20 +767,14 @@ describe("when a need is taken up", () => {
     const due = await dueOne();
     expect(await store().standing(due)).toEqual({
       place: "internal",
-      guests: "unknown",
-      reviewAll: false,
       askable: true,
       connected: false,
       chosen: null,
     });
     await connect();
-    await run(
-      `UPDATE workspaces SET settings = '{"personal_mcp_review_all": true}'`,
-    );
     await run("UPDATE surface_bindings SET external_shared = true");
     expect(await store().standing(due)).toMatchObject({
       place: "external",
-      reviewAll: true,
       connected: true,
     });
   });
@@ -846,44 +850,206 @@ describe("what a person chose in the thread before", () => {
 
 describe("the line under the turn's answer", () => {
   const foot = async (id: string) => (await postFootOf(db, id))?.asked ?? null;
-
-  test("says its person was asked, and once they declined that the work stopped", async () => {
-    const of = await threadSession();
-    await need(of);
-    const reply = await answered(of);
-    expect(await foot(reply)).toBeNull();
-    const { id } = await dueOne();
-    await store().opened(id, ["allow", "review", "decline"]);
-    expect(await foot(reply)).toEqual({
-      slackUserId: "U0MINJI",
-      declined: false,
-      servers: ["linear"],
-    });
-    const settle = async () =>
-      (await run("SELECT settle_state FROM slack_outbox")).rows;
-    expect(await settle()).toEqual([{ settle_state: "due" }]);
-
-    await run("UPDATE slack_outbox SET settle_state = NULL");
-    await run(
-      "UPDATE mcp_account_asks SET state = 'chosen', chosen = 'decline', remember = false, chosen_at = now()",
+  /** What the line says now, having gone out saying it waits. */
+  const state = async (id: string) => (await foot(id))?.state ?? null;
+  const settled = () =>
+    run(
+      "UPDATE slack_outbox SET status = 'sent', slack_ts = '1700000000.000300', settle_state = NULL WHERE kind = 'reply'",
     );
-    await store().done(id);
-    expect((await foot(reply))?.declined).toBe(true);
-    expect(await settle()).toEqual([{ settle_state: "due" }]);
+  const dueAgain = async () =>
+    (await run("SELECT settle_state FROM slack_outbox WHERE kind = 'reply'"))
+      .rows[0]?.settle_state;
+  const POST = JSON.stringify({
+    team_id: "T0ACME",
+    channel_id: "C0ROOM",
+    ts: "1700000000.000200",
   });
 
-  test("still says they were asked once they allowed it", async () => {
-    const { reply } = await chose("allow");
-    expect((await foot(reply))?.declined).toBe(false);
+  /**
+   * MINJI's own session in the thread, whose turn does what they allowed;
+   * `posts` is where its answer to the thread got to.
+   */
+  async function ownTurn(
+    id: string,
+    turn: { status: string; endedAgo?: string },
+    posts?: { status: string; code?: string },
+  ) {
+    const sessionId = crypto.randomUUID();
+    await db.transaction((tx) =>
+      attachAskedSession(tx, { askId: id, sessionId, userId: MINJI }),
+    );
+    await run(
+      `INSERT INTO turns (session_id, sequence, message, status, slack_message, ended_at)
+       VALUES ($1, 1, 'mine', $2, $3::jsonb, now() - $4::interval)`,
+      [sessionId, turn.status, POST, turn.endedAgo ?? null],
+    );
+    if (posts !== undefined) {
+      await run(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, session_id, body, dedupe_key, sources_turn, status, error_code)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, 'thread_post', 'C0ROOM', $5, $6, '{"text":"3 pm."}'::jsonb, gen_random_uuid()::text, 1, $7, $8)`,
+        [
+          WORKSPACE,
+          AGENT,
+          crypto.randomUUID(),
+          INSTALL,
+          THREAD,
+          sessionId,
+          posts.status,
+          posts.code ?? null,
+        ],
+      );
+    }
+    return sessionId;
+  }
+
+  test("says from the first that the work waits for its person, and names no server", async () => {
+    const of = await threadSession();
+    await needs().note({ ...of, server: "linear" });
+    const reply = await answered(of);
+    const waiting = {
+      slackUserId: "U0MINJI",
+      state: "waiting",
+      alone: true,
+    } as const;
+    expect(await foot(reply)).toEqual(waiting);
+    const { id } = await dueOne();
+    await store().opened(id, ["review", "decline"]);
+    expect(await foot(reply)).toEqual(waiting);
+    expect(JSON.stringify(await postFootOf(db, reply))).not.toContain("linear");
+    expect(await dueAgain()).toBe("due");
   });
 
-  test("says nothing of a need nobody was asked about, or done as chosen before", async () => {
+  test("stands under words that answer the rest of what was asked", async () => {
+    const of = await threadSession();
+    await needs().note({ ...of, server: "linear", answeredRest: true });
+    const reply = await answered(of);
+    expect(await foot(reply)).toMatchObject({ state: "waiting", alone: false });
+    // Said again in the turn, the last word holds; a refused call says none.
+    const other = await threadSession({ thread: "1700000000.000900" });
+    await needs().note({ ...other, server: "linear" });
+    await need(other);
+    expect(await foot(await answered(other))).toMatchObject({ alone: true });
+  });
+
+  test("of a call that was refused stands under the answer the turn wrote", async () => {
     const of = await threadSession();
     await need(of);
+    expect(await foot(await answered(of))).toMatchObject({
+      state: "waiting",
+      alone: false,
+    });
+  });
+
+  test.each([
+    [
+      "they chose not to",
+      "state = 'chosen', chosen = 'decline', remember = false, chosen_at = now()",
+    ],
+    [
+      "nobody chose in time",
+      "opened_at = now() - interval '2 days', expires_at = now() - interval '1 day'",
+    ],
+    ["nobody was asked after all", "state = 'dropped'"],
+  ])("says the work stopped once %s, and is drawn again", async (_why, set) => {
+    const of = await threadSession();
+    await needs().note({ ...of, server: "linear" });
     const reply = await answered(of);
-    const { id } = await dueOne();
-    await store().asBefore(id, "allow");
+    await store().opened((await dueOne()).id, ["review", "decline"]);
+    expect(await state(reply)).toBe("waiting");
+    await settled();
+    expect(await markFeetDue(db)).toBe(0);
+
+    await run(`UPDATE mcp_account_asks SET ${set}`);
+    expect(await state(reply)).toBe("stopped");
+    expect(await markFeetDue(db)).toBe(1);
+    expect(await dueAgain()).toBe("due");
+  });
+
+  test.each([
+    ["is at work", { status: "running" }, undefined, "waiting"],
+    [
+      "ended, its answer on its way",
+      { status: "completed", endedAgo: "0" },
+      { status: "pending" },
+      "waiting",
+    ],
+    [
+      "failed just now",
+      { status: "failed", endedAgo: "10 seconds" },
+      undefined,
+      "waiting",
+    ],
+    [
+      "ended with its answer in the thread",
+      { status: "completed", endedAgo: "0" },
+      { status: "sent" },
+      "done",
+    ],
+    [
+      "posted what Slack never confirmed",
+      { status: "completed", endedAgo: "0" },
+      { status: "uncertain", code: "lease_expired" },
+      "done",
+    ],
+    [
+      "ended with its answer not posted",
+      { status: "completed", endedAgo: "0" },
+      undefined,
+      "stopped",
+    ],
+    [
+      "ended with its post refused",
+      { status: "completed", endedAgo: "0" },
+      { status: "failed", code: "channel_not_found" },
+      "stopped",
+    ],
+    [
+      "was stopped",
+      { status: "interrupted", endedAgo: "0" },
+      undefined,
+      "stopped",
+    ],
+    [
+      "failed and was not taken up again",
+      { status: "failed", endedAgo: "2 minutes" },
+      undefined,
+      "stopped",
+    ],
+  ] as const)(
+    "while their own session %s",
+    async (_how, turn, posts, expected) => {
+      const { id, reply } = await chose("review");
+      await run("UPDATE mcp_account_asks SET answered_rest = false");
+      expect(await state(reply)).toBe("waiting");
+      await settled();
+      await ownTurn(id, turn, posts);
+      expect(await state(reply)).toBe(expected);
+      expect(await markFeetDue(db)).toBe(expected === "waiting" ? 0 : 1);
+    },
+  );
+
+  test("goes from under words that stay once the answer is in the thread", async () => {
+    const { id, reply } = await chose("review");
+    await ownTurn(
+      id,
+      { status: "completed", endedAgo: "0" },
+      { status: "sent" },
+    );
     expect(await foot(reply)).toBeNull();
+  });
+
+  test("waits no more once the same was asked again in the thread", async () => {
+    const of = await threadSession();
+    await needs().note({ ...of, server: "linear" });
+    const reply = await answered(of);
+    await store().opened((await dueOne()).id, ["review", "decline"]);
+    await run(
+      "UPDATE mcp_account_asks SET opened_at = opened_at - interval '1 minute'",
+    );
+    const later = await threadSession();
+    await needs().note({ ...later, server: "linear" });
+    expect(await state(reply)).toBe("done");
+    expect(await state(await answered(later))).toBe("waiting");
   });
 });
 
@@ -910,28 +1076,29 @@ describe("doing what was chosen", () => {
     expect(await store().undone(10)).toEqual([]);
 
     const again = await chose("review", {}, CALENDAR);
-    expect((await store().chosen(again.id))?.attached).toEqual({
-      sessionId,
-      postMode: "allow",
-    });
+    expect((await store().chosen(again.id))?.attached).toEqual({ sessionId });
   });
 
-  test("attaches the new session to the thread, for that person, once", async () => {
-    const { id } = await chose("review");
-    const sessionId = await attach(id);
-    expect(
-      (await run("SELECT * FROM thread_personal_sessions")).rows,
-    ).toMatchObject([
-      {
-        session_id: sessionId,
-        channel_id: "C0ROOM",
-        thread_ts: THREAD,
-        requester_user_id: MINJI,
-        post_mode: "review",
-      },
-    ]);
-    await expect(attach(id)).rejects.toThrow("opens no session");
-  });
+  // `allow` is what an earlier release's card offered besides.
+  test.each(["allow", "review"] as const)(
+    "attaches the new session to the thread, for that person, once, to post after review (%s)",
+    async (choice) => {
+      const { id } = await chose(choice);
+      const sessionId = await attach(id);
+      expect(
+        (await run("SELECT * FROM thread_personal_sessions")).rows,
+      ).toMatchObject([
+        {
+          session_id: sessionId,
+          channel_id: "C0ROOM",
+          thread_ts: THREAD,
+          requester_user_id: MINJI,
+          post_mode: "review",
+        },
+      ]);
+      await expect(attach(id)).rejects.toThrow("opens no session");
+    },
+  );
 
   test("a second question of theirs in the thread opens no second session", async () => {
     await attach((await chose("allow")).id);

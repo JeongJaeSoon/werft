@@ -4,8 +4,9 @@
  * `wire-values.ts`, and forms of known keys that the package takes only at
  * their full length or before certain characters.
  *
- * A rule of class `guess` here is for logs alone (`secret-filter.ts`), but for
- * the last one: it hides more than a person reading an answer should lose.
+ * A rule of class `guess` here is for logs alone: it hides more than a person
+ * reading an answer should lose. `secret-filter.ts` says where the others are
+ * for: `generic-described-value` and `generic-id-value`.
  *
  * The patterns are read as Go reads them, without lookaround. A value or a
  * name starts after anything but a letter or a digit. `\b` is not that: `_`
@@ -56,6 +57,23 @@ const IN_PROSE = [
   `^${REFERENCE}`,
   ADDRESS,
 ];
+// The query of an address: the package's rule ends the value at its `&`.
+const IN_QUERY = "^[\\w-]+=[^&=]*(?:&[\\w.-]+=[^&=]*)+$";
+const OWN_SETTING = "^(?:[A-Z][0-9A-Z_]*|[a-z][0-9a-z_.-]*)(?::$|=[^=])";
+
+// Several of a secret, one of them by its number, or whose it is:
+// `passwords`, `API_KEY_STAGING`, `Password (staging)`, `Token for staging`.
+const WHOSE =
+  "s?(?:[0-9]{1,3}|[_-][0-9A-Za-z_-]{1,30})?[\"'`*]{0,3}(?:[ \\t]*\\([^()\\n]{1,60}\\)|[ \\t]*\\[[^\\]\\n]{1,40}\\]|,?[ \\t]+(?:for|of|in|on|[#–—-])[^:：=(){}<>|;\\n]{1,40}|[ \\t]+[0-9]{1,3})?";
+/** What stands before `tokens` that a model reads, writes or is billed for. */
+export const MODEL_TOKENS =
+  "(?:input|output|prompt|completion|reasoning|thinking|cached?|used|max|min|total|num|remaining|budget)";
+// What a setting tells of a secret beside its value: `token_type`.
+const OF_A_SECRET =
+  "(?:ids?|names?|types?|kinds?|counts?|limits?|sizes?|length|budget|usage|urls?|uris?|endpoint|hosts?|allow_?list|paths?|files?|dir|refs?|prefix|header|field|version|status|state|policy|scopes?|user|agent|hash|digest|expir[a-z]+|ttl|at)";
+// What an item of a list starts with: `-`, `•`, `1.`, `(1)`, `a)`, `[ ]`.
+const LIST_MARK =
+  "(?:(?:[-*+>•·‣–—→]|[0-9]{1,3}[.)]|\\([0-9A-Za-z]{1,3}\\)|[A-Za-z][.)]|[①-⑳]|\\[[ xX]?\\])[ \\t]+){0,2}";
 
 // A token is a prefix and 32 random bytes in base64url. A short lowercase word
 // and `_` is one whatever the word, so a version hides what a later one makes.
@@ -200,8 +218,7 @@ const RULES: readonly Rule[] = [
     // written in a command (`printf "a: b\npassword: value\n"`).
     regex: `(?i)${SECRET_NAME}${NAMES}${OPENS}(${WORD_CHARACTER}{6,})`,
     except: IN_PROSE,
-    // The query of an address: the package's rule ends the value at its `&`.
-    exceptAround: "^[\\w-]+=[^&=]*(?:&[\\w.-]+=[^&=]*)+$",
+    exceptAround: IN_QUERY,
   },
   {
     id: "inline-header",
@@ -262,11 +279,20 @@ const RULES: readonly Rule[] = [
     ],
     regex: `(?i)(?:${SECRET_NAME}"?[ \\t]*:[ \\t]*[|>][+-]?[ \\t]*\\r?\\n((?:[ \\t]+[^\\s]+[ \\t]*(?:\\r?\\n|\\z))+)|(?:authorization|cookie|${SECRET_NAME})${NAMES}(?:\\*\\*)?${LINES}(?:(?:[>*+-]|[0-9]{1,9}[.)])[ \\t]+)?${OPENS}([^\\s"'\`]{6,})["'\`*]{0,5}[ \\t]*(?:\\r?\\n|\\z))`,
     // Words, or a setting of its own.
-    except: [
-      `^[^0-9A-Za-z]*${WORDS.slice(1)}`,
-      `^${REFERENCE}`,
-      "^(?:[A-Z][0-9A-Z_]*|[a-z][0-9a-z_.-]*)(?::$|=[^=])",
-    ],
+    except: [`^[^0-9A-Za-z]*${WORDS.slice(1)}`, `^${REFERENCE}`, OWN_SETTING],
+  },
+  {
+    // The filter drops a finding of gitleaks' `generic-api-key` for one in its
+    // place of any rule that is not called generic. A file is refused by that one.
+    id: "generic-described-value",
+    description:
+      "One word behind a secret name that says whose, or a list mark",
+    class: "guess",
+    keywords: ["token", "secret", "password", "credential", "key"],
+    regex: `(?i)[\\w-]*${SECRET_NAME}${WHOSE}["'\`*_)\\]]{0,4}[ \\t]*[:：=][ \\t]*${LIST_MARK}${OPENS}(${WORD_CHARACTER}{6,})`,
+    except: [...IN_PROSE, OWN_SETTING],
+    // What a model counts, and what a name says of a secret beside its value.
+    exceptAround: `${IN_QUERY}|(?i)^[\\w-]*(?:${MODEL_TOKENS}[_-]?tokens?|tokens?.*[:：=][^0-9A-Za-z]*[0-9][0-9.,_/]*[a-z%]{0,3}[^0-9A-Za-z]*$|${SECRET_NAME}s?[_-](?:[0-9a-z]+[_-])*${OF_A_SECRET}["'\`*_)\\]]{0,4}[ \\t]*[:：=]|[^:：=]*(?:[^A-Za-z:：=]ids?["'\`*_)\\]]{0,4}[ \\t]*[:：=]|:(?:[:-]|//)\\S))`,
   },
   {
     id: "log-url-login",
@@ -304,7 +330,6 @@ const RULES: readonly Rule[] = [
     ],
     regex:
       "(?i)[\\w.-]{0,50}?(?:access|auth|api|credential|creds|key|passw(?:or)?d|secret|token)[ \\t\\w.-]{0,20}[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:[\\x60'\"\\s;]|\\\\[nr]|$)",
-    entropy: 3.5,
     exceptAround:
       "(?i)(?:access(?:ibility|or)|(?:access|credentials?)[_.-]?id|random[_.-]?access|api[_.-]?(?:id|name|version)|rapid|capital|author|(?:bucket|foreign|hot|idx|natural|primary|pub(?:lic)?|schema|sequence)[_.-]?key|turkey|key[_.-]?(?:alias|board|code|frame|id|length|mesh|name|pair|press(?:ed)?|ring|selector|signature|size|stone|storetype|word|up|down|left|right)|key[_.-]?vault[_.-]?(?:id|name)|monkey|keying|secret[_.-]?(?:length|name|size)|UserSecretsId|(?:csrf|public)[_.-]?token|(?:api|credentials|token)[_.-]?(?:endpoint|ur[il])|(?:key|token)[_.-]?file)",
   },

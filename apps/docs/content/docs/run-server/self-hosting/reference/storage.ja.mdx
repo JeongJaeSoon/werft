@@ -69,7 +69,7 @@ worker は checkpoint ごとに `out/` 配下の通常ファイルを索引し�
 - **preflight**: scheduler は初回の pass と設定変更時に、確認用の volume で XFS のバイト容量と `EXECUTION_WORKSPACE_QUOTA_INODES` を検証し、非対応の環境では起動を拒否します。その場合も、ディスクを空けるため `reclaimWorkspaces` は一度実行します。通れば `DOCKER_HOST` などのハッシュをマーカーファイル `<SCHEDULER_STATUS_FILE>.quota-verified` に残します。そのパスは pass に `SCHEDULER_QUOTA_PREFLIGHT_MARKER` で渡されます。
 - **カーネル強制を切る**: `EXECUTION_WORKSPACE_QUOTA=off` を明示します。worker が定期的に計測して超過した turn を止め、`WORKSPACE_ENFORCE` とは関係ありません。
 - **inode 上限とイメージ検査**: 短命の helper コンテナ（`WORKER_IMAGE`、`CAP_SYS_ADMIN`・`MKNOD`、`NetworkMode none`、read-only rootfs）が `xfs_quota` で project `ihard`/`isoft` を設定し、`ISOLATION_CONTRACT` の指紋に反映します。`/workspace` 以外に `VOLUME` を宣言したイメージは `ImageVolumeError` で拒否します。
-- **復元に必要な空き**: セッションのディスクは `1024` MiB 以上が必要です。復元は bundle 連鎖 `B`（最大 `256` MiB）、untracked ファイル `U`（`checkpoint_workspace_limit_bytes` 以内、既定 `10` GiB。`256` MiB を超えるファイルは `256` MiB に分割）、workspace `.git`（`W≈B`）、instructions オブジェクト `I`、作業ツリー `T` を順に使います。リモートの履歴は `B` に入らず復元時にもう一度取得するため、下の表のすべての段階に履歴の大きさ `R` を足してディスクを決めます。
+- **復元に必要な空き**: セッションのディスクは `1024` MiB 以上が必要です。復元は bundle 連鎖 `B`（最大 `256` MiB）、untracked ファイル `U`（`checkpoint_workspace_limit_bytes` 以内、既定 `10` GiB。`256` MiB を超えるファイルは `256` MiB に分割）、workspace `.git`（`W≈B`）、instructions オブジェクト `I`、作業ツリー `T` を順に使います。リポジトリを選んで開いたセッションでは、そのリポジトリのリモートの履歴は `B` に入らず復元時にもう一度取得するため、下の表のすべての段階に履歴の大きさ `R` を足してディスクを決めます。途中で付けたリポジトリでブランチを作って作業すると、そのリポジトリの履歴は `B` に入ります。
 - **保存上限とディスクの大きさ**: `checkpoint_workspace_limit_bytes` の既定 `10` GiB は、既定のセッションのディスク（`4096` MiB）より大きい値です。そのため既定の構成ではディスクが先に埋まって書き込みが `ENOSPC` で失敗し、この値だけを上げても変わりません。ディスク（`EXECUTION_WORKSPACE_QUOTA_MB`、`worker.workspace.quotaMb`）も増やします。`U` がディスクから `2B + T + 256` MiB を引いた値を超えると、保存はできても復元の空きが足りません。オーナーが変えた値は、保存が止まっていたセッションにも次の保存から適用されます。
 
 | 段階 | 同時占有 | 最大サイズ |
@@ -119,7 +119,7 @@ API key で呼ぶ削除 API はありません。内容が削除される方法�
 | 別のエージェントに任せた仕事とやり取りした文（`agent_handoffs`・`handoff_messages`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時と会話の削除時に、文だけ | なし |
 | チャンネル要約（`channel_summaries` 等） | PostgreSQL | 現行版は無期限、旧版は `7` 日 | reconciler・出典削除/編集・会話の削除 | なし |
 | 会話ターンキュー（`conversation_turn_queue`） | PostgreSQL | 待機中は暗号化保管（効果待ち最大 `60` 分、終了 `10` 分後整理） | sweep | なし |
-| 会話スレッドのエンジン台帳（`conversation_topic_sessions`） | PostgreSQL | スレッドの最後のターンから `10` 分。ターンとランタイムの id、読んだメッセージの位置だけを置き、本文は置かない | reconciler・会話の削除 | なし |
+| 会話スレッドのエンジン台帳（`conversation_topic_sessions`） | PostgreSQL | スレッドの最後のターンから `10` 分。ターンとランタイムの id、読んだメッセージの位置、読めなかった作業のセッション id と作成時刻、最初のターンを渡した時刻を置き、本文は置かない | reconciler・会話の削除 | なし |
 | Slack 送信行（`slack_outbox`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時、会話の削除時は本文のみ | なし |
 | 非表示の会話と依頼（`hidden_conversations`・`hidden_sessions`・`conversation_hide_requests`、内容なし） | PostgreSQL | 無期限（元に戻すと非表示の行は削除） | 元に戻したとき | なし |
 | Web DM・ターン詳細 Slack 本文キャッシュ | API メモリ | `30` 秒（最大 `1,000` スレッド） | 期限・LRU・API 再起動 | なし |

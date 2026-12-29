@@ -12,7 +12,7 @@ export function outboundUnder(
   policy: NetworkPolicy,
   request: PinnedRequest = createProviderRequest(),
 ): OutboundHttp {
-  return async ({ url, method, headers, body, timeoutMs }) => {
+  return async ({ url, method, headers, body, timeoutMs, maxBodyBytes }) => {
     try {
       return await request(
         url,
@@ -21,6 +21,7 @@ export function outboundUnder(
           ...(headers ? { headers } : {}),
           ...(body === undefined ? {} : { body }),
           ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          ...(maxBodyBytes === undefined ? {} : { maxBodyBytes }),
         },
         policy,
       );

@@ -42,9 +42,7 @@ export function wireLookAroundTargetReader(
 export function werftMcpStores(
   reads: SlackTimeZoneDeps & {
     logger: StructuredLogger;
-    access: Pick<WerftMcpPartDeps, "authorization"> & {
-      channelGuests: WerftMcpPartDeps["channels"]["guests"];
-    };
+    access: Pick<WerftMcpPartDeps, "authorization">;
   },
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
@@ -57,7 +55,7 @@ export function werftMcpStores(
   return {
     ...files,
     authorization: access.authorization,
-    channels: { sharing, guests: access.channelGuests },
+    channels: { sharing },
     ...wireWerftMcpStores(db),
     waitReader: waitReaderOf(db, github, tools),
     waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf(reads)),

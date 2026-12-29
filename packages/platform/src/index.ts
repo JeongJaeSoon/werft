@@ -146,6 +146,7 @@ export * from "./surface/ports/code-channel-store.ts";
 export * from "./surface/ports/session-link-store.ts";
 export * from "./surface/ports/thread-conversation-readable.ts";
 export * from "./surface/ports/thread-personal-session-store.ts";
+export * from "./surface/asked-language.ts";
 export * from "./surface/own-account-work.ts";
 export * from "./surface/ports/account-ask-pass-store.ts";
 export * from "./surface/surface-binding-service.ts";
@@ -296,6 +297,7 @@ export * from "./waits/ports/session-restart-store.ts";
 export * from "./waits/ports/wait-arm-store.ts";
 export * from "./waits/ports/wait-author-store.ts";
 export * from "./waits/ports/wait-list-store.ts";
+export * from "./waits/follow-reviews.ts";
 export * from "./waits/session-restarts.ts";
 export * from "./waits/wait-end.ts";
 export * from "./waits/wait-github-read.ts";
@@ -434,6 +436,7 @@ export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
 export * from "./access-control/ports/workspace-settings.ts";
 export * from "./access-control/workspace-emergency-stop.ts";
 export { messageOf } from "./scheduler/pass-context.ts";
+export * from "./outside-image.ts";
 export * from "./token-hash.ts";
 export { payloadHash } from "./payload-hash.ts";
 export { delay, startPolling } from "./polling.ts";
@@ -615,12 +618,19 @@ export {
 export * from "./extensions/ports/workspace-mcp-store.ts";
 export * from "./extensions/mcp/account-choice.ts";
 export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
+export type { GivenMcpConfirm } from "./workers/mcp-egress/mcp-confirm.ts";
+export {
+  mcpChoiceMismatch,
+  mcpChoiceReach,
+  mcpConfirmOf,
+  mcpConfirmViewOf,
+  type StoredMcpConfirm,
+} from "./sessions/mcp-confirm.ts";
 export * from "./workers/mcp-egress/refusal-told.ts";
 export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
-export * from "./extensions/mcp/post-mode.ts";
 export {
   mcpServerNeed,
   workspaceMcpServerShapeProblem,

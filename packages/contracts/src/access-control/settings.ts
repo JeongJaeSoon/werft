@@ -61,13 +61,6 @@ export const WORKSPACE_SETTINGS = defineSettings({
     receipt: "set_web_fetch_preflight",
     move: { file: true },
   },
-  personal_mcp_review_all: {
-    ...kept("personal_mcp_review_all"),
-    change: "workspace.manage",
-    applies: "next_call",
-    receipt: "set_personal_mcp_review_all",
-    move: { file: true },
-  },
   channel_history_days: {
     ...kept("channel_history_days"),
     change: "workspace.manage",

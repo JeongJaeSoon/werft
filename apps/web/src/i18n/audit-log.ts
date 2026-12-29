@@ -92,6 +92,8 @@ export const auditLogKo = {
   "auditLog.refusal.justification_required": "사유를 적지 않음",
   "auditLog.refusal.self_approval": "세션을 시작한 키로 승인하려 함",
   "auditLog.refusal.member_approval_only": "멤버만 할 수 있는 승인",
+  "auditLog.refusal.lasting_choice":
+    "연결한 계정을 관리하는 사람만 할 수 있는 늘 허용",
   "auditLog.refusal.code_channel_only":
     "코드 채널에 있는 사람만 할 수 있는 승인",
   "auditLog.refusal.private_channel_key":
@@ -253,6 +255,8 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
     "Approval with the key that started the session",
   "auditLog.refusal.member_approval_only":
     "Only a member can give this approval",
+  "auditLog.refusal.lasting_choice":
+    "Only whoever manages the connected account can always allow",
   "auditLog.refusal.code_channel_only":
     "Only someone in the code channel can give this approval",
   "auditLog.refusal.private_channel_key":
@@ -416,6 +420,8 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.justification_required": "理由が未記入",
   "auditLog.refusal.self_approval": "セッションを開始したキーによる承認",
   "auditLog.refusal.member_approval_only": "メンバーだけができる承認",
+  "auditLog.refusal.lasting_choice":
+    "連携アカウントを管理する人だけができる「常に許可」",
   "auditLog.refusal.code_channel_only":
     "コードチャンネルの参加者だけができる承認",
   "auditLog.refusal.private_channel_key":

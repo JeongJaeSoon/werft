@@ -30,7 +30,9 @@ scripts/test-ops.sh start
 
 `stop` removes the api, slack, scheduler, reconciler, maintenance, and worker containers and networks and keeps the DB and workspace volumes. `start` brings up the release recorded in `current.json` and waits for healthchecks.
 
-On an already deployed host, `deploy` is rejected. If `pending.json` remains, `start` is rejected too: run `upgrade` again with the same release file to clear it. On a LocalStack test installation, `start` is also rejected in any folder other than the one the installation was started from, because it would recreate LocalStack and lose its objects. Run it in the folder the error names. To give up the saved sessions and move to another folder, run `stop` and then `start` in the new folder.
+If you run `docker compose down` and `up` by hand instead, a model server or an MCP server on a private address can be unreachable for up to 5 minutes. This happens when that server got an address an earlier container had. `start` clears the addresses of the earlier containers first, so there is no wait.
+
+On an already deployed host, `deploy` is rejected. If `pending.json` remains, `start` is rejected too: run `upgrade` again with the same release file to clear it. On a LocalStack test installation, `start` and `reseed` are also rejected in any folder other than the one the installation was started from, because they would recreate LocalStack and lose its objects. Run them in the folder the error names. To give up the saved sessions and move to another folder, run `stop` and then `start` in the new folder.
 
 After a host reboot, containers with `restart: unless-stopped` start automatically with Docker. If you stopped them first, bring them up with `start`. LocalStack test installations keep objects in memory and lose them on a restart. To keep session context, follow the [planned restart procedure](/run-server/self-hosting/try-locally#자주-막히는-곳).
 

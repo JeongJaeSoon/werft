@@ -4,6 +4,7 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
+import { checkedAside } from "@werft-ai/system";
 import {
   ASKED_IN_TASK,
   type GivingDeps,
@@ -211,7 +212,9 @@ export function createConversationHandoffTools(deps: {
       return {
         outcome: "answered",
         // The net a session's call passes under in the built-in server.
-        text: maskSecrets(answered.content.map(({ text }) => text).join("\n")),
+        text: await checkedAside(() =>
+          maskSecrets(answered.content.map(({ text }) => text).join("\n")),
+        ),
         is_error: answered.isError === true,
       };
     },

@@ -19,8 +19,14 @@ export type OutputLine =
       readonly runs: readonly OutputRun[];
       readonly diff?: "file" | "meta" | "place" | "added" | "removed";
     }
-  /** The record left this many characters out here. */
-  | { readonly kind: "cut"; readonly characters: number };
+  | OutputCut;
+
+/** The record left this many characters out here, of `total` when it says. */
+export interface OutputCut {
+  readonly kind: "cut";
+  readonly characters: number;
+  readonly total: number | null;
+}
 
 export interface Output {
   /** What `Exit code N` on the first line said. */
@@ -34,7 +40,7 @@ export interface Output {
 
 const ESC = String.fromCharCode(27);
 const ANSI = new RegExp(`${ESC}\\[([0-9;]*)([A-Za-z])`, "g");
-const CUT = /^\.{3} \[(\d+) characters truncated\] \.{3}$/;
+const CUT = /^\.{3} \[(\d+)(?: of (\d+))? characters truncated\] \.{3}$/;
 const TIME =
   /^(\[?\d{4}-\d\d-\d\d[T ][\d:.,]+(?:Z|[+-]\d\d:?\d\d)?\]?|\[?\d\d:\d\d:\d\d(?:[.,]\d+)?\]?)/;
 const LEVEL = /\b(?:(ERROR|FATAL|FAIL(?:ED)?)|(WARN(?:ING)?))\b/;
@@ -199,7 +205,12 @@ export function readOutput(text: string): Output {
     lines: lines.map((line, index): OutputLine => {
       const plain = bare[index] ?? "";
       const cut = CUT.exec(plain.trim());
-      if (cut) return { kind: "cut", characters: Number(cut[1]) };
+      if (cut)
+        return {
+          kind: "cut",
+          characters: Number(cut[1]),
+          total: cut[2] === undefined ? null : Number(cut[2]),
+        };
       if (pretty !== null) return { kind: "text", runs: jsonRuns(line) };
       if (numbered) {
         const number = /^\s*\d+(→|\t)/.exec(line)?.[0] ?? "";

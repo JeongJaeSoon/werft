@@ -17,6 +17,26 @@ export const requestsKo = {
   "request.rule.startingWith": "앞부분이 {start}인 명령",
   "request.rule.command": "{command} 명령",
   "request.rule.within": "{tool}({within})",
+  "request.confirm.asks": "MCP 서버 {server}의 확인 요청",
+  "request.confirm.account": "계정",
+  "request.confirm.account.workspace": "워크스페이스 계정",
+  "request.confirm.account.agent": "에이전트 계정",
+  "request.confirm.account.user": "개인 계정",
+  "request.confirm.reach.workspace":
+    "늘 허용하면 이 계정을 쓰는 모든 에이전트에 적용됩니다.",
+  "request.confirm.reach.agent":
+    "늘 허용하면 이 에이전트의 모든 세션에 적용됩니다.",
+  "request.confirm.reach.user":
+    "늘 허용하면 이 계정을 쓰는 모든 세션에 적용됩니다.",
+  "request.confirm.who.workspace":
+    "늘 허용은 워크스페이스 오너만 할 수 있습니다.",
+  "request.confirm.who.agent":
+    "늘 허용은 에이전트 관리자와 워크스페이스 오너만 할 수 있습니다.",
+  "request.confirm.who.user": "늘 허용은 이 계정의 본인만 할 수 있습니다.",
+  "request.confirm.days":
+    "{days}일 뒤에 끝나며, 이 기간은 Google의 규칙입니다.",
+  "request.confirm.unknown":
+    "이 서버의 선택지는 한 번만 허용하는지 알 수 없어 모두 늘 허용으로 봅니다.",
   "request.alreadyAllowed": "이미 허용된 요청입니다.",
   "request.alreadyAllowedSession": "이미 이 세션 동안 허용된 요청입니다.",
   "request.alreadyDenied": "이미 거절된 요청입니다.",
@@ -49,6 +69,25 @@ export const requestsEn: Readonly<Record<RequestsKey, string>> = {
   "request.rule.startingWith": "commands that start with {start}",
   "request.rule.command": "the command {command}",
   "request.rule.within": "{tool} ({within})",
+  "request.confirm.asks": "The MCP server {server} asks you to confirm",
+  "request.confirm.account": "Account",
+  "request.confirm.account.workspace": "Workspace account",
+  "request.confirm.account.agent": "Agent account",
+  "request.confirm.account.user": "Personal account",
+  "request.confirm.reach.workspace":
+    "Always allowing applies to every agent that uses this account.",
+  "request.confirm.reach.agent":
+    "Always allowing applies to every session of this agent.",
+  "request.confirm.reach.user":
+    "Always allowing applies to every session that uses this account.",
+  "request.confirm.who.workspace": "Only a workspace owner can always allow.",
+  "request.confirm.who.agent":
+    "Only an agent manager or a workspace owner can always allow.",
+  "request.confirm.who.user":
+    "Only the person this account belongs to can always allow.",
+  "request.confirm.days": "It lasts {days} days, which is Google's rule.",
+  "request.confirm.unknown":
+    "Werft cannot tell whether an option of this server is for one call only, so it treats each as always allowing.",
   "request.alreadyAllowed": "This request was already allowed.",
   "request.alreadyAllowedSession":
     "This request was already allowed for the session.",
@@ -81,6 +120,26 @@ export const requestsJa: Readonly<Record<RequestsKey, string>> = {
   "request.rule.startingWith": "{start} で始まるコマンド",
   "request.rule.command": "{command} コマンド",
   "request.rule.within": "{tool}({within})",
+  "request.confirm.asks": "MCPサーバー {server} からの確認",
+  "request.confirm.account": "アカウント",
+  "request.confirm.account.workspace": "ワークスペースのアカウント",
+  "request.confirm.account.agent": "エージェントのアカウント",
+  "request.confirm.account.user": "個人アカウント",
+  "request.confirm.reach.workspace":
+    "常に許可すると、このアカウントを使うすべてのエージェントに適用されます。",
+  "request.confirm.reach.agent":
+    "常に許可すると、このエージェントのすべてのセッションに適用されます。",
+  "request.confirm.reach.user":
+    "常に許可すると、このアカウントを使うすべてのセッションに適用されます。",
+  "request.confirm.who.workspace":
+    "常に許可できるのはワークスペースオーナーだけです。",
+  "request.confirm.who.agent":
+    "常に許可できるのはエージェント管理者とワークスペースオーナーだけです。",
+  "request.confirm.who.user":
+    "常に許可できるのはこのアカウントの本人だけです。",
+  "request.confirm.days": "{days}日後に終わり、この期間はGoogleの規則です。",
+  "request.confirm.unknown":
+    "このサーバーの選択肢は今回だけの許可かどうか分からないため、すべて常に許可として扱います。",
   "request.alreadyAllowed": "すでに許可されたリクエストです。",
   "request.alreadyAllowedSession":
     "すでにこのセッション中は許可されたリクエストです。",

@@ -438,9 +438,7 @@ describe("session GitHub attribution", () => {
     );
     await within(panel).findByRole("region", { name: /^결과 파일/ });
     expect(within(panel).queryByText(/GitHub 계정이 연결되지 않아/)).toBeNull();
-    expect(
-      within(panel).queryByRole("link", { name: "내 계정 연결" }),
-    ).toBeNull();
+    expect(within(panel).queryByRole("link", { name: "연동 계정" })).toBeNull();
   });
 
   test("a request from no person says the App alone signs", async () => {

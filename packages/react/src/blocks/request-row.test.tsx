@@ -9,6 +9,7 @@ import {
 import { withQueryScope } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
+import type { PermissionAllow } from "./request-row.tsx";
 
 const { act, fireEvent, render } = await setupDom();
 const { WerftProvider } = await import("../provider.tsx");
@@ -70,7 +71,7 @@ const SHARED = {
 };
 
 const row = (request: Permission) => {
-  const onAllow = mock((_: boolean) => {});
+  const onAllow = mock((_: PermissionAllow) => {});
   const onDeny = mock((..._: unknown[]) => {});
   const view = show(
     <PermissionRow
@@ -193,14 +194,14 @@ describe("an allow for the session", () => {
       asked("Bash", { command: "git push" }, { session_allow: RULES }),
     );
     fireEvent.click(view.getByRole("button", { name: /^Allow: / }));
-    expect(onAllow.mock.calls).toEqual([[false]]);
+    expect(onAllow.mock.calls).toEqual([[{}]]);
     fireEvent.click(view.getByRole("button", { name: "Other ways to allow" }));
     fireEvent.click(
       view.getByText(
         "Always allow in this session: commands that start with git push",
       ),
     );
-    expect(onAllow.mock.calls).toEqual([[false], [true]]);
+    expect(onAllow.mock.calls).toEqual([[{}], [{ remember: "session" }]]);
   });
 
   test("is not offered where the server sends no rules", () => {
@@ -208,6 +209,148 @@ describe("an allow for the session", () => {
     expect(
       view.queryByRole("button", { name: "Other ways to allow" }),
     ).toBeNull();
+  });
+});
+
+describe("a call its MCP server asks about", () => {
+  const LASTS =
+    "Always allowing applies to every agent that uses this account. It lasts 90 days, which is Google's rule.";
+  const confirm = (
+    more: Partial<NonNullable<Permission["confirm"]>> = {},
+  ): NonNullable<Permission["confirm"]> => ({
+    server: "google-drive",
+    message: "Move <b>Sales</b> to the trash?",
+    options: [
+      { value: "ALLOW_ONCE", label: "Allow once", kind: "once" },
+      { value: "ALLOW_FILE", label: "Always allow this file", kind: "lasting" },
+      { value: "DENY", label: "Deny", kind: "refusal" },
+    ],
+    account: { owner: "workspace" },
+    lasting_days: 90,
+    lasting_answerable: true,
+    ...more,
+  });
+  const trash = (more?: Partial<NonNullable<Permission["confirm"]>>) =>
+    asked(
+      "mcp__google-drive__trash_file",
+      { file: "Sales" },
+      { confirm: confirm(more) },
+    );
+  const menu = (view: ReturnType<typeof row>["view"]) => {
+    fireEvent.click(view.getByRole("button", { name: "Other ways to allow" }));
+    return view.getAllByRole("menuitem");
+  };
+  /** The letters shown by their codes. */
+  const spelled = (part: Element | null) =>
+    [...(part?.querySelectorAll('[data-slot="unseen-character"]') ?? [])].map(
+      (one) => one.getAttribute("data-code"),
+    );
+
+  test("allows this once at one press, and as the server offers behind the arrow", () => {
+    const { view, onAllow } = row(trash());
+    fireEvent.click(view.getByRole("button", { name: /^Allow: / }));
+    const items = menu(view);
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Allow this once",
+      `Always allow this file${LASTS}`,
+    ]);
+    fireEvent.click(items[1] as HTMLElement);
+    expect(onAllow.mock.calls).toEqual([
+      [{ choice: "ALLOW_ONCE" }],
+      [{ choice: "ALLOW_FILE" }],
+    ]);
+  });
+
+  test.each([
+    ["workspace", "Only a workspace owner can always allow."],
+    ["agent", "Only an agent manager or a workspace owner can always allow."],
+    ["user", "Only the person this account belongs to can always allow."],
+  ] as const)(
+    "on the %s's account keeps the lasting option dim for who may not give it, and says who may",
+    (owner, who) => {
+      const { view, onAllow } = row(
+        trash({ account: { owner }, lasting_answerable: false }),
+      );
+      const [once, lasting] = menu(view);
+      expect(once?.getAttribute("aria-disabled")).toBeNull();
+      expect(lasting?.getAttribute("aria-disabled")).toBe("true");
+      expect(lasting?.textContent).toContain(who);
+      fireEvent.click(lasting as HTMLElement);
+      expect(onAllow).not.toHaveBeenCalled();
+    },
+  );
+
+  test("opens to the server's own words, its account and what lasts", () => {
+    const { view, title } = row(trash());
+    fireEvent.click(title);
+    const asks = view.container.querySelector('[data-slot="server-asks"]');
+    expect(
+      [...(asks?.querySelectorAll("p") ?? [])].map((p) => p.textContent),
+    ).toEqual([
+      "The MCP server google-drive asks you to confirm",
+      "Move <b>Sales</b> to the trash?",
+      LASTS,
+    ]);
+    expect(view.getByText("Workspace account")).toBeTruthy();
+  });
+
+  test("of another server has every option behind the allow, as one that lasts", () => {
+    const { view, onAllow } = row(
+      trash({
+        options: [
+          { value: "yes", label: "Yes", kind: "lasting" },
+          { value: "no", label: "No", kind: "lasting" },
+        ],
+        lasting_days: undefined,
+      }),
+    );
+    fireEvent.click(view.getByRole("button", { name: /^Allow: / }));
+    expect(onAllow).not.toHaveBeenCalled();
+    const items = view.getAllByRole("menuitem");
+    const lasts =
+      "Werft cannot tell whether an option of this server is for one call only, so it treats each as always allowing. Always allowing applies to every agent that uses this account.";
+    expect(items.map((item) => item.textContent)).toEqual([
+      `Yes${lasts}`,
+      `No${lasts}`,
+    ]);
+    fireEvent.click(items[0] as HTMLElement);
+    expect(onAllow.mock.calls).toEqual([[{ choice: "yes" }]]);
+  });
+
+  test("spells out letters that cannot be seen, in the server's words and in each option", () => {
+    const { view, title } = row(
+      trash({
+        message: "Move a\u202eb?",
+        options: [
+          { value: "a", label: "Once\u200b here", kind: "once" },
+          { value: "b", label: "Once\u200b there", kind: "once" },
+          { value: "c", label: "Always\u200b", kind: "lasting" },
+        ],
+      }),
+    );
+    fireEvent.click(view.getByRole("button", { name: /^Allow: / }));
+    expect(view.getAllByRole("menuitem").map(spelled)).toEqual([
+      ["\\u{200b}"],
+      ["\\u{200b}"],
+      ["\\u{200b}"],
+    ]);
+    fireEvent.click(title);
+    expect(
+      spelled(view.container.querySelector('[data-slot="server-asks"]')),
+    ).toEqual(["\\u{202e}"]);
+  });
+
+  test("spells them out in an option the reader may not give, too", () => {
+    const { view } = row(
+      trash({
+        options: [
+          { value: "ALLOW_ONCE", label: "Allow once", kind: "once" },
+          { value: "c", label: "Always\u200b", kind: "lasting" },
+        ],
+        lasting_answerable: false,
+      }),
+    );
+    expect(spelled(menu(view)[1] ?? null)).toEqual(["\\u{200b}"]);
   });
 });
 
@@ -334,6 +477,31 @@ describe("the end of a request's row in a list", () => {
   ])("denies or allows %s", (_, request) => {
     expect(answers(request)).toEqual(["Deny", "Allow"]);
   });
+
+  test.each([
+    [1, ["Deny", "Allow"]],
+    [2, []],
+  ])(
+    "for a call its MCP server asks about with %d options for once has %p",
+    (count, shown) => {
+      const options = Array.from({ length: count }, (_, at) => ({
+        value: `once-${at}`,
+        label: `Once ${at}`,
+        kind: "once" as const,
+      }));
+      expect(
+        answers({
+          ...FETCH,
+          confirm: {
+            server: "google-drive",
+            message: "Go on?",
+            options,
+            account: { owner: "agent" },
+          },
+        }),
+      ).toEqual(shown);
+    },
+  );
 
   test("has nothing for who may not answer", () => {
     expect(answers({ ...FETCH, answerable: false })).toEqual([]);
