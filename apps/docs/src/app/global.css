@@ -160,10 +160,14 @@ body {
   }
 }
 
-/* The tables of the page about access by place: on a phone each row is a block
-   of its own, titled by its first cell. The names of the columns are in the
-   header, so a screen reader does not hear them twice. */
-@media (width < 48rem) {
+/* The tables of the page about access by place: with no room for the columns
+   each row is a block of its own, titled by its first cell. The room is what
+   the page leaves beside its menus, not the window's. The names of the columns
+   are in the header, so a screen reader does not hear them twice. */
+:has(> table.stacked) {
+  container-type: inline-size;
+}
+@container (width < 44rem) {
   table.stacked,
   .stacked :is(tbody, tr, td) {
     display: block;

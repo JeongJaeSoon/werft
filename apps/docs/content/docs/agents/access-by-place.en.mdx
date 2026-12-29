@@ -47,10 +47,11 @@ Connections are used in the order written. When one account has no connection to
 - **The agent's account** is used in web sessions and DMs only while whoever started it and everyone who had a say are on the agent's side. If even one is not, the workspace's connection is used. In a channel it follows [that channel's switch](/agents/permissions#workspace-mcp-agent-account).
 - **Your own account** is used in a session where only you spoke. The other conditions are in [Your own account](/agents/permissions#workspace-mcp-personal-account). In a channel's thread [you are asked first](#own-account).
 - **An answer posted to a channel** is seen in Slack by everyone in that channel, guests and people from other organizations included. The table's last column is who sees it in Werft on the web.
-- **A private channel with a guest or another organization**: its sessions are seen in Werft only by people who are in the channel now, as with a private channel of members only. A [Slack guest](/integrations/slack#guest-use) cannot use agents for now.
-- **That channel (outside)** is a separate folder of that channel, used only while someone from outside the company is there. Once they have all left, the folder used before is used again.
+- **A private channel with a guest or another organization**: its sessions are seen in Werft only by people who are in the channel now, as with a private channel of members only.
+- **Guests and people from other organizations** [cannot call an agent](/integrations/slack#guest-use) in Slack. Even when a member asked, a session that took in what they wrote or answered uses no MCP connection.
+- **That channel (outside)** is a separate folder of that channel, used only while someone from outside the company is there. Once they have all left, the folder used before is used again. A private channel or group DM with someone from outside the company also reads and writes only this folder.
 - **A routine that posts to a private channel** follows the private channel's rows.
-- **A group DM** reads and writes memory as a private channel does.
+- **A group DM with members only** reads and writes memory as a private channel with members only does.
 - **A short conversation** only reads memory. When there is something to write, the agent [opens a task that writes it](/agents/memory#folders).
 - **A session shared with the responsible team before that team changed** uses only the workspace's connection.
 - When Werft cannot confirm who sees the answer, no memory is read or written.

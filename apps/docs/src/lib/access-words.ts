@@ -95,7 +95,6 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
           tools_off: "다른 조직과 함께 쓰고, 연결한 도구 쓰기가 꺼져 있을 때",
           tools_on:
             "다른 조직과 함께 쓰고, 연결한 도구 쓰기를 켰고, 멤버가 부탁했을 때",
-          asked_by_outsider: "게스트나 다른 조직 사람이 부탁했을 때",
         },
       },
       routine: {
@@ -108,8 +107,13 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
       handed: {
         name: "다른 에이전트가 맡긴 일",
         cases: {
-          inside: "맡긴 세션을 보는 사람이 모두 맡은 에이전트의 안쪽일 때",
-          outside: "그렇지 않거나, 공개 채널에서 온 일일 때",
+          inside:
+            "웹 세션이나 DM에서 왔고, 그 세션을 보는 사람이 모두 맡은 에이전트의 안쪽일 때",
+          outside: "웹 세션이나 DM에서 왔고, 한 사람이라도 안쪽이 아닐 때",
+          account_on:
+            "채널에서 왔고, 맡은 에이전트도 그 채널에 있고 에이전트 계정을 켰을 때",
+          account_off:
+            "채널에서 왔고, 맡은 에이전트가 그 채널에 없거나 에이전트 계정을 켜지 않았을 때",
         },
       },
       api_key: {
@@ -117,6 +121,7 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
         cases: {
           personal_inside: "안쪽 사람의 개인 키",
           agent_inside: "안쪽 사람이 만든 에이전트 키",
+          agent_outside: "만든 사람이 지금은 안쪽이 아닌 에이전트 키",
           personal_outside: "안쪽이 아닌 사람의 개인 키",
         },
       },
@@ -261,8 +266,6 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
             "Shared with another organization, Use connected tools is off",
           tools_on:
             "Shared with another organization, Use connected tools is on, and a member asked",
-          asked_by_outsider:
-            "A guest or someone from another organization asked",
         },
       },
       routine: {
@@ -276,8 +279,12 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
         name: "Work another agent handed over",
         cases: {
           inside:
-            "Everyone who sees the session it came from is on the receiving agent's side",
-          outside: "Not everyone is, or the work came from a public channel",
+            "From a web session or DM, and everyone who sees that session is on the receiving agent's side",
+          outside: "From a web session or DM, and not everyone is",
+          account_on:
+            "From a channel the receiving agent is in too, with its account on there",
+          account_off:
+            "From a channel the receiving agent is not in, or where its account is not on",
         },
       },
       api_key: {
@@ -285,6 +292,8 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
         cases: {
           personal_inside: "Personal key of someone on the agent's side",
           agent_inside: "Agent key made by someone on the agent's side",
+          agent_outside:
+            "Agent key whose maker is no longer on the agent's side",
           personal_outside: "Personal key of someone who is not",
         },
       },
@@ -435,7 +444,6 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
           tools_off: "ほかの組織と共有し、接続したツールの使用がオフのとき",
           tools_on:
             "ほかの組織と共有し、接続したツールの使用をオンにしていて、メンバーが頼んだとき",
-          asked_by_outsider: "ゲストやほかの組織の人が頼んだとき",
         },
       },
       routine: {
@@ -449,8 +457,12 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
         name: "別のエージェントから任された仕事",
         cases: {
           inside:
-            "任せた側のセッションを見る人が全員、任されたエージェントの内側の人のとき",
-          outside: "そうでないとき、または公開チャンネルから来た仕事のとき",
+            "Web セッションか DM から来て、そのセッションを見る人が全員、任されたエージェントの内側の人のとき",
+          outside: "Web セッションか DM から来て、一人でも内側の人ではないとき",
+          account_on:
+            "チャンネルから来て、任されたエージェントもそのチャンネルにいて、アカウントをオンにしているとき",
+          account_off:
+            "チャンネルから来て、任されたエージェントがそのチャンネルにいないか、アカウントをオンにしていないとき",
         },
       },
       api_key: {
@@ -458,6 +470,7 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
         cases: {
           personal_inside: "内側の人の個人キー",
           agent_inside: "内側の人が作ったエージェントキー",
+          agent_outside: "作った人が今は内側の人ではないエージェントキー",
           personal_outside: "内側ではない人の個人キー",
         },
       },

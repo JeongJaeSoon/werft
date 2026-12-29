@@ -4,6 +4,12 @@ import type { PGlite } from "@electric-sql/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  callTool,
+  handoffSessions,
+  passOf,
+} from "../apps/control-host/src/testing/handoffs.ts";
+import { releaseIn } from "../apps/control-host/src/testing/releases.ts";
+import {
   type AccessCase,
   CASES,
   type Connection,
@@ -15,13 +21,16 @@ import {
 import {
   type AuthorizationAction,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  type SessionId,
   type SessionShareScope,
+  scopesForRole,
 } from "../packages/contracts/src/index.ts";
 import { createPostgresSessionShareStore } from "../packages/db/src/access-control/session-shares.ts";
 import { createHandoffConfirmationStore } from "../packages/db/src/handoffs/handoff-confirmations.ts";
 import {
   createPostgresEgressForwardRead,
   createPostgresSessionToolsStore,
+  createPostgresSlackGuestSetting,
   createPostgresWorkspaceMcpEgressStore,
 } from "../packages/db/src/index.ts";
 import type { Database } from "../packages/db/src/queries.ts";
@@ -35,9 +44,9 @@ import { slackSessionPlaceParticipation } from "../packages/db/src/surface/sessi
 import { createPostgresThreadPostStore } from "../packages/db/src/surface/thread-posts.ts";
 import { managedAllAlong } from "../packages/db/src/testing/fixture-team.ts";
 import { idOf, person, teamPerson } from "../packages/db/src/testing/people.ts";
+import { databasePolicy } from "../packages/db/src/testing/policy.ts";
 import { routineInput } from "../packages/db/src/testing/routines.ts";
 import {
-  makeFixtureRelease,
   releaseAgent,
   sessionPinColumns,
 } from "../packages/db/src/testing/spec-pins.ts";
@@ -45,6 +54,7 @@ import { createAgentPublicWebReadService } from "../packages/platform/src/agents
 import { workspaceMcpToolBlocker } from "../packages/platform/src/catalog/mcp-tool-decision.ts";
 import { createApiConnectionService } from "../packages/platform/src/extensions/api-connections/service.ts";
 import { createAgentGitHubService } from "../packages/platform/src/github/service/agent-github-service.ts";
+import { HAND_OFF_TOOL } from "../packages/platform/src/handoffs/handoff-tool-names.ts";
 import { THREAD_POST_REQUEST_TOOL } from "../packages/platform/src/index.ts";
 import {
   on,
@@ -68,6 +78,9 @@ const TEAM = "T1";
 const SERVER = { id: randomUUID(), name: "tracker" };
 const URL_OF_SERVER = "https://tracker.example.com/mcp";
 const TOOL = `mcp__${SERVER.name}__look`;
+const startServers = {
+  servers: [{ ...SERVER, url: URL_OF_SERVER, tools: [TOOL] }],
+};
 
 let client: PGlite;
 let db: Database;
@@ -75,6 +88,8 @@ let releaseId: string;
 let agentId: string;
 let giver: { releaseId: string; agentId: string };
 let installationId: string;
+/** The same Slack team's, of the agent that is handed work there. */
+let receiverInstallationId: string;
 /** `inside` and `added` are on the agent's two teams; the rest are on none. */
 let people: Record<
   "inside" | "added" | "owner" | "outside" | "chosen" | "other",
@@ -85,7 +100,7 @@ let chosenTeam: string;
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  releaseId = await makeFixtureRelease(db, { workspaceId: WORKSPACE });
+  releaseId = await releaseIn(db, WORKSPACE);
   agentId = (await releaseAgent(db, releaseId)).agentId;
   const member = async (role: "member" | "owner" = "member") =>
     idOf(await person(db, WORKSPACE, role));
@@ -119,9 +134,7 @@ beforeAll(async () => {
   });
   chosenTeam = await team("chosen", people.chosen);
   // The agent that hands work on is run by a team inside the other one.
-  const givingRelease = await makeFixtureRelease(db, {
-    workspaceId: WORKSPACE,
-  });
+  const givingRelease = await releaseIn(db, WORKSPACE);
   giver = {
     releaseId: givingRelease,
     agentId: (await releaseAgent(db, givingRelease)).agentId,
@@ -141,6 +154,16 @@ beforeAll(async () => {
     teamId: TEAM,
     status: "verified",
     botUserId: "UBOT",
+    verifiedAt: new Date(),
+  });
+  receiverInstallationId = randomUUID();
+  await db.insert(schema.slackInstallations).values({
+    id: receiverInstallationId,
+    workspaceId: WORKSPACE,
+    appId: "A0RECEIVER",
+    teamId: TEAM,
+    status: "verified",
+    botUserId: "URECEIVER",
     verifiedAt: new Date(),
   });
   await db.insert(schema.slackPeopleKinds).values(
@@ -236,7 +259,7 @@ async function channel(
   await db.insert(schema.conversations).values({
     id: conversationId,
     workspaceId: WORKSPACE,
-    agentId,
+    agentId: set.agentId ?? agentId,
     kind: "channel",
     teamId: TEAM,
     channelId,
@@ -249,7 +272,7 @@ const byPerson = (userId: string) => ({
   requesterId: userId,
   requesterAuth: { method: "web_session", web_session_id: randomUUID() },
 });
-const bySlackPerson = (userId: string, kind: "guest" | "external") => ({
+const byMember = (userId: string) => ({
   requesterKind: "user",
   requesterId: userId,
   requesterAuth: {
@@ -257,7 +280,7 @@ const bySlackPerson = (userId: string, kind: "guest" | "external") => ({
     installation_id: randomUUID(),
     linked_account_id: randomUUID(),
     linked_account_revision: 1,
-    slack_user_kind: kind,
+    slack_user_kind: "member",
   },
 });
 
@@ -279,9 +302,7 @@ async function session(input: {
     ...sessionPinColumns(),
     agentReleaseId: releaseId,
     createdByUserId: input.starter,
-    workspaceMcpStart: {
-      servers: [{ ...SERVER, url: URL_OF_SERVER, tools: [TOOL] }],
-    },
+    workspaceMcpStart: startServers,
     ...input.row,
   });
   await db.insert(schema.sessionShares).values({
@@ -341,13 +362,17 @@ async function inThread(
   of: Channel,
   scope: SessionShareScope,
   starter: string | null = people.outside,
-  asked: Partial<typeof schema.turns.$inferInsert> = byPerson(people.outside),
+  asked: Partial<typeof schema.turns.$inferInsert> = byMember(people.outside),
+  by = { agentId, releaseId },
 ): Promise<Session> {
   const made = await session({
     scope,
     starter,
     asked,
-    row: { parentConversationId: of.conversationId },
+    row: {
+      parentConversationId: of.conversationId,
+      agentReleaseId: by.releaseId,
+    },
   });
   await db.insert(schema.sessionLinks).values({
     id: randomUUID(),
@@ -360,8 +385,7 @@ async function inThread(
     channelId: of.channelId,
     threadId: "100.1",
     openedByTs: "100.1",
-    agentId,
-    releaseId,
+    ...by,
     role: "primary",
     muted: false,
     createdBy: null,
@@ -416,51 +440,93 @@ async function routine(
   return made;
 }
 
-/** Work the other agent handed on, from a session `from` or a public channel. */
-async function handed(
-  starter: string,
-  from: "private" | "workspace" | "public_channel",
-) {
-  const place =
-    from === "public_channel" ? await channel("public_channel") : null;
-  if (place !== null) {
-    // The channel and what was said there are the giving agent's.
-    for (const table of [schema.surfaceBindings, schema.conversations]) {
-      const id =
-        table === schema.conversations ? place.conversationId : place.bindingId;
-      await db
-        .update(table)
-        .set({ agentId: giver.agentId })
-        .where(eq(table.id, id));
-    }
-  }
-  const parent =
-    place === null ? {} : { parentConversationId: place.conversationId };
-  const scope = from === "private" ? "private" : "workspace";
-  const source = await session({
-    scope,
-    starter,
-    asked: byPerson(starter),
-    row: { agentReleaseId: giver.releaseId, ...parent },
-  });
-  const asked = byPerson(starter);
-  return session({
-    scope: "private",
-    starter,
-    asked: {
-      ...asked,
-      requesterAuth: {
-        ...asked.requesterAuth,
-        via: [{ agent_id: giver.agentId }],
+/** Work the other agent's session hands on with its tool, as it is opened. */
+async function handedFrom(source: Session): Promise<Session> {
+  const channelMembers = async () => "member" as const;
+  const sessions = handoffSessions(db, {
+    authorization: databasePolicy(db, {
+      channelMembers: {
+        isMember: async () => true,
+        membership: channelMembers,
+        cachedMembership: channelMembers,
+        answerMembership: channelMembers,
       },
-    },
-    row: {
-      handedByAgentId: giver.agentId,
-      handedFromSessionId: source.id,
-      handedShareScope: scope,
-      ...parent,
-    },
+    }),
   });
+  const { text, isError } = await callTool(
+    db,
+    { sessions },
+    source.id as SessionId,
+    HAND_OFF_TOOL,
+    { agent_id: agentId, title: "Look", request: "Look at it." },
+  );
+  if (isError) throw new Error(text);
+  await passOf(db, sessions).runOnce();
+  const [made] = await db
+    .select({ id: schema.sessions.id })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.handedFromSessionId, source.id));
+  if (made === undefined) throw new Error("the work was not opened");
+  await db
+    .update(schema.sessions)
+    .set({ workspaceMcpStart: startServers })
+    .where(eq(schema.sessions.id, made.id));
+  const attemptId = randomUUID();
+  await db
+    .update(schema.turns)
+    .set({ status: "running", attemptId, startedAt: new Date() })
+    .where(eq(schema.turns.sessionId, made.id));
+  return { ...made, attemptId, starter: source.starter };
+}
+
+const handedOnWeb = async (scope: SessionShareScope, starter: string) =>
+  handedFrom(
+    await session({
+      scope,
+      starter,
+      asked: byPerson(starter),
+      row: { agentReleaseId: giver.releaseId },
+    }),
+  );
+
+/** From a channel the other agent is in; `account` is this one's switch there. */
+async function handedInChannel(
+  kind: "public_channel" | "private_channel",
+  account: boolean | "not in it",
+  starter = people.outside,
+) {
+  // The other agent's own switch says the opposite: it is not the one asked.
+  const at = await channel(kind, {
+    agentId: giver.agentId,
+    agentAccount: account !== true,
+  });
+  if (account !== "not in it") {
+    await db.insert(schema.surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId: WORKSPACE,
+      agentId,
+      surface: "slack",
+      installationId: receiverInstallationId,
+      externalSurfaceId: at.channelId,
+      surfaceKind: kind,
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+      externalSharedAt: new Date(),
+      agentAccount: account,
+    });
+  }
+  const isPrivate = kind === "private_channel";
+  const source = await inThread(
+    at,
+    isPrivate ? "private_channel" : "workspace",
+    starter,
+    // The turn is a person's who linked their Slack account, or signed in.
+    byPerson(starter),
+    giver,
+  );
+  const made = await handedFrom(source);
+  return isPrivate ? { ...made, privateChannel: at.conversationId } : made;
 }
 
 async function byKey(maker: string, kind: "personal" | "agent") {
@@ -527,29 +593,36 @@ const SCENES: Record<string, Record<string, () => Promise<Session>>> = {
         agentAccount: true,
       }),
   },
-  "outsiders.asked_by_outsider": {
-    "a guest": () => inPublic({}, true, bySlackPerson(people.outside, "guest")),
-    "another organization's": () =>
-      inPublic(
-        { externalShared: true, sharedTools: true },
-        false,
-        bySlackPerson(people.outside, "external"),
-      ),
-  },
   "routine.account_on": { public: () => routine("public_channel", true) },
   "routine.account_off": { public: () => routine("public_channel", false) },
   "handed.inside": {
-    "from a session only they see": () => handed(people.inside, "private"),
-    "from a team's session": () => handed(people.inside, "workspace"),
+    "from a session only they see": () => handedOnWeb("private", people.inside),
+    "from a team's session": () => handedOnWeb("workspace", people.inside),
   },
   "handed.outside": {
-    "from a session only they see": () => handed(people.outside, "private"),
-    "from a public channel": () => handed(people.inside, "public_channel"),
+    "from a session only they see": () =>
+      handedOnWeb("private", people.outside),
+    "from a team's session": () => handedOnWeb("workspace", people.outside),
+  },
+  "handed.account_on": {
+    "from a public channel": () => handedInChannel("public_channel", true),
+    "from a private channel": () => handedInChannel("private_channel", true),
+    "asked by someone inside": () =>
+      handedInChannel("public_channel", true, people.inside),
+  },
+  "handed.account_off": {
+    "from a public channel": () => handedInChannel("public_channel", false),
+    "from a private channel": () => handedInChannel("private_channel", false),
+    "from a public channel it is not in": () =>
+      handedInChannel("public_channel", "not in it", people.inside),
+    "from a private channel it is not in": () =>
+      handedInChannel("private_channel", "not in it", people.inside),
   },
   "api_key.personal_inside": {
     key: () => byKey(people.inside, "personal"),
   },
   "api_key.agent_inside": { key: () => byKey(people.inside, "agent") },
+  "api_key.agent_outside": { key: () => byKey(people.outside, "agent") },
   "api_key.personal_outside": {
     key: () => byKey(people.outside, "personal"),
   },
@@ -779,6 +852,100 @@ test("the agent's account is not used once someone outside spoke, though someone
       .set(byPerson(people.outside))
       .where(eq(schema.turns.sessionId, made.id));
     expect(await connectionsOf(made)).toEqual(["workspace"]);
+  }
+});
+
+test("no guest and no one of another organization calls an agent in Slack, even where the workspace let guests before", async () => {
+  await db
+    .update(schema.workspaces)
+    .set({
+      settings: {
+        shared_channel_tools: true,
+        slack_guest_enabled: true,
+      } as never,
+    })
+    .where(eq(schema.workspaces.id, WORKSPACE));
+  const [linked] = await db
+    .insert(schema.linkedAccounts)
+    .values({
+      id: randomUUID(),
+      workspaceId: WORKSPACE,
+      userId: people.outside,
+      provider: "slack",
+      externalTenant: TEAM,
+      externalUserId: "UASKS",
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    })
+    .returning();
+  const calls = async (kind: "member" | "guest" | "external") => {
+    const { reason_code } = await databasePolicy(db, {
+      slackGuests: createPostgresSlackGuestSetting(db),
+    }).authorize({
+      subject: {
+        principal: {
+          kind: "installation",
+          id: installationId,
+          owner_id: WORKSPACE,
+          workspace_id: WORKSPACE,
+          scopes: [...scopesForRole("member")],
+        },
+        actor_user_id: people.outside,
+        linked_account: { id: linked?.id, revision: linked?.revision },
+        surface: {
+          kind: "slack",
+          slack_user_kind: kind,
+          agent_id: agentId,
+          ceiling: { actions: ["session.submit"], disclosure: "full" },
+        },
+      },
+      action: "session.submit",
+      resource: {
+        kind: "session",
+        id: null,
+        agent_id: agentId,
+        release_id: releaseId,
+        owner_scope: WORKSPACE,
+      },
+      request_id: randomUUID(),
+    } as never);
+    return reason_code;
+  };
+  expect(await calls("member")).toBe("ok");
+  expect(await calls("guest")).toBe("guest_disabled");
+  expect(await calls("external")).toBe("external_user");
+});
+
+test("what a guest or someone of another organization wrote, in what a member asks, keeps every connection from it", async () => {
+  for (const standing of ["guest", "external"] as const) {
+    const made = await inPublic(
+      { externalShared: true, sharedTools: true },
+      false,
+      {
+        ...byMember(people.outside),
+        textAuthors: [
+          { kind: "slack_user", id: "U2", team_id: TEAM, standing },
+        ] as never,
+      },
+    );
+    expect(await connectionsOf(made)).toEqual([]);
+  }
+});
+
+test("a private channel or group DM with someone from outside in it reads and writes that channel's folder for outside alone", async () => {
+  for (const [set, guest] of [
+    [{}, true],
+    [{ externalShared: true }, false],
+  ] as const) {
+    // A group DM is bound as a private channel is.
+    const made = await inThread(
+      await channel("private_channel", set, guest),
+      "private_channel",
+    );
+    expect(await memoryOf(made)).toEqual({
+      reads: ["outsiders"],
+      writes: "outsiders",
+    });
   }
 });
 

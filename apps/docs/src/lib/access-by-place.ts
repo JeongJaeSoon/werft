@@ -125,13 +125,6 @@ export const PLACES = {
       answers: "thread",
       readers: "agent_users",
     },
-    asked_by_outsider: {
-      connections: [],
-      reads: ["outsiders"],
-      writes: "outsiders",
-      answers: "thread",
-      readers: "agent_users",
-    },
   },
   routine: {
     account_on: {
@@ -164,6 +157,20 @@ export const PLACES = {
       answers: "giver",
       readers: "both_agents",
     },
+    account_on: {
+      connections: ["agent", "workspace"],
+      reads: [],
+      writes: null,
+      answers: "giver",
+      readers: "both_agents",
+    },
+    account_off: {
+      connections: ["workspace"],
+      reads: [],
+      writes: null,
+      answers: "giver",
+      readers: "both_agents",
+    },
   },
   api_key: {
     personal_inside: {
@@ -175,6 +182,13 @@ export const PLACES = {
     },
     agent_inside: {
       connections: ["agent", "workspace"],
+      reads: ["everyone"],
+      writes: null,
+      answers: "api",
+      readers: "inside",
+    },
+    agent_outside: {
+      connections: ["workspace"],
       reads: ["everyone"],
       writes: null,
       answers: "api",
