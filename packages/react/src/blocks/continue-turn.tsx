@@ -1,19 +1,20 @@
-import { Button, RefusalNote } from "@werft-ai/ui";
+import { Button, RefusalNote, RequestAnswer } from "@werft-ai/ui";
 import { useRef } from "react";
 import { useContinueTurn } from "../sessions.ts";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { useBlockText } from "./text.ts";
 
 /**
- * [Continue] under the notice of a turn its worker's lost lease cut off: one
- * new turn with that turn's input. The server judges who may press it as it
- * judges a message of theirs; the host stops drawing it once a later turn
- * follows, which a press itself queues.
+ * [Continue] of a turn its worker's lost lease cut off: one new turn with that
+ * turn's input. The server judges who may press it as it judges a message of
+ * theirs; the host stops drawing it once a later turn follows, which a press
+ * itself queues.
  */
 export function ContinueTurn({
   sessionId,
   turnId,
   label,
+  answers = false,
   unavailable,
   refusal,
 }: SessionActionProps & {
@@ -21,7 +22,10 @@ export function ContinueTurn({
   readonly turnId: string;
   /** Another name where a second button stands for the same turn. */
   readonly label?: string;
+  /** Stands as the answer of a card over the message box. */
+  readonly answers?: boolean;
 }) {
+  const Press = answers ? RequestAnswer : Button;
   const { t } = useBlockText();
   const resume = useContinueTurn(sessionId);
   const refused = useRefusal(refusal);
@@ -30,10 +34,10 @@ export function ContinueTurn({
   if (unavailable?.send !== undefined) return null;
   return (
     <div className="flex flex-col items-start gap-1">
-      <Button
+      <Press
         ref={ref}
         type="button"
-        size="sm"
+        size={answers ? undefined : "sm"}
         disabled={resume.isPending}
         onClick={() => {
           const page = ref.current?.ownerDocument;
@@ -51,7 +55,7 @@ export function ContinueTurn({
         }}
       >
         {label ?? t("session.chat.continue")}
-      </Button>
+      </Press>
       {resume.error ? <RefusalNote>{refused(resume.error)}</RefusalNote> : null}
     </div>
   );

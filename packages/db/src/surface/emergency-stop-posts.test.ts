@@ -253,23 +253,13 @@ describe.each(STOP_REACHES)("[보안] a stop of the %s", (reach) => {
   });
 
   test("lets through the edit of a message Slack holds, which never puts up another", async () => {
-    // Taking a line down names no session (enqueueSlackLateStarts).
-    const down: PostSet = {
-      sessionId: null,
-      sessionLinkId: null,
-      body: { text: "It starts late.", remove_post: true },
-    };
-    for (const [kind, as] of [
-      ["progress", {}],
-      ["progress", down],
-      ["handoff_line", {}],
-    ] as const) {
+    for (const kind of ["progress", "handoff_line"] as const) {
       const progressKey = `held:${randomUUID()}`;
       await post(kind, { progressKey, status: "sent", slackTs: "810.1" });
-      const waiting = await post(kind, { ...as, progressKey });
+      const waiting = await post(kind, { progressKey });
       await under(reach, async () => {
         expect((await stateOf(waiting.id))?.status).toBe("pending");
-        const edit = await post(kind, { ...as, progressKey, claimed: true });
+        const edit = await post(kind, { progressKey, claimed: true });
         expect([kind, await begin(edit)]).toMatchObject([
           kind,
           { progress: { ts: "810.1", reposted: true } },

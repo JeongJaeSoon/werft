@@ -223,6 +223,7 @@ async function press(
         lines.push(said.text);
         shown.push(blocks);
       },
+      settle: async () => {},
       edit: async () => {},
       failed: (_pressed, error) => {
         failures.push(error);

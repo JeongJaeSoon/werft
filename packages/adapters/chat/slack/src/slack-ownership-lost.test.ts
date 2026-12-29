@@ -4,10 +4,12 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
+  type SurfaceCardClaim,
   type SurfaceOutboxEntry,
   type SurfaceUnansweredTurn,
   WORKER_OWNERSHIP_LOST_REASON,
 } from "@werft-ai/platform";
+import { slackNoticeNow } from "./slack-notice-over.ts";
 import { enqueueSlackTurnAnswers } from "./slack-outbox-enqueue.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 
@@ -134,12 +136,7 @@ test.each([
     }[];
     expect(go?.action_id).toBe(SLACK_INTERACTION_ACTIONS.turnContinue);
     expect(go?.text?.text).toBe(label);
-    // The press redraws the notice by what the button carries.
-    expect(JSON.parse(go?.value ?? "")).toEqual({
-      s: SESSION,
-      r: "3",
-      o: "worker_gone",
-    });
+    expect(JSON.parse(go?.value ?? "")).toEqual({ s: SESSION, r: "3" });
     expect(open?.url).toBe(`https://console.example/sessions/${SESSION}`);
   },
 );
@@ -189,22 +186,27 @@ test.each([
   },
 );
 
-test("once someone pressed, a gone worker's notice keeps its own words, and the line beside the button says it goes on", () => {
-  const notice = slackOwnershipLostNotice({
-    locale: "ko",
-    sessionId: SESSION,
-    turnId: 3,
-    reason: "worker_gone",
-    continued: true,
-  });
-  expect(notice.text).toBe(
-    "하던 턴이 끊겼습니다. 마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
-  );
-  expect(texts(notice.blocks)).toEqual([
-    "context: ℹ️ 하던 턴이 끊겼습니다.",
-    "context: 마지막 저장 지점에서 이어서 하고 있어요",
-  ]);
-});
+test.each([
+  ["worker_ownership_lost", "ownershipLost"],
+  ["worker_gone", "workerGone"],
+  ["storage_unavailable", "storageUnavailable"],
+] as const)(
+  "once its work goes on, the notice of a turn ended for %s keeps its words, says so where its buttons were, and has none",
+  async (terminalReason, said) => {
+    const [row] = await rowsFor([turn(3, { terminalReason, locale: "ko" })]);
+    if (row?.body.tells === undefined) throw new Error("no notice");
+    const after = await slackNoticeNow(
+      { ...row, channelId: "C0ROOM1" } as unknown as SurfaceCardClaim,
+      row.body.tells,
+      { standing: "went_on" },
+    );
+    if (after === "keep") throw new Error("the notice was left as it was");
+    expect(after.text).toContain(SLACK_NOTICE_MESSAGES.ko[said]);
+    expect(after.text).toEndWith("이어서 하고 있어요");
+    expect(texts(after.blocks).at(-1)).toBe("context: 이어서 하고 있어요");
+    expect(buttons(after.blocks)).toEqual([]);
+  },
+);
 
 test.each([
   [
@@ -242,30 +244,10 @@ test.each([
     }[];
     expect(go?.action_id).toBe(SLACK_INTERACTION_ACTIONS.turnContinue);
     expect(go?.text?.text).toBe(label);
-    // The press redraws the notice by what the button carries.
-    expect(JSON.parse(go?.value ?? "")).toEqual({
-      s: SESSION,
-      r: "3",
-      o: "storage_unavailable",
-    });
+    expect(JSON.parse(go?.value ?? "")).toEqual({ s: SESSION, r: "3" });
     expect(open?.url).toBe(`https://console.example/sessions/${SESSION}`);
   },
 );
-
-test("once someone pressed, a storage outage's notice keeps its own words, and the line under them says it goes on", () => {
-  const notice = slackOwnershipLostNotice({
-    locale: "ko",
-    sessionId: SESSION,
-    turnId: 3,
-    reason: "storage_unavailable",
-    continued: true,
-  });
-  expect(notice.text).toBe(SLACK_NOTICE_MESSAGES.ko.storageUnavailable);
-  expect(texts(notice.blocks)).toEqual([
-    `context: ℹ️ ${SLACK_NOTICE_MESSAGES.ko.storageUnavailable}`,
-    "context: 마지막 저장 지점에서 이어서 하고 있어요",
-  ]);
-});
 
 test("each cut-off reason gets its own notice: the lost lease and the gone worker the button, an emergency stop's turn none", async () => {
   const read = async (terminalReason: string) => {
@@ -430,24 +412,6 @@ test("a routine's name is shown as written: it calls no one and links nowhere", 
   expect(text).toContain("&amp;");
   expect(text).not.toMatch(/[<>]/);
   expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
-});
-
-test("once someone pressed, the notice keeps its words and link and has no button to press", () => {
-  const notice = slackOwnershipLostNotice({
-    locale: "ko",
-    sessionId: SESSION,
-    turnId: 3,
-    linkUrl: `https://console.example/sessions/${SESSION}`,
-    continued: true,
-  });
-  expect(notice.text).toBe(SLACK_NOTICE_MESSAGES.ko.ownershipLost);
-  expect(
-    buttons(notice.blocks).map((button) => button.action_id),
-  ).not.toContain(SLACK_INTERACTION_ACTIONS.turnContinue);
-  expect(buttons(notice.blocks)).toHaveLength(1);
-  expect(JSON.stringify(notice.blocks)).toContain(
-    SLACK_NOTICE_MESSAGES.ko.ownershipLostContinued,
-  );
 });
 
 test("a link that is not safe to show is left out, and the button stays", () => {

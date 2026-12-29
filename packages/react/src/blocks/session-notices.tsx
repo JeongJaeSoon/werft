@@ -1,0 +1,241 @@
+import {
+  type PendingRequest,
+  TURN_WORKER_GONE_REASON,
+  type TurnNotice,
+  type TurnSummary,
+} from "@werft-ai/contracts";
+import {
+  ChatNotice,
+  cn,
+  REQUEST_ANSWER_LINK,
+  RequestMark,
+  RequestNotice,
+  RequestStack,
+} from "@werft-ai/ui";
+import { type ReactNode, useId } from "react";
+import { useWerft } from "../provider.tsx";
+import { cutTurnNotes, cutTurnWords } from "./session-steps.ts";
+import { useBlockText } from "./text.ts";
+
+const standingOf = (turn: TurnSummary) =>
+  turn.notices?.find(({ name }) => name === "cut_off")?.standing;
+
+/**
+ * Whether a cut-off turn still asks to be carried on. A server from before
+ * the field says nothing, and refuses a press that comes too late.
+ */
+export const cutTurnAsks = (turn: TurnSummary): boolean =>
+  (standingOf(turn) ?? "up") === "up";
+
+/** Where a turn was cut off, once nobody is asked to carry it on. */
+export function CutTurnLine({
+  turn,
+  time,
+}: {
+  readonly turn: TurnSummary;
+  readonly time: ReactNode;
+}) {
+  const { t, locale } = useBlockText();
+  const lost = cutTurnNotes(
+    {
+      workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+      outside: turn.may_have_reached_outside,
+      goesOn: false,
+    },
+    t,
+    locale,
+  );
+  const wentOn = standingOf(turn) === "went_on";
+  return (
+    <ChatNotice
+      data-slot="session-cut"
+      mark={<RequestMark of={wentOn ? "told" : "cut"} />}
+      time={time}
+      detail={
+        <>
+          {lost ? <p className="m-0">{lost}</p> : null}
+          {wentOn ? <p className="m-0">{t("session.notice.wentOn")}</p> : null}
+        </>
+      }
+    >
+      {cutTurnWords(turn, t)}
+    </ChatNotice>
+  );
+}
+
+/** The accounts of the reader's own that are asked for, each once. */
+export const accountsAsked = (
+  turns: readonly TurnSummary[] | undefined,
+): readonly TurnNotice[] => [
+  ...new Map(
+    (turns ?? [])
+      .flatMap((turn) => turn.notices ?? [])
+      .filter((notice) => notice.server !== undefined)
+      .map((notice) => [notice.server, notice]),
+  ).values(),
+];
+
+/**
+ * What waits on the reader over the message box besides the requests: a turn
+ * cut off, with `goOn` to carry it on, and accounts of their own to connect.
+ */
+export function StandingNotices({
+  cut,
+  goOn,
+  accounts,
+  alone,
+  joined,
+}: {
+  readonly cut: TurnSummary | undefined;
+  readonly goOn: ReactNode;
+  readonly accounts: readonly TurnNotice[];
+  /** Nobody else sees the session, so nothing in it is for them alone. */
+  readonly alone: boolean;
+  /** The message box stands right under it. */
+  readonly joined: boolean;
+}) {
+  const { t, locale } = useBlockText();
+  const { renderLink } = useWerft();
+  const id = useId();
+  const cutTitle = t("session.event.workerGone");
+  const accountTitle = (notice: TurnNotice) =>
+    t("session.notice.account", { server: notice.server ?? "" });
+  const cards = [
+    ...(cut === undefined
+      ? []
+      : [
+          <RequestNotice
+            key="cut"
+            rowId={`${id}-cut`}
+            mark="cut"
+            title={cutTitle}
+            answer={goOn}
+          >
+            <CutTurnFacts turn={cut} />
+          </RequestNotice>,
+        ]),
+    ...accounts.map((notice) => (
+      <RequestNotice
+        key={notice.server}
+        rowId={`${id}-${notice.server}`}
+        mark="mine"
+        title={accountTitle(notice)}
+        onlyYou={alone ? undefined : t("session.notice.onlyYou")}
+        answer={renderLink({
+          to: "account",
+          id: "linked-accounts",
+          className: cn(REQUEST_ANSWER_LINK),
+          children: t("session.record.ownAccount.open"),
+        })}
+      >
+        {t(
+          notice.name === "reconnect_account"
+            ? "session.notice.account.reconnect"
+            : "session.notice.account.connect",
+        )}
+      </RequestNotice>
+    )),
+  ];
+  return (
+    <>
+      <output className="sr-only">
+        {[
+          ...(cut === undefined ? [] : [cutTitle]),
+          ...accounts.map(accountTitle),
+        ].join(locale === "ja" ? "" : " ")}
+      </output>
+      {cards.length === 0 ? null : (
+        <RequestStack
+          data-slot="session-notices"
+          joined={joined}
+          className={joined ? undefined : "mb-2"}
+        >
+          <div className="divide-y">{cards}</div>
+        </RequestStack>
+      )}
+    </>
+  );
+}
+
+/** Why a turn was cut off and what to know of it, under the card's title. */
+function CutTurnFacts({ turn }: { readonly turn: TurnSummary }) {
+  const { t, locale } = useBlockText();
+  const gone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
+  const notes = cutTurnNotes(
+    {
+      workerGone: gone,
+      outside: turn.may_have_reached_outside,
+      goesOn: true,
+    },
+    t,
+    locale,
+  );
+  const words = cutTurnWords(turn, t);
+  return (
+    <>
+      {gone ? null : (
+        <p className="m-0">
+          {/* The title has said the first of these words. */}
+          {words === t("session.event.workerOwnershipLost")
+            ? t("session.notice.cutLost")
+            : words}
+        </p>
+      )}
+      {notes ? <p className="m-0">{notes}</p> : null}
+    </>
+  );
+}
+
+const CLOSED_BY = {
+  agent_emergency_stopped: "session.pending.closedEmergencyStop",
+  workspace_emergency_stopped: "session.pending.closedWorkspaceEmergencyStop",
+  agent_deleted: "session.pending.closedAgentDeleted",
+  conversation_hidden: "session.pending.closedConversationHidden",
+  managing_team_changed: "session.pending.closedTeamChanged",
+} as const satisfies Record<
+  NonNullable<PendingRequest["closed_reason"]>,
+  string
+>;
+
+/**
+ * The session's requests closed unanswered and kept on it; none takes an
+ * answer. Each says why by its `closed_reason` alone: its `state` still reads
+ * as it was before it closed.
+ */
+export function ClosedRequests({
+  items,
+}: {
+  readonly items: readonly PendingRequest[] | undefined;
+}) {
+  const { t } = useBlockText();
+  if (items === undefined || items.length === 0) return null;
+  return (
+    <ul
+      data-slot="closed-requests"
+      className="m-0 flex list-none flex-col gap-2 p-0"
+    >
+      {items.map((request) => (
+        <li key={request.request_id} data-request={request.request_id}>
+          <ChatNotice
+            mark={<RequestMark of="refused" />}
+            detail={
+              request.kind === "permission"
+                ? t("session.pending.permission", { tool: request.tool })
+                : request.questions.map((question) => (
+                    <p key={question.question_id} className="m-0">
+                      {question.prompt}
+                    </p>
+                  ))
+            }
+          >
+            {t(
+              request.closed_reason === undefined
+                ? "session.pending.closed"
+                : CLOSED_BY[request.closed_reason],
+            )}
+          </ChatNotice>
+        </li>
+      ))}
+    </ul>
+  );
+}

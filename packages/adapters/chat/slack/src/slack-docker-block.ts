@@ -8,15 +8,13 @@ import {
   slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { repositoryDockerBlockedText } from "@werft-ai/platform";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
 import { button } from "./slack-prompts.ts";
-import { slackContextLine } from "./slack-sections.ts";
 
 /**
  * Judges the presser as the console would and blocks Docker for the agent, or
- * says why not. `name` is who the card then says blocked it.
+ * says why not. The notice's own redraw says who blocked it.
  */
 export type DockerBlocker = {
   block(input: {
@@ -24,10 +22,7 @@ export type DockerBlocker = {
     workspaceId: string;
     teamId: string;
     slackUserId: string;
-  }): Promise<
-    | { result: "blocked"; name: string }
-    | { result: "already" | "refused" | "unavailable" }
-  >;
+  }): Promise<{ result: "blocked" | "already" | "refused" | "unavailable" }>;
 };
 
 const DOCKER_BLOCK_NOTICES = {
@@ -64,8 +59,8 @@ function dockerPressAgent(raw: string | undefined) {
 
 /**
  * [Block] on the Docker notice: answered at once, then the blocker called
- * once. A blocked agent's card says who did it and drops the button;
- * otherwise the presser alone is told why nothing happened.
+ * once and the notice redrawn; or the presser alone is told why nothing
+ * happened.
  */
 export function createDockerPress(
   host: PressHost & { blocker: DockerBlocker | undefined },
@@ -106,13 +101,7 @@ export function createDockerPress(
           const message = DOCKER_BLOCK_NOTICES[outcome.result];
           await host.tell(pressed, slackNoticeSaid(locale, { message }));
         } else {
-          const text = repositoryDockerBlockedText(locale, outcome.name);
-          await host.edit(botToken, {
-            channelId: input.channelId,
-            ts: payload.message.ts,
-            text,
-            blocks: [slackContextLine(text)],
-          });
+          await host.settle(pressed, payload.message.ts);
         }
         host.handled(agentId, host.ok(`docker:${outcome.result}`));
       } catch (error) {

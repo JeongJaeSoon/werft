@@ -86,8 +86,6 @@ export function agentSettingRoutes(deps: {
   channelSharing: ChannelSharingReadable;
   channelReads: Pick<ChannelReadAudience, "outsidersIn">;
   startChannels: SessionStartChannels;
-  /** Says in Slack that a paused routine is back on. */
-  routineResumed: (routineId: string) => Promise<void>;
   slackBindings: Pick<SurfaceBindingService, "watchSlackChannel">;
   appStore: Parameters<typeof wireRoutineRunPlaces>[0]["apps"];
   catalog: Parameters<typeof wireLookAroundWatch>[0]["catalog"];
@@ -150,7 +148,6 @@ export function agentSettingRoutes(deps: {
     threads: deps.threads,
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
-    resumed: deps.routineResumed,
     sharingOf,
     watchChannel: deps.slackBindings.watchSlackChannel,
     runs: {
