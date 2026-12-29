@@ -11,7 +11,7 @@ export async function insertInstallationManager(
     .values({
       id: userId,
       email: `${userId}@example.invalid`,
-      displayName: "Admin",
+      displayName: "Owner",
     })
     .onConflictDoNothing();
   await db

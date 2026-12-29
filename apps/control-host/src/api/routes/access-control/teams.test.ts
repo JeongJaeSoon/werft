@@ -596,7 +596,7 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
         set: async () => {
           throw new SessionServiceError(
             "LAST_AGENT_ADMIN",
-            "no admin",
+            "no owner",
             undefined,
             { agent_ids: [AGENT] },
           );
@@ -1007,13 +1007,13 @@ describe("DELETE /v1/agents/{id}/admins/{kind}/{subject_id}", () => {
     }
   });
 
-  test("the agent's last admin is 409 LAST_AGENT_ADMIN", async () => {
+  test("the agent's last owner is 409 LAST_AGENT_ADMIN", async () => {
     const last = await call(
       app(
         {},
         {
           removeAgentAdmin: async () => {
-            throw new SessionServiceError("LAST_AGENT_ADMIN", "last admin");
+            throw new SessionServiceError("LAST_AGENT_ADMIN", "last owner");
           },
         },
       ),

@@ -52,10 +52,10 @@ export const CHANNEL_READ_REFUSAL_VALUES = [
 ] as const;
 export type ChannelReadRefusal = (typeof CHANNEL_READ_REFUSAL_VALUES)[number];
 
-/** How far back a channel is read at first, until an admin sets another. */
+/** How far back a channel is read at first, until an owner sets another. */
 export const CHANNEL_HISTORY_DEFAULT_DAYS = 7;
 export const CHANNEL_HISTORY_MAX_DAYS = 90;
-/** How many posts one read of a channel takes, until an admin sets another. */
+/** How many posts one read of a channel takes, until an owner sets another. */
 export const CHANNEL_HISTORY_DEFAULT_POSTS = 50;
 export const CHANNEL_HISTORY_MAX_POSTS = 100;
 export const channelHistoryDaysSchema = z

@@ -95,7 +95,7 @@ const signedIn = (
         sessionId: "s1",
         userId: ADMIN,
         email: "admin@example.com",
-        displayName: "Admin",
+        displayName: "Owner",
         locale: null,
         workspaceId: WORKSPACE,
         role,
@@ -160,7 +160,7 @@ describe("workspace skills", () => {
     ).toEqual([403, "FORBIDDEN", undefined]);
   });
 
-  test("only a console owner or admin gets the upload's larger body limit", async () => {
+  test("only a console owner gets the upload's larger body limit", async () => {
     let seen = 0;
     const register: SkillService["register"] = async (_caller, request) => {
       seen = request.files[0]?.content_base64.length ?? 0;

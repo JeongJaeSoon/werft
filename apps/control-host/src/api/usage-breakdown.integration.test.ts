@@ -658,7 +658,7 @@ integration("usage breakdown on PostgreSQL", () => {
     expect(bobs.rows.map(talk)).toEqual([
       ["Checkout fixer", 0, 0, 1, 10_000, true, 10_000, 0, 0],
     ]);
-    // An admin reads the whole installation as the owner does.
+    // An owner reads the whole installation as the owner does.
     expect(
       await breakdown(user("admin", "admin"), {
         scope: "installation",
@@ -668,7 +668,7 @@ integration("usage breakdown on PostgreSQL", () => {
     ).toEqual(whole);
   });
 
-  test("scope=installation is the signed-in owner's and admins' alone", async () => {
+  test("scope=installation is the signed-in owner's and owners' alone", async () => {
     const query = usageBreakdownQuerySchema.parse({
       scope: "installation",
       since: "2005-01-01",
@@ -758,7 +758,7 @@ integration("usage breakdown on PostgreSQL", () => {
         micro(whole.totals.cost_usd),
     );
 
-    // Owner and admin read every person, the DM's and private channel's
+    // Owner read every person, the DM's and private channel's
     // calls included; the people add up to the person part.
     const rows = (response: UsagePeopleResponse) =>
       response.people.map((row) => [
@@ -779,7 +779,7 @@ integration("usage breakdown on PostgreSQL", () => {
       expect(all.agent_id).toBeNull();
     }
 
-    // One agent's share is theirs too, and not its own admin's.
+    // One agent's share is theirs too, and not its own manager's.
     const docs = whole.rows.find((row) => row.key === agentY);
     const share = await people(owner, { ...period, agent_id: agentY });
     expect(rows(share)).toEqual([["alice", 1, 50_000, true]]);
@@ -788,8 +788,8 @@ integration("usage breakdown on PostgreSQL", () => {
     );
     const alice = user("alice", "member");
     for (const [label, caller, query] of [
-      ["agent admin, that agent", alice, { ...period, agent_id: agentY }],
-      ["agent admin, the workspace", alice, period],
+      ["agent manager, that agent", alice, { ...period, agent_id: agentY }],
+      ["agent manager, the workspace", alice, period],
       ["member", user("bob", "member"), period],
       [
         "member, an agent",

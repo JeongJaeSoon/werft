@@ -13,8 +13,8 @@ import {
 } from "../shared/index.ts";
 
 // Teams: a group of people in a workspace. Naming a team an
-// agent's admin makes every member of it one. Every member of the workspace
-// reads which teams there are and who is in them; only a workspace admin
+// agent's manager makes every member of it one. Every member of the workspace
+// reads which teams there are and who is in them; only a workspace owner
 // changes a team (`team.manage`), and a person added joins at once.
 
 /** How many agents GET /v1/administered-agents returns at most. */
@@ -24,7 +24,7 @@ export const teamIdSchema = z.uuid();
 
 /**
  * A `lead` administers every agent the team manages; a `member` does not.
- * Only admins set it (`team.manage`).
+ * Only owners set it (`team.manage`).
  */
 export const TEAM_MEMBER_ROLE_VALUES = ["lead", "member"] as const;
 export const teamMemberRoleSchema = z.enum(TEAM_MEMBER_ROLE_VALUES);
@@ -96,7 +96,7 @@ export const teamPublicDetailSchema = teamViewSchema
   .extend({ members: z.array(teamMemberPublicViewSchema) })
   .strict();
 
-/** The whole team to an admin and to its own members; the public one to the rest. */
+/** The whole team to an owner and to its own members; the public one to the rest. */
 export const getTeamResponseSchema = z.union([
   teamDetailSchema,
   teamPublicDetailSchema,
@@ -168,7 +168,7 @@ export const listTeamsResponseSchema = pageSchema(teamListItemSchema)
   .strict();
 
 // ---------------------------------------------------------------------------
-// Agent admins: people and teams
+// Agent managers: people and teams
 // ---------------------------------------------------------------------------
 
 export const AGENT_ADMIN_KIND_VALUES = ["users", "teams"] as const;
@@ -198,7 +198,7 @@ export const addAgentAdminRequestSchema = z
 
 const teamAdminNamesSchema = z.array(z.string().nullable()).meta({
   description:
-    "The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out.",
+    "The display names of the active people in the team who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out.",
 });
 
 export const agentAdminsViewSchema = z
@@ -244,7 +244,7 @@ export const agentAdminsViewSchema = z
 export const agentAdminChangeResponseSchema = z
   .object({
     admins: agentAdminsViewSchema,
-    /** Null when the agent's admins already were what was asked. */
+    /** Null when the agent's managers already were what was asked. */
     receipt_id: receiptIdSchema.nullable(),
   })
   .strict();
@@ -266,7 +266,7 @@ export const setAgentManagingTeamResponseSchema = z
 export const OWNERLESS_AGENTS_LIMIT = 100;
 
 /**
- * Why no one administers the agent: no admin row at all, or admin rows
+ * Why no one administers the agent: no manager row at all, or manager rows
  * that name only disabled people and teams with no active member.
  */
 export const OWNERLESS_REASON_VALUES = ["no_admin", "admins_inactive"] as const;
@@ -325,7 +325,7 @@ export const listMyTeamsResponseSchema = pageSchema(
     .strict(),
 ).extend({
   /**
-   * The workspace's active admins by display name, so a member knows whom to
+   * The workspace's active owners by display name, so a member knows whom to
    * ask. Absent from a server that does not send them.
    */
   workspace_admins: z

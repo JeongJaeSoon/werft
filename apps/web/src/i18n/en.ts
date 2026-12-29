@@ -88,17 +88,17 @@ import { workspaceSlackSystemEn } from "./workspace-slack-system.ts";
 
 export const slackEn = {
   "slack.error.config":
-    "Slack app creation needs workspace configuration. Ask an admin to configure it.",
+    "Slack app creation needs workspace configuration. Ask an owner to configure it.",
   "slack.error.refused":
-    "Slack refused the request (code: {code}). Give the code to an administrator.",
+    "Slack refused the request (code: {code}). Give the code to an owner.",
   "slack.error.noAnswer":
     "Slack did not answer, so the install could not finish. Start the install again from the Slack tab.",
   "slack.error.unknown":
-    "The request could not be processed, and trying again may not help (code: {code}). Give the code to an administrator.",
+    "The request could not be processed, and trying again may not help (code: {code}). Give the code to an owner.",
   "slack.error.consoleOrigin":
-    "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an administrator to configure it.",
+    "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an owner to configure it.",
   "slack.error.eventsUrl":
-    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the address for Slack notifications under Settings > Connections & tools > App integrations > Slack.",
+    "No https address is known for Slack to send events to. Ask an owner to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an owner fill in the address for Slack notifications under Settings > Connections & tools > App integrations > Slack.",
   "slack.error.creating":
     "The app is being created. Refresh in a moment to see how it went.",
   "slack.error.notInstalled":
@@ -187,7 +187,7 @@ export const slackEn = {
     "The workspace's stored token can no longer be used, so no app can be made.",
   "slack.configToken.settings":
     "Register the token in App integrations > Slack",
-  "slack.configToken.askAdmin": "Ask an admin to register the token.",
+  "slack.configToken.askAdmin": "Ask an owner to register the token.",
   "slack.install": "Install Slack app",
   "slack.reinstall": "Reinstall",
   "slack.working": "Preparing…",
@@ -296,7 +296,7 @@ export const slackEn = {
   "slack.judgments.knobs":
     "If judgments come too often or too rarely, adjust Propose first or the agent instructions. The cost of judgments comes from this agent's monthly budget.",
   "slack.judgments.forbidden":
-    "Only workspace admins and this agent's admins see its judgments.",
+    "Only workspace owners and this agent's managers see its judgments.",
   "slack.judgments.loading": "Loading judgments",
   "slack.judgments.empty": "No judgments to show",
   "slack.judgments.emptyHint":
@@ -422,7 +422,7 @@ export const slackEn = {
   "slack.slackErrorCode": "(Slack error: {code})",
   "slack.pendingApproval": "Awaiting approval",
   "slack.pendingApprovalHint":
-    "The bot does not answer in this channel until one of the agent's admins approves it.",
+    "The bot does not answer in this channel until one of the agent's managers approves it.",
   "slack.approve": "Approve",
   "slack.approveChannel": "Approve channel: {channel}",
   "slack.approved": "Channel approved.",
@@ -437,7 +437,7 @@ export const slackEn = {
   "slack.emergencyStop.byUnknown": "Stopped at {at}. Reason: {reason}",
   "slack.emergencyStop.title": "Emergency stop in {channel}",
   "slack.emergencyStop.description":
-    "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an agent admin or an admin stopped the agent. A connection turned off on its own stays off when the stop is lifted.",
+    "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an agent manager or an owner stopped the agent. A connection turned off on its own stays off when the stop is lifted.",
   "slack.emergencyStop.reason": "Reason",
   "slack.emergencyStop.reasonHint": "Kept in the audit log.",
   "slack.emergencyStop.reasonRequired": "Enter a reason.",

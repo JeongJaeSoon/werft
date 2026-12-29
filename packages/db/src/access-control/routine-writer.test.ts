@@ -122,7 +122,7 @@ const leaves = async (id: string) => {
     .where(eq(schema.linkedAccounts.userId, id));
 };
 
-/** The setting as an admin's switch stores it; undefined takes it away. */
+/** The setting as an owner's switch stores it; undefined takes it away. */
 const guests = (enabled: boolean | undefined) =>
   db.update(schema.workspaces).set({
     settings:

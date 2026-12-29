@@ -200,7 +200,7 @@ export async function unmirroredWebInputs(
       ];
     }
     // The DM is opened only for the person's own message, on a grant an
-    // admin approved: a scope the manifest asks for is not one the install holds.
+    // owner approved: a scope the manifest asks for is not one the install holds.
     if (!row.dm_open_granted) {
       return [{ ...input, place: "web_only", reason: "no_dm_scope" }];
     }

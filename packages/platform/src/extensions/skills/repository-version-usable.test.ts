@@ -25,7 +25,7 @@ const version = (
 });
 
 describe("which of a registered repository's versions may be used", () => {
-  test("one a manager approved with the gate's record, current or not", () => {
+  test("one an owner approved with the gate's record, current or not", () => {
     expect(repositoryVersionUsable(version())).toBe(true);
     expect(repositoryVersionUsable(version({ current: true }))).toBe(true);
   });
@@ -38,7 +38,7 @@ describe("which of a registered repository's versions may be used", () => {
     );
   });
 
-  test("approved with no gate's record, or no manager, only while it stays the current version it was before managers approved", () => {
+  test("approved with no gate's record, or no manager, only while it stays the current version it was before owners approved", () => {
     expect(repositoryVersionUsable(version({ gate: null }))).toBe(false);
     expect(repositoryVersionUsable(version({ reviewedBy: null }))).toBe(false);
     const auto = version({
@@ -57,7 +57,7 @@ describe("which of a registered repository's versions may be used", () => {
     ).toBe(false);
   });
 
-  test("a pin made before managers approved keeps its content while it waits again or is closed, not once a manager rejects or archives it", () => {
+  test("a pin made before owners approved keeps its content while it waits again or is closed, not once an owner rejects or archives it", () => {
     const pin = { pinnedBeforeApproval: true };
     const earlier = version({ reviewedBy: null, gate: null });
     for (const review of ["approved", "pending", "superseded"] as const)

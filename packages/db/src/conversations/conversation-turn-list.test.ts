@@ -214,7 +214,7 @@ const USED: ProviderUsage = {
   estimated: false,
 };
 
-describe("an agent's conversation turns, for its admins", () => {
+describe("an agent's conversation turns, for its owners", () => {
   test("an operator's turn on the write path shows every field, and no text", async () => {
     const teamId = randomUUID();
     await db
@@ -1047,7 +1047,7 @@ describe("an agent's conversation turns, for its admins", () => {
         .map((one) => one.display_name)
         .sort();
     const stranger = randomUUID();
-    // An admin, or the agent's, in no private channel.
+    // An owner, or the agent's, in no private channel.
     expect(
       await namesFor({ userId: stranger, agentIds: [AGENT], presentIn: [] }),
     ).toEqual(["Public"]);

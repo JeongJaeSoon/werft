@@ -1152,7 +1152,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   );
   const SELF_REVIEW = error(
     "FORBIDDEN",
-    "Another workspace manager reviews or archives the version you registered",
+    "Another workspace owner reviews or archives the version you registered",
     403,
     { reason_code: "self_review" },
   );

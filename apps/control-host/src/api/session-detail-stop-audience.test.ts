@@ -65,7 +65,7 @@ beforeAll(async () => {
     await db.insert(users).values({
       id,
       email: `${id}@example.invalid`,
-      displayName: id === admin ? "the admin" : "a member",
+      displayName: id === admin ? "the owner" : "a member",
     });
     await db
       .insert(memberships)

@@ -104,7 +104,7 @@ export interface WebTaskStore {
   pendingTask(turnId: ConversationTurnId): Promise<PendingWebTask | null>;
   /** The turn's route_to_task with no effect yet; null for none. */
   pendingRoute(turnId: ConversationTurnId): Promise<PendingWebRoute | null>;
-  /** What the turn read is marked deleted, or an admin hid its topic. */
+  /** What the turn read is marked deleted, or an owner hid its topic. */
   sourceDeleted(
     ask: PendingWebAsk & { drafted?: WebTaskDrafted | null },
   ): Promise<boolean>;

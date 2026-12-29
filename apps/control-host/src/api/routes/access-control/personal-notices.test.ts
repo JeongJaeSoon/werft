@@ -47,7 +47,7 @@ test("changes to the ways to sign in are read 14 days back, and left out when th
   });
 });
 
-test("admins added are read 14 days back, and left out when they cannot be read", async () => {
+test("owners added are read 14 days back, and left out when they cannot be read", async () => {
   let since: Date | undefined;
   const at = new Date();
   const facts = { admin_name: "Kim", by_name: "Park", via: "invite" } as const;
@@ -68,7 +68,7 @@ test("admins added are read 14 days back, and left out when they cannot be read"
         throw new Error("receipts unreadable");
       },
     ),
-  ).toEqual({ changed: undefined, warned: ["New admin notice not read"] });
+  ).toEqual({ changed: undefined, warned: ["New owner notice not read"] });
 });
 
 test("changes that cannot be read are logged and left out", async () => {

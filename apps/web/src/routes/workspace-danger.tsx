@@ -54,7 +54,7 @@ import {
 } from "./owner-transfer.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
-/** What an admin can do to the whole workspace at once. */
+/** What an owner can do to the whole workspace at once. */
 export function WorkspaceDanger() {
   const { t } = useI18n();
   const zone = useRef<HTMLElement>(null);
@@ -414,7 +414,7 @@ function TransferRow({
   );
 }
 
-/** One active admin other than the caller, found by name or email. */
+/** One active owner other than the caller, found by name or email. */
 function AdminPicker({
   picked,
   onPick,

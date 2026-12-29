@@ -209,7 +209,7 @@ describe("M1 shadow records over the real policy", () => {
     await pool?.close();
   });
 
-  test("an admin and the agent's admin read it; a member is refused", async () => {
+  test("an owner and the agent's manager read it; a member is refused", async () => {
     for (const caller of [
       user("admin", "admin"),
       user("agentAdmin", "member"),
@@ -273,7 +273,7 @@ describe("M1 shadow records over the real policy", () => {
     }
   });
 
-  test("a private channel's counts and list are its members' alone, an admin's of the workspace or not", async () => {
+  test("a private channel's counts and list are its members' alone, an owner's of the workspace or not", async () => {
     const shown = async (caller: Caller) => {
       const read = await review.getSlackJudgments(caller, agentId);
       return {

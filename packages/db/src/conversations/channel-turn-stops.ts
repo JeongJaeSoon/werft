@@ -100,7 +100,7 @@ export async function stopWorkspaceConversationTurns(
 }
 
 /**
- * The same for every turn of the topics an admin hides, as a turn that was
+ * The same for every turn of the topics an owner hides, as a turn that was
  * cut off: no stop is to be read as its reason.
  */
 export async function stopTopicConversationTurns(

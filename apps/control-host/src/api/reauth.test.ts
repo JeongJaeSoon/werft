@@ -87,7 +87,7 @@ let c: Provider;
 let workspaceId = "";
 /** Signed in with a password. */
 let pat = { id: "", session: "" };
-/** Signed in with a provider alone, an admin like Pat. */
+/** Signed in with a provider alone, an owner like Pat. */
 let sam = { id: "", session: "" };
 /** Moves the clock of the server the flows run on. */
 let clockAheadMs = 0;
@@ -218,7 +218,7 @@ async function inviteAdmin(email: string) {
   return token;
 }
 
-/** A new admin whose one way to sign in is their account at `a`. */
+/** A new owner whose one way to sign in is their account at `a`. */
 async function joinAtA(claims: { sub: string; email: string }) {
   const body = { invite_token: await inviteAdmin(claims.email) };
   const joined = await (
@@ -705,7 +705,7 @@ describe("handing the role on after signing in again", () => {
     expect(await primaryOwner()).toBe(pat.id);
   });
 
-  test("a recipient who stopped being an admin meanwhile does not get it", async () => {
+  test("a recipient who stopped being an owner meanwhile does not get it", async () => {
     const at = { sub: "kim-at-a", email: "kim@example.com" };
     const { id: kim } = await joinAtA(at);
     const finish = await answered(await start(sam.session, kim), a, {
@@ -1271,7 +1271,7 @@ describe("deleting a hidden conversation after signing in again", () => {
       cookies: [who.session],
     });
 
-  test("a password books it, and a wrong one, another admin's or a second one does not", async () => {
+  test("a password books it, and a wrong one, another owner's or a second one does not", async () => {
     await nameOwner(PAT);
     const id = await hidden();
     expect((await byPassword(id, made())).status).toBe(403);

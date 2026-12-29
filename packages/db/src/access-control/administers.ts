@@ -35,7 +35,7 @@ const managed = alias(agents, "managed_agent");
 
 /**
  * Whether a live row of `role` in an agent's managing team makes one of its
- * admins: any role, save in the holding team of migration 0243, whose members
+ * owners: any role, save in the holding team of migration 0243, whose members
  * hold its agents' old sessions only and where just a lead administers.
  */
 export function adminByManagingRole(
@@ -46,7 +46,7 @@ export function adminByManagingRole(
 }
 
 // The agent's managing team, live, and the person's live row in it; with
-// `admin`, only a row that makes them its admin (adminByManagingRole).
+// `admin`, only a row that makes them its owner (adminByManagingRole).
 function inManagingTeam(
   db: Database,
   workspaceId: string | SQLWrapper,
@@ -88,7 +88,7 @@ function inManagingTeam(
   );
 }
 
-// Admin through a team, as two joins from agent_admin_teams: the team, live,
+// Owner through a team, as two joins from agent_admin_teams: the team, live,
 // and a live member row in it.
 export const liveAdminTeam = () =>
   and(
@@ -102,8 +102,8 @@ export const liveAdminTeamMember = () =>
   );
 
 /**
- * True where `userId` administers `agentId` in `workspaceId`: an admin row of
- * their own, a live admin team they are a live member of, or a live member of
+ * True where `userId` administers `agentId` in `workspaceId`: a manager row of
+ * their own, a live additional team they are a live member of, or a live member of
  * the agent's live managing team (`adminByManagingRole`). Team membership is read here, at the decision,
  * never cached. Whether the person is still a live member of the workspace is
  * the caller's to join.
@@ -144,10 +144,10 @@ export function administers(
 }
 
 /**
- * The agents of `agentIds` whose admin `userId` is as a live member: the
- * agent admin actions the policy grants beyond a role, `binding.approve`
+ * The agents of `agentIds` whose owner `userId` is as a live member: the
+ * agent manager actions the policy grants beyond a role, `binding.approve`
  * among them, read through here one agent at a time. A list that offers what
- * only an agent's admin may do reads the same set, so it never offers what
+ * only an agent's manager may do reads the same set, so it never offers what
  * the action then refuses.
  */
 export async function agentsAdministeredBy(
@@ -189,7 +189,7 @@ const ownerUser = alias(users, "owner_user");
 /**
  * True where someone live administers `agentId`: an enabled user, an enabled
  * member of `workspaceId`, for whom `administers` holds. Workspace owners and
- * admins do not count unless it holds for them too. Negated, it is what makes
+ * owners do not count unless it holds for them too. Negated, it is what makes
  * an agent ownerless.
  */
 export function hasOwner(
@@ -226,7 +226,7 @@ export function ownerlessNow(db: Database) {
 const managerRow = alias(memberships, "manager_membership");
 const publishedAgent = alias(agents, "published_agent");
 
-/** `userId` is an admin of `workspaceId`. */
+/** `userId` is an owner of `workspaceId`. */
 export function workspaceManager(
   db: Database,
   workspaceId: string | SQLWrapper,
@@ -267,7 +267,7 @@ export function agentPublished(
 /**
  * The one answer to "may `userId` reach this agent at all, published or
  * not": it is published, or they administer it, or they are a workspace
- * admin. `insideAgent`, `agentUsable`, the locked re-judgements
+ * owner. `insideAgent`, `agentUsable`, the locked re-judgements
  * (requester-locks.ts) and the usage facts (agent-usage.ts) all hold to it,
  * so an unpublished agent is hidden from its usage teams and from the holding
  * team's members who are not its lead on every path alike.
@@ -300,7 +300,7 @@ export async function reachesBeforePublishNow(
 
 /**
  * True where `userId`, a live member of `workspaceId`, is inside `agentId`:
- * an admin, one of its admins (`administers`), or a live member of
+ * an owner, one of its owners (`administers`), or a live member of
  * its live managing team once the agent is published (`reachesBeforePublish`).
  */
 export function insideAgent(

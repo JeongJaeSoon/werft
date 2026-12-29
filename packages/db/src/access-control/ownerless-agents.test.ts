@@ -49,7 +49,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     return { ws, owner };
   }
 
-  // A managing team with no lead, so only the admin rows decide.
+  // A managing team with no lead, so only the manager rows decide.
   async function agentIn(
     w: { ws: string; owner: Caller },
     admin: { userId: string } | { teamId: string },
@@ -117,7 +117,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
         .where(eq(receipts.id, id))
     ).length;
 
-  test("ownerless means no one live administers: disabled admins, empty teams, teams of disabled people; archived agents are not listed", async () => {
+  test("ownerless means no one live administers: disabled managers, empty teams, teams of disabled people; archived agents are not listed", async () => {
     const w = await world();
     const live = await person(db, w.ws, "member");
     const gone = await person(db, w.ws, "member");
@@ -168,7 +168,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     expect(counted.items).toHaveLength(1);
   });
 
-  test("an agent with no admin row at all reads no_admin", async () => {
+  test("an agent with no manager row at all reads no_admin", async () => {
     const w = await world();
     const teamId = await newTeam(db, w.owner);
     const agentId = await agentIn(w, { teamId });
@@ -180,7 +180,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_admin" }]);
   });
 
-  test("effectively none: an agent whose only admin is a team with no members (the fixture's default) is listed, though it has an admin row", async () => {
+  test("effectively none: an agent whose only manager is a team with no members (the fixture's default) is listed, though it has a manager row", async () => {
     const w = await world();
     const id = randomUUID();
     const agentId = await fixtureAgent(db, {
@@ -195,7 +195,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     ]);
   });
 
-  test("an agent left with no admin row by SQL alone, the commit check skipped, is listed no_admin", async () => {
+  test("an agent left with no manager row by SQL alone, the commit check skipped, is listed no_admin", async () => {
     const w = await world();
     const agentId = await agentIn(w, { teamId: await newTeam(db, w.owner) });
     await db.transaction(async (tx) => {
@@ -207,7 +207,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_admin" }]);
   });
 
-  test("an agent deleted in the app keeps its admin rows but is neither listed nor assignable", async () => {
+  test("an agent deleted in the app keeps its manager rows but is neither listed nor assignable", async () => {
     const w = await world();
     const gone = await person(db, w.ws, "member");
     const live = await person(db, w.ws, "member");
@@ -276,7 +276,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     });
   }, 30_000);
 
-  test("the three ways to lose every admin are listed at once and marked by the same pass; an assignment leaves the list at once and the next pass clears the mark", async () => {
+  test("the three ways to lose every manager are listed at once and marked by the same pass; an assignment leaves the list at once and the next pass clears the mark", async () => {
     const w = await world();
     const teams = createPostgresTeamStore(db);
 
@@ -361,7 +361,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     expect(await listedIds(w.ws)).toEqual([]);
   });
 
-  test("an assignment writes one receipt; every refusal writes none and adds no admin", async () => {
+  test("an assignment writes one receipt; every refusal writes none and adds no manager", async () => {
     const w = await world();
     const gone = await person(db, w.ws, "member");
     const agentId = await agentIn(w, { userId: idOf(gone) });
@@ -507,7 +507,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     expect(await receiptRows(again)).toBe(0);
   });
 
-  test("an admin of the workspace assigns too; a member's disabled membership stops the actor", async () => {
+  test("an owner of the workspace assigns too; a member's disabled membership stops the actor", async () => {
     const w = await world();
     const admin = await person(db, w.ws, "admin");
     const gone = await person(db, w.ws, "member");

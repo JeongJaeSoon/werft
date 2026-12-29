@@ -69,7 +69,7 @@ type MessageRow = {
  * Messages of a talk that its summary does not hold, oldest first: the oldest
  * `limit` of them, or with `newest` the newest. Web text and the agent's
  * answers are read here; a message written in Slack comes with where it is.
- * One that went to a thread an admin hid is left out, as is one Slack deleted.
+ * One that went to a thread an owner hid is left out, as is one Slack deleted.
  * With `before`, only those written before the message that turn answers.
  *
  * Of a whole DM (`conversationId`) they are its messages in every thread not
@@ -251,7 +251,7 @@ export const handedUnknownMemory = (sessionId: SQL): SQL => sql`EXISTS (
 /**
  * The threads of the DM a talk is in that have work its person sees, the one
  * worked on last first: what each is named, how it stands and what it last
- * came to. None an admin hid. A result is left out where it is not known which
+ * came to. None an owner hid. A result is left out where it is not known which
  * folders of memory its work was handed.
  */
 export async function talkThreads(

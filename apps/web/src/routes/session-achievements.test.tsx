@@ -489,7 +489,7 @@ describe("session achievements", () => {
     expect(within(card).queryAllByRole("button")).toHaveLength(0);
   });
 
-  test("an agent's admin reviews that agent's achievements", async () => {
+  test("an agent's manager reviews that agent's achievements", async () => {
     const member = me(undefined, "member");
     renderAt(
       `/sessions/${SESSION_ID}`,

@@ -270,7 +270,7 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
         if (!manager?.live || !roleHolds(manager.role, "member.manage")) {
           throw new SessionServiceError(
             "FORBIDDEN",
-            "Only a workspace manager can change permissions",
+            "Only a workspace owner can change permissions",
           );
         }
         const held = await lockPermissionRevision(

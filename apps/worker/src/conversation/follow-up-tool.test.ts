@@ -105,7 +105,7 @@ describe("the tool a conversation turn sets one more look with", () => {
     expect(soon.text).toContain("propose_routine");
     expect(
       followUpToolAnswer({ outcome: "refused", reason: "set_by_another" }).text,
-    ).toContain("an admin can turn this one off");
+    ).toContain("an owner can turn this one off");
   });
 
   test("hands back the note of the one it took the place of, as data", () => {

@@ -129,7 +129,7 @@ export function personCell(
   );
 }
 
-/** Workspace admin, agent admin, member, whether it can be assigned. */
+/** Workspace owner, agent manager, member, whether it can be assigned. */
 export async function actionCells(
   action: AuthorizationAction,
 ): Promise<[Cell, Cell, Cell, Cell]> {

@@ -20,17 +20,17 @@ export type ConversationRolloutChange =
   /** `on_requires_shadow`: `on` asked of a switch at `off`. */
   | { outcome: "not_found" | "not_admin" | "on_requires_shadow" };
 
-/** An agent's conversation switch, as a workspace admin reads and changes it. */
+/** An agent's conversation switch, as a workspace owner reads and changes it. */
 export interface ConversationRolloutStore {
   /**
-   * Whether the user is a live admin of the workspace now, read
+   * Whether the user is a live owner of the workspace now, read
    * without a lock: for what a screen offers, not for a write.
    */
   manages(workspaceId: string, userId: string): Promise<boolean>;
   /** The live agent's switch, or null for none. */
   rolloutOf(place: Place): Promise<ConversationRollout | null>;
   /**
-   * Changes the switch by the admin `by.userId`, checked under its lock:
+   * Changes the switch by the owner `by.userId`, checked under its lock:
    * `on` is taken from `shadow` alone, and a change from `on` cancels the
    * agent's turns not started yet.
    */

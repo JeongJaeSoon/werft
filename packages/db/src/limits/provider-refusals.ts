@@ -208,7 +208,7 @@ async function providerCallWorked(
     );
 }
 
-/** Ends every refusal of the connection: a new key, or an admin's word. */
+/** Ends every refusal of the connection: a new key, or an owner's word. */
 export async function clearProviderRefusals(
   tx: Database,
   connectionId: string,

@@ -331,7 +331,7 @@ describe("the agent Slack app API", () => {
     expect([...apps.rows.values()].map((row) => row.state)).toEqual(["failed"]);
   });
 
-  test("the agent's admin creates its app once, and no install URL comes with it", async () => {
+  test("the agent's manager creates its app once, and no install URL comes with it", async () => {
     await pasteConfigToken();
     const admin = cookieFor("member", { userId: AGENT_ADMIN });
     const first = await create(AGENT, admin);
@@ -446,7 +446,7 @@ describe("the agent Slack app API", () => {
     });
   });
 
-  test("a member who is not the agent's admin, an API key, or a write without CSRF is refused", async () => {
+  test("a member who is not the agent's manager, an API key, or a write without CSRF is refused", async () => {
     const before = slack.state.calls.length;
     // To a member outside the agent it does not exist.
     const outside = await call("GET", appPath(AGENT), {
@@ -456,7 +456,7 @@ describe("the agent Slack app API", () => {
     expect(code(outside.json).code).toBe("NOT_FOUND");
     for (const response of [
       await create(LOST_AGENT, cookieFor("member")),
-      // Making an app again is a workspace admin's, not the agent's admin's.
+      // Making an app again is a workspace owner's, not the agent's manager's.
       await create(AGENT, cookieFor("member", { userId: AGENT_ADMIN }), {
         replace_uncertain: true,
       }),
@@ -584,7 +584,7 @@ describe("deleting a Slack app", () => {
     ).toEqual([]);
   });
 
-  test("owners and admins list the workspace's made apps from the console", async () => {
+  test("owners list the workspace's made apps from the console", async () => {
     const listPath = (workspaceId = WORKSPACE) =>
       `/v1/workspaces/${workspaceId}/slack/apps`;
     const listed = await call("GET", listPath(), {
@@ -614,7 +614,7 @@ describe("deleting a Slack app", () => {
     expect((await call("GET", listPath())).status).toBe(401);
   });
 
-  test("the agent's admin deletes it in Slack; its secrets go with it", async () => {
+  test("the agent's manager deletes it in Slack; its secrets go with it", async () => {
     const created = [...apps.rows.values()].find(
       (row) => row.agentId === AGENT && row.state === "created",
     );
@@ -638,14 +638,14 @@ describe("deleting a Slack app", () => {
     expect(slack.state.apps.has("A0FAKE1")).toBe(false);
   });
 
-  test("only a workspace admin checks a deleted app's cleanup again", async () => {
+  test("only a workspace owner checks a deleted app's cleanup again", async () => {
     const deleted = [...apps.rows.values()].find(
       (row) => row.agentId === AGENT && row.state === "deleted",
     );
     if (!deleted) throw new Error("no deleted app");
     const check = (id: string, cookie: string) =>
       call("POST", `${deletePath(id)}/cleanup`, { cookie });
-    // The agent's admin may delete the app, and still not this.
+    // The agent's manager may delete the app, and still not this.
     expect(
       (await check(deleted.id, cookieFor("member", { userId: AGENT_ADMIN })))
         .status,

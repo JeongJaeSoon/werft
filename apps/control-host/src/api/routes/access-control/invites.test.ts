@@ -669,7 +669,7 @@ describe("POST /v1/invites/accept", () => {
     }
   });
 
-  test("the emergency admin's own invite is answered like anyone's while passwords are closed", async () => {
+  test("the primary owner's own invite is answered like anyone's while passwords are closed", async () => {
     let asked = 0;
     const store = existing({
       acceptInvite: async () => {
@@ -770,7 +770,7 @@ describe("POST /v1/invites/accept", () => {
     }
   });
 
-  test("an invite that would move the emergency admin's sign-in is refused with why, and no session is made", async () => {
+  test("an invite that would move the primary owner's sign-in is refused with why, and no session is made", async () => {
     const response = await accept(
       app(
         inviteStore({

@@ -79,7 +79,7 @@ const routes = (answer: LoginSettingsResponse) => ({
     json(200, NOTHING_TO_APPLY),
 });
 
-/** What an admin who is not the primary owner reads at the top of the page. */
+/** What an owner who is not the primary owner reads at the top of the page. */
 const LOCKED_PAGE =
   "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다";
 /** Why a button is withheld: null when it can be pressed. */
@@ -103,14 +103,14 @@ const closedDialog = () =>
   waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
 
 describe("비밀번호 로그인 설정", () => {
-  test("프라이머리 오너가 아닌 admin은 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {
+  test("프라이머리 오너가 아닌 owner는 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {
     renderAt(LIST_PAGE, {
       ...routes(read({}, undefined, true)),
       "GET /v1/auth/me": () => json(200, coAdminMe()),
     });
     const why = "프라이머리 오너만 바꿀 수 있습니다";
     const change = await within(await section()).findByRole("button", {
-      name: "비상 어드민 변경",
+      name: "프라이머리 오너 변경",
     });
     expect(withheld(change)).toBe(why);
     expect(screen.getByText(LOCKED_PAGE)).toBeDefined();
@@ -129,7 +129,7 @@ describe("비밀번호 로그인 설정", () => {
       expect(loginSettingsResponseSchema.safeParse(body).success).toBe(true);
   });
 
-  test("누가 비밀번호로 로그인할 수 있는지와 비상 어드민을 보인다", async () => {
+  test("누가 비밀번호로 로그인할 수 있는지와 프라이머리 오너을 보인다", async () => {
     renderAt(LIST_PAGE, routes(read()));
     const area = await section();
     expect(area.textContent).toContain("비밀번호가 있는 모든 사람");
@@ -140,7 +140,9 @@ describe("비밀번호 로그인 설정", () => {
     );
     expect(withheld(await closeButton())).toBe(null);
     expect(
-      withheld(within(area).getByRole("button", { name: "비상 어드민 변경" })),
+      withheld(
+        within(area).getByRole("button", { name: "프라이머리 오너 변경" }),
+      ),
     ).toBe(null);
     expect(screen.queryByText(LOCKED_PAGE)).toBeNull();
   });
@@ -162,7 +164,7 @@ describe("비밀번호 로그인 설정", () => {
     const area = await section();
     const buttons = [
       within(area).getByRole("button", { name: "비밀번호 로그인 켜기" }),
-      within(area).getByRole("button", { name: "비상 어드민 변경" }),
+      within(area).getByRole("button", { name: "프라이머리 오너 변경" }),
     ];
     expect(buttons.map((button) => button.textContent)).toEqual([
       "켜기",
@@ -195,15 +197,15 @@ describe("비밀번호 로그인 설정", () => {
     const close = await closeButton();
     expect(close.className.split(" ")).toContain("text-destructive");
     expect(zone.textContent).toContain(
-      "비상 어드민만 비밀번호를 쓸 수 있게 되고, 다른 비밀번호 로그인은 모두 끊깁니다.",
+      "프라이머리 오너만 비밀번호를 쓸 수 있게 되고, 다른 비밀번호 로그인은 모두 끊깁니다.",
     );
     expect(area.contains(close)).toBe(false);
-    for (const name of ["비밀번호 로그인 켜기", "비상 어드민 변경"]) {
+    for (const name of ["비밀번호 로그인 켜기", "프라이머리 오너 변경"]) {
       expect(within(area).getByRole("button", { name })).toBeDefined();
       expect(within(zone).queryByRole("button", { name }) === null).toBe(true);
     }
     // The state stays in the row above; the zone holds only what is lost.
-    const state = "비밀번호로 로그인할 수 있는 사람비상 어드민만";
+    const state = "비밀번호로 로그인할 수 있는 사람프라이머리 오너만";
     expect(area.textContent).toContain(state);
     expect(zone.textContent).not.toContain(state);
   });
@@ -278,7 +280,7 @@ describe("비밀번호 로그인 설정", () => {
     await closedDialog();
     await waitFor(async () =>
       expect(withheld(await closeButton())).toBe(
-        "비상 어드민이 더는 비밀번호로 로그인할 수 없습니다. 다른 어드민을 지정하세요.",
+        "프라이머리 오너이 더는 비밀번호로 로그인할 수 없습니다. 다른 오너를 지정하세요.",
       ),
     );
     const reason = (await closeButton()).closest("[data-slot=disabled-reason]");
@@ -321,7 +323,7 @@ describe("비밀번호 로그인 설정", () => {
     );
     await closedDialog();
     const change = within(await section()).getByRole("button", {
-      name: "비상 어드민 변경",
+      name: "프라이머리 오너 변경",
     });
     change.focus();
     held = null;
@@ -339,14 +341,14 @@ describe("비밀번호 로그인 설정", () => {
       "켜진 로그인 서비스가 없어 끌 수 없습니다. 로그인 서비스를 먼저 켜세요.",
     ],
     [
-      "비상 어드민이 없으면",
+      "프라이머리 오너이 없으면",
       read({ emergency_admin: null }),
-      "비상 어드민이 없습니다. 먼저 지정하세요.",
+      "프라이머리 오너이 없습니다. 먼저 지정하세요.",
     ],
     [
-      "비상 어드민이 자격을 잃었으면",
+      "프라이머리 오너이 자격을 잃었으면",
       read({ emergency_admin: { ...owner(ME, "Me"), eligible: false } }),
-      "비상 어드민이 더는 비밀번호로 로그인할 수 없습니다. 다른 어드민을 지정하세요.",
+      "프라이머리 오너이 더는 비밀번호로 로그인할 수 없습니다. 다른 오너를 지정하세요.",
     ],
   ];
   for (const [when, answer, reason] of refusedAhead) {
@@ -369,9 +371,9 @@ describe("비밀번호 로그인 설정", () => {
     const user = await setupUser();
     await user.click(await closeButton());
     const dialog = await screen.findByRole("dialog");
-    // The one asking is the emergency admin: their own session stays, and
+    // The one asking is the primary owner: their own session stays, and
     // their password is their way back without a provider account.
-    expect(dialog.textContent).toContain("비상 어드민인 나 말고는");
+    expect(dialog.textContent).toContain("프라이머리 오너인 나 말고는");
     expect(dialog.textContent).not.toContain("내 세션도 끊깁니다");
     expect(dialog.textContent).not.toContain(LOCKED_OUT);
     expect(api.calls.filter((call) => call.method !== "GET")).toHaveLength(0);
@@ -385,19 +387,21 @@ describe("비밀번호 로그인 설정", () => {
       password_login: "emergency_only",
     });
     const area = await section();
-    await waitFor(() => expect(area.textContent).toContain("비상 어드민만"));
+    await waitFor(() =>
+      expect(area.textContent).toContain("프라이머리 오너만"),
+    );
     expect(
       within(area).getByRole("button", { name: "비밀번호 로그인 켜기" }),
     ).toBeDefined();
   });
 
-  test("비상 어드민이 아니고 공급자 계정도 없는 소유자는 끌 수 없고, 왜인지와 무엇을 할지 본다", async () => {
+  test("프라이머리 오너이 아니고 공급자 계정도 없는 소유자는 끌 수 없고, 왜인지와 무엇을 할지 본다", async () => {
     const { api } = renderAt(LIST_PAGE, routes(read(DANA_NAMED)));
     const user = await setupUser();
     await user.click(await closeButton());
     const dialog = await screen.findByRole("dialog");
     // Dana's password is Dana's way back, not the one asking.
-    expect(dialog.textContent).toContain("비상 어드민 Dana 말고는");
+    expect(dialog.textContent).toContain("프라이머리 오너 Dana 말고는");
     expect(dialog.textContent).toContain(LOCKED_OUT);
     const confirm = within(dialog).getByRole("button", { name: "끄기" });
     expect(withheld(confirm)).toBe(LOCKED_OUT);
@@ -405,7 +409,7 @@ describe("비밀번호 로그인 설정", () => {
     expect(api.calls.filter((call) => call.method !== "GET")).toHaveLength(0);
   });
 
-  test("비상 어드민이 아닌 소유자도 공급자 계정이 있으면 끈다", async () => {
+  test("프라이머리 오너이 아닌 소유자도 공급자 계정이 있으면 끈다", async () => {
     let answer = read(DANA_NAMED, undefined, true);
     const { api } = renderAt(LIST_PAGE, {
       ...routes(answer),
@@ -434,7 +438,7 @@ describe("비밀번호 로그인 설정", () => {
     });
   });
 
-  test("비상 어드민이 아닌 소유자에게는 자기 세션도 끊길 수 있다고 말하고, 서버의 거절은 같은 이유로 확인을 막는다", async () => {
+  test("프라이머리 오너이 아닌 소유자에게는 자기 세션도 끊길 수 있다고 말하고, 서버의 거절은 같은 이유로 확인을 막는다", async () => {
     // The page read a provider account that is gone by the time of the close.
     let answer = read(DANA_NAMED, undefined, true);
     const { api } = renderAt(LIST_PAGE, {
@@ -450,7 +454,7 @@ describe("비밀번호 로그인 설정", () => {
     const user = await setupUser();
     await user.click(await closeButton());
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("비상 어드민 Dana 말고는");
+    expect(dialog.textContent).toContain("프라이머리 오너 Dana 말고는");
     // Dana's own password sessions are the ones that stay.
     expect(dialog.textContent).toContain(
       "Dana 말고 비밀번호로 로그인한 사람은 모두 로그아웃됩니다",
@@ -532,7 +536,7 @@ describe("비밀번호 로그인 설정", () => {
     });
   });
 
-  test("비상 어드민은 지정할 수 있는 다른 소유자 가운데서 바꾸고, 포커스는 연 버튼으로 돌아온다", async () => {
+  test("프라이머리 오너은 지정할 수 있는 다른 소유자 가운데서 바꾸고, 포커스는 연 버튼으로 돌아온다", async () => {
     let answer = read({}, [
       owner(ME, "Me"),
       owner(OTHER, "Dana"),
@@ -551,11 +555,11 @@ describe("비밀번호 로그인 설정", () => {
     });
     const user = await setupUser();
     const change = within(await section()).getByRole("button", {
-      name: "비상 어드민 변경",
+      name: "프라이머리 오너 변경",
     });
     await user.click(change);
     const dialog = await screen.findByRole("dialog");
-    const select = within(dialog).getByRole("combobox", { name: "어드민" });
+    const select = within(dialog).getByRole("combobox", { name: "오너" });
     // The one named now is not an option: naming them changes nothing.
     expect(
       [...select.querySelectorAll("option")].map(
@@ -566,7 +570,7 @@ describe("비밀번호 로그인 설정", () => {
     await user.selectOptions(select, THIRD);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await closedDialog();
-    await screen.findByText("비상 어드민을 바꿨습니다: Eli");
+    await screen.findByText("프라이머리 오너을 바꿨습니다: Eli");
     expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       emergency_admin_user_id: THIRD,
     });
@@ -580,20 +584,20 @@ describe("비밀번호 로그인 설정", () => {
     );
   });
 
-  test("꺼진 동안 비상 어드민을 바꾸면 지금 비상 어드민의 세션이 끊긴다고 말한다", async () => {
+  test("꺼진 동안 프라이머리 오너을 바꾸면 지금 프라이머리 오너의 세션이 끊긴다고 말한다", async () => {
     renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
     const user = await setupUser();
     await user.click(
       within(await section()).getByRole("button", {
-        name: "비상 어드민 변경",
+        name: "프라이머리 오너 변경",
       }),
     );
     expect((await screen.findByRole("dialog")).textContent).toContain(
-      "지금 비상 어드민의 비밀번호 세션은 끊깁니다",
+      "지금 프라이머리 오너의 비밀번호 세션은 끊깁니다",
     );
   });
 
-  test("지정할 다른 소유자가 없으면 변경을 이유와 함께 막고, 자격을 잃은 비상 어드민은 그렇게 표시한다", async () => {
+  test("지정할 다른 소유자가 없으면 변경을 이유와 함께 막고, 자격을 잃은 프라이머리 오너은 그렇게 표시한다", async () => {
     renderAt(
       LIST_PAGE,
       routes(
@@ -603,9 +607,11 @@ describe("비밀번호 로그인 설정", () => {
     const area = await section();
     expect(area.textContent).toContain("비밀번호로 로그인할 수 없음");
     expect(
-      withheld(within(area).getByRole("button", { name: "비상 어드민 변경" })),
+      withheld(
+        within(area).getByRole("button", { name: "프라이머리 오너 변경" }),
+      ),
     ).toBe(
-      "지정할 수 있는 다른 어드민이 없습니다. 켜져 있고 비밀번호가 있는 어드민만 지정할 수 있습니다.",
+      "지정할 수 있는 다른 오너가 없습니다. 켜져 있고 비밀번호가 있는 오너만 지정할 수 있습니다.",
     );
   });
 

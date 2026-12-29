@@ -19,7 +19,7 @@ declare module "@tanstack/react-router" {
 
 const FROM = "/authed/settings/workspace/integrations/slack/callback";
 
-/** Where Slack sends the admin back after they approve the Werft app. */
+/** Where Slack sends the owner back after they approve the Werft app. */
 export function SlackSystemCallback() {
   const arrived = useSearch({ from: FROM });
   // As it arrived: the effect below clears the address, and the search read

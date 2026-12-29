@@ -196,7 +196,7 @@ function channel(options: {
       });
     },
     /**
-     * A delete mark whose delete left this agent's buffered row, as an admin
+     * A delete mark whose delete left this agent's buffered row, as an owner
      * delete of another agent's records does.
      */
     markDeleted(input: Input) {

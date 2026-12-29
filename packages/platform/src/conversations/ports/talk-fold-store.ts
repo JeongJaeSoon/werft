@@ -75,7 +75,7 @@ export interface TalkFoldStore {
   release(topicId: ConversationTopicId): Promise<void>;
   /**
    * Whether a model may be given the talk now: false once its agent, or the
-   * workspace, is stopped, its one-to-one conversations are off, or an admin
+   * workspace, is stopped, its one-to-one conversations are off, or an owner
    * hid it.
    */
   mayRead(topicId: ConversationTopicId): Promise<boolean>;

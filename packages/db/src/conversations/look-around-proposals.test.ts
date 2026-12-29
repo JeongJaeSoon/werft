@@ -512,7 +512,7 @@ describe("a look-around run's turn", () => {
       ).toStartWith("Proposed.");
     });
 
-    test("is refused in the same words once an admin hid its thread", async () => {
+    test("is refused in the same words once an owner hid its thread", async () => {
       const { attemptId, teamId } = await watching();
       await insertHiddenConversation(db, {
         id: crypto.randomUUID(),

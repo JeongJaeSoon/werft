@@ -197,7 +197,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       }
     },
 
-    // An admin stopped the agent in the session's channel, or hid the
+    // An owner stopped the agent in the session's channel, or hid the
     // session: nothing goes in, a continuation included, until it is undone.
     sessionHeld,
 

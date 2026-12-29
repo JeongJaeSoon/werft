@@ -8,7 +8,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 
 /**
  * One line per removed Slack install whose records are not all deleted past
- * the deadline, for workspace admins. A line goes once its deletion finishes.
+ * the deadline, for workspace owners. A line goes once its deletion finishes.
  */
 export function useSlackOverduePurges() {
   const { t, locale } = useI18n();

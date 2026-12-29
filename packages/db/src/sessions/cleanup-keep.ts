@@ -10,7 +10,7 @@ import type { SessionCloseParticipation } from "./close-participation.ts";
 /**
  * What keeps session `s` from the cleanup, as SQL naming a CleanupKeep, the
  * first that holds:
- * - hidden: an admin hid it with a conversation. Its days stand still until
+ * - hidden: an owner hid it with a conversation. Its days stand still until
  *   it is brought back (`unhideSessions`).
  * - person: a request it asked that is neither closed nor expired, or a push
  *   request waiting on a decision. One expired is judged on the clock like

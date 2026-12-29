@@ -1881,7 +1881,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(carried?.message).toContain("Bash call: allowed");
     expect(carried?.message).not.toContain("The approver's instruction");
     expect(carried?.message).toContain('- What next?: "not that one"');
-    // The admin answered, yet the turn that carries the parked one on stays
+    // The owner answered, yet the turn that carries the parked one on stays
     // the requester's.
     expect(carried?.actorId).toBe(requester?.id ?? null);
     expect(carried).toMatchObject({
@@ -2774,11 +2774,11 @@ integration("parked pending requests on PostgreSQL", () => {
   });
 
   // The whole way a parked allow travels, on the policy the control host
-  // composes: the worker asks to park, finalizes and goes; another admin
+  // composes: the worker asks to park, finalizes and goes; another owner
   // allows; the next attempt claims the turn that carries the park on with
   // the grant; and /allow-check judges that grant on its giver as they are
   // now.
-  test("a grant handed to the turn that carries a park on stands only while the admin who gave it still is one", async () => {
+  test("a grant handed to the turn that carries a park on stands only while the owner who gave it still is one", async () => {
     const store = db as unknown as Database;
     const authorization = databasePolicy(store);
     const judging = testWorkerGateway(db, sampleAppSessionCatalog(), {

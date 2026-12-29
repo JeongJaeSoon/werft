@@ -98,7 +98,7 @@ export type SessionThreadNotices = {
     },
   ): Promise<number>;
   /**
-   * The admins of the agent hear in a direct message that its sessions ran
+   * The managers of the agent hear in a direct message that its sessions ran
    * at the standard level for want of a highest one; not the thread, where
    * the session's own line already says it.
    */
@@ -107,7 +107,7 @@ export type SessionThreadNotices = {
     input: { sessionId: string; agentId: string },
   ): Promise<number>;
   /**
-   * The admins of the agent hear in a direct message that much was refused or
+   * The managers of the agent hear in a direct message that much was refused or
    * masked in one session since its window opened (`noteSessionSignals`).
    */
   enqueueSignalDms(

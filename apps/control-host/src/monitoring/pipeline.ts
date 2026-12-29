@@ -121,7 +121,7 @@ function testBody(signal: MonitoringSignal, resource: OtlpResource): OtlpBody {
       {
         name,
         unit: "1",
-        description: "1 each time an admin tests the monitoring connection.",
+        description: "1 each time an owner tests the monitoring connection.",
         kind: "gauge",
         points: [{ attributes: {}, startMs: atMs, atMs, value: 1 }],
       },

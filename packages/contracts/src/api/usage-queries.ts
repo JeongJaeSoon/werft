@@ -100,9 +100,9 @@ export const USAGE_SUMMARY_GROUP_BY_VALUES = ["agent", "user"] as const;
 
 /**
  * GET /v1/usage/summary. `installation` sums every owner's sessions and is
- * the installation owner's alone; `me` sums the sessions the caller started;
+ * the installation's own key's alone; `me` sums the sessions the caller started;
  * `agent` sums the workspace's sessions started from any release of
- * `agent_id`, for the workspace's admins and that agent's admins. With the
+ * `agent_id`, for the workspace's owners and that agent's managers. With the
  * other scopes `agent_id` and `team_id` narrow the sessions.
  */
 export const usageSummaryQuerySchema = usagePeriodQuerySchema

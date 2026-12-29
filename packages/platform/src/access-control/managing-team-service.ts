@@ -33,7 +33,7 @@ export function createManagingTeamService(deps: {
   return {
     /**
      * Replaces the agent's managing team, and cuts what `keep` does not name.
-     * Admins name any live team; anyone else who administers the agent only a
+     * Owners name any live team; anyone else who administers the agent only a
      * team they are in.
      */
     async set(

@@ -152,7 +152,7 @@ async function slackAgent(
 
 // The readers of the bug report: the owner administers both agents, adm
 // administers none, dadm administers A as a person and oadm B through its
-// admin team; plain administers nothing, and gone administered A before
+// additional team; plain administers nothing, and gone administered A before
 // their membership was disabled.
 async function viewers() {
   await db
@@ -212,7 +212,7 @@ test("a channel waiting for approval is counted for those who may approve it, ap
   }
   expect(seen).toEqual({
     owner: { A: ["home_unset", 2], B: [null, 1] },
-    // Inside every agent as an admin, and approving none of their channels.
+    // Inside every agent as an owner, and approving none of their channels.
     adm: { A: ["home_unset", 0], B: [null, 0] },
     dadm: { A: ["home_unset", 2] },
     oadm: { B: [null, 1] },

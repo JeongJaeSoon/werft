@@ -89,7 +89,7 @@ export function DecisionModelLock() {
 /**
  * Sets up the achievement judge's decision model: the installation's
  * `openai_decisions` connections, written through the settings API like any
- * other connection, so only an admin can.
+ * other connection, so only an owner can.
  */
 export function useDecisionModelSetup(
   onOutcome: (outcome: Outcome | null) => void,

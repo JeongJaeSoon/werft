@@ -87,7 +87,7 @@ export function setupLinkPath(token: string): string {
 
 /**
  * Mint a setup link's token for `email` (normalized here) on an install with
- * no live admin, replacing any earlier link. Null when an admin exists:
+ * no live owner, replacing any earlier link. Null when an owner exists:
  * nothing is issued then.
  */
 export async function issueSetupToken(

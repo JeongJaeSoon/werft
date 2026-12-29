@@ -195,7 +195,7 @@ export async function storedRequester(
 
 /**
  * What holds the person behind a requester to the guest setting. Null does
- * not say "member": it is for one the setting does not hold, an admin among
+ * not say "member": it is for one the setting does not hold, an owner among
  * them, and for a requester no person stands behind.
  */
 export async function heldRequesterKind(
@@ -227,7 +227,7 @@ const heldOf = async (
 /**
  * The same of a user for what they write and what their work is lent, where
  * another organization's person is `external` whatever their role: the setting
- * does not hold an admin who is one, who is still no member.
+ * does not hold an owner who is one, who is still no member.
  */
 export async function outsideKindOfUser(
   db: Database,

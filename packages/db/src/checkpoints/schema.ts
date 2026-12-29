@@ -102,7 +102,7 @@ export const checkpoints = pgTable(
 // One row per API start that gave up the checkpoints an emptied object store
 // lost (CHECKPOINT_OBJECTS_LOST=forget, accepted only on a test installation
 // whose object store is LocalStack). /readyz and the console count the
-// sessions of the rows no administrator has closed yet.
+// sessions of the rows no owner has closed yet.
 export const lostCheckpointNotices = pgTable(
   "lost_checkpoint_notices",
   {

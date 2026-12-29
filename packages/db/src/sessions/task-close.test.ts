@@ -231,7 +231,7 @@ async function hide(sessionId: string, state: (typeof HIDDEN_STATES)[number]) {
       ${state === "purging" ? sql`now()` : sql`NULL`})`);
 }
 
-/** Brought back as an admin's restore brings it. */
+/** Brought back as an owner's restore brings it. */
 async function restore(sessionId: string) {
   await db.execute(sql`
     UPDATE session_cleanups SET state = 'restored', restored_at = now()

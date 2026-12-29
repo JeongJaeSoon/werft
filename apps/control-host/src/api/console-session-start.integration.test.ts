@@ -319,7 +319,7 @@ integration("starting an agent's session from the console", () => {
     ).toBe(200);
   });
 
-  test("an agent saved with activate: false is its admins' to preview until it is published", async () => {
+  test("an agent saved with activate: false is its owners' to preview until it is published", async () => {
     const [managed] = await db
       .select({ teamId: schema.agents.managingTeamId })
       .from(schema.agents)

@@ -4,14 +4,14 @@ import type { Database } from "../queries.ts";
 import { memberships, users } from "../schema.ts";
 import { administers } from "./administers.ts";
 
-/** How many workspace admins a notice names; the rest are counted. */
+/** How many workspace owners a notice names; the rest are counted. */
 const NAMED_ADMINS = sql.raw("2");
 
-/** The workspace's live admins, the longest-standing named first. */
+/** The workspace's live owners, the longest-standing named first. */
 export const namedWorkspaceAdmins = (workspaceId: SQLWrapper) =>
   sql<NamedAdmins>`(
   SELECT jsonb_build_object(
-    'admins', coalesce(jsonb_agg(a.name ORDER BY a.place)
+    'owners', coalesce(jsonb_agg(a.name ORDER BY a.place)
       FILTER (WHERE a.place <= ${NAMED_ADMINS}), '[]'::jsonb),
     'more_admins', greatest(count(*) - ${NAMED_ADMINS}, 0))
   FROM (

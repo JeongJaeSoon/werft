@@ -127,7 +127,7 @@ integration("an agent's emergency stop on PostgreSQL", () => {
     await db.insert(users).values({
       id: adminId,
       email: `${adminId}@example.invalid`,
-      displayName: "the admin",
+      displayName: "the owner",
     });
     await db
       .insert(memberships)

@@ -89,7 +89,7 @@ const secretView = (secret: LoginProviderSecretSummary | null) =>
   };
 
 /**
- * The admins' side of the sign-in providers: make one from its discovery
+ * The owners' side of the sign-in providers: make one from its discovery
  * document, fill in the client, test it, turn it on and off. Every method
  * re-checks the caller; a secret's value goes in and never comes back.
  */

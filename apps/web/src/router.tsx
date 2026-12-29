@@ -267,7 +267,7 @@ const inbox = createRoute({
   component: InboxScreen,
 });
 
-// 구성원, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
+// 멤버, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
 const members = createRoute({
   getParentRoute: () => authed,
   path: "/members",
@@ -310,7 +310,7 @@ const invites = createRoute({
   component: InvitesScreen,
 });
 
-// Every team, read by any member; changes stay under 구성원 › 팀.
+// Every team, read by any member; changes stay under 멤버 › 팀.
 const teamDirectory = createRoute({
   getParentRoute: () => authed,
   path: "/teams",
@@ -366,7 +366,7 @@ const dmAgent = createRoute({
   component: DmAgentScreen,
 });
 
-// The phone's fourth tab: the admin rows and the account.
+// The phone's fourth tab: the manager rows and the account.
 const more = createRoute({
   getParentRoute: () => authed,
   path: "/more",
@@ -445,7 +445,7 @@ const workspaceSlack = createRoute({
   component: WorkspaceSlackRoute,
 });
 
-// Slack sends the admin back here (`slackSystemInstallRedirectUrl`).
+// Slack sends the owner back here (`slackSystemInstallRedirectUrl`).
 const slackSystemInstall = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/integrations/slack/callback",

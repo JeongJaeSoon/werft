@@ -39,7 +39,7 @@ const publicNow = (ch: SQL, unrecorded: boolean): SQL => sql`(
       AND b.external_surface_id = ${ch}.channel_id
       AND b.surface_kind = 'public_channel' AND b.revoked_at IS NULL))`;
 
-// What `sessionVisibleTo` comes to for every admin of the workspace, whoever
+// What `sessionVisibleTo` comes to for every owner of the workspace, whoever
 // they are and whichever channels they are in: the one scope that names nobody,
 // asked for in a public channel, or in none and left to a team that is still
 // there. A scope or a channel kind not known here is closed, and so is a
@@ -65,7 +65,7 @@ const searchedIn = (found: SQL): SQL => sql`(
   SELECT hit ->> 'id' FROM jsonb_array_elements(${found} -> 'search') hit)`;
 
 /**
- * Whether the session `s` was itself given what not every admin may open: the
+ * Whether the session `s` was itself given what not every owner may open: the
  * posts of a channel, or a folder of memory. What nothing tells of counts.
  */
 const sessionGivenClosed = sql`(
@@ -114,7 +114,7 @@ const calledAnother = sql`EXISTS (
 
 /**
  * Whether the conversation's turn `t`, of the topic `tp` of `oc`, was itself
- * given what not every admin may open. Its channel's having a folder of memory
+ * given what not every owner may open. Its channel's having a folder of memory
  * counts, whether the turn was handed it (`memory_folder_ids`) or not; so does
  * a delete of the channel's records since its topic began, which may have taken
  * a turn it goes on from, and work its topic handed on, whose answers it was
@@ -294,13 +294,13 @@ async function sessionReads(
 
 /**
  * How many places are gone through for one. What goes on from more is not
- * known to have read only what every admin may open.
+ * known to have read only what every owner may open.
  */
 export const WORDS_FROM_AT_MOST = 1_000;
 
 /**
  * The ids of those of `places` whose words may be handed to a tool outside
- * Werft as they stand now: those every workspace admin may open in Werft, and
+ * Werft as they stand now: those every workspace owner may open in Werft, and
  * that were given, or read, or go on from, nothing any of them may not. Where
  * that is not known, they are not.
  */

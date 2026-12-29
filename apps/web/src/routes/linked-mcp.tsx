@@ -105,7 +105,7 @@ export function usePersonalMcpConnected(
 
 type Way = "signIn" | "paste";
 
-/** The ways in the person can take now: none while an admin's part is missing. */
+/** The ways in the person can take now: none while an owner's part is missing. */
 export function waysInto({
   accepted_auth_kinds: accepted,
   sign_in_ready,

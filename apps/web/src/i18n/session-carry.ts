@@ -14,9 +14,9 @@ export const sessionCarryKo = {
   "sessionCarry.noteMe":
     "이어받은 것은 위의 대화뿐이고, 파일과 작업 폴더는 넘어오지 않았습니다. 이 세션에서는 내가 볼 수 있는 기억만 읽습니다.",
   "sessionCarry.noteTeam":
-    "이어받은 것은 위의 대화뿐이고, 파일과 작업 폴더는 넘어오지 않았습니다. 첫 메시지를 보내면 {team} 구성원이 이 대화를 볼 수 있습니다. 내 기억과 내 계정의 연결은 쓰지 않습니다.",
+    "이어받은 것은 위의 대화뿐이고, 파일과 작업 폴더는 넘어오지 않았습니다. 첫 메시지를 보내면 {team}의 사람이 이 대화를 볼 수 있습니다. 내 기억과 내 계정의 연결은 쓰지 않습니다.",
   "sessionCarry.noteTeamUnnamed":
-    "이어받은 것은 위의 대화뿐이고, 파일과 작업 폴더는 넘어오지 않았습니다. 첫 메시지를 보내면 담당 팀 구성원이 이 대화를 볼 수 있습니다. 내 기억과 내 계정의 연결은 쓰지 않습니다.",
+    "이어받은 것은 위의 대화뿐이고, 파일과 작업 폴더는 넘어오지 않았습니다. 첫 메시지를 보내면 담당 팀의 사람이 이 대화를 볼 수 있습니다. 내 기억과 내 계정의 연결은 쓰지 않습니다.",
   "sessionCarry.refused.noUse":
     "이 에이전트를 쓸 수 없어 새 세션을 열 수 없습니다.",
   "sessionCarry.refused.stopped":
@@ -63,9 +63,9 @@ export const sessionCarryEn: Record<keyof typeof sessionCarryKo, string> = {
   "sessionCarry.noteMe":
     "Only the conversation above was carried over, not files or the working folder. This session reads only the memory you can see.",
   "sessionCarry.noteTeam":
-    "Only the conversation above was carried over, not files or the working folder. Once you send the first message, members of {team} can see this conversation. It does not use your own memory or your own accounts.",
+    "Only the conversation above was carried over, not files or the working folder. Once you send the first message, people in {team} can see this conversation. It does not use your own memory or your own accounts.",
   "sessionCarry.noteTeamUnnamed":
-    "Only the conversation above was carried over, not files or the working folder. Once you send the first message, members of the responsible team can see this conversation. It does not use your own memory or your own accounts.",
+    "Only the conversation above was carried over, not files or the working folder. Once you send the first message, people in the responsible team can see this conversation. It does not use your own memory or your own accounts.",
   "sessionCarry.refused.noUse":
     "You cannot use this agent, so you cannot open a new session.",
   "sessionCarry.refused.stopped":
@@ -112,9 +112,9 @@ export const sessionCarryJa: Record<keyof typeof sessionCarryKo, string> = {
   "sessionCarry.noteMe":
     "引き継いだのは上の会話だけで、ファイルや作業フォルダは含まれません。このセッションでは、自分が見られるメモリだけを読みます。",
   "sessionCarry.noteTeam":
-    "引き継いだのは上の会話だけで、ファイルや作業フォルダは含まれません。最初のメッセージを送ると、{team} のメンバーがこの会話を見られます。自分のメモリと自分のアカウントの接続は使いません。",
+    "引き継いだのは上の会話だけで、ファイルや作業フォルダは含まれません。最初のメッセージを送ると、{team}の人がこの会話を見られます。自分のメモリと自分のアカウントの接続は使いません。",
   "sessionCarry.noteTeamUnnamed":
-    "引き継いだのは上の会話だけで、ファイルや作業フォルダは含まれません。最初のメッセージを送ると、担当チームのメンバーがこの会話を見られます。自分のメモリと自分のアカウントの接続は使いません。",
+    "引き継いだのは上の会話だけで、ファイルや作業フォルダは含まれません。最初のメッセージを送ると、担当チームの人がこの会話を見られます。自分のメモリと自分のアカウントの接続は使いません。",
   "sessionCarry.refused.noUse":
     "このエージェントを利用できないため、新しいセッションを開けません。",
   "sessionCarry.refused.stopped":

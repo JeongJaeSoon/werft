@@ -104,7 +104,7 @@ describe("closed_unfinished", () => {
     },
   );
 
-  test("an admin's end of a departed member's failed session is a person's", async () => {
+  test("an owner's end of a departed member's failed session is a person's", async () => {
     const { sessionId } = await newPartitionedSession(db, "1");
     await db
       .update(sessions)

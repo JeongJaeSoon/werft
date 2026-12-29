@@ -253,7 +253,7 @@ describe("the runtime token table", () => {
     expect(await insert("now()")).toBe("kept");
   });
 
-  test("B25 an enrolled token and an admin's receipts keep its id and seat, never its text or hash", async () => {
+  test("B25 an enrolled token and an owner's receipts keep its id and seat, never its text or hash", async () => {
     const store = await postgresStore();
     const db = client as PGlite;
     const text = bearer();

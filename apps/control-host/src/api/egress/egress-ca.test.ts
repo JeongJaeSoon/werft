@@ -209,10 +209,10 @@ describe("who reads and rotates the authority", () => {
   const service = () =>
     createEgressCaService({ authorization, store: egressCaStoreOf(db, key) });
 
-  test("[보안] a member, and an admin outside a console session, are refused both ways and nothing is made", async () => {
+  test("[보안] a member, and an owner outside a console session, are refused both ways and nothing is made", async () => {
     for (const [who, reason] of [
       // The policy's own refusal, then the service's: the policy allows an
-      // admin on any surface, so only the console check stands in the way.
+      // owner on any surface, so only the console check stands in the way.
       [caller("member"), "role"],
       [caller("admin", "api"), "web_session_required"],
     ] as const) {
@@ -230,7 +230,7 @@ describe("who reads and rotates the authority", () => {
     expect(await rowCount()).toBe(0);
   });
 
-  test("an admin reads an empty status before the first authority, and reading makes none", async () => {
+  test("an owner reads an empty status before the first authority, and reading makes none", async () => {
     expect(await service().status(caller("admin"))).toEqual({
       items: [],
       waiting: false,
@@ -330,7 +330,7 @@ describe("the routes as the server registers them", () => {
     return { web, api };
   }
 
-  test("an admin's console session rotates and reads; a member's and an API key's are 403", async () => {
+  test("an owner's console session rotates and reads; a member's and an API key's are 403", async () => {
     const { web, api } = app();
     const asAdmin = {
       Cookie: web.cookieFor("admin", { userId: people.admin }),

@@ -149,11 +149,9 @@ describe("model prices table", () => {
   test("an operator rate of zero shows $0 with the operator tag", async () => {
     const { table } = await open();
     const [, own, opus] = within(table).getAllByRole("row");
-    expect(own?.textContent).toContain(
-      "hanbit/internal-small어드민이 적은 단가",
-    );
+    expect(own?.textContent).toContain("hanbit/internal-small오너가 적은 단가");
     expect(own?.textContent).toContain("$0$0—");
-    expect(opus?.textContent).not.toContain("어드민이 적은 단가");
+    expect(opus?.textContent).not.toContain("오너가 적은 단가");
   });
 
   test("prices are filtered by provider and series", async () => {

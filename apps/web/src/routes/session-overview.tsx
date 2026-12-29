@@ -58,8 +58,8 @@ export function pageCost(sessions: readonly SessionSummary[]): number | null {
 }
 
 /**
- * Every session the admin can see, one row each: cost is the last data
- * column, its sum under it, and the admin's stop after it.
+ * Every session the owner can see, one row each: cost is the last data
+ * column, its sum under it, and the owner's stop after it.
  */
 export function SessionsOverview({
   sessions,

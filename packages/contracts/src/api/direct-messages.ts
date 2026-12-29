@@ -64,7 +64,7 @@ export const DM_TURN_WAIT_REASON_VALUES = ["queued"] as const;
  * was deleted first; a refused provider call (`budget`, `unknown_price_tokens`);
  * one of its bounds (`model_call_limit`, `tool_call_limit`, `time_limit`);
  * no runtime took it in time (`not_taken`); the runtime that took it went
- * silent (`lease_expired`); an admin's stop or the rollout's lowering
+ * silent (`lease_expired`); an owner's stop or the rollout's lowering
  * (`stopped`); the agent's one-to-one conversations turned off before it
  * started (`dm_turned_off`); or any other failure (`failed`).
  */
@@ -337,7 +337,7 @@ export const listDmMessagesResponseSchema = z
     messages: z.array(dmConversationMessageSchema),
     next_cursor: z.string().min(1).nullable(),
     /**
-     * The DM's topics an admin hid, on every page, oldest first: nothing of
+     * The DM's topics an owner hid, on every page, oldest first: nothing of
      * them is among the messages. An older server leaves it out.
      */
     hidden_topics: z.array(dmHiddenTopicSchema).optional(),

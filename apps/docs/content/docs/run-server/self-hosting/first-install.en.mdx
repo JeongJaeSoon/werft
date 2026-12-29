@@ -9,7 +9,7 @@ outcome: "An agent on a newly installed server answers a Slack mention"
 
 ## What you will do [#무엇을-하게-되나]
 
-Install the server, set up the first admin, a model connection, an agent, and a Slack app in order, and get the first reply to a Slack mention. This page covers only the order and what to prepare; the commands and screens are on the linked pages. You install from the release bundle or the published chart, so no repository checkout is required.
+Install the server, set up the first owner, a model connection, an agent, and a Slack app in order, and get the first reply to a Slack mention. This page covers only the order and what to prepare; the commands and screens are on the linked pages. You install from the release bundle or the published chart, so no repository checkout is required.
 
 ## Before you begin [#준비물]
 
@@ -20,10 +20,10 @@ People issue the model key and Slack token and enter them in the console by hand
 | Infrastructure (`prjquota` XFS disk and persistent AWS S3 bucket for single server; PostgreSQL 16 and S3-compatible bucket for Kubernetes) | 1 | Installer |
 | Console address `CONSOLE_ORIGIN` (https origin) | 1, 2 | Installer |
 | Public https entrance for Slack (public DNS name and TLS certificate) | 2 | Network operator |
-| Email address of the first admin | 3 | Installer |
-| Model provider key (Anthropic API key or LiteLLM proxy key) | 4 | Admin |
-| Slack account with app creation rights and an App Configuration Token Refresh Token (`xoxe-1-`) from `api.slack.com/apps` | 5 | Admin |
-| Slack permission to install apps in the workspace (plus a Slack admin if approval is required) | 7 | Admin or agent manager |
+| Email address of the first owner | 3 | Installer |
+| Model provider key (Anthropic API key or LiteLLM proxy key) | 4 | Owner |
+| Slack account with app creation rights and an App Configuration Token Refresh Token (`xoxe-1-`) from `api.slack.com/apps` | 5 | Owner |
+| Slack permission to install apps in the workspace (plus a Slack admin if approval is required) | 7 | Owner or agent manager |
 | Public Slack channel where the agent answers | 7, 9 | Agent manager |
 | Werft account and Slack account for the person mentioning the agent | 8, 9 | Person who mentions |
 
@@ -47,21 +47,21 @@ Open the two entrances separately, following [Configure user access paths](/run-
 
 1. Expose the console only through an SSH tunnel or an entrance inside a VPN or IP allowlist.
 2. Open only the two paths Slack calls on a public https entrance, as described in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기). Publishing the entire api port risks exposing the worker-only `/internal` paths.
-3. If the public entrance's DNS name differs from `CONSOLE_ORIGIN`, save the address for Slack notifications as that section describes, after creating the admin in step 3 and before step 5.
+3. If the public entrance's DNS name differs from `CONSOLE_ORIGIN`, save the address for Slack notifications as that section describes, after creating the owner in step 3 and before step 5.
 
-### 3. First admin [#3-첫-admin]
+### 3. First owner [#3-첫-admin]
 
-Follow [Create the first admin](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기): the operator generates a one-time setup link into a file, and the future admin opens it to create the admin account and workspace. On a host with no browser to reach the console, follow [Create it without a browser](/run-server/self-hosting/users-and-keys#브라우저-없이-만들기).
+Follow [Create the first owner](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기): the operator generates a one-time setup link into a file, and the future owner opens it to create the owner account and workspace. On a host with no browser to reach the console, follow [Create it without a browser](/run-server/self-hosting/users-and-keys#브라우저-없이-만들기).
 
-Continue once you can sign in to the console as the admin.
+Continue once you can sign in to the console as the owner.
 
 ### 4. Model connection [#4-모델-연결]
 
-Follow [Console connections and model lists](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록): the admin adds a connection in **Settings > System > AI models**, pastes the key, and saves at least one model for agents to use. At least one model must be saved before you can pick the connection in step 6.
+Follow [Console connections and model lists](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록): the owner adds a connection in **Settings > System > AI models**, pastes the key, and saves at least one model for agents to use. At least one model must be saved before you can pick the connection in step 6.
 
 ### 5. Slack app creation token [#5-slack-앱-생성-토큰]
 
-The console needs a workspace App Configuration Token to create an agent's Slack app. As an admin, open **Settings > Connections & tools > App integrations > Slack** and choose **Register token** under **Token that makes Slack apps**.
+The console needs a workspace App Configuration Token to create an agent's Slack app. As an owner, open **Settings > Connections & tools > App integrations > Slack** and choose **Register token** under **Token that makes Slack apps**.
 
 1. Open `api.slack.com/apps` and choose **Generate Token** for this Slack workspace under App Configuration Tokens.
 2. Paste the Refresh Token starting with `xoxe-1-` (not the Access Token) and choose **Register**.
@@ -92,7 +92,7 @@ Use a public channel for the first check, because the server adds the bot to it 
 An agent answers mentions only from Slack users linked to a Werft account. Anyone else gets a notice and a link to connect their account instead of a reply.
 
 1. Sign in to the console as the person who will mention the agent, open **Linked accounts** from the user menu, click **Connect account**, pick **Slack**, and approve in Slack.
-2. Use the admin account for the first check. For other teammates, invite them under [Members](/members) first and add them to the agent's managing team.
+2. Use the owner account for the first check. For other teammates, invite them under [Members](/members) first and add them to the agent's managing team.
 
 Continue once Slack is in the **Linked accounts** list. See "Link a Slack account" in [Slack](/integrations/slack) for conditions and errors.
 
