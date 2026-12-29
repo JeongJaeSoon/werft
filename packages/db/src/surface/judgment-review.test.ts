@@ -663,6 +663,27 @@ test("recent with a reason is that reason's records only, newest first, inside t
   expect((await store.recent({ ...input, limit: 50 })).length).toBe(5);
 });
 
+test("a record stored as no_active_release is counted, listed and found as no_active_settings", async () => {
+  await judgment({
+    channel: "C0PUBLIC",
+    outcome: "not_called",
+    reason: "no_active_release",
+  });
+  await judgment({ channel: "C0PUBLIC", outcome: "judged" });
+  const store = createPostgresJudgmentReviewStore(db);
+  const read = { ...seen(), since: since() };
+  expect((await store.tallies(read)).map((row) => row.reason).sort()).toEqual([
+    "human_conversation",
+    "no_active_settings",
+  ]);
+  const found = await store.recent({
+    ...read,
+    reason: "no_active_settings",
+    limit: 10,
+  });
+  expect(found.map((item) => item.reason)).toEqual(["no_active_settings"]);
+});
+
 test("recent with an answer is that answer's records only, alone or with a reason, newest first inside the limit", async () => {
   for (const [reason, answer, ago] of [
     ["needs_agent", "replied", "4 hours"],

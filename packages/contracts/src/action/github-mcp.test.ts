@@ -310,7 +310,7 @@ describe("the tool envelope", () => {
       "`restore_failed`",
       "`commit`",
       "`not_attached`",
-      "`allowed_in_newer_release`",
+      "`allowed_in_newer_settings`",
       "`remote`",
       "`origin`",
     ]) {
@@ -331,7 +331,7 @@ describe("listedRepositorySchema", () => {
       "pending",
       "failed",
       "available",
-      "allowed_in_newer_release",
+      "allowed_in_newer_settings",
     ]) {
       expect(
         listedRepositorySchema.safeParse({ ...entry, status }).success,
@@ -343,7 +343,7 @@ describe("listedRepositorySchema", () => {
       "pending",
       "failed",
       "available",
-      "allowed_in_newer_release",
+      "allowed_in_newer_settings",
     ]);
     for (const status of ["not_attached", "revoked"]) {
       expect(

@@ -73,8 +73,13 @@ describe("every stored setting has one definition", () => {
         ? [...store.columns]
         : [],
     );
+    // What `retireColumns` sets on a column nothing reads any more; drizzle's
+    // types leave it out.
+    const retired = (column: object) =>
+      (column as { shouldDisableInsert(): boolean }).shouldDisableInsert();
     const columns = getTableConfig(table)
-      .columns.map((column) => column.name)
+      .columns.filter((column) => !retired(column))
+      .map((column) => column.name)
       .filter((column) => !BOOKKEEPING.has(column));
     expect(defined.sort()).toEqual(columns.sort());
   });

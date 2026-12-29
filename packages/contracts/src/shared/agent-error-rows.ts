@@ -270,7 +270,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   AGENT_REF_REFUSED: final(
     "Werft starts no workflow on a branch named as agents' branches are. GitHub was not asked. A person can start it on GitHub.",
   ),
-  ALLOWED_IN_NEWER_RELEASE: told("forbidden", {
+  ALLOWED_IN_NEWER_SETTINGS: told("forbidden", {
     message:
       "The repository was not attached: this agent's settings allow it now, and this turn still runs on the settings from before. It can be attached {when}, and nothing has to be allowed again.",
     next: ["ask_person"],

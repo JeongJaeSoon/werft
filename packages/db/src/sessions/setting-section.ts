@@ -47,7 +47,10 @@ import { sealedLast4 } from "./sealed-last4.ts";
 // The model connection list as the settings file moves it: how a row reads
 // as an entry, and how an added entry is kept and told in its receipt.
 
-type ConnectionRow = Omit<typeof providerConnections.$inferSelect, "autoMode">;
+type ConnectionRow = Pick<
+  typeof providerConnections.$inferSelect,
+  keyof typeof providerConnectionColumns
+>;
 export type ConnectionAdd = Extract<SettingsImportAdd, { kind: "connection" }>;
 
 /** Every row, disabled ones too: an id is never used again. */

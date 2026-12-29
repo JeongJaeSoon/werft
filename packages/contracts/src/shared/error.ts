@@ -126,10 +126,10 @@ export const API_ERROR_CODE_VALUES = [
   // An external login whose verified address already has an account: it is
   // never joined by email, the owner links it after signing in.
   "LOGIN_LINK_REQUIRED",
-  // A release whose spec no longer runs here: it has none, or its connection
-  // was disabled or its model taken off the connection's list. It has to be
-  // released again before it can run.
-  "RELEASE_SPEC_UNAVAILABLE",
+  // Agent settings that no longer run here: their connection was disabled, or
+  // their model was taken off the connection's list. They have to be saved
+  // again before they can run.
+  "AGENT_SETTINGS_UNAVAILABLE",
   "ALREADY_EXISTS",
   "NOT_READY",
   "CURSOR_EXPIRED",
@@ -187,8 +187,6 @@ export const API_ERROR_CODE_VALUES = [
   // An achievement write while the installation has no decision model (an
   // enabled openai_decisions connection).
   "DECISION_MODEL_REQUIRED",
-  // A route kept only to tell old callers it is gone for good (410).
-  "ENDPOINT_RETIRED",
 ] as const;
 
 export const apiErrorCodeSchema = z.enum(API_ERROR_CODE_VALUES);

@@ -173,7 +173,6 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
           },
           actions_allow: [],
         },
-        startRepositoryId: null,
         agentSettingsRevision: null,
         currentRepositories: null,
         startActionsAllow: null,

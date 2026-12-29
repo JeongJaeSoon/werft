@@ -200,8 +200,8 @@ function filledError(
   common: { place: AgentPlace; id: string | undefined },
 ): AgentError | null {
   switch (reason) {
-    case "allowed_in_newer_release":
-      return agentError("ALLOWED_IN_NEWER_RELEASE", {
+    case "allowed_in_newer_settings":
+      return agentError("ALLOWED_IN_NEWER_SETTINGS", {
         ...common,
         fill: {
           when:

@@ -67,7 +67,6 @@ function service() {
     agent: {
       id: AGENT,
       name: "Deployer",
-      settings_version_no: 1,
       settings_label: null,
       settings_is_active: true,
       settings_unapplied_reason: null,

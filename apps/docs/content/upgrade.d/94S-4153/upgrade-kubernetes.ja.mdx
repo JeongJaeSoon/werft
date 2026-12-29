@@ -1,0 +1,5 @@
+### 使わない名前と設定を API から消すリリース [#쓰지-않는-이름과-설정을-api에서-지우는-릴리스]
+
+Werft API を直接呼ぶプログラムがある場合は、上げる前に直してください。変わった名前、消したフィールドとアドレス、戻したときに変わることは[単一サーバーのアップグレードの同じリリースの節](/run-server/self-hosting/upgrade-compose#쓰지-않는-이름과-설정을-api에서-지우는-릴리스)にあります。
+
+chart は、Codex イメージと `codexSandbox`、`slack.inputHoldSec`、`config.aws.secretsManagerEndpointUrl` を個別に案内しなくなりました。values に残っている場合は消してください。Claude 以外の worker イメージは、これまでどおり拒否します。

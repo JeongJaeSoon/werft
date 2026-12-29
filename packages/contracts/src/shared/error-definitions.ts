@@ -65,6 +65,7 @@ const API_ROWS = {
   AGENT_NOT_ACTIVE: row("conflict", 409),
   AGENT_HAS_MANAGER: row("conflict", 409),
   AGENT_NOT_RUNNABLE: row("conflict", 409),
+  AGENT_SETTINGS_UNAVAILABLE: row("conflict", 409),
   ALREADY_EXISTS: row("conflict", 409),
   BACKEND_UNAVAILABLE: withAgent(row("unavailable", 503, true), {
     message:
@@ -104,7 +105,6 @@ const API_ROWS = {
   // Only the Slack channel search's own cursor; session events would answer 410.
   CURSOR_EXPIRED: row("invalid_request", 400),
   DECISION_MODEL_REQUIRED: row("conflict", 409),
-  ENDPOINT_RETIRED: row("not_found", 410),
   // Its narrower reasons have rows of their own: this one is left for a
   // refusal whose reason is not the agent's to know.
   FORBIDDEN: withAgent(row("forbidden", 403), {
@@ -241,7 +241,6 @@ const API_ROWS = {
     actor: "werft",
     reason: "unknown",
   }),
-  RELEASE_SPEC_UNAVAILABLE: row("conflict", 409),
   REQUEST_EXPIRED: row("conflict", 409),
   REQUEST_STALE: row("conflict", 409),
   REQUEST_TIMEOUT: row("unavailable", 408, true),

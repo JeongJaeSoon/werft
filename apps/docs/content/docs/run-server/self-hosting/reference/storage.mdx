@@ -301,7 +301,7 @@ DB를 백업에서 되살린 설치는 [복원 뒤에 할 일](/run-server/self-
 
 세션을 잇는 기준은 volume이 아니라 object store의 checkpoint다. volume이 없어진 세션을 resume하면 scheduler가 빈 volume을 만들어 마지막 커밋 checkpoint(`checkpoint_revision`·`durability.last_checkpointed_turn_id`)에서 복원한다.
 
-- **사라지는 것**: 마지막 checkpoint 뒤의 작업, `.gitignore`·`.git/info/exclude`에 걸린 untracked 파일(빌드 산출물, 의존성 등), 작업 디렉터리 밖의 상태(tmpfs HOME). 남길 파일은 ignore되지 않는 경로(예: `out/`)에 둔다.
+- **사라지는 것**: 마지막 checkpoint 뒤의 작업, `.gitignore`·`.git/info/exclude`에 걸린 untracked 파일(빌드 산출물, 의존성 등), untracked 심볼릭 링크, 작업 디렉터리 밖의 상태(tmpfs HOME). 남길 파일은 ignore되지 않는 경로(예: `out/`)에 둔다.
 - **빠진 경로 알림**: ignore로 빠진 경로는 `ignored.json`(이름 `20`개까지, 나머지는 개수)을 바탕으로 스레드, 콘솔, 에이전트의 다음 입력에 알린다(`AGENTS.md`·`CLAUDE.md` 제외).
 
 ## 닫힌 세션의 workspace에서 파일 꺼내기

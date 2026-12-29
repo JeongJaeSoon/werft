@@ -106,7 +106,6 @@ import type { Database } from "../queries.ts";
 import {
   agentReleases,
   agents,
-  agentVersions,
   attempts,
   checkpoints,
   events,
@@ -1239,16 +1238,11 @@ export function createPostgresSessionReader(
               name: agents.name,
               activeReleaseId: agents.activeReleaseId,
               status: agents.status,
-              versionNo: agentVersions.versionNo,
               createdAt: agentReleases.createdAt,
               earlier: earlierInSecond(agentReleases),
             })
             .from(agentReleases)
             .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-            .innerJoin(
-              agentVersions,
-              eq(agentVersions.id, agentReleases.versionId),
-            )
             .where(inArray(agentReleases.id, releaseIds));
     const creators =
       creatorIds.length === 0
@@ -1304,7 +1298,6 @@ export function createPostgresSessionReader(
             ? {
                 id: saved.id,
                 name: saved.name,
-                settings_version_no: saved.versionNo,
                 settings_label: releaseLabel(saved.createdAt, saved.earlier),
                 ...releaseStanding(row, saved),
                 archived: saved.status === "archived",

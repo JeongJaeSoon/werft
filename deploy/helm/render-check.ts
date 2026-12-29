@@ -1794,12 +1794,6 @@ const listInstead = (workers: unknown) => [
   "--set-json",
   `images.workers=${JSON.stringify(workers)}`,
 ];
-const CODEX_LISTED = listedWorker({
-  repository: "reg/codex",
-  digest: `sha256:${"e".repeat(64)}`,
-  runtime: { engine: "codex", sdkVersion: "1", cliVersion: "1" },
-  releasedAt: "2026-11-12T00:00:00Z",
-});
 // The names the api judges the isolation levels by, each with the way out the
 // chart's refusal names (a RegExp source). The way out is read from the
 // helper's own list, so the two texts cannot drift; a name the helper no
@@ -1835,175 +1829,6 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     "a lowest worker level that is not a level",
     ["-f", ciDigests, "--set", "worker.lowestIsolation=Standard"],
     /worker\.lowestIsolation must be reduced, standard or highest \(got "Standard"\)/,
-  ],
-  [
-    "a Codex worker image",
-    [
-      "-f",
-      ciDigests,
-      "--set-json",
-      'images.worker.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
-    ],
-    /images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image from its files\/release-images\.json, repository, digest and runtime together; where an earlier values file set images\.worker\.runtime, pass images\.worker\.runtime: null in a file between it and the new image/,
-  ],
-  [
-    "a Codex image as images.workerPrevious",
-    [
-      "-f",
-      ciDigests,
-      "--set-json",
-      `images.worker.runtime=${JSON.stringify(LISTED_RUNTIME)}`,
-      "--set-json",
-      'images.workerPrevious.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
-      "--set",
-      `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
-    ],
-    /images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image, repository, digest and runtime together, or empty it \(digest: "", runtime: null\); where an earlier values file set images\.workerPrevious\.runtime, pass images\.workerPrevious\.runtime: null in a file between it and the new image/,
-  ],
-  // Both slots in one message, each with its fix: fixing the one named first
-  // would stop at the other.
-  [
-    "Codex images as images.worker and images.workerPrevious",
-    [
-      "-f",
-      ciDigests,
-      "--set-json",
-      'images.worker.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
-      "--set-json",
-      'images.workerPrevious.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
-      "--set",
-      `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
-    ],
-    /images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
-  ],
-  // The conversation runtime's own single-image check, scheduler and slack
-  // off so it answers first (serviceaccounts.yaml is the first template to ask
-  // whether the runtime is on): both slots, each with its fix.
-  [
-    "the conversation runtime on Codex images.worker and images.workerPrevious",
-    [
-      "-f",
-      ciDigests,
-      "--set",
-      "conversationRuntime.enabled=true,scheduler.enabled=false,slack.enabled=false",
-      "--set-json",
-      'images.worker.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
-      "--set-json",
-      'images.workerPrevious.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
-      "--set",
-      `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
-    ],
-    /templates\/serviceaccounts\.yaml:.*images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
-  ],
-  ...[false, true].map((retracted): [string, string[], RegExp] => [
-    `a${retracted ? " retracted" : ""} Codex image listed beside Claude's`,
-    [
-      "-f",
-      ciDigests,
-      ...listInstead([listedWorker(), { ...CODEX_LISTED, retracted }]),
-    ],
-    /images\.workers lists Codex images, which no control host installs any more \(images\.workers\[1\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
-  ]),
-  // Every Codex entry in one message: deleting only the first would stop at
-  // the next.
-  [
-    "two Codex images listed beside Claude's",
-    [
-      "-f",
-      ciDigests,
-      ...listInstead([
-        listedWorker(),
-        CODEX_LISTED,
-        {
-          ...CODEX_LISTED,
-          digest: `sha256:${"f".repeat(64)}`,
-          releasedAt: "2026-11-01T00:00:00Z",
-          retracted: true,
-        },
-      ]),
-    ],
-    /images\.workers lists Codex images, which no control host installs any more \(images\.workers\[1\], images\.workers\[2\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
-  ],
-  // With the Codex image gone only a retracted Claude one is left, which the
-  // conversation runtime cannot run on: the message asks for an unretracted one.
-  // Scheduler and slack off, the conversation runtime's own check answers
-  // first (the api's would otherwise give the same words).
-  [
-    "the conversation runtime on a Codex image beside a retracted Claude one",
-    [
-      "-f",
-      ciDigests,
-      "--set",
-      "conversationRuntime.enabled=true,scheduler.enabled=false,slack.enabled=false",
-      ...listInstead([CODEX_LISTED, listedWorker({ retracted: true })]),
-    ],
-    /templates\/serviceaccounts\.yaml:.*images\.workers lists Codex images, which no control host installs any more \(images\.workers\[0\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
-  ],
-  // codexSandbox went with the Codex engine: a value that still asks for its
-  // profile is refused with the fix, not dropped without a word.
-  ...["installer", "external"].flatMap(
-    (provider): [string, string[], RegExp][] => [
-      [
-        `codexSandbox.provider=${provider}`,
-        ["-f", ciDigests, "--set", `codexSandbox.provider=${provider}`],
-        new RegExp(
-          `codexSandbox\\.provider ${provider} is removed with the Codex engine: delete codexSandbox from the values, or set codexSandbox\\.provider: disabled, then upgrade`,
-        ),
-      ],
-      // Off made no difference to a provider the chart no longer has.
-      [
-        `codexSandbox.enabled=false with provider ${provider}`,
-        [
-          "-f",
-          ciDigests,
-          "--set",
-          `codexSandbox.enabled=false,codexSandbox.provider=${provider}`,
-        ],
-        new RegExp(`codexSandbox\\.provider ${provider} is removed`),
-      ],
-      // Beside a key an earlier chart already refused, provider: disabled would
-      // not do: the message says to delete the block.
-      [
-        `codexSandbox.provider=${provider} with installer.enabled`,
-        [
-          "-f",
-          ciDigests,
-          "--set",
-          `codexSandbox.provider=${provider},codexSandbox.installer.enabled=true`,
-        ],
-        /codexSandbox\.installer\.enabled is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
-      ],
-      [
-        `codexSandbox.provider=${provider} with localhostProfile`,
-        [
-          "-f",
-          ciDigests,
-          "--set",
-          `codexSandbox.provider=${provider},codexSandbox.localhostProfile=werft/codex-sandbox.json`,
-        ],
-        /codexSandbox\.localhostProfile is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
-      ],
-    ],
-  ),
-  ...["true", "false"].map((on): [string, string[], RegExp] => [
-    `codexSandbox.installer.enabled=${on}`,
-    [
-      "-f",
-      ciDigests,
-      "--set",
-      `codexSandbox.provider=disabled,codexSandbox.installer.enabled=${on}`,
-    ],
-    /codexSandbox\.installer\.enabled is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
-  ]),
-  [
-    "codexSandbox.localhostProfile",
-    [
-      "-f",
-      ciDigests,
-      "--set",
-      "codexSandbox.localhostProfile=werft/codex-sandbox.json",
-    ],
-    /codexSandbox\.localhostProfile is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
   ],
   [
     "the console with no controller named",
@@ -2212,16 +2037,6 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ["-f", ciDigests, "--set", `secrets.bootstrapToken=${on}`],
     /secrets\.bootstrapToken is removed/,
   ]),
-  [
-    "config.aws.secretsManagerEndpointUrl",
-    [
-      "-f",
-      ciDigests,
-      "--set",
-      "config.aws.secretsManagerEndpointUrl=http://secrets:4566",
-    ],
-    /config\.aws\.secretsManagerEndpointUrl is removed/,
-  ],
   // The api's extraEnv came after its checkpoint settings and won there
   // alone: the jobs and the scheduler kept the chart's.
   ...[
@@ -2989,7 +2804,7 @@ for (const declaration of [undefined, false, true]) {
     "--set-json",
     'api.extraEnv={"SESSION_TOKEN_LIMIT":0}',
     "--set-json",
-    'config.limits={"EXECUTION_SLOT_LIMIT":10,"MAX_TURN_SECONDS":3600,"PROVIDER_MAX_RETRIES":2,"SESSION_TOKEN_LIMIT":5000,"SESSION_COST_LIMIT_USD":9}',
+    'config.limits={"EXECUTION_SLOT_LIMIT":10,"PROVIDER_MAX_RETRIES":2,"SESSION_TOKEN_LIMIT":5000,"SESSION_COST_LIMIT_USD":9}',
     "--set",
     "api.workspaceEnforce=fail",
     "--set",
@@ -3014,7 +2829,6 @@ for (const declaration of [undefined, false, true]) {
     SESSION_TOKEN_LIMIT: "0",
     SESSION_COST_LIMIT_USD: "9",
     WORKSPACE_ENFORCE: "fail",
-    MAX_TURN_SECONDS: "3600",
     PROVIDER_MAX_RETRIES: "2",
   };
   for (const [name, value] of Object.entries(want)) {
@@ -3034,7 +2848,6 @@ for (const declaration of [undefined, false, true]) {
   for (const name of [
     "SESSION_COST_LIMIT_USD",
     "WORKSPACE_ENFORCE",
-    "MAX_TURN_SECONDS",
     "PROVIDER_MAX_RETRIES",
   ]) {
     if (envOf("api").has(name)) {
@@ -3141,7 +2954,6 @@ for (const ingest of ["http://api:4319", undefined]) {
     TRACE_TENANT_HEADERS_FILE: "/etc/werft/trace-tenants.json",
     TRACE_INSTALL_TENANT: "install",
     OTEL_SERVICE_NAME: "werft-api-eu",
-    TRACE_CONTENT_MODE: "metadata",
   };
   const exported = {
     OTEL_TRACES_SAMPLER: "traceidratio",
@@ -3178,35 +2990,30 @@ for (const ingest of ["http://api:4319", undefined]) {
     errors.push("slack traces: slack gets an OTEL_ key the api was not given");
   }
 }
-// The worker limits reach migrate, to be named as ignored, as the scheduler
+// The provider retries reach migrate, to be named as ignored, as the scheduler
 // read them, which started the workers: its extraEnv over config.limits; the
 // api's extraEnv never reached a worker.
-{
+for (const [args, value] of [
+  [[], "1"],
+  [["--set-json", 'scheduler.extraEnv={"PROVIDER_MAX_RETRIES":3}'], "3"],
+] as const) {
   const manifests = render([
     "-f",
     ciDigests,
     "--set-json",
-    'scheduler.extraEnv={"MAX_TURN_SECONDS":600}',
+    'api.extraEnv={"PROVIDER_MAX_RETRIES":5}',
     "--set-json",
-    'api.extraEnv={"MAX_TURN_SECONDS":900,"PROVIDER_MAX_RETRIES":5}',
-    "--set-json",
-    'config.limits={"EXECUTION_SLOT_LIMIT":10,"MAX_TURN_SECONDS":3600,"PROVIDER_MAX_RETRIES":1}',
+    'config.limits={"EXECUTION_SLOT_LIMIT":10,"PROVIDER_MAX_RETRIES":1}',
+    ...args,
   ]);
   const migrate = manifests.find(
     (x) => componentOf(x) === "migrate" && podSpecOf(x) !== undefined,
   );
   const env: { name: string; value?: string }[] =
     migrate === undefined ? [] : podSpecOf(migrate).containers[0].env;
-  const carried = new Map(env.map((e) => [e.name, e.value]));
-  for (const [name, value] of Object.entries({
-    MAX_TURN_SECONDS: "600",
-    PROVIDER_MAX_RETRIES: "1",
-  })) {
-    if (carried.get(name) !== value) {
-      errors.push(
-        `carried worker limits: migrate ${name} is ${carried.get(name)}, not ${value}`,
-      );
-    }
+  const got = env.find((e) => e.name === "PROVIDER_MAX_RETRIES")?.value;
+  if (got !== value) {
+    errors.push(`carried provider retries: migrate gets ${got}, not ${value}`);
   }
 }
 // The archive settings reach migrate, to be named as ignored, from
@@ -3442,181 +3249,43 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
-// The event replay size and the trace content and ingest sizes go to migrate
-// from where the API read them: api.extraEnv, then config.limits. The API
-// keeps its own extraEnv lines.
-{
-  const TRACE_NAMES = [
-    "SSE_REPLAY_MAX_BYTES",
-    "TRACE_CONTENT_MODE",
-    "TRACE_CONTENT_MAX_BYTES",
-    "TRACE_INGEST_MAX_REQUEST_BYTES",
-    "TRACE_INGEST_MAX_BYTES_PER_MIN",
-    "TRACE_MAX_BYTES_PER_TRACE",
-  ];
-  for (const [label, args, want, apiContentMode] of [
-    ["unset", [], {}, undefined],
+// The package age goes to migrate from where the API read it: api.extraEnv,
+// then config.limits.
+for (const [label, args, want] of [
+  ["unset", [], []],
+  [
+    "config.limits alone",
+    ["--set-json", 'config.limits={"PACKAGES_MIN_RELEASE_AGE_DAYS":3}'],
+    ["3"],
+  ],
+  [
+    "api.extraEnv over config.limits",
     [
-      "api.extraEnv over config.limits",
-      [
-        "--set-json",
-        'api.extraEnv={"SSE_REPLAY_MAX_BYTES":65536,"TRACE_CONTENT_MODE":"metadata","TRACE_INGEST_MAX_REQUEST_BYTES":"2097152"}',
-        "--set-json",
-        'config.limits={"EXECUTION_SLOT_LIMIT":10,"SSE_REPLAY_MAX_BYTES":1024,"TRACE_CONTENT_MAX_BYTES":1000,"TRACE_INGEST_MAX_BYTES_PER_MIN":"1048576","TRACE_MAX_BYTES_PER_TRACE":"4194304"}',
-      ],
-      {
-        SSE_REPLAY_MAX_BYTES: "65536",
-        TRACE_CONTENT_MODE: "metadata",
-        TRACE_CONTENT_MAX_BYTES: "1000",
-        TRACE_INGEST_MAX_REQUEST_BYTES: "2097152",
-        TRACE_INGEST_MAX_BYTES_PER_MIN: "1048576",
-        TRACE_MAX_BYTES_PER_TRACE: "4194304",
-      },
-      "metadata",
+      "--set-json",
+      'config.limits={"PACKAGES_MIN_RELEASE_AGE_DAYS":3}',
+      "--set-json",
+      'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":14}',
     ],
-    [
-      "explicit empty values",
-      [
-        "--set-json",
-        'api.extraEnv={"SSE_REPLAY_MAX_BYTES":"","TRACE_CONTENT_MODE":""}',
-      ],
-      { SSE_REPLAY_MAX_BYTES: "", TRACE_CONTENT_MODE: "" },
-      "",
-    ],
-  ] as const) {
-    const manifests = render(["-f", ciDigests, ...args]);
-    const envOf = (component: string) => {
-      const m = manifests.find(
-        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-      );
-      const env: { name: string; value?: string }[] =
-        m === undefined ? [] : podSpecOf(m).containers[0].env;
-      return env;
-    };
-    const carried = envOf("migrate");
-    for (const name of TRACE_NAMES) {
-      const got = carried.filter((e) => e.name === name).map((e) => e.value);
-      const value = (want as Record<string, string>)[name];
-      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
-        errors.push(
-          `carried trace sizes (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
-        );
-      }
-    }
-    const api = envOf("api");
-    if (api.length === 0) {
-      errors.push(`carried trace sizes (${label}): no api rendered`);
-    }
-    const got = api
-      .filter((e) => e.name === "TRACE_CONTENT_MODE")
-      .at(-1)?.value;
-    if (got !== apiContentMode) {
-      errors.push(
-        `carried trace sizes (${label}): api TRACE_CONTENT_MODE is ${got}, not ${apiContentMode}`,
-      );
-    }
-  }
-}
-// The Slack waits go to migrate from where the slack role read them:
-// slack.extraEnv, then config.limits, and for the input hold then
-// slack.inputHoldSec; the package age from where the API did. The slack role
-// is handed its own extraEnv alone.
-{
-  const NAMES = [
-    "SLACK_ROLE_INPUT_HOLD_SEC",
-    "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
-    "PACKAGES_MIN_RELEASE_AGE_DAYS",
-  ];
-  for (const [label, args, want, slackHold] of [
-    ["unset", [], {}, undefined],
-    [
-      "slack.inputHoldSec alone",
-      ["--set", "slack.inputHoldSec=7200"],
-      { SLACK_ROLE_INPUT_HOLD_SEC: "7200" },
-      undefined,
-    ],
-    [
-      "config.limits over slack.inputHoldSec",
-      [
-        "--set",
-        "slack.inputHoldSec=7200",
-        "--set-json",
-        'config.limits={"SLACK_ROLE_INPUT_HOLD_SEC":900,"PACKAGES_MIN_RELEASE_AGE_DAYS":3}',
-      ],
-      {
-        SLACK_ROLE_INPUT_HOLD_SEC: "900",
-        PACKAGES_MIN_RELEASE_AGE_DAYS: "3",
-      },
-      undefined,
-    ],
-    [
-      "extraEnv over config.limits",
-      [
-        "--set",
-        "slack.inputHoldSec=7200",
-        "--set-json",
-        'slack.extraEnv={"SLACK_ROLE_INPUT_HOLD_SEC":600,"SLACK_ROLE_TASK_REPLY_WAIT_SEC":"45"}',
-        "--set-json",
-        'config.limits={"SLACK_ROLE_INPUT_HOLD_SEC":900,"SLACK_ROLE_TASK_REPLY_WAIT_SEC":60,"PACKAGES_MIN_RELEASE_AGE_DAYS":3}',
-        "--set-json",
-        'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":14}',
-      ],
-      {
-        SLACK_ROLE_INPUT_HOLD_SEC: "600",
-        SLACK_ROLE_TASK_REPLY_WAIT_SEC: "45",
-        PACKAGES_MIN_RELEASE_AGE_DAYS: "14",
-      },
-      "600",
-    ],
-    [
-      "explicit empty values",
-      [
-        "--set-json",
-        'slack.extraEnv={"SLACK_ROLE_INPUT_HOLD_SEC":"","SLACK_ROLE_TASK_REPLY_WAIT_SEC":""}',
-        "--set-json",
-        'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":""}',
-      ],
-      {
-        SLACK_ROLE_INPUT_HOLD_SEC: "",
-        SLACK_ROLE_TASK_REPLY_WAIT_SEC: "",
-        PACKAGES_MIN_RELEASE_AGE_DAYS: "",
-      },
-      "",
-    ],
-  ] as const) {
-    const manifests = render(["-f", ciDigests, ...args]);
-    const envOf = (component: string) => {
-      const m = manifests.find(
-        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-      );
-      const env: { name: string; value?: string }[] =
-        m === undefined ? [] : podSpecOf(m).containers[0].env;
-      return env;
-    };
-    const carried = envOf("migrate");
-    for (const name of NAMES) {
-      const got = carried.filter((e) => e.name === name).map((e) => e.value);
-      const value = (want as Record<string, string>)[name];
-      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
-        errors.push(
-          `carried Slack waits and package age (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
-        );
-      }
-    }
-    const slack = envOf("slack");
-    if (slack.length === 0) {
-      errors.push(
-        `carried Slack waits and package age (${label}): no slack rendered`,
-      );
-    }
-    const got = slack
-      .filter((e) => e.name === "SLACK_ROLE_INPUT_HOLD_SEC")
-      .at(-1)?.value;
-    if (got !== slackHold) {
-      errors.push(
-        `carried Slack waits and package age (${label}): slack SLACK_ROLE_INPUT_HOLD_SEC is ${got}, not ${slackHold}`,
-      );
-    }
+    ["14"],
+  ],
+  [
+    "an explicit empty value",
+    ["--set-json", 'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":""}'],
+    [""],
+  ],
+] as const) {
+  const migrate = render(["-f", ciDigests, ...args]).find(
+    (x) => componentOf(x) === "migrate" && podSpecOf(x) !== undefined,
+  );
+  const env: { name: string; value?: string }[] =
+    migrate === undefined ? [] : podSpecOf(migrate).containers[0].env;
+  const got = env
+    .filter((e) => e.name === "PACKAGES_MIN_RELEASE_AGE_DAYS")
+    .map((e) => e.value);
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    errors.push(
+      `carried package age (${label}): migrate gets ${JSON.stringify(got)}, not ${JSON.stringify(want)}`,
+    );
   }
 }
 errors.push(
@@ -4000,15 +3669,7 @@ const PREVIOUS_RUNTIME = {
   sdkVersion: "0.3.270",
   cliVersion: "2.1.270",
 };
-const CODEX_RUNTIME = {
-  engine: "codex",
-  sdkVersion: "0.167.0",
-  cliVersion: "0.167.0",
-  profileDigestScheme: 1,
-};
 const PACKAGED_AT = "2026-11-12T00:00:00Z";
-const CODEX_REPOSITORY = "ghcr.io/jeongjaesoon/werft-worker-codex";
-const CODEX_DIGEST = `sha256:${"e".repeat(64)}`;
 const PREVIOUS_DIGEST = `sha256:${"4".repeat(64)}`;
 const workerImages = [
   "--set-json",
@@ -4182,7 +3843,7 @@ const packagedFile = (file: string) => {
  * How many times the checks below run next-workers.jq; without jq, see
  * nextWorkersGate.
  */
-const NEXT_WORKERS_RUNS = 8;
+const NEXT_WORKERS_RUNS = 7;
 const hasJq = spawnSync("jq", ["--version"]).status === 0;
 let nextWorkersRuns = 0;
 const skipped: string[] = [];
@@ -4253,30 +3914,13 @@ const packagedManifests = render([], packaged);
 errors.push(
   ...check("package", packagedManifests, true),
   // The Claude image alone, and nothing for images.worker to clear: api and
-  // scheduler refuse to start beside an image of the Codex engine, which no
-  // control host installs (tests/images.test.ts feeds this list to that check).
+  // scheduler refuse to start beside an image of an engine they do not
+  // install (tests/images.test.ts feeds this list to that check).
   ...checkWorkerImages("package", packagedManifests, asList(released)),
   ...(JSON.stringify(released.map((e) => e.runtime.engine)) === '["claude"]'
     ? []
     : [`package: release-images.json is not the Claude image alone`]),
   ...checkUpgradeHook("package", packagedManifests, true, []),
-  // An installation's list naming a Codex image beside Claude's: refused at
-  // render, as api and scheduler refuse it at start.
-  ...(() => {
-    const { ok, out } = helmTemplate(
-      [
-        "--set-json",
-        `images.workers=${JSON.stringify([claude, { ...claude, digest: `sha256:${"9".repeat(64)}`, runtime: { ...claude.runtime, engine: "codex" }, releasedAt: "2026-09-01T00:00:00Z" }])}`,
-      ],
-      packaged,
-    );
-    return !ok &&
-      /images\.workers lists Codex images, which no control host installs any more \(images\.workers\[1\]\)/.test(
-        out,
-      )
-      ? []
-      : ["package, a Codex image listed: the render did not refuse it"];
-  })(),
   // An installation's own list replaces the package's as a whole.
   ...checkWorkerImages(
     "package, an installation's list",
@@ -4497,36 +4141,6 @@ if (
       {},
       JSON.stringify([{ ...next, releasedAt: "2026-09-01T00:00:00Z" }]),
     );
-    // A list an earlier package gave, a Codex image in it: the package's
-    // program leaves that image out, so api and scheduler start.
-    const withCodex = nextWorkers(
-      "final",
-      {
-        images: {
-          workers: [
-            ...listed,
-            {
-              repository: CODEX_REPOSITORY,
-              digest: CODEX_DIGEST,
-              runtime: CODEX_RUNTIME,
-              releasedAt: PACKAGED_AT,
-            },
-          ],
-          egressProxy,
-        },
-      },
-      {},
-      JSON.stringify([next]),
-    );
-    errors.push(
-      ...(withCodex.ok
-        ? checkWorkerImages(
-            "next-workers, a list with a Codex image to the next list",
-            render(["-f", withCodex.file], packaged),
-            asList([next, claude]),
-          )
-        : [`next-workers, a list with a Codex image: ${withCodex.out}`]),
-    );
     if (
       older.ok ||
       !/is not newer than every deployed claude image/.test(older.out)
@@ -4715,48 +4329,20 @@ for (const runtime of RUNTIME_EDGES) {
   }
 }
 
-// What an earlier chart's default codexSandbox block leaves in an
-// installation's values (provider: disabled, or off) still renders, and
-// absent too, with nothing of the Codex sandbox in them or in the NOTES.
-function checkCodexSandboxLeftovers(): string[] {
-  const found: string[] = [];
-  const earlierDefault = {
-    enabled: true,
-    provider: "disabled",
-    installer: {
-      kubeletDir: "/var/lib/kubelet",
-      image: { repository: "", digest: "" },
-      resources: {
-        requests: { cpu: "10m", memory: "32Mi" },
-        limits: { memory: "96Mi" },
-      },
-      nodeSelector: {},
-      tolerations: [],
-    },
-  };
-  for (const [label, args] of [
-    ["absent", []],
-    ["provider disabled", ["--set", "codexSandbox.provider=disabled"]],
-    ["enabled false", ["--set", "codexSandbox.enabled=false"]],
-    [
-      "the earlier default block",
-      ["--set-json", `codexSandbox=${JSON.stringify(earlierDefault)}`],
-    ],
-  ] as const) {
-    const { ok, out } = helmTemplate(["-f", ciDigests, ...args]);
-    if (!ok) {
-      found.push(
-        `codexSandbox ${label}: the render failed: ${out.slice(0, 300)}`,
-      );
-    } else if (/codex/i.test(out)) {
-      found.push(`codexSandbox ${label}: the render mentions Codex`);
-    } else if (/codex/i.test(notesOf([...args]))) {
-      found.push(`codexSandbox ${label}: the NOTES mention Codex`);
-    }
+// Values an earlier chart read and nothing does now: left in an
+// installation's values, they change nothing the chart renders.
+{
+  const without = helmTemplate(["-f", ciDigests]);
+  const leftovers = helmTemplate([
+    "-f",
+    ciDigests,
+    "--set",
+    "codexSandbox.provider=installer,config.aws.secretsManagerEndpointUrl=http://secrets:4566,slack.inputHoldSec=7200",
+  ]);
+  if (!leftovers.ok || leftovers.out !== without.out) {
+    errors.push("leftover values: they change the render, or stop it");
   }
-  return found;
 }
-errors.push(...checkCodexSandboxLeftovers());
 
 // The worker pre-pull: off unless asked; on, every image a session can
 // launch on, each in a container that runs `true` held down like the rest,

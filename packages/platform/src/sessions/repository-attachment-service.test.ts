@@ -643,7 +643,7 @@ describe("a repository only the agent's active release allows", () => {
       expect(refused).toEqual({
         code: "GITHUB_REFUSED",
         details: {
-          reason_code: "allowed_in_newer_release",
+          reason_code: "allowed_in_newer_settings",
           receipt_id: "receipt-1",
           in_new_session: !follows,
         },
@@ -656,7 +656,7 @@ describe("a repository only the agent's active release allows", () => {
           status: "failed",
           result: expect.objectContaining({
             agent_release_id: "release-1",
-            reason_code: "allowed_in_newer_release",
+            reason_code: "allowed_in_newer_settings",
           }),
         }),
       ]);
@@ -706,7 +706,7 @@ describe("a repository only the agent's active release allows", () => {
   });
 
   test.each([
-    [true, MEANING.allowed_in_newer_release],
+    [true, MEANING.allowed_in_newer_settings],
     [false, LISTED_REPOSITORY_NEW_SESSION_MEANING],
   ])(
     "list marks it apart from what the session may attach (the session follows: %p)",
@@ -731,7 +731,7 @@ describe("a repository only the agent's active release allows", () => {
           id: "tools",
           name: "acme/tools",
           branch: "main",
-          status: "allowed_in_newer_release",
+          status: "allowed_in_newer_settings",
           meaning,
         },
       ]);

@@ -582,7 +582,7 @@ describe("i18n", () => {
     "networkAccess.notice.credentialRoute",
     "decisionModel.add",
     "error.CATALOG_MISMATCH",
-    "error.RELEASE_SPEC_UNAVAILABLE",
+    "error.AGENT_SETTINGS_UNAVAILABLE",
     "permission.agent.without_manager.assign",
     "agentsWithoutManager.empty",
     "error.LAST_AGENT_MANAGER",

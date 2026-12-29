@@ -174,7 +174,6 @@ export const settingsTransferKo = {
   "settingsTransfer.name.github_repository_ceiling":
     "에이전트가 쓸 수 있는 저장소",
   "settingsTransfer.name.github_packages_allowlist": "허용한 GitHub Packages",
-  "settingsTransfer.name.operator_key_max_days": "운영자 API 키",
   "settingsTransfer.name.pending_request_park_after_sec":
     "기다리는 질문이 실행 자리를 비우기까지",
   "settingsTransfer.name.parked_request_ttl_sec":
@@ -385,7 +384,6 @@ export const settingsTransferEn: Record<
   "settingsTransfer.name.github_repository_ceiling":
     "Repositories agents may use",
   "settingsTransfer.name.github_packages_allowlist": "Allowed GitHub Packages",
-  "settingsTransfer.name.operator_key_max_days": "Operator API key",
   "settingsTransfer.name.pending_request_park_after_sec":
     "Before a waiting question frees its run slot",
   "settingsTransfer.name.parked_request_ttl_sec":
@@ -593,7 +591,6 @@ export const settingsTransferJa: Record<
   "settingsTransfer.name.github_repository_ceiling":
     "エージェントが使えるリポジトリ",
   "settingsTransfer.name.github_packages_allowlist": "許可した GitHub Packages",
-  "settingsTransfer.name.operator_key_max_days": "オペレーター API キー",
   "settingsTransfer.name.pending_request_park_after_sec":
     "待っている質問が実行枠を空けるまで",
   "settingsTransfer.name.parked_request_ttl_sec":
