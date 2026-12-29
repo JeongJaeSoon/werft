@@ -621,7 +621,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(describedBy(switchNamed("acme/billing-api 사용"))).toMatch(
       /워크스페이스가 허용한 저장소 범위 밖/,
     );
-    expectLocked(WORKFLOWS, /워크스페이스에서 꺼져 있어/);
+    expectLocked(WORKFLOWS, /워크스페이스에서 꺼 두었습니다/);
     expectLocked(ACTIONS, /GitHub Enterprise에 있어/);
     expectLocked("리뷰 승인", /리뷰용 App이 없습니다/);
     // No repository is pinned by the settings any more: those with no reason
@@ -1210,7 +1210,7 @@ describe("에이전트 GitHub 탭", () => {
         const locked = switchNamed(name);
         expect(locked.disabled).toBe(true);
         expect(describedBy(locked)).toContain(
-          "워크스페이스에서 꺼져 있어 이 에이전트는 쓸 수 없습니다. 오너가 앱 연동 > GitHub에서 먼저 켜야 합니다.",
+          "워크스페이스에서 꺼 두었습니다.",
         );
         expect(
           within(rowNamed(name))

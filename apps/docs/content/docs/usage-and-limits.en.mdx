@@ -33,7 +33,7 @@ All of the agent's model calls count against its budget. Months follow the **Bud
 | 80% | Work the agent starts itself: routines, watched items, first introductions in a channel, and judging messages that do not mention it |
 | 100% | Everything, until the 1st of next month or until an owner raises the budget |
 
-Before a call goes out, its highest expected cost is held from the budget. When the call ends, only what it cost is taken. The amount held by running calls is shown apart from the amount spent.
+Before a call goes out, its highest expected cost is held from the budget. When the call ends, only what it cost is taken. The amount held by running calls is shown apart from the amount spent. For images sent to a Claude model, the expected cost comes from the number of images, not from the file size. For PDFs, it comes from the number of pages and the file size without the JPEG photos inside. A PDF that has a password or cannot be read is still estimated from its file size, so much more is held for a large one.
 
 When only the amount held by other work is in the way, a call does not fail at once. It waits for that amount to be given back and goes on by itself. A call of work a person is waiting on waits up to 4 minutes, and a call of any other work or of an answer in a conversation up to 2 minutes. Stopping the work ends the wait at once. One answer per agent waits for budget held by other work. When answers from many agents are already waiting and there is no room, it does not wait and says so at once. This keeps other agents' answers from being delayed. If there is no such place, or the amount is not given back in time, the answer is "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends."
 
@@ -212,13 +212,13 @@ While a model was busy, the graph has a label above it with the name of the conn
 
 You can also drag over the graph, or use the arrow keys, to pick any time. The period, the time and the filters stay in the address, so sending the address opens the same screen. The person you send it to sees only the calls they can see.
 
-#### Finding by number
+#### Finding by ID
 
-Paste a model call number, a session ID, the number of a turn or an attempt, or the provider's request number into the search box to find its calls whatever the period and filters. The number of a call you cannot see gets the same answer as a number that does not exist. An agent whose name the session list hides from you appears here only as **Agent you can't view**, and its calls still count. A trace ID cannot be searched for.
+Paste a model call ID, a session ID, a conversation turn ID, a turn attempt ID, or a model company request ID into the search box to find its calls whatever the period and filters. The ID of a call you cannot see gets the same answer as an ID that does not exist. An agent whose name the session list hides from you appears here only as **Agent you can't view**, and its calls still count. A trace ID cannot be searched for. Open **Show IDs** in the details of a call to see all of its IDs.
 
 #### Tools a call used [#model-call-tools]
 
-The details of a call list the tools it asked for, in order, each with its result and time taken. Click a tool's name to open that tool under **Tool activity**; **View model call** there leads back to the call that asked for it. The two are joined only by the number the provider gave its answer, never by times that are close. The tools and links are not shown when that number is missing, when the session's conversation record has been archived, or when you cannot see the call. Tools of a conversation answered without a session are not shown either.
+The details of a call list the tools it asked for, in order, each with its result and time taken. Click a tool's name to open that tool under **Tool activity**; **View model call** there leads back to the call that asked for it. The two are joined only by the ID the provider gave its answer, never by times that are close. The tools and links are not shown when that ID is missing, when the session's conversation record has been archived, or when you cannot see the call. Tools of a conversation answered without a session are not shown either.
 
 #### Downloading CSV
 

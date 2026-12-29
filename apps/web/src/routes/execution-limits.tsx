@@ -49,7 +49,7 @@ import { LockedNote } from "../components/locked-note.tsx";
 import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
-import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   AuditExportLine,
@@ -261,7 +261,6 @@ function SessionRules() {
           <>
             <SettingRow
               title={t("limits.packages.title")}
-              description={t("limits.packages.hint")}
               actions={
                 <RowAction asChild once={false}>
                   <Link to="/settings/workspace/runtime/packages">
@@ -378,6 +377,34 @@ function useSaveLimit(name: LimitName): Save {
   });
 }
 
+/**
+ * What a row says when its name alone does not tell what happens; the rest
+ * is in the dialog its button opens.
+ */
+const SAID: Partial<Record<LimitName, MessageKey>> = {
+  wait: "limits.wait.row",
+  stall: "limits.stall.row",
+  idle: "limits.idle.row",
+  cost: "limits.cost.row",
+  budgetTimeZone: "limits.budgetTimeZone.row",
+  share: "limits.share.row",
+  warmSeats: "limits.warmSeats.row",
+  hold: "limits.hold.hint",
+  longTurn: "limits.longTurn.hint",
+  stopped: "limits.stopped.hint",
+  paused: "limits.paused.hint",
+  detached: "limits.detached.hint",
+  checkpoint: "limits.checkpoint.hint",
+  storage: "limits.storage.row",
+  archive: "limits.archive.hint",
+  cleanup: "limits.cleanup.hint",
+  inputHold: "limits.inputHold.hint",
+  replyWait: "limits.replyWait.hint",
+  channelKind: "limits.channelKind.hint",
+  redirects: "limits.redirects.row",
+  ingestMinuteBytes: "limits.ingestMinuteBytes.hint",
+};
+
 function LimitRow({
   name,
   config,
@@ -400,6 +427,7 @@ function LimitRow({
   const zone = name === "budgetTimeZone" && config.budget_time_zone_change;
   // A switch with no usable value has no side to show: it is chosen instead.
   const flips = rule.kind === "switch" && !blocked;
+  const said = SAID[name];
   const exporting = name === "auditExport" ? config.audit_export : undefined;
   // The server refuses it on; one left on can still be turned off.
   const cannotTurnOn = exporting?.state === "unavailable" && value === false;
@@ -407,9 +435,8 @@ function LimitRow({
   return (
     <>
       <SettingRow
-        stackOnPhone={!flips}
         title={title}
-        description={t(`limits.${name}.hint`)}
+        description={flips ? t(`limits.${name}.hint`) : said && t(said)}
         badge={
           blocked ? (
             <Badge variant="amber">{t("limits.unusable")}</Badge>
@@ -475,7 +502,7 @@ function LimitRow({
               <Text
                 as="span"
                 variant="sub"
-                className="wrap-anywhere sm:text-right"
+                className="wrap-anywhere text-right max-sm:max-w-32"
               >
                 {blocked ? t("limits.none") : valueText(name, value)}
               </Text>
@@ -839,7 +866,6 @@ function TurnsRow({ config }: { readonly config: InstallationConfig }) {
         ];
   return (
     <SettingRow
-      stackOnPhone
       title={t("limits.conversationTurns.title")}
       description={t("limits.conversationTurns.hint")}
       meta={lines.filter(Boolean).map((line) => (

@@ -6,12 +6,9 @@ export const loginProvidersKo = {
   "loginProviders.nav": "로그인",
   "loginProviders.title": "로그인",
   "loginProviders.detailTitle": "공급자",
-  "loginProviders.description":
-    "워크스페이스에 로그인하는 방법을 정합니다. 회사 로그인(OIDC)과 비밀번호를 씁니다.",
   "loginProviders.sections": "이 쪽의 구역",
   "loginProviders.services": "로그인 서비스",
-  "loginProviders.servicesHint":
-    "로그인 서비스(OIDC 공급자)는 꺼진 채 만들어집니다. 테스트 로그인이 통과해야 켤 수 있습니다.",
+  "loginProviders.servicesHint": "테스트 로그인이 통과해야 켤 수 있습니다.",
   "loginProviders.add": "로그인 서비스 추가",
   "loginProviders.empty": "등록한 로그인 서비스가 없습니다.",
   "loginProviders.noOrigin":
@@ -20,8 +17,7 @@ export const loginProvidersKo = {
     "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다",
   "loginProviders.join.section": "누가 들어오나",
   "loginProviders.join.title": "초대받은 사람만",
-  "loginProviders.join.does.invited":
-    "초대를 받아야만 새로 들어옵니다. 이미 있는 멤버는 그대로 로그인합니다.",
+  "loginProviders.join.does.invited": "이미 있는 멤버는 그대로 로그인합니다.",
   "loginProviders.join.does.open":
     "아래 도메인의 사람은 초대 없이 멤버로 들어옵니다.",
   "loginProviders.join.does.mixed":
@@ -234,14 +230,14 @@ export const loginProvidersKo = {
     "비밀번호 로그인이 꺼져 있는 동안에는 켜진 마지막 로그인 서비스를 끌 수 없습니다. 비밀번호 로그인을 먼저 켜세요.",
   "loginProviders.access.title": "비밀번호 로그인",
   "loginProviders.access.description":
-    "모두 회사 로그인을 쓰게 하려면 끕니다. 꺼도 프라이머리 오너는 비밀번호로 들어올 수 있습니다.",
+    "꺼도 프라이머리 오너는 비밀번호로 들어올 수 있습니다.",
   "loginProviders.access.state": "비밀번호로 로그인할 수 있는 사람",
   "loginProviders.access.state.on": "비밀번호가 있는 모든 사람",
   "loginProviders.access.state.emergency_only": "프라이머리 오너만",
   "loginProviders.access.close": "끄기",
   "loginProviders.access.close.name": "비밀번호 로그인 끄기",
   "loginProviders.access.closeDescription":
-    "프라이머리 오너만 비밀번호를 쓸 수 있게 되고, 다른 비밀번호 로그인은 모두 끊깁니다.",
+    "프라이머리 오너의 것만 빼고 비밀번호 로그인이 모두 끊깁니다.",
   "loginProviders.access.closedReason": "이미 꺼져 있습니다.",
   "loginProviders.access.open": "켜기",
   "loginProviders.access.open.name": "비밀번호 로그인 켜기",
@@ -266,7 +262,7 @@ export const loginProvidersKo = {
   "loginProviders.emergency.missing": "프라이머리 오너에게 비밀번호 없음",
   "credentialLifetimes.title": "로그인·API 키 유효 기간",
   "credentialLifetimes.description":
-    "종류마다 가장 길게 며칠 쓸 수 있는지 정합니다. 로그인에는 바로, 키에는 새로 만드는 것부터 적용됩니다.",
+    "로그인에는 바로, 키에는 새로 만드는 것부터 적용됩니다.",
   "credentialLifetimes.kind.web_session_max_days": "로그인",
   "credentialLifetimes.kind.personal_key_max_days": "개인 API 키",
   "credentialLifetimes.kind.agent_key_max_days": "에이전트 키",
@@ -287,7 +283,7 @@ export const loginProvidersKo = {
   "credentialLifetimes.saved": "{kind} 유효 기간을 저장했습니다.",
   "credentialLifetimes.apply.title": "이미 있는 키에도 적용",
   "credentialLifetimes.apply.description":
-    "만료일 없는 개인 키와 에이전트 키가 지금부터 {days}일 뒤에 만료되게 합니다. 적용하면 되돌릴 수 없습니다.",
+    "만료일 없는 키가 지금부터 {days}일 뒤에 만료됩니다. 되돌릴 수 없습니다.",
   "credentialLifetimes.apply.count":
     "만료일 없는 키 {count}개 · 마지막 사용 {at}",
   "credentialLifetimes.apply.countNeverUsed":
@@ -307,12 +303,10 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.nav": "Login",
   "loginProviders.title": "Login",
   "loginProviders.detailTitle": "Provider",
-  "loginProviders.description":
-    "How people sign in to this workspace: company login (OIDC) and passwords.",
   "loginProviders.sections": "On this page",
   "loginProviders.services": "Login services",
   "loginProviders.servicesHint":
-    "A login service (OIDC provider) is added switched off and can be turned on once a test sign-in passes.",
+    "One can be turned on once a test sign-in passes.",
   "loginProviders.add": "Add login service",
   "loginProviders.empty": "No login services yet.",
   "loginProviders.noOrigin":
@@ -321,8 +315,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "Only the primary owner can change who needs an invitation, login services and password login",
   "loginProviders.join.section": "Who can come in",
   "loginProviders.join.title": "Invited people only",
-  "loginProviders.join.does.invited":
-    "New people join only by invitation. Existing members sign in as before.",
+  "loginProviders.join.does.invited": "Existing members sign in as before.",
   "loginProviders.join.does.open":
     "People on the domains below join as members without an invitation.",
   "loginProviders.join.does.mixed":
@@ -538,14 +531,14 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "While password login is off, the last login service that is on cannot be turned off. Turn password login on first.",
   "loginProviders.access.title": "Password login",
   "loginProviders.access.description":
-    "Turn it off to have everyone use company login. The primary owner can still use a password.",
+    "When off, the primary owner can still use a password.",
   "loginProviders.access.state": "Who can log in with a password",
   "loginProviders.access.state.on": "Everyone with a password",
   "loginProviders.access.state.emergency_only": "The primary owner only",
   "loginProviders.access.close": "Turn off",
   "loginProviders.access.close.name": "Turn off password login",
   "loginProviders.access.closeDescription":
-    "Only the primary owner can use a password. Every other password sign-in is ended.",
+    "Every password sign-in but the primary owner's is ended.",
   "loginProviders.access.closedReason": "It is already off.",
   "loginProviders.access.open": "Turn on",
   "loginProviders.access.open.name": "Turn on password login",
@@ -570,7 +563,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.emergency.missing": "The primary owner has no password",
   "credentialLifetimes.title": "How long sign-ins and API keys last",
   "credentialLifetimes.description":
-    "The longest each kind can last, in days. Applies to sign-ins at once and to keys made from now on.",
+    "Applies to sign-ins at once and to keys made from now on.",
   "credentialLifetimes.kind.web_session_max_days": "Sign-ins",
   "credentialLifetimes.kind.personal_key_max_days": "Personal API key",
   "credentialLifetimes.kind.agent_key_max_days": "Agent key",
@@ -591,7 +584,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.saved": "Saved the maximum lifetime of {kind}.",
   "credentialLifetimes.apply.title": "Apply to existing keys",
   "credentialLifetimes.apply.description":
-    "Gives personal and agent keys with no expiry one, {days} days from now. This cannot be undone.",
+    "Keys with no expiry expire {days} days from now. This cannot be undone.",
   "credentialLifetimes.apply.count":
     "Keys with no expiry: {count} · last used {at}",
   "credentialLifetimes.apply.countNeverUsed":
@@ -613,12 +606,9 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.nav": "ログイン",
   "loginProviders.title": "ログイン",
   "loginProviders.detailTitle": "プロバイダー",
-  "loginProviders.description":
-    "ワークスペースへのログイン方法を決めます。会社のログイン（OIDC）とパスワードを使います。",
   "loginProviders.sections": "このページの項目",
   "loginProviders.services": "ログインサービス",
-  "loginProviders.servicesHint":
-    "ログインサービス（OIDC プロバイダー）はオフの状態で追加されます。テストログインに成功するとオンにできます。",
+  "loginProviders.servicesHint": "テストログインに成功するとオンにできます。",
   "loginProviders.add": "ログインサービスを追加",
   "loginProviders.empty": "登録されたログインサービスはありません。",
   "loginProviders.noOrigin":
@@ -628,7 +618,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.join.section": "参加できる人",
   "loginProviders.join.title": "招待された人のみ",
   "loginProviders.join.does.invited":
-    "新しく参加できるのは招待された人だけです。既存のメンバーはそのままログインできます。",
+    "既存のメンバーはそのままログインできます。",
   "loginProviders.join.does.open":
     "下のドメインの人は、招待なしでメンバーとして参加します。",
   "loginProviders.join.does.mixed":
@@ -849,14 +839,14 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "パスワードログインがオフの間は、オンになっている最後のログインサービスをオフにできません。先にパスワードログインをオンにしてください。",
   "loginProviders.access.title": "パスワードログイン",
   "loginProviders.access.description":
-    "全員に会社のログインを使わせる場合はオフにします。オフにしても、プライマリーオーナーはパスワードでログインできます。",
+    "オフにしても、プライマリーオーナーはパスワードでログインできます。",
   "loginProviders.access.state": "パスワードでログインできる人",
   "loginProviders.access.state.on": "パスワードを持つ全員",
   "loginProviders.access.state.emergency_only": "プライマリーオーナーのみ",
   "loginProviders.access.close": "オフにする",
   "loginProviders.access.close.name": "パスワードログインをオフにする",
   "loginProviders.access.closeDescription":
-    "プライマリーオーナーだけがパスワードを使えます。ほかのパスワードログインはすべて切断されます。",
+    "プライマリーオーナーのものを除き、パスワードログインはすべて切断されます。",
   "loginProviders.access.closedReason": "すでにオフです。",
   "loginProviders.access.open": "オンにする",
   "loginProviders.access.open.name": "パスワードログインをオンにする",
@@ -881,7 +871,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.emergency.missing": "プライマリーオーナーのパスワードなし",
   "credentialLifetimes.title": "ログインと API キーの有効期間",
   "credentialLifetimes.description":
-    "種類ごとに使える最長の日数を決めます。ログインにはすぐに、キーには今後作成するものから適用されます。",
+    "ログインにはすぐに、キーには今後作成するものから適用されます。",
   "credentialLifetimes.kind.web_session_max_days": "ログイン",
   "credentialLifetimes.kind.personal_key_max_days": "個人 API キー",
   "credentialLifetimes.kind.agent_key_max_days": "エージェントキー",
@@ -902,7 +892,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.saved": "{kind}の最大有効期間を保存しました。",
   "credentialLifetimes.apply.title": "既存のキーにも適用",
   "credentialLifetimes.apply.description":
-    "有効期限のない個人キーとエージェントキーに、{days} 日後の期限を設定します。元に戻せません。",
+    "有効期限のないキーが {days} 日後に期限切れになります。元に戻せません。",
   "credentialLifetimes.apply.count":
     "有効期限のないキー {count} 件 · 最終使用 {at}",
   "credentialLifetimes.apply.countNeverUsed":

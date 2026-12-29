@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { type CheckpointBlockReason, unsavedWorkOf } from "@werft-ai/contracts";
+import {
+  type CheckpointBlockReason,
+  type SaveCause,
+  saveBlockLine,
+  unsavedWorkOf,
+} from "@werft-ai/contracts";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   LEAVES_UNSAVED,
@@ -13,6 +18,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSchedulerStore,
+  createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
@@ -52,25 +58,27 @@ import { unsavedAtPoll } from "./unsaved-leave.ts";
  * no thread has is told in the console's inbox instead.
  */
 
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: crypto.randomUUID(),
-      ref: { stored: "connection:test-connection" },
+const catalogOf = (model: string): SessionCatalog =>
+  testSessionCatalog({
+    provider: {
+      kind: "litellm",
+      endpoint: "https://litellm.invalid",
+      auth: {
+        kind: "api_key",
+        value: crypto.randomUUID(),
+        ref: { stored: "connection:test-connection" },
+      },
     },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
+    models: [model],
+    repositories: {
+      "sample-app": {
+        url: "https://example.invalid/app.git",
+        branch: "main",
+        auth: { kind: "github_app", registered: true },
+      },
     },
-  },
-});
+  });
+const CATALOG = catalogOf("claude-sonnet-5");
 const LIMITS = { storageLimitBytes: 1e15 };
 const DOCKER = "local_docker";
 const MINUTE = 60;
@@ -488,6 +496,7 @@ describe.each([
       db,
       {
         tellNotSaved: () => Promise.reject(new Error("gives nothing up")),
+        tellSaveCause: () => Promise.reject(new Error("the cause is the same")),
         tellSavesFailing,
       },
       fenced,
@@ -608,6 +617,7 @@ describe("a release that sends no worker away", () => {
       db,
       {
         tellNotSaved: async (_, input) => void said.push(input),
+        tellSaveCause: () => Promise.reject(new Error("a later release's")),
         tellSavesFailing: () => Promise.reject(new Error("gives work up")),
       },
       fenced,
@@ -654,6 +664,7 @@ describe("a release that sends no worker away", () => {
       pointerRevision: 0,
       unsavedTurn: null,
       pushable: true,
+      block: { kind: "unknown", path: null },
     };
     expect(await polled(due)).toEqual([{ ...stretch, tooLarge: false }]);
     // A push is refused for the same size, and there is none with no repository.
@@ -662,7 +673,12 @@ describe("a release that sends no worker away", () => {
       .set({ checkpointPendingReason: "workspace_too_large" })
       .where(eq(sessions.id, due.sessionId));
     expect(await polled(due)).toEqual([
-      { ...stretch, tooLarge: true, pushable: false },
+      {
+        ...stretch,
+        tooLarge: true,
+        pushable: false,
+        block: { kind: "too_large", path: null },
+      },
     ]);
     await db
       .update(sessions)
@@ -682,6 +698,102 @@ describe("a release that sends no worker away", () => {
   test("says nothing more of a session a later one warned", async () => {
     expect(await polled(await failing())).toEqual([]);
   });
+});
+
+describe("why saves fail, as the worker reports it", () => {
+  const changed = { kind: "submodule_changed", path: "vendor/lib" } as const;
+
+  const noStore = () => Promise.reject(new Error("a refusal asks no store"));
+  const reports = (worker: Worker, cause?: SaveCause) =>
+    testWorkerGateway(db, CATALOG, {
+      work: work(),
+      checkpointProtocol: {
+        requestCheckpoint: noStore,
+        getRestorePlan: noStore,
+      },
+    }).requestCheckpoint(worker.principal, {
+      ...worker.scope,
+      preparation: {
+        status: "rejected",
+        reason: "publish_failed",
+        detail: "workspace: https://example.invalid/app.git said no",
+        ...(cause && { cause }),
+      },
+    });
+
+  /** What the thread is told at a poll: the warning, or another cause. */
+  async function told(worker: Worker) {
+    const fenced = await acquireFence(db, worker.fence);
+    if (fenced.outcome !== "ok") throw new Error(fenced.outcome);
+    const said: unknown[] = [];
+    await unsavedAtPoll(
+      db,
+      {
+        tellNotSaved: () => Promise.reject(new Error("gives work up")),
+        tellSavesFailing: async (_, { block }) => {
+          said.push(["warned", block]);
+          return new Date();
+        },
+        tellSaveCause: async (_, { block }) => said.push(["cause", block]),
+      },
+      fenced,
+      { asked: false, leaves: true },
+    );
+    return said;
+  }
+
+  test("is told with the warning, and again only once it is another one that is known", async () => {
+    const worker = await failing({ toldS: null });
+    await reports(worker, changed);
+    expect(await told(worker)).toEqual([["warned", changed]]);
+
+    for (const [cause, expected] of [
+      [changed, []],
+      [undefined, []],
+      [{ kind: "storage" }, [["cause", { kind: "storage", path: null }]]],
+      [{ kind: "storage" }, []],
+    ] as const) {
+      await reports(worker, cause);
+      expect(await told(worker)).toEqual([...expected]);
+    }
+  });
+
+  test("goes with the save that goes through", async () => {
+    const worker = await failing();
+    await reports(worker, changed);
+    const shown = async () =>
+      (
+        await createPostgresSessionReader(db).getSession(
+          worker.caller.ownerId,
+          worker.sessionId,
+        )
+      )?.durability;
+    expect(await shown()).toMatchObject({
+      checkpoint_pending_reason: "publish_failed",
+      checkpoint_pending_cause: changed,
+    });
+    await append(worker);
+    expect((await poll(worker)).input?.turn_id).toBe("3");
+    await turnEnds(worker, "3", 1);
+    expect(await shown()).toMatchObject({
+      checkpoint_pending_reason: null,
+      checkpoint_pending_cause: null,
+    });
+  });
+
+  test.each([
+    ["one it can put right", changed, `${saveBlockLine(changed)}\n\ngo on`],
+    ["one it can do nothing about", { kind: "storage" }, "go on"],
+    ["one nobody knows", undefined, "go on"],
+  ] as const)(
+    "is said to the agent with the next turn: %s",
+    async (_, cause, message) => {
+      const worker = await failing();
+      await reports(worker, cause);
+      await append(worker);
+      expect((await poll(worker)).input?.message).toBe(message);
+    },
+  );
 });
 
 /* The worker and the warning may be a later release's: this one takes it. */
@@ -704,6 +816,7 @@ describe("the release of a worker that went without its last save", () => {
       {
         savedAt: row.checkpointCommittedAt?.toISOString() ?? null,
         leftFor: "saves_failing",
+        repository: true,
       },
     ]);
     expect(
@@ -798,9 +911,27 @@ describe("the release of a worker that went without its last save", () => {
     const worker = await failing();
     await release(worker);
     await requestContextRestart(db, { id: worker.sessionId }, new Date());
-    const next = await nextWorker(worker, { workspace_restore: true });
+    const next = await nextWorker(worker, {
+      workspace_restore: true,
+      workspace_stale: true,
+    });
 
     expect(next.input?.message).toBe(`${NEW_WORKER_LINE}\n\ngo on`);
+  });
+
+  test("a session with no repository says it had none", async () => {
+    const worker = await failing();
+    await db
+      .update(sessions)
+      .set({
+        repositoryMode: "none",
+        repositoryId: null,
+        repoUrl: null,
+        branch: null,
+      })
+      .where(eq(sessions.id, worker.sessionId));
+    await release(worker);
+    expect(await dropped(worker)).toMatchObject([{ repository: false }]);
   });
 
   test("a session that was never saved starts over, and its engine is told so", async () => {
@@ -814,7 +945,7 @@ describe("the release of a worker that went without its last save", () => {
     await release(worker, "1");
 
     expect(await dropped(worker)).toEqual([
-      { savedAt: null, leftFor: "saves_failing" },
+      { savedAt: null, leftFor: "saves_failing", repository: true },
     ]);
     // Nothing to resume from: it can be closed, not paused.
     const row = await rowOf(worker);
@@ -833,7 +964,9 @@ describe("the release of a worker that went without its last save", () => {
 
   describe.each([
     ["session_limit", "whose session reached its limit"],
+    ["model_removed", "whose session's model is no longer offered"],
     ["worker_replaced", "asked to go for another"],
+    ["server_stopped", "whose server shuts down"],
   ] as const)("%s: a worker %s", (leftFor, _whose) => {
     /** Sent away with its last turn just ended, and no one warned ahead. */
     async function sentAway(saved: boolean): Promise<Worker> {
@@ -843,7 +976,7 @@ describe("the release of a worker that went without its last save", () => {
       if (!saved) await turnEnds(worker, "1");
       if (leftFor === "worker_replaced") {
         await store().requestDrain(worker.ref, null);
-      } else {
+      } else if (leftFor === "session_limit") {
         await db
           .update(sessions)
           .set({ costUsd: 5 })
@@ -851,8 +984,10 @@ describe("the release of a worker that went without its last save", () => {
       }
       return worker;
     }
+    const catalog =
+      leftFor === "model_removed" ? catalogOf("claude-haiku-5") : CATALOG;
     const goes = (worker: Worker, turnId: string) =>
-      testWorkerGateway(db, CATALOG, {
+      testWorkerGateway(db, catalog, {
         work: work(),
         options: {
           ...TEST_WORKER_OPTIONS,
@@ -861,6 +996,7 @@ describe("the release of a worker that went without its last save", () => {
       }).release(worker.principal, {
         ...worker.scope,
         reason: "gone",
+        ...(leftFor === "server_stopped" ? { stop_kind: "drain" } : {}),
         unsaved: { turn_id: turnId, reason: "publish_failed" },
       });
 
@@ -884,6 +1020,7 @@ describe("the release of a worker that went without its last save", () => {
               ? (row.checkpointCommittedAt?.toISOString() ?? null)
               : null,
             leftFor,
+            repository: true,
           },
         ]);
 

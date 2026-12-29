@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
   checkpointBlockReasonSchema,
+  type SaveBlock,
   UNSAVED_WORK_DROPPED_SUBTYPE,
   type UnsavedLeftFor,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   budgetExceeded,
+  type ClaimCatalog,
   LEAVES_UNSAVED,
   type ReleaseInput,
   type SessionBudget,
@@ -31,6 +33,7 @@ import {
 } from "./context-gap.ts";
 import { pushKeepsWork, savesStillFail } from "./ending-rows.ts";
 import type { Fenced, SessionRow } from "./fence.ts";
+import { saveBlockOfRow, saveCauseTold } from "./save-block-row.ts";
 import { savedAtOf, UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { askersOf } from "./session-endings.ts";
 import { recordEvent } from "./session-events.ts";
@@ -83,7 +86,10 @@ const past = (seconds: number | null | undefined, ms: number): boolean =>
  */
 export async function unsavedAtPoll(
   tx: Database,
-  notices: Pick<SessionThreadNotices, "tellNotSaved" | "tellSavesFailing">,
+  notices: Pick<
+    SessionThreadNotices,
+    "tellNotSaved" | "tellSaveCause" | "tellSavesFailing"
+  >,
   { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
   {
     asked,
@@ -109,26 +115,28 @@ export async function unsavedAtPoll(
     .where(eq(workerLaunches.executionId, attempt.executionId))
     .limit(1);
   if (facts === undefined) return null;
+  const block = saveBlockOfRow(session);
+  const stretch = {
+    sessionId: session.id,
+    pointerRevision: session.checkpointRevision,
+    unsavedTurn: session.unsavedTurnSequence,
+  };
   if (session.unsavedToldAt === null) {
     const tellAfterMs = TOLD_SOON.includes(pending)
       ? UNSAVED_RULES.tellAfterMs
       : UNSAVED_RULES.tellWaitingAfterMs;
     if (!facts.stayed && !past(facts.idleForSec, tellAfterMs)) return null;
-    const stretch = {
-      sessionId: session.id,
-      pointerRevision: session.checkpointRevision,
-      unsavedTurn: session.unsavedTurnSequence,
-      pushable: pushKeepsWork(session),
-    };
+    const said = { ...stretch, pushable: pushKeepsWork(session), block };
     if (!leaves) {
       await notices.tellNotSaved(tx, {
-        ...stretch,
+        ...said,
         tooLarge:
           pending === checkpointBlockReasonSchema.enum.workspace_too_large,
       });
       return null;
     }
-    const told = await notices.tellSavesFailing(tx, stretch);
+    const told = await notices.tellSavesFailing(tx, said);
+    if (block !== null) await causeTold(tx, session, block);
     const toldAt = told === "undelivered" ? await inInbox(tx, session) : told;
     if (toldAt !== null) {
       await tx
@@ -140,10 +148,28 @@ export async function unsavedAtPoll(
   }
   // Told by a later release, which this one was gone back to from.
   if (!leaves) return null;
+  // One nobody knows is no news to whoever was told of another.
+  if (block !== null && block.kind !== "unknown" && !saveCauseTold(session)) {
+    await notices.tellSaveCause(tx, { ...stretch, block });
+    await causeTold(tx, session, block);
+  }
   return facts.mayGo &&
     (asked || past(facts.idleForSec, UNSAVED_RULES.unwaitedMs))
     ? { leaveUnsaved: true }
     : null;
+}
+
+/** `block` is what the thread was just told of, or no thread is there to be. */
+async function causeTold(
+  tx: Database,
+  session: SessionRow,
+  block: SaveBlock,
+): Promise<void> {
+  if (saveCauseTold(session)) return;
+  await tx
+    .update(sessions)
+    .set({ checkpointPendingCause: { ...block, told: true } })
+    .where(eq(sessions.id, session.id));
 }
 
 /**
@@ -213,23 +239,30 @@ async function inInbox(tx: Database, session: SessionRow) {
 }
 
 /**
- * Why the worker of an attempt went without its last save, by what is known
- * here and not by its word: its session is at its cost or token limit, its
- * launch was asked to drain, or the thread was told that saves fail
- * `UNSAVED_RULES.toldMs` ago. Null for none of these. The first two warn
- * nobody ahead, so they count only where a turn is left uncovered.
+ * Why the worker of an attempt went without its last save: its session is at
+ * its cost or token limit, its model is no longer offered, its launch was
+ * asked to drain, it was signalled to stop (`drained`, which only the worker
+ * sees), or the thread was told that saves fail `UNSAVED_RULES.toldMs` ago.
+ * Null for none of these. All but the last warn nobody ahead, so they count
+ * only where a turn is left uncovered.
  */
 async function sentAwayFor(
   tx: Database,
   { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
-  budget: SessionBudget | null,
+  {
+    budget,
+    drained,
+    modelGone,
+  }: { budget: SessionBudget | null; drained: boolean; modelGone: boolean },
   coverage: ContextCoverage,
 ): Promise<UnsavedLeftFor | null> {
   if (contextGap(session, coverage)) {
     if (budget !== null && budgetExceeded(session, budget)) {
       return "session_limit";
     }
+    if (modelGone) return "model_removed";
     if ((await launchAsks(tx, attempt)).drain) return "worker_replaced";
+    if (drained) return "server_stopped";
   }
   if (session.unsavedToldAt === null) return null;
   const [told] = await tx
@@ -252,7 +285,8 @@ export async function leaveUnsaved(
   tx: Database,
   notices: Pick<SessionThreadNotices, "enqueueUnsavedWorkNotice">,
   fenced: Fenced,
-  { fence, unsaved, pauseControlId, now }: ReleaseInput,
+  { fence, unsaved, pauseControlId, drained = false, now }: ReleaseInput,
+  modelGone: (session: SessionRow, runnable: ClaimCatalog) => boolean,
 ): Promise<Partial<typeof sessions.$inferInsert> | null> {
   if (unsaved === undefined || pauseControlId !== undefined) return null;
   if (fenced.outcome !== "ok") return null;
@@ -275,7 +309,16 @@ export async function leaveUnsaved(
     )
     .limit(1);
   if (open !== undefined) return null;
-  const leftFor = await sentAwayFor(tx, fenced, unsaved.budget, coverage);
+  const leftFor = await sentAwayFor(
+    tx,
+    fenced,
+    {
+      budget: unsaved.budget,
+      drained,
+      modelGone: modelGone(session, unsaved.runnable),
+    },
+    coverage,
+  );
   if (leftFor === null) return null;
   const savedAt = await savedAtOf(tx, session);
   await recordEvent(tx, {
@@ -287,6 +330,7 @@ export async function leaveUnsaved(
       saved_at: savedAt?.toISOString() ?? null,
       reason: unsaved.reason,
       left_for: leftFor,
+      repository: hasRepository(session),
     },
     turnRowId: null,
     attemptId: fence.attemptId,
@@ -302,6 +346,7 @@ export async function leaveUnsaved(
   return {
     unsavedTurnSequence: lastRanTurn,
     checkpointPendingReason: null,
+    checkpointPendingCause: null,
     checkpointPendingAttemptId: null,
     ...UNSAVED_TOLD_CLEARED,
   };

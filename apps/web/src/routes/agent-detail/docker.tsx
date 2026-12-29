@@ -9,6 +9,7 @@ import { useWerft } from "@werft-ai/react";
 import {
   Code,
   ConfirmDialog,
+  Fold,
   formatTimestamp,
   RowLines,
   RowList,
@@ -138,6 +139,16 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
   const title = t("agent.docker.title");
   return (
     <Section title={title} description={t("agent.docker.description")}>
+      {/* What a session with Docker can read is folded only once it is on. */}
+      {enabled ? (
+        <Fold label={t("common.more")} className="-mt-2 mb-2">
+          {t("agent.docker.description.more")}
+        </Fold>
+      ) : (
+        <Text as="p" variant="sub" className="-mt-2 mb-2">
+          {t("agent.docker.description.more")}
+        </Text>
+      )}
       <div className={SECTION_BODY}>
         <RowList variant="joined" aria-label={title}>
           <RowListItem>

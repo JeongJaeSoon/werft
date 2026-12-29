@@ -120,14 +120,14 @@ The scheduler logs `Background work asked to stop; a turn waits for the seat`, a
 An idle worker that cannot stop because its saves keep failing does not hold its slot forever either.
 
 1. It tries to save again at waits that grow from 1 to 15 minutes.
-2. Once 2 minutes have passed since its last turn ended, it is reported that the session cannot be saved. When the reason can end by itself, such as background work, that is after 3 hours.
+2. Once 2 minutes have passed since its last turn ended, it is reported that the session cannot be saved. When the reason can end by itself, such as background work, that is after 3 hours. The notice says why the session cannot be saved and who can do what about it, or that the reason is not known. If the reason changes, it is reported once more.
 3. Only 10 minutes after the notice was given does the worker stop without saving: 10 minutes after its last turn ended while a person's or a routine's turn waits for a slot, or 6 hours after it with nothing waiting. It tries to save once more right before it stops, and stops as usual if that works.
 
 Even with a turn waiting, it stays if no other session has been saved in the meantime, since the store itself may be down.
 
 The thread of a session opened in Slack is told once. If there is no thread to tell, or that notice never goes out, it is put in the inbox of the person who asked for the work, and counts as given when they have seen it. For a routine's work, or when that person is not a member, it goes to the inbox of the agent's managers, or of the workspace owners if the agent has none. If nobody sees it, it counts as given 24 hours after it was put there.
 
-A session that could not be saved is neither closed nor moved to `recovery_required`. Its next input carries on from the last checkpoint. The conversation and files after it are gone, and the agent reads so at the head of that input. A session that never had a checkpoint makes a new start, in its workspace folder as it was left if that is still there.
+A session that could not be saved is neither closed nor moved to `recovery_required`. Its next input carries on from the last checkpoint. The conversation and files after it are gone, and the agent reads so at the head of that input. A session that never had a checkpoint makes a new start, in its workspace folder as it was left if that is still there. The same goes for a worker that gets a termination signal, as in a node drain, and cannot save on its way out. No notice comes ahead then: what was not kept is told once it has stopped. When a person [starts over](/sessions/waiting-and-resume) a session that could not be saved, the workspace folder that is left is used as it is. Only when they chose to give up the unsaved work does the new worker download and check the last checkpoint, then write it over that folder. With no checkpoint, or one that cannot be read, the folder is not deleted.
 
 `werft_sessions_unsaved` counts the sessions that cannot be saved by reason, and `unsaved_releases_total` in the control-host log counts the workers that stopped without saving.
 

@@ -709,7 +709,6 @@ function GitHubSettings({
               </Button>
             ) : null
           }
-          description={t("agentGitHub.overviewHint")}
         >
           {enableError}
           {data.enabled ? null : (

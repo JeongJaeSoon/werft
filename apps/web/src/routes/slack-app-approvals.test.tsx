@@ -195,7 +195,9 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await screen.findByRole("link", {
       name: /^에이전트 관리.*Slack에서 승인할 앱이 1개 있습니다$/,
     });
-    expect(document.body.textContent).toContain("앱마다 Slack에서 한 번");
+    expect(document.body.textContent).toContain(
+      "승인하기 전에는 새 기능만 꺼져 있습니다.",
+    );
     document.body.replaceChildren();
 
     renderAt(PAGE, { ...server(apps), ...agentAdmin });
@@ -241,7 +243,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
         ...agentAdmin,
         "GET /v1/assigned-agents": () => assignedAgents(agents),
       });
-      await screen.findByRole("link", { name: "수신함 할 일 0개" });
+      await screen.findByRole("link", { name: "수신함" });
       await user.click(button("검색"));
       const search = await screen.findByRole("dialog", { name: "검색" });
       await user.type(within(search).getByRole("combobox"), "Slack 앱");
@@ -792,7 +794,7 @@ describe("Slack 앱 승인으로 가는 길", () => {
   test("neither says anything once every app is approved", async () => {
     renderAt("/inbox", server([approved("끝난 봇")]));
     await screen.findAllByText("받은 것이 없습니다.");
-    await screen.findByRole("link", { name: "수신함 할 일 0개" });
+    await screen.findByRole("link", { name: "수신함" });
     expect(document.body.textContent).not.toContain("Slack에서 승인할 앱");
     document.body.replaceChildren();
 
@@ -830,4 +832,124 @@ describe("Slack 앱 승인으로 가는 길", () => {
       await screen.findByRole("link", { name: "수신함" });
       expect(count("link", /^수신함 할 일/)).toBe(0);
     });
+});
+
+describe("Slack 앱 승인 › 새 목록을 기다리는 동안", () => {
+  const LIST = `GET ${SLACK_APPROVALS}`;
+  const LOADING = "불러오는 중입니다";
+
+  /** 13 apps over a server whose answers `holds` picks wait for `answer`. */
+  function slowServer(holds: (asked: URLSearchParams) => boolean) {
+    const routes = server([
+      ...many(12, app),
+      app("메신저 봇", { missing_features: [DIRECT_MESSAGES] }),
+    ]);
+    const waiting: ((failure: Response | undefined) => void)[] = [];
+    return {
+      routes: {
+        ...routes,
+        [LIST]: async (request: Request) => {
+          const failure = holds(new URL(request.url).searchParams)
+            ? await new Promise<Response | undefined>((resolve) =>
+                waiting.push(resolve),
+              )
+            : undefined;
+          return failure ?? (await routes[LIST]?.(request)) ?? json(500, {});
+        },
+      } satisfies Routes,
+      asked: () => waitFor(() => expect(waiting.length).toBeGreaterThan(0)),
+      answer: (failure?: Response) => {
+        for (const resolve of waiting.splice(0)) resolve(failure);
+      },
+    };
+  }
+  const loading = () => screen.queryAllByText(LOADING).length;
+  const busy = (name: string) =>
+    screen
+      .getByRole("link", { name })
+      .closest("[aria-busy]")
+      ?.getAttribute("aria-busy");
+
+  test("the rows stay, marked busy, until the list for a page, a search or a filter arrives", async () => {
+    const user = await setupUser();
+    const { routes, asked, answer } = slowServer(
+      (query) =>
+        query.get("page") === "2" || query.has("q") || query.has("feature"),
+    );
+    renderAt(PAGE, routes);
+    await screen.findByRole("link", { name: "봇 1" });
+
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await asked();
+    expect([count("link", "봇 1"), loading(), busy("봇 1")]).toEqual([
+      1,
+      0,
+      "true",
+    ]);
+    screen.getByText("13개 가운데 1–10");
+    answer();
+    await screen.findByRole("link", { name: "메신저 봇" });
+    expect([count("link", "봇 1"), busy("메신저 봇")]).toEqual([0, "false"]);
+
+    await user.type(screen.getByRole("searchbox"), "봇 7");
+    await asked();
+    // Typing went back to the first page before the word was sent.
+    expect([count("link", "봇 1"), loading(), busy("봇 1")]).toEqual([
+      1,
+      0,
+      "true",
+    ]);
+    answer();
+    // 봇 7 is on both lists; 봇 1 goes when the word's answer comes.
+    await waitFor(() => expect(count("link", "봇 1")).toBe(0));
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "기능" }),
+      "direct_messages",
+    );
+    await asked();
+    expect([count("link", "봇 7"), loading(), busy("봇 7")]).toEqual([
+      1,
+      0,
+      "true",
+    ]);
+    answer();
+    await screen.findByText("찾는 앱이 없습니다.");
+    expect(count("link", "봇 7")).toBe(0);
+  });
+
+  test("the first list is waited for on the loading screen", async () => {
+    // The whole list first, then the filtered one inside the screen.
+    const { routes, asked, answer } = slowServer(() => true);
+    renderAt(PAGE, routes);
+    for (const _ of ["whole", "filtered"]) {
+      await asked();
+      await waitFor(() => expect(loading()).toBe(1));
+      expect(count("table")).toBe(0);
+      answer();
+    }
+    await screen.findByRole("link", { name: "봇 1" });
+    expect(loading()).toBe(0);
+  });
+
+  test("a list that fails takes the rows before it off the screen and says why", async () => {
+    const user = await setupUser();
+    const { routes, asked, answer } = slowServer((query) =>
+      query.has("feature"),
+    );
+    renderAt(PAGE, routes);
+    await screen.findByRole("link", { name: "봇 1" });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "기능" }),
+      "direct_messages",
+    );
+    await asked();
+    expect(count("link", "봇 1")).toBe(1);
+    answer(apiError(503, "BACKEND_UNAVAILABLE", "down"));
+    await screen.findByText("불러오지 못했습니다");
+    expect([count("table"), count("link", "봇 1"), loading()]).toEqual([
+      0, 0, 0,
+    ]);
+    expect(count("button", "다음")).toBe(0);
+  });
 });

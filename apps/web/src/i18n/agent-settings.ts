@@ -10,7 +10,7 @@ export const agentSettingsKo = {
   "agentCard.language": "답변 언어",
   "agentCard.language.followUser": "사용자 언어 따라가기",
   "agentCard.language.hint":
-    "언어를 고르면 늘 그 언어로 답합니다. 사용자 언어 따라가기는 지침에 답할 언어가 적혀 있으면 그 언어로, 없으면 사용자의 마지막 글과 같은 언어로 답합니다.",
+    "‘사용자 언어 따라가기’는 지침에 언어가 없으면 사용자의 마지막 글과 같은 언어로 답합니다.",
   "agentCard.model": "모델",
   "agentCard.modelHint": "고른 연결이 제공하는 모델 중에서 고릅니다",
   "agent.noActive": "없음",
@@ -25,20 +25,16 @@ export const agentSettingsKo = {
     "보던 화면의 설정: {seen}. 지금 설정: {now}. 아래 차이를 확인하고 필요하면 다시 그 설정을 쓰세요.",
   "agent.settings.others": "그 밖",
   "agent.basic.title": "기본",
-  "agent.basic.intro":
-    "저장하면 바로 적용됩니다. 하던 세션도 다음 메시지부터 새 설정을 씁니다. 게시하기 전이면 게시한 뒤부터 씁니다.",
+  "agent.basic.intro": "저장하면 하던 세션도 다음 메시지부터 새 설정을 씁니다.",
   "agent.basic.change": "변경",
   "agent.basic.changeOf": "{setting} 변경",
   "agent.basic.character": "캐릭터",
-  "agent.basic.characterHint":
-    "이름 옆에 보이는 그림입니다. 에이전트를 만들 때 자동으로 정해집니다.",
   "agent.basic.characterNext": "다른 캐릭터",
   "agent.basic.slugHint":
     "API와 Slack 초대에 쓰는 이름입니다. 바꿀 수 없습니다.",
   "agent.basic.copySlug": "복사",
-  "agent.basic.modelHint": "AI 모델에 등록한 연결 가운데 고릅니다.",
   "agent.basic.judgmentHint":
-    "채널 글을 지켜보다가 답할지 정하고 채널 요약을 줄이는 모델입니다. 저렴한 모델을 고르면 비용이 줄어듭니다.",
+    "채널 글에 답할지 정하는 모델입니다. 저렴한 모델을 고르면 비용이 줄어듭니다.",
   "agent.basic.judgmentSame": "위의 모델과 같게",
   "agent.card.identityHint":
     "저장하면 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 에이전트 지침에 적으세요.",
@@ -97,7 +93,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.language": "Reply language",
   "agentCard.language.followUser": "Follow the user's language",
   "agentCard.language.hint":
-    "A chosen language is always used. Follow the user's language answers in the language the instructions name, or, when they name none, in the language of the user's last message.",
+    "“Follow the user's language” answers in the language of the user's last message, unless the instructions name one.",
   "agentCard.model": "Model",
   "agentCard.modelHint": "Choose among the models the chosen connection offers",
   "agent.noActive": "None",
@@ -115,19 +111,16 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.settings.others": "Other",
   "agent.basic.title": "Basics",
   "agent.basic.intro":
-    "Saved changes apply at once. Sessions under way use them from their next message. Before the agent is published, they are used once it is.",
+    "Once saved, sessions under way use the new settings from their next message.",
   "agent.basic.change": "Change",
   "agent.basic.changeOf": "Change: {setting}",
   "agent.basic.character": "Character",
-  "agent.basic.characterHint":
-    "The picture beside its name. It is chosen automatically when the agent is made.",
   "agent.basic.characterNext": "Another character",
   "agent.basic.slugHint":
     "Used in the API and in Slack invites. It cannot be changed.",
   "agent.basic.copySlug": "Copy",
-  "agent.basic.modelHint": "Pick from the connections under AI models.",
   "agent.basic.judgmentHint":
-    "Watches channel messages, decides whether to answer and shortens channel summaries. A cheaper model lowers the cost.",
+    "The model that decides whether to answer a channel message. A cheaper model lowers the cost.",
   "agent.basic.judgmentSame": "Same as the model above",
   "agent.card.identityHint":
     "They change as soon as you save. The name and description are for people; the model does not see them. Put what it does and how it behaves in the agent instructions.",
@@ -188,7 +181,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.language": "回答言語",
   "agentCard.language.followUser": "ユーザーの言語に合わせる",
   "agentCard.language.hint":
-    "言語を選ぶと、いつもその言語で答えます。「ユーザーの言語に合わせる」は、指示に答える言語が書かれていればその言語で、なければユーザーの最後のメッセージと同じ言語で答えます。",
+    "「ユーザーの言語に合わせる」は、指示に言語がなければユーザーの最後のメッセージと同じ言語で答えます。",
   "agentCard.model": "モデル",
   "agentCard.modelHint": "選んだ接続が提供するモデルから選びます",
   "agent.noActive": "なし",
@@ -205,18 +198,15 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.settings.others": "その他",
   "agent.basic.title": "基本",
   "agent.basic.intro":
-    "保存するとすぐに適用されます。進行中のセッションも次のメッセージから新しい設定を使います。公開前なら公開してから使います。",
+    "保存すると、進行中のセッションも次のメッセージから新しい設定を使います。",
   "agent.basic.change": "変更",
   "agent.basic.changeOf": "{setting}を変更",
   "agent.basic.character": "キャラクター",
-  "agent.basic.characterHint":
-    "名前の横に出る絵です。エージェントを作ったときに自動で決まります。",
   "agent.basic.characterNext": "別のキャラクター",
   "agent.basic.slugHint": "API と Slack の招待で使う名前です。変更できません。",
   "agent.basic.copySlug": "コピー",
-  "agent.basic.modelHint": "AI モデルに登録した接続から選びます。",
   "agent.basic.judgmentHint":
-    "チャンネルの投稿を見て答えるかどうかを決め、チャンネルの要約を短くするモデルです。安価なモデルを選ぶと費用を抑えられます。",
+    "チャンネルの投稿に答えるかどうかを決めるモデルです。安価なモデルを選ぶと費用を抑えられます。",
   "agent.basic.judgmentSame": "上のモデルと同じ",
   "agent.card.identityHint":
     "保存するとすぐに変わります。名前と説明は人が見るための値で、モデルには渡されません。任せる仕事と振る舞い方はエージェントへの指示に書いてください。",

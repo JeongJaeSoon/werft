@@ -795,16 +795,17 @@ export class OwedCapture {
       this.owed?.changeTried === true &&
       now < (this.owed.idleRetryAt ?? 0)
     ) {
-      // A poll with a stop in it is answered at once: not asked again at once.
-      const pause = this.outsideTurn.retryBackoffMs[0] ?? 0;
-      await Promise.race([this.deps.sleep(pause), this.deps.stopped]);
+      await this.untilAskedAgain();
       return "stay";
     }
     const ready = await this.readyToIdleOut(
       run,
       asked ?? now - idleSince - idleTimeoutMs,
     );
-    if (ready === "wait") return "stay";
+    if (ready === "wait") {
+      if (asked === WORKER_CHANGE_REASON) await this.untilAskedAgain();
+      return "stay";
+    }
     const owed = ready === "uncovered" ? this.uncoveredTurn() : undefined;
     if (owed === undefined) {
       const reason = idleStopReason(asked, performance.now() - idleSince);
@@ -828,6 +829,12 @@ export class OwedCapture {
     });
     if (asked !== null) this.stopKept(asked, "capture_failed", owed);
     return "stay";
+  }
+
+  /** A poll with a stop in it is answered at once: not asked again at once. */
+  private async untilAskedAgain(): Promise<void> {
+    const pause = this.outsideTurn.retryBackoffMs[0] ?? 0;
+    await Promise.race([this.deps.sleep(pause), this.deps.stopped]);
   }
 
   private retryLater(owed: OwedCheckpoint): void {

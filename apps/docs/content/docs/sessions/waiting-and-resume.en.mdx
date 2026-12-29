@@ -78,7 +78,7 @@ When the call cannot be posted, such as when the thread is closed or muted or th
 | Four hours after the pause | The agent's managers |
 | Once a day after that, and the day before expiry | Whoever asked and the agent's managers |
 
-The DM is a fixed message with the expiry time and an **Open session** button. It does not describe the work, and names the channel only for someone who is not in the public channel the work started in. People without a linked Slack account are not called in Slack. Once someone answers, no one is called again: the call in the thread is removed, and DMs already sent change to say no answer is needed. After the request expires, both stay as they are for as long as an answer still carries the work on.
+The DM is a fixed message with the expiry time and an **Open session** button. It does not describe the work, and names the channel only for someone who is not in the public channel the work started in. People without a linked Slack account are not called in Slack. When that is everyone there is to call, the thread the work started in only gets one line as the work pauses, saying that it waits for approval, with a link to open it on the web. Once someone answers, no one is called again: the call in the thread is removed, and DMs already sent change to say no answer is needed. After the request expires, both stay as they are for as long as an answer still carries the work on.
 
 ### Allow for session (`remember: "session"`)
 
@@ -186,7 +186,11 @@ Reference: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
 
-It starts at once, with no confirmation. In a Slack thread, mention the agent with [`!restart`](/integrations/slack-use).
+It starts at once, with no confirmation. In a Slack thread, mention the agent with [`!restart`](/integrations/slack-use). When the session's work could not be saved, what becomes of the working folder depends on where you start over.
+
+- **Session screen**: Next to the button it says that work not saved may be lost. The new worker starts from the working folder as it was last saved, and what was done after that may be lost. With nothing ever saved, or a save that cannot be read, it goes on with the folder that is left.
+- **Slack thread**: Files that could not be saved stay in the working folder. If the folder may go with its work slot, the reply says so.
+- **API**: The files stay. With `?discard_unsaved=true` it does what the session screen does. Tell whoever asks for it first that they may be lost.
 
 - **Stays**: The title, who can see the session, its repositories, the linked Slack thread, and the conversation on screen. A line marks where the session started over.
 - **Cleared**: What the agent remembers of the conversation, and anything you chose **Allow for session** on. A session opened as a task does not do its first request again; it starts from what the next message says.

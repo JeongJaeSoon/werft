@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
   attemptStateSchema,
-  type CheckpointBlockReason,
   type ConversationId,
   type CountSessionsQuery,
   type CountSessionsResponse,
   type CreateSessionResponse,
-  checkpointBlockReasonSchema,
   executionObservationSchema,
   type InputWait,
   knownSurface,
@@ -185,6 +183,7 @@ import {
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
+import { publicPendingReason, saveBlockOfRow } from "./save-block-row.ts";
 import { countVisibleSessions } from "./session-agent-counts.ts";
 import {
   carriedTurnViews,
@@ -234,6 +233,7 @@ import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { eventShown } from "./withheld-events.ts";
+import { turnWaitsForSave } from "./worker-change.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -1175,22 +1175,6 @@ export function createPostgresSessionReader(
         eq(workerLaunches.executionId, attempts.executionId),
       );
 
-  // A reason a newer build recorded reads as unknown after a rollback
-  // rather than failing the whole detail.
-  function publicPendingReason(
-    sessionId: string,
-    stored: string | null,
-  ): CheckpointBlockReason | "unknown" | null {
-    if (stored === null) return null;
-    const parsed = checkpointBlockReasonSchema.safeParse(stored);
-    if (parsed.success) return parsed.data;
-    options.logger?.warn("Stored checkpoint pending reason is unknown", {
-      session_id: sessionId,
-      checkpoint_pending_reason: stored,
-    });
-    return "unknown";
-  }
-
   // A list row says only which stage; the detail says what it waits on.
   function summaryWait(wait: InputWait | null) {
     return wait === null ? null : { state: wait.state };
@@ -1493,6 +1477,7 @@ export function createPostgresSessionReader(
               id: attempts.id,
               executionId: attempts.executionId,
               startedAt: attempts.startedAt,
+              stopAskedAt: attempts.stopAskedAt,
             })
             .from(attempts)
             .where(eq(attempts.sessionId, sessionId))
@@ -1630,10 +1615,11 @@ export function createPostgresSessionReader(
               lastCompletedTurnId:
                 completed?.sequence == null ? null : String(completed.sequence),
               lastTranscriptPersistedAt: row.lastTranscriptPersistedAt,
-              pendingReason: publicPendingReason(
-                sessionId,
-                row.checkpointPendingReason,
-              ),
+              pendingReason: publicPendingReason(row, options.logger),
+              pendingCause: saveBlockOfRow(row),
+              nextTurnWaits:
+                summary.status === "queued" &&
+                turnWaitsForSave(row, lastAttempt),
             }),
             worker_runtime: workerRuntimeView(row, checkpoint ?? null),
             task:

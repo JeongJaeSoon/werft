@@ -373,6 +373,19 @@ export const sessionDurabilitySchema = z.object({
   last_completed_turn_id: turnIdSchema.nullable(),
   last_checkpointed_turn_id: turnIdSchema.nullable(),
   checkpoint_pending_reason: z.string().min(1).nullable(),
+  // What keeps the work from being saved, where the reason has a cause:
+  // `kind` is one of SAVE_BLOCK_KINDS or a later one, `unknown` where nobody
+  // knows, and `path` the submodule or file it is about, null where there is
+  // none or its name may not be shown. An older API leaves it out.
+  checkpoint_pending_cause: z
+    .object({ kind: z.string().min(1), path: z.string().nullable() })
+    .nullable()
+    .optional(),
+  // A turn waits in line until the work before it is saved: it starts by
+  // itself once a save lands. With no checkpoint_pending_reason that save is
+  // still to be made. POST /v1/sessions/{id}/restart starts over without
+  // waiting. An older API leaves it out.
+  next_turn_waits_for_save: z.boolean().optional(),
   // The earlier revision the session was last restored from because the
   // checkpoint at checkpoint_revision was damaged. While set, the
   // session holds that revision's state and has lost what the newer ones
@@ -593,7 +606,7 @@ export const sessionSummarySchema = z.object({
     .nullable()
     .default(null)
     .meta({
-      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.`,
+      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names.`,
     }),
   title_deleted_at: timestampSchema.nullable().default(null).meta({
     description:

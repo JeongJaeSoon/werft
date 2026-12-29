@@ -8,6 +8,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { settledNotices } from "../testing/settle-notices.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -339,11 +340,17 @@ test("muting edits the progress message into one saying its guidance stopped", a
   });
 });
 
-test("a thread unmuted before the close went keeps its line, and muting again writes the close again", async () => {
+test("muting ends a task's run-again line already out, and no other; unmuted before, it is kept", async () => {
   await line({
     kind: "failure_notice",
     key: `failure:${LINK}:2`,
-    body: { progress_only: true },
+    body: { progress_only: true, tells: "cutTurnRetrying" },
+    status: "sent",
+  });
+  await line({
+    kind: "failure_notice",
+    key: `failure:${LINK}:1`,
+    body: { tells: "workerGone" },
     status: "sent",
   });
   await mute();
@@ -351,34 +358,16 @@ test("a thread unmuted before the close went keeps its line, and muting again wr
     { id: LINK, sessionId: SESSION },
     false,
   );
-  expect(await sends()).toEqual([]);
+  expect(await settledNotices(db)).toEqual([]);
   await mute();
-  expect(await sends()).toEqual([
-    slackNoticeText("ko", { message: "mentionMuted" }),
+  expect(await settledNotices(db)).toEqual([
+    {
+      key: `failure:${LINK}:2`,
+      tells: "cutTurnRetrying",
+      standing: "muted",
+    },
   ]);
-});
-
-test("muting edits a task's run-again line already out into one that ends it", async () => {
-  await line({
-    kind: "failure_notice",
-    key: `failure:${LINK}:2`,
-    body: { progress_only: true },
-    status: "sent",
-  });
-  await line({
-    kind: "failure_notice",
-    key: `failure:${LINK}:1`,
-    status: "sent",
-  });
-  await mute();
-  const [claim, ...more] = await outbox().claim({
-    limit: 10,
-    leaseMs: 30_000,
-  });
-  expect(more).toEqual([]);
-  if (claim === undefined) throw new Error("no claim");
-  const begun = await outbox().beginSend(claim);
-  expect(begun).toMatchObject({ progress: { ts: "900.000200" } });
+  expect(await sends()).toEqual([]);
 });
 
 test("a muted thread is told a person is needed, not that its work started", async () => {

@@ -105,6 +105,8 @@ export * from "./sessions/turn-text-authors.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
 export * from "./surface/inbound-handling.ts";
+export * from "./standing-notices.ts";
+export * from "./turn-notices.ts";
 export * from "./surface/stop-request.ts";
 export * from "./surface/thread-command.ts";
 export * from "./surface/model-cut-notice.ts";

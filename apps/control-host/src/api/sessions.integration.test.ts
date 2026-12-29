@@ -714,12 +714,14 @@ integration("sessions API on PostgreSQL", () => {
     ).toEqual({
       checkpoint_committed_at: null,
       checkpoint_fallback_revision: null,
+      checkpoint_pending_cause: null,
       checkpoint_pending_reason: "mirror_error",
       checkpoint_revision: null,
       context_reset_turn_id: null,
       last_checkpointed_turn_id: null,
       last_completed_turn_id: null,
       last_transcript_persisted_at: persistedAt.toISOString(),
+      next_turn_waits_for_save: false,
     });
     // The turn could never be reported complete, so it is not accepted.
     const refused = await append(sessionId, "durability-1-append");

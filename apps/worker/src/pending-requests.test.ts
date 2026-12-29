@@ -1199,6 +1199,49 @@ describe("PendingRequestRegistry", () => {
     expect(harness.registry.takesTimedPark).toBe(true);
   });
 
+  test("how many calls auto mode blocked goes with the request, and a server older than it is asked again without, the folder kept", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    const bodies: RegisterPendingRequest[] = [];
+    gateway.registerPending = async (request) => {
+      bodies.push(request);
+      if ("classifier_limit" in request.request) {
+        throw new WorkerGatewayRequestError(
+          400,
+          "BAD_REQUEST",
+          "Unrecognized key: classifier_limit",
+          false,
+        );
+      }
+      return register(request);
+    };
+    const harness = registry({ gateway });
+    const limit = { kind: "in_a_row", count: 3, reason: "Deletes files" };
+    for (const id of ["req-old-1", "req-old-2"]) {
+      void harness.ask({
+        ...permission(id),
+        folder: "payments",
+        classifierLimit: limit,
+      } as ApprovalRequested);
+      await harness.idFor(id);
+    }
+    expect(bodies.map((body) => body.request)).toMatchObject([
+      { folder: "payments", classifier_limit: limit },
+      { folder: "payments" },
+      { folder: "payments" },
+    ]);
+    expect(
+      bodies.map((body) => [
+        "classifier_limit" in body.request,
+        body.timed_park,
+      ]),
+    ).toEqual([
+      [true, true],
+      [false, true],
+      [false, true],
+    ]);
+  });
+
   test("a server older than both, told so by a request with no folder, is asked again without the folder of the next one", async () => {
     const gateway = new FakeWorkerGateway();
     const register = gateway.registerPending.bind(gateway);

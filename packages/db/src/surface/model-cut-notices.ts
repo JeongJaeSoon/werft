@@ -5,6 +5,7 @@ import {
   type ModelCutCause,
   type ReleaseUnappliedReason,
   type ReplacedBase,
+  type SaveBlock,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeName,
   type StashLeftOut,
@@ -39,11 +40,17 @@ import {
   repositoryStopText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
+  saveCauseDedupeKey,
+  saveCauseNoticeText,
   savesFailingDedupeKey,
   savesFailingNoticeText,
   seatStopDedupeKey,
   seatStopNoticeText,
   surfaceOutboxSaid,
+  turnAfterSaveDedupeKey,
+  turnAfterSaveText,
+  turnWaitsForSaveDedupeKey,
+  turnWaitsForSaveText,
   unsavedDrainDedupeKey,
   unsavedDrainNoticeText,
   unsavedWorkDedupeKey,
@@ -422,6 +429,7 @@ export async function tellNotSaved(
     sessionId: string;
     tooLarge: boolean;
     pushable: boolean;
+    block: SaveBlock | null;
   },
 ): Promise<void> {
   const { sessionId } = input;
@@ -449,8 +457,65 @@ export async function tellNotSaved(
   await enqueueThreadNotice(tx, sessionId, {
     throughMute: true,
     tells: "save.failing",
-    text: (locale) => notSavedNoticeText(locale, input.pushable),
+    text: (locale) => notSavedNoticeText(locale, input.pushable, input.block),
     dedupeKey,
+  });
+}
+
+/** The thread that was told saves fail hears of another cause of it. */
+export function tellSaveCause(
+  tx: Database,
+  input: FailingSaves & { sessionId: string; block: SaveBlock },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
+    tells: "save.failing",
+    text: (locale) => saveCauseNoticeText(locale, input.block),
+    dedupeKey: (workspaceId, linkId) =>
+      saveCauseDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input,
+        input.block,
+        linkId,
+      ),
+  });
+}
+
+/** The thread hears that its next turn waits for a save that failed. */
+export function tellTurnWaitsForSave(
+  tx: Database,
+  input: Parameters<SessionThreadNotices["tellTurnWaitsForSave"]>[1],
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
+    tells: "save.turn_waits",
+    text: (locale) => turnWaitsForSaveText(locale, input.block, input.files),
+    dedupeKey: (workspaceId, linkId) =>
+      turnWaitsForSaveDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.turnSequence,
+        linkId,
+      ),
+  });
+}
+
+/** The thread hears that its next turn starts once the work before it is saved. */
+export function tellTurnAfterSave(
+  tx: Database,
+  input: Parameters<SessionThreadNotices["tellTurnAfterSave"]>[1],
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    tells: "save.under_way",
+    text: turnAfterSaveText,
+    dedupeKey: (workspaceId, linkId) =>
+      turnAfterSaveDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.turnSequence,
+        linkId,
+      ),
   });
 }
 
@@ -462,7 +527,11 @@ export async function tellNotSaved(
  */
 export async function tellSavesFailing(
   tx: Database,
-  input: FailingSaves & { sessionId: string; pushable: boolean },
+  input: FailingSaves & {
+    sessionId: string;
+    pushable: boolean;
+    block: SaveBlock | null;
+  },
 ): Promise<Date | null | "undelivered"> {
   const { sessionId } = input;
   const link = await sessionNoticeThread(tx, sessionId, "through_mute");
@@ -478,7 +547,8 @@ export async function tellSavesFailing(
     const written = await enqueueThreadNotice(tx, sessionId, {
       throughMute: true,
       tells: "save.failing",
-      text: (locale) => savesFailingNoticeText(locale, input.pushable),
+      text: (locale) =>
+        savesFailingNoticeText(locale, input.pushable, input.block),
       dedupeKey,
     });
     return written === 0 ? "undelivered" : null;
@@ -576,7 +646,10 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueWorkspaceReplacedNotices,
   enqueueRemoteBaseRefusedNotices,
   tellNotSaved,
+  tellSaveCause,
   tellSavesFailing,
+  tellTurnWaitsForSave,
+  tellTurnAfterSave,
   enqueueUnsavedWorkNotice,
   enqueueMutedUnsavedDrainNotice,
   enqueueDrainHeldNotice,

@@ -804,6 +804,9 @@ class ClaudeContractRun implements AgentRun {
       ...(view.kind === "permission" && request.classifier !== undefined
         ? { classifier: request.classifier }
         : {}),
+      ...(view.kind === "permission" && request.classifierLimit !== undefined
+        ? { classifierLimit: request.classifierLimit }
+        : {}),
       ...(view.kind === "permission" && request.held === true
         ? { held: true as const }
         : {}),

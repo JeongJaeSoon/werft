@@ -3,7 +3,7 @@ import type { SurfaceLateStart } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
-import { expression, lateStarts, stillToStart } from "../sessions/index.ts";
+import { expression, lateStarts } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { keepsProgressMessage, reportsTurns } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
@@ -11,7 +11,7 @@ import { sessionNoticeLocale } from "./notice-locale.ts";
 /** How long a person's request waits to start before its thread hears of it. */
 export const START_LATE_MS = 60_000;
 
-/** The line's dedupe key, and the progress key its removal finds it by. */
+/** The line's dedupe key: one per thread and request. */
 const lineKey = sql`'start_late:' || session_links.id || ':' || ls.turn`;
 
 const workLocale = sessionNoticeLocale(
@@ -31,20 +31,6 @@ type Row = {
   locale: UserLocale | null;
   line_key: string;
 };
-
-const lateStartOf = (row: Row, over: boolean): SurfaceLateStart => ({
-  sessionLinkId: row.session_link_id,
-  sessionId: row.session_id,
-  workspaceId: row.workspace_id,
-  agentId: row.agent_id,
-  slackAppId: row.slack_app_id,
-  installationId: row.installation_id,
-  channelId: row.channel_id,
-  threadTs: row.thread_ts,
-  locale: row.locale,
-  lineKey: row.line_key,
-  over,
-});
 
 /** `SurfaceOutboxStore.lateStarts`. */
 export async function lateStartsDue(
@@ -74,28 +60,16 @@ export async function lateStartsDue(
       ORDER BY session_links.id
       LIMIT ${limit}`),
   );
-  const over = rowsOf<Row>(
-    await db.execute(sql`
-      SELECT o.session_link_id, o.session_id, o.workspace_id, o.agent_id,
-        o.slack_app_id, o.installation_id, o.channel_id, o.thread_ts,
-        o.body ->> 'locale' AS locale, o.dedupe_key AS line_key
-      FROM slack_outbox o
-      WHERE o.kind = 'progress' AND starts_with(o.progress_key, 'start_late:')
-        AND o.dedupe_key = o.progress_key
-        AND o.status IN ('pending', 'sending', 'sent')
-        AND NOT EXISTS (
-          SELECT 1 FROM slack_outbox gone
-          WHERE gone.installation_id = o.installation_id
-            AND gone.progress_key = o.progress_key AND gone.id <> o.id)
-        AND NOT ${stillToStart(
-          expression(sql`o.session_id`),
-          expression(sql`split_part(o.dedupe_key, ':', 3)::int`),
-        )}
-      ORDER BY o.seq
-      LIMIT ${limit}`),
-  );
-  return [
-    ...late.map((row) => lateStartOf(row, false)),
-    ...over.map((row) => lateStartOf(row, true)),
-  ];
+  return late.map((row) => ({
+    sessionLinkId: row.session_link_id,
+    sessionId: row.session_id,
+    workspaceId: row.workspace_id,
+    agentId: row.agent_id,
+    slackAppId: row.slack_app_id,
+    installationId: row.installation_id,
+    channelId: row.channel_id,
+    threadTs: row.thread_ts,
+    locale: row.locale,
+    lineKey: row.line_key,
+  }));
 }
