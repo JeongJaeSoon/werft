@@ -5,7 +5,6 @@ import {
   type PushRoot,
   type RequesterAuth,
   type TurnStatus,
-  UNFINISHED_TURN_STATUSES,
   WAIT_TARGET_KIND_VALUES,
   type WaitEndReason,
   type WaitHeldCause,
@@ -108,7 +107,11 @@ import {
   type WaitNotices,
   type WaitRow,
 } from "./wait-store.ts";
-import { wokenSessionTurns } from "./woken-session-turns.ts";
+import {
+  sessionIdle,
+  wokenSessionTurns,
+  wokenTurnUnfinished,
+} from "./woken-session-turns.ts";
 
 // What reads the waits on pull requests, and wakes those armed in sessions. A
 // wait read as happened is `waiting` with an event `received` and nothing more
@@ -743,12 +746,6 @@ export function createPostgresWaitReadStore(
   };
 }
 
-/** A turn of the outer `w`'s wait that has not ended yet, in its session. */
-const wokenTurnUnfinished = () => sql`EXISTS (
-  SELECT 1 FROM ${wokenSessionTurns()} t WHERE t.session_id = w.session_id
-    AND t.requester_auth ->> 'wait_id' = w.id::text
-    AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
-
 /**
  * Whether the session (`s`) cannot take the turn of the wait now: it is not
  * active, a person has to act on it first, or its last turn was cut off or
@@ -782,14 +779,6 @@ const personWroteSinceHeld = () => sql`EXISTS (
   SELECT 1 FROM ${turns}
   WHERE ${turns.sessionId} = w.session_id AND ${turns.createdAt} > w.held_at
     AND ${personWaitsOnTurn})`;
-
-/**
- * Whether the session has no turn left to end. What is under way does what it
- * can first, and a woken turn in line behind it would start after a stop.
- */
-const sessionIdle = (sessionId: SQL) => sql<boolean>`NOT EXISTS (
-  SELECT 1 FROM turns t WHERE t.session_id = ${sessionId}
-    AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
 
 /** Whether the session `s` takes a woken turn now: none runs before it. */
 const takesWokenTurn = () =>

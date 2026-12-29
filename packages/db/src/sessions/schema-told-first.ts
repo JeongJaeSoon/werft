@@ -1,0 +1,21 @@
+import { integer, text } from "drizzle-orm/pg-core";
+import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
+
+/**
+ * The `turns` columns naming the earlier turns whose input a turn was told
+ * before its own, as its first delivery judged it.
+ */
+export const toldFirstColumns = {
+  // The turn right before, which its worker's lost lease cut off, as the
+  // first delivery of this turn judged it: its input went in front of this
+  // turn's, or, with a skip reason, was left out. A redelivery reads it
+  // and decides the same. Null when no cut-off turn came right before.
+  prependedTurn: integer("prepended_turn"),
+  prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+  // The work that was not saved and whose requests this turn was told with
+  // its first delivery: the turns after one, through another, by sequence.
+  // Null for a turn that was told of none, and on turns from before the
+  // columns.
+  quotedAfter: integer("quoted_after"),
+  quotedThrough: integer("quoted_through"),
+};
