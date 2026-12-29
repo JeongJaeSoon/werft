@@ -125,8 +125,8 @@ async function session(asker: string = MINJI) {
     [linkId, WORKSPACE, sessionId, INSTALL, BINDING, AGENT, release],
   );
   await run(
-    `INSERT INTO turns (session_id, sequence, message, status, requester_kind, requester_id, actor_id, slack_message, ended_at)
-     VALUES ($1, 1, 'what is in the sprint?', 'completed', 'user', $2::text, $2::text::uuid, $3::jsonb, now())`,
+    `INSERT INTO turns (session_id, sequence, message, status, requester_kind, requester_id, actor_id, slack_message, requester_auth, ended_at)
+     VALUES ($1, 1, 'what is in the sprint?', 'completed', 'user', $2::text, $2::text::uuid, $3::jsonb, $4::jsonb, now())`,
     [
       sessionId,
       asker,
@@ -134,6 +134,13 @@ async function session(asker: string = MINJI) {
         team_id: "T0ACME",
         channel_id: "C0ROOM",
         ts: "1700000000.000200",
+      }),
+      JSON.stringify({
+        method: "slack_link",
+        installation_id: INSTALL,
+        linked_account_id: crypto.randomUUID(),
+        linked_account_revision: 1,
+        slack_user_kind: "member",
       }),
     ],
   );
@@ -653,8 +660,8 @@ test("work another person had continued is theirs on the lists", async () => {
     [of],
   );
   await run(
-    `INSERT INTO turns (session_id, sequence, asked_sequence, prepended_turn, prepend_skip_reason, message, status, requester_kind, requester_id, actor_id)
-     VALUES ($1, 2, 1, 1, 'continuation', 'go on', 'completed', 'user', $2::text, $2::text::uuid)`,
+    `INSERT INTO turns (session_id, sequence, asked_sequence, prepended_turn, prepend_skip_reason, message, status, requester_kind, requester_id, actor_id, requester_auth)
+     SELECT $1, 2, 1, 1, 'continuation', 'go on', 'completed', 'user', $2::text, $2::text::uuid, requester_auth FROM turns WHERE session_id = $1`,
     [of, JUN],
   );
   // Each sees a session they began.
@@ -758,6 +765,22 @@ test.each([
     expect(dm?.row.body.connects?.account ?? null).toBe(way(now));
     const goesOn = "다시 연결하면 이 일을 이어서 해요.";
     expect(dm?.row.body.text.includes(goesOn)).toBe(now === "owner");
+  },
+);
+
+test.each([
+  [
+    "one from outside is heard in",
+    `UPDATE turns SET delivery_started_at = now(), text_authors = '[{"kind":"slack_user","team_id":"T0ACME","id":"U0OTHER","standing":"guest"}]'`,
+  ],
+  ["nobody is kept as the asker of", "UPDATE turns SET requester_auth = NULL"],
+])(
+  "work %s is not listed as what a connection goes on with",
+  async (_name, heard) => {
+    const sessionId = await session();
+    await run(heard);
+    await agentStopped(sessionId);
+    expect(await listed()).toEqual([]);
   },
 );
 

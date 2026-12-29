@@ -436,9 +436,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     WHERE s.id = ${id}`);
   await db.execute(sql`
     INSERT INTO mcp_connection_waits (id, server_id, session_id, turn_sequence,
-      requester_user_id, since, expires_at)
+      requester_user_id, judged_at, since, expires_at)
     VALUES (gen_random_uuid(), ${serverId}::uuid, ${id}, 1, ${ownerId}::uuid,
-      now(), now() + interval '1 day')`);
+      now(), now(), now() + interval '1 day')`);
 
   // A second turn, the first one's continuation.
   const [next] = rowsOf<{ id: number }>(
