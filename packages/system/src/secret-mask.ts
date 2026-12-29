@@ -155,10 +155,6 @@ function markerOf(
 const companyMarker = (name: string, language: TextLanguage): string =>
   name === "" ? MARKERS[language].value : COMPANY_MARKERS[language](name);
 
-/** What stands in `text` for what the company's rule of that name found. */
-export const companyMarkerIn = (text: string, name: string): string =>
-  companyMarker(name, textLanguage(text) ?? "en");
-
 const ANY_MARKER = new RegExp(
   [
     REDACTED,
@@ -178,6 +174,32 @@ const ANY_MARKER = new RegExp(
 );
 
 export const showsHidden = (text: string): boolean => ANY_MARKER.test(text);
+
+/** What `text` shows around each value hidden in it, in its order. */
+export const partsAroundHidden = (text: string): string[] =>
+  text.split(ANY_MARKER);
+
+/**
+ * `text` with a marker for each place in it. Of places that overlap, the first
+ * names what is hidden.
+ */
+export function withCompanyMarkers(
+  text: string,
+  places: readonly (Place & { name: string })[],
+  /** What says the markers' language where `text` does not. */
+  around = text,
+): string {
+  const language = textLanguage(text) ?? textLanguage(around) ?? "en";
+  let shown = "";
+  let until = 0;
+  for (const { start, end, name } of byStart(places)) {
+    if (start >= until) {
+      shown += text.slice(until, start) + companyMarker(name, language);
+    }
+    until = Math.max(until, end);
+  }
+  return shown + text.slice(until);
+}
 
 export const hiddenValueIn = (text: string): string =>
   MARKERS[textLanguage(text) ?? "en"].value;

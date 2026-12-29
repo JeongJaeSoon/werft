@@ -342,7 +342,7 @@ function foundBehind(text: string, places: Iterable<Place>): Found[] {
   return found;
 }
 
-export const byStart = (found: readonly Found[]): Found[] =>
+export const byStart = <T extends Place>(found: readonly T[]): T[] =>
   [...found].sort((a, b) => a.start - b.start);
 
 /** Those of `sorted` that start in `[start, end)`, without reading the rest. */

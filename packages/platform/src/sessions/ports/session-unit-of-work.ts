@@ -40,6 +40,7 @@ import type {
 } from "../../access-control/index.ts";
 import type { SessionForkStatus } from "../../checkpoints/ports/session-fork-store.ts";
 import type { SessionBudget } from "../../limits/index.ts";
+import type { TitleOf } from "../../titles/index.ts";
 import type { SessionTitleSource } from "../../titles/ports/session-title-store.ts";
 import type {
   SessionViewer,
@@ -138,6 +139,9 @@ export type AcceptSessionInput = {
   timeZone?: string;
   // As given, or derived from the message; null when neither has text.
   title?: string | null;
+  // Cuts the title of a message of files alone, which the store writes. Asks
+  // the store for nothing. Left out, Werft's own rules check it.
+  titleIn?: TitleOf;
   // `user` when the request gave one; left out, it is `derived`.
   titleSource?: SessionTitleSource;
   // null when the catalog no longer lists the repository: a replay of an

@@ -29,9 +29,10 @@ import { operatorUnmetered } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import {
   chatTextWithoutNames,
-  deriveSessionTitle,
   hasChatNotation,
   readableChatText,
+  type TitleOf,
+  titlesFor,
   unnamedInTitle,
 } from "../titles/index.ts";
 import { carryRefused } from "./carry-refusals.ts";
@@ -184,11 +185,12 @@ export function sessionStart(
 
   /** The title cut from a text; its Slack names are the ones anybody may read. */
   async function derivedTitle(
+    titleIn: TitleOf,
     text: string,
     workspaceId: string,
     agentId: string,
   ): Promise<string | null> {
-    if (!hasChatNotation(text)) return deriveSessionTitle(text);
+    if (!hasChatNotation(text)) return titleIn(text);
     const { textNamer } = startChannelReads(deps.slackChannels);
     const { promise: late, resolve } = Promise.withResolvers<string>();
     const timer = setTimeout(
@@ -196,7 +198,7 @@ export function sessionStart(
       TITLE_NAMES_WAIT_MS,
     );
     try {
-      return deriveSessionTitle(
+      return await titleIn(
         await Promise.race([
           readableChatText(
             text,
@@ -448,6 +450,9 @@ export function sessionStart(
           input.placeObserved,
         );
       }
+      const titleIn = await titlesFor(deps.rulesOf, {
+        workspaceId: actor.ownerId,
+      });
       const result = await inputs.acceptInputAtomic({
         principal: actor,
         idempotencyKey: input.idempotencyKey,
@@ -465,9 +470,11 @@ export function sessionStart(
         ...(input.handoffId === undefined
           ? { channel: actor.subject.surface.kind }
           : { handoffId: input.handoffId }),
+        titleIn,
         title:
           input.body.title === undefined
             ? await derivedTitle(
+                titleIn,
                 input.titleFrom ?? input.body.message,
                 actor.ownerId,
                 release.agent_id,

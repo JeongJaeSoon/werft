@@ -26,6 +26,7 @@ import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireCodeChannelGate } from "../wiring/channel-reading.ts";
 import { slackOriginWording } from "../wiring/chat-slack.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
+import { wireCompanyMasking } from "../wiring/masking-rules.ts";
 import { wireSlackSessionPlace } from "../wiring/slack-api.ts";
 
 /**
@@ -90,6 +91,7 @@ export function slackSessionServices(deps: {
     limits: installationConfigOf(db, logger).sessionLimits,
     place,
     tools: place.tools,
+    rulesOf: wireCompanyMasking(db).rulesOf,
   });
   return {
     authorization,

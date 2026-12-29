@@ -7,10 +7,14 @@ import { MESSAGE_FILES_MAX, MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
 import {
   type Caller,
   createCheckpointCollector,
+  type TitleOf,
   type TurnRecord,
+  titlesFor,
 } from "@werft-ai/platform";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -19,7 +23,7 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { messageFiles, turns } from "../schema.ts";
+import { messageFiles, sessions, turns } from "../schema.ts";
 import { hidingDm, hidingWorld, webMessage } from "../testing/hiding.ts";
 import { idOf, newWorkspaceAdmin } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
@@ -170,6 +174,43 @@ describe("a message to a session", () => {
       } as TurnRecord,
     ]);
     expect(deleted?.files).toBeUndefined();
+  });
+});
+
+describe("[보안] a session started by files alone", () => {
+  const key = fakeSecret("github-pat");
+  const titleOf = async (titleIn?: TitleOf) => {
+    const sessionId = await queuedSession(db, {
+      principal: me,
+      agentReleaseId: await fixtureRelease(db, me.ownerId),
+      message: "",
+      title: null,
+      files: { ids: [await uploaded(`staff-1 ${key}.csv`)] },
+      ...(titleIn && { titleIn }),
+    });
+    const [row] = await db
+      .select({ title: sessions.title })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    return row?.title;
+  };
+
+  test("is named by them, with what the rules find hidden", async () => {
+    const titleIn = await titlesFor(
+      async () => companyRules({ name: "사번", regex: /staff-\d+/g }),
+      { workspaceId: me.ownerId },
+    );
+    expect(await titleOf(titleIn)).toBe(
+      "📎 [Hidden value: 사번] [Hidden key: GitHub].csv",
+    );
+  });
+
+  test("hides what Werft's own rules find where it is given no others", async () => {
+    expect(await titleOf()).toBe("📎 staff-1 [Hidden key: GitHub].csv");
+  });
+
+  test("has no title where they could not be checked", async () => {
+    expect(await titleOf(async () => null)).toBeNull();
   });
 });
 

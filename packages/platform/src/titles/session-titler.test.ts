@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { WorkspaceRulesOf } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import type { SessionCatalog } from "../catalog/catalog.ts";
 import {
   OutboundRefusedError,
@@ -36,6 +38,7 @@ function harness(options: {
   issue?: TitleRequestIssue;
   answer?: () => OutboundResponse;
   catalog?: SessionCatalog;
+  rulesOf?: WorkspaceRulesOf;
 }) {
   const settled: Array<{ tokenHash: Uint8Array; title: string | null }> = [];
   const issuedHashes: Uint8Array[] = [];
@@ -66,6 +69,7 @@ function harness(options: {
         })
       );
     },
+    ...(options.rulesOf && { rulesOf: options.rulesOf }),
     onError: (error) => errors.push(error),
   });
   return { titler, settled, issuedHashes, calls, errors };
@@ -92,6 +96,50 @@ describe("createSessionTitler", () => {
     expect(settled).toEqual([
       { tokenHash: issuedHashes[0] as Uint8Array, title: "Checkout fix" },
     ]);
+  });
+
+  const saying = (title: string) => () =>
+    answered(200, {
+      content: [{ type: "text", text: `<title>${title}</title>` }],
+    });
+
+  test("a long title is cut like a derived one", async () => {
+    const { titler, settled } = harness({ answer: saying("word ".repeat(40)) });
+    await titler.afterFirstTurn(session);
+    const [{ title = null } = {}] = settled;
+    expect(title).toEndWith("…");
+    expect([...(title ?? "")].length).toBeLessThanOrEqual(80);
+  });
+
+  test("a title has what the workspace's rules find in it hidden, before it is cut", async () => {
+    const rules = companyRules({
+      name: "사번",
+      regex: /staff-\d+/g,
+      blocksPush: false,
+    });
+    const owners: unknown[] = [];
+    const { titler, settled } = harness({
+      answer: saying(`${"가".repeat(60)} staff-${"1".repeat(40)}`),
+      rulesOf: async (owner) => {
+        owners.push(owner);
+        return rules;
+      },
+    });
+    expect(await titler.afterFirstTurn(session)).toBe("applied");
+    expect(owners).toEqual([{ sessionId: "s-1" }]);
+    expect(settled[0]?.title).toBe(`${"가".repeat(60)} [가린 값: 사번]`);
+  });
+
+  test("a title the rules could not check is dropped, and the one before stays", async () => {
+    const late = () => Promise.reject(new Error("late"));
+    for (const rulesOf of [
+      late,
+      async () => ({ names: new Set<string>(), find: late }),
+    ]) {
+      const { titler, settled } = harness({ rulesOf });
+      expect(await titler.afterFirstTurn(session)).toBe("kept");
+      expect(settled.map((entry) => entry.title)).toEqual([null]);
+    }
   });
 
   test("a refused call settles with no title and reports why", async () => {
@@ -185,12 +233,6 @@ describe("titleOf", () => {
         answer(`<title>${leaked}</title>\n<title>저장소 접근 문의</title>`),
       ),
     ).toBeNull();
-  });
-
-  test("cuts a long answer like a derived title", () => {
-    const title = titleOf(answer(`<title>${"word ".repeat(40)}</title>`));
-    expect(title?.endsWith("…")).toBe(true);
-    expect([...(title ?? "")].length).toBeLessThanOrEqual(80);
   });
 
   test("an empty or malformed answer is no title", () => {

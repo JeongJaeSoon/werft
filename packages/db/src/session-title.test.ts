@@ -496,6 +496,29 @@ describe("generated titles (94S-1005)", () => {
     }
   });
 
+  test("a title with a value of its message hidden, or left out, is replaced too; one a proposal gave is not", async () => {
+    for (const [title, outcome] of [
+      ["fix the desk of [Hidden value: 사번] today", "issued"],
+      [null, "issued"],
+      ["the desk of [Hidden value: 사번]", "skipped"],
+    ] as const) {
+      const { sessionId, attemptId } = await firstTurnDone({
+        message: "fix the desk of\nstaff-17 today",
+      });
+      await db
+        .update(sessions)
+        .set({ title })
+        .where(eq(sessions.id, sessionId));
+      const issued = await titles().issueAtomic({
+        sessionId,
+        attemptId,
+        tokenHash: hash(String(title)),
+        ttlMs: 60_000,
+      });
+      expect(issued.outcome).toBe(outcome);
+    }
+  });
+
   test("a title whose Slack names were put in words is replaced as well", async () => {
     const { sessionId, attemptId } = await firstTurnDone({
       message: "Ask <@U0MINA> about it",

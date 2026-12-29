@@ -1,4 +1,4 @@
-import { mint, WIRE_VALUES } from "@werft-ai/system";
+import { mint, WIRE_VALUES, type WorkspaceRulesOf } from "@werft-ai/system";
 import {
   type CatalogConnection,
   connectionOf,
@@ -13,7 +13,7 @@ import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { hashToken } from "../token-hash.ts";
 import { chatTextWithoutNames } from "./chat-notation.ts";
 import type { SessionTitleStore } from "./ports/session-title-store.ts";
-import { deriveSessionTitle } from "./session-title.ts";
+import { titlesFor } from "./session-title.ts";
 
 export const TITLE_TOKEN_PREFIX = WIRE_VALUES.titleToken.prefix;
 // Long enough for one short Messages call through the proxy, short enough
@@ -48,6 +48,8 @@ export function createSessionTitler(deps: {
   egressUrl: string;
   /** Held to the egress proxy's host alone. */
   http: OutboundHttp;
+  /** Absent, a title is checked by Werft's own rules alone. */
+  rulesOf?: WorkspaceRulesOf;
   now?: () => Date;
   onError?: (error: unknown, context: { sessionId: string }) => void;
 }) {
@@ -99,11 +101,15 @@ export function createSessionTitler(deps: {
       try {
         const run = titleRun(deps.catalog, issued);
         if (run === null) throw new Error("the session's connection is gone");
-        title = await call(
+        const said = await call(
           token,
           run.model,
           promptOf(await chatTextWithoutNames(issued.message), issued.result),
         );
+        const titleIn = await titlesFor(deps.rulesOf, {
+          sessionId: input.sessionId,
+        });
+        title = said === null ? null : await titleIn(said);
       } catch (error) {
         deps.onError?.(error, input);
       }
@@ -155,8 +161,8 @@ function promptOf(message: string, result: string | null): string {
 }
 
 /**
- * The text inside the answer's <title> tag as a title, or null when there is
- * no tag or nothing usable is left. Untagged text is never a title: a model
+ * The text inside the answer's <title> tag, before it is cut to a title, or
+ * null when there is no tag. Untagged text is never a title: a model
  * that explains itself instead of answering would otherwise leak that
  * explanation into the session name.
  */
@@ -169,5 +175,5 @@ export function titleOf(answer: unknown): string | null {
   const line = tags.length === 1 ? (tags[0]?.[1] ?? "").trim() : "";
   if (line === "" || line.includes("\n")) return null;
   const unquoted = line.replace(/^[\s"'`“”‘’「」]+|[\s"'`“”‘’「」.。]+$/g, "");
-  return deriveSessionTitle(unquoted);
+  return unquoted;
 }

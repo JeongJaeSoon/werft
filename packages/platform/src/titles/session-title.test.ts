@@ -4,7 +4,100 @@ import {
   sessionTitleSchema,
   titleGraphemes,
 } from "@werft-ai/contracts";
-import { deriveSessionTitle } from "./session-title.ts";
+import { companyRules } from "@werft-ai/testkit/company-rules";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { deriveSessionTitle, isTitleOf, titlesFor } from "./session-title.ts";
+
+const rules = companyRules(
+  { name: "사번", regex: /staff-\d+/g },
+  { name: "고객 번호", regex: /customer \d+/g, blocksPush: false },
+);
+const owner = { workspaceId: "workspace-1" };
+const cutWith = async (text: string) =>
+  (await titlesFor(async () => rules, owner))(text);
+
+describe("titlesFor", () => {
+  test("hides what every rule of the workspace finds, and what Werft's own do", async () => {
+    expect(await cutWith("staff-17 휴가를\n정리해 줘")).toBe(
+      "[가린 값: 사번] 휴가를 정리해 줘",
+    );
+    expect(await cutWith("고객 customer 42 문의")).toBe(
+      "고객 [가린 값: 고객 번호] 문의",
+    );
+    const key = fakeSecret("github-pat");
+    for (const of of [undefined, async () => null, async () => rules]) {
+      const titleIn = await titlesFor(of, owner);
+      const title = await titleIn(`check ${key} please`);
+      expect(title).toBe("check [Hidden key: GitHub] please");
+    }
+  });
+
+  test("hides a value before it is cut, and one the line breaks had apart", async () => {
+    const long = await cutWith(`${"가".repeat(75)} staff-1234567890`);
+    expect(long).not.toContain("staff");
+    expect(await cutWith("고객 customer\n  42 문의")).toBe(
+      "고객 [가린 값: 고객 번호] 문의",
+    );
+  });
+
+  test("is none where the rules could not be read or did not answer", async () => {
+    const late = () => Promise.reject(new Error("late"));
+    expect(await (await titlesFor(late, owner))("정리해 줘")).toBeNull();
+    const silent = { names: new Set<string>(), find: late };
+    expect(
+      await (await titlesFor(async () => silent, owner))("정리해 줘"),
+    ).toBeNull();
+  });
+
+  test("reads the rules once, for the owner it is given", async () => {
+    const asked: unknown[] = [];
+    const titleIn = await titlesFor(async (of) => {
+      asked.push(of);
+      return rules;
+    }, owner);
+    await titleIn("하나");
+    await titleIn("둘");
+    expect(asked).toEqual([owner]);
+  });
+
+  test("is none when blanks leave less of what is read than a title may hold", async () => {
+    const blanks = " ".repeat(64 * 1024 - 10);
+    expect(await cutWith(`정리${blanks}staff-17 휴가`)).toBeNull();
+    expect(await cutWith(`${"정리 ".repeat(100)}${blanks}`)).toEndWith("…");
+  });
+});
+
+describe("isTitleOf", () => {
+  test.each([
+    "staff-17 휴가를\n정리해 줘",
+    "휴가 staff-17,  staff-18 정리해 줘",
+    `휴가 staff-17 ${"정리해 줘 ".repeat(40)}`,
+    // Cut inside the marker.
+    ...[70, 74, 78].map((length) => `${"가".repeat(length)} staff-17 휴가`),
+    "휴가 정리해 줘",
+  ])("a title cut from %j is one of it", async (text) => {
+    expect(isTitleOf(await cutWith(text), text)).toBe(true);
+    expect(isTitleOf(deriveSessionTitle(text), text)).toBe(true);
+  });
+
+  test("one left out as it could not be checked is too", () => {
+    expect(isTitleOf(null, "정리해 줘")).toBe(true);
+  });
+
+  test("another's is not, with a value hidden or without", async () => {
+    const text = "staff-17 휴가를 정리해 줘";
+    for (const title of [
+      "휴가",
+      "휴가 정리…",
+      "[가린 값: 사번] 출장을 정리해 줘",
+      "먼저 [가린 값: 사번] 휴가를 정리해 줘",
+      "먼저 정리해 [가린…",
+      "휴가를 [가린 값: 사번] 정리해 줘",
+    ]) {
+      expect(isTitleOf(title, text)).toBe(false);
+    }
+  });
+});
 
 describe("deriveSessionTitle", () => {
   test("keeps a short message as it is", () => {

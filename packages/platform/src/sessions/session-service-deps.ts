@@ -4,6 +4,7 @@ import type {
   RepositoryCeiling,
   SpecSource,
 } from "@werft-ai/contracts";
+import type { WorkspaceRulesOf } from "@werft-ai/system";
 import type {
   AuthorizationPolicy,
   SessionPlaceOf,
@@ -84,6 +85,9 @@ export type SessionServiceDeps = {
   // names its repository all the same, and the worker gateway refuses it.
   tools?: SessionToolsGate;
   fleet?: SessionFleetReader;
+  // The workspace's masking rules, for the titles and file names people read.
+  // Absent, Werft's own alone check a title.
+  rulesOf?: WorkspaceRulesOf;
   now?: () => Date;
 };
 

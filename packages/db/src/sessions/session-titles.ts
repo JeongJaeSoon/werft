@@ -1,6 +1,6 @@
 import {
-  deriveSessionTitle,
   hasChatNotation,
+  isTitleOf,
   publicStatus,
   type SessionTitleStore,
 } from "@werft-ai/platform";
@@ -52,8 +52,7 @@ export function createPostgresSessionTitleStore(
           // cut from its post. One whose Slack names were put in words is no
           // longer the text it was cut from.
           ![row.message, row.taskRequest?.text ?? row.message].some(
-            (from) =>
-              hasChatNotation(from) || deriveSessionTitle(from) === row.title,
+            (from) => hasChatNotation(from) || isTitleOf(row.title, from),
           ) ||
           row.status !== "completed" ||
           row.attemptId !== input.attemptId ||

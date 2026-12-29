@@ -2,10 +2,10 @@ import type { WorkerEvent } from "@werft-ai/contracts";
 import {
   type CompanyRules,
   checkedWith,
-  companyMarkerIn,
   maskAnswer,
   SecretFilterError,
   textLanguage,
+  withCompanyMarkers,
   withheldTextFor,
 } from "@werft-ai/system";
 import type { CompanyMasking } from "../secrets/index.ts";
@@ -156,17 +156,8 @@ async function hiddenAcross(
         name: match.name,
         start: Math.max(match.start, start) - start,
         end: Math.min(match.end, end) - start,
-      }))
-      .sort((a, b) => a.start - b.start);
-    let shown = "";
-    let until = 0;
-    for (const match of crossing) {
-      if (match.start >= until) {
-        shown += `${piece.slice(until, match.start)}${companyMarkerIn(textLanguage(piece) === null ? whole : piece, match.name)}`;
-      }
-      until = Math.max(until, match.end);
-    }
-    return shown + piece.slice(until);
+      }));
+    return withCompanyMarkers(piece, crossing, whole);
   });
 }
 
