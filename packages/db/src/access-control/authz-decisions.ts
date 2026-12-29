@@ -325,7 +325,7 @@ export function createPostgresAuditRetention(
           })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         // The same row lock a transfer of the primary owner waits for.
         const primaryOwner = before?.primaryOwnerUserId === adminUserId;
         if (!before || !roleHolds(role, "audit_retention.manage", primaryOwner))
