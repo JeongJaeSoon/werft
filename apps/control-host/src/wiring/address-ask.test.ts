@@ -592,11 +592,12 @@ describe("[Ask to allow] in Slack", () => {
     );
     expect(await press("owner")).toBe("asked");
     const page = await createPostgresEgressAllowRequestStore(db).list({
-      workspaceId: ws as never,
+      workspaceId: ws,
+      viewer: { userId: null, apiKeyId: null, agentIds: [] },
       state: "open",
       limit: 10,
-    } as never);
-    expect(page?.items.map((item) => item.id)).toEqual([id] as never);
+    });
+    expect(page?.items.map((item) => String(item.id))).toEqual([id]);
     expect(other).not.toBe(agentId);
   });
 });

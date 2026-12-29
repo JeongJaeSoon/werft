@@ -1453,12 +1453,10 @@ export async function startEgressProxy(
     answer: UnlistedReply,
     asked?: Asker,
   ): void {
-    const write = () =>
-      reply(socket, answer.status, answer.message, answer.head);
-    const { tellAgent } = options;
-    tellThen(logger, tellAgent, socket.data, asked, answer, write, () =>
-      drop(socket),
-    );
+    const { status, message, head } = answer;
+    const write = () => reply(socket, status, message, head);
+    const end = () => drop(socket);
+    tellThen(logger, options.tellAgent, socket.data, asked, answer, write, end);
   }
 
   logger.info("Egress proxy listening", {
