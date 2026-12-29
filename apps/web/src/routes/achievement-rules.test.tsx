@@ -215,7 +215,6 @@ function decisionConnection(id: string, rest: Record<string, unknown> = {}) {
     auth_kind: "api_key",
     credential: { source: "stored", last4: "abcd" },
     models: [],
-    model_families: null,
     created_at: AT,
     disabled_at: null,
     ...rest,

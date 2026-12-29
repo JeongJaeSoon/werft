@@ -1,6 +1,6 @@
 import type {
   ConversationRolloutRefusal,
-  GetSlackNoticeResponse,
+  GetSlackConversationResponse,
   SetConversationRolloutRequest,
 } from "@werft-ai/contracts";
 import {
@@ -55,7 +55,7 @@ export function createConversationRolloutAdmin(
   async function view(
     place: Place,
     userId: string,
-  ): Promise<GetSlackNoticeResponse> {
+  ): Promise<GetSlackConversationResponse> {
     const [manages, rollout] = await Promise.all([
       store.manages(place.workspaceId, userId),
       store.rolloutOf(place),

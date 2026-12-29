@@ -9,6 +9,7 @@ import type {
 import { roleHolds } from "@werft-ai/platform";
 import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import {
+  agentColumns,
   agentOf,
   audienceTeams,
   awaitingBudget,
@@ -87,7 +88,7 @@ export async function managingTeamAllowed(
 export async function agentRow(tx: Database, agentId: string) {
   const [row] = await tx
     .select({
-      agent: agents,
+      agent: agentColumns,
       teamName: managingTeamName,
       audienceTeams,
       stopperName: emergencyStopperName,
@@ -699,7 +700,7 @@ async function listOwnerless(
   // One statement, so the items and the count read the same moment.
   const rows = await db
     .select({
-      agent: agents,
+      agent: agentColumns,
       teamName: managingTeamName,
       audienceTeams,
       stopperName: emergencyStopperName,
@@ -787,7 +788,7 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
       if (!UUID.test(workspaceId) || !UUID.test(userId)) return [];
       const rows = await db
         .select({
-          agent: agents,
+          agent: agentColumns,
           teamName: managingTeamName,
           audienceTeams,
           stopperName: emergencyStopperName,

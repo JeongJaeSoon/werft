@@ -188,7 +188,6 @@ describe("the agent GitHub API", () => {
       enabled: true,
       github: null,
       settings_revision: null,
-      start_repository_id: null,
       legacy_defaults: { repositories: [] },
     });
     expect(
@@ -321,7 +320,6 @@ describe("the agent GitHub API", () => {
     const body = (expected_revision: number | null = null) => ({
       expected_revision,
       settings,
-      start_repository_id: null,
     });
     const put = `${github()}/settings`;
 
@@ -525,20 +523,13 @@ describe("the agent GitHub API", () => {
       });
     });
 
-    test("a body from before with any start repository, and one without the field, both save", async () => {
+    test("a body that still names the removed start repository is 400", async () => {
       const { call } = appWith();
-      const { start_repository_id: _gone, ...current } = body();
-      for (const sent of [
-        { ...body(), start_repository_id: "elsewhere" },
-        body(),
-        current,
-      ]) {
-        const saved = await call("PUT", put, {
-          cookie: cookieFor("owner"),
-          body: sent,
-        });
-        expect(saved.status).toBe(200);
-      }
+      const saved = await call("PUT", put, {
+        cookie: cookieFor("owner"),
+        body: { ...body(), start_repository_id: null },
+      });
+      expect(saved.status).toBe(400);
     });
   });
 });

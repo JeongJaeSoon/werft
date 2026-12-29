@@ -16,7 +16,6 @@ const CONNECTION = {
   kind: "anthropic",
   billing: "metered",
   models: ["claude-sonnet-5"],
-  model_successors: {},
 };
 
 /** An agent whose active settings run `model` on the connection above. */

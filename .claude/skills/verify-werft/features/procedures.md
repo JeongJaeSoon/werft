@@ -268,7 +268,7 @@ ap_get "/v1/receipts/$RCPT"
 ap_get "/v1/sessions/$SID"
 ```
 
-기대: create 201 `status:"queued"`, `turn_id:"1"`. turn 200 `status:"completed"`, `result.subtype:"success"`. turns `items`. receipt 200. detail `model:"claude-sonnet-5"`, `runtime.model`도 동일, `agent.id==AID`, `agent.settings_version_no:1`, `created_by.display_name:"Verify Owner"`, `channel:"api"`, `repository.id:"sample-app"`, `repository.full_name:"agent/sample-app"`, `repository.branch:"main"`이다.
+기대: create 201 `status:"queued"`, `turn_id:"1"`. turn 200 `status:"completed"`, `result.subtype:"success"`. turns `items`. receipt 200. detail `model:"claude-sonnet-5"`, `runtime.model`도 동일, `agent.id==AID`, `created_by.display_name:"Verify Owner"`, `channel:"api"`, `repository.id:"sample-app"`, `repository.full_name:"agent/sample-app"`, `repository.branch:"main"`이다.
 
 `model`을 빼면 에이전트 카드 모델이다. 선택은 POST body의 `model`, 가능한 값은 지금 설정의 연결이 가진 모델 목록(`/v1/connections`, `tests/fixtures/settings/fake-model.json`의 `connections.fake-messages.models`)이다. `agent_id`는 언제나 필요하다. `repository.branch`는 clone 기준이며 push 작업 브랜치는 `agent/$SID`다. 상세 정보 탭의 브랜치는 현재 “아직 볼 수 없습니다”이다. 소스: `packages/contracts/src/api/session.ts`, `packages/platform/src/sessions/session-service.ts`, `packages/react/src/blocks/session-detail.tsx`.
 
@@ -914,7 +914,7 @@ ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[
 # 5) 턴이 서지 않은 글: 스위치 shadow에서 쓰고 개인 대화를 끈다. 런타임이 있는 동안 내린 스위치는
 # 몇 초 안에 다시 on이 되므로, 4에서 런타임을 멈춘 지 3분 20초가 지난 뒤에 한다.
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":true}'
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}'
+ap_web POST "/v1/agents/$AID/slack/conversation/rollout" '{"rollout":"shadow"}'
 ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-shadow","body":"written in shadow"}'
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":false}'
 ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {not_started, turns}]'

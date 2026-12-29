@@ -2,7 +2,7 @@
 # The old image sets the worker compatibility job runs against. Appends to
 # GITHUB_OUTPUT:
 #
-#   olds=[{name, commit, control_host, worker, worker_codex, egress_proxy}]
+#   olds=[{name, commit, control_host, worker, egress_proxy}]
 #
 # OLD (a dispatch) names one set: a release tag, or main-<12 hex> for main's
 # images of that commit. Without it the set is the SUPPORT_WINDOW newest
@@ -48,7 +48,6 @@ from_release() {
       commit: .commit,
       control_host: (.images["control-host"] | "\(.image)@\(.digest)"),
       worker: (.images.worker | "\(.image)@\(.digest)"),
-      worker_codex: (.images["worker-codex"] // null | if . then "\(.image)@\(.digest)" else "" end),
       egress_proxy: (.images["egress-proxy"] | "\(.image)@\(.digest)")
     }' "$dir/release-manifest.json"
 }
@@ -66,7 +65,6 @@ if [ -n "$old" ]; then
           name: $name, commit: $commit,
           control_host: "\($p)-control-host:\($t)",
           worker: "\($p)-worker:\($t)",
-          worker_codex: "\($p)-worker-codex:\($t)",
           egress_proxy: "\($p)-egress-proxy:\($t)"
         }]')" ;;
     *) echo "::error::OLD is a release tag or main-<12 hex>, not ${old}"; exit 1 ;;

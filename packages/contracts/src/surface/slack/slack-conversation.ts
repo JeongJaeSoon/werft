@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { conversationRolloutSchema } from "../../agents/surfaces.ts";
 
-export const getSlackNoticeResponseSchema = z
+export const getSlackConversationResponseSchema = z
   .object({
     /** The agent's conversation switch. */
     rollout: conversationRolloutSchema,
@@ -17,8 +17,8 @@ export const setConversationRolloutRequestSchema = z
   })
   .strict();
 
-export type GetSlackNoticeResponse = z.infer<
-  typeof getSlackNoticeResponseSchema
+export type GetSlackConversationResponse = z.infer<
+  typeof getSlackConversationResponseSchema
 >;
 export type SetConversationRolloutRequest = z.infer<
   typeof setConversationRolloutRequestSchema

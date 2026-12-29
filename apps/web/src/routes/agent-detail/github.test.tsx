@@ -57,7 +57,6 @@ const TAB: Tab = {
       ref: "r1.werft-sandbox",
     },
   ],
-  start_repository_id: null,
   push_attached: "allow",
   legacy_defaults: null,
   options: {
@@ -999,11 +998,8 @@ describe("에이전트 GitHub 쪽", () => {
       return { ...rendered, ...settings, user };
     }
 
-    test("sends one change on the revision read, saves no settings, and passes an API from before too", async () => {
-      const { user, sent, api } = await open({
-        ...TAB,
-        start_repository_id: "werft-sandbox",
-      });
+    test("sends one change on the revision read, in a body the API takes, and saves no settings", async () => {
+      const { user, sent, api } = await open(TAB);
       await user.click(switchNamed(WORKFLOWS));
       await screen.findByText("GitHub 설정을 저장했습니다.");
       expect(sent).toEqual([
@@ -1012,9 +1008,7 @@ describe("에이전트 GitHub 쪽", () => {
           settings: {
             ...SETTINGS,
             features: { ...SETTINGS.features, workflows: true, checks: true },
-          },
-          start_repository_id: null,
-          // No push_attached: the server keeps the saved policy.
+          }, // No push_attached: the server keeps the saved policy.
         },
       ]);
       expect(isOn(WORKFLOWS)).toBe(true);
@@ -1023,13 +1017,9 @@ describe("에이전트 GitHub 쪽", () => {
           (c) => c.path === `${PATH}/settings` || c.path.endsWith("/activate"),
         ),
       ).toEqual([]);
-      // Strict, with the start repository required, as that API checks it.
-      const before = putAgentGitHubSettingsRequestSchema.required({
-        start_repository_id: true,
-      });
-      expect(before.safeParse(sent[0]).success).toBe(true);
-      const { start_repository_id: _left, ...without } = sent[0] ?? {};
-      expect(before.safeParse(without).success).toBe(false);
+      expect(
+        putAgentGitHubSettingsRequestSchema.safeParse(sent[0]).success,
+      ).toBe(true);
       // Only turning off running workflows empties their list.
       await user.click(switchNamed(WORKFLOWS));
       await waitFor(() => expect(sent).toHaveLength(2));
@@ -1157,9 +1147,7 @@ describe("에이전트 GitHub 쪽", () => {
           settings: {
             ...SETTINGS,
             features: { ...SETTINGS.features, workflows: true, checks: true },
-          },
-          start_repository_id: null,
-          // No push_attached: the server reads the settings active as it saves.
+          }, // No push_attached: the server reads the settings active as it saves.
         },
       ]);
     });

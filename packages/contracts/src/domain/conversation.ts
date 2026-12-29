@@ -422,7 +422,7 @@ export const JUDGMENT_NOT_CALLED_REASON_VALUES = [
   "concurrency_limited",
   "rate_limited",
   "input_too_large",
-  "no_active_release",
+  "no_active_settings",
   "model_unavailable",
 ] as const;
 export type JudgmentNotCalledReason =

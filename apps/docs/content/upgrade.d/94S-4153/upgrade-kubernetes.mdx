@@ -1,0 +1,5 @@
+### 쓰지 않는 이름과 설정을 API에서 지우는 릴리스
+
+Werft API를 직접 부르는 프로그램이 있으면 올리기 전에 고친다. 바뀐 이름, 지운 필드와 주소, 되돌릴 때 달라지는 것은 [단일 서버 업그레이드의 같은 릴리스 절](/run-server/self-hosting/upgrade-compose#쓰지-않는-이름과-설정을-api에서-지우는-릴리스)에 있다.
+
+chart는 이제 Codex 이미지와 `codexSandbox`, `slack.inputHoldSec`, `config.aws.secretsManagerEndpointUrl`을 따로 알아보지 않는다. values에 남아 있으면 지운다. Claude가 아닌 worker 이미지는 전처럼 거절한다.

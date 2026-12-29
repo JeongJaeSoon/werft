@@ -1565,7 +1565,7 @@ integration("sessions API on PostgreSQL", () => {
       body: JSON.stringify(payload),
     });
     expect(fresh.status).toBe(409);
-    expect((await fresh.json()).error.code).toBe("RELEASE_SPEC_UNAVAILABLE");
+    expect((await fresh.json()).error.code).toBe("AGENT_SETTINGS_UNAVAILABLE");
 
     const conflict = await create(key, {
       ...payload,
@@ -1617,7 +1617,7 @@ integration("sessions API on PostgreSQL", () => {
       });
       expect(refused.status).toBe(409);
       expect((await refused.json()).error).toMatchObject({
-        code: "RELEASE_SPEC_UNAVAILABLE",
+        code: "AGENT_SETTINGS_UNAVAILABLE",
         details: { reason_code: "model_removed" },
       });
     }

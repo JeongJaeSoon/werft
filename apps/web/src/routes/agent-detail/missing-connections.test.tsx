@@ -38,7 +38,6 @@ function githubTab(
     github: null,
     settings_revision: null,
     selected_repositories: [],
-    start_repository_id: null,
     push_attached: "deny",
     legacy_defaults: null,
     options: {

@@ -569,11 +569,24 @@ describe("멤버 화면", () => {
 
   test("비활성은 결과를 확인받고, 서버가 답하면 메뉴가 다시 활성화로 바뀐다", async () => {
     let current = teammate;
+    const sent = { ...pendingInvite, invited_by: OTHER_ID };
     const { api } = renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner, current], next_cursor: null })),
-      ...noInvites,
+      "GET /v1/invites": () =>
+        json(200, {
+          items: [
+            pendingInvite,
+            ...(current === teammate
+              ? [
+                  { ...sent, id: crypto.randomUUID() },
+                  { ...sent, id: crypto.randomUUID() },
+                ]
+              : []),
+            { ...sent, id: crypto.randomUUID(), status: "expired" },
+          ],
+        }),
       [`POST /v1/members/${OTHER_ID}/disable`]: () => {
         current = { ...teammate, disabled_at: "2026-10-11T00:00:00.000Z" };
         return json(200, {
@@ -590,6 +603,7 @@ describe("멤버 화면", () => {
       "웹 로그인과 개인 API 키가 바로 끊기고, 돌던 턴이 멈춥니다.",
       '"나만 보기" 세션은 얼어서 더 실행되지 않습니다.',
       "공유한 세션은 다른 멤버가 이어 씁니다.",
+      "이 사람이 보낸 기다리는 초대 2개도 함께 거둡니다.",
       "다시 활성화하면 얼린 세션이 풀립니다.",
     ]) {
       expect(dialog.textContent).toContain(line);
@@ -604,6 +618,8 @@ describe("멤버 화면", () => {
         rowOf("Mate").querySelector("[data-slot=status-text]")?.textContent,
       ).toBe("비활성"),
     );
+    // The tab counts what is left: the viewer's own.
+    await screen.findByRole("link", { name: "초대 기다리는 초대 1개" });
     expect(await itemsOf(user, "Mate")).toEqual([
       CHANGE_TO.admin,
       "다시 활성화",

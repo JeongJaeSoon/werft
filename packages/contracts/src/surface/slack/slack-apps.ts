@@ -94,8 +94,8 @@ export const slackWarningSchema = z
  * Why the agent's Slack mentions and DMs are refused with a notice while
  * connecting still goes ahead. `repository_required`: the active settings
  * need a repository and name none, or their GitHub settings cannot be read.
- * `release_unavailable`: the active settings' connection is disabled or
- * gone, or its model left the connection's list. `no_active_release`:
+ * `settings_unavailable`: the active settings' connection is disabled or
+ * gone, or its model left the connection's list. `no_active_settings`:
  * nothing is activated yet.
  */
 export const slackAgentWarningSchema = z.discriminatedUnion("code", [
@@ -107,11 +107,11 @@ export const slackAgentWarningSchema = z.discriminatedUnion("code", [
     .strict(),
   z
     .object({
-      code: z.literal("release_unavailable"),
+      code: z.literal("settings_unavailable"),
       settings_id: z.string(),
     })
     .strict(),
-  z.object({ code: z.literal("no_active_release") }).strict(),
+  z.object({ code: z.literal("no_active_settings") }).strict(),
 ]);
 
 export const createSlackAppRequestSchema = z

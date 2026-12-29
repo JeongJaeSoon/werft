@@ -3,11 +3,13 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { agentReleaseColumns } from "./agents/live-columns.ts";
+import { agentColumns, agentReleaseColumns } from "./agents/live-columns.ts";
 import { agentGitHubSettingsColumns } from "./github/live-columns.ts";
 import {
   agentGitHubSettings,
   agentReleases,
+  agents,
+  githubWorkspaceSettings,
   providerConnections,
   providerUsage,
   sessionEventArchives,
@@ -35,9 +37,33 @@ const { visibility: _visibility, ...sessionLinkColumns } =
 
 test.each([
   [sessionLinks, sessionLinkColumns, ["visibility"]],
-  [agentGitHubSettings, agentGitHubSettingsColumns, ["push_approval"]],
+  // Its reads name the columns they need.
+  [
+    githubWorkspaceSettings,
+    { ceiling: githubWorkspaceSettings.ceiling },
+    ["pull_request", "pull_request_revision"],
+  ],
+  [
+    agentGitHubSettings,
+    agentGitHubSettingsColumns,
+    ["push_approval", "start_repository_id"],
+  ],
   [agentReleases, agentReleaseColumns, ["note"]],
-  [providerConnections, providerConnectionColumns, ["auto_mode"]],
+  [
+    agents,
+    agentColumns,
+    [
+      "auto_model_migration",
+      "model_migration_failed_revision",
+      "model_migration_failure",
+      "model_migration_failed_at",
+    ],
+  ],
+  [
+    providerConnections,
+    providerConnectionColumns,
+    ["auto_mode", "model_families"],
+  ],
   [providerUsage, providerUsageColumns, ["first_header_ms"]],
   [
     sessionEventArchives,
