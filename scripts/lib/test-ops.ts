@@ -620,7 +620,7 @@ export function decideUpgrade(input: {
   if (movedCalls.length > 0)
     return {
       proceed: false,
-      reason: `the object store does not hold ${movedCalls.length} file(s) of moved model calls as the database names them, the first being:\n${movedCalls[0]}\nApproving sessions does not get past this. The way out: ${MOVED_CALLS_WAY_OUT}${affected.length === 0 ? "" : `\nApart from that, ${header}`}`,
+      reason: `the object store does not hold ${movedCalls.length} file(s) of moved model calls as the database names them, the first being:\n${movedCalls[0]}\nApproving sessions does not get past this. After a rollback, scripts/test-ops.sh repin-moved-calls from this checkout puts them right; then run this upgrade again: ${MOVED_CALLS_WAY_OUT}${affected.length === 0 ? "" : `\nApart from that, ${header}`}`,
     };
   if (input.fromWorker === input.toWorker || affected.length === 0)
     return { approved: [], proceed: true };

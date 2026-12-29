@@ -255,12 +255,13 @@ exit 1
   );
 
   bundleTest(
-    "refuses upgrade, backup, reseed and restore-drill without touching docker",
+    "refuses upgrade, backup, reseed, repin-moved-calls and restore-drill without touching docker",
     () => {
       for (const args of [
         ["upgrade", "release-manifest.json"],
         ["backup"],
         ["reseed", "somewhere"],
+        ["repin-moved-calls"],
         ["restore-drill", "somewhere"],
       ]) {
         const run = sh(["bash", script(), ...args], { cwd: work, env: env() });

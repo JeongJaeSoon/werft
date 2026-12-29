@@ -42,6 +42,9 @@
 #                                              tear the project down; the flag is restore.sh's
 #   scripts/test-ops.sh reseed <backup-dir>     localstack: put a backup's objects back into an emptied
 #                                              LocalStack (after a restart), then start
+#   scripts/test-ops.sh repin-moved-calls       localstack, with everything up: after a rollback, name in the
+#                                              database the versions the files of moved model calls have now;
+#                                              changes nothing when one of them is missing or altered
 #   scripts/test-ops.sh reset --yes             delete its containers, networks and volumes (the database included); an S3
 #                                              bucket's objects, the env file and backups stay
 #   scripts/test-ops.sh manifest <release-manifest.json> <settings-document>
@@ -57,7 +60,8 @@
 # From the release bundle (werft-test-ops-<tag>.tar.gz, no checkout, no host
 # bun) init-config, preflight, deploy, start, stop, status, setup-link, reset and manifest run; the
 # helper runs in the release's own control-host image. upgrade, backup,
-# reseed and restore-drill need the checkout at the release's source_commit.
+# reseed and restore-drill need the checkout at the release's source_commit;
+# repin-moved-calls needs the checkout of the release rolled back from.
 #
 # The object store is $TEST_OPS_OBJECT_STORE at deploy: localstack (the
 # default; in memory, lost on any restart) or s3 (AWS S3). Deploy records it
@@ -141,7 +145,7 @@ WAIT_TIMEOUT_SEC=600
 EXIT_REFUSED=3
 
 usage() {
-  sed -n '2,69p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,73p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -197,7 +201,7 @@ case "$VERB" in
       esac
     done
     ;;
-  status|stop)
+  status|stop|repin-moved-calls)
     [ $# -eq 0 ] || usage
     ;;
   start)
@@ -284,7 +288,7 @@ case "$VERB" in
 esac
 if [ "$MODE" = bundle ]; then
   case "$VERB" in
-    upgrade|backup|reseed|restore-drill)
+    upgrade|backup|reseed|repin-moved-calls|restore-drill)
       die "$VERB is not in the release bundle: its gate and restore tools need the checkout. git clone the repository, git checkout the release's source_commit, bun install --frozen-lockfile, and run scripts/test-ops.sh from there with the same env file and state directory (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/single-server/)" ;;
   esac
 fi
@@ -1451,20 +1455,41 @@ refuse_rollback_of_moved_calls() {
     || die "backup: model calls were moved to LocalStack ($moved file(s)). After a rollback the days they are of may be unreadable and the next upgrade refused, so stay on this release; nothing was stopped (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#moved-calls-no-rollback)"
 }
 
+# Where the database does not take the settings' password, the one the
+# container was made with is what is left to try.
+try_settings_password() {
+  local port
+  if port="$(published_port "$PROJECT" postgres 5432)" \
+    && printf '%s' "$RENDER" | bun run "${REPO_ROOT}/scripts/lib/database-login.ts" "$port" >/dev/null 2>&1; then
+    use_settings_password
+  fi
+}
+
+# The way out of a rollback refuse_rollback_of_moved_calls would have stopped.
+repin_moved_calls() {
+  take_lock
+  load_current
+  render
+  check_identity
+  if [ "$STORE" = s3 ]; then
+    log "repin-moved-calls: nothing to put right; an S3 bucket keeps its versions over a rollback"
+    return 0
+  fi
+  try_settings_password
+  checkpoint_pins "$PROJECT" "$(rendered api S3_BUCKET)" repin-moved-calls \
+    || die "repin-moved-calls: the database was not changed, for the problems listed above (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#moved-calls-unreadable)"
+  log "repin-moved-calls: done; nothing was stopped"
+}
+
 backup() {
-  local bucket port running service was_running=()
+  local bucket running service was_running=()
   take_lock
   load_current
   render
   check_identity
   [ "$BEFORE_ROLLBACK" = 0 ] || refuse_rollback_of_moved_calls
   bucket="$(rendered api S3_BUCKET)"
-  # Where the database does not take the settings' password, the one the
-  # container was made with is what is left to try.
-  if port="$(published_port "$PROJECT" postgres 5432)" \
-    && printf '%s' "$RENDER" | bun run "${REPO_ROOT}/scripts/lib/database-login.ts" "$port" >/dev/null 2>&1; then
-    use_settings_password
-  fi
+  try_settings_password
   if [ "$STOP" = 1 ]; then
     log "backup: writers stay stopped (--stop); after the restart, run reseed with this backup"
   else
@@ -1820,5 +1845,6 @@ case "$VERB" in
   backup) backup ;;
   restore-drill) restore_drill ;;
   reseed) reseed ;;
+  repin-moved-calls) repin_moved_calls ;;
   reset) reset ;;
 esac

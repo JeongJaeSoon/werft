@@ -184,6 +184,7 @@ describe("scripts/test-ops.sh", () => {
     [["setup-link", "--email", "owner@example.com", "--out", "f", "x"]],
     [["reseed"]],
     [["reseed", "backups/b", "backups/c"]],
+    [["repin-moved-calls", "backups/b"]],
     [["reset"]],
     [["reset", "--force"]],
     [["restore-drill", "--bucket", "drill"]],
@@ -1398,6 +1399,9 @@ case "$*" in
 esac
 case "$*" in
   *"checkpoint-pins-cli.ts plans "*|*"object-store-cli.ts create-only-check"|*"object-store-cli.ts check-target") exit 0 ;;
+  *"checkpoint-pins-cli.ts repin-moved-calls")
+    [ ! -e "${world}/repin-fails" ] || { echo "problem: calls-1 is missing" >&2; exit 1; }
+    echo "bucket $S3_BUCKET"; exit 0 ;;
   *"object-store-cli.ts versions") cat "${world}/versions"; exit 0 ;;
   *"object-store-cli.ts download "*)
     mkdir -p "$last/sessions/s1"
@@ -1497,6 +1501,48 @@ exec "${process.execPath}" "$@"
           expect(result.stderr).toContain("nothing was stopped");
           expect(result.exitCode).toBe(1);
         }
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      ["localstack", {}, 0, "nothing was stopped", true],
+      [
+        "localstack",
+        { "repin-fails": "1" },
+        1,
+        "the database was not changed",
+        true,
+      ],
+      ["s3", {}, 0, "nothing to put right", false],
+    ] as const)(
+      "repin-moved-calls on %s, given %j, exits %d on the installation's own project and bucket and stops nothing",
+      async (store, answers, exitCode, said, asked) => {
+        const { dir, env, steps, dockerCalls } = await installation(
+          answers,
+          "acme-sessions",
+        );
+        const identity = join(dir, "state", "installation");
+        await writeFile(
+          identity,
+          (await readFile(identity, "utf8"))
+            .replace("werft-test-ops", "acme")
+            .replace("localstack", store),
+        );
+        const result = await run(["repin-moved-calls"], {
+          ...env,
+          TEST_OPS_PROJECT: "acme",
+        });
+        expect(result.stderr).toContain(said);
+        expect(result.exitCode).toBe(exitCode);
+        expect(await steps()).toEqual(
+          asked ? ["checkpoint-pins repin-moved-calls"] : [],
+        );
+        if (asked && exitCode === 0)
+          expect(result.stdout).toContain("bucket acme-sessions");
+        const made = await dockerCalls();
+        expect(made).toContain("--project-name acme ");
+        expect(made).not.toContain("werft-test-ops ");
       },
       SHARED_MS,
     );

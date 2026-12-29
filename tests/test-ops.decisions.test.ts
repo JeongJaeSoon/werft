@@ -142,6 +142,7 @@ describe("upgrade gate", () => {
       const reason = reasonOf(decide([file]));
       expect(reason).toContain("1 file(s) of moved model calls");
       expect(reason).toContain(file);
+      expect(reason).toContain("scripts/test-ops.sh repin-moved-calls");
       expect(reason).toContain("#moved-calls-unreadable");
       expect(reason).not.toContain("checkpoints it cannot restore");
       expect(decide([file], []).proceed).toBe(false);
