@@ -4,6 +4,7 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { insideAgent, memberSignsIn } from "../access-control/index.ts";
+import { stopConnectionWaits } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, turns } from "../schema.ts";
 import {
@@ -157,26 +158,13 @@ export async function takenUpStands(
  * session rest, and nothing go on: so how many would have is read before it.
  */
 export const stopsAccountWaits: AccountWaitsParticipation = {
-  accountWaitsStopped,
-};
-
-async function accountWaitsStopped(
-  tx: Database,
-  stop: { sessionId: string; askedBy: string | null },
-): Promise<number> {
-  const { sessionId, askedBy } = stop;
-  const ofStop = (w: SQL) => sql`(${w}.session_id = ${sessionId}::uuid
-    AND ${w}.state IN ('waiting', 'going_on')
-    ${askedBy === null ? sql`` : sql`AND ${w}.requester_user_id = ${askedBy}::uuid`})`;
-  const rows = rowsOf<{ stopped: boolean }>(
-    await tx.execute(sql`
-      WITH going AS (
-        SELECT w.id ${fromWaits()} WHERE ${ofStop(sql`w`)}
+  accountWaitsStopped: (tx, stop) =>
+    stopConnectionWaits(
+      tx,
+      stop,
+      (ofStop) => sql`
+        SELECT w.id ${fromWaits()} WHERE ${ofStop}
           AND (${waitGoesOn(tx)}
-            OR (w.state = 'going_on' AND NOT ${waitWorkOver()})))
-      UPDATE mcp_connection_waits kept SET needs_person = 'stopped'
-      WHERE ${ofStop(sql`kept`)}
-      RETURNING kept.id IN (SELECT going.id FROM going) AS stopped`),
-  );
-  return rows.filter(({ stopped }) => stopped).length;
-}
+            OR (w.state = 'going_on' AND NOT ${waitWorkOver()}))`,
+    ),
+};
