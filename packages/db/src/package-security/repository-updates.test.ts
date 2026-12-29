@@ -257,6 +257,16 @@ describe("the repositories with updates", () => {
     });
   });
 
+  test("say nothing of an update session not seen, nor of its pull request", async () => {
+    const taker = await session(true);
+    await take(taker, "lib");
+    await lockfiles(["lib"]);
+    const hidden = await session(false);
+    await store.startedUpdate(hidden.sessionId, repositoryId);
+    await pullRequest(hidden, 9);
+    expect((await updates())[0]?.session).toBeNull();
+  });
+
   test("are under way while any session makes them, or its pull request is open", async () => {
     const underWay = (workspaceId = world.workspaceId) =>
       store.updateUnderWay(workspaceId, repositoryId);
