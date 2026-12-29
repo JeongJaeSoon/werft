@@ -17713,6 +17713,35 @@
                       ],
                       "additionalProperties": false
                     },
+                    "classifier_limit": {
+                      "description": "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "in_a_row",
+                            "in_all"
+                          ]
+                        },
+                        "count": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "count",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
                     "confirm": {
                       "description": "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
                       "type": "object",
@@ -18205,6 +18234,35 @@
                       ],
                       "additionalProperties": false
                     },
+                    "classifier_limit": {
+                      "description": "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "in_a_row",
+                            "in_all"
+                          ]
+                        },
+                        "count": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "count",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
                     "confirm": {
                       "description": "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
                       "type": "object",
@@ -18692,6 +18750,35 @@
                           },
                           "required": [
                             "verdict",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "classifier_limit": {
+                          "description": "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "in_a_row",
+                                "in_all"
+                              ]
+                            },
+                            "count": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "count",
                             "reason"
                           ],
                           "additionalProperties": false
@@ -19313,6 +19400,35 @@
                           },
                           "required": [
                             "verdict",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "classifier_limit": {
+                          "description": "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "in_a_row",
+                                "in_all"
+                              ]
+                            },
+                            "count": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "count",
                             "reason"
                           ],
                           "additionalProperties": false

@@ -136,6 +136,7 @@ export {
   type FilterMenuOption,
   type FilterMenuProps,
 } from "./filter-menu.tsx";
+export { Fold, type FoldProps } from "./fold.tsx";
 export { FormActions } from "./form-actions.tsx";
 export {
   IconTile,

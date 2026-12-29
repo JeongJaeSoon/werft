@@ -927,6 +927,13 @@ test("a member's access says each result with a dot and a word, and where it was
       },
     ),
   );
+  expect(
+    (
+      await screen.findByText(
+        /세션 공유 범위와 에이전트 관리자인지는 할 때마다 확인하고, 게스트는 멤버의 작업을 승인할 수 없습니다/,
+      )
+    ).closest("details"),
+  ).toBeNull();
   await tab("멤버별 권한");
   for (const [action, , name, dot] of results) {
     const line = await screen.findByRole("row", {

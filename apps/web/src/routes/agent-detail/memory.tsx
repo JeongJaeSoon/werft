@@ -335,12 +335,7 @@ function NotWritten({
           {rows.length > 0 ? (
             <NotWrittenTable agentId={agentId} rows={rows} />
           ) : failed ? null : (
-            <EmptyState
-              framed
-              size="sm"
-              title={t("agent.memory.empty")}
-              description={t("agent.memory.emptyHint")}
-            />
+            <EmptyState framed size="sm" title={t("agent.memory.empty")} />
           )}
           {failed?.error ? (
             <LoadFailure

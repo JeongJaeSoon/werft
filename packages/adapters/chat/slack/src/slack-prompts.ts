@@ -1,5 +1,6 @@
 import {
   answerTextInputSchema,
+  type ClassifierLimit,
   type McpConfirmView,
   type PendingQuestion,
   type PermissionClassifier,
@@ -66,6 +67,7 @@ export type SlackPrompt =
       rememberOffer?: readonly { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call; an allow is good for one more call. */
       classifier?: PermissionClassifier;
+      classifierLimit?: ClassifierLimit;
       /** The call's MCP server itself asks: its options are the card's. */
       confirm?: McpConfirmView;
       expiresAt: string;
@@ -96,6 +98,8 @@ type PromptCopy = {
   allowSessionConfirm: string;
   /** A call auto mode refused, by its verdict. */
   classifierTitle: Record<PermissionClassifier["verdict"], string>;
+  /** Said before the reason; `{count}` is how many calls were blocked. */
+  classifierLimit: Record<ClassifierLimit["kind"], string>;
   /** `{reason}` is the engine's own words. */
   classifierReason: string;
   /** Said in place of the engine's words when it gave no verdict. */
@@ -156,6 +160,10 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierTitle: {
       blocked: "자동 모드가 막은 도구 사용이에요",
       unavailable: "자동 모드가 판단하지 못한 도구 사용이에요",
+    },
+    classifierLimit: {
+      in_a_row: "{count}번 이어서 막혔습니다",
+      in_all: "모두 {count}번 막혔습니다",
     },
     classifierReason: "자동 모드가 든 이유: {reason}",
     classifierUnavailableReason:
@@ -242,6 +250,10 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierTitle: {
       blocked: "自動モードがブロックしたツールの使用です",
       unavailable: "自動モードが判断できなかったツールの使用です",
+    },
+    classifierLimit: {
+      in_a_row: "{count}回続けてブロックされました",
+      in_all: "合計{count}回ブロックされました",
     },
     classifierReason: "自動モードの理由: {reason}",
     classifierUnavailableReason:
@@ -331,6 +343,10 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierTitle: {
       blocked: "Auto mode blocked a tool call",
       unavailable: "Auto mode could not judge a tool call",
+    },
+    classifierLimit: {
+      in_a_row: "{count} calls were blocked in a row",
+      in_all: "{count} calls were blocked in all",
     },
     classifierReason: "Auto mode's reason: {reason}",
     classifierUnavailableReason:
@@ -762,6 +778,14 @@ function guardedPrompt(
             reason: kept(prompt.classifier.reason),
           },
         }),
+    ...(prompt.classifierLimit === undefined
+      ? {}
+      : {
+          classifierLimit: {
+            ...prompt.classifierLimit,
+            reason: kept(prompt.classifierLimit.reason),
+          },
+        }),
     ...(prompt.rememberOffer === undefined
       ? {}
       : {
@@ -951,12 +975,23 @@ export function slackPromptMessage(
       blocks.push(...confirmAsked(confirm, options.locale));
     }
     const refused = prompt.classifier;
+    const limit = prompt.classifierLimit;
     if (refused !== undefined) {
+      if (limit !== undefined) {
+        const said = copy.classifierLimit[limit.kind];
+        blocks.push({
+          type: "section",
+          text: plain(said.replace("{count}", String(limit.count))),
+        });
+      }
       blocks.push({
         type: "section",
         text: plain(
           refused.verdict === "blocked"
-            ? copy.classifierReason.replace("{reason}", () => refused.reason)
+            ? copy.classifierReason.replace(
+                "{reason}",
+                () => limit?.reason ?? refused.reason,
+              )
             : copy.classifierUnavailableReason,
         ),
       });
