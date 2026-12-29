@@ -216,6 +216,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "the workspace changed during both checkpoint capture attempts",
+        cause: { kind: "changing" },
       });
     } finally {
       restoreGit();
@@ -695,6 +696,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "HEAD has no commit yet",
+        cause: { kind: "git_setup" },
       });
     });
 
@@ -704,6 +706,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "the workspace .git is not a directory",
+        cause: { kind: "git_setup" },
       });
     });
 
@@ -723,6 +726,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "the workspace is a shallow clone",
+        cause: { kind: "git_setup" },
       });
     });
 
@@ -742,6 +746,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "the workspace is a partial clone",
+        cause: { kind: "git_setup" },
       });
     });
 
@@ -760,6 +765,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "the workspace uses a split index",
+        cause: { kind: "git_setup" },
       });
     });
 
@@ -769,6 +775,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "a.txt is marked assume-unchanged",
+        cause: { kind: "git_setup" },
       });
     });
 
@@ -778,6 +785,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "a.txt is marked skip-worktree",
+        cause: { kind: "git_setup" },
       });
     });
 
@@ -795,6 +803,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "vendor/lib is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)",
+        cause: { kind: "nested_repository", path: "vendor/lib" },
       });
     });
 
@@ -808,6 +817,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "a.txt has unresolved merge conflicts",
+        cause: { kind: "merge_conflict", path: "a.txt" },
       });
     });
 
@@ -843,6 +853,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "untracked vendor/lib/ is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)",
+        cause: { kind: "nested_repository", path: "vendor/lib/" },
       });
     });
 
@@ -856,6 +867,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "untracked wt/ is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)",
+        cause: { kind: "nested_repository", path: "wt/" },
       });
     });
 
@@ -867,6 +879,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "wt is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)",
+        cause: { kind: "nested_repository", path: "wt" },
       });
     });
 
@@ -988,6 +1001,7 @@ exec "$REAL_GIT" "$@"`);
         expect(await capture()).toEqual({
           status: "refused",
           reason: "an untracked file's name is not valid UTF-8",
+          cause: { kind: "file_name" },
         });
       },
     );
@@ -1007,6 +1021,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "a tracked file's name is not valid UTF-8",
+        cause: { kind: "file_name" },
       });
     });
 
@@ -1026,6 +1041,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "a.txt has crlf line endings on disk, and a restore would write lf",
+        cause: { kind: "file_rewritten", path: "a.txt" },
       });
       // A `.gitattributes` edited since the files were written, the other way.
       await git(root, "config", "--unset", "core.eol");
@@ -1053,6 +1069,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "the workspace has no index",
+        cause: { kind: "git_setup" },
       });
     });
 
@@ -1071,6 +1088,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "a.txt has the ident attribute and changed, and a restore would rewrite its $Id$",
+        cause: { kind: "file_rewritten", path: "a.txt" },
       });
     });
 
@@ -1184,6 +1202,7 @@ exit 91`);
         expect(await capture()).toEqual({
           status: "refused",
           reason: "git ran out of its resource limits: SIGXFSZ",
+          cause: { kind: "git_limit" },
         });
       } finally {
         restorePath();
@@ -1203,7 +1222,7 @@ exit 91`);
       // Every git in the capture goes through the stand-in's shell.
     }, 30_000);
 
-    test("an untracked file it cannot read without following paths", async () => {
+    test("an untracked file it cannot read without following paths, for a cause it does not guess at", async () => {
       await commitFiles({ "a.txt": "a\n" });
       await writeFile(join(root, "notes.md"), "n\n");
       const result = await captureWorkspace({
@@ -1212,7 +1231,7 @@ exit 91`);
         signal: new AbortController().signal,
         fdDirectory: join(scratch, "no-procfs"),
       });
-      expect(result).toMatchObject({
+      expect(result).toEqual({
         status: "refused",
         reason: expect.stringMatching(/cannot be read safely/),
       });
@@ -1272,6 +1291,7 @@ exit 91`);
       expect(await capture()).toMatchObject({
         status: "refused",
         reason: expect.stringMatching(/"planted" is not a regular file/),
+        cause: { kind: "file_type", path: "planted" },
       });
     });
 

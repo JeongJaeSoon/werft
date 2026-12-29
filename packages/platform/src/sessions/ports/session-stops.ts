@@ -13,6 +13,11 @@ export type StopQueuedInput = {
    */
   restart?: true;
   /**
+   * A restart only: whoever asked was told that work which could not be saved
+   * goes, and gives it up. Without it that work stays in the folder.
+   */
+  discardUnsaved?: true;
+  /**
    * No person's stop: the session's code channel was archived, by the Slack
    * user named, if Slack named one. `principal` is the workspace alone. The
    * running turn is interrupted in the same transaction, and what is cut ends
@@ -64,6 +69,11 @@ export type StopQueuedResult =
        * not ask for are still queued: the session goes on with those.
        */
       othersWait?: true;
+      /**
+       * A restart only: there is work that could not be saved. `kept`: its
+       * files stay in the folder. `lost`: they may be gone.
+       */
+      unsaved?: "kept" | "lost";
     };
 
 export interface SessionStops {

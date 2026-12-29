@@ -55,6 +55,7 @@ const BASE = `/v1/sessions/${SESSION_ID}`;
 interface Sent {
   readonly method: string;
   readonly path: string;
+  readonly search?: string;
   readonly idempotencyKey: string | null;
   readonly body: unknown;
 }
@@ -139,7 +140,7 @@ function harness(
   const sent: Sent[] = [];
   const stream = eventStream();
   const fakeFetch = async (request: Request) => {
-    const path = new URL(request.url).pathname;
+    const { pathname: path, search } = new URL(request.url);
     if (path === `${BASE}/events`)
       return stream.response(
         request.signal,
@@ -149,6 +150,7 @@ function harness(
     const entry = {
       method: request.method,
       path,
+      ...(search === "" ? {} : { search }),
       idempotencyKey: request.headers.get("idempotency-key"),
       body: text ? JSON.parse(text) : undefined,
     };
@@ -1337,8 +1339,10 @@ describe("useSessionControl", () => {
       { action: "pause", body: { expected_revision: 3, reason: "lunch" } },
       { action: "resume", body: { expected_revision: 4 } },
       { action: "terminate", body: { expected_revision: 5 } },
-      // A restart names nothing: it takes no body.
+      // A restart takes no body.
       { action: "restart" },
+      { action: "restart", discardUnsaved: false },
+      { action: "restart", discardUnsaved: true },
     ];
     for (const command of commands)
       await act(() => result.current.mutateAsync(command));
@@ -1351,7 +1355,12 @@ describe("useSessionControl", () => {
         "body" in command ? command.body : undefined,
       ]),
     );
-    expect(new Set(h.sent.map((s) => s.idempotencyKey)).size).toBe(5);
+    // Only what someone was told goes is given up.
+    expect(h.sent.map(({ search }) => search)).toEqual([
+      ...commands.slice(1).map(() => undefined),
+      "?discard_unsaved=true",
+    ]);
+    expect(new Set(h.sent.map((s) => s.idempotencyKey)).size).toBe(7);
     // The queued turns a restart cancelled are read again too.
     expect(h.invalidated().slice(0, 6)).toEqual([
       [h.keys.list, true],

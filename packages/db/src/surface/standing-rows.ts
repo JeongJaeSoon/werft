@@ -90,6 +90,11 @@ const numberOf = (row: Expression) =>
   expression(
     sql`substring(split_part(${row}.dedupe_key, ':', 3) FROM '^[0-9]{1,9}$')::int`,
   );
+/** The turn a line says has yet to start: a line about its save names it later. */
+const turnToStart = (row: Expression) =>
+  expression(sql`CASE WHEN ${row}.dedupe_key LIKE 'checkpoint-turn-%'
+    THEN substring(split_part(${row}.dedupe_key, ':', 4) FROM '^[0-9]{1,9}$')::int
+    ELSE ${numberOf(row)} END`);
 
 // A row that names no turn in a column names it in its key, or none.
 const turnOf = (row: Expression) =>
@@ -164,7 +169,7 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     thread_muted: lineMuted(row),
     start_over: sql`NOT ${stillToStart(
       expression(sql`${row}.session_id`),
-      numberOf(row),
+      turnToStart(row),
     )}`,
     saved: sessionSavedAfter(
       expression(sql`${row}.session_id`),

@@ -397,6 +397,36 @@ const docker = {
   }),
 } as const;
 
+const savedNow = () =>
+  run(
+    "UPDATE sessions SET checkpoint_committed_at = now() WHERE id = $1",
+    sessionId,
+  );
+const nextTurnIs = (status: string, began: boolean) => () =>
+  run(
+    `UPDATE turns SET status = $2, started_at = CASE WHEN $3 THEN now() END
+     WHERE session_id = $1 AND sequence = 2`,
+    sessionId,
+    status,
+    began,
+  );
+const nextInLine = async () => {
+  await session("active")();
+  await turn("queued", false)();
+};
+const waitsForSave = {
+  before: nextInLine,
+  tells: "save.turn_waits",
+  key: () =>
+    `checkpoint-turn-waits:${world.workspaceId}:${sessionId}:2:${LINK}`,
+} as const;
+const afterSave = {
+  before: nextInLine,
+  tells: "save.under_way",
+  key: () =>
+    `checkpoint-turn-after:${world.workspaceId}:${sessionId}:2:${LINK}`,
+} as const;
+
 const SCENES: [string, Scene][] = [
   [
     "a cut-off turn's, gone on",
@@ -443,13 +473,33 @@ const SCENES: [string, Scene][] = [
     {
       tells: "save.failing",
       key: () => `checkpoint-failing:${randomUUID()}`,
-      after: () =>
-        run(
-          "UPDATE sessions SET checkpoint_committed_at = now() WHERE id = $1",
-          sessionId,
-        ),
+      after: savedNow,
       comes: "went_on",
     },
+  ],
+  [
+    "a turn's that waits for a save that failed, saved since",
+    { ...waitsForSave, after: savedNow, comes: "went_on" },
+  ],
+  [
+    "a turn's that waits for a save that failed, begun without it",
+    { ...waitsForSave, after: nextTurnIs("running", true), comes: "over" },
+  ],
+  [
+    "a turn's that waits for a save that failed, cancelled",
+    { ...waitsForSave, after: nextTurnIs("cancelled", false), comes: "over" },
+  ],
+  [
+    "a turn's that starts after a save, saved but not begun",
+    { ...afterSave, after: savedNow, comes: null },
+  ],
+  [
+    "a turn's that starts after a save, begun",
+    { ...afterSave, after: nextTurnIs("running", true), comes: "over" },
+  ],
+  [
+    "a turn's that starts after a save, cancelled",
+    { ...afterSave, after: nextTurnIs("cancelled", false), comes: "over" },
   ],
   [
     "work left without its last save, gone on since",

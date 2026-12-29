@@ -23,12 +23,7 @@ import {
 } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import {
-  pendingRequests,
-  sessionStops,
-  type sessions,
-  turns,
-} from "../schema.ts";
+import { pendingRequests, sessionStops, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
@@ -56,6 +51,7 @@ import {
 import { settleRest } from "./taken-along.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
+import { unsavedAtRestart } from "./workspace-volume.ts";
 
 /** Who closed it, on the session_closed event and the status event. */
 export const STOP_BEFORE_START = "stop_before_start";
@@ -218,8 +214,12 @@ export function createPostgresSessionStops(
         if (done !== undefined) {
           if (done.kind !== kind) return { outcome: "conflict" };
           // Only that stop records a task cancelled while nothing ran.
+          const unsaved = input.restart
+            ? await unsavedAtRestart(tx, session, false)
+            : null;
           return {
             outcome: "cancelled",
+            ...(unsaved === null ? {} : { unsaved }),
             cancelled: done.cancelled,
             waits: done.waits,
             runningTurnId: done.runningTurnId,
@@ -341,6 +341,7 @@ export function createPostgresSessionStops(
           askedBy: ownInputOf,
         });
         let restarted: Partial<typeof sessionStops.$inferInsert> = {};
+        let unsaved: "kept" | "lost" | null = null;
         if (input.restart) {
           restarted = {
             throughTurn: await lastTurnOf(tx, sessionId),
@@ -367,6 +368,16 @@ export function createPostgresSessionStops(
               },
               now,
             });
+            // What it goes on from (above) says what was not saved.
+            const [held] = await tx
+              .select()
+              .from(sessions)
+              .where(eq(sessions.id, sessionId));
+            unsaved = await unsavedAtRestart(
+              tx,
+              held ?? session,
+              input.discardUnsaved === true,
+            );
             await requestContextRestart(tx, session, now);
           }
           await participation.contextRestarted(tx, { sessionId, now });
@@ -455,6 +466,7 @@ export function createPostgresSessionStops(
           ...result,
           ...(ownInputOf !== null ? { turnAlone: true as const } : {}),
           ...(othersWait ? { othersWait } : {}),
+          ...(unsaved === null ? {} : { unsaved }),
           closed,
         };
       });

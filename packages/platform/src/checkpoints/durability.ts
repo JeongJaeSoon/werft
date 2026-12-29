@@ -1,5 +1,6 @@
 import {
   checkpointBlockReasonSchema,
+  type SaveBlock,
   type SessionAttention,
   type SessionDurability,
 } from "@werft-ai/contracts";
@@ -141,6 +142,8 @@ export type DurabilityFacts = {
   lastCompletedTurnId: string | null;
   lastTranscriptPersistedAt: Date | null;
   pendingReason: CheckpointBlockReason | "unknown" | null;
+  pendingCause: SaveBlock | null;
+  nextTurnWaits: boolean;
 };
 
 export function projectDurability(facts: DurabilityFacts): SessionDurability {
@@ -148,6 +151,8 @@ export function projectDurability(facts: DurabilityFacts): SessionDurability {
     checkpoint_committed_at: facts.checkpointCommittedAt?.toISOString() ?? null,
     checkpoint_fallback_revision: facts.checkpointFallbackRevision,
     checkpoint_pending_reason: facts.pendingReason,
+    checkpoint_pending_cause: facts.pendingCause,
+    next_turn_waits_for_save: facts.nextTurnWaits,
     checkpoint_revision: facts.checkpointRevision,
     context_reset_turn_id: facts.contextResetTurnId,
     last_checkpointed_turn_id: facts.lastCheckpointedTurnId,
