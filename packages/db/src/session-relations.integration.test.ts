@@ -390,9 +390,13 @@ integration("session list relations, search and counts on PostgreSQL", () => {
           requesterId: kind === null ? null : randomUUID(),
         })
         .where(eq(sessions.id, ids.toAlice ?? ""));
+    const found = async () =>
+      named(await readAll(viewer("alice"), { q: "toalice" }));
+    // keyToAlice holds the word too, and no routine opened it.
+    expect(await found()).toEqual(["keyToAlice", "toAlice"]);
     await setRequester("routine");
     try {
-      expect(await readAll(viewer("alice"), { q: "toalice" })).toEqual([]);
+      expect(await found()).toEqual(["keyToAlice"]);
       expect(named(await readAll(viewer("bob"), { q: "toalice" }))).toEqual([
         "toAlice",
       ]);
