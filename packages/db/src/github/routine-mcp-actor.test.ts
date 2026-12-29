@@ -860,11 +860,11 @@ describe("which turn of a session reads only", () => {
 
 describe("a session a package update routine ran in", () => {
   const MERGE = "mcp__github__merge_pull_request";
-  const read = async () => {
+  const read = async (sessionId = world.sessionId) => {
     const [session] = await db
       .select()
       .from(sessions)
-      .where(eq(sessions.id, world.sessionId));
+      .where(eq(sessions.id, sessionId));
     if (session === undefined) throw new Error("no session");
     const tools = (
       await sessionGitHubMcpOf(db, {
@@ -906,6 +906,47 @@ describe("a session a package update routine ran in", () => {
       .set({ state: "deleted", deletedAt: new Date(), nextRunAt: null })
       .where(eq(routines.id, routine.id));
     expect(await read()).toEqual(mayNot);
+  });
+
+  test("hands on work that never merges either, through every hand, and work a person hands on may", async () => {
+    const { routine } = await routineRun();
+    await runningTurn(crypto.randomUUID(), { kind: "routine", id: routine.id });
+    const handedFrom = async (giver: string) => {
+      const { sessionId } = await newPartitionedSession(
+        db,
+        crypto.randomUUID(),
+      );
+      const [{ agentReleaseId } = { agentReleaseId: null }] = await db
+        .select({ agentReleaseId: sessions.agentReleaseId })
+        .from(sessions)
+        .where(eq(sessions.id, world.sessionId));
+      await db
+        .update(sessions)
+        .set({ handedFromSessionId: giver, agentReleaseId })
+        .where(eq(sessions.id, sessionId));
+      return sessionId;
+    };
+    const first = await handedFrom(world.sessionId);
+    const second = await handedFrom(first);
+    for (const id of [first, second]) {
+      expect(await read(id)).toMatchObject({
+        offersMerge: true,
+        neverMerges: false,
+      });
+    }
+    await db
+      .update(routines)
+      .set({
+        updatesRepositoryId: await packagesRepository(db, crypto.randomUUID()),
+      })
+      .where(eq(routines.id, routine.id));
+    for (const id of [first, second]) {
+      expect(await read(id)).toEqual({
+        offersMerge: false,
+        offersOther: true,
+        neverMerges: true,
+      });
+    }
   });
 });
 

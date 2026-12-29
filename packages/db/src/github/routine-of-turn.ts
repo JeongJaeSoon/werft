@@ -3,7 +3,6 @@ import {
   type AnyColumn,
   and,
   eq,
-  isNotNull,
   isNull,
   lt,
   ne,
@@ -12,7 +11,8 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { routineRuns, routines, turns } from "../schema.ts";
+import { routineRuns, routines, sessions, turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 /**
  * A person's turn is the person's, and a missing or unknown kind names
@@ -163,25 +163,28 @@ export async function causeIsLookAround(
 
 /**
  * Whether a routine that updates a repository's packages ran in the session,
- * deleted since or not: a person merges what such a session opens, whoever
- * writes in it later.
+ * deleted since or not, or in one whose work it was handed, however many hands
+ * ago: a person merges what such a session opens, whoever writes in it later.
  */
 export async function sessionNeverMerges(
   db: Database,
   sessionId: string,
 ): Promise<boolean> {
-  const [run] = await db
-    .select({ id: turns.id })
-    .from(turns)
-    .innerJoin(routines, sql`${routines.id}::text = ${turns.requesterId}`)
-    .where(
-      and(
-        eq(turns.sessionId, sessionId),
-        eq(turns.requesterKind, "routine"),
-        isNotNull(routines.updatesRepositoryId),
-      ),
-    )
-    .limit(1);
+  const [run] = rowsOf(
+    await db.execute(sql`
+      WITH RECURSIVE hands AS (
+        SELECT s.id, s.handed_from_session_id FROM ${sessions} s
+        WHERE s.id = ${sessionId}::uuid
+        UNION
+        SELECT s.id, s.handed_from_session_id FROM hands
+        JOIN ${sessions} s ON s.id = hands.handed_from_session_id
+      )
+      SELECT 1 FROM hands
+      JOIN ${turns} t ON t.session_id = hands.id AND t.requester_kind = 'routine'
+      JOIN ${routines} q ON q.id::text = t.requester_id
+      WHERE q.updates_repository_id IS NOT NULL
+      LIMIT 1`),
+  );
   return run !== undefined;
 }
 
