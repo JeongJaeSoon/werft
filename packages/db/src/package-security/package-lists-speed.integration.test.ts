@@ -67,7 +67,11 @@ integration(`package security over ${SESSIONS} sessions`, () => {
         provider: {
           kind: "litellm",
           endpoint: "https://litellm.invalid",
-          auth: { kind: "none" },
+          auth: {
+            kind: "api_key",
+            value: crypto.randomUUID(),
+            ref: { stored: "connection:test-connection" },
+          },
         },
         models: ["claude-sonnet-5"],
         repositories: {

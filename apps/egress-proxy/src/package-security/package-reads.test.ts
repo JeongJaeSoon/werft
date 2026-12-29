@@ -909,7 +909,8 @@ describe("Maven Central", () => {
     });
     expect((await get(at("1.1", "pom"))).status).toBe(403);
     expect((await get(at("1.2"))).status).toBe(502);
-    expect(held).toHaveLength(2);
+    expect(held).toHaveLength(3);
+    expect(held[2]).toMatchObject({ version: "1.2", publishedAt: null });
   });
 
   test("its metadata is relayed as it is", async () => {

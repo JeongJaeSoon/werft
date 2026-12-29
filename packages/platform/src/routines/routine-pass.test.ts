@@ -774,8 +774,8 @@ function stage(
       if (watchedRoutine.agentId !== routine.agentId) throw new Error("agent");
       return world.watched;
     },
-    packageUpdates: async ({ createdByUserId, updatesRepositoryId }) => {
-      expect(createdByUserId).toBe(routine.createdByUserId);
+    packageUpdates: async ({ workspaceId, updatesRepositoryId }) => {
+      expect(workspaceId).toBe(routine.workspaceId);
       expect(updatesRepositoryId).toBe(routine.updatesRepositoryId as string);
       const [next = null, ...later] = world.updates;
       if (later.length > 0) world.updates = later;
