@@ -376,7 +376,7 @@ test.each([
   [
     "[보안] while its person may not sign in",
     () =>
-      run("UPDATE memberships SET blocked_at = now(), blocked_by = user_id"),
+      run("UPDATE memberships SET blocked_at = now(), blocked_via = 'manager'"),
   ],
 ])("the agent is told of no wait %s", async (_name, ends) => {
   const of = await session();
