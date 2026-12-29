@@ -25,8 +25,9 @@ export type ConnectionWaitStore = {
   due(limit: number): Promise<string[]>;
   /**
    * Takes the wait up, to go on with once, however often it is asked. Null
-   * when nothing goes on: its session is over or out of sight, the turn was
-   * stopped, or other work began since, of which its person alone is told.
+   * when nothing goes on: its session is over or out of sight, a person stopped
+   * the work at any of its turns, no account it would use is there, or other
+   * work began since, of which its person alone is told.
    */
   takeUp(id: string): Promise<ConnectionWaitDue | null>;
   /** Nothing is left to do for it: its work went on, or does not after all. */

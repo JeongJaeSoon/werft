@@ -342,7 +342,7 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
       AND NOT EXISTS (
         SELECT 1 FROM mcp_connection_waits cw
         WHERE cw.session_id = ${turns.sessionId}
-          AND cw.turn_sequence = ${turns.sequence}
+          AND cw.turn_sequence = coalesce(${turns.askedSequence}, ${turns.sequence})
           AND cw.server_id::text = si.told->>'id')
   ) u
 )`;

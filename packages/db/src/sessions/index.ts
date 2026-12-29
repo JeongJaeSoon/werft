@@ -22,6 +22,12 @@ export {
   lockAskedSlackScopes,
   saveAskedSlackScopes,
 } from "./asked-slack-scopes.ts";
+export {
+  askedPost,
+  otherWorkSince,
+  workGoing,
+  workStopped,
+} from "./asked-work.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
@@ -329,6 +335,7 @@ export {
   turnsForStatus,
 } from "./session-lookups.ts";
 export {
+  askedAgainMcpTurn,
   nextMcpTurn,
   runningMcpTurn,
   userSubjectOf,

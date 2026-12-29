@@ -36,6 +36,7 @@ import {
   attemptAskedInside,
   attemptAskedOnlyBy,
   attemptTurnsOf,
+  turnRequestersOf,
   turnsWithNext,
 } from "./attempt-requesters.ts";
 import { shareScopeOf } from "./session-projections.ts";
@@ -358,6 +359,28 @@ export const runningMcpTurn = (
   mcpTurn(db, participation, session, attemptId, () =>
     attemptTurnsOf(db, { sessionId: session.id, attemptId }),
   );
+
+/**
+ * The same of a turn that would ask anew for what turn `sequence` asked for,
+ * on an attempt of its own: whose account that work may use once it goes on.
+ */
+export const askedAgainMcpTurn = (
+  db: Database,
+  participation: SessionPlaceNow,
+  session: McpTurnSession,
+  sequence: number,
+): SessionMcpTurn =>
+  mcpTurn(db, participation, session, undefined, async () => {
+    const counted = await turnRequestersOf(db, {
+      sessionId: session.id,
+      sequence,
+      prepended: null,
+    });
+    return {
+      own: counted.filter((turn) => turn.sequence === sequence),
+      counted,
+    };
+  });
 
 type McpTurnSession = {
   id: string;

@@ -193,7 +193,7 @@ import {
 } from "./session-slack-place.ts";
 import { tellHeldSharedChannelNotices } from "./shared-channel-notices.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
-import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
+import { channelNotWaiting, postOutOfReach } from "./slack-channel-left.ts";
 import {
   channelNoticeCurrent,
   channelNoticeListening,
@@ -505,7 +505,7 @@ function createPostgresSlackCardSettleStore(
             SELECT o.id, o.settle_claim_token IS NOT NULL AS inherited
             FROM slack_outbox o
             WHERE ((${SENT_CARD}) OR (${OWED_REPLY}))
-              AND NOT ${channelLeft(sql`o.installation_id`, sql`o.channel_id`)}
+              AND NOT ${postOutOfReach(sql`o`)}
               AND o.settle_inflight_at IS NULL
               AND (o.settle_claim_token IS NULL
                 OR o.settle_lease_expires_at + ${ms(graceMs)} <= now())
@@ -598,7 +598,7 @@ function createPostgresSlackCardSettleStore(
         await db.execute(sql`
           UPDATE slack_outbox SET settle_inflight_at = now()
           WHERE ${cardFenced(fence)}
-            AND NOT ${channelLeft(sql`slack_outbox.installation_id`, sql`slack_outbox.channel_id`)}
+            AND NOT ${postOutOfReach(sql`slack_outbox`)}
             AND settle_lease_expires_at > now() + ${ms(minLeaseLeftMs)}
           RETURNING settle_inflight_at`),
       );

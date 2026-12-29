@@ -1,9 +1,5 @@
 import type { AgentId, SessionId, SlackNoticeName } from "@werft-ai/contracts";
-import type {
-  AccountNotice,
-  AccountNoticeStore,
-  SurfaceOutboxBody,
-} from "@werft-ai/platform";
+import type { AccountNotice, AccountNoticeStore } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   agentsNamedInSessions,
@@ -15,6 +11,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { connectionWaitOffers } from "./connection-wait-offers.ts";
 import { idAtEnd, rowStands, turnNumberOf } from "./standing-rows.ts";
 
 /**
@@ -48,7 +45,7 @@ export function createPostgresAccountNoticeStore(
       const rows = rowsOf<{
         id: string;
         tells: keyof typeof NEEDS;
-        connects: SurfaceOutboxBody["connects"] | null;
+        wait_id: string | null;
         offered: string[] | null;
         server_name: string;
         session_id: SessionId;
@@ -62,7 +59,7 @@ export function createPostgresAccountNoticeStore(
       }>(
         await db.execute(sql`
           SELECT coalesce(a.id, w.id, o.id) AS id,
-            o.body ->> 'tells' AS tells, o.body -> 'connects' AS connects,
+            o.body ->> 'tells' AS tells, w.id AS wait_id,
             a.offered, o.session_id, o.agent_id, o.channel_id, o.thread_ts,
             coalesce(sv.name, split_part(o.dedupe_key, ':', 4)) AS server_name,
             ${servedTitle("sessions")} AS session_title,
@@ -109,13 +106,22 @@ export function createPostgresAccountNoticeStore(
         viewer,
         rows.map((row) => row.agent_id),
       );
+      const offers = await connectionWaitOffers(
+        db,
+        rows.flatMap(({ wait_id }) => wait_id ?? []),
+      );
       return rows.map((row): AccountNotice => {
         const { need, own } = NEEDS[row.tells];
         const { offered } = row;
         return {
           id: row.id,
           need,
-          account: own ? "own" : (row.connects?.account ?? null),
+          account:
+            row.wait_id === null
+              ? own
+                ? "own"
+                : null
+              : (offers.get(row.wait_id)?.account ?? null),
           answers: [
             ...(offered?.includes("review") ? (["use"] as const) : []),
             ...(offered?.includes("decline") ? (["decline"] as const) : []),

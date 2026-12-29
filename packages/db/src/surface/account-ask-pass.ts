@@ -28,7 +28,13 @@ import {
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
-import { userSubjectOf } from "../sessions/index.ts";
+import {
+  askedPost,
+  expression,
+  userSubjectOf,
+  workGoing,
+  workStopped,
+} from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -67,6 +73,10 @@ const fromAsks = sql`
   JOIN slack_installations i ON i.id = l.installation_id
     AND i.team_id = a.slack_team_id
   JOIN slack_apps sa ON sa.app_id = i.app_id`;
+
+const askSession = expression(sql`a.session_id`);
+/** The turn that began the work question `a` came up in. */
+const askWork = expression(sql`coalesce(t.asked_sequence, t.sequence)`);
 
 /** Whether an owner hid the thread of question `a`. */
 const askHidden = threadHidden({
@@ -119,7 +129,7 @@ export function createPostgresAccountAskPassStore(
             a.state = 'open' AS "connectedSince"
           ${fromAsks}
           WHERE (a.state = 'needed'
-            AND t.status IN ('completed', 'failed', 'interrupted', 'cancelled', 'outcome_unknown')
+            AND NOT ${workGoing(askSession, askWork)}
             AND (t.ended_at < clock_timestamp() - interval '1 minute'
               OR EXISTS (
                 SELECT 1 FROM slack_outbox o
@@ -144,7 +154,14 @@ export function createPostgresAccountAskPassStore(
     async standing(due) {
       const [turn] = rowsOf<{ asks: boolean }>(
         await db.execute(sql`
-          SELECT t.status NOT IN ('interrupted', 'cancelled')
+          SELECT NOT ${workStopped(askSession, askWork)}
+            -- Of the turns one piece of work ran in, the last that needs it asks.
+            AND NOT EXISTS (SELECT 1 FROM mcp_account_asks la
+              JOIN turns lt ON lt.session_id = la.session_id
+                AND lt.sequence = la.turn_sequence
+              WHERE la.session_id = a.session_id AND la.server_id = a.server_id
+                AND la.turn_sequence > a.turn_sequence AND la.state = 'needed'
+                AND coalesce(lt.asked_sequence, lt.sequence) = ${askWork})
             AND i.status <> 'revoked' AND NOT ${linkDetached()}
             AND NOT ${askHidden}
             -- A code channel whose work ended or left is to be archived.
@@ -215,7 +232,7 @@ export function createPostgresAccountAskPassStore(
           SELECT ${place}, a.chosen AS choice, sa.app_id AS "appId",
             (SELECT ag.active_release_id FROM agents ag
               WHERE ag.id = a.agent_id) AS "releaseId",
-            t.slack_message AS message, ${askHidden} AS hidden,
+            ${askedPost(sql`t`)} AS message, ${askHidden} AS hidden,
             (extract(epoch FROM clock_timestamp() - a.chosen_at) * 1000)::float8 AS "waitedMs",
             p.session_id AS "attachedSessionId"
           ${fromAsks}

@@ -504,7 +504,10 @@ export const mcpConnectionWaits = pgTable(
     sessionId: uuid("session_id")
       .notNull()
       .references(() => sessions.id, { onDelete: "cascade" }),
-    /** No foreign key: the store writes it only for a turn the session has. */
+    /**
+     * The turn that began the work, which later ones may carry on. No foreign
+     * key: the store writes it only for a turn the session has.
+     */
     turnSequence: integer("turn_sequence").notNull(),
     /** No foreign key: for a person gone, no work goes on. */
     requesterUserId: uuid("requester_user_id").notNull(),

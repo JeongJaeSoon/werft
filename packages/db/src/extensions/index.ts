@@ -30,6 +30,7 @@ export {
   takesOwnAccount,
 } from "./mcp/account-asks.ts";
 export {
+  accountsUsedIn,
   captureWorkspaceMcpStart,
   type SessionMcpTurn,
   serversWithoutAccount,

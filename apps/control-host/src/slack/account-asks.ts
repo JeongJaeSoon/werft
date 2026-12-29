@@ -57,7 +57,7 @@ export async function slackAccountAskStep(
   }
   /** What judges a person now, and queues work of theirs. */
   function requester() {
-    const { authorization, sessions, codeChannels } =
+    const { authorization, sessions, codeChannels, channelMembers } =
       slackSessionServices(deps);
     const secrets = createPostgresSecretStore(db, secretKey);
     return {
@@ -67,6 +67,7 @@ export async function slackAccountAskStep(
       agents: createPostgresAgentIdentityStore(db),
       links: createPostgresLinkedAccountStore(db),
       bindings,
+      channelMembers,
       sessions,
       codeChannels: codeChannels.gate,
       consoleOrigin,

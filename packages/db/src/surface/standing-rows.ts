@@ -47,6 +47,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { approvalRowHolds } from "./approval-wait-notices.ts";
+import { connectionWaitGoesOn } from "./connection-wait-rule.ts";
 import { lineMuted } from "./muted-lines.ts";
 import { noWaitEnded } from "./slack-prompt-card.ts";
 import { saidMark } from "./slack-shared.ts";
@@ -207,17 +208,18 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
           AND a.offered <> ARRAY['decline']::text[])))
     ELSE ${connectionWaitNow(idAtEnd(row))} = 'went_on' END`,
     // A refusal's line goes by the wait its key ends in, whose own message is
-    // a later turn too. One that no work waits by stands as long.
+    // a later turn too: up while its work would go on. One that no work waits
+    // by stands as long.
     ask_lapsed: sql`CASE WHEN ${ofAsk(row)} THEN EXISTS (
       SELECT 1 FROM mcp_account_asks a
       WHERE a.id = ${idAtEnd(row)} AND ${askLapsed})
-    ELSE CASE ${connectionWaitNow(idAtEnd(row))}
-      WHEN 'going_on' THEN false
-      WHEN 'ended' THEN true
-      ELSE ${sessionOver(expression(sql`${row}.session_id`))}
+    WHEN ${idAtEnd(row)} IS NOT NULL THEN
+      ${connectionWaitNow(idAtEnd(row))} IS DISTINCT FROM 'going_on'
+      AND NOT ${connectionWaitGoesOn(db, idAtEnd(row))}
+    ELSE (${sessionOver(expression(sql`${row}.session_id`))}
         OR ${sessionCleanedUp(sql`${row}.session_id`)}
         OR ${laterTurn(row)}
-        OR ${row}.created_at <= now() - interval '1 day' END END`,
+        OR ${row}.created_at <= now() - interval '1 day') END`,
     // An account's question by its own id, gone from an owner's hide on; an
     // emoji's by the pick, kept as the chosen agent's event
     // (`pick:<agent>:<post>:<ask>:<ts>`); one that a turn left as it ended by
@@ -236,6 +238,9 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
           || split_part(${row}.dedupe_key, ':', 7) || ':'
           || split_part(${row}.dedupe_key, ':', 8)
       WHERE pa.workspace_id = ${row}.workspace_id)
+    -- Work that waits for an account stands by the two above alone: a later
+    -- turn may be the same work, carried on.
+    WHEN ${connectionWaitNow(idAtEnd(row))} IS NOT NULL THEN false
     ELSE ${sessionOver(expression(sql`${row}.session_id`))}
       OR ${laterTurn(row)} END`,
     guest_pause_over: sql`NOT EXISTS (

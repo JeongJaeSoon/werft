@@ -17,6 +17,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
+import { agentAccountOn } from "./channel-agent-account.ts";
 import { bindingModeRead } from "./dm-rows.ts";
 import { workspaceSharedChannelUses } from "./shared-channel-use.ts";
 
@@ -125,20 +126,6 @@ export function isLiveConflict(error: unknown): boolean {
   const constraint = findPgError(error, "23505")?.constraint;
   return typeof constraint === "string" && LIVE_UNIQUE_INDEXES.has(constraint);
 }
-
-/**
- * Whether a channel's agent account is on, as SQL over `surface_bindings`: as
- * an owner set the channel, or, on a public channel no one set, as the agent's
- * "every public channel" says. Never where Slack last said another
- * organization shares the channel. A guest's pause is apart from this.
- */
-export const agentAccountOn = () => sql<boolean>`(
-  NOT ${surfaceBindings.externalShared}
-  AND COALESCE(${surfaceBindings.agentAccount},
-    ${surfaceBindings.surfaceKind} = 'public_channel' AND (
-      SELECT a.agent_account_public_channels FROM agents a
-      WHERE a.id = ${surfaceBindings.agentId}),
-    false))`;
 
 /**
  * The channel's switches as a save writes them; an unsent one keeps what the

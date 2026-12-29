@@ -1,32 +1,44 @@
 import { MCP_ACCOUNT_ASK_OPEN_FOR_MS } from "@werft-ai/platform";
-import { and, eq, inArray, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { mcpConnectionWaits as waits } from "../../schema.ts";
 
 /**
- * Keeps that a turn stopped for want of an account of the server, for a day
- * from now: once for a turn and server, however often a call was refused.
- * Its id is the same each time.
+ * Keeps that the work asked for in a turn stopped for want of an account of
+ * the server, for a day from now: once for that work and server, however often
+ * a call was refused and in whichever of its turns. Its id is the same each
+ * time, but for work that stops there again after its wait was over.
  */
 export async function insertConnectionWait(
   tx: Database,
   wait: {
     serverId: string;
     sessionId: string;
-    turn: number;
+    /** The turn that began the work, which later ones may carry on. */
+    asked: number;
     requesterUserId: string;
     /** Whose connection had ended; null when there was none to use. */
     account: "own" | "agent" | "workspace" | null;
   },
 ): Promise<string> {
+  await tx
+    .delete(waits)
+    .where(
+      and(
+        eq(waits.sessionId, wait.sessionId),
+        eq(waits.turnSequence, wait.asked),
+        eq(waits.serverId, wait.serverId),
+        or(ne(waits.state, "waiting"), lte(waits.expiresAt, DB_NOW)),
+      ),
+    );
   const rows = await tx
     .insert(waits)
     .values({
       id: crypto.randomUUID(),
       serverId: wait.serverId,
       sessionId: wait.sessionId,
-      turnSequence: wait.turn,
+      turnSequence: wait.asked,
       requesterUserId: wait.requesterUserId,
       account: wait.account,
       since: DB_NOW,
@@ -61,12 +73,12 @@ export async function endOldConnectionWaits(db: Database): Promise<void> {
 }
 
 /**
- * Takes a wait up. The turn's others end with it: the work goes on whole, and
- * waits anew for a server it still lacks.
+ * Takes a wait up. The work's others end with it: it goes on whole, and waits
+ * anew for a server it still lacks.
  */
 export async function takeUpConnectionWait(
   tx: Database,
-  wait: { id: string; sessionId: string; turn: number },
+  wait: { id: string; sessionId: string; asked: number },
 ): Promise<void> {
   await tx
     .update(waits)
@@ -76,7 +88,7 @@ export async function takeUpConnectionWait(
     .where(
       and(
         eq(waits.sessionId, wait.sessionId),
-        eq(waits.turnSequence, wait.turn),
+        eq(waits.turnSequence, wait.asked),
         eq(waits.state, "waiting"),
       ),
     );
@@ -98,7 +110,8 @@ export async function endConnectionWait(
 
 /**
  * How the work of wait `id` stands, as its `state`: one that ended as the
- * turn's other was taken up went on with that one. Null for no such wait.
+ * work's other was taken up went on with that one. Null for no such wait.
+ * Whether one that waits would go on, `connectionWaitGoesOn` says.
  */
 export const connectionWaitNow = (id: SQL) => sql`(
   SELECT CASE

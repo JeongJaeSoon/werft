@@ -57,12 +57,15 @@ function going(
     fails?: (call: number) => unknown;
     /** Whether everyone in the work's code channel may read it. */
     insiders?: "yes" | "no" | "unknown";
+    /** How many times the person cannot be judged yet. */
+    unjudged?: number;
   } = {},
 ) {
   const left = new Map(waits.map((one) => [one.id, one]));
   const sent: { sessionId: string; key: string; message: string }[] = [];
   const ends: string[] = [];
   let calls = 0;
+  let judgements = 0;
   const store: ConnectionWaitStore = {
     due: async () => [...left.keys()],
     takeUp: async (id) => left.get(id) ?? null,
@@ -73,10 +76,12 @@ function going(
   };
   const pass = createConnectionWaitPass({
     store,
-    judge: async () =>
-      given.judged === undefined
+    judge: async () => {
+      if (judgements++ < (given.unjudged ?? 0)) throw new Error("not told");
+      return given.judged === undefined
         ? { status: "allowed", subject: subjectOf(given.as ?? USER) }
-        : { status: given.judged },
+        : { status: given.judged };
+    },
     codeChannels: { ofLink: async () => given.insiders ?? "no" },
     sessions: {
       appendMessage: async (_caller, sessionId, input) => {
@@ -169,6 +174,17 @@ describe("going on with work whose account is there", () => {
     expect(sent).toEqual([]);
     expect(ends).toEqual(["ended"]);
     expect(left.size).toBe(0);
+  });
+
+  test("one whose person cannot be judged now is left for the next pass", async () => {
+    const one = wait();
+    const { sent, left, ends, pass } = going([one], { unjudged: 1 });
+    expect(await pass()).toEqual({ wentOn: 0 });
+    expect(sent).toEqual([]);
+    expect(ends).toEqual([]);
+    expect(left.size).toBe(1);
+    expect(await pass()).toEqual({ wentOn: 1 });
+    expect(sent).toHaveLength(1);
   });
 
   test("one that could not be queued now is tried again with the same key, and the rest go on", async () => {

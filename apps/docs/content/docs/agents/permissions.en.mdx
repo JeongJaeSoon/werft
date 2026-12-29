@@ -513,9 +513,9 @@ In a channel thread, who sees what depends on the reason.
 When work asked for in Slack stops because an MCP server is not connected, or its connection has ended, the work goes on by itself, once, if the server is connected within 24 hours. In a DM this holds for your own account, the agent's account and the workspace's connection. In a channel thread it holds for the agent's and the workspace's only: your own account is [asked about first](#slack-account-card).
 
 - Only the person who asked is told. If they can connect it themselves, the notice has a button for it; otherwise it says whom to ask. Managers are not written to.
-- It goes on whoever connects it. The asker's permission and the agent's budget are checked again at that time.
-- It does not go on when the session has ended or is hidden, or the work was stopped. Nor does it when other work began in that conversation in the meantime, which only the person who asked is told.
-- An agent account that is connected but [not used in this session](#workspace-mcp-agent-account) is not waited for, since connecting does not change that.
+- It goes on whoever connects it. The asker's permission and the agent's budget are checked again at that time. Work asked for in a private channel goes on only if the person who asked is in that channel then.
+- It does not go on when the session has ended or is hidden, or the work was stopped, including work that Werft was carrying on in a later turn. Nor does it when other work began in that conversation in the meantime, which only the person who asked is told.
+- An account that [this session would not use](#workspace-mcp-agent-account) even once connected is not waited for.
 - After 24 hours, ask again.
 
 ### Where account notices reach you [#mcp-notice-places]
@@ -525,7 +525,7 @@ An account notice in a channel thread that only you can see may be gone once you
 - **DM**: After five minutes without an answer, the same notice goes once to your DMs with the agent. It goes at once when Slack cannot show it to you alone, for example because you are not in the channel. Its buttons work there too.
 - **Waiting for you** on the **Slack Home tab**, and **Inbox** › **Account connections** on the web: Listed until you answer. An answer to post is under **Approvals** in the inbox. A notice to connect an account is listed for 24 hours only.
 
-Once you answer in one place, the DM changes to say how it came out, and the Home tab and the inbox leave it out. The Home tab changes when you open it again. A button left on a message only you can see says that it was already dealt with. After 24 hours, a DM to connect an account loses its button too and no longer says that the work will go on. All of this is shown to you alone, and it goes when the conversation is hidden.
+Once you answer in one place, the DM changes to say how it came out, and the Home tab and the inbox leave it out. The Home tab changes when you open it again. A button left on a message only you can see says that it was already dealt with. After 24 hours, or once connecting would no longer make the work go on, a notice to connect an account leaves the Home tab and the inbox, and its DM loses the button and no longer says that the work will go on. All of this is shown to you alone, and it goes when the conversation is hidden.
 
 ### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
 

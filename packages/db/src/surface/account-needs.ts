@@ -1,27 +1,24 @@
 import type { AccountNeedCall, AccountNeedStore } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
-import { pinnedLimitOf } from "../access-control/index.ts";
+import { sql } from "drizzle-orm";
 import {
   type AccountNeedOf,
   insertAccountNeed,
   serversWithoutAccount,
 } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, sessions } from "../schema.ts";
 import {
+  askedPost,
   holdAttemptFence,
   runningMcpTurn,
   runningTurnId,
   turnAskedByOutsider,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { accountsOfWork, mcpCallerSession } from "./account-use.ts";
 import { askerPlace, tellAsker } from "./asker-notices.ts";
 import { originThreadAskedIn, takesFrom } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
-import {
-  sessionSlackPlace,
-  slackSessionPlaceParticipation,
-} from "./session-slack-place.ts";
+import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 
 // Link `l` is the channel thread its session answers in, still open.
 const inChannelNow =
@@ -49,9 +46,9 @@ async function askedInThread(
       FROM turns
       JOIN sessions ON sessions.id = turns.session_id
       JOIN session_links l ON l.session_id = turns.session_id
-        AND ${takesFrom(sql`l.id`, sql`l.channel_id`, sql`turns.slack_message->>'channel_id'`)}
+        AND ${takesFrom(sql`l.id`, sql`l.channel_id`, sql`${askedPost(sql`turns`)}->>'channel_id'`)}
       JOIN slack_installations i ON i.id = l.installation_id
-        AND i.team_id = turns.slack_message->>'team_id'
+        AND i.team_id = ${askedPost(sql`turns`)}->>'team_id'
         AND i.status <> 'revoked'
       JOIN linked_accounts la ON la.workspace_id = l.workspace_id
         AND la.user_id::text = turns.requester_id
@@ -111,30 +108,12 @@ async function serversFor(
   db: Database,
   call: AccountNeedCall,
 ): ReturnType<typeof serversWithoutAccount> {
-  const [session] = await db
-    .select({
-      id: sessions.id,
-      releaseId: agentReleases.id,
-      agentId: agentReleases.agentId,
-      callerLimit: sessions.callerLimit,
-      parentConversationId: sessions.parentConversationId,
-      createdByUserId: sessions.createdByUserId,
-    })
-    .from(sessions)
-    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
-    .where(eq(sessions.id, call.sessionId))
-    .limit(1);
-  if (session === undefined) return [];
-  const place = await sessionSlackPlace(db, {
-    sessionId: session.id,
-    agentId: session.agentId,
-    channelId: null,
-  });
-  if (place === "external") return [];
+  const session = await mcpCallerSession(db, call.sessionId);
+  if (session === null) return [];
   return serversWithoutAccount(
     db,
     session.releaseId,
-    pinnedLimitOf(session.callerLimit)?.mcp_servers ?? null,
+    session.allowed,
     runningMcpTurn(db, slackSessionPlaceParticipation, session, call.attemptId),
   );
 }
@@ -152,11 +131,19 @@ async function unconnectedFor(db: Database, call: AccountNeedCall) {
   // One attached to a thread for its person alone has no work to go back to.
   if (place === null || place.linkId === null) return null;
   const direct = place.channelId.startsWith("D");
-  // One whose own account would not be used there is not told to connect it.
-  const servers = (await serversFor(db, call)).filter(
-    ({ takesOwn, takesShared, ownWould }) =>
-      direct ? ownWould || takesShared : !takesOwn,
-  );
+  const used = await accountsOfWork(db, {
+    sessionId: call.sessionId,
+    asked: place.asked,
+  });
+  // One no account would be used of there has nothing to wait for.
+  const servers = (await serversFor(db, call)).flatMap((server) => {
+    const accounts = used.get(server.id) ?? [];
+    const own = accounts.includes("own");
+    return (direct || !server.takesOwn) &&
+      (own || (accounts.length > 0 && !server.agentAccountOff))
+      ? [{ ...server, own }]
+      : [];
+  });
   return { turn, servers };
 }
 
@@ -214,10 +201,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
           serverId: found.id,
           told: found.signInAgain
             ? { server, reason: "reconnect", account: "own" }
-            : {
-                server,
-                reason: found.ownWould ? "not_connected" : "no_account",
-              },
+            : { server, reason: found.own ? "not_connected" : "no_account" },
         });
         return true;
       }),

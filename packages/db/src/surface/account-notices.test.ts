@@ -86,7 +86,7 @@ beforeAll(async () => {
     );
   }
   await run(
-    "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, network, connection_layers) VALUES ($1, $2, 'linear', 'https://mcp.example.com', 'bearer', 'public', '{user}')",
+    "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, network, connection_layers) VALUES ($1, $2, 'linear', 'https://mcp.example.com', 'bearer', 'public', '{agent,user}')",
     [LINEAR, WORKSPACE],
   );
 }, 120_000);
@@ -102,7 +102,12 @@ beforeEach(async () => {
      DELETE FROM session_share_targets; DELETE FROM session_shares;
      DELETE FROM hidden_sessions;
      DELETE FROM workspace_mcp_connections; DELETE FROM sessions;
-     DELETE FROM memberships`,
+     DELETE FROM memberships; DELETE FROM agent_workspace_mcp_servers_off;
+     UPDATE surface_bindings SET agent_account = true, status = 'ready', surface_kind = 'public_channel';
+     UPDATE workspace_mcp_servers SET deleted_at = NULL, deleted_by = NULL, network = 'public', connection_layers = '{agent,user}';
+     UPDATE agents SET status = 'active';
+     UPDATE linked_accounts SET status = 'active', revoked_at = NULL, revoked_reason = NULL;
+     UPDATE slack_installations SET status = 'pending', revoked_at = NULL`,
   );
 });
 
@@ -297,7 +302,7 @@ test("is gone once its work goes on, and where its session was hidden or closed"
 
 test("a session its person cannot see is left out", async () => {
   const of = await session(JUN);
-  await agentStopped(of);
+  await asked(of, true);
   await run(
     "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2::text, $2::text::uuid, 'people')",
     [of, WORKSPACE],
@@ -417,6 +422,274 @@ test("answered within its five minutes, no direct message goes", async () => {
   await service().answer(callerOf(MINJI), id, { choice: "decline" });
   await waited(10);
   expect(await going()).toEqual([]);
+});
+
+const roleOf = (role: string) =>
+  run(
+    `INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)
+     ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = excluded.role`,
+    [WORKSPACE, MINJI, role],
+  );
+/** What stands goes out: alone in the thread, then as a direct message. */
+async function dmSent() {
+  for (const { row } of await going()) await outbox().settle(row, SENT);
+  await waited(6);
+  const dms = await going();
+  expect(dms.map(({ how }) => how)).toEqual(["dm"]);
+  for (const { row } of dms) {
+    await outbox().settle(row, {
+      status: "sent",
+      slackTs: "1700000000.000901",
+    });
+  }
+  return dms.map(({ row }) => row.body);
+}
+/** How each direct message that is written again reads then. */
+async function redrawn() {
+  const cards = createPostgresSlackOutboxStore(db).cards;
+  if (cards === undefined) throw new Error("no cards");
+  await cards.markDue();
+  const claims = await cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 });
+  const dms = claims.filter(({ body }) => body.by_dm);
+  return Promise.all(
+    dms.map(async (claim) => (await cards.standing(claim)).standing),
+  );
+}
+
+// Each leaves work that waits for an account with nothing to go on with.
+const OVER: [string, (of: string) => Promise<unknown>][] = [
+  [
+    "a person stopped it",
+    (of) =>
+      run("UPDATE turns SET status = 'interrupted' WHERE session_id = $1", [
+        of,
+      ]),
+  ],
+  [
+    "it was called off",
+    (of) =>
+      run("UPDATE turns SET status = 'cancelled' WHERE session_id = $1", [of]),
+  ],
+  [
+    "other work began",
+    (of) =>
+      run(
+        "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'something else', 'running')",
+        [of],
+      ),
+  ],
+  [
+    "its session is closing",
+    (of) =>
+      run("UPDATE sessions SET admission_state = 'closing' WHERE id = $1", [
+        of,
+      ]),
+  ],
+  [
+    "its session ended",
+    (of) =>
+      run("UPDATE sessions SET admission_state = 'closed' WHERE id = $1", [of]),
+  ],
+  [
+    "its session left the thread",
+    (of) =>
+      run(
+        "UPDATE session_links SET closed_at = now(), closed_reason = 'completed' WHERE session_id = $1",
+        [of],
+      ),
+  ],
+  [
+    "its session was narrowed to fewer than the thread's",
+    (of) =>
+      run(
+        "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2::text, $2::text::uuid, 'people')",
+        [of, WORKSPACE],
+      ),
+  ],
+  [
+    "the server was deleted",
+    () =>
+      run(
+        "UPDATE workspace_mcp_servers SET deleted_at = now(), deleted_by = gen_random_uuid()",
+      ),
+  ],
+  [
+    "the server was turned off for the agent",
+    () =>
+      run(
+        "INSERT INTO agent_workspace_mcp_servers_off (agent_id, server_id, workspace_id) VALUES ($1, $2, $3)",
+        [AGENT, LINEAR, WORKSPACE],
+      ),
+  ],
+  [
+    "the server is to be checked again before it is used",
+    () => run("UPDATE workspace_mcp_servers SET network = 'unchecked'"),
+  ],
+  [
+    "the agent was archived",
+    () => run("UPDATE agents SET status = 'archived'"),
+  ],
+  [
+    "the server takes the agent's account no more",
+    () => run("UPDATE workspace_mcp_servers SET connection_layers = '{user}'"),
+  ],
+  [
+    "the channel uses the agent's account no more",
+    () => run("UPDATE surface_bindings SET agent_account = false"),
+  ],
+  [
+    "the app was removed from Slack",
+    () =>
+      run(
+        "UPDATE slack_installations SET status = 'revoked', revoked_at = now()",
+      ),
+  ],
+  [
+    "its person is linked to Slack no more",
+    () =>
+      run(
+        "UPDATE linked_accounts SET status = 'revoked', revoked_at = now(), revoked_reason = 'unlinked'",
+      ),
+  ],
+];
+
+test.each(OVER)(
+  "work that waits is on no list, and promised by no direct message, once %s",
+  async (_name, happens) => {
+    await roleOf("owner");
+    const of = await session();
+    await agentStopped(of);
+    expect(await dmSent()).toMatchObject([{ connects: { account: "agent" } }]);
+    expect(await listed()).toHaveLength(1);
+    expect(await redrawn()).toEqual([]);
+    await happens(of);
+    expect(await listed()).toEqual([]);
+    // Nothing can be written again without the app.
+    if (_name !== "the app was removed from Slack") {
+      expect(await redrawn()).toEqual(["lapsed"]);
+    }
+  },
+);
+
+test.each(OVER)(
+  "no direct message goes for work that waits once %s",
+  async (_name, happens) => {
+    const of = await session();
+    await agentStopped(of);
+    for (const { row } of await going()) await outbox().settle(row, SENT);
+    await happens(of);
+    await waited(6);
+    expect(await going()).toEqual([]);
+  },
+);
+
+test("work the platform took on in another turn waits on, and is told of still", async () => {
+  await roleOf("owner");
+  const of = await session();
+  await agentStopped(of);
+  await dmSent();
+  await run(
+    "UPDATE turns SET status = 'interrupted', terminal_reason = 'ran_long' WHERE session_id = $1",
+    [of],
+  );
+  await run(
+    `INSERT INTO turns (session_id, sequence, asked_sequence, message, status, started_at, requester_kind, requester_id, requester_auth)
+     SELECT session_id, 2, 1, 'go on', 'running', now(), requester_kind, requester_id, '{"carried_from":{"turn":"1","reason":"boundary_stop"}}' FROM turns WHERE session_id = $1`,
+    [of],
+  );
+  expect(await listed()).toHaveLength(1);
+  expect(await redrawn()).toEqual([]);
+});
+
+test("work waits on past a message taken back before anything was done with it", async () => {
+  const of = await session();
+  await agentStopped(of);
+  await run(
+    "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'never mind', 'cancelled')",
+    [of],
+  );
+  expect(await listed()).toHaveLength(1);
+  await run(
+    "UPDATE turns SET started_at = now() WHERE session_id = $1 AND sequence = 2",
+    [of],
+  );
+  expect(await listed()).toEqual([]);
+  // One whose input another turn took along was none of its own.
+  await run(
+    "UPDATE turns SET status = 'completed', terminal_reason = 'taken_along' WHERE session_id = $1 AND sequence = 2",
+    [of],
+  );
+  expect(await listed()).toHaveLength(1);
+});
+
+test.each(["left", "gone"])(
+  "a direct message is written again though the bot is out of the channel it tells of (%s)",
+  async (status) => {
+    await roleOf("owner");
+    await agentStopped(await session());
+    await dmSent();
+    await run(
+      "UPDATE surface_bindings SET status = $1, surface_kind = 'private_channel'",
+      [status],
+    );
+    await aDayOn();
+    expect(await redrawn()).toEqual(["lapsed"]);
+    const cards = createPostgresSlackOutboxStore(db).cards;
+    await run(
+      "UPDATE slack_outbox SET settle_claim_token = NULL, settle_lease_expires_at = NULL",
+    );
+    const [claim] =
+      (await cards?.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 })) ?? [];
+    if (claim === undefined) throw new Error("nothing to write again");
+    expect(await cards?.beginSend(claim, 0)).not.toBeNull();
+  },
+);
+
+test("a question answered after the bot left its channel is written again in the direct message", async () => {
+  const id = await asked(await session(), true);
+  await dmSent();
+  await run(
+    "UPDATE surface_bindings SET status = 'left', surface_kind = 'private_channel'",
+  );
+  await service().answer(callerOf(MINJI), id, { choice: "decline" });
+  expect(await redrawn()).toHaveLength(1);
+});
+
+test.each([
+  ["lost", "owner", "member"],
+  ["was given", "member", "owner"],
+])(
+  "one who %s the right to connect since is shown as they stand now",
+  async (_name, before, now) => {
+    const way = (role: string) => (role === "owner" ? "agent" : null);
+    await roleOf(before);
+    await agentStopped(await session());
+    expect(await listed()).toMatchObject([{ account: way(before) }]);
+    const [alone] = await going();
+    expect(alone?.row.body.connects?.account ?? null).toBe(way(before));
+    if (alone) await outbox().settle(alone.row, SENT);
+    await roleOf(now);
+    expect(await listed()).toMatchObject([{ account: way(now) }]);
+    await waited(6);
+    const [dm] = await going();
+    expect(dm?.how).toBe("dm");
+    expect(dm?.row.body.connects?.account ?? null).toBe(way(now));
+    const goesOn = "다시 연결하면 이 일을 이어서 해요.";
+    expect(dm?.row.body.text.includes(goesOn)).toBe(now === "owner");
+  },
+);
+
+test("another workspace of the same person lists none of this one's", async () => {
+  await agentStopped(await session());
+  await asked(await session(), true);
+  expect(await listed()).toHaveLength(2);
+  const elsewhere = await createPostgresAccountNoticeStore(db).list({
+    workspaceId: parseWorkspaceId(crypto.randomUUID()),
+    userId: MINJI,
+    viewer: { userId: MINJI, apiKeyId: null, agentIds: [AGENT] },
+    limit: 50,
+  });
+  expect(elsewhere).toEqual([]);
 });
 
 const callerOf = (userId: string) =>

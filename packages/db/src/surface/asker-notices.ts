@@ -3,24 +3,23 @@ import {
   DEFAULT_USER_LOCALE,
   type McpRefusal,
   slackMcpRefusalSaid,
-  slackMcpWaitText,
   slackNoticeShown,
   type UserLocale,
 } from "@werft-ai/contracts";
 import { type SurfaceOutboxEntry, surfaceDmRow } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
-import { agentsHeldBy } from "../access-control/index.ts";
+import { sql } from "drizzle-orm";
 import { insertConnectionWait } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
-import { slackOutbox, workspaceMcpServers } from "../schema.ts";
-import { turnAskedByOutsider } from "../sessions/index.ts";
+import { slackOutbox } from "../schema.ts";
+import { askedPost, turnAskedByOutsider } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { accountsOfWork } from "./account-use.ts";
 import { originThreadAskedIn, takesFrom } from "./code-channel-links.ts";
-import { managesWorkspace } from "./conversation-rollout.ts";
+import { connectableBy, saidToConnect } from "./connection-wait-offers.ts";
+import type { McpAccountOwner } from "./connection-wait-rule.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
-import { agentAccountOn } from "./surface-binding-record.ts";
 
 type OfTurn = { sessionId: string; turn: number };
 
@@ -39,8 +38,8 @@ export async function askerPlace(db: Database, of: OfTurn) {
     channelId: string;
     threadTs: string;
     linkId: string | null;
-    /** Whether an account of the agent's may be used there. */
-    agentAccount: boolean;
+    /** The turn that began the work this one is of. */
+    asked: number;
     userId: string;
     slackUserId: string;
     locale: UserLocale | null;
@@ -49,29 +48,26 @@ export async function askerPlace(db: Database, of: OfTurn) {
       SELECT at.workspace_id AS "workspaceId", at.agent_id AS "agentId",
         sa.id AS "slackAppId", at.installation_id AS "installationId",
         at.channel_id AS "channelId", at.thread_ts AS "threadTs",
-        at.link_id AS "linkId", at.agent_account AS "agentAccount",
+        at.link_id AS "linkId",
+        coalesce(turns.asked_sequence, turns.sequence) AS asked,
         la.user_id AS "userId",
         la.external_user_id AS "slackUserId", u.locale
       FROM turns
       JOIN sessions ON sessions.id = turns.session_id
       CROSS JOIN LATERAL (
         SELECT l.id AS link_id, l.workspace_id, l.agent_id, l.installation_id,
-          l.channel_id, l.thread_id AS thread_ts,
-          (l.channel_id LIKE 'D%' OR EXISTS (
-            SELECT 1 FROM surface_bindings
-            WHERE surface_bindings.id = l.surface_binding_id
-              AND ${agentAccountOn()})) AS agent_account
+          l.channel_id, l.thread_id AS thread_ts
         FROM session_links l
         WHERE l.session_id = turns.session_id AND l.role = 'primary'
           AND l.closed_at IS NULL AND NOT ${linkDetached()}
         UNION ALL
         SELECT NULL, p.workspace_id, p.agent_id, p.installation_id,
-          p.channel_id, p.thread_ts, false
+          p.channel_id, p.thread_ts
         FROM thread_personal_sessions p
         WHERE p.session_id = turns.session_id
       ) at
       JOIN slack_installations i ON i.id = at.installation_id
-        AND i.team_id = turns.slack_message->>'team_id'
+        AND i.team_id = ${askedPost(sql`turns`)}->>'team_id'
         AND i.status <> 'revoked'
       JOIN slack_apps sa ON sa.app_id = i.app_id
       JOIN linked_accounts la ON la.workspace_id = at.workspace_id
@@ -82,7 +78,7 @@ export async function askerPlace(db: Database, of: OfTurn) {
       JOIN users u ON u.id = la.user_id
       WHERE turns.session_id = ${of.sessionId}::uuid
         AND turns.sequence = ${of.turn}
-        AND ${takesFrom(sql`at.link_id`, sql`at.channel_id`, sql`turns.slack_message->>'channel_id'`)}
+        AND ${takesFrom(sql`at.link_id`, sql`at.channel_id`, sql`${askedPost(sql`turns`)}->>'channel_id'`)}
         AND turns.requester_kind = 'user'
         AND NOT coalesce(${turnAskedByOutsider}, false)
         AND NOT sessions.preview
@@ -96,10 +92,10 @@ export async function askerPlace(db: Database, of: OfTurn) {
   return { ...place, ...origin };
 }
 
-type Account = "own" | "agent" | "workspace";
-
 /** Whether a connection would mend it, and whose had ended; null for none. */
-function mendedBy(told: McpRefusal): { ended: Account | null } | undefined {
+function mendedBy(
+  told: McpRefusal,
+): { ended: McpAccountOwner | null } | undefined {
   switch (told.reason) {
     case "reconnect":
       return { ended: told.account };
@@ -111,51 +107,12 @@ function mendedBy(told: McpRefusal): { ended: Account | null } | undefined {
   }
 }
 
-/** The accounts of the server the person can connect that would do there. */
-async function connectable(
-  tx: Database,
-  at: NonNullable<Awaited<ReturnType<typeof askerPlace>>>,
-  told: McpRefusal,
-  serverId: string,
-): Promise<Account | undefined> {
-  const { workspaceId, userId, agentId } = at;
-  const owns = () => managesWorkspace(tx, workspaceId, userId);
-  const mayConnect: Record<Account, () => Promise<boolean>> = {
-    own: async () => true,
-    workspace: owns,
-    // As `agent.manage`: a team's member uses the account, and connects none.
-    agent: async () =>
-      (await owns()) ||
-      (await agentsHeldBy(tx, workspaceId, userId, [agentId], "manager")).has(
-        agentId,
-      ),
-  };
-  let accounts: Account[] = [];
-  if (told.reason === "reconnect") accounts = [told.account];
-  else if (told.reason === "not_connected") accounts = ["own"];
-  else {
-    const [server] = await tx
-      .select({ layers: workspaceMcpServers.connectionLayers })
-      .from(workspaceMcpServers)
-      .where(eq(workspaceMcpServers.id, serverId));
-    accounts = (["workspace", "agent"] as const).filter(
-      (layer) =>
-        (server?.layers?.includes(layer) ?? true) &&
-        (layer === "workspace" || at.agentAccount),
-    );
-  }
-  for (const account of accounts) {
-    if (await mayConnect[account]()) return account;
-  }
-  return undefined;
-}
-
 /**
- * Tells the person who asked for the turn what `told` says, once. Work an
- * account would mend waits for one, and goes on by itself once it is there:
- * who can connect it is told so, with the way there. Not for an account of
- * their own in a channel, where using it is theirs to choose each time.
- * Nobody else is written to.
+ * Tells the person who asked for the turn what `told` says, once. Work that an
+ * account would mend, and would use where it is, waits for one, and goes on by
+ * itself once it is there: who can connect it is told so, with the way there.
+ * Not for an account of their own in a channel, where using it is theirs to
+ * choose each time. Nobody else is written to.
  */
 export async function tellAsker(
   tx: Database,
@@ -174,24 +131,34 @@ export async function tellAsker(
   const mended = mendedBy(told);
   const own = mended?.ended === "own" || told.reason === "not_connected";
   let waitId: string | null = null;
-  let connects: { account: Account; again: boolean } | undefined;
+  let accounts: McpAccountOwner[] = [];
+  let says = told;
   if (
     serverId !== null &&
     to.linkId !== null &&
     mended !== undefined &&
     (direct || !own)
   ) {
-    waitId = await insertConnectionWait(tx, {
-      serverId,
-      sessionId,
-      turn,
-      requesterUserId: to.userId,
-      account: mended.ended,
-    });
-    const account = await connectable(tx, to, told, serverId);
-    if (account) connects = { account, again: mended.ended !== null };
+    const { ended } = mended;
+    const used = await accountsOfWork(tx, { sessionId, asked: to.asked });
+    accounts = (used.get(serverId) ?? []).filter(
+      (account) => ended === null || account === ended,
+    );
+    // Nobody is told to connect one of theirs that would not be used there.
+    if (told.reason === "not_connected" && !accounts.includes("own")) {
+      says = { server: told.server, reason: "no_account" };
+    }
+    if (accounts.length > 0) {
+      waitId = await insertConnectionWait(tx, {
+        serverId,
+        sessionId,
+        asked: to.asked,
+        requesterUserId: to.userId,
+        account: ended,
+      });
+    }
   }
-  const said = slackMcpRefusalSaid(locale, told);
+  const said = slackMcpRefusalSaid(locale, says);
   // What is not for the asker alone goes under the turn's answer.
   if (
     !direct &&
@@ -200,19 +167,12 @@ export async function tellAsker(
   ) {
     return;
   }
-  const body = {
-    ...said,
-    ...(connects && {
-      text: slackMcpWaitText(locale, "needed", {
-        server: told.server,
-        again: connects.again,
-      }),
-      // Once it would not go on by itself any more.
-      over: said.text,
-      connects,
-    }),
+  const body = saidToConnect(
+    { ...said, locale },
+    { server: told.server, again: mended?.ended != null },
+    await connectableBy(tx, to, accounts),
     locale,
-  };
+  );
   const row = {
     workspaceId: to.workspaceId,
     agentId: to.agentId,
@@ -222,8 +182,12 @@ export async function tellAsker(
     threadTs: to.threadTs,
     sessionId,
     sessionLinkId: to.linkId,
-    // How it stands is read by the wait it ends in (standing-rows.ts).
-    dedupeKey: `mcp_refused:${sessionId}:${turn}:${told.server}:${told.reason}${waitId === null ? "" : `:${waitId}`}`,
+    // How it stands is read by the wait it ends in (standing-rows.ts). Work
+    // that waits is told of once, in whichever of its turns it was refused.
+    dedupeKey:
+      waitId === null
+        ? `mcp_refused:${sessionId}:${turn}:${told.server}:${told.reason}`
+        : `mcp_refused:${sessionId}:${to.asked}:${told.server}:wait:${waitId}`,
   };
   const alone = {
     ...row,
