@@ -82,7 +82,12 @@ async function askedInThread(
  */
 export async function noteAccountNeed(
   tx: Database,
-  need: { sessionId: string; turn: number; serverId: string },
+  need: {
+    sessionId: string;
+    turn: number;
+    serverId: string;
+    answeredRest?: boolean;
+  },
 ): Promise<boolean> {
   const asked = await askedInThread(tx, need);
   return asked !== null && insertAccountNeed(tx, need, asked);
@@ -149,7 +154,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
       return (await serversFor(db, call)).map(({ name }) => name);
     },
 
-    note: ({ server, ...call }) =>
+    note: ({ server, answeredRest, ...call }) =>
       db.transaction(async (tx) => {
         if (await holdAttemptFence(tx, call)) return false;
         const turn = await askableTurn(tx, call);
@@ -162,6 +167,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
           sessionId: call.sessionId,
           turn,
           serverId: found.id,
+          answeredRest,
         });
         return true;
       }),

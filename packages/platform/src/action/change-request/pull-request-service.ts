@@ -40,6 +40,7 @@ import type {
   PullRequestReadable,
   PullRequestWritable,
   RepositoryReadable,
+  ReviewCommentRepliable,
 } from "../ports/capabilities.ts";
 import {
   ForgeCredentialError,
@@ -53,6 +54,7 @@ import {
   type PullRequestStore,
 } from "../ports/pull-requests.ts";
 import { scanSettingsHold } from "./merge-scan-settings.ts";
+import { readMergeStanding } from "./merge-standing.ts";
 import { createAdminClose } from "./pull-request-admin-close.ts";
 import {
   createPullRequestBodyBuilder,
@@ -81,35 +83,21 @@ const isForgeFailure = (error: unknown): boolean =>
 const doneOrNot = (error: unknown) =>
   leftUnanswered(error) ? ({ unanswered: true } as const) : {};
 
-/** What each `mergeable_state` GitHub refuses on says, as fact and without advice. */
-const MERGE_STATE_FACTS: Readonly<Record<string, string>> = {
-  dirty: "The head branch has merge conflicts with the base branch.",
-  blocked:
-    "A rule on the base branch is not met: required reviews, required status checks or required conversation resolution.",
-  behind:
-    "The head branch is behind the base branch, and the base branch requires it to be up to date.",
-  draft: "The pull request is a draft.",
-  unknown: "GitHub has not computed whether the pull request can merge.",
-};
-
 /** `details` of a `merge_blocked` refusal: who held it, GitHub's own state and the stated reason. */
 const mergeBlockedDetails = (
   pull: ForgePullRequestDetail,
-  reason: string | null,
+  reason: string,
   heldBy: "werft" | "github",
-): Record<string, unknown> => {
-  const state = pull.mergeableState ?? null;
-  return {
-    held_by: heldBy,
-    mergeable_state: state,
-    mergeable: pull.mergeable ?? null,
-    draft: pull.draft ?? null,
-    reason:
-      reason ??
-      MERGE_STATE_FACTS[state ?? ""] ??
-      "GitHub did not merge the pull request and reported no further cause.",
-  };
-};
+): Record<string, unknown> => ({
+  held_by: heldBy,
+  mergeable_state: pull.mergeableState ?? null,
+  mergeable: pull.mergeable ?? null,
+  draft: pull.draft ?? null,
+  reason,
+});
+
+/** How long a refused merge waits for all that GitHub waits for. */
+const STANDING_WITHIN_MS = 3_000;
 
 /**
  * GitHub's own refusal of the merge request: nothing was merged. After any
@@ -158,6 +146,7 @@ type PullRequestForge = PullRequestReadable &
   PullRequestWritable &
   PullRequestMergeable &
   Commentable &
+  ReviewCommentRepliable &
   RepositoryReadable;
 
 type Fields = Partial<PullRequestReceiptResult>;
@@ -843,9 +832,9 @@ export function createPullRequestService(
      * Merges a pull request of the repository, whoever opened it, on the
      * commit the caller looked at. The gate refuses before GitHub is called
      * unless the agent's settings and the workspace ceiling both have merging
-     * on. GitHub decides the rest, and its reason is what a refusal says:
-     * nothing here reads a check, bypasses a rule or sends the merge a second
-     * time.
+     * on. GitHub decides the rest, and its reason is what a refusal says, with
+     * all that it still waits for: nothing here decides on a check, bypasses a
+     * rule or sends the merge a second time.
      */
     async merge(
       actor: PushActor,
@@ -898,12 +887,41 @@ export function createPullRequestService(
           {},
           mergeBlockedDetails(before, reason, "werft"),
         );
-      const blocked = (reason: string | null, pull = before) =>
-        refuse(
+      const blocked = async (said: string | null, pull = before) => {
+        const standing = await Promise.race([
+          readMergeStanding(
+            {
+              forge,
+              gate,
+              work: { sessionId, repositoryId, ...receiptBy(actor) },
+            },
+            number,
+            pull,
+          ),
+          new Promise<null>((resolve) =>
+            setTimeout(resolve, STANDING_WITHIN_MS, null),
+          ),
+        ]);
+        const { blockers, unknown } = standing ?? {
+          blockers: [],
+          unknown: ["What GitHub waits for: it did not answer in time."],
+        };
+        const reason =
+          said ??
+          (blockers.length > 0
+            ? blockers.map(({ what }) => what).join(" ")
+            : "GitHub did not merge the pull request, and what it answers does not say why.");
+        return await refuse(
           "merge_blocked",
           {},
-          mergeBlockedDetails(pull, reason, "github"),
+          {
+            ...mergeBlockedDetails(pull, reason, "github"),
+            blockers,
+            unknown,
+            url,
+          },
         );
+      };
       const answer = async (
         merged: { sha: string | null; method: PullRequestMergeMethod | null },
         changed: boolean,
@@ -1083,15 +1101,15 @@ export function createPullRequestService(
       let comment: { id: number; url: string; created: boolean };
       await call.recheck();
       try {
-        comment = await forge.upsertComment(
-          number,
-          hidden,
-          cleanBody(
-            stripEngineSignatures(body.body),
-            forge.maxBodyLength - (hidden === null ? 0 : hidden.length + 2),
-            redact,
-          ),
+        const text = cleanBody(
+          stripEngineSignatures(body.body),
+          forge.maxBodyLength - (hidden === null ? 0 : hidden.length + 2),
+          redact,
         );
+        comment =
+          body.in_reply_to === undefined
+            ? await forge.upsertComment(number, hidden, text)
+            : await forge.replyToReviewComment(number, body.in_reply_to, text);
       } catch (error) {
         if (error instanceof GitHubGateError) {
           return await refusedByGate(error, call.refuse);

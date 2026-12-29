@@ -128,7 +128,7 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
 
 2 つのコマンドは、ダウンロードした記録とアップロードした記録の数をそれぞれ出力します。数が同じなら、migration を実行して API を起動します。
 
-[移したモデル呼び出し](/run-server/self-hosting/reference/storage#모델-호출-보관)がある設置では、バックアップと復元に 呼び出しを移した release か、それより後の release の checkout を使います。`v0.7.0` のように呼び出しを移さない release のスクリプトは `model-call-archive/` のファイルを複製しないため、復元した設置で移した日を読めません。
+[移したモデル呼び出し](/run-server/self-hosting/reference/storage#모델-호출-보관)がある設置では、バックアップと復元に呼び出しを移した release か、それより後の release の checkout を使います。`v0.7.0` のように呼び出しを移さない release の `backup.sh` も `model-call-archive/` のファイルをすべて取得します。ただし `restore.sh` は、戻したファイルの新しい version を DB に書かず legal hold もかけないため、復元した設置で移した日を読めません。
 
 API キーの取り消し、メンバーの無効化、接続の削除は記録を残しません。バックアップのあとに行ったものは、復元するとバックアップ時の状態に戻り、再び使えるようになります。復元後に確認し、必要ならもう一度取り消し、無効化、削除を行ってください。
 

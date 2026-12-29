@@ -49,6 +49,7 @@ import {
   gateFindingsOf,
   isGateIssue,
   issuesOf,
+  placeholderHelp,
 } from "./skill-repositories-data.ts";
 import {
   givenToAll,
@@ -300,8 +301,9 @@ export function skillRefusalText(
   // the rule, then its files. The server's sentence is English and the same
   // for every rule.
   const listed = issues.slice(0, ISSUES_SHOWN);
+  const findings = gateFindingsOf(listed);
   const shown = [
-    ...gateFindingsOf(listed).map((finding) => findingText(t, finding)),
+    ...findings.map((finding) => findingText(t, finding)),
     ...listed
       .filter((issue) => !isGateIssue(issue))
       .map((issue) => `${issue.path || issue.code}: ${issue.message}`),
@@ -311,6 +313,7 @@ export function skillRefusalText(
     t(known),
     shown,
     more > 0 ? t("skills.refused.moreIssues", { count: more }) : "",
+    ...placeholderHelp(t, findings),
   ]
     .filter((part) => part !== "")
     .join(" ");

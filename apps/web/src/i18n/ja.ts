@@ -41,6 +41,7 @@ import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
 import { githubDeliveriesJa } from "./github-deliveries.ts";
 import { githubUserLinkJa } from "./github-user-link.ts";
+import { googleDriveJa } from "./google-drive.ts";
 import { hiddenConversationsJa } from "./hidden-conversations.ts";
 import { homeJa } from "./home.ts";
 import { inboxJa } from "./inbox.ts";
@@ -547,6 +548,7 @@ export const ja: Record<MessageKey, string> = {
   ...githubJa,
   ...githubDeliveriesJa,
   ...githubUserLinkJa,
+  ...googleDriveJa,
   ...agentGitHubJa,
   ...agentInstructionsJa,
   ...accessLogJa,

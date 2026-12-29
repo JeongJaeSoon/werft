@@ -15,6 +15,7 @@ import { useWerft } from "@werft-ai/react";
 import { Button } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage } from "../components/auth-page.tsx";
+import { mcpServerTitle } from "../components/mcp-server-mark.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { personalMcpRefusal } from "./linked-mcp.tsx";
 import {
@@ -42,7 +43,7 @@ async function completeSignIn(
         body,
       }),
     );
-    return server.name;
+    return mcpServerTitle(server);
   }
   if (subject.kind === "person") {
     const own = await unwrap(
@@ -51,7 +52,7 @@ async function completeSignIn(
         body,
       }),
     );
-    return own.name;
+    return mcpServerTitle(own);
   }
   const answer = await unwrap(
     client.POST(
@@ -59,11 +60,10 @@ async function completeSignIn(
       { params: { path: { id: subject.id, server_id: serverId } }, body },
     ),
   );
-  return (
-    answer.servers.items.find(
-      (item) => item.server_id === serverId.toLowerCase(),
-    )?.name ?? ""
+  const connected = answer.servers.items.find(
+    (item) => item.server_id === serverId.toLowerCase(),
   );
+  return connected ? mcpServerTitle(connected) : "";
 }
 
 /**

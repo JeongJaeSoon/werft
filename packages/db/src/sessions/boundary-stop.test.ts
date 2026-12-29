@@ -4,7 +4,11 @@ import {
   TURN_SLOT_YIELDED_REASON,
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import {
+  askedInLine,
+  type SessionCatalog,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
@@ -576,6 +580,26 @@ describe("a turn stopped at a boundary", () => {
     });
     expect(next.draining).toBeUndefined();
     expect(next.input?.message).toBe(BOUNDARY_STOP_CONTINUATION_MESSAGE);
+  });
+
+  test("the turn that carries on is handed out with the language its person asked in, and is kept without it", async () => {
+    const worker = await runningTurn();
+    await db
+      .update(turns)
+      .set({ message: "예약 표에 한 줄 넣어 줘" })
+      .where(eq(turns.id, worker.turnRowId));
+    expect(await worker.ask()).toBe("requested");
+    await finalizeStopped(worker, false);
+
+    const next = await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+    expect(next.input?.message).toBe(
+      `${BOUNDARY_STOP_CONTINUATION_MESSAGE}\n\n${askedInLine("ko")}`,
+    );
+    const [, carried] = await turnsOf(worker.sessionId);
+    expect(carried?.message).toBe(BOUNDARY_STOP_CONTINUATION_MESSAGE);
   });
 
   test("the session's stream says the turn yielded, naming the turn that carries on, and says so again when that turn starts", async () => {

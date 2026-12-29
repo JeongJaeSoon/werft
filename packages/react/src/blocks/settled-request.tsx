@@ -14,10 +14,19 @@ const HOW = {
   cancelled_beside_denied: ["refused", "request.settled.cancelled"],
 } as const satisfies Record<SettledRequest["outcome"], readonly unknown[]>;
 
-/** What was picked, each question's answers together; a typed one is only named. */
+/**
+ * What was picked, each question's answers together; a typed one is only
+ * named. Of a permission, the option that lets more than the one call.
+ */
 function picked(settled: SettledRequest, typed: string): string {
-  const { request, answers } = settled;
-  if (request.kind !== "question") return "";
+  const { request, answers, choice } = settled;
+  if (request.kind !== "question") {
+    return (
+      request.confirm?.options.find(
+        ({ value, kind }) => value === choice && kind === "lasting",
+      )?.label ?? ""
+    );
+  }
   return (answers ?? [])
     .map((answer) => {
       const options = request.questions.find(

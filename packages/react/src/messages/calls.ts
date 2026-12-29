@@ -13,6 +13,7 @@ export const callsKo = {
   "code.exitCode": "종료 코드 {code}",
   "code.failed": "실패",
   "code.cut": "여기서 {characters}자가 기록에서 빠졌습니다",
+  "code.cutOf": "전체 {total}자 가운데 {characters}자가 기록에서 빠졌습니다",
   "call.tool": "도구",
   "call.took": "걸린 시간",
 } as const;
@@ -32,6 +33,7 @@ export const callsEn: Readonly<Record<CallsKey, string>> = {
   "code.exitCode": "Exit code {code}",
   "code.failed": "Failed",
   "code.cut": "{characters} characters left out of the record here",
+  "code.cutOf": "{characters} of {total} characters left out of the record",
   "call.tool": "Tool",
   "call.took": "Took",
 };
@@ -50,6 +52,7 @@ export const callsJa: Readonly<Record<CallsKey, string>> = {
   "code.exitCode": "終了コード {code}",
   "code.failed": "失敗",
   "code.cut": "ここで{characters}文字が記録から省かれています",
+  "code.cutOf": "全{total}文字のうち{characters}文字が記録から省かれています",
   "call.tool": "ツール",
   "call.took": "所要時間",
 };

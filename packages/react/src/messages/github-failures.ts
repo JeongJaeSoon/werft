@@ -60,7 +60,7 @@ export const githubFailuresKo: Messages = {
     internal_registry_address:
       "lock 파일에 이 설치 안에서만 쓰는 패키지 주소가 들어 있습니다. 에이전트에게 공개 주소로 되돌린 뒤 다시 push해 달라고 요청하세요.",
     secret_found:
-      "commit에 비밀 값으로 보이는 것이나 에이전트가 읽을 수 없는 파일이 들어 있어 push하지 않았습니다. 에이전트에게 commit에서 빼고 다시 push해 달라고 요청하세요. 이름 때문에 막은 파일은 저장소에 이미 있던 것을 옮기거나 권한만 바꿨어도 막습니다. 필요하면 사람이 직접 push할 수 있습니다.",
+      "commit에 비밀 값으로 보이는 것이나 에이전트가 읽을 수 없는 파일이 들어 있어 push하지 않았습니다. 에이전트에게 commit에서 빼고 다시 push해 달라고 요청하세요. 자리표시라면 <your-token>처럼 적어 달라고 하세요. 이름 때문에 막은 파일은 저장소에 이미 있던 것을 옮기거나 권한만 바꿨어도 막습니다. 필요하면 사람이 직접 push할 수 있습니다.",
     secret_check_unfinished:
       "commit에 비밀 값이 있는지 확인을 끝내지 못해 push하지 않았습니다. 에이전트에게 다시 push해 달라고 요청하세요.",
     unrelated_history:

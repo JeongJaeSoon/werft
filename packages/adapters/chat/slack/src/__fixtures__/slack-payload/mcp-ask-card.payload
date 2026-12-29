@@ -1,117 +1,4 @@
 {
-  "admin": {
-    "en": {
-      "blocks": [
-        {
-          "text": {
-            "text": "*Use your linear account in this thread?*\nBecause of a workspace setting, you see the answer first. Once it's posted here, everyone in the channel can see it, and so can people who can use this agent in Werft on the web.",
-            "type": "mrkdwn"
-          },
-          "type": "section"
-        },
-        {
-          "elements": [
-            {
-              "action_id": "mcp_ask.review",
-              "text": {
-                "emoji": false,
-                "text": "Review before posting",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
-            },
-            {
-              "action_id": "mcp_ask.decline",
-              "text": {
-                "emoji": false,
-                "text": "Don't",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
-            }
-          ],
-          "type": "actions"
-        }
-      ],
-      "text": "Use your linear account in this thread?\nBecause of a workspace setting, you see the answer first. Once it's posted here, everyone in the channel can see it, and so can people who can use this agent in Werft on the web."
-    },
-    "ja": {
-      "blocks": [
-        {
-          "text": {
-            "text": "*このスレッドで<@U0ASKER>さんのlinearアカウントを使いますか？*\nワークスペースの設定により、回答を先にお見せします。ここに投稿すると、チャンネルの全員が見られ、Werftのウェブでも、このエージェントを使える人が見られます。",
-            "type": "mrkdwn"
-          },
-          "type": "section"
-        },
-        {
-          "elements": [
-            {
-              "action_id": "mcp_ask.review",
-              "text": {
-                "emoji": false,
-                "text": "確認してから投稿",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
-            },
-            {
-              "action_id": "mcp_ask.decline",
-              "text": {
-                "emoji": false,
-                "text": "行わない",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
-            }
-          ],
-          "type": "actions"
-        }
-      ],
-      "text": "このスレッドで<@U0ASKER>さんのlinearアカウントを使いますか？\nワークスペースの設定により、回答を先にお見せします。ここに投稿すると、チャンネルの全員が見られ、Werftのウェブでも、このエージェントを使える人が見られます。"
-    },
-    "ko": {
-      "blocks": [
-        {
-          "text": {
-            "text": "*이 스레드에서 <@U0ASKER> 님의 linear 계정을 쓸까요?*\n워크스페이스 설정에 따라 답을 먼저 보여 드려요. 여기에 올리면 채널 사람이 모두 보고, Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다.",
-            "type": "mrkdwn"
-          },
-          "type": "section"
-        },
-        {
-          "elements": [
-            {
-              "action_id": "mcp_ask.review",
-              "text": {
-                "emoji": false,
-                "text": "검토 뒤 올리기",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
-            },
-            {
-              "action_id": "mcp_ask.decline",
-              "text": {
-                "emoji": false,
-                "text": "하지 않기",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
-            }
-          ],
-          "type": "actions"
-        }
-      ],
-      "text": "이 스레드에서 <@U0ASKER> 님의 linear 계정을 쓸까요?\n워크스페이스 설정에 따라 답을 먼저 보여 드려요. 여기에 올리면 채널 사람이 모두 보고, Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다."
-    }
-  },
   "connect": {
     "en": {
       "blocks": [
@@ -139,7 +26,7 @@
               "action_id": "mcp_ask.decline",
               "text": {
                 "emoji": false,
-                "text": "Don't",
+                "text": "Don't use it",
                 "type": "plain_text"
               },
               "type": "button",
@@ -177,7 +64,7 @@
               "action_id": "mcp_ask.decline",
               "text": {
                 "emoji": false,
-                "text": "行わない",
+                "text": "使わない",
                 "type": "plain_text"
               },
               "type": "button",
@@ -228,125 +115,12 @@
       "text": "이 일에는 <@U0ASKER> 님의 linear 계정이 필요해요.\n웹에서 계정을 연결한 뒤, 이 스레드에서 다시 부탁해 주세요."
     }
   },
-  "guest": {
-    "en": {
-      "blocks": [
-        {
-          "text": {
-            "text": "*Use your linear account in this thread?*\nThis channel has guests, so you see the answer first. Once it's posted here, everyone in the channel can see it, and so can people who can use this agent in Werft on the web.",
-            "type": "mrkdwn"
-          },
-          "type": "section"
-        },
-        {
-          "elements": [
-            {
-              "action_id": "mcp_ask.review",
-              "text": {
-                "emoji": false,
-                "text": "Review before posting",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
-            },
-            {
-              "action_id": "mcp_ask.decline",
-              "text": {
-                "emoji": false,
-                "text": "Don't",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
-            }
-          ],
-          "type": "actions"
-        }
-      ],
-      "text": "Use your linear account in this thread?\nThis channel has guests, so you see the answer first. Once it's posted here, everyone in the channel can see it, and so can people who can use this agent in Werft on the web."
-    },
-    "ja": {
-      "blocks": [
-        {
-          "text": {
-            "text": "*このスレッドで<@U0ASKER>さんのlinearアカウントを使いますか？*\nゲストがいるチャンネルなので、回答を先にお見せします。ここに投稿すると、チャンネルの全員が見られ、Werftのウェブでも、このエージェントを使える人が見られます。",
-            "type": "mrkdwn"
-          },
-          "type": "section"
-        },
-        {
-          "elements": [
-            {
-              "action_id": "mcp_ask.review",
-              "text": {
-                "emoji": false,
-                "text": "確認してから投稿",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
-            },
-            {
-              "action_id": "mcp_ask.decline",
-              "text": {
-                "emoji": false,
-                "text": "行わない",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
-            }
-          ],
-          "type": "actions"
-        }
-      ],
-      "text": "このスレッドで<@U0ASKER>さんのlinearアカウントを使いますか？\nゲストがいるチャンネルなので、回答を先にお見せします。ここに投稿すると、チャンネルの全員が見られ、Werftのウェブでも、このエージェントを使える人が見られます。"
-    },
-    "ko": {
-      "blocks": [
-        {
-          "text": {
-            "text": "*이 스레드에서 <@U0ASKER> 님의 linear 계정을 쓸까요?*\n게스트가 있는 채널이라 답을 먼저 보여 드려요. 여기에 올리면 채널 사람이 모두 보고, Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다.",
-            "type": "mrkdwn"
-          },
-          "type": "section"
-        },
-        {
-          "elements": [
-            {
-              "action_id": "mcp_ask.review",
-              "text": {
-                "emoji": false,
-                "text": "검토 뒤 올리기",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
-            },
-            {
-              "action_id": "mcp_ask.decline",
-              "text": {
-                "emoji": false,
-                "text": "하지 않기",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
-            }
-          ],
-          "type": "actions"
-        }
-      ],
-      "text": "이 스레드에서 <@U0ASKER> 님의 linear 계정을 쓸까요?\n게스트가 있는 채널이라 답을 먼저 보여 드려요. 여기에 올리면 채널 사람이 모두 보고, Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다."
-    }
-  },
   "open": {
     "en": {
       "blocks": [
         {
           "text": {
-            "text": "*Use your linear account in this thread?*\nThe answer is posted here, where everyone in the channel can see it, and so can people who can use this agent in Werft on the web. If it looks sensitive, you see it first. <https://jeongjaesoon.github.io/werft/en/agents/permissions/#slack-account-card|Learn more>",
+            "text": "*Use your linear account in this thread?*\nYou see each answer before it is posted. <https://jeongjaesoon.github.io/werft/en/agents/permissions/#slack-account-card|Learn more>",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -354,20 +128,10 @@
         {
           "elements": [
             {
-              "action_id": "mcp_ask.allow",
-              "text": {
-                "emoji": false,
-                "text": "Allow",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"allow\"}"
-            },
-            {
               "action_id": "mcp_ask.review",
               "text": {
                 "emoji": false,
-                "text": "Review before posting",
+                "text": "Use it",
                 "type": "plain_text"
               },
               "type": "button",
@@ -377,7 +141,7 @@
               "action_id": "mcp_ask.decline",
               "text": {
                 "emoji": false,
-                "text": "Don't",
+                "text": "Don't use it",
                 "type": "plain_text"
               },
               "type": "button",
@@ -387,13 +151,13 @@
           "type": "actions"
         }
       ],
-      "text": "Use your linear account in this thread?\nThe answer is posted here, where everyone in the channel can see it, and so can people who can use this agent in Werft on the web. If it looks sensitive, you see it first. <https://jeongjaesoon.github.io/werft/en/agents/permissions/#slack-account-card|Learn more>"
+      "text": "Use your linear account in this thread?\nYou see each answer before it is posted. <https://jeongjaesoon.github.io/werft/en/agents/permissions/#slack-account-card|Learn more>"
     },
     "ja": {
       "blocks": [
         {
           "text": {
-            "text": "*このスレッドで<@U0ASKER>さんのlinearアカウントを使いますか？*\n回答はここに投稿され、チャンネルの全員が見られ、Werftのウェブでも、このエージェントを使える人が見られます。機密に見える場合は、先にお見せします。<https://jeongjaesoon.github.io/werft/ja/agents/permissions/#slack-account-card|詳しく>",
+            "text": "*このスレッドで自分のlinearアカウントを使いますか？*\n回答は投稿する前にお見せします。<https://jeongjaesoon.github.io/werft/ja/agents/permissions/#slack-account-card|詳しく>",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -401,20 +165,10 @@
         {
           "elements": [
             {
-              "action_id": "mcp_ask.allow",
-              "text": {
-                "emoji": false,
-                "text": "許可",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"allow\"}"
-            },
-            {
               "action_id": "mcp_ask.review",
               "text": {
                 "emoji": false,
-                "text": "確認してから投稿",
+                "text": "使う",
                 "type": "plain_text"
               },
               "type": "button",
@@ -424,7 +178,7 @@
               "action_id": "mcp_ask.decline",
               "text": {
                 "emoji": false,
-                "text": "行わない",
+                "text": "使わない",
                 "type": "plain_text"
               },
               "type": "button",
@@ -434,13 +188,13 @@
           "type": "actions"
         }
       ],
-      "text": "このスレッドで<@U0ASKER>さんのlinearアカウントを使いますか？\n回答はここに投稿され、チャンネルの全員が見られ、Werftのウェブでも、このエージェントを使える人が見られます。機密に見える場合は、先にお見せします。<https://jeongjaesoon.github.io/werft/ja/agents/permissions/#slack-account-card|詳しく>"
+      "text": "このスレッドで自分のlinearアカウントを使いますか？\n回答は投稿する前にお見せします。<https://jeongjaesoon.github.io/werft/ja/agents/permissions/#slack-account-card|詳しく>"
     },
     "ko": {
       "blocks": [
         {
           "text": {
-            "text": "*이 스레드에서 <@U0ASKER> 님의 linear 계정을 쓸까요?*\n답은 여기에 올라가 채널 사람이 모두 보고, Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다. 민감해 보이면 먼저 보여 드려요. <https://jeongjaesoon.github.io/werft/ko/agents/permissions/#slack-account-card|자세히>",
+            "text": "*이 스레드에서 내 linear 계정을 쓸까요?*\n답은 올리기 전에 먼저 보여 드립니다. <https://jeongjaesoon.github.io/werft/ko/agents/permissions/#slack-account-card|자세히>",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -448,20 +202,10 @@
         {
           "elements": [
             {
-              "action_id": "mcp_ask.allow",
-              "text": {
-                "emoji": false,
-                "text": "허락",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"allow\"}"
-            },
-            {
               "action_id": "mcp_ask.review",
               "text": {
                 "emoji": false,
-                "text": "검토 뒤 올리기",
+                "text": "쓰기",
                 "type": "plain_text"
               },
               "type": "button",
@@ -481,120 +225,7 @@
           "type": "actions"
         }
       ],
-      "text": "이 스레드에서 <@U0ASKER> 님의 linear 계정을 쓸까요?\n답은 여기에 올라가 채널 사람이 모두 보고, Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다. 민감해 보이면 먼저 보여 드려요. <https://jeongjaesoon.github.io/werft/ko/agents/permissions/#slack-account-card|자세히>"
-    }
-  },
-  "unknown": {
-    "en": {
-      "blocks": [
-        {
-          "text": {
-            "text": "*Use your linear account in this thread?*\nI couldn't check whether this channel has guests, so you see the answer first. Once it's posted here, everyone in the channel can see it, and so can people who can use this agent in Werft on the web.",
-            "type": "mrkdwn"
-          },
-          "type": "section"
-        },
-        {
-          "elements": [
-            {
-              "action_id": "mcp_ask.review",
-              "text": {
-                "emoji": false,
-                "text": "Review before posting",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
-            },
-            {
-              "action_id": "mcp_ask.decline",
-              "text": {
-                "emoji": false,
-                "text": "Don't",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
-            }
-          ],
-          "type": "actions"
-        }
-      ],
-      "text": "Use your linear account in this thread?\nI couldn't check whether this channel has guests, so you see the answer first. Once it's posted here, everyone in the channel can see it, and so can people who can use this agent in Werft on the web."
-    },
-    "ja": {
-      "blocks": [
-        {
-          "text": {
-            "text": "*このスレッドで<@U0ASKER>さんのlinearアカウントを使いますか？*\nゲストがいるか確認できなかったため、回答を先にお見せします。ここに投稿すると、チャンネルの全員が見られ、Werftのウェブでも、このエージェントを使える人が見られます。",
-            "type": "mrkdwn"
-          },
-          "type": "section"
-        },
-        {
-          "elements": [
-            {
-              "action_id": "mcp_ask.review",
-              "text": {
-                "emoji": false,
-                "text": "確認してから投稿",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
-            },
-            {
-              "action_id": "mcp_ask.decline",
-              "text": {
-                "emoji": false,
-                "text": "行わない",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
-            }
-          ],
-          "type": "actions"
-        }
-      ],
-      "text": "このスレッドで<@U0ASKER>さんのlinearアカウントを使いますか？\nゲストがいるか確認できなかったため、回答を先にお見せします。ここに投稿すると、チャンネルの全員が見られ、Werftのウェブでも、このエージェントを使える人が見られます。"
-    },
-    "ko": {
-      "blocks": [
-        {
-          "text": {
-            "text": "*이 스레드에서 <@U0ASKER> 님의 linear 계정을 쓸까요?*\n게스트가 있는지 확인하지 못해서 답을 먼저 보여 드려요. 여기에 올리면 채널 사람이 모두 보고, Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다.",
-            "type": "mrkdwn"
-          },
-          "type": "section"
-        },
-        {
-          "elements": [
-            {
-              "action_id": "mcp_ask.review",
-              "text": {
-                "emoji": false,
-                "text": "검토 뒤 올리기",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
-            },
-            {
-              "action_id": "mcp_ask.decline",
-              "text": {
-                "emoji": false,
-                "text": "하지 않기",
-                "type": "plain_text"
-              },
-              "type": "button",
-              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
-            }
-          ],
-          "type": "actions"
-        }
-      ],
-      "text": "이 스레드에서 <@U0ASKER> 님의 linear 계정을 쓸까요?\n게스트가 있는지 확인하지 못해서 답을 먼저 보여 드려요. 여기에 올리면 채널 사람이 모두 보고, Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다."
+      "text": "이 스레드에서 내 linear 계정을 쓸까요?\n답은 올리기 전에 먼저 보여 드립니다. <https://jeongjaesoon.github.io/werft/ko/agents/permissions/#slack-account-card|자세히>"
     }
   }
 }

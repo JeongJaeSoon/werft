@@ -3,7 +3,6 @@ import {
   createPostgresChannelReadingSetting,
   createPostgresGitHubSetupSkipSetting,
   createPostgresNewAgentPackagesSetting,
-  createPostgresPersonalMcpReviewSetting,
   createPostgresPublicWebReadSetting,
   createPostgresSharedChannelsSetting,
   createPostgresWebSearchSetting,
@@ -16,7 +15,7 @@ import {
   type WorkspaceRouteDeps,
 } from "./routes/access-control/workspaces.ts";
 
-/** Workspace routes with the name and the personal-connection review, web search, public web read, new agents' packages, channel reading, shared channels, GitHub step and audit text settings in Postgres. */
+/** Workspace routes with the name and the web search, public web read, new agents' packages, channel reading, shared channels, GitHub step and audit text settings in Postgres. */
 export function registerWorkspaceRoutesOn(
   db: Database,
   router: ApiRouter,
@@ -26,7 +25,6 @@ export function registerWorkspaceRoutesOn(
     | "channelReading"
     | "githubSetupSkip"
     | "newAgentPackages"
-    | "personalMcpReview"
     | "sharedChannels"
     | "webSearch"
     | "publicWebRead"
@@ -40,7 +38,6 @@ export function registerWorkspaceRoutesOn(
     sharedChannels: createPostgresSharedChannelsSetting(db),
     githubSetupSkip: createPostgresGitHubSetupSkipSetting(db),
     newAgentPackages: createPostgresNewAgentPackagesSetting(db),
-    personalMcpReview: createPostgresPersonalMcpReviewSetting(db),
     webSearch: createPostgresWebSearchSetting(db),
     publicWebRead: createPostgresPublicWebReadSetting(db),
     workspaceName: createPostgresWorkspaceNameStore(db),

@@ -23,9 +23,9 @@ const handle = createWerftMcpServer({
       needs: {
         inChannelThread: async () => inThread,
         servers: async () => usable,
-        note: async ({ server, ...call }) => {
+        note: async ({ server, answeredRest, ...call }) => {
           if (!usable.includes(server)) return false;
-          noted.push([server, call.sessionId, call.attemptId]);
+          noted.push([server, answeredRest, call.sessionId, call.attemptId]);
           return true;
         },
       },
@@ -73,7 +73,15 @@ test("with no such server it says so", async () => {
 test("notes the one named, for this call's own session and attempt", async () => {
   const { result } = await call({ server: "calendar" });
   expect(result?.isError).toBeUndefined();
-  expect(noted).toEqual([["calendar", "session-1", "att_1"]]);
+  // Nothing else was asked for, so the turn's answer is not shown.
+  expect(noted).toEqual([["calendar", false, "session-1", "att_1"]]);
+  expect(result?.content[0]?.text).not.toMatch(/connected|calendar/);
+});
+
+test("says so when the turn's answer gives them the other part of what they asked", async () => {
+  const { result } = await call({ server: "calendar", other_part: true });
+  expect(noted).toEqual([["calendar", true, "session-1", "att_1"]]);
+  expect(result?.content[0]?.text).toContain("answer only the other part");
   expect(result?.content[0]?.text).not.toMatch(/connected|calendar/);
 });
 

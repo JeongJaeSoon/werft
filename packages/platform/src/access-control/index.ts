@@ -24,6 +24,7 @@ export {
 } from "./console-session.ts";
 export { watchReaderOf } from "./conversation-follow-ups.ts";
 export { sentIfMatchOf } from "./if-match.ts";
+export type { ReadingPolicy } from "./one-read.ts";
 export type { RoleAction } from "./permission-policy.ts";
 export {
   type AgentAuthority,

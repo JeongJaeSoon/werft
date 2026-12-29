@@ -45,11 +45,17 @@ export type AccountNeedOf = {
 /**
  * Keeps that a turn needs its requester's own account of the server, to ask
  * them once it ended: once for a turn and server. False, and nothing, for a
- * server that takes no person's account.
+ * server that takes no person's account. What the turn itself says of its
+ * answer (`answeredRest`) holds over a call of its that was only refused.
  */
 export async function insertAccountNeed(
   tx: Database,
-  need: { sessionId: string; turn: number; serverId: string },
+  need: {
+    sessionId: string;
+    turn: number;
+    serverId: string;
+    answeredRest?: boolean;
+  },
   of: AccountNeedOf,
 ): Promise<boolean> {
   const [server] = await tx
@@ -64,26 +70,31 @@ export async function insertAccountNeed(
     )
     .limit(1);
   if (server === undefined || !takesOwnAccount(server)) return false;
-  await tx
-    .insert(asks)
-    .values({
-      id: crypto.randomUUID(),
-      workspaceId: of.workspaceId,
-      agentId: of.agentId,
-      serverId: need.serverId,
-      sessionId: need.sessionId,
-      turnSequence: need.turn,
-      requesterUserId: of.requesterUserId,
-      requesterSlackUserId: of.requesterSlackUserId,
-      slackTeamId: of.teamId,
-      slackChannelId: of.channelId,
-      slackThreadTs: of.threadTs,
-      offered: [],
-      state: "needed",
-      openedAt: DB_NOW,
-      expiresAt: OPEN_UNTIL,
-    })
-    .onConflictDoNothing();
+  const { answeredRest } = need;
+  const adding = tx.insert(asks).values({
+    id: crypto.randomUUID(),
+    workspaceId: of.workspaceId,
+    agentId: of.agentId,
+    serverId: need.serverId,
+    sessionId: need.sessionId,
+    turnSequence: need.turn,
+    requesterUserId: of.requesterUserId,
+    requesterSlackUserId: of.requesterSlackUserId,
+    slackTeamId: of.teamId,
+    slackChannelId: of.channelId,
+    slackThreadTs: of.threadTs,
+    offered: [],
+    state: "needed",
+    ...(answeredRest === undefined ? {} : { answeredRest }),
+    openedAt: DB_NOW,
+    expiresAt: OPEN_UNTIL,
+  });
+  await (answeredRest === undefined
+    ? adding.onConflictDoNothing()
+    : adding.onConflictDoUpdate({
+        target: [asks.sessionId, asks.turnSequence, asks.serverId],
+        set: { answeredRest },
+      }));
   return true;
 }
 

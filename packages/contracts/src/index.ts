@@ -2,6 +2,7 @@
 export * from "./action/index.ts";
 export * from "./api/index.ts";
 export * from "./domain/api-name.ts";
+export * from "./extensions/index.ts";
 export * from "./domain/index.ts";
 export * from "./agents/index.ts";
 export * from "./access-control/index.ts";

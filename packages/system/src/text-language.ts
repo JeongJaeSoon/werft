@@ -1,10 +1,11 @@
 export type TextLanguage = "ko" | "en" | "ja";
 
-// What says nothing of the language around it: code, a link, a Slack control,
-// and a name with a path, a dot, a number or an underscore in it. A name is
-// read whole and judged after, so a long one takes no longer than its length.
+// What says nothing of the language around it: a quoted line, code, a link, a
+// Slack control, and a name with a path, a dot, a number or an underscore in
+// it. A name is read whole and judged after, so a long one takes no longer than
+// its length.
 const CODE_OR_NAME =
-  /```[\s\S]*?```|`[^`]*`|<[^<>\n]*>|https?:\/\/\S+|[\w.#@/-]+/g;
+  /^>.*$|```[\s\S]*?```|`[^`]*`|<[^<>\n]*>|https?:\/\/\S+|[\w.#@/-]+/gm;
 const NOT_A_WORD = /[^A-Za-z-]/;
 const HANGUL = /\p{Script=Hangul}+/gu;
 const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}ー]+/gu;

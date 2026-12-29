@@ -5,6 +5,7 @@ import {
 import {
   type AttachedTurnUnposted,
   OUTSIDERS_PRESENT_CODE,
+  POST_UNREVIEWED_CODE,
   THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -106,7 +107,7 @@ export async function unpostedAttachedTurns(
       SELECT ${PLACE}, o.sources_turn AS turn,
         json_build_object('id', o.id, 'end', CASE
           WHEN ${mayBeInSlack(sql.raw("o"))} THEN 'unconfirmed'
-          WHEN o.error_code = ${OUTSIDERS_PRESENT_CODE} THEN 'guest'
+          WHEN o.error_code IN (${POST_UNREVIEWED_CODE}, ${OUTSIDERS_PRESENT_CODE}) THEN 'unreviewed'
           ELSE 'failed' END) AS post
       ${LOST_POSTS}
         AND NOT ${stoppedInChannel(sql.raw("o"))}

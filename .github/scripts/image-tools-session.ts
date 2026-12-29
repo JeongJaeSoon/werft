@@ -168,6 +168,42 @@ await works(
   "npm --version && npx --version && python3 --version && pip --version && go version && command -v gofmt && make --version && gcc --version && g++ --version && curl --version && jq --version",
 );
 await works("no root", 'test "$(id -u)" != 0 && ! command -v sudo');
+// The path SESSION_TOOLS names. A script a font lacks draws as its box for a
+// missing character, the same for each.
+await files({
+  "fonts/make.py": `
+from PIL import Image, ImageDraw, ImageFont
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen.canvas import Canvas
+
+folder = "/usr/share/fonts/truetype/sarasa/"
+canvas = Canvas("/tmp/fonts.pdf")
+for weight in ("Regular", "Bold"):
+    path = f"{folder}SarasaUiJ-{weight}.ttf"
+    pdfmetrics.registerFont(TTFont(weight, path))
+    canvas.setFont(weight, 20)
+    canvas.drawString(72, 700 if weight == "Bold" else 600, "서울 매출 東京の売上 ひらがな")
+    font = ImageFont.truetype(path, 40)
+    drawn = set()
+    for letter in "서울東京のナ〇≦\\uffff":
+        image = Image.new("L", (60, 60))
+        ImageDraw.Draw(image).text((5, 5), letter, 255, font)
+        drawn.add(image.tobytes())
+    assert len(drawn) == 9,f"{weight} lacks a letter"
+canvas.save()
+`,
+});
+await works(
+  "Korean and Japanese text is embedded in a PDF and drawn in an image",
+  "python3 fonts/make.py && pdffonts /tmp/fonts.pdf && pdftotext /tmp/fonts.pdf - && rm -r fonts",
+  /Sarasa-UI-J-Regular +TrueType +\S+ +yes[\s\S]*서울 매출 東京の売上 ひらがな/,
+);
+await works(
+  "a program that asks for a Korean or Japanese font finds one",
+  "fc-list :lang=ko family && fc-list :lang=ja family",
+  /Sarasa UI J[\s\S]*Sarasa UI J/,
+);
 
 const before = await checkpoint();
 

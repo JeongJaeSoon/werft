@@ -89,14 +89,9 @@ describe("a text too long to be checked", () => {
   const scrubber = new SecretScrubber([crypto.randomUUID()]);
 
   function rig() {
-    const events: unknown[] = [];
     const asked: unknown[] = [];
     const gateway = scrubbingGateway(
       {
-        appendEvents: async (request) => {
-          events.push(request);
-          return {} as never;
-        },
         pendingControl: async () => ({}) as never,
         registerPending: async (request) => {
           asked.push(request);
@@ -105,20 +100,15 @@ describe("a text too long to be checked", () => {
       },
       scrubber,
     );
-    return { gateway, events, asked };
+    return { gateway, asked };
   }
 
-  test("is left out of an event, and the event goes on with the rest", async () => {
-    const { gateway, events } = rig();
-    await gateway.appendEvents({
-      events: [{ text: unchecked, turn: "7" }],
-    } as never);
-    expect(events).toHaveLength(1);
-    const [sent] = events as [{ events: [{ text: string; turn: string }] }];
-    expect(sent.events[0].turn).toBe("7");
-    expect(sent.events[0].text.length).toBeLessThan(500);
-    expect(sent.events[0].text).not.toBe("");
-    expect(sent.events[0].text).not.toContain("a a");
+  test("is left out of an event, and the event goes on with the rest", () => {
+    const sent = scrubber.forReader({ text: unchecked, turn: "7" });
+    expect(sent.turn).toBe("7");
+    expect(sent.text.length).toBeLessThan(500);
+    expect(sent.text).not.toBe("");
+    expect(sent.text).not.toContain("a a");
   });
 
   test("keeps a request from being asked at all", async () => {
