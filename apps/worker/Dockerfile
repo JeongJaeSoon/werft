@@ -52,11 +52,11 @@ RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
     --filter ./apps/worker \
   && bun run --filter @werft-ai/runtime-registry image:verify
 
-# What is published: deps without test sources, testkit and the demo tools
-# (scripts/image-prune.sh).
+# What is published: deps without test sources, testkit, the demo tools and
+# the other apps (scripts/image-prune.sh).
 FROM deps AS pruned
 RUN --mount=type=bind,source=scripts/image-prune.sh,target=/tmp/image-prune.sh \
-  sh /tmp/image-prune.sh --delete /app
+  sh /tmp/image-prune.sh --delete /app worker
 
 # The Python packages skill scripts import: wheels from PyPI, each pinned by
 # sha256 in python-requirements.txt, none from Debian, whose builds of them
