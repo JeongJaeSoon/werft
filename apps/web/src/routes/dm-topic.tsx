@@ -655,11 +655,7 @@ function StartedSession({
     ),
   ).length;
   return (
-    <Card
-      variant="inset"
-      data-slot="dm-session"
-      className="w-full max-w-170 bg-surface p-4"
-    >
+    <Card data-slot="dm-session" className="w-full max-w-170 gap-2 p-4">
       <Text>{t("dm.session.started", { agent: agentName })}</Text>
       <Text weight="medium" className="[overflow-wrap:anywhere]">
         {session?.title ??
