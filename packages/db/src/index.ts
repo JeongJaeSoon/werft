@@ -463,22 +463,8 @@ export {
   AUDIT_EXPORT_KEY_FILE,
   readAuditExportKey,
 } from "./sessions/audit-export-key.ts";
-export {
-  type AuditExportProgress,
-  noteAuditExportPass,
-  readAuditExportProgress,
-} from "./sessions/audit-export-status.ts";
-export {
-  AUDIT_EXPORT_TABLES,
-  type AuditExportBundle,
-  type AuditExportRow,
-  type AuditExportTable,
-  auditExportKeyMatches,
-  confirmAuditExportBundle,
-  markAuditExportBacklog,
-  pickAuditExportBundle,
-  startAuditExport,
-} from "./sessions/audit-exports.ts";
+export * from "./sessions/audit-export-status.ts";
+export * from "./sessions/audit-exports.ts";
 export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/control-unit-of-work.ts";
