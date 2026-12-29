@@ -841,14 +841,6 @@ describe("an agent's memory folder in the database", () => {
       ],
     });
     expect((await folder(agentId))[0]?.body).toBe(merged);
-    const { rows } = await client.query<{ n: number; billing: unknown }>(
-      `SELECT count(*)::int AS n,
-         max(l.sources::text) FILTER (WHERE l.sources @> '{"direct":[{"ts":"1700000000.000200"}]}') AS billing
-       FROM memory_index_lines l JOIN memory_documents d ON d.id = l.document_id WHERE d.agent_id = $1`,
-      [agentId],
-    );
-    expect(rows[0]?.n).toBe(3);
-    expect(rows[0]?.billing).not.toBeNull();
   });
 
   describe("a topic file two sessions changed", () => {

@@ -274,9 +274,6 @@ export async function memoryRowsOf(h: MemorySceneHarness, agentId: string) {
       "SELECT to_jsonb(r) AS r FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 ORDER BY d.path, r.revision",
     ),
     await rows(
-      "SELECT to_jsonb(l) AS r FROM memory_index_lines l JOIN memory_documents d ON d.id = l.document_id WHERE d.agent_id = $1 ORDER BY l.line_sha256",
-    ),
-    await rows(
       "SELECT to_jsonb(f) AS r FROM memory_harvest_refusals f WHERE f.agent_id = $1 ORDER BY f.path, f.body_sha256",
     ),
     await rows(

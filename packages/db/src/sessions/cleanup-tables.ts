@@ -56,14 +56,12 @@ export const SESSION_TABLES_ON_PURGE = {
   // Operator notice: its session ids are a JSON array, not a key.
   lost_checkpoint_notices: "keep",
   mcp_account_asks: "purge",
-  memory_candidates: "keep",
   memory_documents: "keep",
   memory_dropped_paths: "keep",
   memory_harvest_answers: "keep",
   memory_harvest_refusals: "keep",
   // The memory files themselves stay.
   memory_mounts: "purge",
-  memory_promotions: "keep",
   memory_revisions: "keep",
   message_files: "purge",
   // How many calls a session made in a day: kept with the calls, or the day's
