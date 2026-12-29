@@ -1,0 +1,14 @@
+분기 보고서
+담당은 desk-41 이고, 다음 담당은 desk-52입니다.
+The office finished the first flight of the filing efficiently. 日本語の行もあります。担当は desk-63 です。
+이름 수량
+비고
+연필 1,200 desk-74
+종이 350 다음 주
+왼쪽 단의 글이 먼저 나오고 줄이 바뀌면서 이어집니다. The left column wraps over a few lines of ordinary words so that the
+reader joins them.
+오른쪽 단은 그다음입니다. The right column comes after it with its own ordinary words.
+
+둘째 쪽입니다. Second page, with a link.
+
+

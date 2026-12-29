@@ -658,8 +658,52 @@ describe("app Dockerfiles", () => {
     expect(verify).toContain(
       "rmSync(join(nodeModules, name), { force: true, recursive: true });",
     );
-    expect(REMOVED_AFTER_INSTALL["control-host"]).toEqual([]);
     expect(REMOVED_AFTER_INSTALL["egress-proxy"]).toEqual([]);
+  });
+
+  test("the prune leaves the PDF reader what it reads text with, and no canvas", () => {
+    expect(REMOVED_AFTER_INSTALL["control-host"]).toEqual(["@napi-rs/canvas*"]);
+    const tree = mkdtempSync(join(tmpdir(), "image-prune-"));
+    try {
+      for (const name of ["pdfjs-dist", "@napi-rs"]) {
+        cpSync(
+          join(root, "node_modules", name),
+          join(tree, "node_modules", name),
+          {
+            recursive: true,
+          },
+        );
+      }
+      const prune = (mode: string) =>
+        Bun.spawnSync([
+          "sh",
+          join(root, "scripts/image-prune.sh"),
+          mode,
+          tree,
+        ]).stdout.toString();
+      expect(prune("--list")).toContain("node_modules/@napi-rs/canvas\n");
+      prune("--delete");
+      expect(prune("--list")).toBe("");
+      expect(
+        readdirSync(join(tree, "node_modules/@napi-rs")).filter((name) =>
+          name.startsWith("canvas"),
+        ),
+      ).toEqual([]);
+      const left = [
+        ...new Bun.Glob("**/*").scanSync(join(tree, "node_modules/pdfjs-dist")),
+      ];
+      expect(left.filter((path) => !path.startsWith("cmaps/")).sort()).toEqual([
+        "LICENSE",
+        "legacy/build/pdf.mjs",
+        "legacy/build/pdf.worker.mjs",
+        "package.json",
+      ]);
+      expect(readdirSync(join(tree, "node_modules/pdfjs-dist/cmaps"))).toEqual(
+        readdirSync(join(root, "node_modules/pdfjs-dist/cmaps")),
+      );
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
   });
 
   // writeGitTrailers fills the file the commit-msg hook reads; without the

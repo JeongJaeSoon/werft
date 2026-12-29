@@ -72,6 +72,11 @@
 
 - **라이선스.** `@94soon/secret-filter`는 MIT다. 전문은 이미지 안 `/app/node_modules/@94soon/secret-filter/dist/LICENSE`에 있다. 비밀 값을 찾는 규칙의 일부는 gitleaks(MIT)에서 왔고 Unicode 자료도 쓴다. 이들과 함께 묶인 구성요소의 고지는 같은 폴더의 `THIRD_PARTY_NOTICES`에 있다.
 
+### PDF.js (control-host)
+
+- **라이선스.** `pdfjs-dist`는 Apache-2.0이다. 전문은 이미지 안 `/app/node_modules/pdfjs-dist/LICENSE`에 있다. 함께 싣는 문자표(`cmaps`)는 Adobe Systems Incorporated의 것이고(BSD-3-Clause), 저작권 표시와 조건은 `/app/node_modules/pdfjs-dist/cmaps/LICENSE`에 있다.
+- **무엇.** 글을 읽는 데 쓰는 `legacy/build/pdf.mjs`, `legacy/build/pdf.worker.mjs`, `cmaps`만 싣는다. 화면을 그리는 코드, 글꼴, `@napi-rs/canvas`는 이미지에서 뺀다. 파일은 고치지 않았고, 실행할 때 메모리에서 두 곳을 바꾸어 읽는다(`apps/control-host/src/wiring/pdf-text-main.ts`).
+
 ### Claude Code 실행 파일 (worker)
 
 - **권리와 조건.** `@anthropic-ai/claude-agent-sdk@0.3.334`과 그 플랫폼 빌드가 싣는 `claude` 실행 파일은 오픈소스가 아니다. © Anthropic PBC. All rights reserved. 이용 조건은 Anthropic Commercial Terms of Service(https://www.anthropic.com/legal/commercial-terms)와 Claude Code 법률 고지(https://code.claude.com/docs/en/legal-and-compliance)를 따른다.
@@ -324,6 +329,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | parseurl | 1.3.3 | MIT | worker |
 | path-key | 3.1.1 | MIT | worker |
 | path-to-regexp | 8.4.2 | MIT | worker |
+| pdfjs-dist | 6.5.438 | Apache-2.0 | control-host |
 | pg | 8.16.3 | MIT | control-host |
 | pg-cloudflare | 1.4.0 | MIT | control-host |
 | pg-connection-string | 2.14.0 | MIT | control-host |

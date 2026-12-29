@@ -1,0 +1,21 @@
+table
+이름
+연필
+종이
+鉛筆
+Paper clips
+
+담당
+수량
+1200
+desk-41
+350
+desk-52
+80
+desk-63
+95
+desk-74
+
+Page 1
+
+

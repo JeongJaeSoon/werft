@@ -61,7 +61,7 @@ const IMAGE_ROOTS: Record<Image, readonly string[]> = {
  * image:verify) to this list.
  */
 export const REMOVED_AFTER_INSTALL: Record<Image, readonly string[]> = {
-  "control-host": [],
+  "control-host": ["@napi-rs/canvas*"],
   worker: ["@anthropic-ai/claude-agent-sdk-linux-*-musl"],
   "egress-proxy": [],
 };
@@ -678,6 +678,11 @@ function baseSection(rows: readonly Row[], base: BaseImage): string {
     "### secret-filter (control-host, worker, egress-proxy)",
     "",
     "- **라이선스.** `@94soon/secret-filter`는 MIT다. 전문은 이미지 안 `/app/node_modules/@94soon/secret-filter/dist/LICENSE`에 있다. 비밀 값을 찾는 규칙의 일부는 gitleaks(MIT)에서 왔고 Unicode 자료도 쓴다. 이들과 함께 묶인 구성요소의 고지는 같은 폴더의 `THIRD_PARTY_NOTICES`에 있다.",
+    "",
+    "### PDF.js (control-host)",
+    "",
+    "- **라이선스.** `pdfjs-dist`는 Apache-2.0이다. 전문은 이미지 안 `/app/node_modules/pdfjs-dist/LICENSE`에 있다. 함께 싣는 문자표(`cmaps`)는 Adobe Systems Incorporated의 것이고(BSD-3-Clause), 저작권 표시와 조건은 `/app/node_modules/pdfjs-dist/cmaps/LICENSE`에 있다.",
+    "- **무엇.** 글을 읽는 데 쓰는 `legacy/build/pdf.mjs`, `legacy/build/pdf.worker.mjs`, `cmaps`만 싣는다. 화면을 그리는 코드, 글꼴, `@napi-rs/canvas`는 이미지에서 뺀다. 파일은 고치지 않았고, 실행할 때 메모리에서 두 곳을 바꾸어 읽는다(`apps/control-host/src/wiring/pdf-text-main.ts`).",
   ];
   if (sdk !== undefined) {
     const embedded = CLAUDE_CODE_BUN[sdk.version] ?? UNREVIEWED;
