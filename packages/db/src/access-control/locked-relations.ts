@@ -9,11 +9,7 @@ import {
   memberTeamMembers,
   memberTeams,
 } from "../schema.ts";
-import {
-  type AgentTeamNeed,
-  agentRelationThrough,
-  type TeamKind,
-} from "./relations.ts";
+import { type AgentTeamNeed, agentRelationThrough } from "./relations.ts";
 
 type Reader = Pick<Database, "select">;
 
@@ -104,7 +100,7 @@ export async function readAgentStanding(
         ),
       )
   ).map((row) => row.teamId);
-  const { liveTeams, holding } = await liveTeamsOf(tx, {
+  const liveTeams = await liveTeamsOf(tx, {
     workspaceId,
     teamIds: [...alsoTeams, ...added, agent.managingTeamId],
     lock,
@@ -129,20 +125,13 @@ export async function readAgentStanding(
             .for("share")
         ).map((row) => row.teamId);
   const roleIn = await rolesInTeams(tx, { userId, teamIds: liveTeams, lock });
-  const published = agent.activeReleaseId !== null;
-  const through = (teamId: string, kind: TeamKind): TeamStanding[] => {
-    const role = roleIn.get(teamId);
-    const relation =
-      role === undefined ? null : agentRelationThrough(role, kind, published);
-    return relation === null ? [] : [{ teamId, relation }];
-  };
-  const teams = [
-    ...[...onAgent].sort().flatMap((id) => through(id, "staffing")),
-    ...through(
-      agent.managingTeamId,
-      holding.has(agent.managingTeamId) ? "holding" : "staffing",
-    ),
-  ];
+  const teams = [...[...onAgent].sort(), agent.managingTeamId].flatMap(
+    (teamId): TeamStanding[] => {
+      const role = roleIn.get(teamId);
+      const relation = role === undefined ? null : agentRelationThrough(role);
+      return relation === null ? [] : [{ teamId, relation }];
+    },
+  );
   return {
     relation: named ? "manager" : strongest(teams),
     named,
@@ -159,14 +148,14 @@ const strongest = (teams: readonly TeamStanding[]) =>
     null,
   );
 
-/** Those of `teamIds` not archived, read in id order, and which hold. */
+/** Those of `teamIds` not archived, read in id order. */
 export async function liveTeamsOf(
   tx: Reader,
   input: { workspaceId: string; teamIds: readonly string[]; lock: boolean },
-): Promise<{ liveTeams: Set<string>; holding: Set<string> }> {
+): Promise<Set<string>> {
   const teamIds = [...new Set(input.teamIds)].sort();
   const query = tx
-    .select({ id: memberTeams.id, holds: memberTeams.holdsUnassigned })
+    .select({ id: memberTeams.id })
     .from(memberTeams)
     .where(
       and(
@@ -178,10 +167,7 @@ export async function liveTeamsOf(
     .orderBy(asc(memberTeams.id));
   const rows =
     teamIds.length === 0 ? [] : await (input.lock ? query.for("share") : query);
-  return {
-    liveTeams: new Set(rows.map((row) => row.id)),
-    holding: new Set(rows.flatMap((row) => (row.holds ? [row.id] : []))),
-  };
+  return new Set(rows.map((row) => row.id));
 }
 
 /** The person's role in each of `teamIds` they are in now. */

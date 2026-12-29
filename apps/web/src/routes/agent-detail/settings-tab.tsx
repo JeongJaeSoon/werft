@@ -28,7 +28,7 @@ import {
   budgetWithheld,
   useAgentBudget,
 } from "./budget.tsx";
-import { AgentDangerZone } from "./delete-agent.tsx";
+import { AgentDangerZone, useCanEmergencyStop } from "./delete-agent.tsx";
 import { AgentDocker } from "./docker.tsx";
 import { AgentInstructions } from "./instructions.tsx";
 import { AgentIsolation } from "./isolation.tsx";
@@ -220,6 +220,8 @@ export function SettingsTab({
 }) {
   const { t } = useI18n();
   const budget = useAgentBudget(detail.agent.id);
+  const stops = useCanEmergencyStop(detail.agent);
+  const danger = manages || stops;
   return (
     <SectionNavLayout
       label={t("integrations.sectionNav")}
@@ -241,7 +243,7 @@ export function SettingsTab({
             ...(budgetWithheld(budget)
               ? []
               : [{ id: BUDGET_ANCHOR, label: t("agentBudget.title") }]),
-            ...(manages
+            ...(danger
               ? [{ id: "set-danger", label: t("workspace.danger") }]
               : []),
           ],
@@ -280,8 +282,12 @@ export function SettingsTab({
         />
       </TabSection>
       <AgentBudget agent={detail.agent} />
-      {manages ? (
-        <AgentDangerZone anchor="set-danger" agent={detail.agent} />
+      {danger ? (
+        <AgentDangerZone
+          anchor="set-danger"
+          agent={detail.agent}
+          manages={manages}
+        />
       ) : null}
     </SectionNavLayout>
   );

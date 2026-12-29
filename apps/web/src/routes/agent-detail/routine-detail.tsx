@@ -441,7 +441,9 @@ function RoutineView({
   // A look-around that watches other channels proposes in the home channel.
   const place = !watchesOthers ? (
     placeText(t, channelOf(routine.channel_id), routine)
-  ) : bindings.isSuccess && home === null ? (
+  ) : bindings.isSuccess &&
+    home === null &&
+    !bindings.data.hidden_private_channels ? (
     <StatusText status="wait">{t("agent.routines.place.noHome")}</StatusText>
   ) : (
     <RowLines>

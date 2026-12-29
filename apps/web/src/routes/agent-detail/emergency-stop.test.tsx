@@ -96,6 +96,52 @@ describe("긴급 정지 단추가 보이는 사람", () => {
   });
 });
 
+describe("팀 멤버의 긴급 정지", () => {
+  const teamMemberRoutes = {
+    ...agentAdminRoutes,
+    "GET /v1/auth/me": () => json(200, memberMe()),
+  };
+
+  test("위험 구역에 [긴급 정지]만 있고 삭제는 없다", async () => {
+    const { container } = renderAt(SETTINGS, {
+      ...agentServer({ actions: ["agent.emergency_stop"] }).routes,
+      ...teamMemberRoutes,
+    });
+    expect(await zoneButtons(container)).toEqual(["에이전트 긴급 정지"]);
+    expect(
+      within(container).getByRole("link", { name: "위험 구역" }),
+    ).toBeDefined();
+  });
+
+  test("멈춘 뒤에는 누가·언제·왜만 보이고 [다시 켜기]는 없다", async () => {
+    const { container } = renderAt(SETTINGS, {
+      ...agentServer({
+        actions: ["agent.emergency_stop"],
+        emergencyStop: STOPPED,
+      }).routes,
+      ...teamMemberRoutes,
+    });
+    const zone = await within(container).findByRole("region", {
+      name: "위험 구역",
+    });
+    expect(zone.textContent).toMatch(/정서윤님이 .*에 멈췄습니다/);
+    expect(within(zone).queryAllByRole("button")).toHaveLength(0);
+    expect(
+      within(container).queryAllByRole("button", { name: /다시 켜기/ }),
+    ).toHaveLength(0);
+  });
+
+  test("누를 수 있는 사람을 세 언어가 말한다", () => {
+    const hints = [
+      [agentEmergencyStopKo, "팀 멤버"],
+      [agentEmergencyStopEn, "team member"],
+      [agentEmergencyStopJa, "チームメンバー"],
+    ] as const;
+    for (const [words, who] of hints)
+      expect(words["agent.estop.noticeText"]).toContain(who);
+  });
+});
+
 describe("긴급 정지 대화상자", () => {
   test("이유가 비면 보내지 않고, 적으면 그 이유로 멈추고 멈춘 수를 알린다", async () => {
     const { container, api } = renderAt(SETTINGS, {
@@ -120,7 +166,7 @@ describe("긴급 정지 대화상자", () => {
       expect(dialog.getByText(said).closest("details")).toBeNull();
     const fold = dialog
       .getByText(
-        "세션 요청자에게는 “에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
+        "세션 요청자에게는 “에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
       )
       .closest("details");
     expect(fold?.open).toBe(false);

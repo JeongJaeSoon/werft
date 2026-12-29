@@ -99,7 +99,7 @@ function service(
         userId === PEOPLE.L[1]
           ? "manager"
           : userId === PEOPLE.L[1] || userId === PEOPLE.T[1]
-            ? "team_viewer"
+            ? "team_member"
             : null,
     },
     sessions: {

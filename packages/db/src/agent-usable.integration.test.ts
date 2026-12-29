@@ -255,7 +255,7 @@ integration("agent_usable on PostgreSQL", () => {
     // The relation read is those two predicates as one answer.
     expect({
       who,
-      inside: relationHolds("agent", decided.relation, "team_viewer"),
+      inside: relationHolds("agent", decided.relation, "team_member"),
       usable: decided.relation !== null,
     }).toEqual({
       who,

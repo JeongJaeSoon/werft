@@ -226,17 +226,6 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         { outcome: "team_not_allowed" },
         TEAM_NOT_ALLOWED,
       ],
-      [
-        `${method} users → last_manager`,
-        method,
-        users,
-        { outcome: "last_manager" },
-        error(
-          "LAST_AGENT_MANAGER",
-          "This is the agent's last manager; add another person or team first",
-          409,
-        ),
-      ],
       ...ODD.map(
         (outcome): Row => [
           `${method} users → ${outcome}`,
@@ -287,18 +276,6 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       RUN.team,
       { outcome: "team_not_allowed" },
       TEAM_NOT_ALLOWED,
-    ],
-    [
-      "setManagingTeam → team_holding",
-      "set",
-      RUN.team,
-      { outcome: "team_holding" },
-      error(
-        "FORBIDDEN",
-        "That team only holds agents that had no managing team; pick another team",
-        403,
-        { reason_code: "team_holding" },
-      ),
     ],
     [
       "setManagingTeam → team_empty (0 agents)",

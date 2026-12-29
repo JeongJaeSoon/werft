@@ -154,7 +154,10 @@ export function useSlackInstructionsHead(
   });
 }
 
-/** Channel names for the IDs, at most 50 per read; agent managers only. */
+/**
+ * Channel names for the IDs, at most 50 per read. Whoever does not manage the
+ * agent is named only the channels it is connected to.
+ */
 export function useSlackChannelNames(
   agentId: string,
   ids: readonly string[],

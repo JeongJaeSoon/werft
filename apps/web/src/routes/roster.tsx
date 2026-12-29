@@ -39,11 +39,7 @@ import {
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
-import {
-  AgentLastChange,
-  agentTeamText,
-  Dash,
-} from "../components/agent-columns.tsx";
+import { AgentLastChange, Dash } from "../components/agent-columns.tsx";
 import {
   listedAgentState,
   ROSTER_TEXT,
@@ -391,7 +387,7 @@ function RosterRow({
       <TableCell variant="numeric">
         {activeSessions(agent) || <Dash label="0" />}
       </TableCell>
-      <TableCell>{agentTeamText(t, agent)}</TableCell>
+      <TableCell>{agent.managing_team_name}</TableCell>
     </TableRow>
   );
 }
@@ -491,7 +487,7 @@ function AgentPanel({
               dash
             ),
           },
-          { label: t("roster.team"), value: agentTeamText(t, agent) },
+          { label: t("roster.team"), value: agent.managing_team_name },
           {
             label: t("roster.settings"),
             value: <AgentLastChange agent={agent} />,
