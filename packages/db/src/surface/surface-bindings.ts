@@ -23,7 +23,6 @@ import {
   inArray,
   isNull,
   notInArray,
-  or,
   sql,
 } from "drizzle-orm";
 import {
@@ -40,7 +39,7 @@ import {
   lockBindingAgents,
 } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
-import { oneRead, readEach } from "../one-read.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -50,7 +49,7 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { findBinding } from "./binding-reads.ts";
+import { findBinding, liveChannel } from "./binding-reads.ts";
 import { noteChosenChannel } from "./channel-introductions.ts";
 import {
   askChannelKind,
@@ -67,7 +66,7 @@ import {
   lockStopScope,
   stopChannelWork,
 } from "./channel-stop.ts";
-import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
+import { insertDmBindingRow } from "./dm-rows.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
 import { closeWaitingOf, removeGoneBinding } from "./gone-bindings.ts";
 import {
@@ -797,34 +796,6 @@ export function createPostgresSurfaceBindingStore(
     },
   };
 }
-
-const liveChannel = readEach(
-  async (
-    db,
-    asked: [installationId: string, channelId: string | null][],
-  ): Promise<(SurfaceBindingRecord | null)[]> => {
-    const channels = asked.flatMap(([installationId, channelId]) =>
-      UUID.test(installationId)
-        ? [channelOf(installationId.toLowerCase(), channelId)]
-        : [],
-    );
-    if (channels.length === 0) return asked.map(() => null);
-    const rows = await db
-      .select({ ...columns, listen: heardListen("surface_bindings") })
-      .from(surfaceBindings)
-      .where(or(...channels));
-    return asked.map(([installationId, channelId]) => {
-      const row = rows.find(
-        (one) =>
-          one.installationId === installationId.toLowerCase() &&
-          (channelId === null
-            ? one.channelKind === "dm"
-            : one.channelId === channelId),
-      );
-      return row ? recordOf(row) : null;
-    });
-  },
-);
 
 async function resolveSlackChannel(
   db: Database,
