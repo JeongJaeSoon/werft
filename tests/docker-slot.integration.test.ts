@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   chmodSync,
   copyFileSync,
@@ -26,6 +26,11 @@ const guest = mkdtempSync(join(tmpdir(), "docker-slot-image-"));
 afterAll(() => rmSync(guest, { force: true, recursive: true }));
 
 describe.if(enabled)("docker slot start script in a dind image", () => {
+  // Ahead of the tests' own time, which a pull would use up.
+  beforeAll(async () => {
+    await Bun.$`docker pull --quiet ${IMAGE}`.quiet();
+  }, 120_000);
+
   test("runs every command up to dockerd with only mount and dind replaced", () => {
     const file = (path: string, text = "", mode = 0o644) => {
       mkdirSync(dirname(join(guest, path)), { recursive: true });
@@ -65,8 +70,6 @@ describe.if(enabled)("docker slot start script in a dind image", () => {
       "docker",
       "run",
       "--rm",
-      // The pull's progress would fill stderr, which must stay the script's.
-      "--quiet",
       "--network",
       "none",
       "--volume",
@@ -106,7 +109,6 @@ describe.if(enabled)("docker slot start script in a dind image", () => {
       "docker",
       "run",
       "--rm",
-      "--quiet",
       "--network",
       "none",
       "--entrypoint",

@@ -622,6 +622,7 @@ export {
   SKILL_REPOSITORY_LIMITS,
   type SkillListing,
 } from "./extensions/skills/skill-repository-listing.ts";
+export * from "./extensions/ports/mcp-token-revocations.ts";
 export * from "./extensions/ports/workspace-mcp-store.ts";
 export * from "./extensions/mcp/account-choice.ts";
 export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
@@ -635,6 +636,7 @@ export {
 } from "./sessions/mcp-confirm.ts";
 export * from "./workers/mcp-egress/refusal-told.ts";
 export {
+  sameIssuer,
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";

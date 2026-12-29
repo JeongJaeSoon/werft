@@ -73,7 +73,7 @@ const REFUSALS = {
   last_owner: () =>
     new SessionServiceError(
       "LAST_OWNER",
-      "The workspace must keep at least one live owner",
+      "The workspace must keep at least one owner who can sign in",
     ),
   emergency_login: EMERGENCY_LOGIN,
   primary_owner: PRIMARY_OWNER,
@@ -195,7 +195,12 @@ export function createInviteService(deps: {
         items: page.items.map((row) => ({
           ...memberView(row),
           primary_owner: row.primaryOwner,
-          actions: memberActions(viewer, row),
+          actions: memberActions(viewer, {
+            ...row,
+            blocked: row.blockedAt !== null,
+          }),
+          blocked_at: row.blockedAt?.toISOString() ?? null,
+          token_revocations: row.tokenRevocations,
           assigned_agents: row.assignedAgents,
           teams: row.teams,
           last_active_at: row.lastActiveAt?.toISOString() ?? null,
