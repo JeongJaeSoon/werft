@@ -565,6 +565,12 @@ const ENV_LINES: Record<string, Step[]> = {
     "cat .envrc",
     "git blame $REV -- .env",
     "git checkout $REV -- app/.env",
+    "git ls-files '*docker.env'",
+    "grep KEY docker.env*",
+    "rg KEY app/worker.env.prod*",
+    "sed -n 1p server.env*",
+    "git show 'HEAD:docker.env'$X",
+    "git diff -- WORKER.env*",
     // A sample beside it changes nothing.
     "cat .env.example .env.qa",
     "cp .env.example .env.qa",

@@ -169,9 +169,9 @@ function secretFileRefusals(): string[] {
 export const RULES_SIZE = 252_000;
 
 /** What the engine writes around one rule there and beside them all, rounded up. */
-const AROUND_A_RULE = 36;
-const AROUND_A_SHELL_REFUSAL = 30;
-const BESIDE_THE_RULES = 14_000;
+const AROUND_A_RULE = 34;
+const AROUND_A_SHELL_REFUSAL = 28;
+const BESIDE_THE_RULES = 16_000;
 /** A file rule is written a second time, as a root and a pattern. */
 const AROUND_A_PATTERN = 25;
 

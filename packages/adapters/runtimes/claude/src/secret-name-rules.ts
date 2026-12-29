@@ -176,12 +176,16 @@ const COMPLETED_ENV_ASKS = [
   ...expansions.flatMap((mark) => [
     ...FILE_LINES.map((line) => `${line}${mark}*${envFile}*`),
     // `.env` itself, which no word ends.
-    ...each([`git *${mark}* `, `git *${mark}*/`], ended([envFile])),
+    ...each(
+      [" ", "/", "r"].map((before) => `git *${mark}*${before}`),
+      ended([envFile]),
+    ),
     ...each(
       [
         ...FILE_LINES,
         "git *add *",
-        ...each(TEXT_COMMANDS, [" ", "/", "=", ":", '"', "'"]),
+        ...each(TEXT_COMMANDS, [" ", "/", "=", ":", '"', "'", "r"]),
+        AFTER_CAPITAL_R,
       ],
       [`${envFile}*${mark}*`],
     ),
