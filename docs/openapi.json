@@ -33443,7 +33443,7 @@
                   "const": true
                 },
                 "package": {
-                  "description": "Only on a `fetch_package` receipt, for who sees its session: the package that was refused (a `version` of `*` is every version), and why: `known_malware` or `release_too_new`.",
+                  "description": "Only on a `fetch_package` receipt, for who sees its session: the refused package (`version` `*`: every version) and why, `known_malware` or `release_too_new`.",
                   "type": "object",
                   "properties": {
                     "registry": {
@@ -33883,7 +33883,7 @@
                 "const": true
               },
               "package": {
-                "description": "Only on a `fetch_package` receipt, for who sees its session: the package that was refused (a `version` of `*` is every version), and why: `known_malware` or `release_too_new`.",
+                "description": "Only on a `fetch_package` receipt, for who sees its session: the refused package (`version` `*`: every version) and why, `known_malware` or `release_too_new`.",
                 "type": "object",
                 "properties": {
                   "registry": {
@@ -90189,7 +90189,7 @@
                   ]
                 },
                 "updates_repository_id": {
-                  "description": "The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field.",
+                  "description": "The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field.",
                   "type": [
                     "string",
                     "null"
@@ -91345,7 +91345,7 @@
                 ]
               },
               "updates_repository_id": {
-                "description": "The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field.",
+                "description": "The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field.",
                 "type": [
                   "string",
                   "null"
@@ -91969,7 +91969,7 @@
                 ]
               },
               "updates_repository_id": {
-                "description": "The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field.",
+                "description": "The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field.",
                 "type": [
                   "string",
                   "null"
@@ -92604,7 +92604,7 @@
                 ]
               },
               "updates_repository_id": {
-                "description": "The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field.",
+                "description": "The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field.",
                 "type": [
                   "string",
                   "null"
@@ -93478,7 +93478,7 @@
                 ]
               },
               "updates_repository_id": {
-                "description": "The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field.",
+                "description": "The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field.",
                 "type": [
                   "string",
                   "null"
@@ -93719,7 +93719,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "Why the time did not run through; null while the run is open and once it ended. `channel_guests`: the routine updates a repository's packages, and its channel has a guest or someone of another organization, or whether it does could not be told; it runs again at the next time there is none. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value."
+                  "description": "Why the time did not run through; null while the run is open and once it ended. `channel_guests`: a routine that updates packages rests while its channel has, or may have, a guest or someone of another organization. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value."
                 },
                 "missed_count": {
                   "type": "integer",

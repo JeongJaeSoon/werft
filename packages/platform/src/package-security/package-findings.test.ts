@@ -278,7 +278,10 @@ describe("the lockfiles of repositories", () => {
       packages: Object.fromEntries(
         Object.entries(packages).map(([name, version]) => [
           `node_modules/${name}`,
-          { version },
+          {
+            version,
+            resolved: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`,
+          },
         ]),
       ),
     });

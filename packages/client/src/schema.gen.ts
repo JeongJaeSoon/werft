@@ -18039,7 +18039,7 @@ export interface components {
                  * @constant
                  */
                 egress_block?: true;
-                /** @description Only on a `fetch_package` receipt, for who sees its session: the package that was refused (a `version` of `*` is every version), and why: `known_malware` or `release_too_new`. */
+                /** @description Only on a `fetch_package` receipt, for who sees its session: the refused package (`version` `*`: every version) and why, `known_malware` or `release_too_new`. */
                 package?: {
                     registry: string;
                     name: string;
@@ -18149,7 +18149,7 @@ export interface components {
              * @constant
              */
             egress_block?: true;
-            /** @description Only on a `fetch_package` receipt, for who sees its session: the package that was refused (a `version` of `*` is every version), and why: `known_malware` or `release_too_new`. */
+            /** @description Only on a `fetch_package` receipt, for who sees its session: the refused package (`version` `*`: every version) and why, `known_malware` or `release_too_new`. */
             package?: {
                 registry: string;
                 name: string;
@@ -28955,7 +28955,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                 })[] | null;
-                /** @description The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field. */
+                /** @description The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field. */
                 updates_repository_id?: string | null;
                 /**
                  * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
@@ -29211,7 +29211,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                 })[] | null;
-                /** @description The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field. */
+                /** @description The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field. */
                 updates_repository_id?: string | null;
                 /**
                  * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
@@ -29346,7 +29346,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                 })[] | null;
-                /** @description The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field. */
+                /** @description The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field. */
                 updates_repository_id?: string | null;
                 /**
                  * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
@@ -29485,7 +29485,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                 })[] | null;
-                /** @description The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field. */
+                /** @description The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field. */
                 updates_repository_id?: string | null;
                 /**
                  * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
@@ -29679,7 +29679,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                 })[] | null;
-                /** @description The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field. */
+                /** @description The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field. */
                 updates_repository_id?: string | null;
                 /**
                  * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
@@ -29726,7 +29726,7 @@ export interface components {
                 scheduled_at: string;
                 /** @enum {string} */
                 state: "open" | "ended" | "skipped" | "failed";
-                /** @description Why the time did not run through; null while the run is open and once it ended. `channel_guests`: the routine updates a repository's packages, and its channel has a guest or someone of another organization, or whether it does could not be told; it runs again at the next time there is none. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value. */
+                /** @description Why the time did not run through; null while the run is open and once it ended. `channel_guests`: a routine that updates packages rests while its channel has, or may have, a guest or someone of another organization. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value. */
                 reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_manager" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "provider_refused" | "membership_unconfirmed" | "guest_instructions" | "writer_unconfirmed" | "channel_shared" | "sharing_unconfirmed" | "channel_guests" | "unchanged" | "source_unreadable" | "awaited_input" | "source_deleted") | null;
                 missed_count: number;
                 /** @description True on a run a person started with `POST /v1/routines/{id}/run`, whose `scheduled_at` is when they did. Absent from a server older than the field. */

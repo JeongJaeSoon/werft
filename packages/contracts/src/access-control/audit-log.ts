@@ -116,7 +116,7 @@ export const auditEventSchema = z
       .optional()
       .meta({
         description:
-          "Only on a `fetch_package` receipt, for who sees its session: the package that was refused (a `version` of `*` is every version), and why: `known_malware` or `release_too_new`.",
+          "Only on a `fetch_package` receipt, for who sees its session: the refused package (`version` `*`: every version) and why, `known_malware` or `release_too_new`.",
       }),
     renamed: z
       .object({ before: z.string(), after: z.string() })
@@ -179,40 +179,6 @@ export const countAuditEventsResponseSchema = z
   })
   .strict();
 
-// The export's last line; a stream that ends without it was cut short.
-export const auditExportEndSchema = z
-  .object({
-    kind: z.literal("end"),
-    rows: z.number().int().nonnegative(),
-  })
-  .strict();
-
-// Only before the first row: the workspace's earlier exports still running.
-export const auditExportWaitingSchema = z
-  .object({
-    kind: z.literal("waiting"),
-    ahead: z.number().int().positive().meta({
-      description: "How many exports of this workspace go before this one.",
-    }),
-  })
-  .strict();
-
-// An exported row carries its own position, so a cut export resumes exactly
-// after the last row it delivered.
-export const auditExportRowSchema = auditEventSchema
-  .extend({
-    cursor: opaqueCursorSchema.meta({
-      description: "Send as `cursor` to continue after this row.",
-    }),
-  })
-  .strict();
-
-export const auditExportLineSchema = z.union([
-  auditExportWaitingSchema,
-  auditExportRowSchema,
-  auditExportEndSchema,
-]);
-
 export type AuditEventKind = z.infer<typeof auditEventKindSchema>;
 export type AuditEvent = z.infer<typeof auditEventSchema>;
 export type ListAuditEventsResponse = z.infer<
@@ -221,9 +187,6 @@ export type ListAuditEventsResponse = z.infer<
 export type ListAuditActorsResponse = z.infer<
   typeof listAuditActorsResponseSchema
 >;
-export type AuditExportRow = z.infer<typeof auditExportRowSchema>;
 export type CountAuditEventsResponse = z.infer<
   typeof countAuditEventsResponseSchema
 >;
-export type AuditExportEnd = z.infer<typeof auditExportEndSchema>;
-export type AuditExportWaiting = z.infer<typeof auditExportWaitingSchema>;

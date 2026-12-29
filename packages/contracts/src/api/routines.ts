@@ -227,7 +227,7 @@ export const routineSchema = z
     sources: z.array(lookAroundSourceSchema).nullable().default(null),
     updates_repository_id: z.string().nullable().optional().meta({
       description:
-        "The repository whose packages it keeps updated; null for none, and for a caller `instructions` is null for. Absent from a server older than the field.",
+        "The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field.",
     }),
     state: z.enum(["on", "paused", "ended"]).meta({
       description:
@@ -326,7 +326,7 @@ export const routineRunSchema = z
       .nullable()
       .meta({
         description:
-          "Why the time did not run through; null while the run is open and once it ended. `channel_guests`: the routine updates a repository's packages, and its channel has a guest or someone of another organization, or whether it does could not be told; it runs again at the next time there is none. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value.",
+          "Why the time did not run through; null while the run is open and once it ended. `channel_guests`: a routine that updates packages rests while its channel has, or may have, a guest or someone of another organization. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value.",
       }),
     missed_count: z.int().min(0),
     manual: z.boolean().optional().meta({
