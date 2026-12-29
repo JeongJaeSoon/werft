@@ -182,25 +182,27 @@ describe("work decided on over a day ago is not begun", () => {
   });
 });
 
+/** Work decided on five days ago whose draft its person was shown then. */
+async function drafted(dm: Dm) {
+  const { turnId, messageId } = await askedOnWeb(dm, "1 minute");
+  await client.query(
+    "UPDATE conversation_turns SET task_draft = $2 WHERE id = $1",
+    [
+      turnId,
+      {
+        goal: "plan it",
+        doneWhen: "planned",
+        repository: null,
+        unclear: true,
+      } as never,
+    ],
+  );
+  expect(await work.effects(dm).spawn(turnId)).toBe("offered");
+  await decided(turnId, "5 days");
+  return { turnId, messageId };
+}
+
 describe("work its person was shown a draft of", () => {
-  async function drafted(dm: Dm) {
-    const { turnId, messageId } = await askedOnWeb(dm, "1 minute");
-    await client.query(
-      "UPDATE conversation_turns SET task_draft = $2 WHERE id = $1",
-      [
-        turnId,
-        {
-          goal: "plan it",
-          doneWhen: "planned",
-          repository: null,
-          unclear: true,
-        } as never,
-      ],
-    );
-    expect(await work.effects(dm).spawn(turnId)).toBe("offered");
-    await decided(turnId, "5 days");
-    return { turnId, messageId };
-  }
   async function started(dm: Dm, turnId: ConversationTurnId) {
     const { rows } = await client.query<{ body: string }>(
       "SELECT body FROM web_task_drafts WHERE turn_id = $1",
@@ -305,8 +307,9 @@ describe("the conversation is told once of what is not begun", () => {
 
   test("and not of what is in time, waits for its person, was stopped, was deleted or has begun", async () => {
     const dm = await world.person();
-    const { turnId } = await askedInSlack(dm, LATE);
+    const { ts, turnId } = await askedInSlack(dm, LATE);
     await askedInSlack(dm, IN_TIME);
+    await dm.mirrored((await drafted(dm)).messageId);
     const stopped = await askedInSlack(dm, LATE);
     await giveUpDecisions(db, sql`t.id = ${stopped.turnId}::uuid`, "agent");
     const deleted = await askedInSlack(dm, LATE);
@@ -349,8 +352,9 @@ describe("the conversation is told once of what is not begun", () => {
       await decided(each.turnId, LATE);
     }
 
-    const [asked] = [turnId];
-    await spawnInSlack(asked);
-    expect((await notices(dm)).map(({ named }) => named.length)).toEqual([1]);
+    await spawnInSlack(turnId);
+    expect((await notices(dm)).map(({ named }) => named)).toEqual([
+      [linkTo(dm, ts)],
+    ]);
   });
 });
