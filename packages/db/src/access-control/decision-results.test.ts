@@ -501,6 +501,17 @@ function expected(recorded: Cells): Cells {
       [`${team}_team_member`]: "ok",
     };
   }
+  // The emergency stop of one session was asked of its workspace, and is
+  // asked of the session, with the same people in every one.
+  const stop = "session.execution_revoke";
+  for (const agent of AGENTS) {
+    for (const by of ["key", "person"]) {
+      cells[`${agent} agent's session by a ${by}: ${stop}`] = {
+        ...cells[`workspace: ${stop}`],
+      };
+    }
+  }
+  delete cells[`workspace: ${stop}`];
   return cells;
 }
 

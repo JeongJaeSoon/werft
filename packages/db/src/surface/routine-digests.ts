@@ -299,9 +299,7 @@ export function createPostgresRoutineDigestStore(
             AND la.workspace_id = ${workspaceId}::uuid
             AND la.external_tenant = (SELECT i.team_id
               FROM slack_installations i WHERE i.id = ${installationId}::uuid)
-            AND la.external_user_id = ANY(${`{${slackUserIds.join(",")}}`}::text[])
-            -- An email kept as a name is none.
-            AND strpos(u.display_name, '@') = 0`),
+            AND la.external_user_id = ANY(${`{${slackUserIds.join(",")}}`}::text[])`),
       );
       return new Map(rows.map(({ id, name }) => [id, name]));
     },

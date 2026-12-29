@@ -456,7 +456,12 @@ describe("what the overnight digest reads", () => {
     await link("Choi", "U5");
     expect(
       await store().namesOf(world, ["U1", "U2", "U3", "U4", "U9"]),
-    ).toEqual(new Map([["U1", "Kim"]]));
+    ).toEqual(
+      new Map([
+        ["U1", "Kim"],
+        ["U4", "mail"],
+      ]),
+    );
     expect(await store().namesOf(world, [])).toEqual(new Map());
   });
 

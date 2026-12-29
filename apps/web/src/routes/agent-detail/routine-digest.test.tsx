@@ -26,7 +26,7 @@ const OFF = {
 /** The tab over a server that keeps what is saved. */
 function stage(
   first: typeof OFF = OFF,
-  over: Record<string, () => Response> = {},
+  over: Parameters<typeof renderAt>[1] = {},
   locale?: "en" | "ja",
 ) {
   let kept = first;
