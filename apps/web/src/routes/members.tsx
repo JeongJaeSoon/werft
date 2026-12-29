@@ -596,7 +596,7 @@ function MemberTable({
                 type="button"
                 variant="link"
                 size="sm"
-                className="h-auto p-0"
+                className="h-auto whitespace-normal p-0 text-left"
                 aria-label={t("members.tokens.openFor", {
                   name: member.display_name,
                 })}
@@ -608,7 +608,7 @@ function MemberTable({
                 {t("members.tokens.unconfirmed")}
               </Button>
             ) : tokens.length > 0 ? (
-              <StatusText status="run">
+              <StatusText status="run" className="whitespace-normal">
                 {t("members.tokens.revoking")}
               </StatusText>
             ) : null;
