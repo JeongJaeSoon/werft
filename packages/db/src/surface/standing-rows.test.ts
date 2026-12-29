@@ -339,7 +339,7 @@ type Scene = {
   key: () => string;
   row?: () => Parameters<typeof up>[2];
   after: () => Promise<unknown>;
-  comes: "went_on" | "over" | null;
+  comes: "went_on" | "lapsed" | "over" | null;
   /** The end may be taken back. */
   back?: true;
 };
@@ -604,6 +604,17 @@ const SCENES: [string, Scene][] = [
   [
     "a person's account awaited, whether to use it still unanswered",
     { ...everyone, after: () => account("open", "-1 minute"), comes: null },
+  ],
+  [
+    "a connection's that no work waits by, a day on",
+    {
+      tells: "tool.reconnect",
+      key: () => `mcp_refused:${sessionId}:1:linear:not_connected`,
+      row: () => ({ turn: 1 }),
+      after: () =>
+        run("UPDATE slack_outbox SET created_at = now() - interval '25 hours'"),
+      comes: "lapsed",
+    },
   ],
   [
     "a wait's, over",

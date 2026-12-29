@@ -93,10 +93,7 @@ export function createAccountNoticeService({
         throw NOT_FOUND();
       }
       const kept = choice === "use" ? "review" : choice;
-      if (
-        !ask.offered.includes(kept) ||
-        !(await asks.choose({ id, choice: kept }))
-      ) {
+      if (!(await asks.choose({ id, choice: kept }))) {
         throw new SessionServiceError(
           "REQUEST_EXPIRED",
           "The question is already answered, or takes no answer any more",

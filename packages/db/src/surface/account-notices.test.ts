@@ -242,12 +242,22 @@ test("each is there once, with what it needs of its person, and not in another's
 });
 
 test("two asked in one thread each have their own", async () => {
-  const shared = await session(JUN);
-  await agentStopped(shared);
-  const id = await asked(shared, true);
+  const answers = await session(JUN);
+  await agentStopped(answers);
+  const id = await asked(answers, true);
   await run("UPDATE mcp_account_asks SET requester_user_id = $1", [MINJI]);
-  expect(await listed(MINJI)).toMatchObject([{ id, need: "choose" }]);
-  expect(await listed(JUN)).toMatchObject([{ need: "reconnect" }]);
+  expect(await listed()).toMatchObject([{ id, need: "choose" }]);
+  const waits = await session();
+  await agentStopped(waits);
+  await asked(waits, true);
+  await run(
+    "UPDATE mcp_account_asks SET requester_user_id = $1 WHERE session_id = $2",
+    [JUN, waits],
+  );
+  expect(await listed()).toMatchObject([
+    { id },
+    { sessionId: waits, need: "reconnect" },
+  ]);
 });
 
 test("one who can connect the agent's account is given the way", async () => {
