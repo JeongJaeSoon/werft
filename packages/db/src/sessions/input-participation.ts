@@ -213,6 +213,19 @@ export function originOf(
   return read;
 }
 
+/** What a stop refuses the input for, with the session's row held. */
+export async function inputStopped(
+  tx: Database,
+  participation: SessionInputParticipation,
+  sessionId: string,
+  from: InputFrom,
+): Promise<"emergency_stopped" | "conflict" | null> {
+  if (await participation.sessionHeld(tx, sessionId)) {
+    return "emergency_stopped";
+  }
+  return (await participation.goesOnStopped(tx, from)) ? "conflict" : null;
+}
+
 const NEEDS_SURFACE =
   "an input from a surface needs that surface's part in the acceptance";
 
