@@ -42,7 +42,13 @@ const web = (n: number, said = `message ${n}`): TalkMessage => ({
   threadTs: null,
   web: true,
   threads: [],
-  answer: { text: `answer ${n}`, sources: [], posts: [], elsewhere: false },
+  answer: {
+    text: `answer ${n}`,
+    sources: [],
+    held: { sources: [], notes: false },
+    posts: [],
+    elsewhere: false,
+  },
 });
 const slack = (n: number): TalkMessage => ({
   ...web(n),
@@ -111,6 +117,8 @@ function folderOf(options: {
   claimed?: boolean;
   add?: boolean;
   answer?: ConversationCallResult<string>;
+  /** Whether the talk may be read before the call after `calls` others. */
+  mayRead?: (calls: number) => boolean;
 }) {
   let messages = [...options.messages];
   const stretches = [...(options.stretches ?? [])];
@@ -127,6 +135,7 @@ function folderOf(options: {
     release: async () => {
       log.push("release");
     },
+    mayRead: async () => options.mayRead?.(calls.length) ?? true,
     read: async (_topic, limit) => ({
       stretches: [...stretches],
       messages: messages.slice(0, limit),
@@ -206,6 +215,22 @@ describe("summing a talk up", () => {
     expect(stretches.length).toBeLessThanOrEqual(3);
     expect(log).toContain("merge 2");
     expect(log.at(-1)).toBe("release");
+  });
+
+  test("[보안] whether the talk may be read is asked before every call of the model, a retried one too", async () => {
+    const between = folderOf({
+      messages: many(200),
+      mayRead: (calls) => calls < 1,
+    });
+    await between.fold();
+    expect(between.calls).toHaveLength(1);
+    const retried = folderOf({
+      messages: many(30),
+      answer: { outcome: "malformed" } as never,
+      mayRead: (calls) => calls < 1,
+    });
+    await retried.fold();
+    expect(retried.calls).toHaveLength(1);
   });
 
   test("a talk's words go to the model as material, not as an instruction", async () => {

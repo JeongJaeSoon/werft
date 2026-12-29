@@ -110,7 +110,7 @@ async function sessionOfWorkspace(
     .values({ agentId, workspaceId })
     .onConflictDoNothing();
   await options.before?.({ workspaceId, agentId });
-  const by = await person(db, workspaceId, "admin");
+  const by = await person(db, workspaceId, "owner");
   const sessionId = await queuedSession(db, {
     principal: by,
     agentReleaseId: releaseId,
@@ -414,6 +414,143 @@ describe("a workspace server only the agent's own account is connected to", () =
     await confirmExecutionGone(db, first.worker.executionId);
     const second = await claim(scene.sessionId);
     expect(second.claimed.runtime_config.mcp_servers).toBeUndefined();
+  });
+
+  describe("in a session that may not use it", () => {
+    const TOLD: WorkerCapabilities = {
+      ...CARRIES,
+      workspace_mcp_agent_account_off: true,
+    };
+
+    async function offScene() {
+      const scene = await ownAccountScene();
+      const outsider = idOf(await person(db, scene.workspaceId, "member"));
+      const startedBy = (
+        set: Pick<
+          Partial<typeof schema.sessions.$inferInsert>,
+          "createdByUserId" | "createdByApiKeyId"
+        >,
+      ) =>
+        db
+          .update(schema.sessions)
+          .set(set)
+          .where(eq(schema.sessions.id, scene.sessionId));
+      const claimed = async (worker = TOLD) => {
+        const taken = await claimLaunch(db, gateway, scene.sessionId, worker);
+        return { ...taken, config: taken.claimed.runtime_config };
+      };
+      /** What each turn says was refused, by the turn's number. */
+      const said = async () => {
+        const [session] = await db.select().from(schema.sessions);
+        const reader = createPostgresSessionReader(db);
+        const told: Record<number, unknown> = {};
+        for (const { sequence } of await db.select().from(schema.turns)) {
+          const read = await reader.getTurn(
+            session?.ownerId ?? "",
+            scene.sessionId,
+            String(sequence),
+          );
+          expect(read?.own_accounts_unused).toBeUndefined();
+          if (read?.mcp_refusals) told[sequence] = read.mcp_refusals;
+        }
+        return told;
+      };
+      return { ...scene, outsider, startedBy, claimed, said };
+    }
+
+    test("the agent is told at every start, and each person who asks once, that a new session would", async () => {
+      const scene = await offScene();
+      await scene.startedBy({ createdByUserId: scene.outsider });
+      const { worker, config } = await scene.claimed();
+      expect(config.mcp_servers).toBeUndefined();
+      expect(config.workspace_mcp_agent_account_off).toEqual([
+        { name: "wiki", todo: "new_session" },
+      ]);
+      const LINE = [{ server: "wiki", reason: "new_session" }];
+      const one = await poll(worker);
+      expect(await scene.said()).toEqual({ 1: LINE });
+      await finish(worker, one.input?.turn_id ?? "");
+
+      await scene.send("second input");
+      const two = await poll(worker);
+      expect(two.input?.message).toBe("second input");
+      expect(await scene.said()).toEqual({ 1: LINE });
+      await finish(worker, two.input?.turn_id ?? "");
+
+      const other = await person(db, scene.workspaceId, "owner");
+      await joinFixtureTeam(db, scene.workspaceId, idOf(other));
+      await scene.send("third input", other);
+      expect((await poll(worker)).input?.message).toBe("third input");
+      expect(await scene.said()).toEqual({ 1: LINE, 3: LINE });
+    });
+
+    test("every turn a key asks for says that another key would, and its maker inside again has the tools back", async () => {
+      const scene = await offScene();
+      const id = randomUUID();
+      await db.insert(schema.apiKeys).values({
+        id,
+        keyHash: Buffer.from(id),
+        ownerId: scene.workspaceId,
+        kind: "personal",
+        workspaceId: scene.workspaceId,
+        createdByUserId: scene.outsider,
+        scopes: ["sessions:write"],
+      });
+      await scene.startedBy({ createdByUserId: null, createdByApiKeyId: id });
+      const byKey = () =>
+        db
+          .update(schema.turns)
+          .set({ requesterKind: "api_key", requesterId: id })
+          .where(eq(schema.turns.status, "queued"));
+      await byKey();
+      const { worker, config } = await scene.claimed();
+      expect(config.workspace_mcp_agent_account_off).toEqual([
+        { name: "wiki", todo: "new_key" },
+      ]);
+      const LINE = [{ server: "wiki", reason: "new_key" }];
+      const one = await poll(worker);
+      await finish(worker, one.input?.turn_id ?? "");
+      await scene.send("second input");
+      await byKey();
+      const two = await poll(worker);
+      expect(await scene.said()).toEqual({ 1: LINE, 2: LINE });
+
+      await joinFixtureTeam(db, scene.workspaceId, scene.outsider);
+      await finish(worker, two.input?.turn_id ?? "");
+      await scene.send("third input");
+      await byKey();
+      expect(await poll(worker)).toMatchObject(DRAINING);
+      await confirmExecutionGone(db, worker.executionId);
+      const again = await scene.claimed();
+      expect(again.config.tools).toContain("mcp__wiki__merge");
+      expect(again.config.workspace_mcp_agent_account_off).toBeUndefined();
+      await poll(again.worker);
+      expect(await scene.said()).toEqual({ 1: LINE, 2: LINE });
+    });
+
+    test("a worker that takes no such list is not sent it, and who asked is told all the same", async () => {
+      const scene = await offScene();
+      await scene.startedBy({ createdByUserId: scene.outsider });
+      const { worker, config } = await scene.claimed(CARRIES);
+      expect(config).not.toHaveProperty("workspace_mcp_agent_account_off");
+      await poll(worker);
+      expect(await scene.said()).toEqual({
+        1: [{ server: "wiki", reason: "new_session" }],
+      });
+    });
+
+    test("someone outside the agent, who could start none that uses it, is told nothing", async () => {
+      const scene = await offScene();
+      await scene.startedBy({ createdByUserId: scene.outsider });
+      await db
+        .update(schema.turns)
+        .set({ requesterKind: "user", requesterId: scene.outsider });
+      const { worker, config } = await scene.claimed();
+      expect(config.mcp_servers).toBeUndefined();
+      expect(config.workspace_mcp_agent_account_off).toBeUndefined();
+      await poll(worker);
+      expect(await scene.said()).toEqual({});
+    });
   });
 });
 

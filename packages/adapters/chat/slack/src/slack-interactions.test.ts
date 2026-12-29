@@ -30,7 +30,7 @@ import {
   type McpAccountAskForPress,
   type RoutineProposalStartResult,
   SessionServiceError,
-  type SurfaceAiLabel,
+  type SurfaceCardClaim,
   type SurfacePostedCardKey,
   type SurfaceProgressLink,
   type SurfacePromptCard,
@@ -40,7 +40,11 @@ import {
   createSlackInteractionService,
   type SlackInteractionDeps,
 } from "./slack-interactions.ts";
-import { SLACK_PROMPT_MESSAGES, slackPromptMessage } from "./slack-prompts.ts";
+import {
+  SLACK_PROMPT_MESSAGES,
+  slackOwnershipLostNotice,
+  slackPromptMessage,
+} from "./slack-prompts.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalMessage } from "./slack-routine-proposal.ts";
 import type { startFreshPressNotice } from "./slack-stopped-work.ts";
@@ -130,12 +134,14 @@ let channelLeft: boolean;
 let posted: SurfacePromptCard["display"] | null | undefined;
 let postedScope: SurfacePromptCard["conversationScope"];
 let postedShared: boolean | undefined;
+// What the card last looked up asks: the one a press then has redrawn.
+let pressedCard: SurfacePostedCardKey | null;
 // The request the Home tab's card reader finds in the thread.
 let homeAsks: AskedRequest | null;
 
 beforeEach(() => {
   calls = [];
-  role = "admin";
+  role = "owner";
   answerError = null;
   continueError = null;
   sessionNow = { admission_state: "active" };
@@ -155,7 +161,8 @@ beforeEach(() => {
   proposalStart = "started";
   routineProposalStart = "started";
   routinePause = "paused";
-  dockerBlock = { result: "blocked", name: "Mina" };
+  pressedCard = null;
+  dockerBlock = { result: "blocked" };
   routineResume = "resumed";
   lookBackStop = "stopped";
   waitTurnOff = "turned_off";
@@ -253,14 +260,75 @@ function displayFor(requestId: string): SurfacePromptCard["display"] {
   };
 }
 
+/** The card's request as the store reads it, for a press and for a redraw. */
+function cardAsStored(requestId: string): SurfacePromptCard | null {
+  if (posted === undefined) return null;
+  const display = posted ?? displayFor(requestId);
+  return {
+    // The card's language, not the presser's ("en"): it was posted so.
+    locale: "ja",
+    linkUrl: "https://console.example/sessions/x",
+    decidedVia: display.decidedByUserId === null ? null : "slack",
+    deciderSlackUserId: display.decidedByUserId === USER ? LINKED : null,
+    display,
+    ...(postedShared === undefined ? {} : { sessionShared: postedShared }),
+    ...(postedScope === undefined ? {} : { conversationScope: postedScope }),
+  };
+}
+
+/** The pressed card's outbox row: a request's card, or a cut-off turn's notice. */
+function claimed(): Omit<SurfaceCardClaim, "channelId" | "messageTs"> {
+  const [key, row] =
+    pressedCard?.kind === "turn"
+      ? [
+          `failure:${LINK}:${pressedCard.turnId}`,
+          {
+            kind: "failure_notice" as const,
+            body: {
+              ...slackOwnershipLostNotice({
+                locale: "en",
+                sessionId: SESSION,
+                turnId: pressedCard.turnId,
+                reason: "worker_gone",
+                linkUrl: `https://console.example/sessions/${SESSION}`,
+              }),
+              locale: "en" as const,
+            },
+          },
+        ]
+      : [
+          pressedCard?.kind === "push"
+            ? `push:${LINK}:${pressedCard.pushRequestId}`
+            : `prompt:${LINK}:${pressedCard?.requestId}`,
+          {
+            kind: "input_notice" as const,
+            body: { text: "asked", blocks: asked, locale: "ja" as const },
+          },
+        ];
+  return {
+    id: crypto.randomUUID(),
+    claimToken: crypto.randomUUID(),
+    workspaceId: WORKSPACE,
+    appId: SLACK_APP,
+    sessionId: SESSION,
+    dedupeKey: key,
+    ...row,
+    surfaceUserId: null,
+    rendered: "open",
+    uncertainRev: 0,
+    uncertain: false,
+    inherited: false,
+    attempts: 0,
+    ...(postedScope === undefined ? {} : { conversationScope: postedScope }),
+  };
+}
+
 const record =
   (method: string, result: unknown = undefined) =>
   async (...args: unknown[]) => {
     calls.push({ method, args });
     return result;
   };
-// What the store reads for a redrawn notice's AI line; null under `off`.
-let aiLabel: SurfaceAiLabel | null = null;
 const called = (method: string) => calls.filter((c) => c.method === method);
 
 const identity: IdentityReader = {
@@ -300,8 +368,7 @@ function deps(): SlackInteractionDeps {
     agents: {
       agentOf: async () => AGENT,
       agentOfRelease: async () => null,
-      isAdmin: async () => false,
-      isInside: async () => true,
+      relationTo: async () => "team_member",
     },
     decisions: {
       record: async (entry) => {
@@ -553,39 +620,38 @@ function deps(): SlackInteractionDeps {
     botToken: async () => "xoxb-fixture",
     outbox: {
       progressLink: async (sessionId) => progressLinks[sessionId] ?? null,
-      postedCard: async (input) =>
-        postedCards.find(
-          (row) =>
-            row.sessionId === input.sessionId &&
-            row.channelId === input.channelId &&
-            row.slackTs === input.messageTs &&
-            (row.card === undefined || Bun.deepEquals(row.card, input.card)) &&
-            // The store keeps "earlier" to the pressing agent's rows.
-            (row.link !== "earlier" || input.agentId === AGENT),
-        )?.link ?? null,
-      aiLabelFor: async (input) => {
-        calls.push({ method: "aiLabel", args: [input] });
-        return aiLabel;
+      postedCard: async (input) => {
+        pressedCard = input.card;
+        return (
+          postedCards.find(
+            (row) =>
+              row.sessionId === input.sessionId &&
+              row.channelId === input.channelId &&
+              row.slackTs === input.messageTs &&
+              (row.card === undefined ||
+                Bun.deepEquals(row.card, input.card)) &&
+              // The store keeps "earlier" to the pressing agent's rows.
+              (row.link !== "earlier" || input.agentId === AGENT),
+          )?.link ?? null
+        );
       },
-      promptCard: async (input) => {
-        calls.push({ method: "card", args: [input] });
-        if (posted === undefined) return null;
-        const display = posted ?? displayFor(input.requestId);
-        return {
-          // The card's language, not the presser's ("en"): it was posted so.
-          locale: "ja",
-          linkUrl: "https://console.example/sessions/x",
-          decidedVia: display.decidedByUserId === null ? null : "slack",
-          deciderSlackUserId: display.decidedByUserId === USER ? LINKED : null,
-          display,
-          ...(postedShared === undefined
-            ? {}
-            : { sessionShared: postedShared }),
-          ...(postedScope === undefined
-            ? {}
-            : { conversationScope: postedScope }),
-        };
-      },
+      promptCard: async (input) => cardAsStored(input.requestId),
+      cards: {
+        markDueAt: async (only: unknown) => {
+          calls.push({ method: "settle", args: [only] });
+          return posted !== undefined && pressedCard !== null;
+        },
+        claim: async ({ only }: { only: unknown }) => [
+          { ...claimed(), ...(only as object) },
+        ],
+        card: async ({ dedupeKey }: SurfaceCardClaim) =>
+          cardAsStored(dedupeKey.split(":")[2] ?? ""),
+        standing: async () => ({ standing: "went_on" }),
+        beginSend: async () => NOW,
+        finish: async () => true,
+        skip: async () => true,
+        abandon: async () => true,
+      } as never,
       readerLocale: async () => presserLocale,
     },
     agentName: async () => "Payments Agent",
@@ -713,12 +779,9 @@ describe("Slack interactions", () => {
       channelId: CHANNEL,
     });
     // Redrawn from the stored request, not from the pressed message.
-    expect(called("card")[0]?.args[0]).toEqual({
-      sessionId: SESSION,
-      requestId: "toolu_1",
-      channelId: CHANNEL,
-      messageTs: CARD_TS,
-    });
+    expect(called("settle").map((call) => call.args[0])).toEqual([
+      { channelId: CHANNEL, messageTs: CARD_TS },
+    ]);
     const update = called("update")[0]?.args[1] as {
       ts: string;
       blocks: { type: string; elements: { text: string }[] }[];
@@ -807,8 +870,6 @@ describe("Slack interactions", () => {
                 appId: APP,
               },
             ]),
-          // The pressed message is its direct message: its own address has it.
-          answered: () => Promise.resolve(CARD_TS),
         },
         inbox: {
           record: (row) => {
@@ -817,11 +878,7 @@ describe("Slack interactions", () => {
           },
         },
         answer: unasked,
-        slack: {
-          channelKind: unasked,
-          openDirectMessage: unasked,
-          deleteMessage: unasked,
-        },
+        slack: { channelKind: unasked },
       },
     }).receive({
       agentId: AGENT,
@@ -859,7 +916,7 @@ describe("Slack interactions", () => {
       }),
     );
     expect(outcome).toMatchObject({ result: "answered" });
-    expect(called("card")).toHaveLength(1);
+    expect(called("settle")).toHaveLength(1);
     expect(called("update")).toEqual([]);
   });
 
@@ -956,11 +1013,14 @@ describe("Slack interactions", () => {
           await slow(1000);
           return "en";
         },
-        promptCard: async (input) => {
-          calls.push({ method: "card", args: [input] });
-          await slow(1000);
-          return null;
-        },
+        cards: {
+          ...base.outbox.cards,
+          card: async () => {
+            calls.push({ method: "card", args: [] });
+            await slow(1000);
+            return null;
+          },
+        } as never,
       },
     });
     const body = press(SLACK_INTERACTION_ACTIONS.permissionAllow, {
@@ -1441,10 +1501,6 @@ describe("Slack interactions", () => {
       blocks: unknown[];
     };
     expect(update.ts).toBe(CARD_TS);
-    expect(called("card")[0]?.args[0]).toMatchObject({
-      requestId: "q_1",
-      messageTs: CARD_TS,
-    });
     // The typed answer was the presser's to see; the thread sees that one was given.
     expect(JSON.stringify(update)).not.toContain("MySQL");
     // The question stays whole, and says that it was answered in words.
@@ -1769,11 +1825,12 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     });
     const shown = JSON.stringify(drawn.blocks);
     expect(shown).not.toContain(SLACK_INTERACTION_ACTIONS.turnContinue);
-    expect(shown).toContain("Continuing from the last save point");
-    expect(shown).toContain(`/sessions/${SESSION}`);
+    expect(shown).toContain("The turn was cut off.");
+    expect(shown).toContain("Carrying on with it");
   });
 
-  test("a press on a gone worker's notice redraws it with that notice's own words, by the reason its button carries", async () => {
+  // A button an earlier release put up carries why its turn was cut off.
+  test("a press of an earlier release's button goes on from its turn as any", async () => {
     const outcome = await send(
       press(SLACK_INTERACTION_ACTIONS.turnContinue, {
         s: SESSION,
@@ -1786,38 +1843,6 @@ describe("the continue button on the notice of a turn its worker's lost lease en
       SESSION,
       { turnId: 3 },
     ]);
-    const drawn = called("update")[0]?.args[1] as {
-      text: string;
-      blocks: unknown[];
-    };
-    expect(drawn.text).toBe(
-      "The turn was cut off. Work done after the last save may still be there.",
-    );
-    const shown = JSON.stringify(drawn.blocks);
-    expect(shown).toContain("The turn was cut off.");
-    expect(shown).toContain("Continuing from the last save point");
-    expect(shown).not.toContain(SLACK_INTERACTION_ACTIONS.turnContinue);
-  });
-
-  test("the redrawn notice names who asked under rollout `on`, and no one without", async () => {
-    await send(pressContinue("3"));
-    aiLabel = { requestedBy: "Ada" };
-    await send(pressContinue("3"));
-    aiLabel = null;
-    expect(called("aiLabel")[0]?.args).toEqual([
-      { agentId: AGENT, sessionId: SESSION, turnId: 3 },
-    ]);
-    const [off, on] = called("update").map(
-      (call) => call.args[1] as { text: string; blocks: unknown[] },
-    );
-    expect(JSON.stringify(off)).not.toContain("Werft");
-    expect(on?.blocks.at(-1)).toEqual({
-      type: "context",
-      elements: [
-        { type: "plain_text", text: "Requested by Ada", emoji: false },
-      ],
-    });
-    expect(on?.text).toBe(off?.text as string);
   });
 
   test("pressed again, the same turn is asked for again and the store answers it once", async () => {
@@ -2212,7 +2237,7 @@ describe("the [Turn off] button on a wait's line", () => {
 });
 
 describe("the [Block] button on a docker notice", () => {
-  test("a press blocks once for the presser and leaves the line without buttons", async () => {
+  test("a press blocks once for the presser and has the notice redrawn", async () => {
     const outcome = await send(press("docker.block", { a: AGENT }));
     expect((outcome as { result: string }).result).toBe("docker:blocked");
     expect(called("docker_block").map((c) => c.args[0])).toEqual([
@@ -2223,10 +2248,10 @@ describe("the [Block] button on a docker notice", () => {
         slackUserId: LINKED,
       },
     ]);
-    expect(settledText()).toBe("Mina blocked Docker");
-    expect(JSON.stringify(called("update")[0]?.args)).not.toContain(
-      '"actions"',
-    );
+    expect(called("settle").map((call) => call.args[0])).toEqual([
+      { channelId: CHANNEL, messageTs: CARD_TS },
+    ]);
+    expect(called("ephemeral")).toEqual([]);
   });
 
   test.each([

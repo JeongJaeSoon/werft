@@ -78,7 +78,7 @@ export async function toldPerson(
   db: Database,
   world: AskingWorld,
   kind: SlackUserKind,
-  role: WorkspaceRole = "admin",
+  role: WorkspaceRole = "owner",
 ): Promise<Caller> {
   const caller = await person(db, world.workspaceId, role);
   const userId = idOf(caller);

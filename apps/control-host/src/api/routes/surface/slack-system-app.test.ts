@@ -156,7 +156,7 @@ async function world(options: { configToken?: boolean; team?: string } = {}) {
   }
   async function person(
     workspaceId: string,
-    role: "admin" | "member",
+    role: "owner" | "member",
     linked = true,
   ): Promise<Person> {
     const id = randomUUID();
@@ -200,7 +200,7 @@ async function world(options: { configToken?: boolean; team?: string } = {}) {
   }
 
   const workspaceId = await newWorkspace();
-  const admin = await person(workspaceId, "admin");
+  const admin = await person(workspaceId, "owner");
   const member = await person(workspaceId, "member");
   const caller = (of: Person, workspace = workspaceId) =>
     callerFor(
@@ -208,8 +208,8 @@ async function world(options: { configToken?: boolean; team?: string } = {}) {
         kind: "user",
         id: of.id,
         workspace_id: workspace,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),
@@ -333,7 +333,7 @@ async function world(options: { configToken?: boolean; team?: string } = {}) {
         ),
     /** Another owner, who is the primary owner. */
     async primaryOwner(linked = true) {
-      const owner = await person(workspaceId, "admin", linked);
+      const owner = await person(workspaceId, "owner", linked);
       await db
         .update(workspaces)
         .set({ primaryOwnerUserId: owner.id })
@@ -616,7 +616,7 @@ describe("installing it", () => {
 describe("who may", () => {
   test("an owner signed in to that workspace's console, and nobody else", async () => {
     await using w = await world();
-    const stranger = await w.person(await w.newWorkspace(), "admin");
+    const stranger = await w.person(await w.newWorkspace(), "owner");
     const calls: [string, string, unknown?][] = [
       ["GET", w.base],
       ["POST", `${w.base}/install`, {}],
@@ -656,7 +656,7 @@ describe("who may", () => {
   test("an install by someone no longer an owner as it ends keeps nothing", async () => {
     await using w = await world();
     // A workspace keeps an owner.
-    await w.person(w.workspaceId, "admin");
+    await w.person(w.workspaceId, "owner");
     const back = await w.approve();
     w.slack.holds.set("auth.test", () => w.demote(w.admin));
     const response = await w.complete(back);
@@ -683,7 +683,7 @@ describe("who may", () => {
   test("a disconnect by someone no longer an owner as it is written changes nothing", async () => {
     await using w = await world();
     await w.install();
-    const other = await w.person(w.workspaceId, "admin");
+    const other = await w.person(w.workspaceId, "owner");
     await w.demote(other);
     expect(
       await createPostgresSlackSystemAppStore(db, key).disconnect({
@@ -713,7 +713,7 @@ describe("what comes back from Slack", () => {
       await reasonOf(await w.complete({ state: "made-up", code: "anything" })),
     ).toEqual(invalid("not_found"));
 
-    const other = await w.person(w.workspaceId, "admin");
+    const other = await w.person(w.workspaceId, "owner");
     const taken = await w.approve();
     expect(await reasonOf(await w.complete(taken, other))).toEqual(
       invalid("actor"),
@@ -1099,7 +1099,7 @@ describe("the app's last notice", () => {
 describe("the test notice", () => {
   test("goes to who pressed it and to nobody else", async () => {
     await using w = await world();
-    const other = await w.person(w.workspaceId, "admin");
+    const other = await w.person(w.workspaceId, "owner");
     await w.install();
     const response = await w.send("POST", `${w.base}/test-notice`);
     expect(await response.json()).toEqual({ status: "queued" });
@@ -1133,7 +1133,7 @@ describe("the test notice", () => {
     };
     expect(await reason(w.admin)).toBe("not_connected");
     await w.install();
-    const unlinked = await w.person(w.workspaceId, "admin", false);
+    const unlinked = await w.person(w.workspaceId, "owner", false);
     expect(await reason(unlinked)).toBe("not_linked");
     expect((await w.get(unlinked)).reaches_you).toBe(false);
     await w.pass();

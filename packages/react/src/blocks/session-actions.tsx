@@ -13,7 +13,6 @@ import {
   ConfirmDialog,
   cn,
   formatTimestamp,
-  RequestPages,
   RequestStack,
   Text,
   Tooltip,
@@ -61,7 +60,16 @@ import {
   PermissionRow,
   QuestionRow,
 } from "./request-row.tsx";
-import { requestTitle, waitedWords } from "./request-words.tsx";
+import {
+  type RequestView,
+  RequestViewPages,
+  useRequestView,
+} from "./request-view.tsx";
+import {
+  classifierMessages,
+  requestTitle,
+  waitedWords,
+} from "./request-words.tsx";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
@@ -103,9 +111,22 @@ const RUN_ENDED: ReadonlySet<SessionDetailData["status"]> = new Set([
   "stopped",
 ]);
 
-function Reason({ text }: { readonly text: string }) {
-  return <p className="m-0 text-muted-foreground text-body">{text}</p>;
+function Reason({
+  text,
+  padded = false,
+}: {
+  readonly text: string;
+  readonly padded?: boolean;
+}) {
+  return (
+    <p className={cn("m-0 text-muted-foreground text-body", padded && IN_CARD)}>
+      {text}
+    </p>
+  );
 }
+
+/** A line of its own inside the card several sessions share. */
+const IN_CARD = "px-3 not-empty:pt-2";
 
 // Refusals that read the same on any host; the rest are the host's words.
 const SESSION_REFUSALS = [
@@ -395,6 +416,7 @@ export function PendingAnswers({
   title,
   typed = false,
   joined = true,
+  among,
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
@@ -435,23 +457,16 @@ export function PendingAnswers({
   readonly typed?: boolean;
   /** `composer`: a message box stands right under the requests. */
   readonly joined?: boolean;
+  /** `composer`: the card is `SharedRequests`, which other sessions' are in. */
+  readonly among?: RequestView | undefined;
 }) {
   const { t, locale } = useBlockText();
   const summary = layout === "summary";
   const stacked = layout === "composer";
   const arrived = useArrived(stacked ? items : NO_REQUESTS);
-  // The one in view, of several; once it goes, the one that takes its place.
-  const [viewed, setViewed] = useState<{ id: string; at: number } | null>(null);
-  const viewedAt = (() => {
-    const found = items.findIndex((one) => one.request_id === viewed?.id);
-    return found >= 0
-      ? found
-      : Math.max(0, Math.min(viewed?.at ?? 0, items.length - 1));
-  })();
-  const view = (at: number) => {
-    const request = items[at];
-    if (stacked && request) setViewed({ id: request.request_id, at });
-  };
+  const ownView = useRequestView(items.map(({ request_id }) => request_id));
+  const view = among ?? ownView;
+  const inView = items.find(({ request_id }) => request_id === view.id);
   const [titleHeld, setTitleHeld] = useState(false);
   const Approval = layout === "card" ? ApprovalCard : ApprovalRow;
   const short = shortSessionId(sessionId);
@@ -543,7 +558,8 @@ export function PendingAnswers({
     if (busyId !== undefined && items.length > 0 && !nextRequest(root)) return;
     answered.current = null;
     const next =
-      nextRequest(root) ??
+      // In a shared card the next may be another session's.
+      nextRequest(root?.closest("[data-slot=request-stack]") ?? root) ??
       // The box under the requests is where the reader goes on.
       (stacked
         ? root
@@ -615,7 +631,6 @@ export function PendingAnswers({
     returned.current = null;
     sentRequest.current =
       items.find((request) => request.request_id === body.request_id) ?? null;
-    view(items.findIndex((request) => request.request_id === body.request_id));
     const from = listRef.current?.ownerDocument.activeElement ?? null;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {
@@ -641,13 +656,7 @@ export function PendingAnswers({
       onError: (error) => {
         answered.current = null;
         returned.current = { id: body.request_id, from };
-        setViewed({
-          id: body.request_id,
-          at: Math.max(
-            0,
-            items.findIndex((one) => one.request_id === body.request_id),
-          ),
-        });
+        view.see(body.request_id);
         setOutcome({
           kind: "error",
           requestId: body.request_id,
@@ -768,6 +777,31 @@ export function PendingAnswers({
       />
     );
   };
+  const stackedInView = (
+    <>
+      {subject === undefined || inView === undefined ? null : (
+        <div className="flex min-w-0 px-3 pt-2">{subject}</div>
+      )}
+      <ul className="m-0 flex list-none flex-col p-0">
+        {drawnItems
+          .filter((request) => request === going || request === inView)
+          .map((request) => (
+            <li
+              key={request.request_id}
+              data-request={request.request_id}
+              hidden={request === going}
+            >
+              {stackedRow(request)}
+            </li>
+          ))}
+      </ul>
+    </>
+  );
+  // What holds for the whole list; in a shared card, while it is in view.
+  const listNote = (text: string | undefined) =>
+    text === undefined || summary || (among && !inView) ? null : (
+      <Reason text={text} padded={among !== undefined} />
+    );
   // An error shows on its card; once the card is gone, it shows here.
   const shownHere =
     outcome !== null &&
@@ -779,7 +813,7 @@ export function PendingAnswers({
     <div
       ref={listRef}
       data-slot="pending-answers"
-      className={cn("flex flex-col", summary ? null : "gap-2")}
+      className={cn("flex flex-col", summary || among ? null : "gap-2")}
     >
       <OutcomeLine
         ref={noticeRef}
@@ -796,9 +830,13 @@ export function PendingAnswers({
             ? "px-[var(--werft-row-padding-x)] [&:not(:empty)]:pt-[var(--werft-row-padding-y)]"
             : // The row that went says it was answered; the words are for whom
               // cannot see that, and for the keyboard when it lands here.
-              stacked && shownHere && outcome?.kind === "notice"
-              ? "not-focus:sr-only"
-              : undefined
+              cn(
+                among && IN_CARD,
+                stacked &&
+                  shownHere &&
+                  outcome?.kind === "notice" &&
+                  "not-focus:sr-only",
+              )
         }
       />
       <output className="sr-only">
@@ -806,20 +844,18 @@ export function PendingAnswers({
           ? null
           : t("request.arrived", { request: requestTitle(t, arrived).text })}
       </output>
-      {reason === undefined || summary ? null : <Reason text={reason} />}
-      {parkedUntil === undefined || summary ? null : (
-        <Reason
-          text={
-            parkHeld
-              ? t("session.pending.parkedHeld", {
-                  at: formatTimestamp(parkedUntil, locale),
-                })
-              : t("session.pending.parked", {
-                  at: formatTimestamp(parkedUntil, locale),
-                  continue: goOn,
-                })
-          }
-        />
+      {listNote(reason)}
+      {listNote(
+        parkedUntil === undefined
+          ? undefined
+          : parkHeld
+            ? t("session.pending.parkedHeld", {
+                at: formatTimestamp(parkedUntil, locale),
+              })
+            : t("session.pending.parked", {
+                at: formatTimestamp(parkedUntil, locale),
+                continue: goOn,
+              }),
       )}
       {items.length === 0 && showEmpty ? (
         <p className="m-0 text-muted-foreground text-body">
@@ -827,41 +863,17 @@ export function PendingAnswers({
         </p>
       ) : null}
       {drawnItems.length === 0 ? null : stacked ? (
-        <RequestStack
-          hidden={items.length === 0}
-          joined={joined}
-          pages={
-            items.length > 1 ? (
-              <RequestPages
-                label={t("request.waiting", { count: items.length })}
-                at={viewedAt + 1}
-                total={items.length}
-                previousLabel={t("request.previous")}
-                nextLabel={t("request.next")}
-                onMove={(at) => view(at - 1)}
-              />
-            ) : undefined
-          }
-        >
-          {subject === undefined ? null : (
-            <div className="flex min-w-0 px-3 pt-2">{subject}</div>
-          )}
-          <ul className="m-0 flex list-none flex-col p-0">
-            {drawnItems
-              .filter(
-                (request) => request === going || request === items[viewedAt],
-              )
-              .map((request) => (
-                <li
-                  key={request.request_id}
-                  data-request={request.request_id}
-                  hidden={request === going}
-                >
-                  {stackedRow(request)}
-                </li>
-              ))}
-          </ul>
-        </RequestStack>
+        among ? (
+          stackedInView
+        ) : (
+          <RequestStack
+            hidden={items.length === 0}
+            joined={joined}
+            pages={<RequestViewPages view={view} />}
+          >
+            {stackedInView}
+          </RequestStack>
+        )
       ) : (
         <ul
           className={cn(
@@ -904,16 +916,7 @@ export function PendingAnswers({
                     heading: t("session.pending.approval"),
                     summary: (verb) => t(verb.key, verb.params),
                     toAgent: t("session.pending.toAgent"),
-                    classifier: {
-                      blocked: t("session.pending.classifierBlocked"),
-                      unavailable: t("session.pending.classifierUnavailable"),
-                      reason: (reason) =>
-                        t("session.pending.classifierReason", { reason }),
-                      unavailableReason: t(
-                        "session.pending.classifierUnavailableReason",
-                      ),
-                      once: t("session.pending.classifierOnce"),
-                    },
+                    classifier: classifierMessages(t),
                     input: t("session.answer.input"),
                     inputNames: inputNamesOf(t),
                     expires: expiresFor(request),
@@ -1016,7 +1019,7 @@ function actionsFor(session: SessionDetailData): readonly ControlAction[] {
   const taken = session.available_actions;
   if (taken) return CONTROL_ACTIONS.filter((action) => taken.includes(action));
   // An owner's stop is not resumed or restarted: only a new session goes on.
-  if (session.admin_termination) return [];
+  if (session.termination) return [];
   return ACTIONS_BY_ADMISSION[session.admission_state] ?? [];
 }
 
@@ -1025,9 +1028,10 @@ function commandFor(
   session: SessionDetailData,
   // The admission a terminate's dialog was opened on, when it was.
   decidedOn: SessionDetailData["admission_state"] = session.admission_state,
+  discardUnsaved = false,
 ): SessionControl {
   const expected_revision = session.revision;
-  if (action === "restart") return { action };
+  if (action === "restart") return { action, discardUnsaved };
   if (action !== "terminate") return { action, body: { expected_revision } };
   return {
     action,
@@ -1039,6 +1043,8 @@ export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
   /** The session was started over: the chat has a line of it now. */
   readonly onRestarted?: () => void;
+  /** Starting over gives up unsaved work, as is said beside the button. */
+  readonly discards?: boolean;
   /** What else its end stops, said after what an end does. */
   readonly endsToo?: string | undefined;
   /** Drawn before the commands, on their line. */
@@ -1063,6 +1069,7 @@ export function SessionControls({
   unavailable,
   refusal,
   onRestarted,
+  discards,
   endsToo,
 }: SessionControlsProps) {
   const { t } = useBlockText();
@@ -1143,7 +1150,7 @@ export function SessionControls({
   const run = (action: ControlAction) => {
     setOutcome(null);
     ranOn.current = actionSet;
-    control.mutate(commandFor(action, session, confirmingOn), {
+    control.mutate(commandFor(action, session, confirmingOn, discards), {
       onSuccess: (response) => {
         if (action === "restart") onRestarted?.();
         settle(
@@ -1309,7 +1316,7 @@ export function SessionComposer({
     );
   const reason =
     unavailable?.send ??
-    (session.admin_termination
+    (session.termination
       ? t("session.composer.adminStopped")
       : inactive
         ? t(

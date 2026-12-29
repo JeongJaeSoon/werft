@@ -45,7 +45,7 @@ const unstarted = randomUUID();
 const COST = "5.125000";
 const JUDGE_COST = 0.000321;
 const WHO = {
-  admin: { role: "admin", told: true },
+  admin: { role: "owner", told: true },
   agentAdmin: { role: "member", told: true },
   teammate: { role: "member", told: true },
   starter: { role: "member", told: true },
@@ -300,7 +300,7 @@ test("an owner finds a private session no person started, which they do not see,
   expect((await get("admin", `/v1/sessions/${unstarted}`)).status).toBe(404);
   const { items }: ListAdminSessionsResponse = await read(
     "admin",
-    "/v1/admin/sessions",
+    "/v1/workspace/sessions",
   );
   expect(
     items
@@ -331,12 +331,12 @@ test("an owner finds a private session no person started, which they do not see,
     (await end(`/v1/sessions/${unstarted}/terminate`, { expected_revision }))
       .status,
   ).toBe(404);
-  const ended = await end(`/v1/admin/sessions/${unstarted}/terminate`, {
+  const ended = await end(`/v1/workspace/sessions/${unstarted}/terminate`, {
     expected_revision,
     justification: "nobody answers it",
   });
   expect(ended.status, await ended.clone().text()).toBe(202);
-  const after = (await read("admin", "/v1/admin/sessions"))
+  const after = (await read("admin", "/v1/workspace/sessions"))
     .items as ListAdminSessionsResponse["items"];
   expect(
     after.find((item) => item.session_id === unstarted)?.admission_state,

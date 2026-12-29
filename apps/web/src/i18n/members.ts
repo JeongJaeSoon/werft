@@ -49,6 +49,8 @@ export const membersKo = {
     "이 사람의 웹 로그인과 개인 API 키가 바로 끊기고, 돌던 턴이 멈춥니다.",
   "members.disableFreezes": '"나만 보기" 세션은 얼어서 더 실행되지 않습니다.',
   "members.disableShared": "공유한 세션은 다른 멤버가 이어 씁니다.",
+  "members.disableInvites":
+    "이 사람이 보낸 기다리는 초대 {count}개도 함께 거둡니다.",
   "members.disableUndo":
     "다시 활성화하면 얼린 세션이 풀립니다. 끊긴 로그인과 키, 멈춘 턴은 돌아오지 않습니다. 그 전에는 멤버 줄의 '얼린 세션'에서 내용을 열지 않고 끝낼 수 있습니다.",
   "members.frozen.title": "얼린 세션",
@@ -142,8 +144,6 @@ export const membersKo = {
     "보낸 링크로는 더 가입할 수 없습니다. 다시 초대하려면 새 링크를 만들어 보내야 합니다.",
   "members.invites.withdrawn": "{email} 초대를 거뒀습니다.",
   "members.withheld": "멤버 초대와 관리는 워크스페이스 오너가 합니다.",
-  "members.description":
-    "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.",
   "members.keys.open": "개인 API 키",
   "members.keys.title": "개인 API 키",
   "members.keys.intro":
@@ -228,6 +228,8 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.disableFreezes":
     'Their "Only me" sessions freeze and do not run again.',
   "members.disableShared": "Sessions they shared stay usable by other members.",
+  "members.disableInvites":
+    "Invites they sent that are still waiting are withdrawn too ({count}).",
   "members.disableUndo":
     "Re-enabling them releases the frozen sessions. It does not restore logins, keys or stopped turns. Until then, you can end them from Frozen sessions on their row without opening their content.",
   "members.frozen.title": "Frozen sessions",
@@ -321,7 +323,6 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
     "The link you sent stops working. To invite them again, create and send a new link.",
   "members.invites.withdrawn": "The invite for {email} is withdrawn.",
   "members.withheld": "Workspace owners invite and manage members.",
-  "members.description": "The workspace's people and teams. Teams own agents.",
   "members.keys.open": "Personal API keys",
   "members.keys.title": "Personal API keys",
   "members.keys.intro": "Keys {name} created. Key values are not shown here.",
@@ -409,6 +410,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "「自分だけ」のセッションは凍結され、それ以上実行されません。",
   "members.disableShared":
     "共有したセッションは他のメンバーが引き続き使えます。",
+  "members.disableInvites":
+    "この人が送った招待中の招待 {count}件も取り消されます。",
   "members.disableUndo":
     "再有効化すると凍結は解除されます。ログイン、キー、停止したターンは元に戻りません。それまでは、メンバーの行の「凍結セッション」から内容を開かずに終了できます。",
   "members.frozen.title": "凍結セッション",
@@ -503,8 +506,6 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.invites.withdrawn": "{email}への招待を取り消しました。",
   "members.withheld":
     "メンバーの招待と管理は、ワークスペースオーナーが行います。",
-  "members.description":
-    "ワークスペースのメンバーとチームです。エージェントはチームが担当します。",
   "members.keys.open": "個人 API キー",
   "members.keys.title": "個人 API キー",
   "members.keys.intro":

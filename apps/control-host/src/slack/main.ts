@@ -174,7 +174,6 @@ import {
 } from "../wiring/slack-api.ts";
 import { slackRoleHome } from "../wiring/slack-home.ts";
 import { createMentionRequesterCheck } from "../wiring/slack-requester-check.ts";
-import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
 import {
   flushSlackSpans,
@@ -203,6 +202,7 @@ import {
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
 import { slackCodeChannelStep } from "./code-channels.ts";
+import { earlierNoticeNames } from "./earlier-notices.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackHandoffWakes } from "./handoff-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
@@ -523,7 +523,6 @@ export function slackSessionHandler(deps: {
         getSlackAppSettings(db, workspaceId, agentId),
     },
     sessionLinks: createPostgresSessionLinkStore(db),
-    outbox: createPostgresSlackOutboxStore(db),
     threadConversations: createPostgresThreadConversationReads(db),
     hides: createPostgresHideAsks(db),
     conversations: createPostgresConversationStore(db),
@@ -708,6 +707,15 @@ export function slackConversationTasks(deps: {
       ),
   };
   const notices = createOutboxSlackNoticeSink(deps.outbox);
+  const reads = wireTaskReads({
+    db,
+    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    appStore: apps,
+    secrets: () => createPostgresSecretStore(db, deps.secretKey),
+    logger,
+    access: { authorization, channelMembers },
+  });
   const tasks = {
     ...shared,
     threads: createThreadSessionRouter({
@@ -717,15 +725,7 @@ export function slackConversationTasks(deps: {
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
     repositoriesOf: agentRepositoriesOn(db, deps.catalog),
-    ...wireTaskReads({
-      db,
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
-      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      appStore: apps,
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      logger,
-      access: { authorization, channelMembers },
-    }),
+    ...reads,
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
     async tellLinkInDm(
@@ -753,6 +753,7 @@ export function slackConversationTasks(deps: {
   };
   const routes = {
     ...shared,
+    ...reads,
     codeChannels: codeChannels.gate,
     store: createPostgresConversationRoutes(db, deps.secretKey),
   };
@@ -825,11 +826,6 @@ export function slackRoutineRuns(deps: {
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),
-    closeNotice: slackRoutineRunCloser({
-      db,
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      botApi,
-    }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
@@ -1090,6 +1086,7 @@ function openSlackRole(
     registry,
     catalog: slackCatalog(db, environment, registry),
     telemetry,
+    nameEarlierNotices: earlierNoticeNames(db, logger),
     /** Sends the last of what its passes told and drew. */
     async close() {
       await pool.end();
@@ -1463,6 +1460,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       },
       { limit: settings.batchSize, deadline },
     );
+    await role.nameEarlierNotices();
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
       config,

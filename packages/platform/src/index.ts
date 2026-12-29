@@ -13,7 +13,6 @@ export * from "./extensions/api-connections/service.ts";
 export * from "./extensions/api-connections/session-note.ts";
 export * from "./extensions/api-connections/stand-in.ts";
 export * from "./agents/agent-name.ts";
-export * from "./agents/agent-pull-request-service.ts";
 export * from "./agents/agent-service.ts";
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-budget-alerts.ts";
@@ -87,7 +86,12 @@ export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
 export * from "./access-control/approvers.ts";
 export * from "./access-control/console-session.ts";
+export { createReadingPolicy } from "./access-control/one-read.ts";
 export * from "./access-control/password-sign-in.ts";
+export {
+  type StoredPermissionPolicy,
+  storedPermissionPolicy,
+} from "./access-control/former-permission-policy.ts";
 export * from "./access-control/permission-policy.ts";
 export * from "./access-control/permission-service.ts";
 export * from "./access-control/ports/permission-store.ts";
@@ -103,6 +107,8 @@ export * from "./sessions/turn-text-authors.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
 export * from "./surface/inbound-handling.ts";
+export * from "./standing-notices.ts";
+export * from "./turn-notices.ts";
 export * from "./surface/stop-request.ts";
 export * from "./surface/thread-command.ts";
 export * from "./surface/model-cut-notice.ts";
@@ -488,7 +494,6 @@ export {
   MEMORY_FILE_FIELDS,
   MEMORY_FILE_OPERATIONS,
 } from "./sessions/receipt-memory-files.ts";
-export * from "./action/change-request/pull-request-settings-retired.ts";
 export * from "./action/change-request/pull-request-tail.ts";
 export * from "./github/service/github-connection-resolver.ts";
 export * from "./github/service/github-gate.ts";

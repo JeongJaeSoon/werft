@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
   ADMISSION_STATE_VALUES,
   type ListPendingRequestsResponse,
+  SAVE_BLOCK_KINDS,
   SESSION_STATUS_VALUES,
   type SessionDetail,
   type SessionSummary,
@@ -535,9 +536,8 @@ describe("sessions list", () => {
     expect(link.getAttribute("href")).toBe(`/sessions/${SESSION_ID}`);
     const row = link.closest("tr") as HTMLElement;
     expect(listedTitles()).toHaveLength(10);
-    // Untitled: the title and ID cells show the id's head, the link keeps
-    // the whole id.
-    expect(within(row).getAllByText(SESSION_ID.slice(0, 8))).toHaveLength(2);
+    // Untitled: the title cell shows the id's head, the link keeps the whole id.
+    expect(within(row).getAllByText(SESSION_ID.slice(0, 8))).toHaveLength(1);
     expect(row.textContent).toContain("작업 상태: 쉬는 중");
     // Idle after a 30-second turn: its run time, not "in progress".
     expect(within(row).getByText("1분 미만")).toBeTruthy();
@@ -677,21 +677,21 @@ describe("sessions list", () => {
       "볼 수 없는 세션 5개: 남의 DM과 비공개 세션, 내가 들어가 있지 않은 비공개 채널의 세션",
       "볼 수 없는 세션 1개: 남의 DM이나 비공개 세션, 또는 내가 들어가 있지 않은 비공개 채널의 세션",
       "20개 가운데 1–10",
-      "수는 워크스페이스의 모든 세션, 목록은 내가 볼 수 있는 세션입니다.",
+      "숫자는 전체 세션, 목록은 볼 수 있는 세션입니다.",
     ],
     [
       "en",
       "5 sessions you can't see: others' DMs and private sessions, and sessions in private channels you are not in",
       "1 session you can't see: another person's DM or private session, or one in a private channel you are not in",
       "1–10 of 20",
-      "Counts cover every session in the workspace; the list shows the sessions you can see.",
+      "Counts cover every session; the list shows the ones you can see.",
     ],
     [
       "ja",
       "見られないセッション 5件: 他の人のDMと非公開セッション、参加していない非公開チャンネルのセッション",
       "見られないセッション 1件: 他の人のDMか非公開セッション、または参加していない非公開チャンネルのセッション",
       "20件中 1–10",
-      "件数はワークスペースのすべてのセッション、一覧はあなたが見られるセッションです。",
+      "件数はすべてのセッション、一覧は見られるセッションです。",
     ],
   ] as const)(
     "%s: owner sessions page by the window with the total, and a tab names how many sessions the reader cannot see",
@@ -705,7 +705,7 @@ describe("sessions list", () => {
           "GET /v1/auth/me": () =>
             json(200, {
               ...admin,
-              permissions: [...admin.permissions, "session.admin_list"],
+              permissions: [...admin.permissions, "session.workspace_list"],
             }),
           "GET /v1/sessions": sessionPages(20),
           "GET /v1/sessions/counts": () =>
@@ -1191,7 +1191,6 @@ describe("sessions list", () => {
       "Status",
       "Requested by",
       "Started from",
-      "ID",
       "Started",
       "Duration",
       "Cost",
@@ -1224,7 +1223,7 @@ describe("sessions list", () => {
     expect(await screen.findByText("Bash 도구 사용")).toBeTruthy();
   });
 
-  test("a titled session shows its title over the id's head", async () => {
+  test("a titled session shows its title and not its id", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": sessionList([
@@ -1236,15 +1235,15 @@ describe("sessions list", () => {
       name: opener("hello.txt 만들고 commit"),
     });
     const row = titled.closest("tr") as HTMLElement;
-    expect(within(row).getByText(SESSION_ID.slice(0, 8))).toBeTruthy();
+    expect(row.textContent).not.toContain(SESSION_ID.slice(0, 8));
     const untitled = screen.getByRole("link", { name: opener(OTHER_ID) });
     const bare = untitled.closest("tr") as HTMLElement;
     // No agent, requester, channel or cost in the summary: what is known,
     // not guesses.
     // The agent cell and its own part of the phone's line.
     expect(within(bare).getAllByText("에이전트 없음")).toHaveLength(2);
-    // The requester, the time, the cost and the phone line's cost.
-    expect(within(bare).getAllByText("—")).toHaveLength(4);
+    // The requester, the time and the cost.
+    expect(within(bare).getAllByText("—")).toHaveLength(3);
   });
 
   test("a row shows its agent, who asked, where it started, its id, time and cost", async () => {
@@ -1256,7 +1255,6 @@ describe("sessions list", () => {
           agent: {
             id: OTHER_ID,
             name: "Release helper",
-            settings_version_no: 2,
             settings_label: "2026-10-30_14:30:28",
             settings_is_active: true,
             settings_unapplied_reason: null,
@@ -1293,7 +1291,6 @@ describe("sessions list", () => {
       "상태",
       "요청자",
       "시작한 곳",
-      "ID",
       "시작",
       "걸린 시간",
       "비용",
@@ -1302,17 +1299,16 @@ describe("sessions list", () => {
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      // The phone's lines under the title: status · agent · requester, then
-      // start · cost, the dots parts of their own.
+      // The phone's line under the title: status · agent · requester · start,
+      // the dots parts of their own.
       expect.stringMatching(
-        /^배포 점검진행 중·Release helper·하나김하나10월 11일 17:14.+·\$0\.25$/,
+        /^배포 점검진행 중·Release helper·하나김하나·10월 11일 17:14/,
       ),
       "RHRelease helper",
       "작업 상태: 진행 중",
       // A photo's initials before the name, hidden from screen readers.
       "하나김하나",
       "Slack",
-      SESSION_ID.slice(0, 8),
       // The absolute time, then its relative hover text.
       expect.stringMatching(/^10월 11일 17:14./),
       "진행 중",
@@ -1329,8 +1325,8 @@ describe("sessions list", () => {
     expect(other[1]?.textContent).toBe("에이전트 없음");
     expect(other[3]?.textContent).toBe("—");
     expect(other[4]?.textContent).toBe("웹 콘솔");
-    expect(other[7]?.textContent).toBe("2분");
-    expect(other[8]?.textContent).toBe("$1.10");
+    expect(other[6]?.textContent).toBe("2분");
+    expect(other[7]?.textContent).toBe("$1.10");
     expect(
       stopped
         .querySelector("[data-slot=status-text]")
@@ -1340,7 +1336,7 @@ describe("sessions list", () => {
     const foot = table.querySelector("tfoot tr") as HTMLElement;
     expect(
       Array.from(foot.querySelectorAll("td")).map((cell) => cell.textContent),
-    ).toEqual(["", "", "", "", "", "", "", "비용 합계", "비용 합계 $1.35", ""]);
+    ).toEqual(["", "", "", "", "", "", "비용 합계", "비용 합계 $1.35", ""]);
   });
 
   test("the time cell adds the finished turns' sum to a running session and shows an idle one's sum or a dash", async () => {
@@ -1356,7 +1352,7 @@ describe("sessions list", () => {
     });
     const timeOf = async (id: string) => {
       const link = await screen.findByRole("link", { name: opener(id) });
-      return within(link.closest("tr") as HTMLElement).getAllByRole("cell")[7];
+      return within(link.closest("tr") as HTMLElement).getAllByRole("cell")[6];
     };
     const running = await timeOf(SESSION_ID);
     expect(running?.textContent).toBe("13분 · 진행 중");
@@ -1386,7 +1382,6 @@ describe("sessions list", () => {
           agent: {
             id: OTHER_ID,
             name: "Release helper",
-            settings_version_no: 2,
             settings_label: "2026-10-30_14:30:28",
             settings_is_active: true,
             settings_unapplied_reason: null,
@@ -1406,7 +1401,7 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toMatch(
-      /^미리 본 세션미리보기실패 복구 필요·Release helper\d+월 .+·—$/,
+      /^미리 본 세션미리보기실패 복구 필요·Release helper·\d+월 .+/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
     expect(cells[2]?.textContent).toBe("작업 상태: 실패 복구 필요");
@@ -1415,7 +1410,7 @@ describe("sessions list", () => {
       .closest("tr") as HTMLElement;
     const hidden = within(withheld).getAllByRole("cell");
     expect(hidden[0]?.textContent).toMatch(
-      /^Slack에서 삭제됨진행 중·볼 수 없는 에이전트\d+월 .+·—$/,
+      /^Slack에서 삭제됨진행 중·볼 수 없는 에이전트·\d+월 .+/,
     );
     expect(hidden[1]?.textContent).toBe("볼 수 없는 에이전트");
     // No requester: the phone's line leaves it out rather than say "—".
@@ -1423,7 +1418,7 @@ describe("sessions list", () => {
       .getByRole("link", { name: opener("요청자 없음") })
       .closest("tr") as HTMLElement;
     expect(within(bare).getAllByRole("cell")[0]?.textContent).toMatch(
-      /^요청자 없음진행 중·에이전트 없음\d+월 .+·—$/,
+      /^요청자 없음진행 중·에이전트 없음·\d+월 .+/,
     );
   });
 
@@ -1463,7 +1458,7 @@ describe("sessions list", () => {
     const cells = within(link.closest("tr") as HTMLElement).getAllByRole(
       "cell",
     );
-    expect(cells[8]?.textContent).toBe("—");
+    expect(cells[7]?.textContent).toBe("—");
     expect(document.querySelector("[data-slot=table-sum]")?.textContent).toBe(
       "—",
     );
@@ -1615,7 +1610,7 @@ describe("sessions list", () => {
     renderAt("/sessions?relation=shared", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": (request) =>
-        new URL(request.url).searchParams.get("relation") === "administered"
+        new URL(request.url).searchParams.get("relation") === "assigned"
           ? new Promise<Response>((resolve) => {
               answer = () =>
                 resolve(
@@ -1628,7 +1623,7 @@ describe("sessions list", () => {
           : json(200, { items: [summary(OTHER_ID)], next_cursor: null }),
     });
     await screen.findByRole("link", { name: opener(OTHER_ID) });
-    await pickRelation(user, "관리하는 에이전트");
+    await pickRelation(user, "맡은 에이전트");
     await waitFor(() => expect(answer).toBeDefined());
     const kept = screen.getByRole("link", { name: opener(OTHER_ID) });
     expect(kept.closest("[aria-busy=true]")).not.toBeNull();
@@ -1762,7 +1757,7 @@ describe("sessions list", () => {
       "볼 수 있는 모든 것",
       "내가 시작한 것",
       "공유받음",
-      "관리하는 에이전트",
+      "맡은 에이전트",
     ]);
 
     await pickRelation(user, "공유받음");
@@ -2459,7 +2454,7 @@ describe("sessions list", () => {
       "/",
       {
         "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/agents/administered": () =>
+        "GET /v1/assigned-agents": () =>
           json(200, { items: [], next_cursor: null }),
       },
       "en",
@@ -2498,7 +2493,7 @@ describe("session detail", () => {
     [
       "publish_failed",
       "active",
-      "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다.",
+      "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다. 저장하지 못한 까닭은 확인하지 못했습니다. 계속 이러면 Werft를 운영하는 분에게 알려 주세요.",
     ],
     // Paused, the worker is gone: nothing is held.
     ["workspace_too_large", "paused", null],
@@ -2523,6 +2518,62 @@ describe("session detail", () => {
       }
     });
   }
+
+  const heldFor = async (checkpoint_pending_cause: unknown, locale?: "en") => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      detailWith({
+        durability: {
+          ...detail.durability,
+          checkpoint_pending_reason: "publish_failed",
+          checkpoint_pending_cause: checkpoint_pending_cause as never,
+        },
+      }),
+      ...(locale === undefined ? [] : [locale]),
+    );
+    const held = await waitFor(() => {
+      const found = document.querySelector(
+        '[data-slot="session-checkpoint-held"]',
+      );
+      if (found === null) throw new Error("no notice");
+      return found.textContent ?? "";
+    });
+    cleanup();
+    return held;
+  };
+
+  test.each([
+    [
+      { kind: "submodule_changed", path: "vendor/lib" },
+      "submodule vendor/lib 안에 커밋하지 않은 변경이 있습니다. 그 변경을 submodule의 원격 저장소에 올리거나 되돌려 달라고 에이전트에게 말하세요.",
+    ],
+    [
+      { kind: "submodule_unpushed", path: "vendor/lib" },
+      "submodule vendor/lib에 원격에 없는 커밋이나 stash가 있습니다.",
+    ],
+    [
+      { kind: "submodule_remote_silent", path: null },
+      "submodule 하나의 원격이 답하지 않아서, 안의 커밋이 원격에도 있는지 확인하지 못했습니다.",
+    ],
+    [
+      { kind: "a_later_kind", path: "a.txt" },
+      "저장하지 못한 까닭은 확인하지 못했습니다.",
+    ],
+  ])("a session whose saves fail for %p says so", async (cause, words) => {
+    const held = await heldFor(cause);
+    expect(held).toStartWith("작업 공간의 저장 지점을 남기지 못했습니다.");
+    expect(held).toContain(words);
+  });
+
+  test("each cause has words of its own", async () => {
+    const said = new Set<string>();
+    for (const kind of SAVE_BLOCK_KINDS) {
+      const held = await heldFor({ kind, path: "vendor/lib" }, "en");
+      expect(held).not.toMatch(/[{}]|session\./);
+      said.add(held);
+    }
+    expect(said.size).toBe(SAVE_BLOCK_KINDS.length);
+  });
 
   test("the held-checkpoint notice stands once, in the checkpoints section above its heading", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
@@ -2863,7 +2914,7 @@ describe("session detail", () => {
     ] as const) {
       const refused = {
         ...detail,
-        agent: { id: OTHER_ID, name: "코드 리뷰", settings_version_no: 1 },
+        agent: { id: OTHER_ID, name: "코드 리뷰" },
         attention: {
           code: "BUDGET_EXCEEDED",
           reason: "The agent's monthly budget account refused a model call",
@@ -2896,7 +2947,7 @@ describe("session detail", () => {
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, {
           ...detail,
-          agent: { id: OTHER_ID, name: "코드 리뷰", settings_version_no: 1 },
+          agent: { id: OTHER_ID, name: "코드 리뷰" },
           attention: {
             code: "BUDGET_EXCEEDED",
             reason: "The agent's monthly budget account refused a model call",
@@ -3120,8 +3171,8 @@ describe("session detail", () => {
       if (!found) throw new Error("no failed line yet");
       return found;
     });
-    expect(line.textContent).toBe(
-      "턴이 실패했습니다 · 스테이징 클러스터에 닿지 못했습니다",
+    expect(line.textContent).toMatch(
+      /^턴이 실패했습니다 · 스테이징 클러스터에 닿지 못했습니다 · \d\d:\d\d$/,
     );
     expect(line.className).toContain("text-center");
     expect(
@@ -3442,7 +3493,7 @@ describe("session detail", () => {
       });
       stream.emit("ev_r1", "system", {
         type: "system",
-        subtype: "agent_release_changed",
+        subtype: "agent_settings_changed",
         from: "sha256:earlier",
         to: "sha256:active",
         from_model: "claude-sonnet-5",
@@ -3450,7 +3501,7 @@ describe("session detail", () => {
       });
       stream.emit("ev_r2", "system", {
         type: "system",
-        subtype: "agent_release_changed",
+        subtype: "agent_settings_changed",
         from: "sha256:active",
         to: "sha256:later",
       });
@@ -3458,13 +3509,13 @@ describe("session detail", () => {
     await screen.findByText("Done on the old settings");
     const changed =
       "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.";
-    // Each row is its time, a dot, then the line.
+    // Each line is its words, a dot, then its time.
     const lines = [
       ...screen
         .getByRole("list", { name: "이벤트" })
-        .querySelectorAll(":scope > li"),
-    ].map((row) => (row.textContent ?? "").split(" · ").slice(1).join(" · "));
-    expect(lines.filter((line) => line !== "")).toEqual([
+        .querySelectorAll("[data-slot=chat-notice]"),
+    ].map((row) => (row.textContent ?? "").replace(/ · \d\d:\d\d$/, ""));
+    expect(lines).toEqual([
       `${changed} 모델: claude-sonnet-5 → claude-opus-5`,
       changed,
     ]);
@@ -3996,7 +4047,6 @@ describe("session detail", () => {
         agent: {
           id: AGENT_ID,
           name: "Release helper",
-          settings_version_no: 2,
           settings_label: null,
           settings_is_active: true,
         },
@@ -4229,6 +4279,8 @@ describe("a turn its worker's lost lease cut off", () => {
   } as SessionDetail;
   const CUT =
     "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.";
+  /** The same under a title that has said it was cut off. */
+  const CUT_WHY = CUT.replace("작업이 중간에 끊겼습니다. ", "");
   const GONE = "하던 턴이 끊겼습니다.";
   const GONE_NOTE = "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.";
   const CONTINUE = { name: "이어서 하기" };
@@ -4254,13 +4306,29 @@ describe("a turn its worker's lost lease cut off", () => {
     return pageHead();
   };
 
-  test("reads 하던 일이 끊김 in the head and says why where the turn ended, with the way on", async () => {
-    render(() => [lost]);
-    const notice = (await screen.findByText(CUT)).closest(
-      "[data-slot='chat-message']",
+  /** The card over the message box, whose one answer goes on with the work. */
+  const card = async () =>
+    (await screen.findByRole("button", CONTINUE)).closest(
+      "[data-slot='request-notice']",
     ) as HTMLElement;
-    expect(notice.getAttribute("data-side")).toBe("other");
-    expect(within(notice).getByRole("button", CONTINUE)).toBeTruthy();
+
+  test("reads 하던 일이 끊김 in the head and says why over the message box, with the way on", async () => {
+    render(() => [lost]);
+    const asks = await card();
+    expect(within(asks).getByText(GONE)).toBeTruthy();
+    expect(within(asks).getByText(CUT_WHY)).toBeTruthy();
+    // Said to a screen reader as it comes, and once: not in the chat too.
+    expect(
+      screen
+        .getAllByText(GONE)
+        .map((said) => said.tagName)
+        .sort(),
+    ).toEqual(["OUTPUT", "P"]);
+    expect(document.querySelector("[data-slot=session-cut]") === null).toBe(
+      true,
+    );
+    // Everybody in the session sees it.
+    expect(asks.textContent).not.toContain("나에게만 표시");
     await waitFor(async () =>
       expect((await head()).textContent).toContain("하던 일이 끊김"),
     );
@@ -4271,14 +4339,11 @@ describe("a turn its worker's lost lease cut off", () => {
 
   test("a turn whose worker went away says so with no cause, with the way on and what may remain beside it", async () => {
     render(() => [{ ...lost, terminal_reason: "worker_gone" }]);
-    const notice = (await screen.findAllByText(GONE))
-      .map((line) => line.closest("[data-slot='chat-message']"))
-      .find((message) => message !== null) as HTMLElement;
-    expect(notice.getAttribute("data-side")).toBe("other");
-    expect(within(notice).getByRole("button", CONTINUE)).toBeTruthy();
-    expect(within(notice).getByText(GONE_NOTE)).toBeTruthy();
+    const asks = await card();
+    expect(within(asks).getByText(GONE)).toBeTruthy();
+    expect(within(asks).getByText(GONE_NOTE)).toBeTruthy();
     // Not the lost lease's words: no connection dropped.
-    expect(screen.queryByText(CUT)).toBeNull();
+    expect(asks.textContent).not.toContain("서버 연결이");
     await waitFor(async () =>
       expect((await head()).textContent).toContain("하던 일이 끊김"),
     );
@@ -4293,12 +4358,14 @@ describe("a turn its worker's lost lease cut off", () => {
       may_have_reached_outside: true,
     };
     render(() => [cut]);
-    // The chat's notice and the step's line each say it by their own button.
+    // The card and the step's line each say it by their own button.
     const said = () => screen.queryAllByText(`${GONE_NOTE} ${outside}`);
     await waitFor(() => expect(said()).toHaveLength(2));
     for (const note of said()) {
+      const by =
+        note.closest("[data-slot='request-notice']") ?? note.parentElement;
       expect(
-        within(note.parentElement as HTMLElement).getByRole("button", {
+        within(by as HTMLElement).getByRole("button", {
           name: /이어서 하기$/,
           // The steps are in a tab that is not open.
           hidden: true,
@@ -4389,8 +4456,108 @@ describe("a turn its worker's lost lease cut off", () => {
         started_at: null,
       },
     ]);
-    expect(await screen.findByText(CUT)).toBeTruthy();
-    expect(await screen.findByRole("button", CONTINUE)).toBeTruthy();
+    expect(within(await card()).getByText(CUT_WHY)).toBeTruthy();
+  });
+
+  const cutOff = (standing: string) => ({
+    ...lost,
+    notices: [{ name: "cut_off", standing }],
+  });
+
+  test("a turn carried on elsewhere asks for nothing here, and says in the chat that it goes on", async () => {
+    render(() => [cutOff("went_on")]);
+    const line = (await screen.findByText(CUT)).closest(
+      "[data-slot='session-cut']",
+    ) as HTMLElement;
+    expect(line.textContent).toMatch(/ · \d\d:\d\d이어서 하고 있습니다$/);
+    expect(screen.queryAllByRole("button", CONTINUE)).toHaveLength(0);
+  });
+
+  test("a cut-off turn nothing goes on from any more keeps its line, and says no more", async () => {
+    render(() => [cutOff("over")]);
+    const line = (await screen.findByText(CUT)).closest(
+      "[data-slot='session-cut']",
+    ) as HTMLElement;
+    expect(line.textContent).toMatch(/ · \d\d:\d\d$/);
+    expect(screen.queryAllByRole("button", CONTINUE)).toHaveLength(0);
+  });
+
+  test("one still asked for shows its card", async () => {
+    render(() => [cutOff("up")]);
+    expect(within(await card()).getByText(GONE)).toBeTruthy();
+  });
+
+  describe("an account of the reader's own the work needs", () => {
+    const asks = (name: string, server: string) => ({
+      name,
+      standing: "up",
+      server,
+      only_you: true,
+    });
+    const refused = (turn_id: string, notices: unknown[]) => ({
+      ...lost,
+      turn_id,
+      status: "completed",
+      terminal_reason: "completed",
+      notices,
+    });
+    const cards = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>("[data-slot=request-notice]"),
+      ].map((one) => one.textContent);
+
+    test("is asked for once a server over the message box, for the reader alone, and the head says so", async () => {
+      render(() => [
+        refused("1", [asks("reconnect_account", "tracker")]),
+        refused("2", [
+          asks("reconnect_account", "tracker"),
+          asks("connect_account", "wiki"),
+        ]),
+      ]);
+      await waitFor(() =>
+        expect(cards()).toEqual([
+          "나에게만 표시tracker 연결이 필요합니다다시 연결한 뒤 한 번 더 부탁해 주세요.내 계정 열기",
+          "나에게만 표시wiki 연결이 필요합니다연결한 뒤 다시 부탁해 주세요.내 계정 열기",
+        ]),
+      );
+      const links = screen.getAllByRole("link", { name: "내 계정 열기" });
+      expect(links.map((link) => link.getAttribute("href"))).toEqual(
+        links.map(() => "/account#linked-accounts"),
+      );
+      await waitFor(async () =>
+        expect((await head()).textContent).toContain("연결 필요"),
+      );
+    });
+
+    test("says nothing of who sees it in a session the reader has to themselves", async () => {
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, resting),
+        [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+          json(200, { answerable: true, items: [] }),
+        [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+          json(200, {
+            items: [refused("1", [asks("connect_account", "wiki")])],
+            next_cursor: null,
+          }),
+        [`GET /v1/sessions/${SESSION_ID}/share`]: () =>
+          json(200, {
+            session_id: SESSION_ID,
+            scope: "private",
+            user_ids: [],
+            team_ids: [],
+            revision: 1,
+            updated_by: null,
+            updated_at: null,
+            audience_limited: false,
+          }),
+      });
+      await waitFor(() =>
+        expect(cards()).toEqual([
+          "wiki 연결이 필요합니다연결한 뒤 다시 부탁해 주세요.내 계정 열기",
+        ]),
+      );
+    });
   });
 
   test("a session already running again, though its turns lag behind, has no button", async () => {
@@ -6051,7 +6218,7 @@ describe("session runtime", () => {
     );
     expect(
       await screen.findByText(
-        "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
+        "새로 시작했습니다. 앞 대화는 이어받지 않고, 저장한 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
       ),
     ).toBeTruthy();
   });
@@ -6406,16 +6573,12 @@ describe("session runtime", () => {
     });
     await screen.findByRole("article", { name: "Bash 도구 사용" });
     expect(answers()).toEqual([]);
-    // Over the requests, once.
-    expect(
-      screen.getAllByText("sessions:approve 권한이 있어야 할 수 있습니다."),
-    ).toHaveLength(1);
     expect(
       screen.queryByText("나는 이 세션의 요청에 답할 수 있습니다."),
     ).toBeNull();
     const restart = screen.getByRole("button", {
       name: "새로 시작",
-      description: "sessions:control 권한이 있어야 할 수 있습니다.",
+      description: "워크스페이스의 멤버만 할 수 있습니다.",
     });
     expect(restart.getAttribute("aria-disabled")).toBe("true");
     // The composer's button is the send it cannot press, not a stop.
@@ -6426,9 +6589,10 @@ describe("session runtime", () => {
         .getByRole("textbox", { name: "다음 지시" })
         .hasAttribute("disabled"),
     ).toBe(true);
+    // Over the requests and by the composer.
     expect(
-      screen.getByText("sessions:write 권한이 있어야 할 수 있습니다."),
-    ).toBeTruthy();
+      screen.getAllByText("워크스페이스의 멤버만 할 수 있습니다.").length,
+    ).toBeGreaterThanOrEqual(2);
   });
 
   test("someone who only sees the session through its share sees the request without its answers and why (94S-798)", async () => {
@@ -7008,7 +7172,7 @@ describe("세션 상세 레이아웃", () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
       detailWith({
-        agent: { id: OTHER_ID, name: "코드 리뷰", settings_version_no: 1 },
+        agent: { id: OTHER_ID, name: "코드 리뷰" },
         created_by: { user_id: THIRD_ID, display_name: "Demo Owner" },
         channel: "slack",
         slack_permalink: SLACK_PERMALINK,
@@ -8026,7 +8190,6 @@ describe("세션의 릴리스", () => {
   const AGENT = {
     id: AGENT_ID,
     name: "Release helper",
-    settings_version_no: 3,
     settings_label: "2026-10-30_14:30:28-2",
     settings_is_active: true,
     archived: false,
@@ -8272,15 +8435,10 @@ describe("세션의 릴리스", () => {
     },
   );
 
-  test("라벨도 버전도 없으면 릴리스를 그리지 않는다", async () => {
-    // A server answering outside the contract; production only warns.
+  test("라벨이 없으면 릴리스를 그리지 않는다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
-      withSession({
-        agent: { ...AGENT, settings_label: null, settings_version_no: null },
-      }),
-      "ko",
-      "warn",
+      withSession({ agent: { ...AGENT, settings_label: null } }),
     );
     const { piece } = await agentPiece();
     expect(piece.textContent).toBe("Release helper");
@@ -8827,7 +8985,6 @@ describe("session steps", () => {
         agent: {
           id: AGENT_ID,
           name: "Release helper",
-          settings_version_no: 3,
           settings_label: "2026-10-30_14:30:28-2",
           settings_is_active: true,
           archived: false,

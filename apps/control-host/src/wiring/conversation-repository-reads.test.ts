@@ -79,7 +79,6 @@ const ROW: AgentGitHubSettingsRow = {
   repositories: ["web"],
   features: { ...GITHUB_FEATURES_NONE },
   actionsAllow: [],
-  startRepositoryId: null,
   pushAttached: null,
   revision: 2,
   updatedBy: crypto.randomUUID(),

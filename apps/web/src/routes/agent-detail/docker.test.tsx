@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RepositoryConfigStatus } from "@werft-ai/contracts";
-import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
@@ -29,7 +29,7 @@ function routes({
   legacy?: boolean;
   configs?: RepositoryConfigStatus[];
 } = {}) {
-  const server = agentServer();
+  const server = agentServer(member ? { actions: [] } : {});
   const patches: unknown[] = [];
   let policy = legacy ? undefined : "repository";
   return {
@@ -67,6 +67,9 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
   renderAt(page, api);
   const choices = await group();
   expect(screen.getByText("켜짐 (acme/web 저장소의 설정 파일)")).toBeTruthy();
+  const credentials = () =>
+    screen.getByText(/그 세션의 도구는 세션 자격을 읽을 수 있습니다/);
+  expect(credentials().closest("details")?.open).toBe(false);
   const follow = choices.getByRole("button", { name: "저장소 설정을 따름" });
   const block = choices.getByRole("button", { name: "막음" });
   const user = await setupUser();
@@ -88,6 +91,7 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
     }),
   );
   await screen.findByText("꺼짐 (에이전트 관리자나 오너가 막음)");
+  expect(credentials().closest("details")).toBeNull();
   expect(block.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(follow.hasAttribute("disabled")).toBe(false));
   await user.click(follow);
@@ -119,7 +123,12 @@ for (const [locale, said, off] of [
   test(`the choice says what a session with Docker can read, and right under its state that none starts yet, in ${locale}`, async () => {
     renderAt(page, routes({ fail: true }).api, locale);
     await group();
-    expect(document.body.textContent).toContain(said);
+    // Before Docker is on, this is read without opening anything.
+    expect(
+      screen
+        .getByText((text) => text.includes(said), { selector: "p" })
+        .closest("details"),
+    ).toBeNull();
     expect(document.body.textContent).toContain(
       `${off}${DOCKER_ON_NOT_YET[locale]}`,
     );

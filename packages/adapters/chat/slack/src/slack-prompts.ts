@@ -1,5 +1,6 @@
 import {
   answerTextInputSchema,
+  type ClassifierLimit,
   type McpConfirmView,
   type PendingQuestion,
   type PermissionClassifier,
@@ -68,6 +69,7 @@ export type SlackPrompt =
       classifier?: PermissionClassifier;
       /** Allowed only where all of its input is shown. */
       readWhole?: true;
+      classifierLimit?: ClassifierLimit;
       /** The call's MCP server itself asks: its options are the card's. */
       confirm?: McpConfirmView;
       expiresAt: string;
@@ -98,6 +100,8 @@ type PromptCopy = {
   allowSessionConfirm: string;
   /** A call auto mode refused, by its verdict. */
   classifierTitle: Record<PermissionClassifier["verdict"], string>;
+  /** Said before the reason; `{count}` is how many calls were blocked. */
+  classifierLimit: Record<ClassifierLimit["kind"], string>;
   /** `{reason}` is the engine's own words. */
   classifierReason: string;
   /** Said in place of the engine's words when it gave no verdict. */
@@ -158,6 +162,10 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierTitle: {
       blocked: "자동 모드가 막은 도구 사용이에요",
       unavailable: "자동 모드가 판단하지 못한 도구 사용이에요",
+    },
+    classifierLimit: {
+      in_a_row: "{count}번 이어서 막혔습니다",
+      in_all: "모두 {count}번 막혔습니다",
     },
     classifierReason: "자동 모드가 든 이유: {reason}",
     classifierUnavailableReason:
@@ -244,6 +252,10 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierTitle: {
       blocked: "自動モードがブロックしたツールの使用です",
       unavailable: "自動モードが判断できなかったツールの使用です",
+    },
+    classifierLimit: {
+      in_a_row: "{count}回続けてブロックされました",
+      in_all: "合計{count}回ブロックされました",
     },
     classifierReason: "自動モードの理由: {reason}",
     classifierUnavailableReason:
@@ -333,6 +345,10 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierTitle: {
       blocked: "Auto mode blocked a tool call",
       unavailable: "Auto mode could not judge a tool call",
+    },
+    classifierLimit: {
+      in_a_row: "{count} calls were blocked in a row",
+      in_all: "{count} calls were blocked in all",
     },
     classifierReason: "Auto mode's reason: {reason}",
     classifierUnavailableReason:
@@ -453,8 +469,7 @@ export const consoleLink = (label: string, linkUrl: string | undefined) =>
 
 /**
  * The notice of a cut-off turn a person goes on from: what happened, the
- * button that goes on from it, and the console link. A reason with words of
- * its own (`slackCutOffWords`) rides on the button; `continued`: no button.
+ * button that goes on from it, and the console link.
  * `gaveUp`: the turn was the platform's last run of the input again, which
  * the first line says; what may remain is added whatever the reason.
  * `reachedOutside`: the turn may have done something outside, which whoever
@@ -466,7 +481,6 @@ export function slackOwnershipLostNotice(input: {
   turnId: number;
   reason?: string | null | undefined;
   linkUrl?: string;
-  continued?: boolean;
   gaveUp?: boolean;
   reachedOutside?: boolean;
 }): SlackSaid & { blocks: unknown[] } {
@@ -475,19 +489,14 @@ export function slackOwnershipLostNotice(input: {
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
-    ...(own && input.reason ? { o: input.reason } : {}),
   };
   const elements = [
-    ...(input.continued
-      ? []
-      : [
-          button(
-            copy.ownershipLostContinue,
-            SLACK_INTERACTION_ACTIONS.turnContinue,
-            JSON.stringify(value),
-            "primary",
-          ),
-        ]),
+    button(
+      copy.ownershipLostContinue,
+      SLACK_INTERACTION_ACTIONS.turnContinue,
+      JSON.stringify(value),
+      "primary",
+    ),
     ...consoleLink(SLACK_PROMPT_MESSAGES[input.locale].link, input.linkUrl),
   ];
   const said = input.gaveUp
@@ -501,23 +510,20 @@ export function slackOwnershipLostNotice(input: {
       : [left, SLACK_CUT_TURN_OUTSIDE[input.locale].afterNote].join(
           input.locale === "ja" ? "" : " ",
         );
-  const aside = input.continued ? copy.ownershipLostContinued : note;
-  const tells = input.continued
-    ? "ownershipLostContinued"
-    : input.gaveUp
-      ? "cutTurnGaveUp"
-      : own === undefined
-        ? "ownershipLost"
-        : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
-          ? "storageUnavailable"
-          : "workerGone";
+  const tells = input.gaveUp
+    ? "cutTurnGaveUp"
+    : own === undefined
+      ? "ownershipLost"
+      : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
+        ? "storageUnavailable"
+        : "workerGone";
   return {
     tells,
     text: note === "" ? said : `${said} ${note}`,
     blocks: [
       ...(slackWerftSaid(tells, escapeMrkdwn(said)) ?? []),
-      ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),
-      ...(elements.length === 0 ? [] : [{ type: "actions", elements }]),
+      ...(note === "" ? [] : [{ type: "context", elements: [plain(note)] }]),
+      { type: "actions", elements },
     ],
   };
 }
@@ -774,6 +780,14 @@ function guardedPrompt(
             reason: kept(prompt.classifier.reason),
           },
         }),
+    ...(prompt.classifierLimit === undefined
+      ? {}
+      : {
+          classifierLimit: {
+            ...prompt.classifierLimit,
+            reason: kept(prompt.classifierLimit.reason),
+          },
+        }),
     ...(prompt.rememberOffer === undefined
       ? {}
       : {
@@ -975,12 +989,23 @@ export function slackPromptMessage(
       blocks.push(...confirmAsked(confirm, options.locale));
     }
     const refused = prompt.classifier;
+    const limit = prompt.classifierLimit;
     if (refused !== undefined) {
+      if (limit !== undefined) {
+        const said = copy.classifierLimit[limit.kind];
+        blocks.push({
+          type: "section",
+          text: plain(said.replace("{count}", String(limit.count))),
+        });
+      }
       blocks.push({
         type: "section",
         text: plain(
           refused.verdict === "blocked"
-            ? copy.classifierReason.replace("{reason}", () => refused.reason)
+            ? copy.classifierReason.replace(
+                "{reason}",
+                () => limit?.reason ?? refused.reason,
+              )
             : copy.classifierUnavailableReason,
         ),
       });

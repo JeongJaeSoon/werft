@@ -70,7 +70,7 @@ type Provider = CatalogProviderConfig;
 type SettingsKind = Exclude<DocumentSettingsKind, "repository">;
 type GitHubAppAuthView = Parameters<typeof isRegisteredGitHubApp>[0];
 
-// Repositories are an owner's or an owner's, as the store's writers are;
+// Repositories are a workspace owner's, as the store's writers are;
 // the console only replaces the key of one naming its own GitHub App.
 const ACTION: Record<DocumentSettingsKind, AuthorizationAction> = {
   connection: "installation.settings.manage",
@@ -589,7 +589,6 @@ export function createSettingsConsoleService(deps: {
             billing: provider.billing === "none" ? "none" : "per_token",
             auth_kind: provider.auth.kind,
             models: [...meta.models],
-            model_families: null,
             credential: credentialOf(provider.auth, meta.last4),
             created_at: meta.created_at,
             disabled_at: meta.disabled_at,

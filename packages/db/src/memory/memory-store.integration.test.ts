@@ -347,7 +347,7 @@ integration("a memory harvest on PostgreSQL", () => {
       };
       return pool
         .query(
-          "WITH u AS (INSERT INTO users (id, email, display_name) VALUES ($1, $3, 'admin') RETURNING id) INSERT INTO memberships (workspace_id, user_id, role) SELECT $2, id, 'admin' FROM u",
+          "WITH u AS (INSERT INTO users (id, email, display_name) VALUES ($1, $3, 'owner') RETURNING id) INSERT INTO memberships (workspace_id, user_id, role) SELECT $2, id, 'owner' FROM u",
           [userId, workspaceId, `${userId}@example.invalid`],
         )
         .then(() =>

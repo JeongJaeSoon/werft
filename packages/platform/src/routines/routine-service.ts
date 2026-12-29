@@ -22,6 +22,7 @@ import type {
   SetRoutineChannelsResponse,
 } from "@werft-ai/contracts";
 import {
+  apiName,
   normalizeSessionTitle,
   storedAgentGitHubSettingsSchema,
   TURN_AGENT_DELETED_REASON,
@@ -204,7 +205,7 @@ function routineView(
 /**
  * Routines from the console. Making one is for those inside its agent who may
  * start work in its channel; stopping one is also for those with
- * `routine.manage` on its agent and the person who made it, who need no
+ * `routine.pause` on its agent and the person who made it, who need no
  * channel; turning one on again is for those with `routine.manage` and for its
  * maker while they may still make one in its channel; deleting it is for those with `routine.manage` and its maker.
  * Whoever may turn it on again and sees its agent also edits it and runs it
@@ -237,15 +238,13 @@ export function createRoutineService(deps: {
   ): Promise<RoutineChannelRefusal | null>;
   /** What a scheduled run is judged by, for one a person starts. */
   runs: Pick<RoutinePassDeps, "placeOf" | "watched">;
-  /** Told of each routine turned back on; never waited for, and never rejects. */
-  resumed?: ((routineId: string) => Promise<void>) | undefined;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
   const now = deps.now ?? Date.now;
 
-  const manages = (caller: Caller, agentId: string) =>
-    wouldAllow(authorization, caller, "routine.manage", {
+  const pauses = (caller: Caller, agentId: string) =>
+    wouldAllow(authorization, caller, "routine.pause", {
       kind: "agent",
       id: agentId,
     });
@@ -314,11 +313,20 @@ export function createRoutineService(deps: {
    * read as cached, so a list never waits on Slack, and `resume` then decides.
    */
   const allowedFor = async (caller: Caller, agentId: string) => {
-    const manager = await manages(caller, agentId);
-    const resumer = await wouldAllow(authorization, caller, "routine.resume", {
-      kind: "agent",
-      id: agentId,
-    });
+    const agent = { kind: "agent", id: agentId } as const;
+    const manager = await wouldAllow(
+      authorization,
+      caller,
+      "routine.manage",
+      agent,
+    );
+    const pauser = await pauses(caller, agentId);
+    const resumer = await wouldAllow(
+      authorization,
+      caller,
+      "routine.resume",
+      agent,
+    );
     type LiveChannel = {
       binding: SurfaceBindingRecord | null;
       /** The caller may make routines there. */
@@ -362,12 +370,9 @@ export function createRoutineService(deps: {
         })) === "not_member"
       );
     };
-    const reader = await wouldAllow(authorization, caller, "agent.read", {
-      kind: "agent",
-      id: agentId,
-    });
+    const reader = await wouldAllow(authorization, caller, "agent.read", agent);
     return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
-      const owner = manager || madeBy(caller, routine);
+      const maker = madeBy(caller, routine);
       const ended = routine.state === "ended";
       const lookAround = routine.kind === "look_around";
       const channel = await channelNow(routine);
@@ -376,9 +381,9 @@ export function createRoutineService(deps: {
         (resumer ||
           (liveIn(channel) !== null &&
             channel.makes &&
-            madeBy(caller, routine) &&
+            maker &&
             !(await store.teamOf(routine.id)).madeForEarlier));
-      const watches = lookAround && manager;
+      const watches = lookAround && (manager || (maker && pauser));
       const outside = (resumes || watches) && (await outsideOf(routine));
       const resume = resumes && !outside;
       const edit = reader && resume;
@@ -393,9 +398,9 @@ export function createRoutineService(deps: {
               ],
             }
           : {}),
-        pause: !ended && (owner || channel.makes),
+        pause: !ended && (pauser || maker || channel.makes),
         resume,
-        delete: owner,
+        delete: manager || maker,
         save_instructions: edit,
         edit,
       };
@@ -975,7 +980,7 @@ export function createRoutineService(deps: {
           id: run.id,
           scheduled_at: iso(run.scheduledAt),
           state: run.state,
-          reason: run.reason,
+          reason: run.reason && apiName(run.reason),
           missed_count: run.missedCount,
           manual: run.manual,
           session_id: run.sessionId,
@@ -1005,8 +1010,8 @@ export function createRoutineService(deps: {
     },
 
     /**
-     * Anyone who may make routines in its channel, who manages it, or who made
-     * it: a maker who lost the channel can still stop their own routine.
+     * Anyone who may make routines in its channel, who has `routine.pause` on
+     * its agent, or who made it: a maker who lost the channel can still stop their own routine.
      */
     async pause(
       caller: Caller,
@@ -1014,7 +1019,7 @@ export function createRoutineService(deps: {
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
       if (!madeBy(caller, routine)) {
-        const binding = (await manages(caller, routine.agentId))
+        const binding = (await pauses(caller, routine.agentId))
           ? null
           : await bindings.findLiveSlackChannel(
               routine.installationId,
@@ -1024,7 +1029,7 @@ export function createRoutineService(deps: {
           requirePermitted(
             authorization,
             caller,
-            binding === null ? "routine.manage" : "session.submit",
+            binding === null ? "routine.pause" : "session.submit",
             binding === null
               ? { kind: "agent", id: routine.agentId }
               : {
@@ -1050,7 +1055,9 @@ export function createRoutineService(deps: {
     },
 
     /**
-     * The public channels a look-around routine's runs read, whole. Each new
+     * The public channels a look-around routine's runs read, whole: for those
+     * with `routine.manage` on its agent, and for its maker while they are of
+     * the agent's teams and see it. Each new
      * one is judged and the agent gets into it first; one that is not taken
      * is told of and left out, the others saved. One already watched stays
      * whatever became of it: a run skips it and says why.
@@ -1063,10 +1070,19 @@ export function createRoutineService(deps: {
       const routine = await liveRoutine(caller, routineId);
       await refuseOfDeletedAgent(caller, routine);
       await unlessUnseen(authorization, caller, routine.agentId, async () => {
-        await requirePermitted(authorization, caller, "routine.manage", {
-          kind: "agent",
-          id: routine.agentId,
-        });
+        const agent = { kind: "agent", id: routine.agentId } as const;
+        if (
+          !madeBy(caller, routine) ||
+          !(await pauses(caller, routine.agentId)) ||
+          !(await wouldAllow(authorization, caller, "agent.read", agent))
+        ) {
+          await requirePermitted(
+            authorization,
+            caller,
+            "routine.manage",
+            agent,
+          );
+        }
         const live = await liveBindingOf(routine);
         if (await membersOnly(caller, routine, live?.channelKind)) {
           await requireInChannel(caller, routine);
@@ -1167,7 +1183,7 @@ export function createRoutineService(deps: {
           "AGENT_NOT_RUNNABLE",
           "No run of the routine opens now",
           undefined,
-          { reason_code: opened.block },
+          { reason_code: apiName(opened.block) },
         );
       }
       return { run_id: opened.runId, receipt_id: receipt.receiptId };
@@ -1207,7 +1223,6 @@ export function createRoutineService(deps: {
     if (result === null || result.routine.state === "deleted") {
       throw NOT_FOUND();
     }
-    if (move.to === "on") void deps.resumed?.(routine.id);
     const view = await viewFor(caller, routine.agentId, [result.routine]);
     return { routine: view(result.routine), receipt_id: result.receiptId };
   }

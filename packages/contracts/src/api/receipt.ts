@@ -43,14 +43,14 @@ export const RECEIPT_OPERATION_VALUES = [
   // owner remained.
   "issue_password_reset",
   "reset_password",
-  "recover_admin",
+  "recover_owner",
   // The first owner and workspace made from a setup link: the workspace's
   // first receipt, naming the link.
-  "bootstrap_admin",
-  // The same two, written before owner became one role. Kept so
-  // those rows still read; nothing writes them any more.
-  "recover_owner",
   "bootstrap_owner",
+  // The same two, written while the role was called owner. Kept so those rows
+  // still read; nothing writes them any more.
+  "recover_admin",
+  "bootstrap_admin",
   // Who the workspace's primary owner is, when no bootstrap or recovery
   // receipt says it. The upgrade that added the role writes one.
   "set_primary_owner",
@@ -76,6 +76,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "enable_user",
   "create_agent",
   "update_agent",
+  "save_agent_settings",
+  // No longer written: the name `save_agent_settings` had, on receipts from
+  // before.
   "create_agent_release",
   "activate_agent",
   // The agent's delete: the row is kept, its keys and Slack links revoked.
@@ -106,9 +109,18 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_caller_limits",
   // The workspace's two agent access settings (agent-rbac (c)).
   "set_agent_access_settings",
+  // A person named agent manager, or no longer one.
+  "add_agent_manager",
+  "remove_agent_manager",
+  // A team added to an agent, or taken off, whose team managers manage it.
+  "add_additional_team",
+  "remove_additional_team",
+  // A manager named, by an owner, for an agent no one managed.
+  "assign_agent_manager",
+  // The same, person or team alike, written before those names. Kept so those
+  // rows still read; nothing writes them any more.
   "add_agent_admin",
   "remove_agent_admin",
-  // An owner named, by a workspace owner, for an agent no one administered.
   "assign_ownerless_agent_admin",
   // Binding a credential name to an agent and taking it off.
   "bind_credential",
@@ -341,9 +353,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "unlink_login_method",
   // A person changing their own display name; the name before and after.
   "rename_self",
-  // Who may sign in with a password, and the primary owner. User ids and
-  // counts only.
+  // Who may sign in with a password. Counts only.
   "set_password_login",
+  // Of earlier releases, which named an emergency login holder apart.
   "set_emergency_admin",
   // How long a sign-in and each kind of API key may live at most, for the
   // whole installation: every kind's days before and after.
@@ -428,7 +440,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // The bots an agent answers in Slack changed; the receipt names the agent,
   // the bot ids added and removed, and the list's size before and after.
   "set_slack_allowed_bots",
-  // A workspace owner's or owner's approval of the Slack notice for one
+  // A workspace owner's approval of the Slack notice for one
   // agent's app, and its revoke: the Slack team, the notice version and the
   // approval rows, never the notice's text.
   "approve_slack_notice",

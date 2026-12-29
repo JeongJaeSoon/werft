@@ -12,7 +12,7 @@ import {
   useMediaQuery,
 } from "@werft-ai/ui";
 import { Check, ChevronDown, MessageSquare, Plus, X } from "lucide-react";
-import { type JSX, type KeyboardEvent, useState } from "react";
+import { type JSX, type KeyboardEvent, useRef, useState } from "react";
 
 import { useBlockText } from "./text.ts";
 
@@ -30,6 +30,8 @@ export interface MoveMenuProps {
   /** The message its thread began with: it can go elsewhere, but not out. */
   readonly opener?: boolean;
   readonly onMove: (to: MoveTo) => void;
+  /** Takes the focus after a move: the button goes with the place it was in. */
+  readonly focusMoved?: () => void;
   /** Kept in sight, as on the last message of the reader's; else under the pointer. */
   readonly inSight?: boolean;
   readonly disabled?: boolean;
@@ -44,11 +46,19 @@ export function MoveMenu({
   current,
   opener = false,
   onMove,
+  focusMoved,
   inSight = false,
   disabled = false,
 }: MoveMenuProps): JSX.Element {
   const { t } = useBlockText();
   const [open, setOpen] = useState(false);
+  const moved = useRef(false);
+  const onCloseAutoFocus = (event: Event) => {
+    if (!moved.current || focusMoved === undefined) return;
+    event.preventDefault();
+    moved.current = false;
+    focusMoved();
+  };
   const phone = useMediaQuery(PHONE_QUERY, false);
   const label = t(current === null ? "talk.move.send" : "talk.move");
   const button = (
@@ -82,7 +92,9 @@ export function MoveMenu({
       opener={opener}
       onMove={(to) => {
         setOpen(false);
-        if (to.kind !== "thread" || to.topicId !== current) onMove(to);
+        if (to.kind === "thread" && to.topicId === current) return;
+        moved.current = true;
+        onMove(to);
       }}
     />
   );
@@ -93,6 +105,7 @@ export function MoveMenu({
         <SheetContent
           title={t("talk.move.menu")}
           closeLabel={t("talk.move.close")}
+          onCloseAutoFocus={onCloseAutoFocus}
         >
           {choices}
         </SheetContent>
@@ -109,6 +122,7 @@ export function MoveMenu({
           if (event.currentTarget instanceof HTMLElement)
             itemsOf(event.currentTarget)[0]?.focus();
         }}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         {choices}
       </PopoverContent>

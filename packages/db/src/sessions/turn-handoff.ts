@@ -1,4 +1,8 @@
-import { type RequesterAuth, requesterAuthSchema } from "@werft-ai/contracts";
+import {
+  type RequesterAuth,
+  requesterAuthSchema,
+  saveBlockLine,
+} from "@werft-ai/contracts";
 import type { MemorySaving } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { endedByUpdateLine } from "../action/index.ts";
@@ -30,6 +34,7 @@ import {
 } from "./memory-turns.ts";
 import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
+import { saveBlockOfRow } from "./save-block-row.ts";
 import { carriedInput } from "./session-carries.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -205,6 +210,7 @@ export async function prepareTurnHandoff(
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
   await nameTakenAlong(tx, turn, sources);
+  const block = saveBlockOfRow(session);
   for (const line of [
     await sources.threadPosts(tx, turn, {
       attemptId: attempt.id,
@@ -214,6 +220,10 @@ export async function prepareTurnHandoff(
       ),
     }),
     await endedByUpdateLine(tx, turn),
+    // Another worker's workspace is not the one that could not be saved.
+    session.checkpointPendingAttemptId === attempt.id && block !== null
+      ? saveBlockLine(block)
+      : null,
     await takenAlongLine(tx, turn, session.workspaceId, sources),
     await deniedLine(tx, turn),
   ]) {

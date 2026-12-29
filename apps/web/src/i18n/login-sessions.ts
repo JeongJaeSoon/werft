@@ -1,7 +1,7 @@
 /** The signed-in person's own sign-ins, a section of "My account". */
 export const loginSessionsKo = {
   "loginSessions.description":
-    "이 계정으로 로그인된 브라우저입니다. 모르는 곳이 있으면 로그아웃하세요. 접속 주소와 위치는 저장하지 않습니다.",
+    "모르는 곳이 있으면 로그아웃하세요. 접속 주소와 위치는 저장하지 않습니다.",
   "loginSessions.listTitle": "로그인한 기기 목록",
   "loginSessions.empty": "로그인한 기기가 없습니다.",
   "loginSessions.current": "이 기기",
@@ -15,8 +15,6 @@ export const loginSessionsKo = {
   "loginSessions.signedIn": "로그인",
   "loginSessions.lastSeen": "마지막 사용",
   "loginSessions.expires": "만료",
-  "loginSessions.lastSeenNote":
-    "마지막 사용 시각은 한 시간에 한 번까지만 바뀝니다.",
   "loginSessions.revoke": "로그아웃",
   "loginSessions.revokeFor": "{session} 로그아웃",
   "loginSessions.revokeTitle": "이 브라우저를 로그아웃할까요?",
@@ -39,7 +37,7 @@ export const loginSessionsKo = {
 
 export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.description":
-    "Browsers signed in to this account. Log out any you do not recognise. No address or location is stored.",
+    "Log out any you do not recognise. No address or location is stored.",
   "loginSessions.listTitle": "Signed-in devices",
   "loginSessions.empty": "No devices are signed in.",
   "loginSessions.current": "This device",
@@ -53,8 +51,6 @@ export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.signedIn": "Signed in",
   "loginSessions.lastSeen": "Last used",
   "loginSessions.expires": "Expires",
-  "loginSessions.lastSeenNote":
-    "The last-used time changes at most once an hour.",
   "loginSessions.revoke": "Log out",
   "loginSessions.revokeFor": "Log out {session}",
   "loginSessions.revokeTitle": "Log out this browser?",
@@ -77,7 +73,7 @@ export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
 
 export const loginSessionsJa: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.description":
-    "このアカウントでログインしているブラウザです。心当たりのないものはログアウトしてください。接続元のアドレスや位置は保存しません。",
+    "心当たりのないものはログアウトしてください。接続元のアドレスや位置は保存しません。",
   "loginSessions.listTitle": "ログイン中の端末一覧",
   "loginSessions.empty": "ログイン中の端末はありません。",
   "loginSessions.current": "この端末",
@@ -91,8 +87,6 @@ export const loginSessionsJa: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.signedIn": "ログイン",
   "loginSessions.lastSeen": "最終利用",
   "loginSessions.expires": "有効期限",
-  "loginSessions.lastSeenNote":
-    "最終利用時刻は 1 時間に 1 回までしか変わりません。",
   "loginSessions.revoke": "ログアウト",
   "loginSessions.revokeFor": "{session} をログアウト",
   "loginSessions.revokeTitle": "このブラウザをログアウトしますか？",

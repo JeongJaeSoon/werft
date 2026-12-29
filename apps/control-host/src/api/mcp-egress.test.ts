@@ -88,7 +88,7 @@ async function seeded() {
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId, role: "admin" });
+    .values({ workspaceId, userId, role: "owner" });
   const agentId = randomUUID();
   await fixtureAgent(db, {
     id: agentId,

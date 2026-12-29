@@ -52,7 +52,6 @@ export type OperationsTab = "usage" | "calls" | "now" | "tools" | "limits";
 
 export interface OperationsHeadMessages {
   readonly title: string;
-  readonly description: string;
   readonly tabs: string;
   readonly tab: Readonly<Record<OperationsTab, string>>;
   /** Why a tab that is shown cannot be opened yet. */
@@ -233,7 +232,6 @@ export interface ToolTableMessages {
   readonly max: string;
   readonly total: string;
   readonly about: string;
-  readonly note: string;
   readonly empty: string;
   readonly noMatch: string;
 }
@@ -276,9 +274,6 @@ export interface ToolsFilterMessages {
   readonly sort: string;
   readonly by: Readonly<Record<ToolSort, string>>;
   readonly search: string;
-  readonly agent: string;
-  readonly allAgents: string;
-  readonly unlistedAgent: string;
 }
 
 export type ToolCallSort = "recent" | "slowest";
@@ -469,7 +464,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         max: "최대",
         total: "합친 시간",
         about: "소개",
-        note: "걸린 시간은 중앙값과 최대값입니다. 결과가 아직 없는 호출은 호출 수에만 셉니다. 이름을 누르면 실패한 호출과 그 세션이 나옵니다.",
         empty: "이 기간에 불린 도구가 없습니다.",
         noMatch: "조건에 맞는 도구가 없습니다.",
       },
@@ -503,9 +497,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           slow: "느린 순",
         },
         search: "도구 이름으로 찾기",
-        agent: "에이전트",
-        allAgents: "모든 에이전트",
-        unlistedAgent: "목록에 없는 에이전트",
       },
       toolDetail: {
         calls: "호출",
@@ -531,8 +522,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       head: {
         title: "사용량",
-        description:
-          "에이전트가 얼마나 돌고, 얼마를 쓰고, 어디서 기다리는지 봅니다.",
         tabs: "사용량 탭",
         tab: {
           usage: "비용",
@@ -553,7 +542,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         costSplit: (sessions, conversations) =>
           `세션 ${sessions} · 대화 ${conversations}`,
         costUnknown: (calls, tokens) =>
-          `+ 단가 미상 ${calls}건 · 토큰 ${tokens}. 금액을 알 수 없어 비용에 들어 있지 않습니다`,
+          `단가 미상 ${calls}건 · 토큰 ${tokens}. 금액을 알 수 없어 비용에 들어 있지 않습니다`,
         tokens: "토큰",
         loading: "사용량을 읽는 중",
       },
@@ -605,7 +594,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ko,
       usageBasis: {
         scope: { me: "내 사용량", installation: "워크스페이스 전체" },
-        rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+        rule: "세션은 시작한 날에 셉니다",
         asOf: (iso) => {
           const { month, day, clock } = utcParts(iso);
           return `${month}월 ${day}일 ${clock} 기준 · UTC`;
@@ -656,7 +645,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         max: "最大",
         total: "合計時間",
         about: "紹介",
-        note: "所要時間は中央値と最大値です。結果がまだない呼び出しは、呼び出し数にのみ数えます。名前を押すと、失敗した呼び出しとそのセッションが表示されます。",
         empty: "この期間に呼ばれたツールはありません。",
         noMatch: "条件に合うツールはありません。",
       },
@@ -689,9 +677,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           slow: "遅い順",
         },
         search: "ツール名で検索",
-        agent: "エージェント",
-        allAgents: "すべてのエージェント",
-        unlistedAgent: "一覧にないエージェント",
       },
       toolDetail: {
         calls: "呼び出し",
@@ -717,8 +702,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       head: {
         title: "利用状況",
-        description:
-          "エージェントの稼働量、費用、待ちが発生している場所を確認します。",
         tabs: "利用状況のタブ",
         tab: {
           usage: "費用",
@@ -739,7 +722,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         costSplit: (sessions, conversations) =>
           `セッション ${sessions} · 会話 ${conversations}`,
         costUnknown: (calls, tokens) =>
-          `+ 単価不明 ${calls}件 · トークン ${tokens}。金額が分からないため、コストには含まれていません`,
+          `単価不明 ${calls}件 · トークン ${tokens}。金額が分からないため、コストには含まれていません`,
         tokens: "トークン",
         loading: "使用量を読み込み中",
       },
@@ -792,7 +775,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ja,
       usageBasis: {
         scope: { me: "自分の使用量", installation: "ワークスペース全体" },
-        rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
+        rule: "セッションは開始した日に数えます",
         asOf: (iso) => {
           const { month, day, clock } = utcParts(iso);
           return `${month}月${day}日 ${clock} 時点・UTC`;
@@ -846,7 +829,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         max: "Max",
         total: "Total time",
         about: "About",
-        note: "Durations are the median and the maximum. A call with no result yet counts in calls only. Open a name to see its failed calls and their sessions.",
         empty: "No tools were called in this period.",
         noMatch: "No tools match.",
       },
@@ -879,9 +861,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           slow: "Slowest",
         },
         search: "Find a tool by name",
-        agent: "Agent",
-        allAgents: "All agents",
-        unlistedAgent: "Agent not in the list",
       },
       toolDetail: {
         calls: "Calls",
@@ -907,8 +886,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       head: {
         title: "Usage",
-        description:
-          "How much agents run, what they spend, and where they wait.",
         tabs: "Usage tabs",
         tab: {
           usage: "Cost",
@@ -929,7 +906,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         costSplit: (sessions, conversations) =>
           `Sessions ${sessions} · conversations ${conversations}`,
         costUnknown: (calls, tokens) =>
-          `+ calls of unknown price: ${calls} · tokens ${tokens}. Their cost is not known, so it is not in this amount`,
+          `calls of unknown price: ${calls} · tokens ${tokens}. Their cost is not known, so it is not counted`,
         tokens: "Tokens",
         loading: "Loading usage",
       },
@@ -982,7 +959,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.en,
       usageBasis: {
         scope: { me: "My usage", installation: "Whole workspace" },
-        rule: "A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call",
+        rule: "Sessions count on the day they started",
         asOf: (iso) => {
           const { at, day, clock } = utcParts(iso);
           return `As of ${EN_MONTH.format(at)} ${day}, ${clock} · UTC`;
@@ -991,13 +968,16 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
     },
   };
 
+/** What `costWithUnknownPrice` words an amount with. */
+export type CostWords = Pick<OperationsMessages, "format" | "unknownPrice">;
+
 /**
  * A cost as `format.usd` reads it, with the calls of unknown price beside it,
  * or in its place when no amount is known (`amount` null, or 0 with such
  * calls): the session's own cost reads the same.
  */
 export function costWithUnknownPrice(
-  messages: OperationsMessages,
+  messages: CostWords,
   amount: string | number | null,
   unknownCalls: number,
 ): string {

@@ -65,7 +65,7 @@ export function routineRunPlaces(deps: {
     ) {
       return { block: "agent_stopped" };
     }
-    if (detail.agent.ownerless) return { block: "no_agent_admin" };
+    if (detail.agent.without_manager) return { block: "no_agent_admin" };
 
     const identity = (
       await deps.identities.list(workspaceId, agentId, IDENTITIES_READ)

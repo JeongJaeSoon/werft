@@ -616,7 +616,7 @@ describe("이 에이전트로 새 세션", () => {
     test("월 예산이 0이다", async () => {
       const server = await published();
       const detail = server.detail();
-      const awaiting_budget = { admins: ["정서윤"], more_admins: 0 };
+      const awaiting_budget = { owners: ["정서윤"], more_owners: 0 };
       renderAt(DETAIL, {
         ...meAs(me()),
         ...server.routes,
@@ -668,7 +668,7 @@ describe("이 에이전트로 새 세션", () => {
     test("월 예산이 0이고, 보는 사람이 에이전트 관리자인지 아직 읽지 못했다", async () => {
       const server = await published();
       const detail = server.detail();
-      const awaiting_budget = { admins: ["정서윤"], more_admins: 0 };
+      const awaiting_budget = { owners: ["정서윤"], more_owners: 0 };
       renderAt(DETAIL, {
         ...meAs(me(undefined, "member")),
         ...server.routes,
@@ -688,7 +688,7 @@ describe("이 에이전트로 새 세션", () => {
         ...meAs(me(["sessions:read"], "member")),
         ...server.routes,
       });
-      await expectBlocked("sessions:write 권한이 있어야 할 수 있습니다.");
+      await expectBlocked("워크스페이스의 멤버만 할 수 있습니다.");
     });
 
     const connectionReason =
@@ -823,15 +823,14 @@ describe("새 세션의 누가 보나", () => {
   const keptHint = (
     key:
       | "agent.newSession.share.privateHint"
-      | "agent.newSession.share.teamHint"
-      | "agent.newSession.share.workspaceHint",
+      | "agent.newSession.share.teamHint",
   ) => `${agentsKo[key]} ${agentsKo["agent.newSession.share.kept"]}`;
   const posted = (api: { calls: readonly Recorded[] }) =>
     api.calls.filter(
       (call) => call.method === "POST" && call.path === "/v1/sessions",
     );
 
-  test("처음 쓰는 사람(기억 없음)은 팀이 보기를 고른 채 열리고 워크스페이스 안내를 보이며 workspace로 보낸다", async () => {
+  test("처음 쓰는 사람(기억 없음)은 팀이 보기를 고른 채 열리고 담당 팀 안내를 보이며 workspace로 보낸다", async () => {
     const server = await published();
     const { api, history } = renderAt(DETAIL, {
       ...meAs(me()),
@@ -840,9 +839,7 @@ describe("새 세션의 누가 보나", () => {
     });
     const { user, dialog } = await openDialog();
     expect(checked(dialog)).toEqual(["workspace"]);
-    expect(hintOf(dialog)).toBe(
-      keptHint("agent.newSession.share.workspaceHint"),
-    );
+    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.teamHint"));
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await waitFor(() =>
@@ -914,7 +911,7 @@ describe("새 세션의 누가 보나", () => {
     await waitFor(() => expect(checked(second.dialog)).toEqual(["private"]));
   });
 
-  test("관리 팀이 있는 에이전트에서 팀이 보기는 그 팀 사람이 본다고 안내하고, 나만 보기로 바꾸면 그 안내로 바뀐다", async () => {
+  test("관리 팀이 있는 에이전트에서 팀이 보기는 추가한 팀까지 볼 팀을 모두 적고, 나만 보기로 바꾸면 그 안내로 바뀐다", async () => {
     const server = await published();
     const detail = server.detail();
     renderAt(DETAIL, {
@@ -923,11 +920,17 @@ describe("새 세션의 누가 보나", () => {
       [`GET ${PATH}`]: () =>
         json(200, {
           ...detail,
-          agent: { ...detail.agent, audience_limited: true },
+          agent: {
+            ...detail.agent,
+            audience_limited: true,
+            audience_teams: ["정산 팀", "법무 팀"],
+          },
         }),
     });
     const { user, dialog } = await openDialog();
-    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.teamHint"));
+    expect(hintOf(dialog)).toStartWith(
+      "이 팀의 사람들이 봅니다: 정산 팀 및 법무 팀. 이 에이전트의 관리자와 오너도 봅니다.",
+    );
     await user.click(radio(dialog, ONLY_ME));
     expect(checked(dialog)).toEqual(["private"]);
     expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.privateHint"));
@@ -1142,9 +1145,9 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       ...meAs(me()),
       ...server.routes,
       "POST /v1/sessions": () =>
-        apiError(409, "RELEASE_SPEC_UNAVAILABLE", "unreadable", false, {
-          reason_code: "release_unreadable",
-          release_id: OLDER,
+        apiError(409, "AGENT_SETTINGS_UNAVAILABLE", "unreadable", false, {
+          reason_code: "settings_unreadable",
+          settings_id: OLDER,
           unreadable: "policy_pins_unreadable",
         }),
     });
@@ -1162,9 +1165,9 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       ...meAs(me()),
       ...server.routes,
       "POST /v1/sessions": () =>
-        apiError(409, "RELEASE_SPEC_UNAVAILABLE", "unreadable", false, {
-          reason_code: "release_unreadable",
-          release_id: OLDER,
+        apiError(409, "AGENT_SETTINGS_UNAVAILABLE", "unreadable", false, {
+          reason_code: "settings_unreadable",
+          settings_id: OLDER,
           unreadable: "policy_pins_unreadable",
         }),
     });
@@ -1322,7 +1325,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       );
       expect(spoken(document.body).includes(reasonFor(id))).toBe(linked > 0);
     };
-    await onlyReason("sessions:write 권한이 있어야 할 수 있습니다.", 0);
+    await onlyReason("워크스페이스의 멤버만 할 수 있습니다.", 0);
     who = me();
     await services.queryClient.invalidateQueries();
     await onlyReason("일시 정지된 에이전트라 세션을 시작할 수 없습니다.", 0);

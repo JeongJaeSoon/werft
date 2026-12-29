@@ -143,6 +143,11 @@ export type PendingConversationTask = {
    * started, the stop over or not, and `settle` says so in the thread.
    */
   stopped: boolean;
+  /**
+   * Decided, or started from its draft, over a day ago: it is not begun, and
+   * `settle` with `taskLate` says so once for all such work of its topic.
+   */
+  late: boolean;
 };
 
 /**
@@ -363,6 +368,7 @@ async function openPendingTask(
     return told("voided", null, "source_deleted");
   }
   if (task.stopped) return told("failed", null, "emergency_stopped");
+  if (task.late) return told("failed", "taskLate", "late");
   const { thread, subject } = task;
   if (
     subject === null ||
@@ -450,14 +456,13 @@ async function openPendingTask(
   if (request === null) {
     return told("failed", "taskFailed", "request_gone");
   }
-  const known: TalkReading =
-    task.dm && task.wokenBy === null
-      ? await talkReading(deps, task)
-      : {
-          reads: await deps.channelReads.standing(turnId),
-          sources: task.sources,
-          staysPrivate: false,
-        };
+  const known: TalkReading = task.dm
+    ? await talkReading(deps, task)
+    : {
+        reads: await deps.channelReads.standing(turnId),
+        sources: task.sources,
+        staysPrivate: false,
+      };
   const opening = await taskOpening(deps, task, {
     request,
     reads: known.reads,
@@ -465,9 +470,9 @@ async function openPendingTask(
       deps.logger.info("Conversation task's reading left out: too long", ids),
   });
   if (opening === null) return told("failed", "taskFailed", "nothing_to_ask");
-  const { message, sources } = await toldTalkBefore(
+  const { message, sources, staysPrivate } = await toldTalkBefore(
     task.floor && task.wokenBy === null && known.reads.open ? deps : {},
-    { ...task, sources: known.sources },
+    { ...task, sources: known.sources, staysPrivate: known.staysPrivate },
     opening.message,
   );
   const standings = await deps.carriedAuthors(task, sources);
@@ -495,7 +500,7 @@ async function openPendingTask(
     message,
     ...(task.wokenBy && { wokenBy: task.wokenBy }),
     shareScope: task.shareScope ?? undefined,
-    ...(known.staysPrivate && { staysPrivate: true }),
+    ...(staysPrivate && { staysPrivate: true }),
     parent: { conversationId: task.conversationId },
     origin: messageOrigin(
       {

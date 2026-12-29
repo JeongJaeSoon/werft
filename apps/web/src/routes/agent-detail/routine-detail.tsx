@@ -128,7 +128,7 @@ export const RUN_REASON = {
   server_down: "agent.routines.run.serverDown",
   failed: "agent.routines.run.reason.failed",
   agent_stopped: "agent.routines.run.reason.agent_stopped",
-  no_agent_admin: "agent.routines.run.reason.no_agent_admin",
+  no_agent_manager: "agent.routines.run.reason.no_agent_manager",
   place_unreachable: "agent.routines.run.reason.place_unreachable",
   thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
   budget_refused: "agent.routines.run.reason.budget_refused",
@@ -427,7 +427,9 @@ function RoutineView({
   // A look-around that watches other channels proposes in the home channel.
   const place = !watchesOthers ? (
     placeText(t, channelOf(routine.channel_id), routine)
-  ) : bindings.isSuccess && home === null ? (
+  ) : bindings.isSuccess &&
+    home === null &&
+    !bindings.data.hidden_private_channels ? (
     <StatusText status="wait">{t("agent.routines.place.noHome")}</StatusText>
   ) : (
     <RowLines>

@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import type { EgressPurpose } from "@werft-ai/platform";
 import { type AnyColumn, type SQL, sql } from "drizzle-orm";
+import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { controlIntents, turns } from "../schema.ts";
 
 /**
@@ -109,15 +110,25 @@ export function egressTurnStopped(
   }
 }
 
+const turnOpen = (turn: LastHandedTurn): boolean =>
+  turn !== null && OPEN_TURN_STATUSES.includes(turn.status);
+
 /**
- * Whether a call of the attempt is refused: its last turn was stopped, or
- * the session is, for good, with a source that was deleted. The second holds
- * with no turn running, for work a turn left behind. `forward` is a call to
- * an address the workspace allows.
+ * Whether a call of the attempt is refused: its last turn was stopped, the
+ * session is, for good, with a source that was deleted, or the worker is to
+ * save and go (`attempts.stop_asked_at`) and none of its turns is open. The
+ * object store, which a save goes out on, is left open by the last two.
+ * `forward` is a call to an address the workspace allows.
  */
 export const egressStopped = (
   purpose: EgressPurpose | "forward",
-  of: { lastTurn: LastHandedTurn; sourceDeletedAt: Date | null },
+  of: {
+    lastTurn: LastHandedTurn;
+    sourceDeletedAt: Date | null;
+    stopAskedAt: Date | null;
+  },
 ): boolean =>
-  (purpose !== "object_store" && of.sourceDeletedAt !== null) ||
+  (purpose !== "object_store" &&
+    (of.sourceDeletedAt !== null ||
+      (of.stopAskedAt !== null && !turnOpen(of.lastTurn)))) ||
   egressTurnStopped(purpose, of.lastTurn);

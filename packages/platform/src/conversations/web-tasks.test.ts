@@ -6,6 +6,7 @@ import {
   callerFor,
 } from "../access-control/index.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
+import type { AnswerHeld } from "./ports/talk-fold-store.ts";
 import { type TalkTold, THREAD_SOURCES } from "./talk-told.ts";
 import type { WebTaskDrafted } from "./web-task-drafts.ts";
 import {
@@ -54,6 +55,8 @@ function stage(options: {
   readsItsMemory?: boolean;
   standing?: Standing;
   told?: TalkTold | null;
+  /** What each answer of the talk before it held. */
+  said?: readonly AnswerHeld[];
   opens?: boolean;
 }) {
   const asked: unknown[] = [];
@@ -132,7 +135,11 @@ function stage(options: {
           { id: "repo", repo: { owner: "acme", name: "shop" } },
         ],
         channelReads: { standing: async () => options.standing ?? OPEN },
-        talkBefore: async () => ({ text: "the talk before", sources: [] }),
+        talkBefore: async () => ({
+          text: "the talk before",
+          sources: [],
+          said: options.said ?? [],
+        }),
         talk: {
           told: async () => (options.told === undefined ? TOLD : options.told),
           readsItsMemory,
@@ -210,6 +217,19 @@ describe("work the talk opens", () => {
     expect(staysPrivate).toBe(true);
   });
 
+  test.each<[string, AnswerHeld, true | undefined]>([
+    ["held the notes", { sources: [], notes: true }, true],
+    ["held a post it does not name", { sources: posts(2), notes: false }, true],
+    ["held what it names", { sources: posts(1), notes: false }, undefined],
+  ])(
+    "[보안] is its person's own by what an answer in the talk before it %s",
+    async (_, held, own) => {
+      const { body, staysPrivate } = await first({ said: [held] });
+      expect(body.message).toContain("the talk before");
+      expect(staysPrivate).toBe(own);
+    },
+  );
+
   const sources = (over: Partial<TalkTold["sources"]>) => ({
     ...TOLD,
     sources: { ...TOLD.sources, ...over },
@@ -254,8 +274,12 @@ test("an unclear task is shown to its person as a draft first, and nothing start
   expect(made()).toBe(0);
 });
 
-test("the text its person accepted is the session's message letter for letter, and its sources go with it", async () => {
+test("the text its person accepted is the session's message letter for letter, and its sources and its turn's go with it", async () => {
   const text = "  Fix it.\r\n\nAnd tell me. \n";
+  const both = {
+    direct: SOURCES.direct,
+    inherited: [{ team_id: "T1", channel_id: "C9", ts: "1700.1000" }],
+  };
   const { run, opened } = stage({
     opens: true,
     drafted: {
@@ -270,8 +294,8 @@ test("the text its person accepted is the session's message letter for letter, a
       body: { message: text, repository_id: "repo" },
       titleFrom: text,
       readBefore: {
-        sources: SOURCES,
-        restsOn: SOURCES,
+        sources: both,
+        restsOn: both,
         standings: STANDINGS,
       },
       closedToGuests: { channels: ["C2"] },

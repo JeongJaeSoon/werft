@@ -79,7 +79,7 @@ async function workspace() {
     [connectionId, workspaceId],
   );
   const userId = randomUUID();
-  const role: WorkspaceRole = "admin";
+  const role: WorkspaceRole = "owner";
   await db.insert(users).values({
     id: userId,
     email: `owner-${userId}@example.invalid`,

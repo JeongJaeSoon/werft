@@ -1455,7 +1455,7 @@ describe("provider sign-in routes", () => {
       displayName: "Owner",
       locale: null,
       workspaceId: OWNER.workspaceId,
-      role: "admin",
+      role: "owner",
       expiresAt: new Date(Date.now() + 60_000),
     };
 
@@ -1602,7 +1602,7 @@ describe("provider sign-in routes", () => {
           action: "login_method.manage",
           resource: { kind: "workspace", id: OWNER.workspaceId },
           subject: {
-            principal: { kind: "user", id: OWNER.userId, role: "admin" },
+            principal: { kind: "user", id: OWNER.userId, role: "owner" },
           },
         },
       ]);

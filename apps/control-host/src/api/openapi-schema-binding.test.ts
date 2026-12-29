@@ -44,8 +44,6 @@ const UNCHECKED_HANDLERS: readonly string[] = [
   "logout",
   "markSessionEndingSeen",
   "markWaitSeen",
-  "putAgentPullRequestSettings",
-  "putGitHubPullRequestSettings",
   "readViewMark",
   "refuseConversationHideRequest",
   "restoreHiddenConversation",

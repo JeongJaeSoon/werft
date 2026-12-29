@@ -157,6 +157,8 @@ function setup(
     added: [] as SourceKey[][],
     written: [] as unknown[],
     marked: [] as string[],
+    /** The turns taken to have held the agent's notes of a DM. */
+    notes: [] as string[],
     doors: [] as unknown[],
     viewers: [] as (SessionViewer | null)[],
     outsiderAsks: [] as unknown[],
@@ -208,6 +210,9 @@ function setup(
       seen.marked.push(turnId);
       if (state.marks instanceof Error) throw state.marks;
       return state.marks;
+    },
+    async markNotesRead(turnId) {
+      seen.notes.push(turnId);
     },
     async withheldAmong(_workspaceId, places) {
       return places.filter((place) => state.deleted.has(place.ts));
@@ -701,6 +706,8 @@ describe("createConversationReadTools", () => {
     );
     await dm.call("read_thread");
     expect(dm.seen.threadDms).toEqual([true]);
+    // [보안] What it read there may have come from the agent's notes.
+    expect(dm.seen.notes).toHaveLength(1);
     const channel = setup(
       turnOf({ thread: { teamId: "T1", channelId: "D1", ts: "100.0" } }),
     );

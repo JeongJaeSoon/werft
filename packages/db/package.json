@@ -35,6 +35,7 @@
     "./testing/policy": "./src/testing/policy.ts",
     "./testing/session-cleanups": "./src/testing/session-cleanups.ts",
     "./testing/sessions": "./src/testing/sessions.ts",
+    "./testing/settle-notices": "./src/testing/settle-notices.ts",
     "./testing/setup-link": "./src/testing/setup-link.ts",
     "./testing/login-provider": "./src/testing/login-provider.ts",
     "./testing/retired-catalog": "./src/testing/retired-catalog.ts",

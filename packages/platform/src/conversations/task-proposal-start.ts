@@ -340,8 +340,8 @@ function openRefusalLine({
   reason,
 }: UnopenedThreadTask): SlackNoticeMessage {
   if (cause.code === "GITHUB_REFUSED") return "taskRepository";
-  if (cause.code === "RELEASE_SPEC_UNAVAILABLE") {
-    return reason === "release_unreadable"
+  if (cause.code === "AGENT_SETTINGS_UNAVAILABLE") {
+    return reason === "settings_unreadable"
       ? "releaseUnreadable"
       : "releaseUnavailable";
   }
@@ -821,7 +821,6 @@ export async function startTaskProposal(
         request: spawn,
         decision: {
           ...decision,
-          access: undefined,
           effective_scopes: [],
           decision_id: crypto.randomUUID(),
           outcome: "deny",

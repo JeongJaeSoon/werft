@@ -192,7 +192,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
 
   async function member(
     workspaceId: string,
-    role: "admin" | "member",
+    role: "owner" | "member",
     displayName: string = role,
   ) {
     const userId = randomUUID();
@@ -224,8 +224,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const ws = await workspace();
     return {
       ws,
-      owner: await member(ws, "admin"),
-      admin: await member(ws, "admin", "Owner Kim"),
+      owner: await member(ws, "owner"),
+      admin: await member(ws, "owner", "Owner Kim"),
       plain: await member(ws, "member"),
     };
   }
@@ -999,7 +999,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       redirectUriFor: () => null,
     });
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1053,7 +1053,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
   test("annotations that are not an object reach the registration and a read again as the annotations hint", async () => {
     const { ws, admin } = await team();
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1097,7 +1097,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       { name: `n${grin}m` },
     ]);
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1135,7 +1135,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       { name: "search", description: `a${NUL}b` },
     ]);
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1168,7 +1168,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const { ws, admin } = await team();
     const service = serviceListing([{ name: `n${NUL}m` }, { name: "search" }]);
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1196,7 +1196,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const { ws, admin } = await team();
     const service = serviceListing([{ name: `x${NUL}y`, annotations: null }]);
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1252,7 +1252,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       { name: "search", description: `a${lone}b${lone}` },
     ]);
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1283,7 +1283,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const { ws, admin } = await team();
     const service = serviceListing([{ name: "search" }]);
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1312,7 +1312,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       oauthRemote({ resource: { scopes_supported: [`read${NUL}`] } }),
     );
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1337,7 +1337,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       }),
     );
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1357,7 +1357,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
   test("a NUL in the authorization_endpoint's query and in token_endpoint_auth_methods_supported fail an OAuth registration as mcp_failed", async () => {
     const { ws, admin } = await team();
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1385,7 +1385,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       oauthRemote({ registration: { client_id: `c${NUL}1` } }),
     );
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1408,7 +1408,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       oauthRemote({ token: { scope: `read${NUL}` } }),
     );
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1443,7 +1443,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const { ws, admin } = await team();
     const service = serviceSigningIn(oauthRemote());
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1468,7 +1468,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
   test("a new token whose tools cannot be stored leaves the existing server in place", async () => {
     const { ws, admin } = await team();
     const caller = callerFor(
-      userPrincipal(admin, ws, "admin"),
+      userPrincipal(admin, ws, "owner"),
       { kind: "web" },
       randomUUID(),
     );
@@ -1684,16 +1684,12 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect((await store.list(ws)).map((row) => row.id)).toEqual([again.id]);
   });
 
-  test("disabling the person who connected disconnects what they connected", async () => {
+  test("disabling the person who connected leaves what they connected, and ends the sign-in they started", async () => {
     const { ws, admin, owner } = await team();
     const oauth = await connectedOAuth(ws, admin);
     const bearer = await created(ws, admin);
-    const open = await created(ws, admin, {
-      authKind: "none",
-      bearerToken: null,
-    });
     const ownerServer = await connectedOAuth(ws, owner);
-    // A sign-in the owner only started, on a server the owner connected.
+    // A sign-in they only started, on a server the owner connected.
     await startedFlow(ws, admin, ownerServer.id, new Date(Date.now() + HOUR));
     const offboarded = await createPostgresMemberStore(db).setAccess({
       decision: memberManageAllow({ workspaceId: ws, actorUserId: owner }),
@@ -1709,22 +1705,19 @@ integration("workspace MCP servers on PostgreSQL", () => {
       receiptId: randomUUID(),
     });
     expect(offboarded.outcome).toBe("changed");
-    for (const id of [oauth.id, bearer.id]) {
+    for (const [id, kind, userId] of [
+      [oauth.id, "oauth", admin],
+      [bearer.id, "bearer", admin],
+      [ownerServer.id, "oauth", owner],
+    ] as const) {
       expect((await store.get(ws, id))?.connection).toMatchObject({
-        state: "none",
-        connectedBy: null,
+        state: "active",
+        connectedBy: { userId },
       });
-      expect(await store.credentialOf(ws, id, WORKSPACE_SUBJECT)).toBeNull();
+      expect((await store.credentialOf(ws, id, WORKSPACE_SUBJECT))?.kind).toBe(
+        kind,
+      );
     }
-    expect((await store.get(ws, ownerServer.id))?.connection).toMatchObject({
-      state: "active",
-      connectedBy: { userId: owner },
-    });
-    // No one connected it: it stays as it was.
-    expect((await store.get(ws, open.id))?.connection.state).toBe("active");
-    expect(await store.credentialOf(ws, open.id, WORKSPACE_SUBJECT)).toEqual({
-      kind: "none",
-    });
     expect(await store.readFlow(ws, ownerServer.id)).toBeNull();
     expect(
       await store.credentialOf(ws, ownerServer.id, WORKSPACE_SUBJECT),

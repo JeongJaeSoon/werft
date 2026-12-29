@@ -217,7 +217,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "admin" ? "admin" : "member",
+        role: who === "admin" ? "owner" : "member",
       });
     }
     const managingTeamId = await fixtureTeam(db, workspaceId);
@@ -230,9 +230,13 @@ describe("erasing an earlier revision of an agent's memory file", () => {
       await db
         .insert(memberTeams)
         .values({ id: teamId, workspaceId, name: `owners of ${slug}` });
-      await db
-        .insert(memberTeamMembers)
-        .values({ id: randomUUID(), workspaceId, teamId, userId: memberId });
+      await db.insert(memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId,
+        role: "manager",
+        teamId,
+        userId: memberId,
+      });
       await fixtureAgent(
         db,
         { id: agentId, workspaceId, managingTeamId, slug, name: slug },
@@ -280,7 +284,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
 
   test("a workspace owner and a member of the agent's additional team erase an earlier revision; a member, another agent's additional team and the owner's own key are refused and change nothing", async () => {
     const allowed = [
-      [user("admin", "admin"), 1, "admin"],
+      [user("admin", "owner"), 1, "admin"],
       [user("teamOfA", "member"), 2, "teamOfA"],
     ] as const;
     for (const [caller, number, who] of allowed) {
@@ -315,7 +319,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
   });
 
   test("an erasure whose record is not known to be stored is refused with its reason and changes nothing; asked again, it is made and recorded without the text or the person", async () => {
-    const admin = user("admin", "admin");
+    const admin = user("admin", "owner");
     const before = await receipts();
     recorded.length = 0;
     storeDown = true;
@@ -348,7 +352,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
 
   test("the file's current revision is refused with MEMORY_REVISION_CURRENT and keeps its text", async () => {
     const before = (await receipts()).length;
-    expect(codeOf(await erase(user("admin", "admin"), docs.plan, 5))).toBe(
+    expect(codeOf(await erase(user("admin", "owner"), docs.plan, 5))).toBe(
       "MEMORY_REVISION_CURRENT",
     );
     expect(await revision(docs.plan, 5)).toEqual({
@@ -360,7 +364,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
   });
 
   test("a revision the agent's folder does not have, or another agent's, is NOT_FOUND", async () => {
-    const admin = user("admin", "admin");
+    const admin = user("admin", "owner");
     expect(codeOf(await erase(admin, docs.plan, 9))).toBe("NOT_FOUND");
     expect(codeOf(await erase(admin, docs.other, 1))).toBe("NOT_FOUND");
     expect(codeOf(await erase(admin, randomUUID(), 1))).toBe("NOT_FOUND");
@@ -368,7 +372,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
   });
 
   test("once erased, no read finds the text: the held list and body, the audit log, the receipt, and no row anywhere in the database", async () => {
-    const admin = user("admin", "admin");
+    const admin = user("admin", "owner");
     // Before: the text is there to be found, in the revision row only.
     expect(await tablesHolding(ORIGINAL)).toEqual(["memory_revisions"]);
     expect(await tablesHolding(UNMERGED)).toEqual(["memory_revisions"]);
@@ -419,13 +423,13 @@ describe("erasing an earlier revision of an agent's memory file", () => {
 
   test("erasing again answers the first erasure, by whoever asks, and writes no second receipt", async () => {
     const first = await memory.getMemoryHeldRevision(
-      user("admin", "admin"),
+      user("admin", "owner"),
       agents.a,
       docs.held,
       2,
     );
     const count = (await receipts()).length;
-    const again = await erase(user("admin", "admin"), docs.held, 2);
+    const again = await erase(user("admin", "owner"), docs.held, 2);
     expect(again).toEqual({
       document_id: docs.held,
       revision: 2,

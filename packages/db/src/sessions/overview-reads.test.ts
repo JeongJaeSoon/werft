@@ -176,7 +176,7 @@ beforeAll(async () => {
     await db.insert(schema.memberships).values({
       workspaceId: ws,
       userId: id,
-      role: who === "owner" ? "admin" : "member",
+      role: who === "owner" ? "owner" : "member",
       disabledAt: who === "left" ? new Date() : null,
     });
   }
@@ -200,25 +200,7 @@ beforeAll(async () => {
       userId,
     })),
   );
-  // Of the team that holds unassigned agents only the leads administer, so
-  // the asker is inside `other` and no owner of it.
-  const teamId = randomUUID();
-  await db.insert(schema.memberTeams).values({
-    id: teamId,
-    workspaceId: ws,
-    name: "Unassigned agents",
-    holdsUnassigned: true,
-  });
-  await db.insert(schema.memberTeamMembers).values({
-    id: randomUUID(),
-    workspaceId: ws,
-    teamId,
-    userId: person.asker,
-  });
-  await db
-    .update(schema.agents)
-    .set({ managingTeamId: teamId })
-    .where(eq(schema.agents.id, agent.other));
+  // The asker may use `other`, as every member may, and is none of its staff.
   const installationId = randomUUID();
   await db.insert(schema.slackInstallations).values({
     id: installationId,
@@ -449,7 +431,7 @@ const readerOf = (who: Who, presentIn: string[] = []): OverviewReader => ({
 const store = () => createPostgresOverviewStore(db);
 const queryOf = (reader: OverviewReader, filter: CountSessionsQuery) => ({
   ...filter,
-  ...(reader.everyAgent ? {} : { relation: "administered" as const }),
+  ...(reader.everyAgent ? {} : { relation: "assigned" as const }),
 });
 const listOf = async (reader: OverviewReader, filter: CountSessionsQuery) =>
   (
@@ -515,7 +497,7 @@ describe("the overview", () => {
   test.each([
     ["owner", "a workspace owner"],
     ["keeper", "an agent's manager"],
-    ["asker", "a member who administers nothing"],
+    ["asker", "a member who staffs nothing"],
   ] as const)(
     "%s: every figure is as long as the list it opens",
     async (who) => {
@@ -635,7 +617,7 @@ describe("the overview", () => {
     ]);
   });
 
-  test("someone inside an agent without administering it is told nothing of it", async () => {
+  test("someone inside an agent without staffing it is told nothing of it", async () => {
     expect(await store().read(readerOf("asker"), since)).toMatchObject({
       day: { finished: 0, failed: 0, replies: 0, running: 0, queued: 0 },
       agents: [],

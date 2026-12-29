@@ -137,7 +137,7 @@ beforeAll(async () => {
     agents: createDatabaseAgentAuthority(db),
   });
   await db.insert(workspaces).values({ id: ws, slug: "ws-names", name: "ws" });
-  const admin = await person(db, ws, "admin");
+  const admin = await person(db, ws, "owner");
   teammate = await person(db, ws, "member");
   outsider = await person(db, ws, "member");
   const team = await newTeam(db, admin);

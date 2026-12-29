@@ -1,15 +1,13 @@
 export const agentNewKo = {
   "agents.newTitle": "새 에이전트",
-  "agents.newIntro":
-    "네 단계로 만듭니다. '하는 일'에서 저장한 뒤 시험해 보고, 게시하면 담당 팀이 씁니다. 게시하기 전에는 에이전트 관리자와 오너만 이 에이전트를 봅니다.",
+  "agents.newIntro": "게시하기 전에는 에이전트 관리자와 오너만 봅니다.",
   "agents.name": "이름",
   "agents.slug": "식별자",
   "agents.description": "설명",
   "agents.descriptionOptional": "설명 (선택)",
   "agents.descriptionHint":
-    "목록과 상세 화면에 보입니다. 모델에게는 전해지지 않습니다.",
-  "agents.slugHint":
-    "영문 소문자·숫자·하이픈(-). 워크스페이스에서 겹칠 수 없고, 저장한 뒤에는 바꿀 수 없습니다.",
+    "목록에 보이는 글입니다. 모델에게는 전해지지 않습니다.",
+  "agents.slugHint": "영문 소문자, 숫자, 하이픈(-). 나중에 바꿀 수 없습니다.",
   "agents.slugFromName": "이름에서: {slug}",
   "agents.slugLocked": "저장해 식별자는 더 바꿀 수 없습니다",
   "agents.slugTaken":
@@ -61,11 +59,8 @@ export const agentNewKo = {
   "agents.publish.inviteHint":
     "게시하면 앱이 공개 채널에는 알아서 들어가 안내를 올립니다. 비공개 채널이거나 사람이 앱을 내보낸 공개 채널이면 앱이 만들어진 뒤 그 채널에서 /invite @{agent} 명령을 써야 올라가고, 그때까지 안내는 보류됩니다.",
   "agents.flow.character": "캐릭터 고르기",
-  "agents.flow.characterHint":
-    "이름 옆에 보이는 그림입니다. 고르지 않으면 만들 때 자동으로 정해집니다.",
   "agents.summary.state": "상태",
-  "agents.summary.next.name":
-    "다음: 하는 일을 정하고 저장합니다. 저장해도 게시되지 않습니다.",
+  "agents.summary.next.name": "저장해도 게시되지 않습니다.",
   "agents.summary.next.job":
     "다음: 저장한 설정을 미리보기 세션으로 시험합니다.",
   "agents.summary.next.preview":
@@ -76,11 +71,11 @@ export const agentNewKo = {
     "에이전트를 만들었습니다. 세션에서 쓰려면 상세 설정에서 모델 연결과 모델을 골라 저장하세요. 저장하면 첫 설정이 만들어집니다.",
   "agents.flow.team": "담당 팀",
   "agents.flow.teamHint":
-    "이 팀의 사람 모두가 에이전트를 관리합니다. 활성 멤버가 없는 팀은 고를 수 없습니다.",
+    "이 팀의 팀 관리자가 에이전트를 관리합니다. 활성 팀 관리자가 없는 팀은 고를 수 없습니다.",
   "agents.flow.teamRequired": "담당 팀을 고르세요.",
   "agents.flow.teamLocked": "만든 뒤에는 권한 탭에서 바꿉니다.",
   "agents.flow.noTeam":
-    "속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 오너에게 팀에 넣어 달라고 요청하세요.",
+    "속한 팀이 없어 에이전트를 만들 수 없습니다. 오너나 팀 관리자에게 팀에 넣어 달라고 요청하세요.",
   "agents.flow.noTeamAdmin":
     "팀이 없어 에이전트를 만들 수 없습니다. 팀 화면에서 먼저 팀을 만드세요.",
   "agents.flow.toTeams": "팀으로",
@@ -91,15 +86,14 @@ export const agentNewKo = {
 export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.newTitle": "New agent",
   "agents.newIntro":
-    "Create an agent in four steps. Save in 'What it does', test it in a preview, then publish it for the responsible team. Until it is published, only agent managers and owners see it.",
+    "Until it is published, only agent managers and owners see it.",
   "agents.name": "Name",
   "agents.slug": "Identifier",
   "agents.description": "Description",
   "agents.descriptionOptional": "Description (optional)",
-  "agents.descriptionHint":
-    "It shows in the list and on the agent's page; the model does not see it.",
+  "agents.descriptionHint": "It shows in the list. The model does not see it.",
   "agents.slugHint":
-    "Lowercase letters, digits and hyphens (-). Unique in the workspace; it cannot be changed once saved.",
+    "Lowercase letters, digits and hyphens (-). It cannot be changed later.",
   "agents.slugFromName": "From the name: {slug}",
   "agents.slugLocked":
     "The agent is saved, so the identifier can no longer change",
@@ -152,11 +146,8 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.publish.inviteHint":
     "Once published, the app joins a public channel by itself and posts the notice. For a private channel, or a public channel a person removed the app from, run /invite @{agent} there after the app is made; the notice is held until then.",
   "agents.flow.character": "Choose a character",
-  "agents.flow.characterHint":
-    "The picture beside its name. Leave it and one is chosen when the agent is made.",
   "agents.summary.state": "State",
-  "agents.summary.next.name":
-    "Next: set what it does and save. Saving does not publish it.",
+  "agents.summary.next.name": "Saving does not publish it.",
   "agents.summary.next.job":
     "Next: test the saved settings in a preview session.",
   "agents.summary.next.preview":
@@ -167,11 +158,11 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
     "Agent created. To use it in sessions, choose a model connection and model in Settings and save. Saving makes the first settings.",
   "agents.flow.team": "Responsible team",
   "agents.flow.teamHint":
-    "Every member of this team manages the agent. A team with no active member can't be picked.",
+    "This team's managers manage the agent. A team with no active team manager can't be picked.",
   "agents.flow.teamRequired": "Pick a responsible team.",
   "agents.flow.teamLocked": "Once made, change it on the Access tab.",
   "agents.flow.noTeam":
-    "You are in no team, so you cannot make an agent. Ask a workspace owner to add you to a team.",
+    "You are in no team, so you cannot make an agent. Ask an owner or a team manager to add you to a team.",
   "agents.flow.noTeamAdmin":
     "There are no teams, so no agent can be made. Make a team on the Teams screen first.",
   "agents.flow.toTeams": "Go to Teams",
@@ -182,15 +173,13 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
 export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.newTitle": "新規エージェント",
   "agents.newIntro":
-    "4ステップで作成します。「役割」で保存したあとプレビューでテストし、公開すると担当チームが使えます。公開するまではエージェント管理者とオーナーだけがこのエージェントを見られます。",
+    "公開するまでは、エージェント管理者とオーナーだけが見られます。",
   "agents.name": "名前",
   "agents.slug": "識別子",
   "agents.description": "説明",
   "agents.descriptionOptional": "説明（任意）",
-  "agents.descriptionHint":
-    "一覧と詳細画面に表示されます。モデルには渡されません。",
-  "agents.slugHint":
-    "英小文字・数字・ハイフン（-）。ワークスペース内で重複できず、保存後は変更できません。",
+  "agents.descriptionHint": "一覧に表示される文です。モデルには渡されません。",
+  "agents.slugHint": "英小文字、数字、ハイフン（-）。あとから変更できません。",
   "agents.slugFromName": "名前から: {slug}",
   "agents.slugLocked": "保存したため、識別子は変更できません",
   "agents.slugTaken":
@@ -242,11 +231,8 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.publish.inviteHint":
     "公開すると、アプリは公開チャンネルには自動で参加してお知らせを投稿します。非公開チャンネル、または人がアプリを外した公開チャンネルの場合は、アプリが作られた後にそのチャンネルで /invite @{agent} を実行してください。それまでお知らせは保留されます。",
   "agents.flow.character": "キャラクターを選ぶ",
-  "agents.flow.characterHint":
-    "名前の横に出る絵です。選ばない場合は、作成時に自動で決まります。",
   "agents.summary.state": "状態",
-  "agents.summary.next.name":
-    "次: 役割を決めて保存します。保存しても公開はされません。",
+  "agents.summary.next.name": "保存しても公開はされません。",
   "agents.summary.next.job":
     "次: 保存した設定をプレビューセッションでテストします。",
   "agents.summary.next.preview":
@@ -257,11 +243,11 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
     "エージェントを作成しました。セッションで使うには、「詳細設定」でモデル接続とモデルを選んで保存してください。保存すると最初の設定が作成されます。",
   "agents.flow.team": "担当チーム",
   "agents.flow.teamHint":
-    "このチームの人全員がエージェントを管理します。有効なメンバーがいないチームは選べません。",
+    "このチームのチーム管理者がエージェントを管理します。有効なチーム管理者がいないチームは選べません。",
   "agents.flow.teamRequired": "担当チームを選んでください。",
   "agents.flow.teamLocked": "作成後は権限タブで変更します。",
   "agents.flow.noTeam":
-    "所属するチームがないため、エージェントを作成できません。ワークスペースオーナーにチームへの追加を依頼してください。",
+    "所属するチームがないため、エージェントを作成できません。オーナーかチーム管理者にチームへの追加を依頼してください。",
   "agents.flow.noTeamAdmin":
     "チームがないため、エージェントを作成できません。先にチーム画面でチームを作成してください。",
   "agents.flow.toTeams": "チームへ",

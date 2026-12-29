@@ -17,6 +17,7 @@ import {
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   hashConversationCallToken,
+  tellsMoreThan,
   type WebInputReceipt,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -273,8 +274,10 @@ export async function dmTalkWorld(
       const { keys, overflow } = context.sources;
       await createPostgresTalkToldStore(db).keepTold(turnId, {
         sources: { direct: [], inherited: keys, overflow },
-        notes: context.dm?.notes === true,
+        notes:
+          context.dm?.notes !== false || tellsMoreThan(keys, context.dm.said),
       });
+      return { text: context.text, keys };
     }
     let webSessionId: WebSessionId | null = null;
     return {
@@ -405,6 +408,12 @@ export async function dmTalkWorld(
         turnId: ConversationTurnId,
         answer: string | null,
       ): Promise<void> {
+        const [kept] = rowsOf(
+          await db.execute(sql`
+            SELECT 1 FROM conversation_turns
+            WHERE id = ${turnId}::uuid AND told IS NOT NULL`),
+        );
+        if (kept === undefined) await handedOut(turnId);
         await db.execute(sql`
           UPDATE conversation_turns SET state = 'decided',
             decision = ${answer === null ? "no_reply" : "reply"},

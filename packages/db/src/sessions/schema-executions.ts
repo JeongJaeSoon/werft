@@ -418,8 +418,10 @@ export const attempts = pgTable(
     // none in line, the last it ran. Null when none was, once the worker
     // stayed and was handed it, and on attempts from before it.
     stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
-    // When it was first asked over that turn. Null with none, and on an ask
-    // from before it, which counts as heard.
+    // When it was first asked over that turn, or, with no turn above, since
+    // when it is to save and go without having been told yet
+    // (revoked-turns.ts). Null with none, and on an ask from before it, which
+    // counts as heard.
     stopAskedAt: timestamp("stop_asked_at", { withTimezone: true }),
     // When this attempt's engine was first found to hold what it read at its
     // start past its use (attempt-relaunch.ts): the attempt ends the turn it
@@ -1344,11 +1346,12 @@ export const providerConnections = pgTable(
      */
     carriedAuth: jsonb("carried_auth").$type<Record<string, unknown>>(),
     /**
-     * The models an agent may name on this connection, and their families
-     * for a retired model's successor. Beside `definition`, never in it: this
-     * list changes over a connection's life where the definition does not.
+     * The models an agent may name on this connection. Beside `definition`,
+     * never in it: this list changes over a connection's life where the
+     * definition does not.
      */
     models: jsonb().$type<string[]>().notNull().default([]),
+    /** Retired: a model has no family any more. */
     modelFamilies: jsonb("model_families").$type<Record<string, unknown>>(),
     /**
      * Unused: the operator's old judgement of the engine's auto mode
@@ -1413,7 +1416,7 @@ export const providerConnections = pgTable(
   ],
 );
 
-retireColumns(providerConnections, "autoMode");
+retireColumns(providerConnections, "autoMode", "modelFamilies");
 
 /**
  * One row per request refused at once because no one may answer it where it

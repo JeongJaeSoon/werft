@@ -38,7 +38,7 @@ const settings = (
 
 const routes = (
   extra: Record<string, () => Response> = {},
-  role: "admin" = "admin",
+  role: "owner" = "owner",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   [`GET ${GITHUB_SETTINGS}`]: () => json(200, githubSettings()),

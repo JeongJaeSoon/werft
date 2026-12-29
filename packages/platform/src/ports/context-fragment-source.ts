@@ -14,6 +14,7 @@ import type {
 } from "../conversations/index.ts";
 import type { ConversationKey } from "../conversations/ports/conversation-store.ts";
 import type {
+  AnswerHeld,
   TalkMessage,
   TalkStretch,
   TalkThread,
@@ -51,6 +52,7 @@ export type ContextFragment = { scope: ScopeKey; sources: SourceKey[] } & (
       answer: string;
       /** Slack took it: the topic's thread shows it. */
       posted: boolean;
+      held: AnswerHeld;
       endedAt: Date;
     }
   | {

@@ -17,6 +17,7 @@ import {
   Button,
   ConfirmDialog,
   DangerZoneRow,
+  Fold,
   formatTableDateTime,
   linkVariants,
   RowAction,
@@ -522,45 +523,46 @@ function Notices() {
       {...sectionTarget("slack-system-notices")}
       titleAs="h3"
       title={t("slackSystem.notices")}
-      description={t("slackSystem.notices.hint")}
     >
-      <TableContainer label={t("slackSystem.notices")} framed>
-        <Table stackOnPhone aria-label={t("slackSystem.notices")}>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col" ratio={1.4}>
-                {t("slackSystem.notices.what")}
-              </TableHead>
-              <TableHead scope="col" ratio={1}>
-                {t("slackSystem.notices.who")}
-              </TableHead>
-              <TableHead scope="col" ratio={1}>
-                {t("slackSystem.notices.where")}
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {NOTICES.map((notice) => (
-              <TableRow key={notice.what}>
-                <TableCell
-                  className="whitespace-normal"
-                  summary={
-                    <TableFacts facts={[t(notice.who), t(notice.where)]} />
-                  }
-                >
-                  {t(notice.what)}
-                </TableCell>
-                <TableCell className="whitespace-normal text-muted-foreground">
-                  {t(notice.who)}
-                </TableCell>
-                <TableCell className="whitespace-normal text-muted-foreground">
-                  {t(notice.where)}
-                </TableCell>
+      <Fold label={t("slackSystem.notices.show", { count: NOTICES.length })}>
+        <TableContainer label={t("slackSystem.notices")} framed>
+          <Table stackOnPhone aria-label={t("slackSystem.notices")}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" ratio={1.4}>
+                  {t("slackSystem.notices.what")}
+                </TableHead>
+                <TableHead scope="col" ratio={1}>
+                  {t("slackSystem.notices.who")}
+                </TableHead>
+                <TableHead scope="col" ratio={1}>
+                  {t("slackSystem.notices.where")}
+                </TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+            </TableHeader>
+            <TableBody>
+              {NOTICES.map((notice) => (
+                <TableRow key={notice.what}>
+                  <TableCell
+                    className="whitespace-normal"
+                    summary={
+                      <TableFacts facts={[t(notice.who), t(notice.where)]} />
+                    }
+                  >
+                    {t(notice.what)}
+                  </TableCell>
+                  <TableCell className="whitespace-normal text-muted-foreground">
+                    {t(notice.who)}
+                  </TableCell>
+                  <TableCell className="whitespace-normal text-muted-foreground">
+                    {t(notice.where)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Fold>
     </SettingsSection>
   );
 }

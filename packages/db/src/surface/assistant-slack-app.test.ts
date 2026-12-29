@@ -49,7 +49,7 @@ const nameNow = async ({ agentId }: typeof world) =>
   )[0]?.name;
 
 async function ownedBy(locale: UserLocale | null) {
-  const userId = idOf(await person(db, world.workspaceId, "admin"));
+  const userId = idOf(await person(db, world.workspaceId, "owner"));
   await db.update(users).set({ locale }).where(eq(users.id, userId));
   await db
     .update(workspaces)
@@ -88,7 +88,7 @@ test("an app of the assistant's that holds them waits for no approval of what ag
     return appsToApprove(db, SLACK_FEATURES, askedScopesOf(SLACK_FEATURES), {
       workspaceId: of.workspaceId,
       userId: randomUUID(),
-      role: "admin",
+      role: "owner",
     });
   };
   expect(await waiting(world)).toBe(0);

@@ -50,7 +50,7 @@ import {
 } from "react";
 import { useMe } from "../../../auth/guard.tsx";
 import {
-  useAdministersAgent,
+  useAgentAction,
   useManagesAgent,
 } from "../../../components/agent-access.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
@@ -80,7 +80,7 @@ import {
   useSlackBindings,
   useSlackChannelNames,
   useSlackChannels,
-  useSlackNotice,
+  useSlackConversation,
 } from "./queries.ts";
 import { RemoveChannel } from "./remove-channel.tsx";
 import { type BindingEdit, bindChannel, saveBinding } from "./save-binding.ts";
@@ -624,7 +624,9 @@ export function SlackChannels({
   const pickerOpener = useRef<HTMLButtonElement | null>(null);
   const lockAction = useRef<HTMLDivElement>(null);
   const locked = lockedApp !== null;
-  const defaultReport = defaultReportOf(useSlackNotice(agentId).data?.rollout);
+  const defaultReport = defaultReportOf(
+    useSlackConversation(agentId).data?.rollout,
+  );
   const defaultReportNow = defaultReport
     ? t("slack.report.defaultNow", { mode: t(REPORT_LABEL[defaultReport]) })
     : null;
@@ -687,9 +689,9 @@ export function SlackChannels({
         void cache.invalidateQueries({ queryKey: [...key, "bindings"] });
     },
   });
-  // The server lets only the agent's own managers approve: a workspace owner
-  // who is not one sees the row wait like anyone else.
-  const canApprove = useAdministersAgent();
+  // The server lets only the agent's own managers approve: an owner who is
+  // not one sees the row wait like anyone else.
+  const canApprove = useAgentAction("binding.approve");
   const resolve = useMutation({
     onMutate: () => setNotice(""),
     mutationFn: ({
@@ -736,8 +738,9 @@ export function SlackChannels({
   const lookedUpNames = useSlackChannelNames(
     agentId,
     unnamedIds,
-    manages && !channels.isPending,
+    !manages || !channels.isPending,
   );
+  const hidden = bindings.data?.hidden_private_channels ?? 0;
   const listed = [
     ...new Map(
       channels.data?.pages.flatMap((page) =>
@@ -1043,7 +1046,8 @@ export function SlackChannels({
         )}
       </>
     );
-  const empty = !homeStep && bindings.isSuccess && rows.length === 0;
+  const empty =
+    !homeStep && bindings.isSuccess && rows.length === 0 && hidden === 0;
   // homeStep needs the bindings read, so rows here are the server's.
   const stepOnly = homeStep && rows.length === 0;
   return (
@@ -1094,7 +1098,9 @@ export function SlackChannels({
             ) : bindings.isError && !bindings.data ? null : empty ? (
               <div className="flex flex-col gap-1">
                 <Text weight="medium">{t("slack.noConnectedChannels")}</Text>
-                <Text variant="sub">{t("slack.addChannelHint")}</Text>
+                {manages ? (
+                  <Text variant="sub">{t("slack.addChannelHint")}</Text>
+                ) : null}
               </div>
             ) : (
               <>
@@ -1167,6 +1173,11 @@ export function SlackChannels({
                       );
                     })}
                   </RowList>
+                ) : null}
+                {hidden > 0 ? (
+                  <Text variant="sub">
+                    {t("agentSlack.hiddenPrivate", { count: hidden })}
+                  </Text>
                 ) : null}
               </>
             )}

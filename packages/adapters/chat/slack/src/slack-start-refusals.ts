@@ -76,7 +76,7 @@ export function releaseNotice(details: unknown): SlackNotice {
     ?.reason_code;
   return {
     message:
-      reason === "release_unreadable"
+      reason === "settings_unreadable"
         ? "releaseUnreadable"
         : "releaseUnavailable",
   };

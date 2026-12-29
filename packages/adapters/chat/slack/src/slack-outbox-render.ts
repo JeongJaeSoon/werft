@@ -27,6 +27,7 @@ import { withDockerActions } from "./slack-docker-block.ts";
 import { stripSlackGroupMentions } from "./slack-group-mentions.ts";
 import { slackListenChangeBlocks } from "./slack-listen-change.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
+import { slackNotStarted } from "./slack-not-started.ts";
 import {
   escapeSlackControls,
   isSafeLink,
@@ -101,14 +102,12 @@ export function slackInstructionSender(
   return `${slackNameWithin(name, SLACK_USERNAME_MAX - suffix.length)}${suffix}`;
 }
 
-/**
- * What goes to Slack: the body's Markdown as mrkdwn with every control
- * escaped, cut to fit with its link kept whole after it.
- */
+/** The links a body ends with, whole: the asks it names, then its own. */
 function outboxLink(body: SurfaceOutboxBody): string {
-  if (body.link_url === undefined || !isSafeLink(body.link_url)) return "";
+  const asks = slackNotStarted(body);
+  if (body.link_url === undefined || !isSafeLink(body.link_url)) return asks;
   const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
-  return `<${body.link_url}|${link}>`;
+  return `${asks && `${asks}\n\n`}<${body.link_url}|${link}>`;
 }
 
 /** A last pass over the text as Slack will read it, before escaping. */

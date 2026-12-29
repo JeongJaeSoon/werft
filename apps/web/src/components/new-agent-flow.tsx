@@ -288,7 +288,7 @@ export function NewAgentFlow({
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  const role = useRole();
+  const ownSize = useHasPermission("workspace.manage");
   const owner = flowOwner(client);
   const [newFlow] = useState(() => `${owner}${crypto.randomUUID()}`);
   // Input this tab kept from someone else signed in before fails every
@@ -634,7 +634,7 @@ export function NewAgentFlow({
               connectionId={connectionId}
               onConnectionChange={setConnectionId}
               instructions={instructions}
-              instructionsMax={instructionsLimit(role, instructions, {
+              instructionsMax={instructionsLimit(ownSize, instructions, {
                 ...context,
                 card: { ...cardInput, agents_md: instructions },
                 rest: " ".repeat(BODY_REST_BYTES),
@@ -811,7 +811,6 @@ function CharacterField({
           onPick={onChange}
         />
       </div>
-      <FieldDescription>{t("agents.flow.characterHint")}</FieldDescription>
     </Field>
   );
 }

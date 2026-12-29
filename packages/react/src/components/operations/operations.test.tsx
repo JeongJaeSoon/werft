@@ -234,8 +234,8 @@ describe("Findings", () => {
     ]);
     // Only a card with nothing to name is quiet.
     expect(
-      [...container.querySelectorAll("[data-slot=stat-value]")].map((value) =>
-        value.classList.contains("text-subtle-foreground"),
+      [...container.querySelectorAll("[data-slot=stat-value]")].map(
+        (value) => value.querySelector(".text-subtle-foreground") !== null,
       ),
     ).toEqual([false, true, true]);
   });
@@ -556,27 +556,28 @@ describe("UsageFilters", () => {
     expect(picked).toEqual(["installation"]);
   });
 
-  test("범위와 기간 전환 단추는 둘 다 시안 seg-sm(size=sm)이다", () => {
+  test("범위, 기간, 고르기, 나누기의 차례로 선다", () => {
     const { getByRole } = withPlatform(
       <UsageFilters
         scope="me"
         onScopeChange={() => {}}
         days={30}
         onDaysChange={() => {}}
+        agent={{ value: undefined, options: [], onChange: () => {} }}
+        onSplitChange={() => {}}
       />,
     );
-    for (const name of [
-      "내 사용량",
-      "워크스페이스 전체",
-      "7일",
-      "30일",
-      "90일",
-    ]) {
-      const item = getByRole("button", { name }).className.split(" ");
-      for (const sm of ["h-6", "px-2", "text-description"]) {
-        expect(item).toContain(sm);
-      }
-    }
+    const parts = [
+      getByRole("group", { name: "집계 범위" }),
+      getByRole("group", { name: "기간" }),
+      getByRole("combobox", { name: "에이전트" }),
+      getByRole("group", { name: "나눠 보기" }),
+    ];
+    for (const [at, part] of parts.slice(1).entries())
+      expect(
+        (parts[at] as HTMLElement).compareDocumentPosition(part) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
   });
 });
 
@@ -630,13 +631,31 @@ describe("UsageCostTable", () => {
             cost_usd: null,
             unknown_price: { call_count: 2, token_count: 45 },
           },
+          {
+            key: "m4",
+            label: "m4",
+            ...figures,
+            cost_usd: "0",
+            unknown_price: { call_count: 1, token_count: 45 },
+          },
         ]}
+        rest={{
+          count: 2,
+          sessionCount: 2,
+          tokenCount: 90,
+          costUsd: 0.25,
+          conversationUsd: 0,
+          unknownCalls: 4,
+          totalUsd: 4.75,
+        }}
       />,
     );
     expect(costs(table)).toEqual([
       ["$3.00", undefined],
       ["$1.50 이상", "단가 미상 3건"],
       ["금액 미상", "단가 미상 2건"],
+      ["금액 미상", "단가 미상 1건"],
+      ["$0.25 이상", "단가 미상 4건"],
     ]);
     expect(document.body.textContent).not.toContain("$0.00");
   });
@@ -967,6 +986,58 @@ describe("UsageCostTable", () => {
       ),
     ).toBeTruthy();
     talking.unmount();
+    // Calls nothing prices are in neither figure: with no other cost, it is
+    // unknown rather than free.
+    for (const [cost, each, session, divided] of [
+      [
+        "10.000000",
+        "2.500000",
+        "$10.00 + 단가 미상 4건",
+        "$2.50 + 단가 미상 4건",
+      ],
+      [
+        "0.000000",
+        "0.000000",
+        "금액 미상 (단가 미상 4건)",
+        "금액 미상 (단가 미상 4건)",
+      ],
+    ] as const) {
+      const unpriced = withPlatform(
+        <UsageOutcomes
+          data={{
+            ...outcomes,
+            cost_usd: cost,
+            cost_per_merged_pr_usd: each,
+            unknown_price: { call_count: 4, token_count: 900 },
+          }}
+        />,
+      );
+      expect(rows(unpriced)[1]?.[2]).toBe(divided);
+      expect(unpriced.container.textContent).toContain(
+        `작업 세션 12개 ${session},`,
+      );
+      unpriced.unmount();
+    }
+    // Nor are the opening turns' own.
+    for (const [cost, said] of [
+      ["0.000000", "금액 미상 (단가 미상 2건)"],
+      ["0.500000", "$0.50 + 단가 미상 2건"],
+    ] as const) {
+      const talk = withPlatform(
+        <UsageOutcomes
+          data={{
+            ...outcomes,
+            conversation_cost_usd: cost,
+            conversation_unknown_price_call_count: 2,
+          }}
+        />,
+      );
+      expect(talk.container.textContent).toContain(
+        `작업 세션 12개 $10.00, 그 세션을 연 대화 ${said}입니다`,
+      );
+      expect(rows(talk)[1]?.[2]).toBe("$2.50 + 단가 미상 2건");
+      talk.unmount();
+    }
     // An api from before the conversation cost answers without it.
     const older = withPlatform(
       <UsageOutcomes
@@ -1289,7 +1360,7 @@ describe("UsageBasis", () => {
       Node.TEXT_NODE,
     ]);
     expect(line?.textContent).toBe(
-      "워크스페이스 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+      "워크스페이스 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션은 시작한 날에 셉니다",
     );
   });
 

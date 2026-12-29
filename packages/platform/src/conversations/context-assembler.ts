@@ -18,6 +18,7 @@ import type {
 } from "../ports/context-fragment-source.ts";
 import type { ChannelSharingNow } from "../surface/index.ts";
 import type { ConversationKey } from "./ports/conversation-store.ts";
+import type { AnswerHeld } from "./ports/talk-fold-store.ts";
 import type { ThreadPostTexts } from "./ports/thread-post-texts.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
 import { talkedBefore } from "./talk-before.ts";
@@ -538,8 +539,11 @@ export type TopicTurnContext =
       instructionsLeftOut: boolean;
       /** A DM, or a channel known to be shared with no other organization. */
       internal: boolean;
-      /** Of a DM, whether the text holds the agent's notes of it; else null. */
-      dm: { notes: boolean } | null;
+      /**
+       * Of a DM, whether the text holds the agent's notes of it, or a thread
+       * that stays its person's, and what its answers were given from; else null.
+       */
+      dm: { notes: boolean; said: AnswerHeld[] } | null;
     }
   | { outcome: "unknown_conversation" }
   | Extract<FittedContext, { outcome: "too_large" }>;
@@ -571,7 +575,7 @@ function topicTurnText(
       outcome: "assembled";
       text: string;
       sources: { keys: SourceKey[]; overflow: boolean };
-      notes: boolean;
+      held: { notes: boolean; said: AnswerHeld[] };
     }
   | Extract<FittedContext, { outcome: "too_large" }> {
   let kept = fragments;
@@ -609,7 +613,20 @@ function topicTurnText(
         outcome: "assembled",
         text,
         sources: fitted.sources,
-        notes: fitted.fragments.some(({ kind }) => kind === "talk_summary"),
+        held: {
+          notes: fitted.fragments.some(
+            (piece) =>
+              piece.kind === "talk_summary" ||
+              (piece.kind === "talk_thread" && piece.thread.staysPrivate),
+          ),
+          said: fitted.fragments.flatMap((piece) =>
+            piece.kind === "conversation_turn"
+              ? [piece.held]
+              : piece.kind === "talk_message" && piece.message.answer !== null
+                ? [piece.message.answer.held]
+                : [],
+          ),
+        },
       };
     }
     if (fitted.fragments.length === 0) {
@@ -736,12 +753,12 @@ export function topicTurnContexts(
           input.clock,
         );
         if (made.outcome !== "assembled") return made;
-        const { notes, ...text } = made;
+        const { held, ...text } = made;
         return {
           ...text,
           instructionsLeftOut: instructions !== input.instructions,
           internal,
-          dm: conversation.kind === "dm" ? { notes } : null,
+          dm: conversation.kind === "dm" ? held : null,
         };
       };
       const whole = textWith(input.instructions, input.room);

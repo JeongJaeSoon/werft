@@ -31,7 +31,7 @@ let assistantId: string;
 type Person = Awaited<ReturnType<ProposalPressStage["member"]>>;
 let me: Person;
 let other: Person;
-let admin: Person;
+let owner: Person;
 
 beforeAll(async () => {
   client = await migratedPGlite();
@@ -39,10 +39,10 @@ beforeAll(async () => {
   stage = await proposalPressStage(db);
   me = await stage.member();
   other = await stage.member();
-  admin = await stage.member();
+  owner = await stage.member();
   await client.query(
-    "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
-    [admin.userId],
+    "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
+    [owner.userId],
   );
   const release = await makeFixtureRelease(db, {
     workspaceId: stage.workspaceId,
@@ -85,7 +85,7 @@ afterAll(() => client.close());
 const confirmed = ({ userId }: Person) => ({
   kind: "confirmed" as const,
   userId,
-  role: userId === admin.userId ? ("admin" as const) : ("member" as const),
+  role: userId === owner.userId ? ("owner" as const) : ("member" as const),
 });
 const at = (person: Person, agentId = assistantId) => ({
   workspaceId: stage.workspaceId,
@@ -137,7 +137,7 @@ test("[보안] the assistant's tab lists and pauses a person's own routines, and
   };
   expect(await shownTo(me)).toMatchObject([row]);
   expect(await shownTo(me, stage.agentId)).toEqual([]);
-  for (const person of [other, admin]) {
+  for (const person of [other, owner]) {
     expect(await shownTo(person)).toEqual([]);
     expect(
       await home.move(confirmed(person), at(person), {

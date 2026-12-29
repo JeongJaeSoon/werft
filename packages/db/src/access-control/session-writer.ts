@@ -66,7 +66,7 @@ export async function lockSessionWriter(
       const { role, userId } = requester;
       if (
         (role !== null && !scopesForRole(role).includes(scope)) ||
-        (justified && !roleHolds(role, "session.admin_list")) ||
+        (justified && !roleHolds(role, "session.workspace_list")) ||
         !(await keyReaches(tx, requester, session.agentReleaseId)) ||
         !(await lockWritePermission(tx, session.workspaceId, userId, action))
       ) {

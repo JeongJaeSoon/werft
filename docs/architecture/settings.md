@@ -86,22 +86,17 @@
 | `github_packages_token` | `github_packages_settings` | `workspace.manage` | `next_call` | `set_github_packages_token` | × `secret` |
 | `github_oauth_client_secret` | `github_workspace_settings` | `workspace.manage` | `now` | `set_github_app` | × `secret` |
 | `github_user_link_app` | `github_workspace_settings` | `workspace.manage` | `now` | `set_github_app` | × `this_installation` |
-| `github_pull_request` | `github_workspace_settings` | `workspace.manage` | `now` | 없음 | × `retired` |
 | `github_webhook_address` | `github_webhook_settings` | `installation.settings.manage` | `now` | `update_github_webhook_settings` | × `this_installation` |
 | `web_session_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
 | `personal_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
 | `agent_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
-| `operator_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
-| `org_admin_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
 | `password_login` | `login_settings` | `login_method.manage` | `now` | `set_password_login` | × `this_installation` |
-| `emergency_admin` | `login_settings` | `login_method.manage` | `now` | `set_emergency_admin` | × `people_agents` |
 | `slack_events_address` | `slack_settings` | `installation.settings.manage` | `now` | `update_slack_settings` | × `this_installation` |
 | `pending_request_ttl_sec` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `storage_limit_bytes` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `session_cost_limit_usd` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `session_token_limit` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `workspace_enforce` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
-| `max_turn_seconds` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | × `retired` |
 | `provider_max_retries` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `worker_idle_sec` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `session_archive_after_days` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
@@ -126,19 +121,13 @@
 | `queue_slot_hold_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `warm_seats` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_long_turn_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
-| `queue_long_session_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | × `retired` |
 | `turn_yield_enabled` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
-| `turn_yield_after_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | × `retired` |
-| `conversation_cells` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | × `retired` |
 | `task_proposal_open_sec` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `task_proposals_closed_per_pass` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `packages_redirect_hosts` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `event_replay_batch_bytes` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
-| `trace_content_mode` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | × `retired` |
-| `trace_content_bytes` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | × `retired` |
 | `trace_ingest_request_bytes` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `trace_ingest_bytes_per_minute` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
-| `trace_bytes_per_trace` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | × `retired` |
 | `slack_input_hold_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `slack_task_reply_wait_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `packages_min_release_age_days` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |

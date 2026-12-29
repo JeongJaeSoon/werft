@@ -4,7 +4,7 @@ import type { SseEvent } from "@werft-ai/contracts";
 function releaseChange(event: SseEvent): Record<string, unknown> | null {
   const payload = event.data.data as Record<string, unknown> | null;
   return event.event === "system" &&
-    payload?.subtype === "agent_release_changed"
+    payload?.subtype === "agent_settings_changed"
     ? payload
     : null;
 }

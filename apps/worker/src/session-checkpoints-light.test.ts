@@ -1512,6 +1512,34 @@ describe("a light checkpoint whose base commit is gone", () => {
     ).toEqual([]);
   });
 
+  test("is restored as it was where a branch the session pushed still holds that commit", async () => {
+    const from = await session(async () => {
+      await commit(workspace, { "local.txt": "the session's\n" });
+      await git(workspace, "push", "--quiet", origin, "HEAD:kept");
+      await git(workspace, "switch", "--quiet", "--create", "side");
+      await commit(workspace, { "side.txt": "not pushed\n" });
+      await git(workspace, "switch", "--quiet", "main");
+      await writeFile(join(workspace, "edited.txt"), "set aside\n");
+      await git(workspace, "stash", "push", "--quiet");
+      await writeFile(join(workspace, "both.txt"), "not committed\n");
+    });
+    const all = async () => ({
+      ...(await state()),
+      branches: await git(
+        workspace,
+        ...["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"],
+      ),
+      stash: await git(workspace, "stash", "list", "--format=%H"),
+    });
+    const saved = await all();
+    await rewriteRemote(rewritten);
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase).toBeUndefined();
+    expect(await all()).toEqual(saved);
+  });
+
   test("is merged however long the files took to move up from the clone", async () => {
     const from = await session(everyKindOfChange);
     await rewriteRemote(rewritten);
@@ -1569,6 +1597,36 @@ describe("a light checkpoint whose base commit is gone", () => {
 
     expect(releaseReason(failed)).toBe("remote_base_refused");
     expect(await readdir(workspace)).toEqual(["left-behind.txt"]);
+  });
+
+  test("replaces what a stale volume holds only for a checkpoint found whole", async () => {
+    const from = await session(everyKindOfChange);
+    await rewriteRemote(rewritten);
+    const { key } = from.manifest.workspace.bundle;
+    const stream = from.objects.stream.bind(from.objects);
+    const next = await replacement(from);
+    const restore = async (generation: number) =>
+      next.port.restorePlan(
+        {
+          ...(await claimOf(next.gateway, generation)),
+          restore: null,
+          workspace_restore: from.ref,
+          workspace_stale: true,
+        },
+        signal(),
+      );
+
+    from.objects.stream = async (...asked) =>
+      asked[0] === key ? undefined : stream(...asked);
+    await expect(restore(2)).rejects.toMatchObject({
+      code: "CHECKPOINT_DAMAGED",
+    });
+    expect(await readdir(workspace)).toEqual(["left-behind.txt"]);
+
+    from.objects.stream = stream;
+    expect((await restore(3)).replacedBase).toBeDefined();
+    expect(await read("edited.txt")).toBe("staged\n");
+    expect(existsSync(join(workspace, "left-behind.txt"))).toBe(false);
   });
 
   test("asks again when the fresh clone is not answered", async () => {

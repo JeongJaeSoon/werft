@@ -52,7 +52,7 @@ import {
   POSTS_OF_TURN,
 } from "./input-texts.ts";
 import { leftItsThread } from "./session-work.ts";
-import { talkMessages, talkThreads } from "./talk-messages.ts";
+import { heldOf, talkMessages, talkThreads } from "./talk-messages.ts";
 import { talkStretches } from "./topic-summaries.ts";
 
 /** The conversation columns a fragment's scope is read off. */
@@ -377,11 +377,12 @@ export function createPostgresContextFragmentSource(
             ConversationColumns & {
               turn_id: ConversationTurnId;
               sources: unknown;
+              told: unknown;
               ended_at: Date | string;
             }
           >(
             await tx.execute(sql`
-              SELECT ct.id AS turn_id, ct.sources, ct.ended_at,
+              SELECT ct.id AS turn_id, ct.sources, ct.told, ct.ended_at,
                 ${conversationColumns("c")}
               FROM conversation_turns ct
               JOIN conversations c ON c.id = ct.conversation_id
@@ -410,6 +411,7 @@ export function createPostgresContextFragmentSource(
               turnId: row.turn_id,
               answer: answer.text,
               posted: answer.posted,
+              held: heldOf(row.told),
               endedAt: new Date(row.ended_at),
             });
           }

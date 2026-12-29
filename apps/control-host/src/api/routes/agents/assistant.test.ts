@@ -38,13 +38,13 @@ const createApiApp = recordRouteErrors("routes/agents/assistant.test.ts");
 const workspaceId = randomUUID();
 const people = {
   primary: randomUUID(),
-  admin: randomUUID(),
+  owner: randomUUID(),
   member: randomUUID(),
 };
 const web = fakeWebSessions(workspaceId);
 const cookies = {
-  primary: web.cookieFor("admin", { userId: people.primary }),
-  admin: web.cookieFor("admin", { userId: people.admin }),
+  primary: web.cookieFor("owner", { userId: people.primary }),
+  owner: web.cookieFor("owner", { userId: people.owner }),
   member: web.cookieFor("member", { userId: people.member }),
 };
 let client: PGlite;
@@ -106,7 +106,7 @@ const liveId = async () => {
 const remove = async () => {
   const path = `/v1/agents/${await liveId()}`;
   expect((await request("member", "DELETE", path)).status).not.toBe(200);
-  expect((await request("admin", "DELETE", path)).status).toBe(200);
+  expect((await request("owner", "DELETE", path)).status).toBe(200);
 };
 
 beforeAll(async () => {
@@ -125,7 +125,7 @@ beforeAll(async () => {
     await db.insert(schema.memberships).values({
       workspaceId,
       userId: id,
-      role: name === "member" ? "member" : "admin",
+      role: name === "member" ? "member" : "owner",
     });
   }
   await db
@@ -177,7 +177,7 @@ afterAll(() => client.close());
 
 test("a member turns nothing on, and reads that there is no assistant", async () => {
   expect((await ask("member", "POST", turnOn)).status).toBe(403);
-  expect((await ask("admin", "PATCH", turnOnModel())).status).toBe(404);
+  expect((await ask("owner", "PATCH", turnOnModel())).status).toBe(404);
   expect(await rows()).toEqual([]);
   expect(await ask("member", "GET")).toEqual({
     status: 200,
@@ -191,7 +191,7 @@ const turnOnModel = (model: string = TEST_MODEL) => ({
 });
 
 test("an owner turns on the one assistant, and nobody turns on a second", async () => {
-  const on = await ask("admin", "POST", turnOn);
+  const on = await ask("owner", "POST", turnOn);
   expect(on.status).toBe(201);
   expect(on.body).toMatchObject({
     assistant: {
@@ -204,7 +204,7 @@ test("an owner turns on the one assistant, and nobody turns on a second", async 
     },
     settings_save: { status: "applied" },
   });
-  for (const who of ["admin", "primary"] as const) {
+  for (const who of ["owner", "primary"] as const) {
     const second = await ask(who, "POST", turnOn);
     expect([second.status, second.body.error.code]).toEqual([
       409,
@@ -235,25 +235,25 @@ test("[보안] the key for web addresses is made with the first assistant, and t
       .from(schema.secretValues)
       .where(eq(schema.secretValues.purpose, "web_address_key"));
   await db.delete(schema.secretValues);
-  await ask("admin", "POST", turnOn);
+  await ask("owner", "POST", turnOn);
   const first = await key();
   expect(first).toHaveLength(1);
   await remove();
-  await ask("admin", "POST", turnOn);
+  await ask("owner", "POST", turnOn);
   expect(await key()).toEqual(first);
   await remove();
 });
 
 test("whoever uses it reads that it has no budget, and whom to ask", async () => {
-  await ask("admin", "POST", { ...turnOn, monthly_budget_usd: 0 });
+  await ask("owner", "POST", { ...turnOn, monthly_budget_usd: 0 });
   const read = await ask("member", "GET");
-  expect(read.body.assistant.awaiting_budget.admins).toHaveLength(2);
+  expect(read.body.assistant.awaiting_budget.owners).toHaveLength(2);
   await remove();
 });
 
 test("two requests at once make one assistant", async () => {
   const both = await Promise.all([
-    ask("admin", "POST", turnOn),
+    ask("owner", "POST", turnOn),
     ask("primary", "POST", turnOn),
   ]);
   expect(both.map(({ status }) => status).sort()).toEqual([201, 409]);
@@ -264,9 +264,9 @@ test("only the chosen teams use it, from the moment it is there", async () => {
   const usage = { scope: "private", teams: [{ id: teamId }] };
   const missing = { scope: "private", teams: [{ id: randomUUID() }] };
   expect(
-    (await ask("admin", "POST", { ...turnOn, usage: missing })).status,
+    (await ask("owner", "POST", { ...turnOn, usage: missing })).status,
   ).toBe(404);
-  const on = await ask("admin", "POST", { ...turnOn, usage });
+  const on = await ask("owner", "POST", { ...turnOn, usage });
   expect(on.status).toBe(201);
   expect((await ask("member", "GET")).body.assistant.usable).toBe(false);
   await db.insert(schema.memberTeamMembers).values({
@@ -281,15 +281,15 @@ test("only the chosen teams use it, from the moment it is there", async () => {
 });
 
 test("an owner changes who uses it and its budget later, a member neither", async () => {
-  await ask("admin", "POST", turnOn);
+  await ask("owner", "POST", turnOn);
   const of = `/v1/agents/${await liveId()}`;
-  const usage = await request("admin", "GET", `${of}/usage`);
+  const usage = await request("owner", "GET", `${of}/usage`);
   expect(usage.body).toMatchObject({ scope: "workspace", revision: 1 });
-  const budget = await request("admin", "GET", `${of}/budget-limit`);
+  const budget = await request("owner", "GET", `${of}/budget-limit`);
   expect(budget.body.limit).toEqual({ cost_usd: 25 });
   for (const [who, status] of [
     ["member", 404],
-    ["admin", 200],
+    ["owner", 200],
   ] as const) {
     const seen = [
       await request(
@@ -303,12 +303,55 @@ test("an owner changes who uses it and its budget later, a member neither", asyn
     ];
     expect(seen.map((answer) => answer.status)).toEqual([status, status]);
   }
-  for (const who of ["member", "admin"] as const) {
+  for (const who of ["member", "owner"] as const) {
     expect((await request(who, "GET", of)).status).toBe(404);
     expect((await request(who, "PATCH", of, { name: "Bob" })).status).toBe(404);
   }
   await remove();
 });
+
+test.each(["member", "manager"] as const)(
+  "[보안] a team %s of a chosen team uses it, and sets nothing of it",
+  async (role) => {
+    await db.delete(schema.memberTeamMembers);
+    await db.insert(schema.memberTeamMembers).values([
+      // A team with people in it keeps a manager.
+      {
+        id: randomUUID(),
+        workspaceId,
+        teamId,
+        userId: people.owner,
+        role: "manager",
+      },
+      {
+        id: randomUUID(),
+        workspaceId,
+        teamId,
+        userId: people.member,
+        role,
+      },
+    ]);
+    const usage = { scope: "private", teams: [{ id: teamId }] };
+    await ask("owner", "POST", { ...turnOn, usage });
+    expect((await ask("member", "GET")).body.assistant).toMatchObject({
+      usable: true,
+      settings: null,
+    });
+    const of = `/v1/agents/${await liveId()}`;
+    const seen = [
+      await ask("member", "POST", turnOn),
+      await ask("member", "PATCH", turnOnModel()),
+      await request("member", "GET", `${of}/usage`),
+      await request("member", "PUT", `${of}/usage`, usage, { "If-Match": "1" }),
+      await request("member", "PUT", `${of}/budget-limit`, { cost_usd: 30 }),
+      await request("member", "GET", of),
+    ];
+    expect(seen.map(({ status }) => status)).toEqual([
+      403, 403, 404, 404, 404, 404,
+    ]);
+    await remove();
+  },
+);
 
 test("an API key is refused", async () => {
   const answer = await app.request("/v1/assistant", {
@@ -318,7 +361,7 @@ test("an API key is refused", async () => {
 });
 
 test("refused settings keep the assistant, and the next save puts it in use", async () => {
-  const on = await ask("admin", "POST", { ...turnOn, model: "not-offered" });
+  const on = await ask("owner", "POST", { ...turnOn, model: "not-offered" });
   expect([on.status, on.body.settings_save.status]).toEqual([201, "failed"]);
   expect(on.body.assistant).toMatchObject({
     ready: false,
@@ -326,7 +369,7 @@ test("refused settings keep the assistant, and the next save puts it in use", as
     settings: { model: "not-offered", failure: "model_not_in_connection" },
   });
   expect((await ask("member", "PATCH", turnOnModel())).status).toBe(403);
-  const saved = await ask("admin", "PATCH", turnOnModel());
+  const saved = await ask("owner", "PATCH", turnOnModel());
   expect([saved.status, saved.body.settings_save.status]).toEqual([
     200,
     "applied",
@@ -343,9 +386,9 @@ test("a name, a face, instructions or a body too large is refused", async () => 
     { pad: "x".repeat(REQUEST_BODY_MAX_BYTES) },
   ]) {
     seen.push(
-      (await ask("admin", "PATCH", { ...turnOnModel(), ...extra })).status,
+      (await ask("owner", "PATCH", { ...turnOnModel(), ...extra })).status,
     );
-    seen.push((await ask("admin", "POST", { ...turnOn, ...extra })).status);
+    seen.push((await ask("owner", "POST", { ...turnOn, ...extra })).status);
   }
   expect(seen).toEqual([400, 400, 400, 400, 400, 400, 413, 413]);
 });

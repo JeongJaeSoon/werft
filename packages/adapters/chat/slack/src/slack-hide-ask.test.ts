@@ -39,7 +39,7 @@ const HIDDEN: HidingTold = {
   hidden: {
     hiddenAt: new Date(0),
     requestedAt: null,
-    restoredBy: "admin",
+    restoredBy: "owner",
     deletion: null,
     inSlack: true,
   },
@@ -223,6 +223,7 @@ async function press(
         lines.push(said.text);
         shown.push(blocks);
       },
+      settle: async () => {},
       edit: async () => {},
       failed: (_pressed, error) => {
         failures.push(error);

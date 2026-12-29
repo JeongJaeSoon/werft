@@ -66,7 +66,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
   async function fixture(
     options: {
       release?: boolean;
-      role?: "admin" | "member";
+      role?: "owner" | "member";
       app?: boolean;
       /** The release's `github` pin; releases cannot be changed later. */
       github?: unknown;
@@ -87,7 +87,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
     );
     await pool.query(
       "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
-      [workspaceId, userId, options.role ?? "admin"],
+      [workspaceId, userId, options.role ?? "owner"],
     );
     const teamId = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
@@ -143,7 +143,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: options.role ?? "admin",
+        role: options.role ?? "owner",
         scopes: ["sessions:read", "sessions:write"],
       },
       { kind: "web" },
@@ -318,7 +318,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
       before,
     );
     const operations = (await receiptsOf(f)).map((r) => r.operation);
-    expect(operations).not.toContain("create_agent_release");
+    expect(operations).not.toContain("save_agent_settings");
     expect(operations).not.toContain("activate_agent");
   });
 
@@ -744,7 +744,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
       [keeperId, `${keeperId}@example.invalid`],
     );
     await pool.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [gone.workspaceId, keeperId],
     );
     await pool.query("DELETE FROM memberships WHERE user_id = $1", [

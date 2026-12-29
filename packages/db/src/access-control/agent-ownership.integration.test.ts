@@ -22,7 +22,6 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
 import { type FixtureAdmin, fixtureAgent } from "../testing/fixture-agent.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
@@ -68,14 +67,14 @@ integration("agent ownership on PostgreSQL", () => {
       slug: `ws-${workspaceId.slice(0, 8)}`,
       name: "ws",
     });
-    const ownerId = await person(workspaceId, "admin");
+    const ownerId = await person(workspaceId, "owner");
     const owner: Caller = callerFor(
       {
         kind: "user",
         id: ownerId,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),
@@ -90,7 +89,7 @@ integration("agent ownership on PostgreSQL", () => {
 
   async function team(
     workspaceId: string,
-    members: { userId: string; role?: "lead" | "member" }[] = [],
+    members: { userId: string; role?: "manager" | "member" }[] = [],
   ) {
     const teamId = randomUUID();
     await db
@@ -107,14 +106,6 @@ integration("agent ownership on PostgreSQL", () => {
     }
     return teamId;
   }
-
-  // As the holding team of migration 0243: its lead administers its agents,
-  // its members do not.
-  const hold = (teamId: string) =>
-    db
-      .update(memberTeams)
-      .set({ holdsUnassigned: true })
-      .where(eq(memberTeams.id, teamId));
 
   // The message of a refused write, drizzle's wrapper unwrapped.
   const refusal = (work: Promise<unknown>) =>
@@ -158,10 +149,12 @@ integration("agent ownership on PostgreSQL", () => {
     const userId = await person(ctx.workspaceId);
     const managing = await team(
       ctx.workspaceId,
-      how === "lead" ? [{ userId, role: "lead" }] : [{ userId }],
+      how === "lead" ? [{ userId, role: "manager" }] : [{ userId }],
     );
     const lentTeam =
-      how === "admin_team" ? await team(ctx.workspaceId, [{ userId }]) : null;
+      how === "admin_team"
+        ? await team(ctx.workspaceId, [{ userId, role: "manager" }])
+        : null;
     const agentId = await agent(
       ctx.workspaceId,
       managing,
@@ -205,7 +198,21 @@ integration("agent ownership on PostgreSQL", () => {
     await flaggedAfterPass(agentId);
   });
 
-  test("the managing team's only member never leaves; the holding team's only lead does, and flags the agent", async () => {
+  const setDisabled = (
+    ctx: { workspaceId: string; userId: string },
+    disabled: boolean,
+  ) =>
+    db
+      .update(memberships)
+      .set({ disabledAt: disabled ? new Date() : null })
+      .where(
+        and(
+          eq(memberships.workspaceId, ctx.workspaceId),
+          eq(memberships.userId, ctx.userId),
+        ),
+      );
+
+  test("the managing team's only manager never leaves", async () => {
     const { userId, managing, agentId } = await ownedOnce("lead");
     const leave = async () => {
       await db
@@ -220,41 +227,18 @@ integration("agent ownership on PostgreSQL", () => {
     };
     expect(await refusal(leave())).toContain("would be left with no admin");
     expect((await pass()).flagged).not.toContain(agentId);
-    await hold(managing);
-    await leave();
-    await flaggedAfterPass(agentId);
   });
 
-  test("demoting the holding team's only lead flags the agent; elsewhere the role changes nothing", async () => {
-    const { userId, managing, agentId } = await ownedOnce("lead");
-    const demote = (role: "lead" | "member") =>
-      db
-        .update(memberTeamMembers)
-        .set({ role })
-        .where(
-          and(
-            eq(memberTeamMembers.teamId, managing),
-            eq(memberTeamMembers.userId, userId),
-          ),
-        );
-    await demote("member");
-    expect((await pass()).flagged).not.toContain(agentId);
-    await demote("lead");
-    await hold(managing);
-    await db
-      .update(memberTeamMembers)
-      .set({ role: "member" })
-      .where(
-        and(
-          eq(memberTeamMembers.teamId, managing),
-          eq(memberTeamMembers.userId, userId),
-        ),
-      );
-    await flaggedAfterPass(agentId);
-  });
-
-  test("the only direct manager row goes where the managing team's member holds the agent, and the agent stays owned", async () => {
-    const { userId, agentId, actor } = await ownedOnce("direct");
+  test("the only direct manager row goes where the managing team's manager holds the agent, and the agent stays owned", async () => {
+    const { userId, agentId, actor, workspaceId, managing } =
+      await ownedOnce("direct");
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId,
+      teamId: managing,
+      userId: await person(workspaceId),
+      role: "manager",
+    });
     const removed = await admins().remove({
       actor,
       receiptId: randomUUID(),
@@ -266,28 +250,21 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(agentId)).toBeNull();
   });
 
-  test("in the holding team, removing the only direct manager is refused; beside an additional team no one is live in, it goes and flags the agent", async () => {
-    const { userId, agentId, actor, workspaceId, managing } =
-      await ownedOnce("direct");
-    await hold(managing);
-    const remove = () =>
-      admins().remove({
-        actor,
-        receiptId: randomUUID(),
-        agentId,
-        subject: { kind: "user", id: userId },
-      });
-    expect((await remove()).outcome).toBe("last_admin");
-    await emptyAdminTeam(db, workspaceId, agentId);
-    expect((await remove()).outcome).toBe("removed");
+  test("removing the only direct manager flags the agent where its managing team has no manager", async () => {
+    const { userId, agentId, actor } = await ownedOnce("direct");
+    const removed = await admins().remove({
+      actor,
+      receiptId: randomUUID(),
+      agentId,
+      subject: { kind: "user", id: userId },
+    });
+    expect(removed.outcome).toBe("removed");
     await flaggedAfterPass(agentId);
   });
 
   test("removing or archiving the only additional team flags the agent", async () => {
-    // In the holding team, whose member does not hold the agent.
+    // The managing team's member does not manage the agent.
     const removedCase = await ownedOnce("admin_team");
-    await hold(removedCase.managing);
-    await emptyAdminTeam(db, removedCase.workspaceId, removedCase.agentId);
     const removed = await admins().remove({
       actor: removedCase.actor,
       receiptId: randomUUID(),
@@ -298,7 +275,6 @@ integration("agent ownership on PostgreSQL", () => {
     await flaggedAfterPass(removedCase.agentId);
 
     const archivedCase = await ownedOnce("admin_team");
-    await hold(archivedCase.managing);
     await db
       .update(memberTeams)
       .set({ archivedAt: new Date() })
@@ -306,7 +282,7 @@ integration("agent ownership on PostgreSQL", () => {
     await flaggedAfterPass(archivedCase.agentId);
   });
 
-  test("a move to a team with no active member is refused; to a team with no lead it stays owned", async () => {
+  test("a move to a team with no active manager is refused; to a team with one it stays owned", async () => {
     const { workspaceId, userId, agentId, actor } = await ownedOnce("lead");
     const move = async (teamId: string) =>
       createPostgresManagingTeamStore(db).set({
@@ -316,14 +292,18 @@ integration("agent ownership on PostgreSQL", () => {
         teamId,
         keep: {},
       });
-    expect(await move(await team(workspaceId))).toEqual({
-      outcome: "team_empty",
-      agentIds: [agentId],
-    });
-    const leaderless = await team(workspaceId, [{ userId }]);
-    const moved = await move(leaderless);
+    for (const members of [[], [{ userId }]]) {
+      expect(await move(await team(workspaceId, members))).toEqual({
+        outcome: "team_empty",
+        agentIds: [agentId],
+      });
+    }
+    const moved = await move(
+      await team(workspaceId, [{ userId, role: "manager" }]),
+    );
     expect(moved.outcome).toBe("set");
-    if (moved.outcome === "set") expect(moved.agent.ownerless).toBe(false);
+    if (moved.outcome === "set")
+      expect(moved.agent.without_manager).toBe(false);
     expect((await pass()).flagged).not.toContain(agentId);
   });
 
@@ -336,7 +316,7 @@ integration("agent ownership on PostgreSQL", () => {
       workspaceId,
       teamId: managing,
       userId: lead,
-      role: "lead",
+      role: "manager",
     });
     await db
       .update(users)
@@ -347,23 +327,20 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(agentId)).toBeNull();
 
     // The workspace owner is a live member here and administers nothing of it.
-    // In the holding team the demoted lead holds nothing either.
-    await hold(managing);
     await db
-      .update(memberTeamMembers)
-      .set({ role: "member" })
-      .where(eq(memberTeamMembers.userId, lead));
+      .update(users)
+      .set({ disabledAt: new Date() })
+      .where(eq(users.id, lead));
     await flaggedAfterPass(agentId);
     const row = await createPostgresAgentStore(db).get(workspaceId, agentId);
-    expect(row?.agent.ownerless).toBe(true);
-    expect(row?.agent.ownerless_since).not.toBeNull();
+    expect(row?.agent.without_manager).toBe(true);
+    expect(row?.agent.without_manager_since).not.toBeNull();
   });
 
-  // Each starts from an agent of the holding team flagged by a pass.
+  // Each starts from an agent flagged by a pass, whose managing team has a
+  // plain member and no manager.
   async function flagged() {
     const ctx = await ownedOnce("direct");
-    await hold(ctx.managing);
-    await emptyAdminTeam(db, ctx.workspaceId, ctx.agentId);
     await db.delete(agentAdmins).where(eq(agentAdmins.agentId, ctx.agentId));
     await flaggedAfterPass(ctx.agentId);
     return ctx;
@@ -382,7 +359,9 @@ integration("agent ownership on PostgreSQL", () => {
     expect(added.outcome).toBe("added");
     expect(await since(byUser.agentId)).toBeInstanceOf(Date);
 
-    const lent = await team(byTeam.workspaceId, [{ userId: byTeam.userId }]);
+    const lent = await team(byTeam.workspaceId, [
+      { userId: byTeam.userId, role: "manager" },
+    ]);
     const addedTeam = await admins().add({
       actor: byTeam.actor,
       receiptId: randomUUID(),
@@ -402,7 +381,7 @@ integration("agent ownership on PostgreSQL", () => {
   test("moving to a team with a live member reads owned at once, and the next pass clears the mark", async () => {
     const ctx = await flagged();
     const led = await team(ctx.workspaceId, [
-      { userId: ctx.userId, role: "lead" },
+      { userId: ctx.userId, role: "manager" },
     ]);
     const moved = await createPostgresManagingTeamStore(db).set({
       actor: ctx.actor,
@@ -413,18 +392,18 @@ integration("agent ownership on PostgreSQL", () => {
     });
     expect(moved.outcome).toBe("set");
     if (moved.outcome === "set") {
-      expect(moved.agent.ownerless).toBe(false);
-      expect(moved.agent.ownerless_since).not.toBeNull();
+      expect(moved.agent.without_manager).toBe(false);
+      expect(moved.agent.without_manager_since).not.toBeNull();
     }
     expect((await pass()).cleared).toContain(ctx.agentId);
     expect(await since(ctx.agentId)).toBeNull();
   });
 
-  test("naming a lead of the holding team clears the mark at the next pass", async () => {
+  test("naming a manager of the managing team clears the mark at the next pass", async () => {
     const ctx = await flagged();
     await db
       .update(memberTeamMembers)
-      .set({ role: "lead" })
+      .set({ role: "manager" })
       .where(
         and(
           eq(memberTeamMembers.teamId, ctx.managing),
@@ -459,18 +438,16 @@ integration("agent ownership on PostgreSQL", () => {
   test("a team-side succession no pass saw keeps the same period", async () => {
     const ctx = await flagged();
     const first = await since(ctx.agentId);
-    const lead = (role: "lead" | "member") =>
-      db
-        .update(memberTeamMembers)
-        .set({ role })
-        .where(
-          and(
-            eq(memberTeamMembers.teamId, ctx.managing),
-            eq(memberTeamMembers.userId, ctx.userId),
-          ),
-        );
-    await lead("lead");
-    await lead("member");
+    await db
+      .update(memberTeamMembers)
+      .set({ role: "manager" })
+      .where(
+        and(
+          eq(memberTeamMembers.teamId, ctx.managing),
+          eq(memberTeamMembers.userId, ctx.userId),
+        ),
+      );
+    await setDisabled(ctx, true);
     await pass();
     expect(await since(ctx.agentId)).toEqual(first);
   });

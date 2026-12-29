@@ -1,18 +1,18 @@
 ---
 title: "Members and teams"
-description: Invite, change roles for, and disable workspace members, and manage teams and team roles (lead and member).
+description: Invite, change roles for, and disable workspace members, and manage teams and team roles (manager and member).
 ---
 
-This page explains how workspace owners invite members, change workspace roles, disable or re-enable accounts, and manage teams and team roles (`lead` and `member`).
+This page explains how workspace owners invite members, change workspace roles, and disable or re-enable accounts, and how workspace owners and team managers run teams and team roles (`manager` and `member`).
 
-A workspace's base roles are `admin` and `member`, and one owner is the primary owner. Roles, permission groups and individual exceptions divide permissions further ([Roles and permissions](/roles-and-permissions)). Because Werft does not send invitation emails, an owner creates an invite link and hands it directly to the invitee, who opens the link to join. Teams group members so they can be assigned as an agent's responsible team or owner.
+A workspace's base roles are workspace owner (`owner`) and workspace member (`member`), and one owner is the primary owner. Roles that owners make and individual exceptions divide permissions further ([Roles and permissions](/roles-and-permissions)). Because Werft does not send invitation emails, an owner creates an invite link and hands it directly to the invitee, who opens the link to join. Teams group members so that a team can be an agent's responsible team or be added to an agent.
 
 ## Creating an invite link
 
 Only workspace owners can create invites, and only on the console screen. This action is not for API keys or scripts (`403 FORBIDDEN`).
 
 1. On the **Members** screen of the web console, click **Invite**.
-2. Enter the email address and role (`admin` or `member`), then click **Create invite link**.
+2. Enter the email address and role (`owner` or `member`), then click **Create invite link**.
 3. Copy the link shown once immediately after creation and send it to the invitee. The server stores only a hash of the token; if you close the dialog without copying it, withdraw the invite and create a new one.
 
 Invite links follow these rules:
@@ -20,7 +20,8 @@ Invite links follow these rules:
 - Links stay valid for 7 days. Expiry times appear below the link and in the invite list, where expired invites remain marked **Expired**.
 - Emails are trimmed and compared in lower case. Inviting the same address again revokes the earlier invite so only the new link works.
 - Addresses that are already members (including suspended accounts) return `409 ALREADY_EXISTS` (`reason_code: already_member`).
-- Reactivate a deactivated member from the list instead of inviting them. An account with a password can still reactivate via a new invite and password acceptance, but provider buttons return `409`; an account that only ever used a provider cannot return through an invite (`401` on password, `409` on provider).
+- Reactivate a deactivated member from the list instead of inviting them. An account with a password can still reactivate via a new invite and password acceptance, which also releases their frozen sessions, but provider buttons return `409`; an account that only ever used a provider cannot return through an invite (`401` on password, `409` on provider).
+- An invite follows its sender's permissions. The sender must be an active workspace owner when it is accepted.
 - Each created invite writes an `invite_member` receipt.
 
 <a id="api-응답" />
@@ -56,7 +57,7 @@ Invite tokens are single-use. Accepting signs the person in immediately and writ
 ### Accepting with a password
 
 1. Open the invite link to reach the **Accept invite** screen.
-2. Choose **No, I am new here** to set a new password (12 characters or more) and optional name (defaults to the email), or choose **Yes, I have an account** to enter your current password (unchanged; a wrong password returns `401` and leaves the invite unspent).
+2. Choose **No, I am new here** to set a new password (12 characters or more) and optional name (defaults to the part of the email before `@`), or choose **Yes, I have an account** to enter your current password (unchanged; a wrong password returns `401` and leaves the invite unspent).
 
 This toggle changes only the form fields. The server checks whether an account already exists under the invited email: if one exists, even choosing **No, I am new here** verifies the entered password against the existing account and ignores the name field.
 
@@ -73,7 +74,7 @@ If the provider side refuses, the invite stays unspent so the person can retry. 
 
 | Screen message | Response code | Cause |
 | --- | --- | --- |
-| This invite cannot be used | `410 INVITE_EXPIRED` | Revoked, replaced by a newer invite, past 7 days, or unknown token |
+| This invite cannot be used | `410 INVITE_EXPIRED` | Revoked, replaced by a newer invite, past 7 days, sender can no longer invite, or unknown token |
 | This invite was already accepted | `409 INVITE_USED` | Invite was already accepted (sign in on the login screen) |
 | You are already a member of this workspace | — | Signed-in account is already a member (log out to use another account) |
 | This account cannot join here | — | Account is outside the provider's allowed domains |
@@ -98,8 +99,8 @@ The new role takes effect immediately and writes a `change_member_role` receipt 
 ### Disable and re-enable
 
 1. Open **Manage** on the person's row, choose **Disable** and confirm.
-2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. It also writes a `disable_member` receipt. If the person was the last manager of any agents, the screen lists them. Click **Choose their managers** to name new ones, or add an active member to their responsible teams. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
-3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys.
+2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. Their personal MCP connections are deleted. Connections they made for the workspace or an agent stay. Disconnect or reconnect any you no longer want to use: an owner does this for the workspace's, and an owner or a manager of the agent for an agent's. Disabling a member also cancels the invites they sent. If any are still waiting to be accepted, the confirmation dialog shows how many. It also writes a `disable_member` receipt. If the person was the last active team manager of a responsible team, the screen lists the agents left without a manager. Click **Choose their managers** to name new managers, or give the responsible team a team manager. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
+3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys. Canceled invites do not return either, so send new ones if they are still needed.
 
 For frozen sessions and suspending an account across the installation, see [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수).
 
@@ -117,9 +118,9 @@ Another owner can revoke the primary owner's key too. Only a signed-in owner can
 
 | Status · Code | Cause |
 | --- | --- |
-| `403 FORBIDDEN` | A `member` called an admin-only action |
+| `403 FORBIDDEN` | A `member` called an action only workspace owners may take |
 | `403 SELF_PROTECTED` | Attempted to change your own role or disable yourself |
-| `409 LAST_ADMIN` | Attempted to demote or disable the only `admin` (promote another owner first) |
+| `409 LAST_OWNER` | Attempted to demote or disable the only `owner` (make someone else an owner first) |
 | `409 ACCOUNT_DISABLED` | Attempted to change role or re-enable a suspended account |
 | `409 MEMBER_DISABLED` | Attempted to change the role of a disabled member (re-enable first) |
 
@@ -131,21 +132,23 @@ Revoking submission access interrupts a turn that person requested. So does revo
 
 ## Manage teams and team roles
 
-Teams group members for agent administration and responsible-team ownership. Only workspace owners create, edit, or delete teams, on the console screen only; these actions are not for API keys or scripts (a team's own members also set its managing channel, item 5 below). Every signed-in member reads which teams exist and who is in them, read-only (`GET /v1/teams`, `GET /v1/teams/{team_id}`; an API key, a personal one included, gets `403` `web_session_required`). For a team you are not in, only the active members' names and team roles are shown, never their email. Each line of the list also names the team's leads (`leads`: `user_id` and `display_name` only, earliest added first), so showing who leads a team needs no read of each team. Your own teams are `GET /v1/my-teams`. In the console, the menu under your name at the bottom of the sidebar lists your teams and **View all teams** (on a phone, **My teams** under **More**), and the Teams page shows every team and its people. The agents a team manages are shown only to that team's people, each agent's managers and workspace owners.
+Teams group members so that a team can be an agent's responsible team or be added to an agent. Workspace owners create and delete teams. Workspace owners and the team's own team managers rename it, add and remove its people, and change their team roles. Only owners add and remove the people of [a team with a role or an exception](/roles-and-permissions#assigned-teams). All of this happens on the console screen only, never through API keys or scripts (anyone in the team also sets its managing channel, item 5 below). Every signed-in member reads which teams exist and who is in them, read-only (`GET /v1/teams`, `GET /v1/teams/{team_id}`; an API key, a personal one included, gets `403` `web_session_required`). For a team you are not in, only the active members' names and team roles are shown. Emails are shown to workspace owners alone. Each line of the list also names the team's managers (`managers`: `user_id` and `display_name` only, earliest added first), so showing who manages a team needs no read of each team. Your own teams are `GET /v1/my-teams`. In the console, the menu under your name at the bottom of the sidebar lists your teams and **View all teams** (on a phone, **My teams** under **More**), and the Teams page shows every team and its people. The agents a team is responsible for are shown only to that team's people, each agent's managers and workspace owners.
 
 1. On **Members > Teams**, click **Create team** and enter a unique workspace team name (`create_team` receipt).
-2. Open the team page and click **Add members** to add active members (`add_team_member` receipt). Added members join immediately as `member` without needing to accept; disabled members return `404`.
-3. To change a member's **Team role**, switch between **Lead** (`lead`) and **Member** (`member`) (`set_team_member_role` receipt). In regular responsible teams, every member manages the team's agents regardless of role; `lead` vs `member` distinguishes management rights only in the legacy holding team ([Permissions](/agents/permissions)).
+2. Open the team page and click **Add members** to pick several active members and add them at once (one `add_team_member` receipt each). Choose their team role as you add them; it is `member` otherwise. They need not accept; disabled members return `404`. In a team with no active team manager, whoever is added becomes its `manager`, and that team's page says to name one. Team managers find people by name only; finding them by email is for workspace owners.
+3. To change a member's **Team role**, switch between **Team manager** (`manager`) and **Team member** (`member`) (`set_team_member_role` receipt). A team manager (`manager`) changes the settings of the agents the team is responsible for or was added to, and decides who is in the team. A team member (`member`) uses those agents, answers what they ask, and stops them ([Permissions](/agents/permissions)). You can pick several people and change them at once. A team with active members keeps at least one active team manager, so removing or lowering the last one first asks you to pick who takes over.
 4. Rename a team (`rename_team`), remove members (`remove_team_member`), or delete a team (`delete_team`) from the same team page.
-5. On the team page, **Managing channel** names the Slack channel for the publication notices of the agents the team is responsible for. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it (`GET /v1/teams/{team_id}/slack-channels`). A private channel never appears in the search results, even when another agent's app is in it, so paste its channel ID (it starts with `C` or `G`) or a channel link. Without an installed app, pasting is the only way; a bare channel name or a direct message is refused. A workspace owner or a live member of the team sets it (`set_team_managing_channel` receipt); save the box empty to take it off. A member who is not an owner gets there with **Team settings** where their own team is open. A published agent whose team has no channel, and whose Slack app is installed, shows **Managing channel needed** in the agent list and in Overview's **Needs attention**; the agent keeps running. When a new agent is published, the [publish confirmation](/agents/create) asks for the channel. Each agent's publish notice card goes to the channel once ([Publish notice](/integrations/slack-use#publish-notice)). When the app is not in a private channel, or in a public channel a person removed it from, the notice waits and the list and Overview show **Invite the app to the managing channel**; run `/invite @agent-name` in that channel and the notice goes out.
+5. On the team page, **Managing channel** names the Slack channel for the publication notices of the agents the team is responsible for. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it (`GET /v1/teams/{team_id}/slack-channels`). A private channel never appears in the search results, even when another agent's app is in it, so paste its channel ID (it starts with `C` or `G`) or a channel link. Without an installed app, pasting is the only way; a bare channel name or a direct message is refused. A workspace owner or anyone active in the team sets it (`set_team_managing_channel` receipt); save the box empty to take it off. A member who is not an owner gets there with **Team settings** where their own team is open. A published agent whose team has no channel, and whose Slack app is installed, shows **Managing channel needed** in the agent list and in Overview's **Needs attention**; the agent keeps running. When a new agent is published, the [publish confirmation](/agents/create) asks for the channel. Each agent's publish notice card goes to the channel once ([Publish notice](/integrations/slack-use#publish-notice)). When the app is not in a private channel, or in a public channel a person removed it from, the notice waits and the list and Overview show **Invite the app to the managing channel**; run `/invite @agent-name` in that channel and the notice goes out.
 
-Deleting a team archives it (`404` thereafter) and immediately removes its team-level administration from agents on the next request while leaving members' individual rights intact. "Responsible team" sessions from when that team managed an agent are then seen only by whoever started them, and a new team of the same name does not open them ([When the responsible team changes](/agents/permissions#change-team)).
+Deleting a team archives it (`404` thereafter) and takes it off the agents it was added to from the next request, while people named agent managers one by one stay so. "Responsible team" sessions from when that team managed an agent are then seen only by whoever started them, and a new team of the same name does not open them ([When the responsible team changes](/agents/permissions#change-team)).
 
 | Status · Code | Cause |
 | --- | --- |
+| `403 FORBIDDEN` (`team_has_assignment`) | A team manager tried to add or remove someone in a team with a role or an exception (ask an owner) |
 | `409 ALREADY_EXISTS` | An active team with that name already exists |
 | `409 MEMBER_DISABLED` | Attempted to remove or change the team role of a disabled member |
-| `409 LAST_AGENT_ADMIN` | Attempted to remove the last active member of a live agent's responsible team (`details.agent_ids`) |
+| `409 LAST_TEAM_MANAGER` | Attempted to remove the last active team manager, or make them a `member`, while other active members stay (make someone else a team manager first) |
+| `409 LAST_AGENT_MANAGER` | Attempted to remove the last active member of a live agent's responsible team (`details.agent_ids`) |
 | `409 TEAM_MANAGES_AGENTS` | Attempted to delete a team that is a live agent's responsible team (`details.agent_ids`; reassign first) |
 
 ## Your name and photo
@@ -160,6 +163,6 @@ The Werft server stores the photo and shows it only to signed-in members of the 
 
 ## Read next
 
-- [Permissions](/agents/permissions): responsible teams, agent managers, and recovering ownerless agents
+- [Permissions](/agents/permissions): responsible teams, agent managers, and recovering agents without a manager
 - [API keys](/api-keys): creating and revoking personal and agent API keys
 - [Configure SSO sign-in](/run-server/self-hosting/sso): connecting sign-in providers and domain rules

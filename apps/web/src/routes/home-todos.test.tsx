@@ -5,6 +5,7 @@ import type {
   SlackAppApproval,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -54,8 +55,8 @@ const routes = (): Routes => ({
 const agentAdmin = (): Routes => ({
   ...routes(),
   "GET /v1/auth/me": () => json(200, memberMe()),
-  "GET /v1/administered-agents": () =>
-    json(200, { items: [agentServer().detail().agent] }),
+  "GET /v1/assigned-agents": () =>
+    assignedAgents([agentServer().detail().agent]),
 });
 
 const waits = (
@@ -93,7 +94,7 @@ const listed = (
           connection_id: null,
           settings_label: null,
           settings_model: null,
-          admins: ["Owner"],
+          managers: ["Owner"],
           needs_input_count: 0,
           running_count: 0,
           slack_action: action,
@@ -646,7 +647,7 @@ describe("a model connection", () => {
   );
 
   test("[보안] an owner who becomes a member is no longer told of the key service", async () => {
-    let signedIn = me(undefined, "admin");
+    let signedIn = me(undefined, "owner");
     const { services } = renderAt("/", {
       ...routes(),
       "GET /v1/auth/me": () => json(200, signedIn),

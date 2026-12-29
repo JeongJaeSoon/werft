@@ -36,7 +36,7 @@ describe("the list a figure of the overview opens", () => {
     ],
   ])("%s asks for those sessions alone", async (pick, filter, said) => {
     const { api } = renderAt(
-      `/sessions?pick=${pick}&agent_id=${AGENT_ID}&relation=administered`,
+      `/sessions?pick=${pick}&agent_id=${AGENT_ID}&relation=assigned`,
       reads,
     );
     const notice = await screen.findByText(new RegExp(said));
@@ -51,7 +51,7 @@ describe("the list a figure of the overview opens", () => {
       expect(query).toEqual({
         ...filter,
         agent_id: AGENT_ID,
-        relation: "administered",
+        relation: "assigned",
       });
   });
 

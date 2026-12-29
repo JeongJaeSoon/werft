@@ -333,7 +333,7 @@ beforeAll(async () => {
   }
   const join = (teamId: string, userId: string) =>
     client.query(
-      "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+      "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
       [randomUUID(), ws, teamId, userId],
     );
   const managingTeam = await fixtureTeam(db, ws);
@@ -689,24 +689,15 @@ describe("who reaches an agent, path by path", () => {
         agentId,
         scope,
       ]);
-    expect(await relations()).toEqual(["inside", "usage", "outside"]);
+    expect(await relations()).toEqual(["manager", "member", null]);
     await setScope("workspace");
-    expect(await relations()).toEqual(["inside", "usage", "usage"]);
+    expect(await relations()).toEqual(["manager", "member", "member"]);
     // Before publication only its owners are inside, and no one else uses it.
     await client.query(
       "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
       [agentId],
     );
-    expect(await relations()).toEqual(["inside", "outside", "outside"]);
-    // Of the holding team, only a lead is its owner.
-    const setHolding = (holds: boolean) =>
-      client.query(
-        "UPDATE member_teams SET holds_unassigned = $2 WHERE id = (SELECT managing_team_id FROM agents WHERE id = $1)",
-        [agentId, holds],
-      );
-    await setHolding(true);
-    expect(await relations()).toEqual(["outside", "outside", "outside"]);
-    await setHolding(false);
+    expect(await relations()).toEqual(["manager", null, null]);
     await client.query(
       "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
       [agentId, releaseId],

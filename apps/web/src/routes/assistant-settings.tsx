@@ -53,6 +53,7 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
+import { AgentActionsProvider } from "../components/agent-access.tsx";
 import {
   AGENT_FORM,
   ConnectionSelect,
@@ -72,10 +73,7 @@ import {
   useAgentBudget,
 } from "./agent-detail/budget.tsx";
 import { AgentDangerZone } from "./agent-detail/delete-agent.tsx";
-import {
-  EmergencyStopBanner,
-  useCanEmergencyStop,
-} from "./agent-detail/emergency-stop.tsx";
+import { EmergencyStopBanner } from "./agent-detail/emergency-stop.tsx";
 import { saveFailureText } from "./agent-detail/held-settings.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
 import {
@@ -87,6 +85,12 @@ import {
   SlackDangerSection,
 } from "./agent-detail/slack/app.tsx";
 import { UsableByRows, useAgentUsage } from "./agent-detail/usable-by.tsx";
+
+/** Only an owner sees the settings, and an owner may take each of these. */
+const OWNER_ACTIONS = [
+  "agent.emergency_stop",
+  "agent.emergency_resume",
+] as const;
 
 /** Where an owner turns the workspace's assistant on, once, and sets it. */
 export function AssistantSettingsScreen(): ReactNode {
@@ -373,7 +377,6 @@ function TurnOn() {
 function Settings({ assistant }: { readonly assistant: Assistant }) {
   const { t } = useI18n();
   const notify = useNotify();
-  const canStop = useCanEmergencyStop(false);
   const landing = useRef<HTMLDivElement>(null);
   const workspaceId = useMe()?.workspace?.id;
   const usage = useAgentUsage(assistant.id, true);
@@ -389,7 +392,7 @@ function Settings({ assistant }: { readonly assistant: Assistant }) {
       <LandOnHash />
       <EmergencyStopBanner
         agent={assistant}
-        canAct={canStop}
+        canAct
         landing={landing}
         onDone={notify}
       />
@@ -438,11 +441,14 @@ function Settings({ assistant }: { readonly assistant: Assistant }) {
       </div>
       <Spent assistant={assistant} />
       {workspaceId === undefined ? null : (
-        <AgentDangerZone
-          anchor="set-danger"
-          agent={{ ...assistant, workspace_id: workspaceId }}
-          assistant
-        />
+        <AgentActionsProvider value={OWNER_ACTIONS}>
+          <AgentDangerZone
+            anchor="set-danger"
+            agent={{ ...assistant, workspace_id: workspaceId }}
+            manages
+            assistant
+          />
+        </AgentActionsProvider>
       )}
     </div>
   );

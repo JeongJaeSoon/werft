@@ -357,7 +357,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       budgetZeroLine: async (_proposal, by) =>
         budgetZeroNotice(
           by.actor_user_id === PRESSER
-            ? { role: "member", admins: ["Seoyun"], more_admins: 0 }
+            ? { role: "member", owners: ["Seoyun"], more_owners: 0 }
             : null,
         ),
       async putUpStartPost(_press, of) {
@@ -930,7 +930,7 @@ describe("a press of a proposal's [Start]", () => {
     expect(told).toEqual([
       {
         message: "agentBudgetZeroMember",
-        admins: { admins: ["Seoyun"], more_admins: 0 },
+        admins: { owners: ["Seoyun"], more_owners: 0 },
       },
     ]);
     expect(dropped).toHaveLength(1);
@@ -989,13 +989,13 @@ describe("a press of a proposal's [Start]", () => {
   test.each([
     [
       "an unreadable release",
-      "RELEASE_SPEC_UNAVAILABLE",
-      { reason_code: "release_unreadable" },
+      "AGENT_SETTINGS_UNAVAILABLE",
+      { reason_code: "settings_unreadable" },
       "releaseUnreadable",
     ],
     [
       "a model off its connection",
-      "RELEASE_SPEC_UNAVAILABLE",
+      "AGENT_SETTINGS_UNAVAILABLE",
       { reason_code: "model_removed" },
       "releaseUnavailable",
     ],

@@ -154,7 +154,10 @@ export function useSlackInstructionsHead(
   });
 }
 
-/** Channel names for the IDs, at most 50 per read; agent managers only. */
+/**
+ * Channel names for the IDs, at most 50 per read. Whoever does not manage the
+ * agent is named only the channels it is connected to.
+ */
 export function useSlackChannelNames(
   agentId: string,
   ids: readonly string[],
@@ -193,13 +196,13 @@ export function useSlackProactive(agentId: string) {
   });
 }
 
-export function useSlackNotice(agentId: string) {
+export function useSlackConversation(agentId: string) {
   const { client } = useWerft();
   return useQuery({
-    queryKey: [...slackKey(client, agentId), "notice"],
+    queryKey: [...slackKey(client, agentId), "conversation"],
     queryFn: () =>
       unwrap(
-        client.GET("/v1/agents/{id}/slack/notice", {
+        client.GET("/v1/agents/{id}/slack/conversation", {
           params: { path: { id: agentId } },
         }),
       ),

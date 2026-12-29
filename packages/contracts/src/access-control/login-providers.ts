@@ -1,10 +1,8 @@
 import { z } from "zod";
-import { personSchema, photoUrlSchema, userIdSchema } from "../shared/index.ts";
 import {
   SECRET_VALUE_MAX_LENGTH,
   SECRET_VALUE_MIN_LENGTH,
 } from "./slack-secrets.ts";
-import { emailSchema } from "./workspaces.ts";
 
 /** The owner's view of the sign-in providers and the requests that change them. */
 
@@ -252,52 +250,25 @@ export const passwordLoginSchema = z.enum(PASSWORD_LOGIN_VALUES);
 export const loginSettingsSchema = z
   .object({
     password_login: passwordLoginSchema,
-    /** Null only on an installation that has never had one. */
-    emergency_admin: z
-      .object({
-        user_id: userIdSchema,
-        email: emailSchema,
-        display_name: z.string(),
-        photo_url: photoUrlSchema,
-        /** False: no longer an owner who can sign in with a password. */
-        eligible: z.boolean(),
-      })
-      .strict()
-      .nullable(),
+    /**
+     * The way in while passwords are closed: the primary owner's password.
+     * `ready` is false while they have none, and closing is refused then. An
+     * installation upgraded while closed is the exception: whoever it had
+     * named signs in until the primary owner sets a password.
+     */
+    emergency_login: z.object({ ready: z.boolean() }).strict(),
     /** How many providers are on. */
     enabled_providers: z.number().int().nonnegative(),
   })
   .strict();
 
 export const loginSettingsResponseSchema = z
-  .object({
-    settings: loginSettingsSchema,
-    /**
-     * The owners who can be named emergency admin, oldest membership first,
-     * at most 100. The one named is listed like any other: while still
-     * eligible and within those 100.
-     */
-    emergency_admin_candidates: z.array(
-      personSchema.extend({ email: emailSchema }).strict(),
-    ),
-    /**
-     * The caller has an account of a provider that is on. Without one,
-     * closing passwords is refused unless the caller is the primary owner.
-     */
-    caller_has_provider_account: z.boolean(),
-  })
+  .object({ settings: loginSettingsSchema })
   .strict();
 
-/** One change a request: each is one transaction and one receipt. */
 export const updateLoginSettingsRequestSchema = z
-  .object({
-    password_login: passwordLoginSchema.optional(),
-    emergency_admin_user_id: userIdSchema.optional(),
-  })
-  .strict()
-  .refine((body) => Object.keys(body).length === 1, {
-    message: "Name exactly one field to change",
-  });
+  .object({ password_login: passwordLoginSchema })
+  .strict();
 
 export const updateLoginSettingsResponseSchema = z
   .object({

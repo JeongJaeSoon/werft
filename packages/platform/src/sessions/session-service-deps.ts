@@ -5,7 +5,7 @@ import type {
   SpecSource,
 } from "@werft-ai/contracts";
 import type {
-  AuthorizationPolicy,
+  ReadingPolicy,
   SessionPlaceOf,
   SessionToolsGate,
 } from "../access-control/index.ts";
@@ -28,7 +28,7 @@ import type {
 export type SessionServiceDeps = {
   // The words of the surface whose part in the acceptance refuses an input.
   originWording?: OriginWording;
-  authorization: AuthorizationPolicy;
+  authorization: ReadingPolicy;
   inputs: InputAcceptance;
   controls: SessionControl;
   reader: SessionReader;
@@ -58,7 +58,7 @@ export type SessionServiceDeps = {
     notRunnableReason(
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,
-    ): Promise<"agent_inactive" | "release_unapproved" | null>;
+    ): Promise<"agent_inactive" | "settings_unapproved" | null>;
     agentGitHubSettings(
       agentId: string,
     ): Promise<AgentGitHubSettingsRow | null>;

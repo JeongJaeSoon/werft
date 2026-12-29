@@ -45,10 +45,12 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/conversation-routes.ts`]: 1,
     [`${db}/conversation-tasks.ts`]: 1,
     [`${db}/follow-up-notices.ts`]: 1,
+    // Links to the conversation's own messages, and nothing of a session.
+    [`${db}/late-work.ts`]: 1,
     // The second names the places a run did not read, and nothing it read.
     [`${db}/look-around-posts.ts`]: 2,
     [`${db}/mention-turn-retries.ts`]: 2,
-    [`${db}/muted-lines.ts`]: 2,
+    [`${db}/muted-lines.ts`]: 1,
     // The name of a person's own routine, to that person alone.
     [`${db}/person-routine-lines.ts`]: 1,
     [`${db}/routine-proposals.ts`]: 1,
@@ -96,7 +98,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/mcp-refusal-notices.ts`]: 1,
     [`${db}/memory-channels.ts`]: 1,
     [`${db}/model-cut-notices.ts`]: 1,
-    [`${db}/muted-lines.ts`]: 2,
+    [`${db}/muted-lines.ts`]: 1,
     [`${db}/outside-stop-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
     [`${db}/session-cleanup-notice.ts`]: 2,
@@ -150,28 +152,24 @@ test("each call that writes in Slack is one of these", () => {
     // Windows over the Home tab, to a presser confirmed at the press.
     [`${slack}/slack-home-press.ts`]: 4,
     [`${slack}/slack-emoji-ask.ts`]: 1,
-    // Takes its question down from the direct message once it is answered.
-    [`${slack}/slack-emoji-pick.ts`]: 1,
     // The window of an exchange: only the work its presser may see.
     [`${slack}/slack-handoff-line.ts`]: 3,
     [`${slack}/slack-owner-card.ts`]: 3,
     // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
-    // The workspace's own app, to one member of their own account.
-    [`${slack}/slack-member-notice.ts`]: 1,
-    // Proposals and routines, before any session of theirs; and the line that
-    // said a routine was paused, once it is back on.
+    // The workspace's own app, to one member of their own account, and what
+    // became of a request it sent an owner.
+    [`${slack}/slack-member-notice.ts`]: 2,
+    // Proposals and routines, before any session of theirs.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
-    [`${host}/wiring/slack-routine-pause.ts`]: 2,
     // The outbox's own sender, past `beginSend`.
-    [`${slack}/outbox-delivery.ts`]: 7,
+    [`${slack}/outbox-delivery.ts`]: 6,
     // A file's bytes, judged as its answer is and seen by nobody until its
     // row goes.
     [`${slack}/slack-sent-files.ts`]: 1,
-    // Posts already up: a card once its request ended, a pressed button's.
+    // Posts already up: a card or a notice once it is over, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
-    [`${slack}/slack-interactions.ts`]: 7,
-    [`${slack}/slack-thread-commands.ts`]: 1,
+    [`${slack}/slack-interactions.ts`]: 5,
     // A thread's status, claimed as the outbox claims, and that of a message
     // just taken into its session.
     [`${slack}/slack-session-handler.ts`]: 1,

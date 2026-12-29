@@ -4,6 +4,8 @@ import type {
   ConversationTurnId,
 } from "@werft-ai/contracts";
 import {
+  type AnswerHeld,
+  isStoredSourceSet,
   type SourceKey,
   type SourcePlace,
   sourceSetOf,
@@ -32,6 +34,19 @@ import {
 } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
 
+/** What a turn held, of its `told` column. */
+export function heldOf(told: unknown): AnswerHeld {
+  const kept = told as { sources?: unknown; notes?: unknown } | null;
+  if (kept === null || !isStoredSourceSet(kept.sources)) {
+    return { sources: [], notes: true };
+  }
+  const { direct, inherited, overflow } = sourceSetOf(kept.sources);
+  return {
+    sources: [...direct, ...inherited],
+    notes: overflow || kept.notes !== false,
+  };
+}
+
 /** How much of a thread's last result the list of threads tells. */
 const THREAD_RESULT_CHARS = 240;
 
@@ -45,6 +60,7 @@ type MessageRow = {
   thread_ts: string | null;
   turn_id: ConversationTurnId | null;
   sources: unknown;
+  told: unknown;
   answer_posts: { team_id: string; channel_id: string; ts: string }[];
   threads: ConversationTopicId[];
 };
@@ -152,7 +168,7 @@ export async function talkMessages(
         LIMIT ${options.limit}
       )
       SELECT p.id, p.at, p.web, p.team_id, p.channel_id, p.ts,
-        pt.slack_thread_ts AS thread_ts, an.id AS turn_id, an.sources,
+        pt.slack_thread_ts AS thread_ts, an.id AS turn_id, an.sources, an.told,
         COALESCE(an.posts, '[]'::jsonb) AS answer_posts,
         ARRAY(SELECT mt.topic_id::text FROM conversation_message_threads mt
           WHERE mt.message_id = p.id AND mt.moved_at IS NULL
@@ -160,7 +176,7 @@ export async function talkMessages(
       FROM picked p
       JOIN conversation_topics pt ON pt.id = p.topic_id
       LEFT JOIN LATERAL (
-        SELECT ct.id, ct.sources, (
+        SELECT ct.id, ct.sources, ct.told, (
           SELECT jsonb_agg(jsonb_build_object('team_id', oi.team_id,
             'channel_id', o.channel_id, 'ts', o.slack_ts))
           FROM slack_outbox o
@@ -219,6 +235,7 @@ export async function talkMessages(
                 channelId: each.channel_id,
                 ts: each.ts,
               })),
+              held: heldOf(row.told),
             },
     };
   });
@@ -251,12 +268,14 @@ export async function talkThreads(
     updated_at: Date | string;
     turn_id: string | null;
     turn_sources: unknown;
+    stays_private: boolean;
   }>(
     await tx.execute(sql`
       SELECT work.topic_id, ${taskTitle(s)} AS title,
         CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
           ${firstTurnSources("sessions")}) END AS title_sources,
-        ${s}.status, ${s}.updated_at, done.id AS turn_id, done.sources AS turn_sources
+        ${s}.status, ${s}.updated_at, ${s}.stays_private,
+        done.id AS turn_id, done.sources AS turn_sources
       ${fromSessions("sessions")}
       JOIN (
         SELECT tp.id AS topic_id, COALESCE(tp.session_id,
@@ -303,6 +322,7 @@ export async function talkThreads(
       sources,
       // As `titleDeletedAt` judges a title.
       titleSources: title === null ? [] : titled.direct,
+      staysPrivate: row.stays_private,
     };
   });
 }

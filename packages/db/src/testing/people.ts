@@ -51,7 +51,7 @@ export const idOf = (caller: Caller) => caller.actor?.userId ?? "";
 export async function newWorkspaceAdmin(db: Database): Promise<Caller> {
   const workspaceId = randomUUID();
   await fixtureRelease(db, workspaceId);
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   await joinFixtureTeam(db, workspaceId, idOf(admin));
   return admin;
 }
@@ -90,7 +90,7 @@ export async function teamPerson(
 
 /** A new owner of the workspace, as a change of its settings names one. */
 export const newAdmin = async (db: Database, workspaceId: string) => ({
-  userId: idOf(await person(db, workspaceId, "admin")),
+  userId: idOf(await person(db, workspaceId, "owner")),
 });
 
 export const acting = (caller: Caller): TeamActor => ({
@@ -115,24 +115,21 @@ export async function joinTeam(
   by: Caller,
   teamId: string,
   who: Caller,
-  role?: "lead",
+  role?: "manager",
 ): Promise<void> {
-  const teams = createPostgresTeamStore(db);
-  const write = { actor: acting(by), teamId, userId: idOf(who) };
-  await teams.addMember({ ...write, receiptId: randomUUID() });
-  if (role) {
-    const set = await teams.setMemberRole({
-      ...write,
-      receiptId: randomUUID(),
-      role,
-    });
-    if (set.outcome !== "changed") throw new Error(set.outcome);
-  }
+  const added = await createPostgresTeamStore(db).addMember({
+    actor: acting(by),
+    teamId,
+    userId: idOf(who),
+    receiptId: randomUUID(),
+    role,
+  });
+  if (added.outcome !== "added") throw new Error(added.outcome);
 }
 
 /**
- * An owner, the managing team's lead and a plain member of it (both managers of
- * the agent), and a second team the lead is not in.
+ * An owner, the managing team's manager (who manages the agent) and a plain
+ * member of it, and a second team the manager is not in.
  */
 export async function cast(
   db: Database,
@@ -145,12 +142,12 @@ export async function cast(
     slug: `ws-${workspaceId.slice(0, 8)}`,
     name: "ws",
   });
-  const owner = await person(db, workspaceId, "admin");
+  const owner = await person(db, workspaceId, "owner");
   const lead = await person(db, workspaceId, "member");
   const member = await person(db, workspaceId, "member");
   const managing = await newTeam(db, owner);
   const other = await newTeam(db, owner);
-  await joinTeam(db, owner, managing, lead, "lead");
+  await joinTeam(db, owner, managing, lead, "manager");
   await joinTeam(db, owner, managing, member);
   const created = await agents.createAgent(owner, {
     slug: `agent-${randomUUID().slice(0, 8)}`,

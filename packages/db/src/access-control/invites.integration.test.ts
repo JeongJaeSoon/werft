@@ -18,6 +18,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { encodeMemberCursor } from "../cursors.ts";
 import { dbNow } from "../db-clock.ts";
+import { createPostgresMemberStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agentAdmins,
@@ -83,7 +84,7 @@ integration("invite store on PostgreSQL", () => {
     return { userId, email, passwordHash: `hash-${userId}` };
   }
 
-  async function member(workspaceId: string, role: "admin" | "member") {
+  async function member(workspaceId: string, role: "owner" | "member") {
     const created = await account();
     await db
       .insert(memberships)
@@ -98,7 +99,7 @@ integration("invite store on PostgreSQL", () => {
           kind: "user",
           id: userId,
           workspace_id: workspaceId,
-          role: "admin",
+          role: "owner",
           scopes: [...SESSION_SCOPE_VALUES],
         },
         { kind: "web" },
@@ -112,7 +113,7 @@ integration("invite store on PostgreSQL", () => {
   async function issue(
     actor: ActingManager,
     email: string,
-    options: { role?: "admin" | "member"; ttlMs?: number } = {},
+    options: { role?: "owner" | "member"; ttlMs?: number } = {},
   ) {
     const token = `apv_${randomUUID()}`;
     const receiptId = randomUUID();
@@ -158,7 +159,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("an invite keeps only its token's hash and expires on the database clock", async () => {
     const ws = await workspace();
-    const owner = await member(ws, "admin");
+    const owner = await member(ws, "owner");
     const { result, token, receiptId } = await issue(
       acting(ws, owner),
       "hash-only@example.invalid",
@@ -188,7 +189,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("issuing again revokes the address's live invite", async () => {
     const ws = await workspace();
-    const actor = acting(ws, await member(ws, "admin"));
+    const actor = acting(ws, await member(ws, "owner"));
     const first = await issue(actor, "again@example.invalid");
     const second = await issue(actor, "again@example.invalid");
     expect(second.result.outcome).toBe("created");
@@ -205,7 +206,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("a live member's address and a demoted actor are refused", async () => {
     const ws = await workspace();
-    const owner = await member(ws, "admin");
+    const owner = await member(ws, "owner");
     const other = await account();
     await db
       .insert(memberships)
@@ -221,7 +222,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("a suspended account's membership still counts; a disabled membership does not", async () => {
     const ws = await workspace();
-    const actor = acting(ws, await member(ws, "admin"));
+    const actor = acting(ws, await member(ws, "owner"));
     const suspended = await account();
     const disabled = await account();
     await db.insert(memberships).values([
@@ -245,12 +246,12 @@ integration("invite store on PostgreSQL", () => {
 
   test("accepting after joining some other way keeps the one membership and its role", async () => {
     const ws = await workspace();
-    const owner = await member(ws, "admin");
+    const owner = await member(ws, "owner");
     const existing = await account();
     const { token } = await issue(acting(ws, owner), existing.email);
     await db
       .insert(memberships)
-      .values({ workspaceId: ws, userId: existing.userId, role: "admin" });
+      .values({ workspaceId: ws, userId: existing.userId, role: "owner" });
     expect(
       await store.acceptInvite({
         ...newAccount(token),
@@ -260,7 +261,7 @@ integration("invite store on PostgreSQL", () => {
           verifiedPasswordHash: existing.passwordHash,
         },
       }),
-    ).toMatchObject({ outcome: "accepted", role: "admin" });
+    ).toMatchObject({ outcome: "accepted", role: "owner" });
     const rows = await db
       .select({ role: memberships.role })
       .from(memberships)
@@ -270,16 +271,16 @@ integration("invite store on PostgreSQL", () => {
           eq(memberships.userId, existing.userId),
         ),
       );
-    expect(rows).toEqual([{ role: "admin" }]);
+    expect(rows).toEqual([{ role: "owner" }]);
   });
 
   test("a new address gets an account, a membership, a session and a receipt, once", async () => {
     const ws = await workspace();
-    const owner = await member(ws, "admin");
+    const owner = await member(ws, "owner");
     const { token, result: issued } = await issue(
       acting(ws, owner),
       "fresh@example.invalid",
-      { role: "admin" },
+      { role: "owner" },
     );
     if (issued.outcome !== "created") throw new Error(issued.outcome);
     expect(await store.peekInvite(hashOf(token))).toEqual({
@@ -293,7 +294,7 @@ integration("invite store on PostgreSQL", () => {
       outcome: "accepted",
       userId: input.account.userId,
       workspaceId: ws,
-      role: "admin",
+      role: "owner",
     });
     const [joined] = await db
       .select()
@@ -304,7 +305,7 @@ integration("invite store on PostgreSQL", () => {
           eq(memberships.userId, input.account.userId),
         ),
       );
-    expect(joined?.role).toBe("admin");
+    expect(joined?.role).toBe("owner");
     const [session] = await db
       .select()
       .from(webSessions)
@@ -331,7 +332,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("an existing account joins only with the hash it was verified against, and keeps its password", async () => {
     const ws = await workspace();
-    const owner = await member(ws, "admin");
+    const owner = await member(ws, "owner");
     const existing = await account("known@example.invalid");
     const { token } = await issue(acting(ws, owner), existing.email);
     expect(await store.peekInvite(hashOf(token))).toEqual({
@@ -373,7 +374,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("revoking: pending, then again, then an accepted invite", async () => {
     const ws = await workspace();
-    const actor = acting(ws, await member(ws, "admin"));
+    const actor = acting(ws, await member(ws, "owner"));
     const pending = await issue(actor, "revoke@example.invalid");
     if (pending.result.outcome !== "created") throw new Error("not created");
     const id = pending.result.invite.id;
@@ -421,7 +422,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("an expired invite cannot be accepted and lists as expired", async () => {
     const ws = await workspace();
-    const actor = acting(ws, await member(ws, "admin"));
+    const actor = acting(ws, await member(ws, "owner"));
     const { token } = await issue(actor, "slow@example.invalid", { ttlMs: 1 });
     await Bun.sleep(10);
     expect(await store.peekInvite(hashOf(token))).toEqual({
@@ -438,7 +439,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("two accepts of one token: exactly one account", async () => {
     const ws = await workspace();
-    const actor = acting(ws, await member(ws, "admin"));
+    const actor = acting(ws, await member(ws, "owner"));
     const { token } = await issue(actor, "twice@example.invalid");
     const results = await Promise.all([
       store.acceptInvite(newAccount(token)),
@@ -454,7 +455,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("an account created for the address mid-accept answers account_changed", async () => {
     const ws = await workspace();
-    const actor = acting(ws, await member(ws, "admin"));
+    const actor = acting(ws, await member(ws, "owner"));
     const { token } = await issue(actor, "race@example.invalid");
     const other = await pool.connect();
     try {
@@ -475,7 +476,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("a new account waits on the email lock an external first sign-in holds", async () => {
     const ws = await workspace();
-    const actor = acting(ws, await member(ws, "admin"));
+    const actor = acting(ws, await member(ws, "owner"));
     const { token } = await issue(actor, "shared@example.invalid");
     const other = await pool.connect();
     try {
@@ -498,7 +499,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("an invite that expires while the accept waits on a lock is not accepted", async () => {
     const ws = await workspace();
-    const actor = acting(ws, await member(ws, "admin"));
+    const actor = acting(ws, await member(ws, "owner"));
     const existing = await account();
     const { token } = await issue(actor, existing.email, { ttlMs: 1_000 });
     const other = await pool.connect();
@@ -535,9 +536,76 @@ integration("invite store on PostgreSQL", () => {
     expect(joined).toHaveLength(0);
   });
 
+  for (const first of ["the accept", "the disable"] as const) {
+    test(`an accept and a disable of the sender at once end as one alone: ${first} first`, async () => {
+      const ws = await workspace();
+      const owner = await member(ws, "owner");
+      const sender = await member(ws, "owner");
+      const email = `${randomUUID()}@example.invalid`;
+      const { result, token } = await issue(acting(ws, sender), email);
+      if (result.outcome !== "created") throw new Error(result.outcome);
+      const other = await pool.connect();
+      const waiting = async (count: number) => {
+        for (let i = 0; i < 500; i += 1) {
+          // Not on `other`: a transaction keeps its first pg_stat_activity.
+          const { rows } = await pool.query<{ n: number }>(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+          );
+          if ((rows[0]?.n ?? 0) >= count) return;
+          await Bun.sleep(10);
+        }
+        throw new Error(`fewer than ${count} transactions waited on a lock`);
+      };
+      const accept = () => store.acceptInvite(newAccount(token));
+      const disable = () =>
+        createPostgresMemberStore(db).setAccess({
+          decision: allowFor(acting(ws, owner)),
+          actor: acting(ws, owner),
+          userId: sender,
+          scope: "membership",
+          disabled: true,
+          reason: null,
+          receiptId: randomUUID(),
+        });
+      const inOrder =
+        first === "the accept" ? [accept, disable] : [disable, accept];
+      const running: Promise<{ outcome: string }>[] = [];
+      try {
+        // Whoever comes first takes the invite and waits on the sender; the
+        // other waits behind it.
+        await other.query("BEGIN");
+        await other.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [
+          sender,
+        ]);
+        for (const start of inOrder) {
+          running.push(start());
+          await waiting(running.length);
+        }
+      } finally {
+        await other.query("ROLLBACK");
+        other.release();
+      }
+      const outcomes = (await Promise.all(running)).map((r) => r.outcome);
+      const [invite] = await db
+        .select()
+        .from(invites)
+        .where(eq(invites.id, result.invite.id));
+      const joined = await db.$count(users, eq(users.email, email));
+      if (first === "the accept") {
+        expect(outcomes).toEqual(["accepted", "changed"]);
+        expect(invite?.revokedAt).toBeNull();
+        expect(joined).toBe(1);
+      } else {
+        expect(outcomes).toEqual(["changed", "expired"]);
+        expect(invite?.acceptedAt).toBeNull();
+        expect(joined).toBe(0);
+      }
+    });
+  }
+
   test("issuing and accepting lock the actor's user row before its membership", async () => {
     const ws = await workspace();
-    const owner = await member(ws, "admin");
+    const owner = await member(ws, "owner");
     const other = await pool.connect();
     try {
       // The accept order: user row, then membership.
@@ -561,7 +629,7 @@ integration("invite store on PostgreSQL", () => {
   test("an actor whose account is disabled mid-write is refused", async () => {
     const ws = await workspace();
     // Keeps the workspace with a live owner once each actor is disabled.
-    await member(ws, "admin");
+    await member(ws, "owner");
     const writes = [
       (owner: string) =>
         issue(acting(ws, owner), `${randomUUID()}@example.invalid`).then(
@@ -571,13 +639,13 @@ integration("invite store on PostgreSQL", () => {
         store.changeMemberRole({
           decision: allowFor(acting(ws, owner)),
           userId: await member(ws, "member"),
-          role: "admin",
+          role: "owner",
           actor: acting(ws, owner),
           receiptId: randomUUID(),
         }),
     ];
     for (const write of writes) {
-      const owner = await member(ws, "admin");
+      const owner = await member(ws, "owner");
       const other = await pool.connect();
       try {
         // An account disable's order: the user row, then its memberships.
@@ -602,7 +670,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("a role change waiting on a suspension of its target answers account_disabled", async () => {
     const ws = await workspace();
-    const owner = await member(ws, "admin");
+    const owner = await member(ws, "owner");
     const target = await member(ws, "member");
     const other = await pool.connect();
     try {
@@ -618,7 +686,7 @@ integration("invite store on PostgreSQL", () => {
       const changing = store.changeMemberRole({
         decision: allowFor(acting(ws, owner)),
         userId: target,
-        role: "admin",
+        role: "owner",
         actor: acting(ws, owner),
         receiptId: randomUUID(),
       });
@@ -647,7 +715,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("roles: nobody changes their own, and two owners demoting each other leave one", async () => {
     const ws = await workspace();
-    const first = await member(ws, "admin");
+    const first = await member(ws, "owner");
     expect(
       await store.changeMemberRole({
         decision: allowFor(acting(ws, first)),
@@ -666,7 +734,7 @@ integration("invite store on PostgreSQL", () => {
         receiptId: randomUUID(),
       }),
     ).toEqual({ outcome: "not_found" });
-    const second = await member(ws, "admin");
+    const second = await member(ws, "owner");
     const results = await Promise.all([
       store.changeMemberRole({
         decision: allowFor(acting(ws, first)),
@@ -688,7 +756,7 @@ integration("invite store on PostgreSQL", () => {
       "changed",
     ]);
     const owners = (await store.listMembers(ws, { limit: 100 })).items.filter(
-      (m) => m.role === "admin",
+      (m) => m.role === "owner",
     );
     expect(owners).toHaveLength(1);
   });
@@ -719,9 +787,13 @@ integration("invite store on PostgreSQL", () => {
       archivedAt: archived ? new Date() : null,
     });
     for (const userId of people) {
-      await db
-        .insert(memberTeamMembers)
-        .values({ id: randomUUID(), workspaceId, teamId: id, userId });
+      await db.insert(memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId,
+        role: "manager",
+        teamId: id,
+        userId,
+      });
     }
     return id;
   }
@@ -736,6 +808,7 @@ integration("invite store on PostgreSQL", () => {
       await member(ws, "member"),
       await member(ws, "member"),
     ];
+    const mate = await member(ws, "member");
     const zeta = await agent(ws, "Zeta");
     const alpha = await agent(ws, "Alpha", "paused");
     const gone = await agent(ws, "Gone", "archived");
@@ -748,6 +821,14 @@ integration("invite store on PostgreSQL", () => {
       { workspaceId: ws, agentId: zeta, userId: both },
     ]);
     const crew = await team(ws, [viaTeam, both, left]);
+    // In the team, and no manager of it: they administer none of its agents.
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      role: "member",
+      teamId: crew,
+      userId: mate,
+    });
     await db
       .update(memberTeamMembers)
       .set({ removedAt: new Date() })
@@ -766,7 +847,7 @@ integration("invite store on PostgreSQL", () => {
     const rows = new Map(
       (await store.listMembers(ws, { limit: 100 })).items.map((row) => [
         row.userId,
-        row.administeredAgents,
+        row.assignedAgents,
       ]),
     );
     expect(rows.get(direct)).toEqual([
@@ -783,6 +864,7 @@ integration("invite store on PostgreSQL", () => {
     ]);
     expect(rows.get(left)).toEqual([]);
     expect(rows.get(none)).toEqual([]);
+    expect(rows.get(mate)).toEqual([]);
   });
 
   test("last_active_at is the newest web session touch, null without one", async () => {
@@ -936,7 +1018,7 @@ integration("invite store on PostgreSQL", () => {
   test("a page of exactly limit members is the last one", async () => {
     const ws = await workspace();
     for (const index of [0, 1, 2, 3]) {
-      await member(ws, index === 0 ? "admin" : "member");
+      await member(ws, index === 0 ? "owner" : "member");
     }
     const first = await store.listMembers(ws, { limit: 2 });
     expect(first.items).toHaveLength(2);
@@ -1083,7 +1165,7 @@ integration("invites across admin recovery on PostgreSQL", () => {
     await db.insert(memberships).values({
       workspaceId: ws,
       userId: lost,
-      role: "admin",
+      role: "owner",
       disabledAt: new Date(),
     });
     const token = `apv_${randomUUID()}`;
@@ -1091,12 +1173,12 @@ integration("invites across admin recovery on PostgreSQL", () => {
       id: randomUUID(),
       workspaceId: ws,
       email: "outsider@example.invalid",
-      role: "admin",
+      role: "owner",
       tokenHash: hashOf(token),
       invitedBy: lost,
       expiresAt: new Date(Date.now() + 7 * DAY_MS),
     });
-    expect((await store.peekInvite(hashOf(token))).outcome).toBe("pending");
+    expect((await store.listInvites(ws, 10))[0]?.status).toBe("pending");
 
     const recovery = randomUUID();
     const recovering = randomUUID();
@@ -1119,7 +1201,7 @@ integration("invites across admin recovery on PostgreSQL", () => {
       .from(receipts)
       .where(eq(receipts.id, recovery));
     expect(recovered).toEqual({
-      operation: "recover_admin",
+      operation: "recover_owner",
       requestId: recovering,
     });
 
@@ -1159,7 +1241,7 @@ integration("admin recovery racing an owner invite on PostgreSQL", () => {
     await db.insert(memberships).values({
       workspaceId: ws,
       userId: lost,
-      role: "admin",
+      role: "owner",
       disabledAt: new Date(),
     });
     const inviteId = randomUUID();
@@ -1167,7 +1249,7 @@ integration("admin recovery racing an owner invite on PostgreSQL", () => {
       id: inviteId,
       workspaceId: ws,
       email: "heir@example.invalid",
-      role: "admin",
+      role: "owner",
       tokenHash: hashOf(`apv_${randomUUID()}`),
       invitedBy: lost,
       expiresAt: new Date(Date.now() + DAY_MS),
@@ -1185,7 +1267,7 @@ integration("admin recovery racing an owner invite on PostgreSQL", () => {
         [heir],
       );
       await accept.query(
-        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
         [ws, heir],
       );
       await accept.query(

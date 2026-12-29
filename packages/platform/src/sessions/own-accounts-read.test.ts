@@ -38,6 +38,13 @@ const told = [
   { server: "tracker", reason: "sign_in_again", used: "none" },
 ];
 const refused = [{ server: "linear", reason: "reconnect" }];
+const cut = { name: "cut_off", standing: "up" };
+const own = {
+  name: "reconnect_account",
+  standing: "up",
+  server: "linear",
+  only_you: true,
+};
 
 const turnOf = (over: object = {}) =>
   ({
@@ -47,6 +54,7 @@ const turnOf = (over: object = {}) =>
     askedByUserId: asker,
     own_accounts_unused: told,
     mcp_refusals: refused,
+    notices: [cut, own],
     ...over,
   }) as unknown as TurnRecord;
 
@@ -115,6 +123,45 @@ const NOT_THE_ASKER: [string, Caller][] = [
   ["another key", keyOf(null)],
 ];
 
+describe("a turn that went without the agent's own account", () => {
+  const NEW_SESSION = { server: "wiki", reason: "new_session" };
+  const NEW_KEY = { server: "wiki", reason: "new_key" };
+  for (const [read, of] of TURN_READS) {
+    test(`${read}: whoever reads it is told of a key to make anew, a key also of a session to start, and only its asker of the rest`, async () => {
+      const refusals = [...refused, NEW_SESSION, NEW_KEY];
+      const toldTo = async (by: Caller) =>
+        (
+          (await of(readsOf(turnOf({ mcp_refusals: refusals })), by)) as {
+            mcp_refusals?: unknown;
+          }
+        ).mcp_refusals;
+      expect(await toldTo(person(asker))).toEqual(refusals);
+      expect(await toldTo(person(crypto.randomUUID()))).toEqual([NEW_KEY]);
+      for (const key of [keyOf(asker), keyOf(null)]) {
+        expect(await toldTo(key)).toEqual([NEW_SESSION, NEW_KEY]);
+      }
+    });
+  }
+
+  test("its refused call's receipt says so to its asker alone", async () => {
+    const read = async (by: Caller) =>
+      (
+        (await readsOf(turnOf(), {
+          own_account_unused: undefined,
+          reason: "credential_unavailable",
+          agent_account_todo: "new_session",
+        }).getReceipt(by, "receipt")) as { result: object }
+      ).result;
+    expect(await read(person(asker))).toHaveProperty(
+      "agent_account_todo",
+      "new_session",
+    );
+    for (const [, by] of NOT_THE_ASKER) {
+      expect(await read(by)).not.toHaveProperty("agent_account_todo");
+    }
+  });
+});
+
 describe("a turn that left its asker's own accounts unused, and had calls refused", () => {
   for (const [read, of] of TURN_READS) {
     test(`${read}: its asker is told why`, async () => {
@@ -122,15 +169,16 @@ describe("a turn that left its asker's own accounts unused, and had calls refuse
       expect(shown).toMatchObject({
         own_accounts_unused: told,
         mcp_refusals: refused,
+        notices: [cut, own],
       });
       expect(shown).not.toHaveProperty("askedByUserId");
     });
 
     test.each(NOT_THE_ASKER)(
-      `${read}: %s is told nothing of them`,
+      `${read}: %s is told nothing of them, and what everyone is told`,
       async (_reader, by) => {
         const shown = await of(readsOf(turnOf()), by);
-        expect(shown).toMatchObject({ turn_id: "1" });
+        expect(shown).toMatchObject({ turn_id: "1", notices: [cut] });
         expect(shown).not.toHaveProperty("own_accounts_unused");
         expect(shown).not.toHaveProperty("mcp_refusals");
         expect(shown).not.toHaveProperty("askedByUserId");
@@ -145,7 +193,11 @@ describe("a turn that left its asker's own accounts unused, and had calls refuse
         );
         expect(shown).not.toHaveProperty("own_accounts_unused");
         expect(shown).not.toHaveProperty("mcp_refusals");
+        expect(shown).toMatchObject({ notices: [cut] });
       }
+      expect(
+        await of(readsOf(turnOf({ notices: [own] })), keyOf(asker)),
+      ).not.toHaveProperty("notices");
     });
   }
 });

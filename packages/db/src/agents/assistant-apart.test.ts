@@ -43,7 +43,7 @@ beforeAll(async () => {
     }),
   );
   for (const [id, role] of [
-    [owner, "admin"],
+    [owner, "owner"],
     [member, "member"],
   ] as const) {
     await db
@@ -74,12 +74,12 @@ test("the assistant is in no list or count of agents, and is read by its id", as
   expect((await store.get(workspaceId, assistant))?.agent).toMatchObject({
     managing_team_id: null,
     managing_team_name: null,
-    audience_limited: true,
-    ownerless: false,
+    audience_teams: [],
+    without_manager: false,
   });
 });
 
-test("the assistant is never without an owner to find, as it has none", async () => {
+test("the assistant is never without a manager to find, as it has none", async () => {
   const { items } = await createPostgresAgentAdminStore(db).listOwnerless(
     workspaceId,
     10,
@@ -87,18 +87,20 @@ test("the assistant is never without an owner to find, as it has none", async ()
   expect(items.map((row) => row.agent.id)).toEqual([agent]);
 });
 
-test("everyone it is open to uses it, and no one administers it", async () => {
+test("everyone it is open to uses it, and no one manages it", async () => {
   const authority = createDatabaseAgentAuthority(db);
   for (const [userId, role] of [
-    [owner, "admin"],
+    [owner, "owner"],
     [member, "member"],
   ] as const) {
-    expect(await authority.isAdmin(workspaceId, assistant, userId)).toBe(false);
+    expect(await authority.relationTo(workspaceId, assistant, userId)).toBe(
+      null,
+    );
     expect(
       await authority.usageOf(workspaceId, assistant, { ...who(userId), role }),
     ).toMatchObject({
       allowed: true,
-      relation: role === "admin" ? "inside" : "usage",
+      relation: role === "owner" ? "team_member" : "member",
     });
   }
 });

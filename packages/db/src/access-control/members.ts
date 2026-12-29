@@ -21,6 +21,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   inArray,
   isNull,
   notInArray,
@@ -33,6 +34,7 @@ import {
   agentReleases,
   agents,
   apiKeys,
+  invites,
   memberships,
   sessionOutcomes,
   sessions,
@@ -51,7 +53,11 @@ import {
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
-import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
+import {
+  emergencyLoginOf,
+  keepsAdminSignIn,
+  lockLoginSettings,
+} from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
@@ -70,6 +76,15 @@ const OPERATIONS = {
   membership: { true: "disable_member", false: "enable_member" },
   account: { true: "disable_user", false: "enable_user" },
 } as const;
+
+const pendingInvitesFrom = (userId: string, workspaceId: string | null) =>
+  and(
+    eq(invites.invitedBy, userId),
+    workspaceId === null ? undefined : eq(invites.workspaceId, workspaceId),
+    isNull(invites.acceptedAt),
+    isNull(invites.revokedAt),
+    gt(invites.expiresAt, DB_NOW),
+  );
 
 // Every web session of the user ends, whichever scope: a cookie resolves to
 // the oldest live membership, so one kept alive could carry on elsewhere.
@@ -107,6 +122,11 @@ async function cutOff(
     workspaceId,
     userId,
   );
+  const invitesRevoked = await tx
+    .update(invites)
+    .set({ revokedAt: DB_NOW })
+    .where(pendingInvitesFrom(userId, workspaceId))
+    .returning({ id: invites.id });
   const turnsStopped = await stopRequesterTurns(
     tx,
     { userId, workspaceId, principal: by, actor: receiptActorOf(by) },
@@ -119,6 +139,7 @@ async function cutOff(
     revokedWebSessions: sessionsRevoked.length,
     revokedPersonalKeys: keysRevoked.length,
     revokedLinkedAccounts: linkedAccountsRevoked,
+    revokedInviteIds: invitesRevoked.map((invite) => invite.id),
     sessionsFrozen: frozen.length,
     turnsStopped,
   };
@@ -130,7 +151,7 @@ async function cutOff(
 // disable could commit after the liveness read below. The tables are written
 // as the quoted names drizzle renders: the sessions function only takes SQL
 // written here.
-async function release(
+export async function releaseSessionsOf(
   tx: Database,
   userId: string,
   workspaceId: string | null,
@@ -160,10 +181,24 @@ async function setAccess(
     accessRefusal,
   );
   return decided(async (tx) => {
-    // Ahead of the user rows: naming another emergency admin waits for this,
+    // Ahead of the user rows: handing the workspace over waits for this,
     // and this sees who it named.
     const settings = await lockLoginSettings(tx, "share");
-    // Lock order: user, then membership, then web session. The user rows
+    // An accept holds its invite while it waits for the sender's rows below.
+    if (disabled) {
+      await tx
+        .select({ id: invites.id })
+        .from(invites)
+        .where(
+          pendingInvitesFrom(
+            userId,
+            scope === "membership" ? workspaceId : null,
+          ),
+        )
+        .orderBy(asc(invites.id))
+        .for("update");
+    }
+    // Lock order: invite, user, membership, web session. The user rows
     // come first even when only a membership changes: re-checked after a
     // membership lock wait, a joined row is still the old snapshot's, so an
     // account disabled meanwhile would read as live.
@@ -191,7 +226,7 @@ async function setAccess(
           ? and(
               eq(memberships.workspaceId, workspaceId),
               or(
-                eq(memberships.role, "admin"),
+                eq(memberships.role, "owner"),
                 inArray(memberships.userId, [userId, actor.userId]),
               ),
             )
@@ -240,7 +275,7 @@ async function setAccess(
             return { outcome: "unchanged", member: memberRecord(target) };
           case "self_protected":
           case "account_disabled":
-          case "last_admin":
+          case "last_owner":
             return { outcome: verdict.reason };
           default:
             throw new Error(`no ${verdict.reason} for a membership's access`);
@@ -260,7 +295,7 @@ async function setAccess(
         isWorkspaceManager(target.role) &&
         otherLiveAdmins.length === 0
       ) {
-        return { outcome: "last_admin" };
+        return { outcome: "last_owner" };
       }
     } else {
       // As memberVerdict says for a membership: it would end this session.
@@ -283,20 +318,15 @@ async function setAccess(
     if ((current !== null) === disabled) {
       return { outcome: "unchanged", member: memberRecord(target) };
     }
-    // Whichever scope: either would leave nobody to sign in with a password
-    // once passwords are closed.
-    if (disabled && settings.emergencyAdminUserId === userId) {
-      return { outcome: "emergency_admin" };
-    }
-    // Nor does a membership come back on that their sign-in would land on
-    // in place of the owner's one.
+    // No membership comes back on that the sign-in of whoever alone has a
+    // password's would land on in place of the owner's one.
     if (
       !disabled &&
       scope === "membership" &&
-      settings.emergencyAdminUserId === userId &&
+      emergencyLoginOf(settings) === userId &&
       !(await keepsAdminSignIn(tx, userId, { workspaceId, role: target.role }))
     ) {
-      return { outcome: "emergency_admin" };
+      return { outcome: "emergency_login" };
     }
     // Read after the row locks: naming someone holds those rows to its commit.
     // Suspending the account reaches every workspace that names it.
@@ -309,6 +339,10 @@ async function setAccess(
       ))
     ) {
       return { outcome: "primary_owner" };
+    }
+    // Whichever scope: either would leave nobody who signs in with a password.
+    if (disabled && emergencyLoginOf(settings) === userId) {
+      return { outcome: "emergency_login" };
     }
 
     if (scope === "membership") {
@@ -345,7 +379,11 @@ async function setAccess(
             userId,
           ),
         }
-      : await release(tx, userId, scope === "membership" ? workspaceId : null);
+      : await releaseSessionsOf(
+          tx,
+          userId,
+          scope === "membership" ? workspaceId : null,
+        );
     const [member] = await tx
       .select(memberColumns)
       .from(memberships)
@@ -370,9 +408,10 @@ async function setAccess(
             revoked_web_sessions: effects.revokedWebSessions,
             revoked_personal_keys: effects.revokedPersonalKeys,
             revoked_linked_accounts: effects.revokedLinkedAccounts,
+            revoked_invite_ids: effects.revokedInviteIds,
             sessions_frozen: effects.sessionsFrozen,
             turns_stopped: effects.turnsStopped,
-            agents_left_without_admin: effects.agentsLeftWithoutAdmin.map(
+            agents_left_without_manager: effects.agentsLeftWithoutAdmin.map(
               (agent) => agent.id,
             ),
           }
@@ -400,7 +439,7 @@ export function createPostgresMemberStore(
     // commit is the same rule for any write that got past it.
     setAccess: (input) =>
       setAccess(db, input, surface, onAccessCut).catch((error: unknown) => {
-        if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
+        if (leftWithoutAdmin(error)) return { outcome: "last_owner" as const };
         throw error;
       }),
 

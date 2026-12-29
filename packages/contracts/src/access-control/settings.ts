@@ -1,4 +1,3 @@
-import { userIdSchema } from "../shared/index.ts";
 import {
   defineSettingLists,
   defineSettings,
@@ -198,8 +197,6 @@ export const SIGN_IN_SETTINGS = defineSettings({
   web_session_max_days: lifetime("web_session_max_days"),
   personal_key_max_days: lifetime("personal_key_max_days"),
   agent_key_max_days: lifetime("agent_key_max_days"),
-  operator_key_max_days: lifetime("operator_key_max_days"),
-  org_admin_key_max_days: lifetime("org_admin_key_max_days"),
   password_login: {
     schema: passwordLoginSchema,
     default: "on",
@@ -210,16 +207,6 @@ export const SIGN_IN_SETTINGS = defineSettings({
     store: { table: "login_settings", columns: ["password_login"] },
     // Moved, it could leave nobody able to sign in there.
     move: { file: false, why: "this_installation" },
-  },
-  emergency_admin: {
-    schema: userIdSchema.nullable(),
-    default: null,
-    scope: "installation",
-    change: "login_method.manage",
-    applies: "now",
-    receipt: "set_emergency_admin",
-    store: { table: "login_settings", columns: ["emergency_admin_user_id"] },
-    move: { file: false, why: "people_agents" },
   },
 });
 

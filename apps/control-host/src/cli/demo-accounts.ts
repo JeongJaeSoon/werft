@@ -48,7 +48,7 @@ export const DEMO_ACCOUNTS = [
   {
     email: "demo-owner@example.test",
     displayName: "Demo Owner",
-    role: "admin",
+    role: "owner",
   },
   {
     email: "demo-member@example.test",
@@ -147,7 +147,7 @@ async function liveAdmin(db: Database, preferEmail: string) {
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(
       and(
-        eq(memberships.role, "admin"),
+        eq(memberships.role, "owner"),
         isNull(memberships.disabledAt),
         isNull(users.disabledAt),
       ),
@@ -225,8 +225,8 @@ export async function seedDemoAccounts(
         kind: "user",
         id: admin.userId,
         workspace_id: admin.workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),

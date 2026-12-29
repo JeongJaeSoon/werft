@@ -84,14 +84,14 @@ const REASONS: Record<
   role: {
     primary_owner: "members.primaryOwnerKept",
     self_protected: "members.roleSelf",
-    last_admin: "members.roleLastAdmin",
+    last_owner: "members.roleLastAdmin",
     member_disabled: "members.roleDisabled",
     account_disabled: "members.roleAccountDisabled",
   },
   disable: {
     primary_owner: "members.primaryOwnerKept",
     self_protected: "members.disableSelf",
-    last_admin: "members.disableLastAdmin",
+    last_owner: "members.disableLastAdmin",
   },
   enable: {
     account_disabled: "members.enableAccountDisabled",
@@ -164,9 +164,7 @@ function MembersPage() {
   return (
     <Page
       title={t("nav.members")}
-      description={t(
-        onTeams || manages ? "members.description" : "members.withheld",
-      )}
+      description={onTeams || manages ? undefined : t("members.withheld")}
       actions={
         path === "/members" || onInvites ? (
           <InviteButton />
@@ -501,7 +499,7 @@ function MemberTable({
     {
       member: MemberView;
       receipt_id: string | null;
-      agents_left_without_admin: readonly { id: string; name: string }[];
+      agents_left_without_manager: readonly { id: string; name: string }[];
     },
     ApiError,
     { member: MemberRow; enable: boolean }
@@ -520,12 +518,15 @@ function MemberTable({
     onSuccess: async (result, { enable }) => {
       setAsking(false);
       const name = result.member.display_name;
-      const agents = result.agents_left_without_admin;
+      const agents = result.agents_left_without_manager;
       // Never refused: the person is cut off, and these agents wait for a new
       // owner. The notice over the list stays until the next change.
       setLeft(!enable && agents.length > 0 ? { name, agents } : null);
       if (enable || agents.length === 0)
         notify(t(enable ? "members.enabled" : "members.disabled", { name }));
+      void queryClient.invalidateQueries({
+        queryKey: queryKeysOf(client).invites,
+      });
       await reload();
     },
     onError: (error, { enable }) => {
@@ -539,6 +540,13 @@ function MemberTable({
     setAsking(true);
   };
   const busy = changeRole.isPending || setAccess.isPending;
+  const invites = useQuery(invitesQuery(client));
+  const invitesSent =
+    invites.data?.items.filter(
+      (invite) =>
+        invite.status === "pending" &&
+        invite.invited_by === asked?.member.user_id,
+    ).length ?? 0;
 
   return (
     <>
@@ -552,7 +560,7 @@ function MemberTable({
         <MemberTableFrame label={t("members.tableLabel")}>
           {items.map((member) => {
             const disabled = member.disabled_at !== null;
-            const nextRole = member.role === "admin" ? "member" : "admin";
+            const nextRole = member.role === "owner" ? "member" : "owner";
             const state = (
               <StatusText status={disabled ? "idle" : "done"}>
                 {t(
@@ -587,17 +595,9 @@ function MemberTable({
                   summary={
                     <>
                       <span className="block truncate">{member.email}</span>
-                      <TableFacts
-                        facts={[
-                          state,
-                          teams,
-                          lastSeen ? (
-                            <span key="seen" className="whitespace-normal">
-                              {t("members.column.lastSeen")} {lastSeen}
-                            </span>
-                          ) : null,
-                        ]}
-                      />
+                      {disabled || teams ? (
+                        <TableFacts facts={[disabled ? state : null, teams]} />
+                      ) : null}
                     </>
                   }
                 >
@@ -690,7 +690,7 @@ function MemberTable({
                           }}
                         >
                           {t(
-                            nextRole === "admin"
+                            nextRole === "owner"
                               ? "members.promote"
                               : "members.demote",
                           )}
@@ -740,14 +740,14 @@ function MemberTable({
           if (!open && !busy) setAsking(false);
         }}
         title={t(
-          asked?.role === "admin"
+          asked?.role === "owner"
             ? "members.promoteTitle"
             : asked?.role === "member"
               ? "members.demoteTitle"
               : "members.disableTitle",
           { name: asked?.member.display_name ?? "" },
         )}
-        consequence={(asked?.role === "admin"
+        consequence={(asked?.role === "owner"
           ? (["members.promoteConsequence"] as const)
           : asked?.role === "member"
             ? (["members.demoteConsequence"] as const)
@@ -755,15 +755,18 @@ function MemberTable({
                 "members.disableStops",
                 "members.disableFreezes",
                 "members.disableShared",
+                ...(invitesSent > 0
+                  ? (["members.disableInvites"] as const)
+                  : []),
                 "members.disableUndo",
               ] as const)
         ).map((key) => (
           <span key={key} className="block">
-            {t(key)}
+            {t(key, { count: invitesSent })}
           </span>
         ))}
         confirmLabel={t(
-          asked?.role === "admin"
+          asked?.role === "owner"
             ? "members.promote"
             : asked?.role === "member"
               ? "members.demote"
@@ -791,7 +794,7 @@ function MemberTable({
 /** After a member is disabled: the agents no one manages now, and the way there. */
 function LeftWithoutAdminNotice({ name, agents }: LeftWithoutAdmin) {
   const { t } = useI18n();
-  const assigns = useHasPermission("agent.ownerless.manage");
+  const assigns = useHasPermission("agent.without_manager.assign");
   return (
     <Alert variant="amber">
       <AlertDescription>

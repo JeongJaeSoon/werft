@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiKeysEn, apiKeysKo } from "../i18n/api-keys.ts";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import {
   apiError,
   json,
@@ -51,14 +52,12 @@ function agent(id: string, name: string): Agent {
     status: "active",
     active_settings_id: null,
     activation_revision: -1,
-    auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard" as const,
     docker_policy: "repository" as const,
     dm_enabled: true,
-    model_migration_failure: null,
-    ownerless: false,
-    ownerless_since: null,
+    without_manager: false,
+    without_manager_since: null,
     created_by: USER_ID,
     created_at: "2026-10-11T00:00:00.000Z",
     updated_at: "2026-10-11T00:00:00.000Z",
@@ -130,7 +129,7 @@ function keysServer(initial: ApiKeyView[] = []) {
 
 const memberOk = {
   "GET /v1/auth/me": () => json(200, memberMe()),
-  "GET /v1/administered-agents": () => json(200, { items: [mine] }),
+  "GET /v1/assigned-agents": () => assignedAgents([mine]),
 };
 const ownerOk = {
   "GET /v1/auth/me": () => json(200, me()),
@@ -305,6 +304,7 @@ describe("API key", () => {
     });
     await screen.findByText("Billing · 이름 없음");
     const agentKeys = section("에이전트 키");
+    screen.getByText(/그 에이전트의 세션에만 닿는 키입니다/);
     expect(rows(agentKeys).map((row) => cells(row)[0])).toEqual([
       "Billing · 이름 없음",
       "Billing · ci-deploy",
@@ -322,7 +322,7 @@ describe("API key", () => {
   test("관리하는 에이전트를 읽지 못하면 에이전트 키 구역이 남아 있고, 읽기를 끝없이 되풀이하지 않는다", async () => {
     const { api } = renderAt(PERSONAL, {
       ...memberOk,
-      "GET /v1/administered-agents": () =>
+      "GET /v1/assigned-agents": () =>
         apiError(503, "BACKEND_UNAVAILABLE", "down", true),
       ...keysServer(),
     });
@@ -332,14 +332,14 @@ describe("API key", () => {
       screen.queryAllByRole("region", { name: "에이전트 키" }).length,
     ).toBe(1);
     expect(
-      api.calls.filter((c) => c.path === "/v1/administered-agents").length,
+      api.calls.filter((c) => c.path === "/v1/assigned-agents").length,
     ).toBeLessThan(4);
   });
 
   test("관리하는 에이전트가 없어도 목록에 에이전트 key가 있으면 그 구역이 보여 폐기할 수 있다", async () => {
     renderAt(PERSONAL, {
       ...memberOk,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       ...keysServer([key()]),
     });
     const user = await setupUser();
@@ -733,7 +733,7 @@ describe("API key", () => {
   test("관리 에이전트 조회가 실패하면 없다고 하지 않고 실패를 이유로 보인다", async () => {
     renderAt(NEW_AGENT, {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () =>
+      "GET /v1/assigned-agents": () =>
         apiError(503, "BACKEND_UNAVAILABLE", "Backend unavailable"),
       ...keysServer(),
     });
@@ -750,7 +750,7 @@ describe("API key", () => {
   test("관리하는 에이전트가 없는 멤버에게는 에이전트 key와 조직 API key로 가는 길이 없다", async () => {
     const { services } = renderAt(PERSONAL, {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       ...keysServer(),
     });
     expect(
@@ -758,7 +758,7 @@ describe("API key", () => {
     ).toBeDefined();
     await waitFor(() =>
       expect(
-        services.queryClient.getQueryState(keys.administeredAgents)?.status,
+        services.queryClient.getQueryState(keys.assignedAgents)?.status,
       ).toBe("success"),
     );
     await screen.findByText("아직 만든 개인 키가 없습니다.");
@@ -968,7 +968,7 @@ describe("API key", () => {
           kind: "personal",
           agent_id: null,
           revoked_at: "2026-10-11T01:00:00.000Z",
-          admin_revocation: { reason: "노트북을 잃어버림" },
+          revoked_by_other: { reason: "노트북을 잃어버림" },
         }),
       ]),
     });
@@ -1011,7 +1011,7 @@ describe("API key", () => {
     await chooseAgent(user, "Billing");
     await user.click(screen.getByRole("button", { name: "키 만들기" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "에이전트 키 발급 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 오너.",
     );
   });
 
@@ -1074,8 +1074,6 @@ describe("최대 수명과 key 목록", () => {
       web_session_max_days: 90,
       personal_key_max_days: 365,
       agent_key_max_days: 365,
-      operator_key_max_days: 365,
-      org_admin_key_max_days: 90,
     },
   };
   const personal = (overrides: Partial<ApiKeyView>) =>

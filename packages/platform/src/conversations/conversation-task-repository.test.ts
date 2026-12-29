@@ -268,11 +268,17 @@ describe("a spawn_task's task", () => {
   );
 
   test.each([
-    ["were read for it", true, true],
-    ["were not", false, undefined],
-  ])(
+    ["were read for it", true, true, null],
+    ["were not", false, undefined, null],
+    [
+      "were read for the turn that woke",
+      true,
+      true,
+      { method: "follow_up", follow_up_id: crypto.randomUUID() },
+    ],
+  ] as const)(
     "[보안] asked in a DM, it stays its person's own where the agent's notes of the talk %s",
-    async (_name, notes, staysPrivate) => {
+    async (_name, notes, staysPrivate, wokenBy) => {
       const opening = await openingOf(
         "the build is red",
         "it passes",
@@ -280,7 +286,7 @@ describe("a spawn_task's task", () => {
         [],
         undefined,
         "opened",
-        null,
+        wokenBy,
         false,
         undefined,
         {
@@ -289,7 +295,7 @@ describe("a spawn_task's task", () => {
           readIn: [],
         },
       );
-      expect(opening?.message).toContain("| Goal: fix the build");
+      expect(opening?.message).toContain("fix the build");
       expect(opening?.staysPrivate).toBe(staysPrivate as true);
     },
   );

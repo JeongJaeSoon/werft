@@ -507,14 +507,14 @@ test("[보안] what stays of deleted sessions goes with the assistant, and nothi
     name: "other",
     status: "active",
   });
-  const admin = await person(db, world.workspaceId, "admin");
+  const owner = await person(db, world.workspaceId, "owner");
   const remove = async (id: string) =>
     (
       await createPostgresAgentStore(db).archive({
-        principal: admin,
+        principal: owner,
         workspaceId: world.workspaceId,
         agentId: id,
-        deletedBy: idOf(admin),
+        deletedBy: idOf(owner),
       })
     ).outcome;
   const people = async () =>

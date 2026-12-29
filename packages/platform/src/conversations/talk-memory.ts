@@ -245,6 +245,7 @@ export function createTalkFolder(deps: {
       `talk-${randomUUID()}:summary`,
     );
     for (let attempt = 1; ; attempt += 1) {
+      if (!(await deps.store.mayRead(topicId))) return null;
       const result: ConversationCallResult<string> = await deps.executor.run({
         workspaceId: talk.workspaceId,
         agentId: talk.agentId,

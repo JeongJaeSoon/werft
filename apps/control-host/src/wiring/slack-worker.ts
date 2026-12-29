@@ -89,7 +89,6 @@ export interface SlackInboundDeps {
     | "continueTurn"
     | "getSession"
   >;
-  outbox: Param<typeof createSlackSessionHandler>["outbox"];
   threadConversations: Param<
     typeof createSlackSessionHandler
   >["threadConversations"];
@@ -162,7 +161,6 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     bindings: deps.bindings,
     settings: deps.settings,
     sessionLinks: deps.sessionLinks,
-    outbox: deps.outbox,
     threadConversations: deps.threadConversations,
     hides: deps.hides,
     threadSessions,

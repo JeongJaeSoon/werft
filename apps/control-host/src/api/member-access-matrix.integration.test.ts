@@ -34,7 +34,7 @@ const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 
 const LOGIN_SECRET = "matrix-login-secret-94s800";
 
-type Role = "admin" | "member";
+type Role = "owner" | "member";
 type Target = Role | "self" | "last live owner";
 type Expected = { status: 200 } | { status: 403 | 409; code: string };
 
@@ -45,14 +45,14 @@ const SELF_PROTECTED: Expected = { status: 403, code: "SELF_PROTECTED" };
 // A live owner as the caller leaves at least one live owner besides any
 // other target, so for an owner the last live owner is always themselves.
 const MATRIX: Record<Role, Record<Target, Expected>> = {
-  admin: {
-    admin: OK,
+  owner: {
+    owner: OK,
     member: OK,
     self: SELF_PROTECTED,
     "last live owner": SELF_PROTECTED,
   },
   member: {
-    admin: FORBIDDEN,
+    owner: FORBIDDEN,
     member: FORBIDDEN,
     self: FORBIDDEN,
     "last live owner": FORBIDDEN,
@@ -213,14 +213,14 @@ integration("who may disable a member or suspend an account", () => {
           const { workspaceId, people } = await workspaceWith(
             lastAdmin
               ? [
-                  { role: "admin" },
-                  { role: "admin", disabled: true },
-                  ...(caller === "admin" ? [] : [{ role: caller }]),
+                  { role: "owner" },
+                  { role: "owner", disabled: true },
+                  ...(caller === "owner" ? [] : [{ role: caller }]),
                 ]
               : [
                   { role: caller },
-                  { role: "admin" },
-                  { role: "admin" },
+                  { role: "owner" },
+                  { role: "owner" },
                   {
                     role: "member",
                   },
@@ -269,8 +269,8 @@ integration("who may disable a member or suspend an account", () => {
 
   test("an owner enables a disabled owner", async () => {
     const { workspaceId, people } = await workspaceWith([
-      { role: "admin" },
-      { role: "admin", disabled: true },
+      { role: "owner" },
+      { role: "owner", disabled: true },
     ]);
     const [admin, disabled] = people;
     if (!admin || !disabled) throw new Error("no such person");
@@ -283,8 +283,8 @@ integration("who may disable a member or suspend an account", () => {
 
   test("an owner suspends and lifts the account of an owner whose membership is disabled", async () => {
     const { workspaceId, people } = await workspaceWith([
-      { role: "admin" },
-      { role: "admin", disabled: true },
+      { role: "owner" },
+      { role: "owner", disabled: true },
     ]);
     const [admin, disabled] = people;
     if (!admin || !disabled) throw new Error("no such person");
@@ -300,14 +300,14 @@ integration("who may disable a member or suspend an account", () => {
   });
 
   test("an account that is a disabled owner in a workspace the caller is not in cannot be suspended or lifted", async () => {
-    const first = await workspaceWith([{ role: "admin" }, { role: "member" }]);
-    const second = await workspaceWith([{ role: "admin" }]);
+    const first = await workspaceWith([{ role: "owner" }, { role: "member" }]);
+    const second = await workspaceWith([{ role: "owner" }]);
     const [caller, target] = first.people;
     if (!caller || !target) throw new Error("no such person");
     await db.insert(memberships).values({
       workspaceId: second.workspaceId,
       userId: target.id,
-      role: "admin",
+      role: "owner",
       disabledAt: sql`clock_timestamp()`,
     });
     const cookie = await cookieOf(caller.email);
@@ -329,8 +329,8 @@ integration("who may disable a member or suspend an account", () => {
   });
 
   test("an account whose only other membership is a disabled member one is suspended", async () => {
-    const first = await workspaceWith([{ role: "admin" }, { role: "member" }]);
-    const second = await workspaceWith([{ role: "admin" }]);
+    const first = await workspaceWith([{ role: "owner" }, { role: "member" }]);
+    const second = await workspaceWith([{ role: "owner" }]);
     const [caller, target] = first.people;
     if (!caller || !target) throw new Error("no such person");
     await db.insert(memberships).values({

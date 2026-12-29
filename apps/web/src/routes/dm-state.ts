@@ -113,7 +113,7 @@ export const NOT_STARTED: Readonly<Record<DmNotStartedReason, MessageKey>> = {
   agent_paused: "dm.notStarted.agentPaused",
   dm_off: "dm.notStarted.dmOff",
   rollout_not_on: "dm.notStarted.notOn",
-  no_active_release: "dm.notStarted.noSettings",
+  no_active_settings: "dm.notStarted.noSettings",
   connection_unavailable: "dm.notStarted.connection",
   too_long: "dm.notStarted.tooLong",
   can_start: "dm.notStarted.canStart",
@@ -124,6 +124,7 @@ export const TASK_REFUSED: Readonly<Record<DmTaskRefused, MessageKey>> = {
   budget: "dm.taskRefused.budget",
   stopped: "dm.taskRefused.stopped",
   unclear: "dm.taskRefused.unclear",
+  late: "dm.taskRefused.late",
   failed: "dm.taskRefused.failed",
 };
 

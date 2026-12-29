@@ -214,7 +214,7 @@ beforeAll(async () => {
     [PERSON, `${PERSON}@example.invalid`],
   );
   await client.query(
-    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
     [WORKSPACE, PERSON],
   );
   await client.query(
@@ -1226,8 +1226,8 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       kind: "user",
       id: PERSON,
       workspace_id: WORKSPACE,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     randomUUID(),
@@ -1516,7 +1516,10 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
         await bring(() => hides(at));
         const before = methods().length;
         await settle();
-        expect(methods()).toHaveLength(before);
+        // The cleanup's own line says how it came out where it stands.
+        expect(methods().slice(before)).toEqual(
+          hides === hide ? ["chat.update"] : [],
+        );
         await nothingOfFiles(at, "no_answer");
       });
     }

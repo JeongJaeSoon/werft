@@ -73,8 +73,6 @@ const LIFETIMES = {
   web_session_max_days: "credentialLifetimes.kind.web_session_max_days",
   personal_key_max_days: "credentialLifetimes.kind.personal_key_max_days",
   agent_key_max_days: "credentialLifetimes.kind.agent_key_max_days",
-  operator_key_max_days: "settingsTransfer.name.operator_key_max_days",
-  org_admin_key_max_days: "credentialLifetimes.kind.org_admin_key_max_days",
 } as const satisfies Record<string, MessageKey>;
 
 const OTHERS = {

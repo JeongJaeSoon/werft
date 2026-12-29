@@ -49,7 +49,7 @@ const sessionOpen: SQL = sql`(${shareScope} = 'workspace'
       WHERE pc.id = ${sessions}.parent_conversation_id
         AND ${publicNow(sql`pc`, true)}))
     OR (${sessions}.parent_conversation_id IS NULL
-    AND (${openToWorkspace()} OR ${openedToLiveTeam})))
+    AND (${openToWorkspace} OR ${openedToLiveTeam})))
   AND ${codeChannelOpenTo(sql`${sessions}.id`, [])}
   AND NOT ${sessionCleanedUp(sql`sessions.id`)})`;
 

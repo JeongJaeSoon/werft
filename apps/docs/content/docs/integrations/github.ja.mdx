@@ -58,7 +58,7 @@ API コンテナと egress プロキシの両方から、`api.github.com:443` �
 
 ### GitHub Enterprise Server
 
-コンソールの App は `github.com` 専用である。GHES リポジトリは設定文書で取り込んだあと（[設定文書のインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）、管理者が **設定 > システム設定 > 設定の書き出し・取り込み** の **まだ設定が必要なもの** で RSA 秘密鍵の PEM ファイルを入力する。
+コンソールの App は `github.com` 専用である。GHES リポジトリは設定文書で取り込んだあと（[設定文書のインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）、オーナーが **設定 > システム設定 > 設定の書き出し・取り込み** の **まだ設定が必要なもの** で RSA 秘密鍵の PEM ファイルを入力する。
 
 ```json
 {
@@ -259,7 +259,7 @@ GitHub 設定があるエージェントのセッションは既定でリポジ�
 - 人が指定したリポジトリを使えなければ、エージェントは使えないと答えて止まる。別のリポジトリを添付しようとすると、サーバーが `not_the_requested_repository` で拒否する。一覧にないリポジトリが実際にあるかどうかは伝えない。
 - 人が指定したブランチがあるかどうかは、リポジトリを添付した後に GitHub で確認して答える（`requested_branch`）。なければ、同じ名前で新しく作らず、ないと答える。
 - リポジトリの大きさと取得にかかる時間に決まった上限はない。`5` 分間進まなければ `fetch_timeout` で、セッションのディスクの空きが足りなければ `fetch_too_large` で失敗する。取得中は `pending`（`final: false`）を返し、`wait_seconds`（0〜7 秒）で完了を待てる。
-- 添付ごとに `attach_repository` [receipt](/approvals/request#receipts) が残ります。一時的な接続失敗（502・503）は再試行できます。`repository_not_allowed` は設定の変更が必要です。`allowed_in_newer_release` は、エージェントの変更後の設定がそのリポジトリをすでに許可していることを表します。セッションは次のターンから変更後の設定を使うため、次のメッセージを送った後に添付できます。新しいセッションが必要なのは、プレビューのセッションと、変更後の設定を適用できなかったセッションだけです。
+- 添付ごとに `attach_repository` [receipt](/approvals/request#receipts) が残ります。一時的な接続失敗（502・503）は再試行できます。`repository_not_allowed` は設定の変更が必要です。`allowed_in_newer_settings` は、エージェントの変更後の設定がそのリポジトリをすでに許可していることを表します。セッションは次のターンから変更後の設定を使うため、次のメッセージを送った後に添付できます。新しいセッションが必要なのは、プレビューのセッションと、変更後の設定を適用できなかったセッションだけです。
 - 別 worker でセッションが復元（restore）されると、最初に取得した commit で再添付される。リモートからその commit が消えていれば `repository_restore_failed` イベントが残り、`failed`（`restore_failed`）状態になる。
 
 ## 提案前の準備が読むリポジトリ

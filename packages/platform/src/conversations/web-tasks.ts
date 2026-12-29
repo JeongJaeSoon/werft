@@ -43,7 +43,7 @@ import {
 import type { DmRequester } from "./direct-message-writes.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
-import { type TalkToldStore, talkReading } from "./talk-told.ts";
+import { draftReading, type TalkToldStore, talkReading } from "./talk-told.ts";
 import type {
   AuthorStanding,
   CarriedAuthors,
@@ -75,6 +75,8 @@ type PendingWebAsk = {
   timeZone: string | null;
   /** As `PendingConversationTask.stopped`. */
   stopped: boolean;
+  /** As `PendingConversationTask.late`. */
+  late: boolean;
 };
 
 export type PendingWebTask = PendingWebAsk & {
@@ -279,6 +281,7 @@ async function openWebTask(
   }
   if (drafted?.shown && drafted.shown.acceptedBody === null) return "offered";
   if (task.stopped) return told("failed", "stopped", null, "emergency_stopped");
+  if (task.late) return told("failed", "late", "taskLate", "late");
   if (task.releaseId === null || !readable(task.sources)) {
     return told("failed", "failed", "taskFailed", "turn_unbound");
   }
@@ -343,7 +346,7 @@ async function openWebTask(
 async function talkOpening(deps: Deps, task: PendingWebTask) {
   const request = await deps.store.request(task.turnId);
   if (request === null) return null;
-  const { reads, sources, staysPrivate } = await talkReading(deps, task);
+  const { reads, ...known } = await talkReading(deps, task);
   const opening = await taskOpening(deps, task, {
     request,
     reads,
@@ -355,13 +358,13 @@ async function talkOpening(deps: Deps, task: PendingWebTask) {
   });
   if (opening === null) return null;
   const told = reads.open
-    ? await toldTalkBefore(deps, { ...task, sources }, opening.message)
-    : { message: opening.message, sources };
+    ? await toldTalkBefore(deps, { ...task, ...known }, opening.message)
+    : { message: opening.message, ...known };
   return {
     ...opening,
     message: told.message,
     readBefore: await readBeforeOf(deps, { ...task, sources: told.sources }),
-    ...(staysPrivate && { staysPrivate: true as const }),
+    ...(told.staysPrivate && { staysPrivate: true as const }),
   };
 }
 
@@ -372,9 +375,15 @@ async function talkOpening(deps: Deps, task: PendingWebTask) {
  */
 async function draftOpening(
   deps: Deps,
-  task: PendingWebTask & { drafted: WebTaskDrafted },
+  asked: PendingWebTask & { drafted: WebTaskDrafted },
 ) {
-  const { drafted, draft } = task;
+  const { drafted, staysPrivate } = await draftReading(
+    deps,
+    asked.turnId,
+    asked.drafted,
+  );
+  const task = { ...asked, drafted };
+  const { draft } = task;
   const carried = await webTaskCarried(deps, task, drafted, (standings) =>
     deps.store.readsItsMemory(task, standings),
   );
@@ -398,6 +407,7 @@ async function draftOpening(
   }
   return {
     ...carried,
+    ...(staysPrivate && { staysPrivate: true as const }),
     message: accepted,
     titleFrom: accepted,
     ...(draft.repository !== null && {
@@ -484,6 +494,7 @@ export async function routeWebTurn(
     return settle("voided", null, "source_deleted");
   }
   if (route.stopped) return settle("failed", null, "emergency_stopped");
+  if (route.late) return settle("failed", "taskLate", "late");
   if (!readable(route.sources)) {
     return settle("failed", "routeFailed", "sources_unreadable");
   }

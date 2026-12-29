@@ -57,8 +57,7 @@ const service = () =>
       },
       agents: {
         agentOf: async () => null,
-        isAdmin: async () => false,
-        isInside: async () => false,
+        relationTo: async () => null,
         usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
       },
       conversations: createPostgresConversationAccess(db, {
@@ -394,7 +393,7 @@ describe("[보안] a DM's talk and threads", () => {
     await dm.decided(kept.turnId, "hi");
     const asked = await askedFor(dm, "look into the leak");
     await ended(asked.sessionId, 1, "The leak is there.");
-    const owner = await person(db, world.workspaceId, "admin");
+    const owner = await person(db, world.workspaceId, "owner");
     await client.query(
       "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
       [world.workspaceId, idOf(owner)],

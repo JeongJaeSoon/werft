@@ -1,7 +1,8 @@
 export {
   agentOf,
-  audienceLimited,
+  audienceTeams,
   emergencyStopperName,
+  insideTeamNames,
   managingTeamName,
 } from "./agent-row.ts";
 export { lockAgent, lockAgentToChange, releaseSuperseded } from "./agents.ts";
@@ -24,6 +25,7 @@ export {
 } from "./conversation-gate.ts";
 export { writeDmEnabled } from "./dm-enabled.ts";
 export { dmModeOf } from "./dm-mode.ts";
+export { agentColumns } from "./live-columns.ts";
 export {
   agentNamesOf,
   agentsManagedBy,

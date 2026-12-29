@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { authorizationActionSchema } from "../access-control/authorization.ts";
 import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
@@ -126,18 +127,22 @@ export const agentSchema = z
         "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
     }),
     /**
-     * The team whose members administer the agent (in the holding team that
-     * took agents which had none, only its leads). Every agent has one.
+     * The team whose managers manage the agent; its other members use it.
+     * Every agent has one.
      */
     managing_team_id: z.uuid(),
     /** The managing team's name, for whoever reads the row, team member or not. */
     managing_team_name: z.string().min(1),
     /**
-     * True when a `workspace` session of the agent reaches only those inside
-     * it: its managing team is not the holding team that took agents which
-     * had none. Absent from a server before the field.
+     * Always true: a `workspace` session of the agent reaches only those
+     * inside it. Kept for clients of earlier versions; absent from a server
+     * before the field.
      */
     audience_limited: z.boolean().optional(),
+    audience_teams: z.array(z.string()).optional().meta({
+      description:
+        "The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field.",
+    }),
     status: agentStatusSchema,
     emergency_stop: z
       .object({
@@ -165,8 +170,8 @@ export const agentSchema = z
       }),
     awaiting_budget: z
       .object({
-        admins: z.array(z.string()),
-        more_admins: z.number().int().nonnegative(),
+        owners: z.array(z.string()),
+        more_owners: z.number().int().nonnegative(),
       })
       .strict()
       .nullable()
@@ -178,11 +183,6 @@ export const agentSchema = z
     /** The saved settings the agent runs, or null before any activation. */
     active_settings_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
-    /**
-     * Always false: nothing moves an agent off a model that left its
-     * connection's list. Kept for clients of earlier versions.
-     */
-    auto_model_migration: z.literal(false),
     /**
      * Whether the agent's sessions reach the public package registries (npm,
      * RubyGems, Go) through the egress proxy. Off: every registry request is
@@ -204,28 +204,17 @@ export const agentSchema = z
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
-     * Always null, as nothing moves. Kept for clients of earlier versions,
-     * and with its shape: the typed client drops a field that is only null.
+     * No one live administers the agent now: no manager of its own, and no
+     * live manager of its managing team or of an additional team. Workspace
+     * owners do not count.
      */
-    model_migration_failure: z
-      .object({
-        reason: z.string().min(1).max(128),
-        failed_at: timestampSchema,
-      })
-      .strict()
-      .nullable(),
-    /**
-     * No one live administers the agent now: no manager of its own, no live
-     * member of an additional team or of its managing team (of the holding team,
-     * no live lead). Workspace owners do not count.
-     */
-    ownerless: z.boolean(),
+    without_manager: z.boolean(),
     /**
      * When the agent was first seen with no one to administer it, cleared
-     * once someone is. Lags `ownerless` until a reconciler pass reaches it,
+     * once someone is. Lags `without_manager` until a reconciler pass reaches it,
      * usually the next one. An ownerless agent keeps starting new sessions.
      */
-    ownerless_since: timestampSchema.nullable(),
+    without_manager_since: timestampSchema.nullable(),
     created_by: userIdSchema.nullable(),
     created_at: timestampSchema,
     updated_at: timestampSchema,
@@ -327,9 +316,16 @@ export type RepositoryConfigStatus = z.infer<
   typeof repositoryConfigStatusSchema
 >;
 
+/** What the caller may do to the thing answered, judged as the act itself is. */
+export const heldActionsSchema = z.array(authorizationActionSchema);
+
 export const agentDetailSchema = z
   .object({
     agent: agentSchema,
+    actions: heldActionsSchema.optional().meta({
+      description:
+        "The actions the caller may take on this agent now. A screen offers these and no others; each act is still judged when it is asked for. Absent from a server older than the field.",
+    }),
     repository_configs: z.array(repositoryConfigStatusSchema).optional(),
     docker_available: z.boolean().optional(),
     /**
@@ -472,8 +468,8 @@ export const agentSummarySchema = z
      * null. Absent from a server older than the field.
      */
     draft_model: z.string().min(1).nullable().optional(),
-    /** Owners by display name (email when unset), then additional teams by name. */
-    admins: z.array(z.string()),
+    /** Named agent managers by display name (null for one who has none), then additional teams by name. */
+    managers: z.array(z.string().nullable()),
     /**
      * The agent's sessions the caller can see, by the status
      * GET /v1/sessions shows them in.
@@ -618,9 +614,9 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
     description:
       "Keeps the agents whose active settings run on this provider connection. An agent with no active settings is left out, and so is one whose settings the caller does not read: the connection is one of them.",
   }),
-  ownerless: z.literal("true").optional().meta({
+  without_manager: z.literal("true").optional().meta({
     description:
-      "Keeps the agents no one live administers now (`ownerless` true).",
+      "Keeps the agents no one live administers now (`without_manager` true).",
   }),
   awaiting_budget: z.literal("true").optional().meta({
     description: "Keeps the agents whose monthly budget is 0.",
@@ -651,7 +647,7 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many agents GET /v1/agents lists, read to the last page.",
       }),
-      administered: agentCountSchema.meta({
+      assigned: agentCountSchema.meta({
         description:
           "How many of those the caller administers now, directly or through a team.",
       }),
@@ -667,9 +663,9 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many of `all` are in neither `active` nor `draft`: paused with an `active_settings_id`, or archived. `active`, `draft` and `inactive` add up to `all`.",
       }),
-      ownerless: agentCountSchema.meta({
+      without_manager: agentCountSchema.meta({
         description:
-          "How many of `all` no one live administers now (`ownerless` true).",
+          "How many of `all` no one live administers now (`without_manager` true).",
       }),
       awaiting_budget: agentCountSchema.optional().meta({
         description:
@@ -800,11 +796,6 @@ export const connectionOptionSchema = z
     /** `none`: calls through it are not billed per token. */
     billing: z.enum(["metered", "none"]),
     models: z.array(z.string().min(1).max(128)),
-    /**
-     * Always empty: a session on a model the connection dropped stops, it
-     * does not move. Kept for clients of earlier versions.
-     */
-    model_successors: z.object({}).strict(),
   })
   .strict();
 export const listConnectionOptionsResponseSchema = z

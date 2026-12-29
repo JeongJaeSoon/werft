@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import {
   lstat,
   mkdir,
@@ -196,6 +197,7 @@ function harness(
     };
     codec?: CheckpointCodec;
     uploadBytesInFlight?: number;
+    mayName?: (path: string) => boolean;
   } = {},
 ) {
   const gateway = options.gateway ?? new FakeWorkerGateway();
@@ -252,6 +254,7 @@ function harness(
     ...(options.uploadBytesInFlight === undefined
       ? {}
       : { uploadBytesInFlight: options.uploadBytesInFlight }),
+    ...(options.mayName === undefined ? {} : { mayName: options.mayName }),
   });
   return { errors, gateway, infos, logger, objects, port, warnings };
 }
@@ -1377,6 +1380,82 @@ describe("a publish that fails for a reason other than the mirror", () => {
     publishFails,
     30_000,
   );
+
+  describe("what people are told of a failed save", () => {
+    const refusal = async (
+      options: Parameters<typeof harness>[0],
+      { takesCause = true, failWrites = 0 } = {},
+    ) => {
+      const h = harness({
+        gateway: new FakeWorkerGateway({
+          checkpoints: {
+            commit: async () => {},
+            requestCheckpoint: async ({ preparation }) =>
+              preparation.status === "rejected"
+                ? {
+                    status: "blocked",
+                    reason: preparation.reason,
+                    detail: preparation.detail,
+                  }
+                : {
+                    status: "ready",
+                    revision: 0,
+                    manifest_ref: manifestRef,
+                    ...(takesCause && { takes_cause: true as const }),
+                  },
+            restorePlan: async () => ({ status: "none" }),
+          },
+        }),
+        ...options,
+      });
+      const { claim, mirror } = await opened(h);
+      await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+      if (failWrites > 0) h.objects.failWrites(failWrites);
+      await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+      });
+      return h.gateway.checkpointRequests
+        .map(({ preparation }) => preparation)
+        .filter(({ status }) => status === "rejected");
+    };
+    const named = {
+      captureWorkspace: async () => ({
+        status: "refused" as const,
+        reason: "why, for the log",
+        cause: { kind: "submodule_changed" as const, path: "vendor/lib" },
+      }),
+    };
+
+    test("is the cause the capture named, once the server says it takes one", async () => {
+      expect(await refusal(named)).toMatchObject([
+        { cause: { kind: "submodule_changed", path: "vendor/lib" } },
+      ]);
+      const [untaken] = await refusal(named, { takesCause: false });
+      expect(untaken).not.toHaveProperty("cause");
+    });
+
+    test("leaves out a name that may not be shown", async () => {
+      expect(
+        await refusal({ ...named, mayName: (path) => path !== "vendor/lib" }),
+      ).toEqual([
+        expect.objectContaining({ cause: { kind: "submodule_changed" } }),
+      ]);
+    });
+
+    test("is the store for an upload it did not take, and nothing for a cause unknown", async () => {
+      expect(
+        await refusal({ captureWorkspace: captured() }, { failWrites: 1 }),
+      ).toMatchObject([{ cause: { kind: "storage" } }]);
+      const [unknown] = await refusal({
+        captureWorkspace: async () => {
+          throw new Error("git ls-files failed (exit 128)");
+        },
+      });
+      expect(unknown).toMatchObject({ reason: "publish_failed" });
+      expect(unknown).not.toHaveProperty("cause");
+    });
+  });
 
   test("a manifest the gateway refuses at finalize is recorded the same way", async () => {
     const h = harness();
@@ -2880,6 +2959,48 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     expect(existsSync(join(workspace, "node_modules"))).toBe(false);
   });
 
+  // The publisher reads untracked files back by descriptor, which needs procfs.
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "brings the other files back without the untracked links, and names those",
+    async () => {
+      await writeFile(join(scratch, "outside.txt"), "outside\n");
+      await writeFile(join(workspace, "plain.txt"), "kept\n");
+      await symlink("plain.txt", join(workspace, "inside-link"));
+      await symlink(
+        join(scratch, "outside.txt"),
+        join(workspace, "outside-link"),
+      );
+      const from = await published();
+      expect(from.manifest.workspace.untracked.map(({ path }) => path)).toEqual(
+        ["plain.txt"],
+      );
+      await replaceWorkspaceWithLeftovers();
+      const h = restoring(from);
+
+      const plan = await h.port.restorePlan(
+        await claimOf(h.gateway),
+        neverStopped(),
+      );
+
+      if (plan.mode !== "resume") throw new Error("expected a resume plan");
+      expect(await readFile(join(workspace, "plain.txt"), "utf8")).toBe(
+        "kept\n",
+      );
+      for (const link of ["inside-link", "outside-link"]) {
+        await expect(lstat(join(workspace, link))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      }
+      expect(plan.unrestored).toEqual({
+        count: 2,
+        paths: ["inside-link", "outside-link"],
+      });
+      expect(await readFile(join(scratch, "outside.txt"), "utf8")).toBe(
+        "outside\n",
+      );
+    },
+  );
+
   test("tells the stash entries the capture left out, read from beside the manifest", async () => {
     const from = await published({ stash: true });
     const stored = await from.objects.get(
@@ -4043,6 +4164,125 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
       "edited\n",
     );
     expect(existsSync(join(workspace, "older.txt"))).toBe(false);
+  });
+
+  test("saves the next turn once a workspace too large to save is written over", async () => {
+    const from = await published();
+    await writeFile(join(workspace, "big.bin"), randomBytes(200_000));
+    await git(workspace, "add", "big.bin");
+    await git(workspace, "commit", "--quiet", "-m", "too large to save");
+    const turnSaved = async (
+      said: Pick<
+        BootstrapClaimResponse,
+        "execution_generation" | "workspace_stale"
+      >,
+    ) => {
+      const { h, claim: restart } = await restarted(from);
+      const claim = {
+        ...restart,
+        ...said,
+        checkpoint_workspace_limit_bytes: 100_000,
+      };
+      await h.port.clearStale(claim, neverStopped());
+      const plan = await h.port.restorePlan(claim, neverStopped());
+      await (plan.sessionStore as TranscriptMirror).append(root, [
+        { type: "user", uuid: "u2", message: "go on" },
+      ]);
+      const refusals: string[] = [];
+      const ref = await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+        refused: ({ reason }) => refusals.push(reason),
+      });
+      return { saved: ref !== null, refusals };
+    };
+
+    // Kept as it is, it keeps the new context from being saved as well.
+    expect(await turnSaved({ execution_generation: 2 })).toEqual({
+      saved: false,
+      refusals: ["workspace_too_large"],
+    });
+    expect(existsSync(join(workspace, "big.bin"))).toBe(true);
+
+    expect(
+      await turnSaved({ execution_generation: 3, workspace_stale: true }),
+    ).toEqual({ saved: true, refusals: [] });
+    expect(existsSync(join(workspace, "big.bin"))).toBe(false);
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+  });
+
+  test.each([
+    ["with room for both", null],
+    ["with no room for both", "download"],
+    ["with no room to begin beside it", "spool"],
+  ])(
+    "gives up what a stale volume holds only for a checkpoint found whole, %s",
+    async (_, full) => {
+      const from = await published();
+      const { key } = from.manifest.workspace.bundle;
+      const kept = join(workspace, "later.txt");
+      await writeFile(kept, "never saved\n");
+      const stream = from.objects.stream.bind(from.objects);
+      const restore = async (whole: boolean) => {
+        let left = full === "download" ? 1 : 0;
+        from.objects.stream = async (...asked) => {
+          if (left > 0) {
+            left -= 1;
+            throw new Error("ENOSPC: no space left on device, write");
+          }
+          return asked[0] === key && !whole ? undefined : stream(...asked);
+        };
+        const { h, claim } = await restarted(from);
+        const stale = { ...claim, workspace_stale: true as const };
+        await h.port.clearStale(stale, neverStopped());
+        if (full !== "spool") return h.port.restorePlan(stale, neverStopped());
+        const spool = spyOn(fsPromises, "mkdtemp").mockImplementationOnce(
+          async () => {
+            throw new Error("ENOSPC: no space left on device, mkdtemp");
+          },
+        );
+        try {
+          return await h.port.restorePlan(stale, neverStopped());
+        } finally {
+          expect(spool).toHaveBeenCalled();
+          spool.mockRestore();
+        }
+      };
+
+      await expect(restore(false)).rejects.toMatchObject({
+        code: "CHECKPOINT_DAMAGED",
+      });
+      expect(await readFile(kept, "utf8")).toBe("never saved\n");
+
+      expect(await restore(true)).toMatchObject({ mode: "new" });
+      expect(existsSync(kept)).toBe(false);
+      expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+        "edited\n",
+      );
+    },
+  );
+
+  test("keeps what a stale volume holds where a download fails for anything but room", async () => {
+    const from = await published();
+    const kept = join(workspace, "later.txt");
+    await writeFile(kept, "never saved\n");
+    const stream = from.objects.stream.bind(from.objects);
+    let failed = false;
+    from.objects.stream = async (...asked) => {
+      if (failed) return stream(...asked);
+      failed = true;
+      throw new Error("the store hung up");
+    };
+    const { h, claim } = await restarted(from);
+    const stale = { ...claim, workspace_stale: true as const };
+    await h.port.clearStale(stale, neverStopped());
+
+    await expect(h.port.restorePlan(stale, neverStopped())).rejects.toThrow(
+      "the store hung up",
+    );
+    expect(await readFile(kept, "utf8")).toBe("never saved\n");
   });
 
   test("brings the checkpoint's tree back onto an empty volume, uncommitted edits included, and starts a new engine session with no transcript", async () => {

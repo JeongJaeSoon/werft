@@ -297,7 +297,7 @@ describe("에이전트 상세의 대화 목록", () => {
     test.each([
       ["a member", "member", false],
       ["one of the team the agent belongs to", "member", true],
-      ["an owner", "admin", false],
+      ["an owner", "owner", false],
     ] as const)(
       "%s sees each requester's name as the list gives it, and the member list is not read",
       async (_, role, ofTeam) => {
@@ -1464,9 +1464,7 @@ describe("설정 탭의 개인 대화 설정", () => {
     expect(toggle.getAttribute("aria-disabled") === null).toBe(true);
     // The switch says it: no word beside it.
     expect(within(row).queryByText("켜짐")).toBeNull();
-    expect(row.textContent).toContain(
-      "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
-    );
+    expect(row.textContent).toContain("웹과 Slack DM에 함께 적용됩니다.");
     const user = await setupUser();
     await user.click(toggle);
     await waitFor(() =>
@@ -1496,7 +1494,7 @@ describe("설정 탭의 개인 대화 설정", () => {
 
   test("someone who does not manage the agent reads the setting but gets no switch", async () => {
     const { api } = renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       [`GET ${TURNS}`]: () =>
@@ -1618,7 +1616,7 @@ describe("설정 탭의 개인 대화 설정", () => {
     );
     expect(
       await within(row).findByText(
-        "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+        "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 오너.",
       ),
     ).toBeDefined();
     expect(

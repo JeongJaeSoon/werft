@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentListItem } from "@werft-ai/contracts";
 import { setViewport } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { workAgent, workSession } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
@@ -57,12 +58,10 @@ function server({
   return {
     "GET /v1/auth/me": () => json(200, member ? memberMe() : me()),
     "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
-    "GET /v1/administered-agents": () =>
-      json(200, {
-        items: administered.map(
-          ({ summary: _s, activation: _a, ...agent }) => agent,
-        ),
-      }),
+    "GET /v1/assigned-agents": () =>
+      assignedAgents(
+        administered.map(({ summary: _s, activation: _a, ...agent }) => agent),
+      ),
     "GET /v1/sessions": (request) => {
       const id = new URL(request.url).searchParams.get("agent_id") ?? "";
       return json(200, { items: sessions[id] ?? [], next_cursor: null });
@@ -429,45 +428,6 @@ describe("에이전트 명단 (/dm)", () => {
     absent(document.querySelector("[data-slot=detail-panel]"));
   });
 
-  test.each([
-    ["ko", "담당 팀 없음"],
-    ["en", "No managing team"],
-    ["ja", "担当チームなし"],
-  ] as const)(
-    "an agent with no team reads as no team in each language: %s",
-    async (locale, text) => {
-      const held: AgentListItem = {
-        ...workAgent("리뷰 도우미", { audienceLimited: false }),
-        managing_team_name: "Unassigned agents",
-      };
-      const routes: Routes = {
-        ...server({ agents: [held] }),
-        "GET /v1/agents/counts": () =>
-          json(200, {
-            counts: {
-              all: 1,
-              administered: 0,
-              active: 1,
-              draft: 0,
-              inactive: 0,
-              ownerless: 0,
-              slack_installed: 0,
-            },
-          }),
-      };
-      const lastCell = (at: number) =>
-        within(screen.getByRole("table")).getAllByRole("cell").at(at)
-          ?.textContent;
-      const { history } = renderAt("/dm", routes, locale);
-      await rowNames();
-      expect(lastCell(-1)).toBe(text);
-      expect(panelOf().getByText(text)).toBeDefined();
-      act(() => history.push("/agents"));
-      await waitFor(() => expect(lastCell(4)).toBe(text));
-      expect(document.body.textContent).not.toContain("Unassigned agents");
-    },
-  );
-
   test("맡긴 세션이 없으면 최근 세션 자리에 빈 안내를 보인다", async () => {
     const { idle } = four();
     renderAt("/dm", server({ agents: [idle], sessions: { [idle.id]: [] } }));
@@ -813,18 +773,6 @@ describe("에이전트 명단 (/dm)", () => {
     expect(tokens(cells[3])).toContain("tabular-nums");
   });
 
-  for (const [locale, text] of [
-    ["ko", "내가 쓸 수 있는 에이전트입니다."],
-    ["en", "Agents you can use."],
-    ["ja", "あなたが使えるエージェントです。"],
-  ] as const) {
-    test(`the roster says agents you can use: ${locale}`, async () => {
-      renderAt("/dm", server({ agents: [four().idle] }), locale);
-      await screen.findByRole("table");
-      expect(screen.getByText(text)).toBeDefined();
-    });
-  }
-
   for (const [locale, column, detail] of [
     ["ko", "끝나지 않은 세션", "끝나지 않은 세션 3"],
     ["en", "Unfinished sessions", "Unfinished sessions 3"],
@@ -843,7 +791,7 @@ describe("에이전트 명단 (/dm)", () => {
 
   describe("내가 관리 탭", () => {
     const administeredReads = (calls: readonly { readonly path: string }[]) =>
-      calls.filter((call) => call.path === "/v1/administered-agents");
+      calls.filter((call) => call.path === "/v1/assigned-agents");
 
     test("오너는 관리하는 에이전트 목록을 읽지 않는다", async () => {
       const { idle } = four();
@@ -870,7 +818,7 @@ describe("에이전트 명단 (/dm)", () => {
       // The agents screen reads the administered list for every role.
       await waitFor(() =>
         expect(
-          api.calls.some((call) => call.path === "/v1/administered-agents"),
+          api.calls.some((call) => call.path === "/v1/assigned-agents"),
         ).toBe(true),
       );
       history.push("/dm?tab=managed");
@@ -897,10 +845,10 @@ describe("에이전트 명단 (/dm)", () => {
       });
       renderAt("/dm?tab=managed", {
         ...routes,
-        "GET /v1/administered-agents": async (request) => {
+        "GET /v1/assigned-agents": async (request) => {
           await gate;
           return (
-            routes["GET /v1/administered-agents"] as NonNullable<Routes[string]>
+            routes["GET /v1/assigned-agents"] as NonNullable<Routes[string]>
           )(request);
         },
       });

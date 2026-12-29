@@ -60,7 +60,7 @@ const NOT_STARTED_REASONS: Record<WebInputTurnRefusal, DmNotStartedReason> = {
   paused: "agent_paused",
   dm_off: "dm_off",
   rollout_off: "rollout_not_on",
-  no_active_release: "no_active_release",
+  no_active_release: "no_active_settings",
   connection_unavailable: "connection_unavailable",
   too_long: "too_long",
 };

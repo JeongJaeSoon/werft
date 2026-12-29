@@ -185,7 +185,7 @@ export type AcceptSessionInput = {
   accountAskId?: string;
   // The pinned agent is paused or archived, or the release never approved:
   // only a replay of an earlier acceptance goes through.
-  notRunnableReason?: "agent_inactive" | "release_unapproved";
+  notRunnableReason?: "agent_inactive" | "settings_unapproved";
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
@@ -271,7 +271,7 @@ export type AcceptSessionResult =
        */
       reason:
         | "agent_inactive"
-        | "release_unapproved"
+        | "settings_unapproved"
         | "workspace_stopped"
         | "agent_budget_zero";
     }
@@ -328,6 +328,9 @@ export type AppendMessageInput = {
   // As `AcceptSessionInput.foundBySearch`: the session's answers say so from
   // here on, beside any it was opened with.
   foundBySearch?: AnswerChannelsRead;
+  // As `AcceptSessionInput.staysPrivate`, from this message on: one given to a
+  // session its person alone sees.
+  staysPrivate?: true;
   /**
    * The conversation turn that hands this message to the session:
    * the turn is the request's key, in a scope of its own that no key a

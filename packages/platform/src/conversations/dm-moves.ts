@@ -169,7 +169,10 @@ export function createDmMoves(deps: {
     return text?.state === "read" ? text.text : null;
   }
 
-  /** Takes the message's input back; the turn asked to undo it, if any. */
+  /**
+   * Takes the message's input back; the turn asked to undo it, if any was
+   * needed, or `not_asked` where the work took no such message.
+   */
   async function takeOut(
     caller: Caller,
     given: {
@@ -180,7 +183,7 @@ export function createDmMoves(deps: {
       userId: UserId;
       readBefore: ReadBefore;
     },
-  ): Promise<string | null> {
+  ): Promise<string | null | "not_asked"> {
     const { sessionId, turn, key } = given;
     const stopped = await deps.stops.cancelQueued({
       principal: caller,
@@ -214,7 +217,7 @@ export function createDmMoves(deps: {
       ) {
         throw error;
       }
-      return null;
+      return "not_asked";
     }
   }
 
@@ -319,7 +322,7 @@ export function createDmMoves(deps: {
             "AGENT_NOT_RUNNABLE",
             "This agent has no settings in use",
             undefined,
-            { reason_code: "no_active_release" },
+            { reason_code: "no_active_settings" },
           );
         }
         const ask = { ...dm, topicId: standing.topicId, turnId };
@@ -329,12 +332,8 @@ export function createDmMoves(deps: {
           sources,
         });
         const told = reads.open
-          ? await toldTalkBefore(
-              deps,
-              { ...ask, sources: known.sources },
-              words,
-            )
-          : { message: words, sources };
+          ? await toldTalkBefore(deps, { ...ask, ...known }, words)
+          : { message: words, ...known };
         const created = await sessions.createSession(caller, {
           idempotencyKey: newKey,
           body: { agent_release_id: dm.releaseId, message: told.message },
@@ -347,7 +346,7 @@ export function createDmMoves(deps: {
           shareScope: "private",
           parentConversationId: conversationId,
           ...(await filesOf(dm, standing.message)),
-          ...(known.staysPrivate && { staysPrivate: true }),
+          ...(told.staysPrivate && { staysPrivate: true }),
           ...(reads.elsewhere && {
             closedToGuests: { channels: reads.open ? reads.channels : [] },
           }),
@@ -362,6 +361,17 @@ export function createDmMoves(deps: {
       };
 
       const goesTo = await destination();
+      const undo =
+        from === undefined || from.sessionId === null || from.turn === null
+          ? null
+          : await takeOut(caller, {
+              sessionId: from.sessionId,
+              turn: from.turn,
+              key,
+              words,
+              userId: dm.userId,
+              readBefore: await readBefore(sources),
+            });
       const topic = await store.record({
         message: { ...standing, turnId },
         messageId,
@@ -371,17 +381,7 @@ export function createDmMoves(deps: {
             ? null
             : {
                 topicId: from.topicId,
-                undoTurn:
-                  from.sessionId === null || from.turn === null
-                    ? null
-                    : await takeOut(caller, {
-                        sessionId: from.sessionId,
-                        turn: from.turn,
-                        key,
-                        words,
-                        userId: dm.userId,
-                        readBefore: await readBefore(sources),
-                      }),
+                undoTurn: undo === "not_asked" ? null : undo,
               },
         to: goesTo,
       });
@@ -391,7 +391,10 @@ export function createDmMoves(deps: {
           "This message was moved somewhere else meanwhile",
         );
       }
-      return { topic_id: topic };
+      return {
+        topic_id: topic,
+        ...(undo === "not_asked" && { undo_not_asked: true as const }),
+      };
     },
   };
 }

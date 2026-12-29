@@ -19,7 +19,6 @@ import {
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { agentsQuery, assistantQuery } from "../api/queries.ts";
-import { agentTeamText } from "../components/agent-columns.tsx";
 import { RosterStateText, rosterState } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -134,7 +133,7 @@ function AgentTalk({
   const phone = useMediaQuery(PHONE_QUERY, false);
   const { opener, phoneOpener, panel } = useDmPanel(agent);
   const stop = agent.emergency_stop;
-  const about = [aboutOf(agent), agentTeamText(t, agent)].filter(Boolean);
+  const about = [aboutOf(agent), agent.managing_team_name].filter(Boolean);
   const standing = <RosterStateText state={rosterState(agent)} />;
   // On a phone it goes up with the conversation: the header line keeps the
   // name and the state.

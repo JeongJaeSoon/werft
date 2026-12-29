@@ -98,6 +98,11 @@ export const workerCapabilitiesSchema = z
      */
     workspace_mcp_sign_in_again: z.literal(true).optional(),
     /**
+     * The worker tells the engine of `workspace_mcp_agent_account_off` once an
+     * attempt. A worker without the key is not sent it.
+     */
+    workspace_mcp_agent_account_off: z.literal(true).optional(),
+    /**
      * The worker has a person asked before each call of the tools an entry of
      * `runtime_config.mcp_servers` names in `asks`. A worker without the key
      * is not sent it, and the server lets none of those calls out.

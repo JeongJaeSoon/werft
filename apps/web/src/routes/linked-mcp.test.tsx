@@ -208,6 +208,27 @@ describe("연동 계정의 MCP 서버", () => {
     expect(writes(api.calls)).toEqual([]);
   });
 
+  test("a person's own Google Drive is signed in to, with no place for a service account", async () => {
+    renderAt(
+      "/account",
+      routes([
+        server({
+          name: "google-drive",
+          accepted_auth_kinds: ["oauth"],
+          icon: { kind: "brand", brand: "google_drive" },
+          sign_in_ready: true,
+        }),
+      ]),
+    );
+    const dialog = await agreement(await setupUser(), "Google Drive");
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["취소", "동의하고 로그인"]);
+    expect(dialog.querySelectorAll("input")).toHaveLength(0);
+  });
+
   test("a sign-in an owner has not made ready leaves a token to paste", async () => {
     renderAt("/account", routes([server({ sign_in_ready: false })]));
     const dialog = await agreement(await setupUser());

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { ApiClient } from "@werft-ai/client";
-import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { BudgetTrendAgent } from "./budget-trend.tsx";
 
-const { render, within } = await setupDom();
+const { fireEvent, render } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../../provider.tsx");
@@ -35,12 +35,7 @@ const show = (
 ) =>
   render(
     <WerftProvider client={{} as ApiClient} locale="ko" renderLink={() => null}>
-      <BudgetTrendCard
-        agents={agents}
-        from="2026-12-01"
-        to={to}
-        timeZone="Asia/Seoul"
-      />
+      <BudgetTrendCard agents={agents} from="2026-12-01" to={to} />
     </WerftProvider>,
   );
 
@@ -68,10 +63,13 @@ describe("이번 달 누적", () => {
     expect(named[0]?.values.at(-1)).toBe(7);
   });
 
-  test("줄마다 색과 점선이 다르고, 그림의 이름에 저마다의 금액이 있다", () => {
+  test("줄마다 색과 점선이 다르고, 화면 낭독기는 마지막 날의 저마다의 금액을 읽는다", () => {
     const { getByRole, container } = show(SIX);
-    expect(getByRole("img").getAttribute("aria-label")).toBe(
-      "에이전트별 이번 달 누적 비용, 12/1–12/3. 첫째 $50.00. 둘째 $40.00. 셋째 $30.00. 넷째 $15.00. 나머지 2개 $3.00",
+    const chart = getByRole("slider", {
+      name: "에이전트별 이번 달 누적 비용, 12/1–12/3",
+    });
+    expect(chart.getAttribute("aria-valuetext")).toBe(
+      "12/3, 첫째 $50.00, 둘째 $40.00, 셋째 $30.00, 넷째 $15.00, 나머지 2개 $3.00, 합계 $138.00",
     );
     const legend = [...container.querySelectorAll("li")];
     expect(legend.map((item) => item.textContent)).toEqual([
@@ -91,14 +89,13 @@ describe("이번 달 누적", () => {
     expect(new Set(looks.map(([color]) => color)).size).toBe(5);
     expect(new Set(looks.map(([, dash]) => dash)).size).toBe(5);
     expect(container.textContent).toContain("$138.00");
-    expect(container.textContent).toContain("같은 시간대(Asia/Seoul)");
   });
 
   test("달의 첫날에는 선 대신 보이는 점을 찍는다", () => {
     const width = (to: string) => {
       const view = show([agent("첫째", { "2026-12-01": 7 })], to);
       const drawn = view
-        .getByRole("img")
+        .getByRole("slider")
         .querySelector("path")
         ?.getAttribute("stroke-width");
       view.unmount();
@@ -107,37 +104,53 @@ describe("이번 달 누적", () => {
     expect([width("2026-12-01"), width("2026-12-02")]).toEqual(["6", "2"]);
   });
 
-  test("표로 바꾸면 같은 값을 날마다 읽는다", async () => {
-    const { container, getByRole } = show(SIX);
-    const user = await setupUser();
-    await user.click(getByRole("button", { name: "표" }));
-    expect(container.querySelectorAll("[aria-busy=true]")).toHaveLength(0);
-    const rows = within(getByRole("table"))
-      .getAllByRole("row")
-      .map((line) =>
-        [...line.querySelectorAll('[role="columnheader"], [role="cell"]')].map(
-          (cell) => cell.textContent,
-        ),
-      );
-    expect(rows[0]).toEqual([
-      "때",
-      "합계",
-      "첫째",
-      "둘째",
-      "셋째",
-      "넷째",
-      "나머지 2개",
-    ]);
-    // The first cell also holds the names a narrow table hides as columns.
-    const last = rows.find((line) => line[0]?.startsWith("12/3"));
-    expect(last?.slice(1)).toEqual([
-      "$138.00",
-      "$50.00",
-      "$40.00",
-      "$30.00",
-      "$15.00",
-      "$3.00",
-    ]);
+  test("화살표, Home, End로 날을 옮기고, 보이는 값과 읽는 값이 같고, Esc로 닫는다", () => {
+    const { getByRole, container } = show(SIX);
+    const chart = getByRole("slider");
+    const tip = () => container.querySelector('[data-slot="trend-tip"]');
+    const press = (key: string) => {
+      fireEvent.keyDown(chart, { key });
+      return chart.getAttribute("aria-valuetext");
+    };
+    expect(tip() === null).toBe(true);
+    const first = press("Home");
+    expect(first).toBe(
+      "12/1, 첫째 $30.00, 둘째 $0.00, 셋째 $30.00, 넷째 $20.00, 나머지 2개 $2.00, 합계 $82.00",
+    );
+    expect(
+      [...(tip()?.children ?? [])]
+        .map((line) =>
+          [...line.querySelectorAll("span")].map((part) => part.textContent),
+        )
+        .map((parts) => parts.join(" "))
+        .slice(1)
+        .join(", "),
+    ).toBe(first?.slice("12/1, ".length) ?? "");
+    expect(press("ArrowRight")).toStartWith("12/2, 첫째 $30.00, 둘째 $40.00");
+    expect(press("End")).toStartWith("12/3, ");
+    expect(press("ArrowLeft")).toStartWith("12/2, ");
+    press("Escape");
+    expect(tip() === null).toBe(true);
+  });
+
+  test("손가락으로 누른 값은 손을 떼도 남고, 다른 곳을 누르면 닫힌다", () => {
+    const { getByRole, container } = show(SIX);
+    const chart = getByRole("slider");
+    const plot = chart.querySelector("svg") as SVGSVGElement;
+    plot.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+    const touch = { pointerType: "touch", clientX: 0 };
+    const tip = () => container.querySelector('[data-slot="trend-tip"]');
+    fireEvent.pointerDown(chart, touch);
+    fireEvent.pointerUp(chart, touch);
+    fireEvent.pointerLeave(chart, touch);
+    expect(tip()?.textContent).toStartWith("12/1");
+    fireEvent.pointerDown(document.body, touch);
+    expect(tip() === null).toBe(true);
+    // A mouse leaves nothing behind.
+    fireEvent.pointerMove(chart, { pointerType: "mouse", clientX: 100 });
+    expect(tip()?.textContent).toStartWith("12/3");
+    fireEvent.pointerLeave(chart, { pointerType: "mouse" });
+    expect(tip() === null).toBe(true);
   });
 
   test("넷까지는 나머지 줄이 없고, 아무도 쓰지 않은 달은 그렇다고 말한다", () => {
@@ -148,6 +161,6 @@ describe("이번 달 누적", () => {
     expect(none.container.textContent).toContain(
       "이번 달에 쓴 비용이 없습니다.",
     );
-    expect(none.queryByRole("img")).toBeNull();
+    expect(none.queryByRole("slider") === null).toBe(true);
   });
 });

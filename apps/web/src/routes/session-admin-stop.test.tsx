@@ -17,7 +17,10 @@ const REASON = "고객 명단을 스레드에 올림";
 /** An owner as the server's role table gives one: it may list every session. */
 function adminMe(): AuthMeResponse {
   const who = me();
-  return { ...who, permissions: [...who.permissions, "session.admin_list"] };
+  return {
+    ...who,
+    permissions: [...who.permissions, "session.workspace_list"],
+  };
 }
 
 function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
@@ -48,7 +51,7 @@ function listRoutes(who: AuthMeResponse, items: readonly SessionSummary[]) {
       "GET /v1/sessions": () => json(200, { items, next_cursor: null }),
       ...Object.fromEntries(
         items.map((item) => [
-          `POST /v1/admin/sessions/${item.id}/terminate`,
+          `POST /v1/workspace/sessions/${item.id}/terminate`,
           async (request: Request) => {
             bodies.push({
               path: new URL(request.url).pathname,
@@ -130,7 +133,7 @@ describe("세션 목록: 오너 종료 단추", () => {
     await waitFor(() =>
       expect(bodies).toEqual([
         {
-          path: `/v1/admin/sessions/${titled.id}/terminate`,
+          path: `/v1/workspace/sessions/${titled.id}/terminate`,
           body: { expected_revision: 7, justification: REASON },
         },
       ]),
@@ -211,7 +214,7 @@ describe("세션 목록: 오너 종료 단추", () => {
       title: "멈춘 세션",
       admission_state: "stopped",
       status: "stopped",
-      admin_termination: { at: AT, reason: REASON },
+      termination: { at: AT, reason: REASON },
     });
     renderAt("/sessions", listRoutes(adminMe(), [stopped]).routes);
     const link = await screen.findByRole("link", {
@@ -247,7 +250,6 @@ const detail = {
   agent: {
     id: AGENT_ID,
     name: "결제 담당",
-    settings_version_no: 1,
     settings_label: null,
     settings_is_active: true,
   },
@@ -283,7 +285,7 @@ function detailRoutes(session: SessionDetail) {
         "FORBIDDEN",
         "An owner terminated this session, so it cannot be resumed; start a new session to carry on",
         false,
-        { reason_code: "admin_terminated" },
+        { reason_code: "terminated" },
       ),
   };
 }
@@ -294,7 +296,7 @@ describe("세션 상세: 오너가 종료한 세션", () => {
       `/sessions/${SESSION_ID}?tab=info`,
       detailRoutes({
         ...detail,
-        admin_termination: { at: AT, reason: REASON },
+        termination: { at: AT, reason: REASON },
       }),
     );
     const notice = await screen.findByText(
@@ -344,7 +346,7 @@ describe("세션 상세: 오너가 종료한 세션", () => {
       detailRoutes({
         ...detail,
         status: "idle",
-        admin_termination: { at: new Date().toISOString(), reason: REASON },
+        termination: { at: new Date().toISOString(), reason: REASON },
       }),
     );
     await screen.findByText(/^오너 종료 · 오늘 \d{2}:\d{2}$/);
@@ -356,7 +358,7 @@ describe("세션 상세: 오너가 종료한 세션", () => {
   test("요청자가 멈춘 세션은 지금처럼 재개 단추를 둔다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
-      detailRoutes({ ...detail, admin_termination: null }),
+      detailRoutes({ ...detail, termination: null }),
     );
     expect(
       await screen.findByRole("button", { name: "다시 시작" }),
@@ -368,7 +370,7 @@ describe("세션 상세: 오너가 종료한 세션", () => {
     const user = await setupUser();
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
-      detailRoutes({ ...detail, admin_termination: null }),
+      detailRoutes({ ...detail, termination: null }),
     );
     await user.click(await screen.findByRole("button", { name: "다시 시작" }));
     expect(

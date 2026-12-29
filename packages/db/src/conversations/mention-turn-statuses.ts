@@ -147,9 +147,11 @@ export function createPostgresMentionTurnStatuses(
         web: boolean;
         requeued_at: Date | string | null;
         running: boolean;
+        ended_before: boolean;
       }>(
-        // Each branch is its own partial index's walk: a Slack turn's, and a
-        // web input's, which has no installation, thread or claim.
+        // Each branch is its own partial index's walk: a Slack turn's, a web
+        // input's, which has no installation, thread or claim, and a web
+        // input's that was marked ended before what it decided was done.
         await db.execute(sql`
           SELECT * FROM ((
           SELECT t.id, t.workspace_id, t.agent_id, t.created_at,
@@ -163,7 +165,7 @@ export function createPostgresMentionTurnStatuses(
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             false AS web, NULL::timestamptz AS requeued_at, false AS running,
-            false AS waits
+            false AS waits, false AS ended_before
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           WHERE t.slack_status_reset_at IS NULL
@@ -186,7 +188,7 @@ export function createPostgresMentionTurnStatuses(
           ) UNION ALL (
           SELECT t.id, t.workspace_id, t.agent_id, t.created_at,
             NULL, NULL, NULL, false, NULL, true, t.requeued_at,
-            t.state = 'running', ${replyAwaitsMirror(sql`t`)} AS waits
+            t.state = 'running', ${replyAwaitsMirror(sql`t`)} AS waits, false
           FROM conversation_turns t
           WHERE t.slack_status_reset_at IS NULL
             AND t.slack_installation_id IS NULL
@@ -195,11 +197,24 @@ export function createPostgresMentionTurnStatuses(
             AND ${nothingDue}
           ORDER BY waits, t.created_at
           LIMIT ${limit}
+          ) UNION ALL (
+          SELECT t.id, t.workspace_id, t.agent_id, t.created_at,
+            NULL, NULL, NULL, false, NULL, true, t.requeued_at, false,
+            ${replyAwaitsMirror(sql`t`)} AS waits, true
+          FROM conversation_turns t
+          WHERE t.web_effects_due
+            AND t.slack_status_reset_at IS NOT NULL
+            AND t.slack_installation_id IS NULL
+            AND t.origin = 'm2'
+            AND t.requester_kind = 'user'
+          ORDER BY waits, t.created_at
+          LIMIT ${limit}
           )) due
           -- A web turn whose answer waits for its topic's mirror is looked
           -- at again each pass: last, so however many wait, they never
-          -- fill the pass ahead of the turns that can end.
-          ORDER BY waits, created_at
+          -- fill the pass ahead of the turns that can end. One ended before
+          -- goes after those that just did.
+          ORDER BY waits, ended_before, created_at
           LIMIT ${limit}`),
       );
       return rows.map((row): MentionTurnDue | WebInputTurnDue => {
@@ -216,6 +231,7 @@ export function createPostgresMentionTurnStatuses(
             requeuedAt:
               row.requeued_at === null ? null : new Date(row.requeued_at),
             running: row.running,
+            ...(row.ended_before && { endedBefore: true as const }),
           };
         }
         // The Slack branch reads its topic's place, as it always has.
@@ -268,8 +284,10 @@ export function createPostgresMentionTurnStatuses(
       const left = rowsOf<{ rev: number }>(
         await db.execute(sql`
           WITH confirmed AS (
-            UPDATE conversation_turns SET slack_status_reset_at = now()
-            WHERE id = ${turnId}::uuid AND slack_status_reset_at IS NULL
+            UPDATE conversation_turns SET web_effects_due = false,
+              slack_status_reset_at = coalesce(slack_status_reset_at, now())
+            WHERE id = ${turnId}::uuid
+              AND (slack_status_reset_at IS NULL OR web_effects_due)
               -- Its draft was started since the pass read it: still to open.
               AND NOT (task_effect IS NULL AND EXISTS (
                 SELECT 1 FROM web_task_drafts d WHERE d.turn_id = ${turnId}::uuid

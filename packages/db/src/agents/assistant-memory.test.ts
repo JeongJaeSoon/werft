@@ -137,7 +137,7 @@ test("what it remembers of a person is read and changed by them alone, not by wh
   expect(listed.folders.map(({ files }) => files.length)).toEqual([1]);
   expect((await files().read(me, id))?.body).toBe("- likes tea\n");
 
-  const manager = reader(await person(db, world.workspaceId, "admin"), true);
+  const manager = reader(await person(db, world.workspaceId, "owner"), true);
   const { places, folders } = await files().list(manager, {});
   expect(folders).toEqual([]);
   expect(places).toEqual([

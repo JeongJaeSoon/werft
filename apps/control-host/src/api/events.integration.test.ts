@@ -603,7 +603,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
 
   test("a NOTIFY on the channel reaches an open console stream as one sessions frame", async () => {
     const sessionId = await createdSession();
-    // The stream is a signed-in person's: the owner's owner, not its key.
+    // The stream is a signed-in person's: a workspace owner's, not a key's.
     const response = await consoleApp.request(
       ...asPerson("/v1/console/stream", {
         headers: { Authorization: bearerFor(owner) },
@@ -655,7 +655,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: owner, userId, role: "admin" });
+      .values({ workspaceId: owner, userId, role: "owner" });
     const { keyId, plaintext } = await issuePersonalKey(db, {
       workspaceId: owner,
       userId,

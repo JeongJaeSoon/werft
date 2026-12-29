@@ -560,6 +560,13 @@ export function createPostgresConversationReadToolStore(
       return marked.length > 0;
     },
 
+    async markNotesRead(turnId) {
+      // Nothing kept is held to be notes already.
+      await db.execute(sql`
+        UPDATE conversation_turns SET told = jsonb_set(told, '{notes}', 'true')
+        WHERE id = ${turnId}::uuid AND told IS NOT NULL`);
+    },
+
     async withheldAmong(workspaceId, places) {
       if (places.length === 0) return [];
       const hidden = await inHiddenThreads(db, workspaceId, places);

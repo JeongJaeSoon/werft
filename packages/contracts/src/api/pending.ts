@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apiName } from "../domain/api-name.ts";
 import {
   ENDING_ASKED_AS_VALUES,
   ENDING_CAUSE_VALUES,
@@ -67,7 +68,7 @@ const pendingRequestBase = {
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
   closed_reason: z
     .enum([
@@ -92,6 +93,16 @@ export const permissionClassifierSchema = z
     reason: z.string().min(1).max(CLASSIFIER_REASON_MAX_LENGTH),
   })
   .strict();
+
+// The engine asks a person once this many of its refusals came. Beside the
+// classifier, not in it: a server or a page older than this reads that one
+// whole.
+export const classifierLimitSchema = z.object({
+  kind: z.enum(["in_a_row", "in_all"]),
+  count: z.number().int().positive(),
+  reason: z.string().min(1).max(CLASSIFIER_REASON_MAX_LENGTH),
+});
+export type ClassifierLimit = z.infer<typeof classifierLimitSchema>;
 
 /**
  * The folder a tool call was made in, as a worker sends it: a path within the
@@ -145,6 +156,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     read_whole: z.literal(true).optional().meta({
       description:
         "Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.",
+    }),
+    classifier_limit: classifierLimitSchema.optional().meta({
+      description:
+        "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
     }),
     confirm: mcpConfirmViewSchema.optional().meta({
       description:
@@ -205,7 +220,7 @@ export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
   answerable: z.boolean().meta({
     description:
-      "Whether this caller answers for the session as a whole: its creator, its agent's managers and the workspace's owners do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
+      "Whether this caller answers for the session as a whole: its creator, its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
   }),
   cancelled: z.array(pendingRequestSchema).optional().meta({
     description:
@@ -265,7 +280,7 @@ export const endingNoticeItemSchema = z.object({
   session: z.object({ title: z.string().nullable() }).nullable(),
   // Null for an agent GET /v1/sessions does not name to the caller.
   agent_name: z.string().nullable(),
-  asked_as: z.enum(ENDING_ASKED_AS_VALUES),
+  asked_as: z.enum(ENDING_ASKED_AS_VALUES.map((stored) => apiName(stored))),
   // Only `closed` ended the session (ENDING_CAUSE_VALUES).
   cause: z.enum(ENDING_CAUSE_VALUES),
   ended_at: timestampSchema,

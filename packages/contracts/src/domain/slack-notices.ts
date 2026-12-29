@@ -58,7 +58,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   ownershipLost:
     "작업이 중간에 끊겼어요. 서버 연결이 잠시 끊겼어요. 마지막 저장 지점 뒤에 한 일은 확인이 필요해요.",
   ownershipLostContinue: "이어서 하기",
-  ownershipLostContinued: "마지막 저장 지점에서 이어서 하고 있어요",
   // A turn whose worker went away. The owner fixed these two lines as
   // written (spec-no-deploy-p2a.md, "P2b에서 쓸 것"): they keep their own
   // sentence ending, unlike the lines around them.
@@ -196,6 +195,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskChannel: "이 채널에서는 작업을 시작할 수 없어요",
   taskNoRight: "이 요청으로는 작업을 시작할 권한이 없어요",
   taskFailed: "작업을 시작하지 못했어요.",
+  taskLate:
+    "시작하기로 한 지 24시간이 지나 시작하지 않았어요. 아직 필요하면 다시 부탁해 주세요.",
   // Replies that waited too long on a task still opening. {people} are their
   // writers' mentions.
   replyUndelivered: "{people} 메시지를 전달하지 못했어요. 다시 보내 주세요.",
@@ -559,7 +560,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
-    lastingChoice: "常に許可できるのは、このアカウントのオーナーだけです",
+    lastingChoice: "常に許可できるのは、このアカウントを管理する人だけです",
     restrictedByAdmin:
       "ワークスペースオーナーがこの操作の権限を制限しています。必要な場合はオーナーにお問い合わせください",
     guestDisabled:
@@ -595,7 +596,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownershipLost:
       "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存地点より後に行ったことは確認が必要です。",
     ownershipLostContinue: "続きから進める",
-    ownershipLostContinued: "最後の保存地点から続けています",
     workerGone: "作業中のターンが途切れました。",
     workerGoneNote: "最後の保存の後に行った作業は残っている場合があります。",
     storageUnavailable:
@@ -691,6 +691,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskChannel: "このチャンネルでは作業を始められません",
     taskNoRight: "このリクエストでは作業を始める権限がありません",
     taskFailed: "作業を始められませんでした。",
+    taskLate:
+      "始めると決めてから24時間が過ぎたため、始めませんでした。まだ必要でしたら、もう一度頼んでください。",
     replyUndelivered:
       "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
@@ -986,7 +988,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownershipLost:
       "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last save point needs checking.",
     ownershipLostContinue: "Continue",
-    ownershipLostContinued: "Continuing from the last save point",
     workerGone: "The turn was cut off.",
     workerGoneNote: "Work done after the last save may still be there.",
     storageUnavailable:
@@ -1080,6 +1081,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
     taskFailed: "The task couldn't be started.",
+    taskLate:
+      "Not started, as more than 24 hours had passed since it was taken on. If you still need it, please ask again.",
     replyUndelivered:
       "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:
@@ -1347,7 +1350,7 @@ const NOTICE_FOR: Record<
   // Linking again is what clears a link that went stale.
   stale_link: "connect",
   role: "noRight",
-  restricted_by_admin: "restrictedByAdmin",
+  restricted_by_policy: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
   shared_channel_off: "sharedChannelOff",
@@ -1376,8 +1379,10 @@ const NOTICE_FOR: Record<
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   primary_owner: "noRight",
+  last_owner: "noRight",
   last_admin: "noRight",
   emergency_admin: "noRight",
+  emergency_login: "noRight",
   scope_not_grantable: "noRight",
   // Conversation posts: judged on the web only until Slack opens them.
   conversation_archived: "noRight",
@@ -1421,8 +1426,7 @@ export type SlackNoticePart = Omit<SlackNotice, "message"> & {
   message: SlackNoticeWord;
 };
 
-// A name is written by its owner: as Slack text it must not read as a mention
-// or a link.
+// A name is its owner's own words: it must not read as a mention or a link.
 export const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 

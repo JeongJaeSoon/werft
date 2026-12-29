@@ -3,6 +3,7 @@ import { isApiError, unwrap } from "@werft-ai/client";
 import type {
   AnswerChannelsRead,
   DmMessage,
+  DmTurn,
   ReadDmTopicResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -19,6 +20,7 @@ import {
   ChatDay,
   ChatList,
   ChatMessage,
+  ChatNotice,
   chatLooks,
   EmptyState,
   formatClockTime,
@@ -341,7 +343,7 @@ function TopicMessages({
               ) : (
                 <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
               ),
-              true,
+              outcome.kind === "answering" || outcome.kind === "draft",
             ),
           ];
         replies += 1;
@@ -357,11 +359,7 @@ function TopicMessages({
               time={
                 answer?.ended_at ? <Time at={answer.ended_at} /> : undefined
               }
-              footer={
-                answer?.channels_read ? (
-                  <ChannelsReadLine read={answer.channels_read} />
-                ) : null
-              }
+              footer={<AnswerNotes turn={answer} />}
             >
               {outcome.answer === null ? (
                 <span className="italic">{t("dm.answer.unavailable")}</span>
@@ -382,15 +380,33 @@ function TopicMessages({
   );
 }
 
+/** Under the agent's own answer: where it read, and that Slack has it not. */
+export function AnswerNotes({ turn }: { readonly turn: DmTurn | undefined }) {
+  return (
+    <>
+      {turn?.channels_read ? (
+        <ChannelsReadLine read={turn.channels_read} />
+      ) : null}
+      {turn?.slack_late ? <SlackLateLine /> : null}
+    </>
+  );
+}
+
+/** The answer came too late to be posted to Slack: it is here alone. */
+export function SlackLateLine() {
+  const { t } = useI18n();
+  return (
+    <Text variant="meta" className="px-1">
+      {t("dm.talk.slackLate")}
+    </Text>
+  );
+}
+
 /**
  * The other channels the answer was made from, as the server kept them:
  * Slack shows the same line under the same answer.
  */
-export function ChannelsReadLine({
-  read,
-}: {
-  readonly read: AnswerChannelsRead;
-}) {
+function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
   const { t } = useI18n();
   const { list, found: foundIn } = useFoundChannels();
   const found = foundIn(read);
@@ -487,34 +503,29 @@ export function OutcomeNote({
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   return (
     // The words say it failed; the dot only repeats it.
-    <Text
-      as="p"
-      variant="meta"
+    <ChatNotice
       data-outcome={outcome.kind}
       data-failed={failed || undefined}
-      className="flex items-baseline gap-2"
+      mark={failed ? <StatusDot status="failed" /> : null}
     >
-      {failed ? <StatusDot status="failed" className="shrink-0" /> : null}
-      <span>
-        {short === undefined
-          ? t(key)
-          : short.cost !== null && short.left !== null
-            ? t(
-                setsBudget
-                  ? "dm.ended.budgetReserve"
-                  : "dm.ended.budgetReserveAsk",
-                { cost: usd(short.cost), left: usd(short.left) },
-              )
-            : t("dm.ended.budgetShort")}
-        {/* Only who may read the budget is told the cost. */}
-        {short !== undefined && short.cost !== null ? (
-          <>
-            {" "}
-            <AgentBudgetLink agentId={agentId} />
-          </>
-        ) : null}
-      </span>
-    </Text>
+      {short === undefined
+        ? t(key)
+        : short.cost !== null && short.left !== null
+          ? t(
+              setsBudget
+                ? "dm.ended.budgetReserve"
+                : "dm.ended.budgetReserveAsk",
+              { cost: usd(short.cost), left: usd(short.left) },
+            )
+          : t("dm.ended.budgetShort")}
+      {/* Only who may read the budget is told the cost. */}
+      {short !== undefined && short.cost !== null ? (
+        <>
+          {" "}
+          <AgentBudgetLink agentId={agentId} />
+        </>
+      ) : null}
+    </ChatNotice>
   );
 }
 

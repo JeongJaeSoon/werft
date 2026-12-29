@@ -811,7 +811,7 @@ describe("opening a fork's session", () => {
     // A source of a workspace, whose claim ran a workspace server.
     const workspaceId = randomUUID();
     const agentReleaseId = await makeFixtureRelease(db, { workspaceId });
-    const by = await person(db, workspaceId, "admin");
+    const by = await person(db, workspaceId, "owner");
     const start = {
       limits: { storageLimitBytes: 1e15 },
       principal: by,

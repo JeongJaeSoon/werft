@@ -91,7 +91,7 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
       [userId],
     );
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [workspaceId, userId],
     );
     await client.query(
@@ -317,6 +317,19 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
       incomplete: 0,
       calls: 2,
     });
+    // Whose calls they are says how many of them that is.
+    const { people, totals } = await createPostgresUsageReader(db).usagePeople(
+      { ownerId: workspaceId },
+      period(),
+    );
+    const asked = {
+      callCount: 2,
+      costUsd: "0.002000",
+      incompleteCallCount: 0,
+      unknownPriceCallCount: 1,
+    };
+    expect(people).toEqual([{ userId, label: "Owner", ...asked }]);
+    expect(totals).toEqual(asked);
     // What the close charged from the priced reserve gives way to the
     // report: its amount is unknown, so in no sum.
     expect(before.cost).toBeGreaterThan(2_000);

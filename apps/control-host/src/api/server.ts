@@ -95,7 +95,6 @@ import {
   createAgentCallerLimitsService,
   createAgentGitHubService,
   createAgentIdentityService,
-  createAgentPullRequestService,
   createAgentService,
   createAgentUsageService,
   createApiKeyService,
@@ -363,7 +362,6 @@ import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
-import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
@@ -425,11 +423,11 @@ import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-appro
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
+import { registerSlackConversationRoutes } from "./routes/surface/slack-conversation.ts";
 import { registerSlackEventRoutes } from "./routes/surface/slack-events.ts";
 import { registerSlackInstallRoutes } from "./routes/surface/slack-install.ts";
 import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-instructions-head.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
-import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
@@ -735,6 +733,7 @@ const agents = createAgentService({
     logger,
   }),
   extensions: extensionDeps,
+  relationTo: createDatabaseAgentAuthority(db).relationTo,
   fleet: createPostgresSessionFleet(db),
 });
 const archive = archivedObjectSource(checkpointStorage);
@@ -794,7 +793,7 @@ const slackBindings = wireSlackBindings(db, logger, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
-  guests: access.channelGuests,
+  access,
   join: slackJoin,
   welcome: slackWelcome,
 });
@@ -918,7 +917,10 @@ const slackSystemApp = startSlackSystemApp({
   config: slackConfig,
   slack: { apps: slackApps, linkApps: slackLinkApps, lastNotice },
 });
-const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
+const conversationRollouts = createConversationRolloutAdmin(
+  authorization,
+  rollouts,
+);
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
   store: slackSettingsStore,
@@ -1448,10 +1450,6 @@ const agentGitHub = createAgentGitHubService({
   pinned: { apps: githubAppStore, pins: githubPins },
 });
 const agentWorkspaceMcp = wireAgentMcp(db, authorization, mcpStores.store);
-const agentPullRequest = createAgentPullRequestService({
-  authorization,
-  agents: agentStore,
-});
 const pullRequestStore = createPostgresPullRequests(db);
 const pullRequestsFor = (authorization: AuthorizationPolicy) =>
   createPullRequestService({
@@ -1674,10 +1672,7 @@ const conversationReadToolStore = createPostgresConversationReadToolStore(
   db,
   secretKey,
 );
-const foldTalk = wireTalkFolding(
-  { ...judging, ...slackLookups.postTexts },
-  judgeEgressUrl,
-);
+const fold = wireTalkFolding(judging, slackLookups.postTexts, judgeEgressUrl);
 const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   ...slackLookups,
   ...slackLookups.postTexts,
@@ -1702,7 +1697,7 @@ const conversationTurns = createConversationRuntimeTurns({
   memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
-  ...turnHandOut(db, conversationCallStore, foldTalk),
+  ...turnHandOut(db, conversationCallStore, fold),
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });
@@ -1990,9 +1985,7 @@ const auth = {
   profiles,
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
-  scheduleDeletion: conversationConsole.scheduleDeletion,
-  bookedDeletions: conversationConsole.bookedDeletions,
-  releasedDeletions: conversationConsole.releasedDeletions,
+  ...conversationConsole.deletions,
   authorization,
   ...access.signedIn,
   providers: providerLogin,
@@ -2088,7 +2081,6 @@ const app = createApiApp({
     registerGitHubPackagesRoutes(router, githubPackages);
     registerAgentGitHubRoutes(router, agentGitHub);
     registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
-    registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
     registerFileRoutes(router, sessionOutputs, db, sessions, skillObjects);
     registerTurnToolCallRoutes(router, {
@@ -2197,7 +2189,7 @@ const app = createApiApp({
       approvals: slackAppApprovals,
       install: slackInstall,
     });
-    registerSlackNoticeRoutes(router, slackNotices);
+    registerSlackConversationRoutes(router, conversationRollouts);
     registerApiKeyRoutes(router, apiKeys);
     registerTeamRoutes(
       router,

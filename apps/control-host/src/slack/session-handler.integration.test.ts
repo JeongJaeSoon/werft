@@ -120,6 +120,7 @@ import {
   withGuestUseOpen,
 } from "@werft-ai/db/testing/linked-slack";
 import { claimLaunch, settleSession } from "@werft-ai/db/testing/sessions";
+import { settledNotices } from "@werft-ai/db/testing/settle-notices";
 import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { armedWait, type WaitWorld } from "@werft-ai/db/testing/waits";
 import { createLogger } from "@werft-ai/observability";
@@ -335,13 +336,13 @@ async function agentInSlack(
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "admin" });
+    .values({ workspaceId, userId: ownerId, role: "owner" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },
@@ -361,13 +362,14 @@ async function agentInSlack(
   await db
     .insert(schema.memberTeams)
     .values({ id: managingTeamId, workspaceId, name: "notes" });
-  // An agent's managing team keeps an active member: the owner, who
+  // An agent's managing team keeps an active manager: the owner, who
   // administers it anyway.
   await db.insert(schema.memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
     teamId: managingTeamId,
     userId: owner.actor?.userId ?? "",
+    role: "manager",
   });
   const created = await agentsService.createAgent(owner, {
     slug: "notes",
@@ -9193,6 +9195,18 @@ describe.each(ENGINES)(
           reported_at)
         VALUES (gen_random_uuid(), 'full', sha256('full'), 'env', '2030-01-01')`);
 
+    /** The words of the thread's posts that are still up. */
+    const upIn = (threadTs: string) =>
+      postsIn(threadTs)
+        .filter(({ ts }) => !slack.deletions.some((gone) => gone.ts === ts))
+        .map(({ text }) => text);
+    /** Sends what is due: the one line the thread hears meanwhile. */
+    const toldMeanwhile = async (threadTs: string, text: string) => {
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(upIn(threadTs)).toEqual([text]);
+    };
+
     /** What was posted for one person alone: who, the thread, the words. */
     const toldAlone = () =>
       slack.messages
@@ -9261,18 +9275,22 @@ describe.each(ENGINES)(
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 1, gaveUp: 0 });
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      );
 
       expect(
         await endings(new Date(start + PERSON_TURN_TAKE_MS + 1_000)),
       ).toMatchObject({ waiting: 0, late: 0, retried: 0, gaveUp: 1 });
 
-      slack.messages.length = 0;
       await sendOutbox();
       const posts = postsIn("100.000100").map((post) => post.text);
       expect(posts).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
         line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort),
       ]);
+      expect(upIn("100.000100")).toEqual(posts.slice(1));
       expect(toldAlone()).toEqual([]);
     });
 
@@ -9709,6 +9727,9 @@ describe.each(ENGINES)(
           await expire();
           const retries =
             scene === "T-D2" || scene === "T-F" ? 0 : scene === "T-E" ? 2 : 1;
+          const notice = SLACK_NOTICE_MESSAGES.en.mentionRetrying;
+          if (retries > 0) await toldMeanwhile(mentionTs, notice);
+          else slack.messages.length = 0;
           for (let retry = 1; retry <= retries; retry += 1) {
             attempt += 1;
             modelCalls = 0;
@@ -9763,16 +9784,15 @@ describe.each(ENGINES)(
             Array.from({ length: retries + 1 }, (_, index) => index + 1),
           );
           expect(new Set(tries.map(({ inputId }) => inputId)).size).toBe(1);
-          slack.messages.length = 0;
           await sendOutbox();
           await sendOutbox();
-          const notice = SLACK_NOTICE_MESSAGES.en.mentionRetrying;
           const reply = `${answer}\n\nAI agent · Werft`;
           const posts = postsIn(mentionTs).map(({ text }) => text);
           expect(posts).toEqual([
             ...(retries === 0 ? [] : [notice]),
             ...(scene === "T-F" ? [] : [reply]),
           ]);
+          expect(upIn(mentionTs)).toEqual(scene === "T-F" ? [] : [reply]);
           console.info(scene, {
             requestsPerAttempt,
             notices: posts.filter((text) => text === notice).length,
@@ -9824,6 +9844,12 @@ describe.each(ENGINES)(
           });
         }
         await endingsPastWait();
+        if (tried === 1) {
+          await toldMeanwhile(
+            "100.000100",
+            line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+          );
+        }
         expect(statusesOf("100.000100").at(-1)).toBe(
           tried === MENTION_TURN_ATTEMPTS ? "active" : "processing",
         );
@@ -9846,7 +9872,6 @@ describe.each(ENGINES)(
         .from(schema.conversationEngagements)
         .where(eq(schema.conversationEngagements.agentId, fixture.agentId));
       expect(engaged?.turnId).toBe((await mentionTurnsOf(fixture))[2]?.id);
-      slack.messages.length = 0;
       await sendOutbox();
       const posts = postsIn("100.000100");
       expect(posts.map((post) => post.text)).toHaveLength(2);
@@ -9854,6 +9879,7 @@ describe.each(ENGINES)(
         line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
       );
       expect(posts[1]?.text).toContain("Here it is.");
+      expect(upIn("100.000100")).toEqual([posts[1]?.text ?? ""]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
@@ -9869,6 +9895,12 @@ describe.each(ENGINES)(
         await call.settle();
         await report(turn, { outcome: "failed", reason: "runtime_failed" });
         ended.push(await endings());
+        if (tried === 1) {
+          await toldMeanwhile(
+            "100.000100",
+            line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+          );
+        }
         await endings(
           new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1),
         );
@@ -9892,10 +9924,12 @@ describe.each(ENGINES)(
         1, 2, 3,
       ]);
       expect(await ledgerOf(fixture)).toHaveLength(3);
-      slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+      ]);
+      expect(upIn("100.000100")).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -9918,6 +9952,10 @@ describe.each(ENGINES)(
       await failed();
       await passAfter(9_000);
       await passAfter(10_001);
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+      );
       await failed();
       await passAfter(10_001);
       await passAfter(30_001);
@@ -9958,10 +9996,12 @@ describe.each(ENGINES)(
           leaseMs: CONVERSATION_TURN_LEASE_MS,
         }),
       ).toBeNull();
-      slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+      ]);
+      expect(upIn("100.000100")).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -10194,6 +10234,10 @@ describe.each(ENGINES)(
         endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ]);
       expect(one.waiting + two.waiting).toBe(1);
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      );
       // Within its take time: no runtime asks here, so past its 30 min the
       // try ends untaken (M11); a held place's wait never ends (MR31's test).
       for (const waitedMs of [20_000, 25_000]) {
@@ -10207,10 +10251,12 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100").at(-1)).toBe("processing");
       await answer("Here it is.");
       await endingsPastWait();
-      slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+        expect.stringContaining("Here it is."),
+      ]);
+      expect(upIn("100.000100")).toEqual([
         expect.stringContaining("Here it is."),
       ]);
       expect(statusesOf("100.000100").at(-1)).toBe("active");
@@ -10250,6 +10296,10 @@ describe.each(ENGINES)(
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 1 });
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      );
       const turn = await leased();
       const call = await callOn(turn);
       expect(call.outcome).toBe("ok");
@@ -10261,7 +10311,6 @@ describe.each(ENGINES)(
       expect(
         await endings(new Date(Date.now() + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 0 });
-      slack.messages.length = 0;
       slack.updates.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
@@ -10276,7 +10325,7 @@ describe.each(ENGINES)(
     const linkSecond = async (
       fixture: Fixture,
       slackUserId: string,
-      role: "admin" | "member",
+      role: "owner" | "member",
     ) => {
       const userId = randomUUID();
       await db.insert(users).values({
@@ -10306,7 +10355,7 @@ describe.each(ENGINES)(
     // Two people's mentions and a reply waiting behind a closed task's open
     // link, then the link's close lets them go at once (VL 2397 B).
     const releasedTogether = async (
-      role: "admin" | "member" = "admin",
+      role: "owner" | "member" = "owner",
       long = false,
       beforeRelease: (fixture: Fixture) => Promise<void> = async () => {},
       releaseWith?: (fixture: Fixture) => ReturnType<typeof outboxHandler>,
@@ -10502,7 +10551,7 @@ describe.each(ENGINES)(
 
     test("a released mention deleted after it was read, before the turn is written, leaves the first its turn without it, looked at again (94S-2536)", async () => {
       const fixture = await releasedTogether(
-        "admin",
+        "owner",
         false,
         // The post's one event: no other event of it looks at it again.
         async () => {
@@ -10562,7 +10611,7 @@ describe.each(ENGINES)(
 
     test("two mentions in a thread whose work never closed are a turn each, not one (94S-2536 Q3)", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
-      await linkSecond(fixture, SECOND, "admin");
+      await linkSecond(fixture, SECOND, "owner");
       const thread = { thread_ts: "100.000100" };
       await deliver(
         fixture,
@@ -10636,7 +10685,7 @@ describe.each(ENGINES)(
     test("a member's reply behind a post that waits is not taken with the first mention either: the turn stops at the first post it may not take", async () => {
       slack.users.set(SECOND, { isRestricted: true });
       try {
-        const fixture = await releasedTogether("admin", false, (fixture) =>
+        const fixture = await releasedTogether("owner", false, (fixture) =>
           deliver(
             fixture,
             message("100.000550", {
@@ -10771,7 +10820,7 @@ describe.each(ENGINES)(
     });
 
     test("a released mention Slack deleted before the link closed is not taken with the first: its own event ends it (94S-2536)", async () => {
-      const fixture = await releasedTogether("admin", false, (fixture) =>
+      const fixture = await releasedTogether("owner", false, (fixture) =>
         schema
           .createPostgresSlackSourceMarkStore(db)
           .markDeleted({
@@ -10802,7 +10851,7 @@ describe.each(ENGINES)(
     });
 
     test("released mentions too long for one turn together: the first is its own turn, the second its own after it (94S-2536)", async () => {
-      const fixture = await releasedTogether("admin", true);
+      const fixture = await releasedTogether("owner", true);
       // The task's, the first mention's, and the second's with the reply.
       expect(await mentionTurnsOf(fixture)).toHaveLength(3);
       expect(await waitingEvents(fixture)).toEqual([]);
@@ -10813,7 +10862,7 @@ describe.each(ENGINES)(
     test("a mention's other event after its own turn took it is not taken again by the next mention (94S-2536)", async () => {
       slack.messages.length = 0;
       const fixture = await agentInSlack("main", { rollout: "on" });
-      await linkSecond(fixture, SECOND, "admin");
+      await linkSecond(fixture, SECOND, "owner");
       const { handle } = outboxHandler();
       const thread = { thread_ts: "100.000100" };
       const docs = `<@${BOT_USER}> and the docs`;
@@ -11103,6 +11152,10 @@ describe.each(ENGINES)(
           retried: 1,
           gaveUp: 0,
         });
+        await toldMeanwhile(
+          "100.000100",
+          line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        );
 
         const next = await leased();
         expect(next.turn_id).not.toBe(dead.turn_id);
@@ -11129,12 +11182,12 @@ describe.each(ENGINES)(
         expect(
           (await mentionTurnsOf(fixture)).map((turn) => turn.state),
         ).toEqual(["no_decision", "decided"]);
-        slack.messages.length = 0;
         await sendOutbox();
         const posts = postsIn("100.000100").map((post) => post.text);
         expect(posts).toHaveLength(2);
         expect(posts[0]).toBe(line(SLACK_NOTICE_MESSAGES.en.mentionRetrying));
         expect(posts[1]).toContain("Here it is.");
+        expect(upIn("100.000100")).toEqual(posts.slice(1));
         expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
       });
     }
@@ -11199,6 +11252,10 @@ describe.each(ENGINES)(
       expect(
         await endings(past(MENTION_TURN_CALL_SETTLE_WAIT_MS)),
       ).toMatchObject({ retried: 1, gaveUp: 0 });
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+      );
       // Out of flight, what it reserved still held.
       expect(await charged()).toEqual({ ...out, call: "timed_out" });
 
@@ -11234,12 +11291,12 @@ describe.each(ENGINES)(
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
         1, 2,
       ]);
-      slack.messages.length = 0;
       await sendOutbox();
       const posts = postsIn("100.000100").map((post) => post.text);
       expect(posts).toHaveLength(2);
       expect(posts[0]).toBe(line(SLACK_NOTICE_MESSAGES.en.mentionRetrying));
       expect(posts[1]).toContain("Here it is.");
+      expect(upIn("100.000100")).toEqual(posts.slice(1));
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
@@ -13370,7 +13427,7 @@ describe.each(ENGINES)(
     test("rollout on: a DM turn's permit and its model call are charged to the person who wrote it", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       // Another person than the agent's owner, so an owner's root would not
-      // pass; an owner, as a plain member has no right to ask.
+      // pass; a workspace owner, as a plain member has no right to ask.
       const memberId = randomUUID();
       await db.insert(users).values({
         id: memberId,
@@ -13380,7 +13437,7 @@ describe.each(ENGINES)(
       await db.insert(memberships).values({
         workspaceId: fixture.workspaceId,
         userId: memberId,
-        role: "admin",
+        role: "owner",
       });
       await db.insert(linkedAccounts).values({
         id: randomUUID(),
@@ -13701,6 +13758,7 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
         botToken: () => Promise.resolve(randomUUID()),
         localeOf: () => Promise.resolve("en"),
         tell: refused,
+        settle: refused,
         edit: refused,
         failed: (_pressed, error) => {
           throw error;
@@ -13713,7 +13771,7 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
         bindings: createPostgresSurfaceBindingStore(db),
         now: () => new Date(),
         emoji: {
-          asks: { agentsIn: refused, answered: refused },
+          asks: { agentsIn: refused },
           answer: refused,
           inbox: createPostgresSlackInboundEventStore(db),
           slack: createSlackBotApi({ apiUrl: slack.url }),
@@ -14130,7 +14188,7 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
   async function member(
     fixture: Fixture,
     slackUserId: string,
-    role: "admin" | "member" = "admin",
+    role: "owner" | "member" = "owner",
   ) {
     const userId = randomUUID();
     await db.insert(users).values({
@@ -14434,7 +14492,6 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
           {
             target: { kind: "user", id: userId },
             roles: [],
-            groups: [],
             permissions: [{ action: "session.control", effect: "deny" }],
           },
         ],
@@ -15711,7 +15768,7 @@ describe.each(ENGINES)(
           await db.insert(memberships).values({
             workspaceId: fixture.workspaceId,
             userId,
-            role: "admin",
+            role: "owner",
           });
           await db.insert(linkedAccounts).values({
             id: randomUUID(),
@@ -18697,7 +18754,7 @@ describe.each(ENGINES)(
       await db.insert(memberships).values({
         workspaceId: fixture.workspaceId,
         userId: second,
-        role: "admin",
+        role: "owner",
       });
       await db.insert(linkedAccounts).values({
         id: randomUUID(),
@@ -19722,7 +19779,7 @@ describe.each(ENGINES)(
       await db.insert(memberships).values({
         workspaceId: fixture.workspaceId,
         userId: otherAdmin,
-        role: "admin",
+        role: "owner",
       });
       await db
         .update(users)
@@ -20068,7 +20125,11 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
         threadTs: ROOT,
         sessionId: session.id,
         sessionLinkId: link.id,
-        body: { text: SLACK_NOTICE_MESSAGES.ko.ownershipLost, locale: "ko" },
+        body: {
+          tells: "ownershipLost",
+          text: SLACK_NOTICE_MESSAGES.ko.ownershipLost,
+          locale: "ko",
+        },
         dedupeKey: `failure:${link.id}:1`,
         status: "sent",
         slackTs: CARD_TS,
@@ -20094,7 +20155,6 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
       { status: "failed", reason: "worker_ownership_lost" },
       { card: true },
     );
-    const updatesBefore = slack.updates.length;
     await deliver(fixture, bare("100.000200"));
     await deliver(
       fixture,
@@ -20115,13 +20175,10 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
         prependSkipReason: "continuation",
       },
     ]);
-    const redrawn = slack.updates.slice(updatesBefore);
-    expect(redrawn.map(({ channelId, ts }) => ({ channelId, ts }))).toEqual([
-      { channelId: CHANNEL, ts: CARD_TS },
+    // Its notice is redrawn by the pass every notice is.
+    expect(await settledNotices(db)).toMatchObject([
+      { tells: "ownershipLost", standing: "went_on" },
     ]);
-    const blocks = JSON.stringify(redrawn[0]?.blocks);
-    expect(blocks).toContain(SLACK_NOTICE_MESSAGES.ko.ownershipLostContinued);
-    expect(blocks).not.toContain(SLACK_INTERACTION_ACTIONS.turnContinue);
     expect(view.notices).toEqual([]);
   });
 
@@ -20231,23 +20288,6 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
     expect(
       (await continuationsOf(sessionId)).map((turn) => turn.prependedTurn),
     ).toEqual([null, null, 1]);
-  });
-
-  test("a notice posted before its row named a language is redrawn in English", async () => {
-    const { fixture, view, sessionId } = await workEnded(
-      { status: "failed", reason: "worker_ownership_lost" },
-      { card: true },
-    );
-    await db
-      .update(schema.slackOutbox)
-      .set({ body: { text: SLACK_NOTICE_MESSAGES.en.ownershipLost } })
-      .where(eq(schema.slackOutbox.sessionId, sessionId));
-    const updatesBefore = slack.updates.length;
-    await deliver(fixture, bare("100.000200"));
-    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
-    expect(
-      JSON.stringify(slack.updates.slice(updatesBefore)[0]?.blocks),
-    ).toContain(SLACK_NOTICE_MESSAGES.en.ownershipLostContinued);
   });
 
   test("with no cut-off turn last, a bare mention is ignored as before: no turn, no line, nothing redrawn", async () => {
@@ -21172,7 +21212,7 @@ describe.each(ENGINES)("a thread its session has left on %s", (engine) => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId: fixture.workspaceId, userId, role: "admin" });
+      .values({ workspaceId: fixture.workspaceId, userId, role: "owner" });
     await db.insert(linkedAccounts).values({
       id: randomUUID(),
       workspaceId: fixture.workspaceId,

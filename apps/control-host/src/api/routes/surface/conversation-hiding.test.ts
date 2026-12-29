@@ -35,9 +35,9 @@ const app = (hiding: Partial<ConversationHidingService>) =>
 
 const HIDE = { conversation: ID, reason: "sensitive" };
 const ASK = { conversation_id: ID, reason: null };
-const ADMIN = "/v1/admin/hidden-conversations";
-const PREVIEW = "/v1/admin/conversation-hiding-preview";
-const REQUESTS = "/v1/admin/conversation-hide-requests";
+const ADMIN = "/v1/workspace/hidden-conversations";
+const PREVIEW = "/v1/workspace/conversation-hiding-preview";
+const REQUESTS = "/v1/workspace/conversation-hide-requests";
 
 const REFUSALS = {
   FORBIDDEN: 403,
@@ -114,7 +114,7 @@ test("a query or body that is not the declared one is 400, and one too large 413
   }
 });
 
-describe("POST /v1/admin/hidden-conversations", () => {
+describe("POST /v1/workspace/hidden-conversations", () => {
   test("hides what was named, leaving no copy out unless told, and answers the line it made", async () => {
     const asked: HideConversationRequest[] = [];
     const line = hiddenConversationSchema.parse({

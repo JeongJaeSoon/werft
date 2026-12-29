@@ -50,6 +50,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { tellEffect } from "./conversation-tasks.ts";
 import { stoppedTaskLine } from "./emergency-stop-hold.ts";
+import { type LateAsk, lateAsksOf, workLate } from "./late-work.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 import { agentAppInstallJoin } from "./slack-input-mirrors.ts";
 import { threadOfWebWork } from "./talk-threads.ts";
@@ -78,6 +79,7 @@ export function createPostgresWebTasks(
       web_session_id: WebSessionId | null;
       sources: StoredSourceSet | null;
       stopped: boolean;
+      late: boolean;
       release_id: string | null;
       task_draft: ConversationTaskDraft | null;
       routed_session_id: string | null;
@@ -88,6 +90,7 @@ export function createPostgresWebTasks(
         SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
           t.requester_id, q.input_id, t.sources, t.release_id, t.task_draft,
           t.routed_session_id, t.given_up_at IS NOT NULL AS stopped,
+          ${workLate(sql`t`)} AS late,
           t.trace_context, i.time_zone,
           -- Only a sign-in of that person's own.
           (SELECT w.id FROM web_sessions w
@@ -119,6 +122,7 @@ export function createPostgresWebTasks(
         traceContext: turn.trace_context,
         timeZone: turn.time_zone,
         stopped: turn.stopped,
+        late: turn.late,
       },
     };
   }
@@ -184,6 +188,7 @@ export function createPostgresWebTasks(
     effect: Parameters<typeof stoppedTaskLine>[0],
     stoppedBy: StoppedScope | null,
     line: SlackNoticeMessage | null,
+    late: readonly LateAsk[],
   ) {
     const [at] = rowsOf<{
       floor: boolean;
@@ -220,8 +225,12 @@ export function createPostgresWebTasks(
       },
       stoppedTaskLine(effect, stoppedBy),
       line === null ? null : { message: line },
+      late,
     );
   }
+
+  const lateOf = async (ask: WebAsk, line: SlackNoticeMessage | null) =>
+    line === "taskLate" ? lateAsksOf(db, ask.topicId) : [];
 
   const handOf = (route: PendingWebRoute) => ({
     workspaceId: route.workspaceId,
@@ -280,8 +289,9 @@ export function createPostgresWebTasks(
       return row?.handed === true;
     },
 
-    settleTask: (task, settled, line) =>
-      db.transaction(async (tx) => {
+    async settleTask(task, settled, line) {
+      const late = await lateOf(task, line);
+      return db.transaction(async (tx) => {
         const { effect } = settled;
         // Before the turn, as an emergency stop takes the two.
         if (effect === "opened") await holdSessionKey(tx, settled.sessionId);
@@ -299,12 +309,14 @@ export function createPostgresWebTasks(
           const topicId = await threadOfWebWork(tx, { ...task, sessionId });
           await placeTurnMessage(tx, task.turnId, topicId, "agent", sql`1`);
         }
-        await tell(tx, task, effect, written.stopped_by, line);
+        await tell(tx, task, effect, written.stopped_by, line, late);
         return true;
-      }),
+      });
+    },
 
-    settleRoute: (route, effect, line) =>
-      db.transaction(async (tx) => {
+    async settleRoute(route, effect, line) {
+      const late = await lateOf(route, line);
+      return db.transaction(async (tx) => {
         // After a hand-off of this turn writing its input.
         await lockConversationTurnInput(tx, route);
         const [written] = await recordRouteEffect(
@@ -312,6 +324,7 @@ export function createPostgresWebTasks(
           route.turnId,
           effect,
           handed(route),
+          line === "taskLate" ? "late" : null,
         );
         await releaseKeptTurnRequest(tx, route.turnId);
         if (written === undefined) return false;
@@ -324,9 +337,10 @@ export function createPostgresWebTasks(
             turnInputHandedAs(handOf(route)),
           );
         }
-        await tell(tx, route, effect, written.stopped_by, line);
+        await tell(tx, route, effect, written.stopped_by, line, late);
         return true;
-      }),
+      });
+    },
 
     offerDraft: ({ turnId, drafted }, draft) =>
       db.transaction(async (tx) => {

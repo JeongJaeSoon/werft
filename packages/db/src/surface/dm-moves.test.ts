@@ -59,8 +59,14 @@ const own = (dm: Dm) => ({
 });
 
 function moves(
-  over: { store?: Partial<DmMoveStore>; post?: ThreadPostText } = {},
+  over: {
+    store?: Partial<DmMoveStore>;
+    post?: ThreadPostText;
+    /** The refusal the threads' work gives every message. */
+    refusing?: ConstructorParameters<typeof SessionServiceError>[0];
+  } = {},
 ) {
+  const { refusing } = over;
   const authorization = {
     authorize: async () =>
       ({ outcome: "allow", reason_code: "allowed" }) as never,
@@ -78,7 +84,14 @@ function moves(
           ]),
         ),
     },
-    sessions: work,
+    sessions: {
+      ...work,
+      ...(refusing && {
+        appendMessage: async () => {
+          throw new SessionServiceError(refusing, "takes no more messages");
+        },
+      }),
+    },
     stops: createPostgresSessionStops(db),
     interrupts: createInterruptService({
       authorization,
@@ -255,6 +268,21 @@ describe("moving a message of the talk", () => {
     expect(rows).toEqual([{ stays_private: true }]);
   });
 
+  test("[보안] to a new thread, which stays its person's own where an answer told to it was given from notes gone since", async () => {
+    const dm = await world.person({ linked: false });
+    await work.answeredFromNotes(dm, "as I said, in May");
+    const report = await work.askedFor(dm, "check the invoice");
+    const { topic_id } = await move(dm, report.messageId, report.topicId, {
+      kind: "new_thread",
+    });
+    const { rows } = await client.query(
+      `SELECT s.stays_private FROM sessions s
+       JOIN conversation_topics th ON th.session_id = s.id WHERE th.id = $1`,
+      [topic_id],
+    );
+    expect(rows).toEqual([{ stays_private: true }]);
+  });
+
   test.each(["another thread", "a new thread"])(
     "to %s with its files, which the first thread keeps",
     async (where) => {
@@ -308,6 +336,24 @@ describe("moving a message of the talk", () => {
     ]);
     await work.ended(report.sessionId, 2, "named back");
     expect(await linesOf(dm)).toEqual([["rename the file", []]]);
+  });
+
+  test("out of a thread that takes no more messages: it is moved, and the person is told that nobody was asked to undo it", async () => {
+    const dm = await world.person({ linked: false });
+    const report = await work.askedFor(dm, "rename the file");
+    await work.ended(report.sessionId, 1, "renamed");
+    expect(
+      await move(
+        dm,
+        report.messageId,
+        report.topicId,
+        { kind: "talk" },
+        { refusing: "SESSION_CLOSED" },
+      ),
+    ).toEqual({ topic_id: null, undo_not_asked: true });
+    expect((await threadOf(dm, report.topicId))?.from_talk).toMatchObject([
+      { moved: true, undo_turn_id: null },
+    ]);
   });
 
   test.each([
@@ -469,7 +515,7 @@ describe("[보안] moving a message of the talk", () => {
     const dm = await world.person({ linked: false });
     const leak = await work.askedFor(dm, "look into the leak");
     const ours = await work.askedFor(dm, "my plan");
-    const owner = await person(db, world.workspaceId, "admin");
+    const owner = await person(db, world.workspaceId, "owner");
     await client.query(
       "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
       [world.workspaceId, idOf(owner)],

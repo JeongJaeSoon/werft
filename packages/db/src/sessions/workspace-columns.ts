@@ -30,6 +30,8 @@ export const sessionWorkspaceColumns = {
   }>(),
   // Set while the session's own volume is behind its workspace, which was
   // last on a warm launch's: that launch's attempt, then each attempt opened
-  // since that has not started (workspace-volume.ts).
+  // since that has not started (workspace-volume.ts). With `unsaved:` before
+  // the attempt, the volume holds work that could not be saved and a person
+  // gave up as they started over.
   workspaceAwayAttemptId: text("workspace_away_attempt_id"),
 };

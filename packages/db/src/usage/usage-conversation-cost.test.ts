@@ -59,6 +59,8 @@ describe("conversation call cost on the usage reads", () => {
     // A person asked by default, nobody without one.
     root?: BudgetRootKind;
     unknown?: boolean;
+    // On a model nothing prices.
+    unpriced?: boolean;
   }) {
     const bound = ["in_flight", "settled", "resolved"].includes(c.state);
     const ended = ["settled", "resolved", "released"].includes(c.state);
@@ -69,7 +71,7 @@ describe("conversation call cost on the usage reads", () => {
         root_kind, requester_user_id, connection_id, path, model, max_tokens,
         max_request_bytes, state, exchange_id, expires_at, usage, cost_usd,
         tokens, created_at, started_at, ended_at, unknown_at, conversation_id,
-        call_class, call_key, attempt)
+        call_class, call_key, attempt, reserve_priced_by)
       VALUES (${randomUUID()}, ${c.workspace ?? ws}, ${c.agent},
         convert_to(${randomUUID()}, 'UTF8'), ${c.root ?? (c.by ? "user" : "none")},
         ${c.by ?? null}, 'conn', '/v1/messages', 'model', 100, 1000,
@@ -81,7 +83,7 @@ describe("conversation call cost on the usage reads", () => {
         ${c.unknown ? at : null}::timestamptz,
         ${c.cls ? (conversationOf.get(c.agent) as string) : null}::uuid,
         ${c.cls}, ${c.cls ? `${randomUUID()}:${c.cls}` : null},
-        ${c.cls ? 1 : null})`);
+        ${c.cls ? 1 : null}, ${c.unpriced ? "unknown" : null})`);
   }
 
   beforeAll(async () => {
@@ -487,7 +489,87 @@ describe("conversation call cost on the usage reads", () => {
       callCount: 0,
       costUsd: "0",
       incompleteCallCount: 0,
+      unknownPriceCallCount: 0,
     });
+  });
+
+  test("the series counts the calls of unknown price of the very calls whose cost its reader sees", async () => {
+    const days = {
+      since: new Date("2026-07-10T00:00:00.000Z"),
+      until: new Date("2026-07-12T00:00:00.000Z"),
+    };
+    const at = "2026-07-10T09:00:00Z";
+    const calls = [
+      { agent: agentA, at, by: me },
+      { agent: agentA, at, by: other },
+      { agent: agentB, at, by: other },
+      { agent: agentB, at: "2026-07-11T09:00:00Z", by: other },
+      // Its cost is in no reader's figure: another day, or never ran.
+      { agent: agentA, at: "2026-07-12T00:00:00Z", by: me },
+      { agent: agentA, at, by: me, state: "released" as const },
+    ];
+    for (const c of calls)
+      await call({ state: "settled", cls: "m2", unpriced: true, ...c });
+    // Priced: beside them, not one of them.
+    await call({
+      agent: agentA,
+      at,
+      state: "settled",
+      cls: "m2",
+      cost: 0.03,
+      by: me,
+    });
+    const reader = createPostgresUsageReader(db);
+    const of = (callCount: number) => ({ callCount, tokens: callCount * 10 });
+    const read = async (
+      filter: UsageSummaryFilter,
+      by?: "agent" | "user" | "model" | "team",
+    ) =>
+      (
+        await reader.usageSeries(
+          filter,
+          days,
+          "day",
+          by && { by, top: by === "team" ? 5 : 1 },
+        )
+      ).buckets;
+    const all = { kind: "installation" } as const;
+    const whole = await read(all);
+    expect(whole.map((b) => b.conversationUnknownPrice)).toEqual([
+      of(3),
+      of(1),
+    ]);
+    // The sessions' own stay apart.
+    expect(whole.map((b) => b.unknownPrice)).toEqual([of(0), of(0)]);
+    for (const [userId, counts] of [
+      [me, [1, 0]],
+      [other, [2, 1]],
+    ] as const)
+      expect(
+        (await read({ kind: "user", ownerId: ws, userId })).map(
+          (b) => b.conversationUnknownPrice,
+        ),
+      ).toEqual(counts.map(of));
+    const top = async (by: "agent" | "user" | "model" | "team") =>
+      (await read(all, by)).map((b) =>
+        b.top?.map((key) => [key.key, key.conversationUnknownPrice]),
+      );
+    // The one with a cost is the largest; the others' calls are the rest's.
+    expect(await top("agent")).toEqual([[[agentA, of(2)]], [[agentA, of(0)]]]);
+    expect(await top("user")).toEqual([[[me, of(1)]], [[me, of(0)]]]);
+    expect(await top("model")).toEqual([
+      [["model", of(3)]],
+      [["model", of(1)]],
+    ]);
+    const teams = await read(all, "team");
+    expect(
+      teams.map((b) =>
+        (b.top ?? []).reduce(
+          (sum, key) => sum + key.conversationUnknownPrice.callCount,
+          0,
+        ),
+      ),
+    ).toEqual([3, 1]);
   });
 
   test("a period takes a call made at its since and none made at its until or released", async () => {

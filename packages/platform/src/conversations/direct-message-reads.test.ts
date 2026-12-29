@@ -50,7 +50,7 @@ const USERS: Record<Who, string> = {
   other: randomUUID(),
 };
 const ROLES: Record<Who, WorkspaceRole> = {
-  admin: "admin",
+  admin: "owner",
   agent_admin: "member",
   member: "member",
   other: "member",
@@ -339,14 +339,14 @@ function world(
           ? resource.id
           : null;
       },
-      async isAdmin(_workspaceId, _agentId, userId) {
-        return userId === USERS.agent_admin;
-      },
-      async isInside(_workspaceId, _agentId, userId) {
-        return options.inside?.includes(userId) ?? false;
-      },
+      relationTo: async (_workspaceId, _agentId, userId) =>
+        userId === USERS.agent_admin
+          ? "manager"
+          : (options.inside?.includes(userId) ?? false)
+            ? "team_member"
+            : null,
       async usageOf(_workspaceId, agentId, who) {
-        const allowed = agentId !== PRIVATE_AGENT || who.role === "admin";
+        const allowed = agentId !== PRIVATE_AGENT || who.role === "owner";
         return allowed
           ? { allowed, basis: "public", teamId: null }
           : { allowed: false };
@@ -864,7 +864,7 @@ describe("a web message no turn answered", () => {
       [{ rollout: "shadow", release: null }, "rollout_not_on"],
       [{ rollout: "off" }, "rollout_not_on"],
       [{ rollout: null }, "agent_deleted"],
-      [{ release: null }, "no_active_release"],
+      [{ release: null }, "no_active_settings"],
       [{ release: { connection: "gone" } }, "connection_unavailable"],
       [
         { release: { connection: CONNECTION, model: 7 } },
@@ -916,7 +916,7 @@ describe("a web message no turn answered", () => {
       [{ status: "paused" }, "agent_paused"],
       [{ dmEnabled: false }, "dm_off"],
       [{ rollout: "shadow" }, "rollout_not_on"],
-      [{ release: null }, "no_active_release"],
+      [{ release: null }, "no_active_settings"],
       [{ release: { connection: "gone" } }, "connection_unavailable"],
     ];
     for (const [state, reason] of cases) {

@@ -28,7 +28,7 @@ let admin: string;
 let member: string;
 let other: string;
 
-async function person(role: "admin" | "member") {
+async function person(role: "owner" | "member") {
   const id = crypto.randomUUID();
   await db.insert(users).values({
     id,
@@ -46,7 +46,7 @@ beforeEach(async () => {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: "acme", name: "Acme" });
-  admin = await person("admin");
+  admin = await person("owner");
   member = await person("member");
   other = await person("member");
 });
@@ -227,7 +227,7 @@ test("only the owner is told of the keys another owner revoked, newest first", a
 });
 
 test("another owner revokes the primary owner's key too", async () => {
-  const primary = await person("admin");
+  const primary = await person("owner");
   await db
     .update(workspaces)
     .set({ primaryOwnerUserId: primary })

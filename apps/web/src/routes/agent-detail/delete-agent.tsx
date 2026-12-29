@@ -17,10 +17,10 @@ import {
 import { useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { useAdministersAgent } from "../../components/agent-access.tsx";
+import { useAgentAction } from "../../components/agent-access.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { EmergencyStopRow, useCanEmergencyStop } from "./emergency-stop.tsx";
+import { EmergencyStopRow } from "./emergency-stop.tsx";
 import {
   filesIn,
   memoryFilesQuery,
@@ -28,17 +28,22 @@ import {
 } from "./memory-files-data.ts";
 import { slackAppQuery, slackKey } from "./slack/queries.ts";
 
+export const useCanEmergencyStop = (agent: Pick<Agent, "status">): boolean =>
+  useAgentAction("agent.emergency_stop") && agent.status !== "archived";
+
 /**
- * Last in the agent's settings, for whoever manages it: its emergency stop
- * (or turning it on again), then deleting it.
+ * Last in the agent's settings: its emergency stop (or turning it on again)
+ * for whoever may stop it, then deleting it for whoever manages it.
  */
 export function AgentDangerZone({
   anchor,
   agent,
+  manages,
   assistant = false,
 }: {
   /** What the page's section links point at. */
   readonly anchor: string;
+  readonly manages: boolean;
   /** The workspace's assistant: what goes with it is each person's own. */
   readonly assistant?: boolean;
   readonly agent: Pick<
@@ -55,8 +60,8 @@ export function AgentDangerZone({
   const [refused, setRefused] = useState<string | null>(null);
   const [stopNotice, setStopNotice] = useState<string | null>(null);
   const zone = useRef<HTMLElement>(null);
-  const canStop =
-    useCanEmergencyStop(useAdministersAgent()) && agent.status !== "archived";
+  const canStop = useCanEmergencyStop(agent);
+  const canResume = useAgentAction("agent.emergency_resume");
   const appRead = useQuery({
     ...slackAppQuery(client, agent.id),
     enabled: confirming,
@@ -113,7 +118,7 @@ export function AgentDangerZone({
       queryClient.removeQueries({ queryKey: keys.agent(agent.id) });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.agents }),
-        queryClient.invalidateQueries({ queryKey: keys.administeredAgents }),
+        queryClient.invalidateQueries({ queryKey: keys.assignedAgents }),
       ]);
       // The list no longer shows it; there is no page left to say more.
       await navigate({ to: "/agents" });
@@ -154,21 +159,24 @@ export function AgentDangerZone({
         {canStop ? (
           <EmergencyStopRow
             agent={agent}
+            canResume={canResume}
             landing={zone}
             onDone={setStopNotice}
           />
         ) : null}
-        <DangerZoneRow
-          stackOnPhone
-          title={t("agent.delete")}
-          description={t("agent.deleteHint")}
-          actionLabel={t("workspace.delete")}
-          disabled={remove.isPending}
-          onAction={() => {
-            setWithApp(false);
-            setConfirming(true);
-          }}
-        />
+        {manages ? (
+          <DangerZoneRow
+            stackOnPhone
+            title={t("agent.delete")}
+            description={t("agent.deleteHint")}
+            actionLabel={t("workspace.delete")}
+            disabled={remove.isPending}
+            onAction={() => {
+              setWithApp(false);
+              setConfirming(true);
+            }}
+          />
+        ) : null}
       </DangerZone>
       <ConfirmDialog
         open={confirming}

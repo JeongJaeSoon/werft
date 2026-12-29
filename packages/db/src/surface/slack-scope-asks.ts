@@ -8,7 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import { roleHolds } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
-import { administers } from "../access-control/index.ts";
+import { hasAgentRelation } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -136,7 +136,13 @@ export async function approversOfNewScopes(
                 .where(
                   and(
                     inArray(agents.id, lacking),
-                    administers(db, workspaceId, memberships.userId, agents.id),
+                    hasAgentRelation(
+                      db,
+                      workspaceId,
+                      memberships.userId,
+                      agents.id,
+                      "manager",
+                    ),
                   ),
                 )})`,
             ),

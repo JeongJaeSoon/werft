@@ -1,5 +1,6 @@
 import type { AgentUsageSpan } from "@werft-ai/platform";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { insideTeamNames } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -10,8 +11,8 @@ import {
   sessionShares,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { insideAgent, liveMember, workspaceManager } from "./administers.ts";
 import { uuidOrNull } from "./conversation-visibility.ts";
+import { insideAgent, liveMember, workspaceAdmin } from "./relations.ts";
 
 // The team a session belongs to: the one that managed its agent at a moment of
 // the session's, by its id. A later change of the agent's managing team opens
@@ -51,6 +52,12 @@ export const partOf = (total: SQL, sum: SQL, first: SQL): SQL =>
 const teamAt = (at: SQL, where: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${agentReleases} tr JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`tr.agent_id`, at)} JOIN ${memberTeams} tt ON tt.id = tp.team_id WHERE tr.id = sessions.agent_release_id AND ${where})`;
 
+/** The names of the teams the session was opened to; null without an agent. */
+export const openedToTeamNames = () =>
+  sql<
+    string[] | null
+  >`(SELECT CASE WHEN tp.ended_at = 'infinity' THEN ${insideTeamNames(sql`tp.agent_id`, sql`tp.team_id`)} ELSE jsonb_build_array(tt.name) END FROM ${agentReleases} tr JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`tr.agent_id`, openedToTeamAt)} JOIN ${memberTeams} tt ON tt.id = tp.team_id WHERE tr.id = sessions.agent_release_id AND tt.archived_at IS NULL)`;
+
 /**
  * The team the session was opened to is not deleted. Every workspace owner is
  * inside it then (`personInsideTeamAt`), and nobody is once it is.
@@ -58,6 +65,12 @@ const teamAt = (at: SQL, where: SQL): SQL =>
 export const openedToLiveTeam: SQL = teamAt(
   openedToTeamAt,
   sql`tt.archived_at IS NULL`,
+);
+
+/** The team the session was opened to manages its agent now. */
+export const openedToPresentTeam: SQL = teamAt(
+  openedToTeamAt,
+  sql`tp.ended_at = 'infinity'`,
 );
 
 /**
@@ -68,33 +81,19 @@ export async function openedToTeam(
   tx: Database,
   sessionId: string,
   agentId: string,
-): Promise<{ id: string; present: boolean; holdsUnassigned: boolean } | null> {
-  const [team] = rowsOf<{ id: string; present: boolean; holds: boolean }>(
+): Promise<{ id: string; present: boolean } | null> {
+  const [team] = rowsOf<{ id: string; present: boolean }>(
     await tx.execute(sql`
-      SELECT tt.id, tp.ended_at = 'infinity' AS present, tt.holds_unassigned AS holds
+      SELECT tp.team_id AS id, tp.ended_at = 'infinity' AS present
       FROM sessions
       JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`${agentId}`, openedToTeamAt)}
-      JOIN ${memberTeams} tt ON tt.id = tp.team_id
       WHERE sessions.id = ${sessionId}`),
   );
-  return team === undefined
-    ? null
-    : { id: team.id, present: team.present, holdsUnassigned: team.holds };
+  return team ?? null;
 }
 
-/**
- * No team limits who sees the session as the team's: it has no agent, or the
- * holding team of migration 0243 has it, whose agents stay as visible as when
- * they had none. `ofThousands` as in sessionVisibleTo.
- */
-export function openToWorkspace(ofThousands = false): SQL {
-  const held = teamAt(openedToTeamAt, sql`tt.holds_unassigned`);
-  return sql`(sessions.agent_release_id IS NULL OR ${
-    ofThousands
-      ? sql`(sessions.agent_release_id IN (SELECT hr.id FROM ${memberTeams} ht JOIN ${agentTeamPeriods} hp ON hp.team_id = ht.id JOIN ${agentReleases} hr ON hr.agent_id = hp.agent_id WHERE ht.holds_unassigned) AND ${held})`
-      : held
-  })`;
-}
+/** No team limits who sees the session as the team's: it has no agent. */
+export const openToWorkspace: SQL = sql`sessions.agent_release_id IS NULL`;
 
 /**
  * Whether `userId` is inside the team of the period `tp`: of the present one,
@@ -106,7 +105,7 @@ const insidePeriod = (
   workspaceId: SQL,
   userId: string | SQLWrapper,
 ): SQL =>
-  sql`(CASE WHEN tp.ended_at = 'infinity' THEN ${insideAgent(db, workspaceId, userId, sql`tp.agent_id`)} ELSE ${liveMember(db, workspaceId, userId)} AND (${workspaceManager(db, workspaceId, userId)} OR EXISTS (SELECT 1 FROM ${memberTeamMembers} tm WHERE tm.team_id = tp.team_id AND tm.user_id = ${userId} AND tm.removed_at IS NULL)) END)`;
+  sql`(CASE WHEN tp.ended_at = 'infinity' THEN ${insideAgent(db, workspaceId, userId, sql`tp.agent_id`)} ELSE ${liveMember(db, workspaceId, userId)} AND (${workspaceAdmin(db, workspaceId, userId)} OR EXISTS (SELECT 1 FROM ${memberTeamMembers} tm WHERE tm.team_id = tp.team_id AND tm.user_id = ${userId} AND tm.removed_at IS NULL)) END)`;
 
 /** `UsageReader.agentSpans`. */
 export async function agentSpans(

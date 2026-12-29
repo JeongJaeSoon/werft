@@ -25,7 +25,7 @@ let client: PGlite;
 let db: Database;
 let world: Awaited<ReturnType<typeof dmTalkWorld>>;
 let dm: Awaited<ReturnType<typeof world.person>>;
-let admin: SessionViewer;
+let owner: SessionViewer;
 const agentId = randomUUID();
 const period = { since: new Date(Date.now() - 86_400_000) };
 
@@ -96,8 +96,8 @@ beforeAll(async () => {
     "secret.example.com",
     "of the assistant",
   );
-  const userId = idOf(await person(db, workspaceId, "admin"));
-  admin = {
+  const userId = idOf(await person(db, workspaceId, "owner"));
+  owner = {
     userId,
     apiKeyId: null,
     agentIds: [agentId, world.agentId],
@@ -137,7 +137,7 @@ test("the lists of addresses reached and refused name none of the assistant's", 
   }
   const asked = await accesses.requests({
     workspaceId,
-    viewer: admin,
+    viewer: owner,
     limit: 10,
   });
   expect(asked?.items).toEqual([]);
@@ -152,8 +152,8 @@ test("the usage screen names a session of the assistant to its person alone", as
     (
       await usage.usageSessions(of, { period, limit: 10, ownerId, viewer })
     ).sessions.map(({ title }) => title);
-  expect(await told(admin)).toEqual([]);
-  expect((await told({ ...admin, userId: dm.userId })).sort()).toEqual([
+  expect(await told(owner)).toEqual([]);
+  expect((await told({ ...owner, userId: dm.userId })).sort()).toEqual([
     "of an agent",
     "of the assistant",
   ]);

@@ -1205,7 +1205,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     // for differ between the recorded answer and every other.
     const sent = await Promise.all(
       bodies.map(async (body, index) => {
-        const by = await person(db, owner.ownerId, "admin");
+        const by = await person(db, owner.ownerId, "owner");
         const surface = { kind: index === 0 ? "api" : "web" } as const;
         return { body, by: { ...by, subject: { ...by.subject, surface } } };
       }),

@@ -43,7 +43,7 @@ const uncounted = async (): Promise<never> => {
 
 const authorization = () =>
   createAuthorizationPolicy({
-    agents: { agentOf: async () => null, isAdmin: async () => false },
+    agents: { agentOf: async () => null, relationTo: async () => null },
     decisions: { record: async () => {} },
   });
 
@@ -53,8 +53,8 @@ const signInAdmin = () =>
       kind: "user",
       id: "019a0000-0000-7000-8000-0000000000c1",
       workspace_id: WORKSPACE,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     crypto.randomUUID(),

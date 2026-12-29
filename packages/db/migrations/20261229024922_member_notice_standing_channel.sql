@@ -1,0 +1,1 @@
+ALTER TABLE "slack_member_notices" ADD COLUMN "standing_channel_id" text;

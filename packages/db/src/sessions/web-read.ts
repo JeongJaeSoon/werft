@@ -42,6 +42,7 @@ async function readerOf(db: Database, caller: WebReadCaller) {
       ownerId: sessions.ownerId,
       lastTurn: lastHandedTurn(sessions.id, attempts.id),
       sourceDeletedAt: sessions.sourceDeletedAt,
+      stopAskedAt: attempts.stopAskedAt,
       publicWebRead: publicWebReadOf(
         sessions.workspaceId,
         agentIdOfRelease(sessions.agentReleaseId),

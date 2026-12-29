@@ -61,6 +61,8 @@ export {
   ChatList,
   ChatMessage,
   type ChatMessageProps,
+  ChatNotice,
+  type ChatNoticeProps,
   type ChatSide,
   ChatToolGroup,
   type ChatToolGroupProps,
@@ -134,6 +136,7 @@ export {
   type FilterMenuOption,
   type FilterMenuProps,
 } from "./filter-menu.tsx";
+export { Fold, type FoldProps } from "./fold.tsx";
 export { FormActions } from "./form-actions.tsx";
 export {
   IconTile,
@@ -199,12 +202,15 @@ export {
   type RequestCardProps,
 } from "./request-card.tsx";
 export {
+  REQUEST_ANSWER_LINK,
   RequestAnswer,
   RequestAnswers,
   RequestCommand,
   RequestLine,
   type RequestLineProps,
   RequestMark,
+  RequestNotice,
+  type RequestNoticeProps,
   RequestPages,
   RequestSplitAnswer,
 } from "./request-row.tsx";

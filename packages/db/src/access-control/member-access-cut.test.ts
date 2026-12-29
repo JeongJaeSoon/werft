@@ -61,7 +61,7 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const member = await person(db, ws, "member");
     const sessionId = await sessionOf(ws, member, "private");
     return { ws, admin, member, sessionId };
@@ -666,7 +666,7 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     expect(await listed(firstAgent, other)).toBeNull();
   });
 
-  test("the package's member store disconnects the workspace MCP servers the person connected", async () => {
+  test("the package's member store deletes the person's own MCP connection and keeps the workspace's they made", async () => {
     const w = await world();
     const serverId = randomUUID();
     await db.insert(workspaceMcpServers).values({
@@ -676,13 +676,16 @@ describe("what ends with a person's access ends in the transaction that cuts it"
       url: "https://mcp.example.invalid/",
       authKind: "bearer",
     });
-    await db.insert(workspaceMcpConnections).values({
-      serverId,
-      subject: "workspace",
-      state: "active",
-      connectedByUserId: idOf(w.member),
-      connectedAt: new Date(),
-    });
+    await db.insert(workspaceMcpConnections).values(
+      ["workspace", `user:${idOf(w.member)}`].map((subject) => ({
+        serverId,
+        subject,
+        authKind: subject === "workspace" ? null : ("bearer" as const),
+        state: "active" as const,
+        connectedByUserId: idOf(w.member),
+        connectedAt: new Date(),
+      })),
+    );
     const result = await createPostgresMemberStore(db).setAccess({
       decision: allowFor(acting(w.admin)),
       actor: acting(w.admin),
@@ -693,18 +696,22 @@ describe("what ends with a person's access ends in the transaction that cuts it"
       receiptId: randomUUID(),
     });
     expect(result.outcome).toBe("changed");
-    const [connection] = await db
+    const connections = await db
       .select({
+        subject: workspaceMcpConnections.subject,
         state: workspaceMcpConnections.state,
         connectedByUserId: workspaceMcpConnections.connectedByUserId,
         generation: workspaceMcpConnections.generation,
       })
       .from(workspaceMcpConnections)
       .where(eq(workspaceMcpConnections.serverId, serverId));
-    expect(connection).toEqual({
-      state: "none",
-      connectedByUserId: null,
-      generation: 1,
-    });
+    expect(connections).toEqual([
+      {
+        subject: "workspace",
+        state: "active",
+        connectedByUserId: idOf(w.member),
+        generation: 0,
+      },
+    ]);
   });
 });

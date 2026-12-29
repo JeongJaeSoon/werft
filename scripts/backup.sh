@@ -122,6 +122,10 @@ PG_USER="$(container_env "$PROJECT" postgres POSTGRES_USER)"
 PG_DB="$(container_env "$PROJECT" postgres POSTGRES_DB)"
 DUMP_AT="$(psql_in "$PROJECT" -Atc "SELECT clock_timestamp()")"
 compose "$PROJECT" exec -T postgres pg_dump --no-owner --no-privileges -U "$PG_USER" "$PG_DB" > "$DEST/db.sql"
+# A dump cut short can still exit 0; only this line, near the end, says pg_dump
+# finished. -c reads all of tail's output, so pipefail sees no broken pipe.
+tail -n 10 "$DEST/db.sql" | grep -cxF -- '-- PostgreSQL database dump complete' >/dev/null \
+  || die "db.sql is incomplete: pg_dump did not reach its end; back up again"
 log "backup: db.sql $(wc -c < "$DEST/db.sql" | tr -d ' ') bytes"
 
 # Applied migrations as the journal recorded them, for the schema check.

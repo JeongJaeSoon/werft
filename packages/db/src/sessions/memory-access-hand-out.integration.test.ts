@@ -55,11 +55,7 @@ import {
   turns,
 } from "../schema.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "../testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -323,18 +319,12 @@ async function relieved<W extends Awaited<ReturnType<typeof memberSession>>>(
   gateway: WorkerGateway,
   worker: W,
 ): Promise<W> {
-  let next = await gateway.nextInput(worker.principal, worker.scope);
-  // Asked to go for someone who may not ask any more, and let go if it has
-  // heard so and stays.
-  if (next.stop_background_for === "worker_change") {
-    expect(next.input).toBeNull();
-    await db
-      .update(attempts)
-      .set({ stopAskedAt: new Date(0) })
-      .where(eq(attempts.id, worker.scope.attempt_id));
-    next = await gateway.nextInput(worker.principal, worker.scope);
-  }
-  expect(next).toMatchObject({ input: null, draining: true });
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  expect(next.input).toBeNull();
+  // Told to go for someone who may not ask any more, or for the memory.
+  expect(
+    next.draining === true || next.stop_background_for === "worker_change",
+  ).toBe(true);
   await gateway.release(worker.principal, {
     ...worker.scope,
     reason: "Another worker takes the next turn",
@@ -565,7 +555,7 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     await db.insert(schema.memberships).values({
       workspaceId: worker.workspaceId,
       userId: adminId,
-      role: "admin",
+      role: "owner",
     });
     const setCeiling = (access: MemoryAccess) =>
       createPostgresMemoryAccessStore(db).setCeiling({
@@ -1529,12 +1519,6 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       reads: EVERYONE,
       writes: null,
     },
-    {
-      where: "a session the whole workspace sees",
-      set: (w) => holdFixtureTeam(db, w.workspaceId),
-      reads: EVERYONE,
-      writes: "everyone",
-    },
     // In Slack: the asker is always one of the managing team.
     {
       where: "a public channel of members",
@@ -2451,7 +2435,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       await turnAskedBy(
         worker.sessionId,
         2,
-        onTheWeb(idOf(await person(db, worker.workspaceId, "admin"))),
+        onTheWeb(idOf(await person(db, worker.workspaceId, "owner"))),
       );
       const seeded = await everyFolder(worker, "C0NONE");
       const written = await allRevisions();

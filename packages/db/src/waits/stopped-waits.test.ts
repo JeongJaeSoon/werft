@@ -195,7 +195,7 @@ test("a stop of an agent the asker may no longer use is told without its name or
 test("only the person who asked is told, in their workspace and of a session they still see", async () => {
   const id = await waitOn(1);
   await hold(id, "same_failure");
-  const admin = await person(db, world.workspaceId, "admin");
+  const admin = await person(db, world.workspaceId, "owner");
   expect(await ids(admin)).toEqual([]);
   const other = randomUUID() as WorkspaceId;
   expect(await ids(world.asker, { workspaceId: other })).toEqual([]);
@@ -243,7 +243,7 @@ test("a wait whose session has a Slack thread is told there and not here, a mute
 test("opening it takes it out, for the person who asked alone; a later stop lists it again", async () => {
   const id = await waitOn(1);
   await hold(id, "budget");
-  const admin = await person(db, world.workspaceId, "admin");
+  const admin = await person(db, world.workspaceId, "owner");
   expect(await see(id, admin)).toBe(false);
   expect(await see(id, world.asker, randomUUID() as WorkspaceId)).toBe(false);
   expect(await see(randomUUID() as WaitId)).toBe(false);

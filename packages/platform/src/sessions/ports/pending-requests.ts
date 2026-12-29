@@ -1,6 +1,7 @@
 import {
   type AuthorizationSubject,
   type BoundaryStopReason,
+  type ClassifierLimit,
   type DeciderKey,
   type McpConfirmView,
   type ParkDeclinedRequest,
@@ -202,6 +203,8 @@ export type AskedRequest =
       classifier?: PermissionClassifier;
       /** It is allowed only where all of its input is shown. */
       readWhole?: true;
+      /** The engine's notice in `classifier.reason`, where the run knew it. */
+      classifierLimit?: ClassifierLimit;
       /** The MCP server itself asks about the call, with its own options. */
       confirm?: McpConfirmView;
       expiresAt: string;

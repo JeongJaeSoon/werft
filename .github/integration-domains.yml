@@ -90,6 +90,7 @@ domains:
       - infra/datadog/conf.d/postgres.d/conf.yaml
       - scripts/regen-only-check.ts
       - tests/fixtures/golden/db/
+      - tests/fixtures/golden/decisions/
     shards: 4
     weights:
       packages/db/src/surface/answer-resumes.test.ts: 312
@@ -277,6 +278,7 @@ domains:
       - tests/session-turn-clock.
       - tests/tool-call-audit.
       - tests/turn-trace-context.
+      - tests/unsaved-worker-change.
   # Slack and the contracts, clients and web apps that consume the API.
   # PostgreSQL only: no file here reads object storage, and LocalStack
   # took 30-39s to get ready for nothing. A file that comes to need it
@@ -315,6 +317,7 @@ domains:
       - apps/web/src/phone-windows.test.ts
       - apps/web/src/routes/workspace-shell-split.test.tsx
       - packages/adapters/chat/slack/src/slack-agent-sender.test.ts
+      - packages/adapters/chat/slack/src/slack-notice-over.test.ts
       - packages/client/src/boundary.test.ts
       - packages/core/src/boundary.test.ts
       - packages/core/src/schemas/schemas.test.ts
@@ -396,6 +399,7 @@ domains:
       - docs/api/
       - docs/openapi.json
       - infra/
+      - scripts/backup.sh
       - scripts/d2-gate/
       - scripts/dev/
       - scripts/image-packages.
@@ -584,6 +588,7 @@ domains:
       - tests/execution-backend-env.
       - tests/workspace-storage-declaration.
       - tests/fetch-pinned.
+      - tests/forgotten-addresses.
       - tests/ci-issue-scripts.
       - tests/integration-jobs.
       - tests/seat-load.
@@ -800,7 +805,8 @@ domains:
       - tests/message-keys.
       - tests/module-load.
       - tests/module-map.
-      - tests/no-owner-role.
+      - tests/no-former-role-names.
+      - tests/no-permission-groups.
       - tests/old-menu-names.
       - tests/package-security-tables.
       - tests/package-tests-stay-in-package.
@@ -832,4 +838,5 @@ domains:
       - tests/upgrade-notes.
       - tests/viewing-decisions.
       - tests/web-address-readers.
+      - tests/web-permission-words.
       - tests/wire-values.

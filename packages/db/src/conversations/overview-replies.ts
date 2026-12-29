@@ -2,9 +2,9 @@ import type { ConversationReply } from "@werft-ai/contracts";
 import type { OverviewReader, OverviewStore } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
-  administersAsLiveMember,
   conversationSeenBy,
   namedPeople,
+  staffsAgent,
 } from "../access-control/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -25,7 +25,7 @@ const answered = (db: Database, reader: OverviewReader): SQL => sql`
   AND ct.decision = 'reply'
   AND NOT ${topicIdHidden(sql`ct.topic_id`)}
   AND ${conversationSeenBy(reader.conversationViewer, sql`c`)}
-  ${reader.everyAgent ? sql`` : sql`AND ${administersAsLiveMember(db, reader.workspaceId, reader.userId, sql`ct.agent_id`)}`}`;
+  ${reader.everyAgent ? sql`` : sql`AND ${staffsAgent(db, reader.workspaceId, reader.userId, sql`ct.agent_id`)}`}`;
 
 const FROM_TURNS = sql`FROM conversation_turns ct
   JOIN conversations c ON c.id = ct.conversation_id`;

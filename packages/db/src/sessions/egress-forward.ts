@@ -454,6 +454,7 @@ export function createPostgresEgressForwardRead(
           binding: workerCredentials.binding,
           lastTurn: lastHandedTurn(sessions.id, attempts.id),
           sourceDeletedAt: sessions.sourceDeletedAt,
+          stopAskedAt: attempts.stopAskedAt,
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -481,11 +482,12 @@ export function createPostgresEgressForwardRead(
         )
         .orderBy(desc(turns.id))
         .limit(1);
-      const { lastTurn, sourceDeletedAt, ...whose } = token;
+      const { lastTurn, sourceDeletedAt, stopAskedAt, ...whose } = token;
+      const of = { lastTurn, sourceDeletedAt, stopAskedAt };
       return {
         ...whose,
         turnSequence: turn?.sequence ?? null,
-        stopped: egressStopped("forward", { lastTurn, sourceDeletedAt }),
+        stopped: egressStopped("forward", of),
       };
     },
 

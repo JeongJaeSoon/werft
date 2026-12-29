@@ -1,4 +1,5 @@
 import {
+  classifierLimitSchema,
   type PendingQuestion,
   type PendingRememberRule,
   type PendingRequest,
@@ -20,6 +21,7 @@ export type StoredPayload =
       classifier?: unknown;
       /** Allowed only where all of its input is shown; listed as it is. */
       read_whole?: true;
+      classifier_limit?: unknown;
       /** An MCP server asked about the call (`mcpConfirmOf`). */
       confirm?: unknown;
     }
@@ -52,6 +54,7 @@ export function publicPendingRequest(row: {
   const classifier = permissionClassifierSchema.safeParse(
     payload.classifier,
   ).data;
+  const limit = classifierLimitSchema.safeParse(payload.classifier_limit).data;
   const confirm = mcpConfirmOf(payload);
   const offer = rememberRuleSchema
     .array()
@@ -72,6 +75,8 @@ export function publicPendingRequest(row: {
     input: payload.input,
     ...(classifier === undefined ? {} : { classifier }),
     ...(payload.read_whole === true ? { read_whole: true as const } : {}),
+    ...(limit === undefined ? {} : { classifier_limit: limit }),
+
     ...(confirm === undefined ? {} : { confirm: mcpConfirmViewOf(confirm) }),
     ...(offer !== undefined && lasts ? { session_allow: offer } : {}),
   };

@@ -7,8 +7,10 @@ import {
   PendingAnswers,
   type RenderTalkLink,
   SessionDetail,
+  SharedRequests,
   ThreadLine,
   ThreadsHead,
+  useRequestView,
 } from "@werft-ai/react/blocks";
 import { Button, Link, PhoneHeaderButton, Skeleton } from "@werft-ai/ui";
 import { Lock, PanelRight } from "lucide-react";
@@ -217,13 +219,13 @@ function ThreadPlace({ thread }: { readonly thread: DmThread }) {
 }
 
 /**
- * What the threads ask the reader for, each with its thread, to stand on the
- * talk's composer; the open thread asks over its own. Null while none does.
+ * What the threads ask the reader for, each with its thread, in one card to
+ * stand on the talk's composer; the open thread asks over its own.
  */
 export function useThreadRequests(
   agentId: string,
   openThread: string | null,
-): ReactNode {
+): { readonly over: ReactNode; readonly asked: boolean } {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -242,39 +244,50 @@ export function useThreadRequests(
   });
   const asking = waiting.flatMap((one, at) => {
     const read = reads[at]?.data;
-    return read && read.items.length > 0 ? [{ ...one, read }] : [];
+    return read ? [{ ...one, read }] : [];
   });
-  if (asking.length === 0) return null;
-  // The latest first in the list: it stands next to the composer.
-  return [...asking]
-    .reverse()
-    .map(({ thread, session, read }, at) => (
-      <PendingAnswers
-        key={session.id}
-        layout="composer"
-        joined={at === asking.length - 1}
-        sessionId={session.id}
-        items={read.items}
-        answerable={read.answerable}
-        status={session.status}
-        continueIn={thread.slack_thread ? "thread" : "session"}
-        showEmpty={false}
-        unavailable={unavailable}
-        refusal={(error) => sessionRefusal(t, error)}
-        onAnswered={() => void talkChanged(queryClient, client, agentId)}
-        subject={
-          <ThreadLine
-            title={threadTitle(t, thread)}
-            renderLink={(link) => (
-              <RouterLink
-                to="/dm/$agentId"
-                params={{ agentId }}
-                search={{ topic: thread.id }}
-                {...link}
-              />
-            )}
-          />
-        }
-      />
-    ));
+  // The one that has waited longest first, whichever thread it is in.
+  const view = useRequestView(
+    asking
+      .flatMap(({ read }) => read.items)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+      .map(({ request_id }) => request_id),
+  );
+  return {
+    asked: view.id !== undefined,
+    over:
+      asking.length === 0 ? null : (
+        <SharedRequests view={view}>
+          {asking.map(({ thread, session, read }) => (
+            <PendingAnswers
+              key={session.id}
+              layout="composer"
+              among={view}
+              sessionId={session.id}
+              items={read.items}
+              answerable={read.answerable}
+              status={session.status}
+              continueIn={thread.slack_thread ? "thread" : "session"}
+              showEmpty={false}
+              unavailable={unavailable}
+              refusal={(error) => sessionRefusal(t, error)}
+              onAnswered={() => void talkChanged(queryClient, client, agentId)}
+              subject={
+                <ThreadLine
+                  title={threadTitle(t, thread)}
+                  renderLink={(link) => (
+                    <RouterLink
+                      to="/dm/$agentId"
+                      params={{ agentId }}
+                      search={{ topic: thread.id }}
+                      {...link}
+                    />
+                  )}
+                />
+              }
+            />
+          ))}
+        </SharedRequests>
+      ),
+  };
 }

@@ -10,10 +10,9 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { agentUsable } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
-import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import { agentUsable, insideAgent } from "./access-control/relations.ts";
 import {
   lockPreviewManager,
   lockRequester,
@@ -43,11 +42,7 @@ import {
 } from "./schema.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "./testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -187,8 +182,8 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
-    const wsAdmin = await person(ws, "admin");
+    const owner = await person(ws, "owner");
+    const wsAdmin = await person(ws, "owner");
     const directAdmin = await person(ws);
     const lead = await person(ws);
     const managingMember = await person(ws);
@@ -197,7 +192,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     const managingTeamId = await team(owner, [lead, managingMember]);
     await db
       .update(memberTeamMembers)
-      .set({ role: "lead" })
+      .set({ role: "manager" })
       .where(
         and(
           eq(memberTeamMembers.teamId, managingTeamId),
@@ -224,11 +219,10 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
   type World = Awaited<ReturnType<typeof world>>;
 
   // Someone inside an agent who does not administer it: a plain member of the
-  // holding team, on an agent that team manages.
-  async function heldAgent(ws: string) {
+  // team that manages it.
+  async function agentWithInsider(ws: string) {
     const insider = await person(ws);
-    await joinFixtureTeam(db, ws, idOf(insider));
-    await holdFixtureTeam(db, ws);
+    await joinFixtureTeam(db, ws, idOf(insider), "member");
     return { insider, ...(await agent(ws)) };
   }
 
@@ -266,11 +260,18 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
             ),
           )
       ).length === 1;
-    const inside = await createDatabaseAgentAuthority(db).isInside?.(
-      w.ws,
-      w.agentId,
-      userId,
-    );
+    const inside =
+      (
+        await db
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.id, w.agentId),
+              insideAgent(db, w.ws, userId, agents.id),
+            ),
+          )
+      ).length === 1;
     const listed = (
       await createPostgresAgentStore(db).list(w.ws, { limit: 50 }, { userId })
     ).items.some((item) => item.id === w.agentId);
@@ -288,7 +289,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     return {
       usage: decision.allowed,
       predicate,
-      inside: inside === true,
+      inside,
       listed,
       locked,
     };
@@ -353,7 +354,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       allowed: true,
       basis: "agent_key",
       teamId: null,
-      relation: "inside",
+      relation: "team_member",
     });
     const unbound = await usageOf(db, {
       workspaceId: w.ws,
@@ -477,9 +478,9 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
   test("only a person who manages the agent starts and feeds its preview, judged again at every input", async () => {
     const w = await world();
     await publish(w.agentId, w.releaseId);
-    const held = await heldAgent(w.ws);
-    await publish(held.agentId, held.releaseId);
-    expect((await startPreview(held.insider, held.releaseId)).outcome).toBe(
+    const other = await agentWithInsider(w.ws);
+    await publish(other.agentId, other.releaseId);
+    expect((await startPreview(other.insider, other.releaseId)).outcome).toBe(
       "preview_refused",
     );
 

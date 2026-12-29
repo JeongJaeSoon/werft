@@ -28,6 +28,7 @@ import { sessionVisibleTo } from "../access-control/index.ts";
 import { encodeMicrosCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { storedReason } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
@@ -421,7 +422,7 @@ describe("a DM topic's messages", () => {
     const allowed = [...(check?.def ?? "").matchAll(/'([a-z_]+)'::text/g)].map(
       (match) => match[1],
     );
-    expect([...allowed].sort()).toEqual([...kept].sort());
+    expect([...allowed].sort()).toEqual(kept.map(storedReason).sort());
     for (const reason of ["can_start", "dm_turned_off"]) {
       const refused = await client
         .query(
@@ -1379,8 +1380,7 @@ describe("the DM read service on these rows", () => {
       },
       agents: {
         agentOf: async () => null,
-        isAdmin: async () => false,
-        isInside: async () => false,
+        relationTo: async () => null,
         usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
       },
       conversations: createPostgresConversationAccess(db, {

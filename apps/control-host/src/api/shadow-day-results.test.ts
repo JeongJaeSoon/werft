@@ -24,10 +24,10 @@ const people = {
   admin: randomUUID(),
   adminOfA: randomUUID(),
   teamMember: randomUUID(),
-  holdingMember: randomUUID(),
+  memberOfC: randomUUID(),
   stranger: randomUUID(),
 };
-const agentIds = { a: "", b: "", held: "" };
+const agentIds = { a: "", b: "", c: "" };
 const INSTALL = randomUUID();
 const NOW = new Date();
 const DAY_MS = 86_400_000;
@@ -63,7 +63,7 @@ const adminKey = (): Caller =>
       id: randomUUID(),
       owner_id: workspaceId,
       workspace_id: workspaceId,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "api" },
     randomUUID(),
@@ -166,28 +166,28 @@ beforeAll(async () => {
     "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
     [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
   );
-  await person(people.admin, "admin");
+  await person(people.admin, "owner");
   await person(people.adminOfA, "member");
   await person(people.teamMember, "member");
-  await person(people.holdingMember, "member");
+  await person(people.memberOfC, "member");
   await person(people.stranger, "member");
   const team = await fixtureTeam(db, workspaceId);
   await client.query(
-    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
     [randomUUID(), workspaceId, team, people.teamMember],
   );
-  const holding = randomUUID();
+  const teamOfC = randomUUID();
   await client.query(
-    "INSERT INTO member_teams (id, workspace_id, name, holds_unassigned) VALUES ($1, $2, 'holding', true)",
-    [holding, workspaceId],
+    "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'of c')",
+    [teamOfC, workspaceId],
   );
   await client.query(
-    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
-    [randomUUID(), workspaceId, holding, people.holdingMember],
+    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'member')",
+    [randomUUID(), workspaceId, teamOfC, people.memberOfC],
   );
   // Agent A is administered by `adminOfA` and managed by the fixture team;
-  // B is administered by no one live and managed by it too; the third is
-  // managed by the holding team.
+  // B is administered by no one live and managed by it too; C has a team of
+  // its own.
   agentIds.a = await fixtureAgent(
     db,
     {
@@ -206,12 +206,12 @@ beforeAll(async () => {
     slug: "b",
     name: "B",
   });
-  agentIds.held = await fixtureAgent(db, {
+  agentIds.c = await fixtureAgent(db, {
     id: randomUUID(),
     workspaceId,
-    managingTeamId: holding,
-    slug: "held",
-    name: "Held",
+    managingTeamId: teamOfC,
+    slug: "c",
+    name: "C",
   });
   // The people and agents are real; the judgments and bindings the tests add
   // are only the rows the store reads, so their foreign keys are not checked.
@@ -242,22 +242,18 @@ const namesFor = async (caller: Caller) =>
   (await service.list(caller)).items.map((item) => item.name);
 
 describe("whose first-day results a person reads", () => {
-  test("a workspace owner reads every agent's, an agent's manager and the managing team's member read their agents', and a member of a holding team or of no team reads none", async () => {
+  test("a workspace owner reads every agent's, an agent's manager and its managing team's managers read their agents', and a team's plain member or a member of no team reads none", async () => {
     await dayOf(agentIds.a, 1_000, "", "A");
     await dayOf(agentIds.b, 2_000, "", "B");
-    await dayOf(agentIds.held, 3_000, "", "Held");
+    await dayOf(agentIds.c, 3_000, "", "C");
 
-    expect(await namesFor(web(people.admin, "admin"))).toEqual([
-      "A",
-      "B",
-      "Held",
-    ]);
+    expect(await namesFor(web(people.admin, "owner"))).toEqual(["A", "B", "C"]);
     expect(await namesFor(web(people.adminOfA, "member"))).toEqual(["A"]);
     expect(await namesFor(web(people.teamMember, "member"))).toEqual([
       "A",
       "B",
     ]);
-    expect(await namesFor(web(people.holdingMember, "member"))).toEqual([]);
+    expect(await namesFor(web(people.memberOfC, "member"))).toEqual([]);
     expect(await namesFor(web(people.stranger, "member"))).toEqual([]);
   });
 
@@ -273,12 +269,12 @@ describe("whose first-day results a person reads", () => {
   test("an agent whose speaking first a person turned off is left out", async () => {
     await dayOf(agentIds.a, 1_000, "", "A");
     await dayOf(agentIds.b, 2_000, "", "B");
-    await dayOf(agentIds.held, 3_000, "", "Held");
+    await dayOf(agentIds.c, 3_000, "", "C");
     await client.query(
       "UPDATE agents SET proactive_enabled = false WHERE id = $1",
       [agentIds.a],
     );
-    expect(await namesFor(web(people.admin, "admin"))).toEqual(["B", "Held"]);
+    expect(await namesFor(web(people.admin, "owner"))).toEqual(["B", "C"]);
   });
 
   test("four agents with a result list three, the latest end first", async () => {
@@ -291,12 +287,12 @@ describe("whose first-day results a person reads", () => {
     });
     await dayOf(agentIds.a, 4_000, "", "A");
     await dayOf(agentIds.b, 1_000, "", "B");
-    await dayOf(agentIds.held, 3_000, "", "Held");
+    await dayOf(agentIds.c, 3_000, "", "C");
     await dayOf(extra, 2_000, "", "Extra");
-    expect(await namesFor(web(people.admin, "admin"))).toEqual([
+    expect(await namesFor(web(people.admin, "owner"))).toEqual([
       "B",
       "Extra",
-      "Held",
+      "C",
     ]);
     await client.query(
       "UPDATE agents SET shadow_day_ended_at = NULL WHERE id = $1",
@@ -344,7 +340,7 @@ describe("what a result says", () => {
     await speak(agentIds.a, "C0UNBOUND", "1766380380.000100", 2);
     await speak(agentIds.a, "C0OPEN", "1766380440.000100", 3);
     const shown = async () => {
-      const { items } = await service.list(web(people.admin, "admin"));
+      const { items } = await service.list(web(people.admin, "owner"));
       const item = items.find((each) => each.agent_id === agentIds.a);
       return [item?.judged, item?.examples.map((e) => e.channel_id)];
     };

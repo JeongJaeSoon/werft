@@ -27,6 +27,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type Caller,
+  callerFor,
   createAuthorizationPolicy,
   type EgressPurpose,
   THREAD_POST_TOOL,
@@ -63,7 +64,6 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,
-  agentAdminTeams,
   agentIdentities,
   agentUsage,
   apiKeys,
@@ -74,7 +74,6 @@ import {
   linkedAccounts,
   memberships,
   memberTeamMembers,
-  memberTeams,
   pendingRequests,
   receipts,
   sessionCleanups,
@@ -119,11 +118,7 @@ import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { createPostgresSurfaceBindingStore } from "./surface/surface-bindings.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "./testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import {
   checkpointOf,
   deliverTurn,
@@ -175,7 +170,10 @@ type World = {
   team: string;
 };
 
-/** An agent in Slack with a manager of its own, and the person who asks it. */
+/**
+ * An agent in Slack with a manager of its own, and the person who asks it, who
+ * is on none of its teams.
+ */
 async function world(): Promise<World> {
   const workspaceId = randomUUID();
   await db.execute(
@@ -185,8 +183,6 @@ async function world(): Promise<World> {
     await person(db, workspaceId, "member"),
     await person(db, workspaceId, "member"),
   ];
-  await joinFixtureTeam(db, workspaceId, idOf(requester));
-  await holdFixtureTeam(db, workspaceId);
   const agentId = await fixtureAgent(
     db,
     {
@@ -269,6 +265,22 @@ const leaves = (w: World, caller: Caller) =>
       ),
     );
 
+/** A key of the agent's that `creator` made; its id. */
+async function agentKey(w: World, creator: Caller): Promise<string> {
+  const id = randomUUID();
+  await db.insert(apiKeys).values({
+    id,
+    keyHash: Buffer.from(randomUUID()),
+    ownerId: w.workspaceId,
+    workspaceId: w.workspaceId,
+    kind: "agent",
+    scopes: ["sessions:write"],
+    agentId: w.agentId,
+    createdByUserId: idOf(creator),
+  });
+  return id;
+}
+
 type Working = World & {
   sessionId: SessionId;
   executionId: string;
@@ -284,6 +296,8 @@ type Working = World & {
   take: () => Promise<Working>;
   /** The worker ends the turn on a request that expired. */
   expire: () => Promise<void>;
+  /** The worker goes with its server, which shuts down. */
+  shutDown: () => Promise<void>;
 };
 
 /** A session of the requester whose worker is in its first turn. */
@@ -335,6 +349,13 @@ async function inTurn(
       await finalizeTurn(gateway, worker, sequence, null, status);
     },
     take: () => inTurn(w, sessionId, gateway, worker),
+    shutDown: async () => {
+      await gateway.release(worker.principal, {
+        ...worker.scope,
+        reason: "Received SIGTERM",
+        stop_kind: "drain",
+      });
+    },
     expire: async () => {
       await gateway.finalize(worker.principal, {
         ...worker.scope,
@@ -1181,7 +1202,7 @@ describe("who is told", () => {
   test("the agent's managers, for what a routine of it was doing", async () => {
     const w = await world();
     // A workspace's owner who does not administer the agent is not told.
-    const manager = await person(db, w.workspaceId, "admin");
+    const manager = await person(db, w.workspaceId, "owner");
     for (const one of [w.requester, w.admin, manager]) await linkSlack(w, one);
     const s = await working(w);
     await db
@@ -1260,7 +1281,7 @@ describe("who is told", () => {
 
   test("the workspace's owners in the inbox alone, when the agent has no owner either", async () => {
     const w = await world();
-    const manager = await person(db, w.workspaceId, "admin");
+    const manager = await person(db, w.workspaceId, "owner");
     await linkSlack(w, manager);
     const s = await working(w);
     await narrow(s);
@@ -1282,7 +1303,7 @@ describe("who is told", () => {
       },
     ]);
     // A workspace keeps an owner: another, so this one can stop being one.
-    await person(db, w.workspaceId, "admin");
+    await person(db, w.workspaceId, "owner");
     await db
       .update(memberships)
       .set({ role: "member" })
@@ -1432,14 +1453,20 @@ describe("who is told", () => {
     await leaves(w, w.requester);
     await pass();
     const [dm] = await dmsOf(w);
+    const next = await person(db, w.workspaceId, "member");
     await db.transaction(async (tx) => {
-      const teamId = randomUUID();
       const { workspaceId, agentId } = w;
       await tx
-        .insert(memberTeams)
-        .values({ id: teamId, workspaceId, name: `t-${teamId}` });
-      await tx.insert(agentAdminTeams).values({ workspaceId, agentId, teamId });
-      await tx.delete(agentAdmins).where(eq(agentAdmins.agentId, agentId));
+        .insert(agentAdmins)
+        .values({ workspaceId, agentId, userId: idOf(next) });
+      await tx
+        .delete(agentAdmins)
+        .where(
+          and(
+            eq(agentAdmins.agentId, agentId),
+            eq(agentAdmins.userId, idOf(w.admin)),
+          ),
+        );
     });
     const claimed = await createPostgresSlackOutboxStore(db).claim({
       limit: 100,
@@ -1465,10 +1492,6 @@ describe("who is told", () => {
       scope: "private",
     });
     await joinFixtureTeam(db, w.workspaceId, idOf(w.admin));
-    await db
-      .update(memberTeams)
-      .set({ holdsUnassigned: false })
-      .where(eq(memberTeams.workspaceId, w.workspaceId));
     await db
       .delete(memberTeamMembers)
       .where(eq(memberTeamMembers.userId, idOf(w.requester)));
@@ -1787,6 +1810,7 @@ describe("a turn its worker ended on a request that expired", () => {
       db,
       {
         tellNotSaved: () => Promise.reject(new Error("gives nothing up")),
+        tellSaveCause: () => Promise.reject(new Error("the cause is the same")),
         tellSavesFailing,
       },
       {
@@ -1800,17 +1824,7 @@ describe("a turn its worker ended on a request that expired", () => {
 
   /** The turn was asked with a key that `creator` made. */
   async function askedWithKey(s: Working, creator: Caller) {
-    const id = randomUUID();
-    await db.insert(apiKeys).values({
-      id,
-      keyHash: Buffer.from(randomUUID()),
-      ownerId: s.workspaceId,
-      workspaceId: s.workspaceId,
-      kind: "agent",
-      scopes: ["sessions:write"],
-      agentId: s.agentId,
-      createdByUserId: idOf(creator),
-    });
+    const id = await agentKey(s, creator);
     await db
       .update(turns)
       .set({ requesterKind: "api_key", requesterId: id })
@@ -1850,7 +1864,7 @@ describe("a turn its worker ended on a request that expired", () => {
     "that saves keep failing, in a session with no thread, is in the inbox of %s",
     async (_, as, before) => {
       const w = await world();
-      const manager = await person(db, w.workspaceId, "admin");
+      const manager = await person(db, w.workspaceId, "owner");
       const s = await working(w);
       await before(s);
       await savesFail(s, slackSessionThreadNotices.tellSavesFailing);
@@ -1984,7 +1998,7 @@ describe("a turn its worker ended on a request that expired", () => {
         .from(surfaceBindings)
         .where(eq(surfaceBindings.agentId, w.agentId));
       const channel = {
-        principal: await person(db, w.workspaceId, "admin"),
+        principal: await person(db, w.workspaceId, "owner"),
         workspaceId: w.workspaceId,
         agentId: w.agentId,
         bindingId: String(bound?.id),
@@ -2193,7 +2207,7 @@ describe("a turn its worker ended on a request that expired", () => {
 
   test("the workspace's owners are told in the inbox alone when the agent has no owner either", async () => {
     const w = await world();
-    const manager = await person(db, w.workspaceId, "admin");
+    const manager = await person(db, w.workspaceId, "owner");
     await linkSlack(w, manager);
     const s = await working(w);
     await calling(s);
@@ -2540,6 +2554,22 @@ describe("a session cut off after its last save", () => {
       expect(await wanted(s)).toBe(false);
     });
 
+    test("a push under way as its server shuts down: no turn runs until it is known", async () => {
+      const s = await savedOnce(await world());
+      const push = await pushOf(s);
+      await says(s, "third input");
+      await s.shutDown();
+      await cut(s);
+      await lose(push);
+      expect(await pass()).toBe(0);
+      expect(await stateOf(s)).toEqual(WAITS);
+      expect(await wanted(s)).toBe(false);
+      await answer(s, push, "done");
+      await pass();
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      expect((await nextWorker(s)).restored).toBe(0);
+    });
+
     test("until GitHub has the push: it goes on by itself, no one is told, and the push is not asked for again", async () => {
       const w = await world();
       await linkSlack(w, w.requester);
@@ -2696,10 +2726,22 @@ describe("a session cut off after its last save", () => {
       expect(await pass()).toBe(1);
       expect(await pass()).toBe(0);
       // A caller's key is no person, nor is what a wait or a routine sends.
+      const key = callerFor(
+        {
+          kind: "api_key",
+          id: await agentKey(w, w.requester),
+          owner_id: w.workspaceId,
+          workspace_id: w.workspaceId,
+          scopes: ["sessions:write"],
+        },
+        { kind: "api" },
+        randomUUID(),
+        { creatorId: null, agentId: w.agentId, kind: "agent" },
+      );
       const refused = await createSessionUnitOfWorkWithoutSurface(
         db,
       ).appendInputAtomic({
-        principal: { ownerId: s.workspaceId },
+        principal: key,
         sessionId: s.sessionId,
         idempotencyKey: randomUUID(),
         payloadHash: randomUUID(),

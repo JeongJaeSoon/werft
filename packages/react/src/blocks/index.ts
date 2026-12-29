@@ -9,6 +9,7 @@ export {
   RequestTitle,
 } from "./inbox-request.tsx";
 export { requestKeys } from "./request-keys.ts";
+export { SharedRequests, useRequestView } from "./request-view.tsx";
 export {
   type ApprovalLayout,
   PendingAnswers,

@@ -26,8 +26,6 @@ import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
 import { PersonName } from "./person-name.tsx";
 import { Rows, Value } from "./placeholders.tsx";
-import { lastMinutes, SEAT_SPAN_MINUTES } from "./queue-history.tsx";
-import type { QueueHistorySpan } from "./queue-history-messages.ts";
 import { RUNNING_NOW_MESSAGES } from "./running-now-messages.ts";
 import { UsageCard } from "./usage-card.tsx";
 import { UsageMeter } from "./usage-meter.tsx";
@@ -37,8 +35,6 @@ export interface QueueLineCardProps {
   readonly flow: ExecutionQueueFlow | undefined;
   /** `GET /v1/limits`; undefined while it is read, null when it could not be. */
   readonly limits: InstallationLimitsResponse | null | undefined;
-  /** The span the seats chart shows: the longest line is of the same one. */
-  readonly span: QueueHistorySpan;
   /** The host's link to the settings that say what gets a seat first. */
   readonly rulesLink?: ((label: string) => ReactNode) | undefined;
 }
@@ -46,34 +42,16 @@ export interface QueueLineCardProps {
 /** A small card's facts: the names as wide as the longest, the values beside them. */
 const FACTS = "grid-cols-[max-content_minmax(0,1fr)]";
 
-/** The line for a seat: how long it was and took. */
+/** The line for a seat over the last hour: how long it took, and what ended. */
 export function QueueLineCard({
   flow,
   limits,
-  span,
   rulesLink,
 }: QueueLineCardProps): JSX.Element {
   const { locale } = useWerft();
   const messages = RUNNING_NOW_MESSAGES[locale].line;
   const { format } = OPERATIONS_MESSAGES[locale];
   const basis = limits?.limits.execution_seats_basis;
-  const longest = () => {
-    if (!flow?.history) return messages.unrecorded;
-    const { from, minute_sec, sessions_in_line } = lastMinutes(
-      flow.history,
-      SEAT_SPAN_MINUTES[span],
-    );
-    const known = sessions_in_line.filter((value) => value !== null);
-    if (known.length === 0) return messages.unrecorded;
-    const peak = Math.max(...known);
-    if (peak === 0) return messages.none;
-    const at =
-      Date.parse(from) + sessions_in_line.indexOf(peak) * minute_sec * 1000;
-    return messages.longestAt(
-      format.count(peak),
-      format.clock(new Date(at).toISOString()),
-    );
-  };
   const wait = flow?.claim_wait_p95_ms ?? null;
   const ended = flow?.ended_turns ?? null;
   const shown = (loading: boolean, value: string) => (
@@ -86,10 +64,6 @@ export function QueueLineCard({
           variant="grid"
           className={FACTS}
           items={[
-            {
-              label: messages.longest,
-              value: shown(flow === undefined, longest()),
-            },
             {
               label: messages.wait,
               value: shown(
@@ -123,7 +97,7 @@ export function QueueLineCard({
           ]}
         />
         <Text as="p" variant="meta" className="m-0">
-          {messages.hour} {messages.note}
+          {messages.hour}
         </Text>
         {rulesLink?.(messages.rules)}
       </div>
@@ -153,8 +127,12 @@ export function SeatSessionsCard({
   return (
     <UsageCard
       card="seatSessions"
-      title={messages.title}
-      aside={<ItemCount count={sessions?.length} countLabel={undefined} />}
+      title={
+        <>
+          {messages.title}
+          <ItemCount count={sessions?.length} countLabel={undefined} />
+        </>
+      }
       // Always here: words that came and went would tell of a hidden session.
       note={messages.note}
     >
@@ -329,9 +307,12 @@ export function AgentsNowCard({
   return (
     <UsageCard
       card="agentsNow"
-      title={messages.title}
-      aside={<ItemCount count={agents?.length} countLabel={undefined} />}
-      note={counted ? messages.note : undefined}
+      title={
+        <>
+          {messages.title}
+          <ItemCount count={agents?.length} countLabel={undefined} />
+        </>
+      }
     >
       <TableContainer label={messages.title}>
         <Table compact stackOnPhone aria-busy={agents === undefined}>
@@ -368,10 +349,17 @@ export function AgentsNowCard({
                 return (
                   <TableRow key={agent?.id ?? (hidden ? "hidden" : "")}>
                     <TableCell
+                      // A count an older server does not send is said; a 0 is not.
                       summary={[
-                        `${messages.running} ${count(sessions?.running)}`,
-                        `${messages.waiting} ${count(sessions?.needs_input)}`,
-                        `${messages.idle} ${count(sessions?.idle)}`,
+                        ...(
+                          [
+                            [messages.running, sessions?.running],
+                            [messages.waiting, sessions?.needs_input],
+                            [messages.idle, sessions?.idle],
+                          ] as const
+                        )
+                          .filter(([, value]) => value !== 0)
+                          .map(([name, value]) => `${name} ${count(value)}`),
                         ...lines.map((wait) => `${wait.count} ${wait.words}`),
                       ].join(" · ")}
                     >

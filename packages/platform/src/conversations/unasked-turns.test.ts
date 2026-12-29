@@ -93,7 +93,7 @@ const judgeWith = (
   }),
   catchUp: async () => ({
     outcome: "not_caught_up",
-    reason: "no_active_release",
+    reason: "no_active_settings",
   }),
 });
 
@@ -647,7 +647,6 @@ describe("endMentionTurns with an unasked turn", () => {
           requesterRefused: async () => {},
           waitedPast: async () => [],
           latePast: async () => [],
-          takeLinesDown: async () => {},
         },
         answers: {
           ended: async (turnId) => {

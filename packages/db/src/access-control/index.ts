@@ -1,20 +1,5 @@
 export {
-  adminByManagingRole,
-  administers,
-  administersAsLiveMember,
-  agentNamedInSession,
-  agentsAdministeredBy,
-  agentsHiddenFrom,
-  agentsNamedInSessions,
-  agentUsable,
-  insideAgent,
-  liveMember,
-  ownerlessNow,
-  reachesBeforePublishNow,
-} from "./administers.ts";
-export {
   actorMayManage,
-  lockedAdministers,
   managingTeamAllowed,
 } from "./agent-admins.ts";
 export {
@@ -43,11 +28,13 @@ export {
 export { holdsRight, lockAgentKeyIssue } from "./api-keys.ts";
 export {
   agentAdminDmHolds,
+  agentAdminDmReaderHolds,
   approvalDmRecipientHolds,
   noticeRecipientHolds,
   repositoryNoticeFallback,
   userLocale,
 } from "./approval-wait-recipients.ts";
+export { approverCandidatePages } from "./approver-candidates.ts";
 export {
   authzDecisionsAuditSource,
   recordDecisionIn,
@@ -79,8 +66,13 @@ export {
   storedRequester,
 } from "./linked-slack-accounts.ts";
 export {
+  liveTeamsOf,
+  readAgentStanding,
+  relationColumns,
+} from "./locked-relations.ts";
+export {
   lockTeamsForRule,
-  teamKeepsAdmin,
+  teamHasManager,
 } from "./managing-team-keep-one.ts";
 export {
   hearsMemoryFolder,
@@ -120,6 +112,19 @@ export {
 export { callerKindOf, userKindNow } from "./person-kind.ts";
 export { namedLoginMethod } from "./primary-owner.ts";
 export { onceProven } from "./reauth.ts";
+export {
+  type AgentTeamNeed,
+  agentNamedInSession,
+  agentsHeldBy,
+  agentsHiddenFrom,
+  agentsNamedInSessions,
+  agentUsable,
+  hasAgentRelation,
+  insideAgent,
+  liveMember,
+  staffsAgent,
+  withoutManager,
+} from "./relations.ts";
 export { requestAuditOf } from "./request-audit.ts";
 export {
   keyReaches,
@@ -140,7 +145,6 @@ export {
 export { workspaces } from "./schema.ts";
 export {
   andOfGiver,
-  approverCandidatePages,
   behindPrivateChannel,
   channelsToAnswer,
   conversationVisibleTo,
@@ -169,6 +173,7 @@ export {
 export {
   agentSpans,
   openedToLiveTeam,
+  openedToPresentTeam,
   openedToTeam,
   openToWorkspace,
   partOf,
@@ -183,7 +188,7 @@ export {
 } from "./session-writer.ts";
 export { writeStartShare } from "./start-share.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
-export { namedPeople, userDisplayName } from "./user-names.ts";
+export { namedPeople, shownName, userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export {
   createPostgresSlackGuestSetting,

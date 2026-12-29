@@ -325,7 +325,7 @@ describe("the memory of a repository branch's config", () => {
 
   test("disabling a repository in the settings console clears only its configs and keeps its catalog row", async () => {
     const key = await workspace();
-    const admin = acting(await person(db, key.workspaceId, "admin"));
+    const admin = acting(await person(db, key.workspaceId, "owner"));
     await db
       .update(catalogRepositories)
       .set({ source: "console", authKind: "none" })

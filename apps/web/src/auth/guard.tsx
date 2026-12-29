@@ -19,7 +19,7 @@ import {
 
 /** The roles a member can be given; client.test.ts pins it to the contract. */
 export const WORKSPACE_ROLE_VALUES: readonly WorkspaceRole[] = [
-  "admin",
+  "owner",
   "member",
 ];
 
@@ -35,7 +35,7 @@ const OFFERED: MemberVerdict = { allowed: true };
 export function offeredActions(member: MemberRow): MemberActions {
   return (
     member.actions ?? {
-      change_role: { admin: OFFERED, member: OFFERED },
+      change_role: { owner: OFFERED, member: OFFERED },
       disable: OFFERED,
       enable: OFFERED,
     }
@@ -100,24 +100,26 @@ export function useScopeReason(
   const can = useCan(scope);
   const restricted = useRestricted(SCOPE_ACTIONS[scope]);
   if (can) return undefined;
-  return restricted
-    ? t("guard.restricted")
-    : t("guard.missingScope", { scope });
+  // Every member's role holds these scopes.
+  return t(restricted ? "guard.restricted" : "guard.only.member");
 }
 
 /**
  * Management powers the server checks by role, not by session scope: the
- * ones a screen withholds, each with words in the catalog (`permission.*`).
+ * ones a screen withholds.
  */
 export type ManagedPermission = Extract<
   AuthorizationAction,
   | "member.manage"
   | "team.manage"
+  | "team.members.manage"
+  | "team.channel.manage"
   | "agent.create"
   | "agent.manage"
+  | "agent.emergency_stop"
   | "agent.budget.manage"
-  | "agent.admin.manage"
-  | "agent.ownerless.manage"
+  | "agent.managers.manage"
+  | "agent.without_manager.assign"
   | "api_key.manage"
   | "api_key.manage_own"
   | "audit_retention.manage"
@@ -126,7 +128,6 @@ export type ManagedPermission = Extract<
   | "workspace.manage"
   | "installation.settings.manage"
   | "achievement_rule.manage"
-  | "session.control"
   | "account.link"
 >;
 
@@ -151,12 +152,51 @@ export function usePermissionReason(
   return t("guard.checking");
 }
 
-/** Powers no role holds by itself: only the workspace's primary owner. */
-const PRIMARY_OWNERS_OWN: ReadonlySet<ManagedPermission> = new Set([
-  "audit_retention.manage",
-  "login_method.manage",
-  "session_cleanup.manage",
-]);
+/**
+ * Who may do each, for the words of its refusal alone: whether a control is
+ * offered is the server's to say. tests/web-permission-words.test.ts holds it to
+ * the server's rules.
+ */
+export const WHO_MAY: Record<
+  ManagedPermission,
+  | "primaryOwner"
+  | "owner"
+  | "agentManager"
+  | "agentTeam"
+  | "teamManager"
+  | "team"
+  | "member"
+> = {
+  "member.manage": "owner",
+  "team.manage": "owner",
+  "team.members.manage": "teamManager",
+  "team.channel.manage": "team",
+  "agent.create": "member",
+  "agent.manage": "agentManager",
+  "agent.emergency_stop": "agentTeam",
+  "agent.budget.manage": "owner",
+  "agent.managers.manage": "agentManager",
+  "agent.without_manager.assign": "owner",
+  "api_key.manage": "agentManager",
+  "api_key.manage_own": "member",
+  "audit_retention.manage": "primaryOwner",
+  "login_method.manage": "primaryOwner",
+  "session_cleanup.manage": "primaryOwner",
+  "workspace.manage": "owner",
+  "installation.settings.manage": "owner",
+  "achievement_rule.manage": "owner",
+  "account.link": "member",
+};
+
+const ONLY = {
+  primaryOwner: "guard.only.primaryOwner",
+  owner: "guard.only.owner",
+  agentTeam: "guard.only.agentTeam",
+  agentManager: "guard.only.agentManager",
+  teamManager: "guard.only.teamManager",
+  team: "guard.only.team",
+  member: "guard.only.member",
+} as const satisfies Record<(typeof WHO_MAY)[ManagedPermission], string>;
 
 /** Why a control is locked for this person, from what /v1/auth/me says. */
 export function useWithheldReason(
@@ -174,17 +214,14 @@ export function permissionReason(
   permission: ManagedPermission,
   role: string | undefined,
 ): string {
-  if (PRIMARY_OWNERS_OWN.has(permission)) return t("guard.primaryOwnerOnly");
-  const named = t(`permission.${permission}`);
-  return role === undefined
-    ? t("guard.missingPermission", { permission: named })
-    : t("guard.missingPermissionAs", {
-        permission: named,
-        role: roleLabel(t, role),
-      });
+  const who = WHO_MAY[permission];
+  const only = t(ONLY[who]);
+  return role === undefined || who === "primaryOwner"
+    ? only
+    : `${only} ${t("guard.yourRole", { role: roleLabel(t, role) })}`;
 }
 
-/** The signed-in person's own role in words: the primary owner's, not "admin". */
+/** The signed-in person's own role in words: the primary owner's, not "owner". */
 export function useOwnRoleLabel(): string | undefined {
   const { t } = useI18n();
   const role = useRole();
@@ -210,14 +247,16 @@ export function refusalText(
   role: string | undefined,
 ): string {
   if (isRestricted(error)) return t("guard.restricted");
+  if (reasonCode(error) === "team_has_assignment")
+    return t("teams.hasAssignment");
   if (error.code === "FORBIDDEN") return permissionReason(t, permission, role);
   return t(errorKey(error.code));
 }
 
 /** Whether a call was refused because a workspace owner denied it. */
 export function isRestricted(error: ApiError): boolean {
-  return (
-    (error.details as { reason_code?: unknown } | null)?.reason_code ===
-    "restricted_by_admin"
-  );
+  return reasonCode(error) === "restricted_by_policy";
 }
+
+const reasonCode = (error: ApiError) =>
+  (error.details as { reason_code?: unknown } | null)?.reason_code;

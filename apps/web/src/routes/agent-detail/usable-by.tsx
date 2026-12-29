@@ -203,7 +203,7 @@ function UsageRows({
         ]);
         setFailure(t("agentUsage.teamGone"));
       } else {
-        setFailure(refusalText(t, problem, "agent.admin.manage", role));
+        setFailure(refusalText(t, problem, "agent.managers.manage", role));
       }
     },
   });

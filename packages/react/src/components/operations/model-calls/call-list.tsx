@@ -8,9 +8,7 @@ import {
   CallPlace,
   CallTime,
   CallWorkText,
-  CopyNumber,
   TookText,
-  turnless,
 } from "./call-parts.tsx";
 import { allTokens, callCacheShare } from "./figures.ts";
 import {
@@ -86,10 +84,7 @@ export function CallList({
   // The place takes what the others leave, so on one line they are no wider
   // than their usual words: a session's title is what tells calls apart.
   const heads: { words: string; className: string }[] = [
-    {
-      words: m.columnTime,
-      className: cn("w-27", days ? "one-line:w-49" : "one-line:w-41"),
-    },
+    { words: m.columnTime, className: "w-27" },
     { words: m.result, className: "w-25" },
     {
       words: m.columnModel,
@@ -126,7 +121,7 @@ export function CallList({
             </span>
           ))}
         </span>
-        <span className="flex flex-wrap gap-x-4">
+        <span className={cn("flex flex-wrap gap-x-4", WIDE)}>
           <span className="inline-flex items-center gap-1.5">
             <Swatch color={FIRST_COLOR} />
             {m.toFirst}
@@ -184,7 +179,7 @@ export function CallList({
             loading: m.loading,
           }}
         />
-        {total === undefined ? null : (
+        {total === undefined || total === calls.length ? null : (
           <span className="text-caption text-subtle-foreground">
             {m.shown(wholeNumber(total), wholeNumber(calls.length))}
           </span>
@@ -220,7 +215,6 @@ function CallRow({
   const connection = call.connection_id ?? m.noConnection;
   const place = <CallPlace call={call} />;
   const model = <ModelName model={call.model} />;
-  const number = <CopyNumber short value={call.id} name={m.numberOf.call} />;
   // Laid over the whole row, under the links and buttons in it.
   const open = (
     <button
@@ -243,14 +237,12 @@ function CallRow({
         opened && "bg-active hover:bg-active",
       )}
     >
-      <td className={cn(CELL, WIDE)}>
-        <TwoLines fixed first={open} second={number} />
-      </td>
+      <td className={cn(CELL, WIDE)}>{open}</td>
       <td className={cn(CELL, WIDE)}>
         <ResultText result={call.result} />
       </td>
       <td className={cn(CELL, WIDE)} title={`${call.model} · ${connection}`}>
-        <TwoLines first={model} second={connection} />
+        {model}
       </td>
       <td className={cn(CELL, ROOMY)} title={agent}>
         <Marked mark={<AgentMark id={call.agent_id} label={agent} />}>
@@ -258,7 +250,7 @@ function CallRow({
         </Marked>
       </td>
       <td className={cn(CELL, WIDE, "py-2")}>
-        <TwoLines whole first={place} second={<CallWorkText call={call} />} />
+        <TwoLines first={place} second={<CallWorkText call={call} />} />
       </td>
       <td className={cn(CELL, ROOMY, "text-right")}>
         {call.tokens === null ? (
@@ -266,7 +258,6 @@ function CallRow({
         ) : (
           <TwoLines
             end
-            fixed
             first={shortNumber(allTokens(call.tokens))}
             second={wholePercent(callCacheShare(call))}
           />
@@ -289,26 +280,21 @@ function CallRow({
         <div className="flex items-center justify-between gap-2.5">
           <span className="inline-flex min-w-0 items-center gap-2.5">
             {open}
-            <ResultText result={call.result} />
+            {/* The rest is of the call's own page; one that went well is plain. */}
+            {call.result === "succeeded" ? null : (
+              <ResultText result={call.result} />
+            )}
           </span>
           <TookText call={call} />
         </div>
-        <div className="my-1.5 grid justify-items-start gap-0.5">
+        <div className="mt-1 grid justify-items-start gap-0.5">
           {place}
           <span className="flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground leading-4">
             <span>{agent}</span>
-            {turnless(call) ? null : <span aria-hidden="true">·</span>}
-            <CallWorkText call={call} />
-          </span>
-        </div>
-        <div className="mt-1 mb-2 flex items-center justify-between gap-2.5 text-caption text-subtle-foreground">
-          <span className="flex min-w-0 items-center gap-1.5">
+            <span aria-hidden="true">·</span>
             {model}
-            <span className="truncate">· {connection}</span>
           </span>
-          {number}
         </div>
-        <CallTime call={call} scaleMs={scaleMs} />
       </td>
     </tr>
   );
@@ -318,16 +304,11 @@ function TwoLines({
   first,
   second,
   end = false,
-  whole = false,
-  fixed = false,
 }: {
   readonly first: ReactNode;
   readonly second: ReactNode;
+  /** Figures, at the cell's end: on one line neither gives way. */
   readonly end?: boolean;
-  /** `first` says itself where it is cut. */
-  readonly whole?: boolean;
-  /** On one line neither gives way, as a time and a number do not. */
-  readonly fixed?: boolean;
 }) {
   return (
     <span
@@ -338,10 +319,9 @@ function TwoLines({
     >
       <span
         className={cn(
-          "min-w-0 max-w-full leading-5",
-          !whole && "truncate",
           // What tells rows apart keeps its words, up to the whole cell.
-          "one-line:flex-none",
+          "min-w-0 max-w-full leading-5 one-line:flex-none",
+          end && "truncate",
         )}
       >
         {first}
@@ -349,7 +329,7 @@ function TwoLines({
       <span
         className={cn(
           "max-w-full truncate text-caption text-subtle-foreground leading-4 empty:hidden",
-          fixed ? "one-line:flex-none" : "one-line:min-w-0",
+          end ? "one-line:flex-none" : "one-line:min-w-0",
         )}
       >
         {second}

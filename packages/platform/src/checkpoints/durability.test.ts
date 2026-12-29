@@ -76,6 +76,8 @@ describe("a run that was not quiescent", () => {
         lastCompletedTurnId: "4",
         lastTranscriptPersistedAt: null,
         pendingReason: reason,
+        pendingCause: null,
+        nextTurnWaits: false,
       }).checkpoint_pending_reason,
     ).toBe(reason);
   });
@@ -207,17 +209,21 @@ describe("durability projection", () => {
         lastCheckpointedTurnId: "7",
         lastCompletedTurnId: "9",
         lastTranscriptPersistedAt: new Date("2026-09-22T00:00:02.000Z"),
-        pendingReason: "mirror_error",
+        pendingReason: "publish_failed",
+        pendingCause: { kind: "file_type", path: "a.sock" },
+        nextTurnWaits: true,
       }),
     ).toEqual({
       checkpoint_committed_at: "2026-09-22T00:00:01.000Z",
       checkpoint_fallback_revision: null,
-      checkpoint_pending_reason: "mirror_error",
+      checkpoint_pending_cause: { kind: "file_type", path: "a.sock" },
+      checkpoint_pending_reason: "publish_failed",
       checkpoint_revision: 4,
       context_reset_turn_id: null,
       last_checkpointed_turn_id: "7",
       last_completed_turn_id: "9",
       last_transcript_persisted_at: "2026-09-22T00:00:02.000Z",
+      next_turn_waits_for_save: true,
     });
   });
 
@@ -232,16 +238,20 @@ describe("durability projection", () => {
         lastCompletedTurnId: null,
         lastTranscriptPersistedAt: null,
         pendingReason: null,
+        pendingCause: null,
+        nextTurnWaits: false,
       }),
     ).toEqual({
       checkpoint_committed_at: null,
       checkpoint_fallback_revision: null,
+      checkpoint_pending_cause: null,
       checkpoint_pending_reason: null,
       checkpoint_revision: null,
       context_reset_turn_id: null,
       last_checkpointed_turn_id: null,
       last_completed_turn_id: null,
       last_transcript_persisted_at: null,
+      next_turn_waits_for_save: false,
     });
   });
 
@@ -256,6 +266,8 @@ describe("durability projection", () => {
         lastCompletedTurnId: "9",
         lastTranscriptPersistedAt: null,
         pendingReason: null,
+        pendingCause: null,
+        nextTurnWaits: false,
       }),
     ).toMatchObject({
       checkpoint_fallback_revision: 2,
@@ -273,6 +285,8 @@ describe("durability projection", () => {
       lastCompletedTurnId: "5",
       lastTranscriptPersistedAt: null,
       pendingReason: null,
+      pendingCause: null,
+      nextTurnWaits: false,
     });
 
     expect(durability.last_completed_turn_id).not.toBe(

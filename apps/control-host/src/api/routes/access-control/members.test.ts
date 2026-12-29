@@ -110,7 +110,7 @@ function asPerson(caller: Caller): Caller {
         kind: "user",
         id: OWNER_USER,
         workspace_id: caller.ownerId,
-        role: "admin",
+        role: "owner",
         scopes: [],
       },
     },
@@ -137,7 +137,7 @@ const MEMBER_ROW: MemberRowRecord = {
   membershipDisabled: false,
   accountDisabled: false,
   primaryOwner: false,
-  administeredAgents: [
+  assignedAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
   ],
   teams: [
@@ -221,8 +221,8 @@ const owner = { Authorization: bearerFor("owner-a") };
 // An API key, which the /v1 middleware turns away from a person's routes.
 const key = { Authorization: keyBearerFor("owner-a") };
 
-describe("GET /v1/admin/frozen-sessions", () => {
-  const path = "/v1/admin/frozen-sessions";
+describe("GET /v1/workspace/frozen-sessions", () => {
+  const path = "/v1/workspace/frozen-sessions";
 
   test("frozen sessions list metadata only", async () => {
     const response = await app().request(path, { headers: owner });
@@ -304,7 +304,8 @@ describe("GET /v1/agents/{id}/departed-requester-sessions", () => {
       authorization: createAuthorizationPolicy({
         agents: {
           agentOf: async (_workspace, resource) => resource.id,
-          isAdmin: async (_workspace, agentId) => agentId === administers,
+          relationTo: async (_workspace, agentId) =>
+            agentId === administers ? "manager" : null,
         },
       }),
       store: store(),
@@ -370,13 +371,13 @@ describe("GET /v1/members", () => {
           created_at: "2026-10-11T00:00:00.000Z",
           actions: {
             change_role: {
-              admin: { allowed: true },
+              owner: { allowed: true },
               member: { allowed: false, reason: "unchanged" },
             },
             disable: { allowed: true },
             enable: { allowed: false, reason: "unchanged" },
           },
-          administered_agents: [
+          assigned_agents: [
             {
               id: "00000000-0000-4000-8000-0000000000a1",
               name: "Ops",
@@ -393,7 +394,7 @@ describe("GET /v1/members", () => {
       ],
       next_cursor: null,
       total: 1,
-      assignable_roles: ["admin", "member"],
+      assignable_roles: ["owner", "member"],
     });
   });
 
@@ -507,7 +508,7 @@ describe("GET /v1/members", () => {
 describe("PATCH /v1/members/{user_id}", () => {
   const patch = (
     api: ReturnType<typeof app>,
-    body: unknown = { role: "admin" },
+    body: unknown = { role: "owner" },
     id = DEPARTED,
     caller: Record<string, string> = owner,
   ) =>
@@ -538,11 +539,11 @@ describe("PATCH /v1/members/{user_id}", () => {
     );
     expect(response.status).toBe(200);
     expect(updateMemberResponseSchema.parse(await response.json()).role).toBe(
-      "admin",
+      "owner",
     );
     expect(asked).toEqual({
       userId: DEPARTED,
-      role: "admin",
+      role: "owner",
       actor: OWNER_USER,
     });
   });
@@ -581,20 +582,20 @@ describe("PATCH /v1/members/{user_id}", () => {
     const response = await patch(
       app(store(), {
         roles: roleStore({
-          changeMemberRole: async () => ({ outcome: "last_admin" }),
+          changeMemberRole: async () => ({ outcome: "last_owner" }),
         }),
       }),
       { role: "member" },
     );
     expect(response.status).toBe(409);
-    expect((await errorOf(response)).code).toBe("LAST_ADMIN");
+    expect((await errorOf(response)).code).toBe("LAST_OWNER");
   });
 
-  test("the primary owner cannot be demoted, and the refusal says why", async () => {
+  test("whoever alone signs in with a password cannot be demoted, and the refusal says why", async () => {
     const response = await patch(
       app(store(), {
         roles: roleStore({
-          changeMemberRole: async () => ({ outcome: "emergency_admin" }),
+          changeMemberRole: async () => ({ outcome: "emergency_login" }),
         }),
       }),
       { role: "member" },
@@ -602,7 +603,7 @@ describe("PATCH /v1/members/{user_id}", () => {
     expect(response.status).toBe(409);
     expect(await errorOf(response)).toMatchObject({
       code: "REVISION_CONFLICT",
-      details: { reason_code: "emergency_admin" },
+      details: { reason_code: "emergency_login" },
     });
   });
 
@@ -615,13 +616,13 @@ describe("PATCH /v1/members/{user_id}", () => {
       }),
     );
     expect(missing.status).toBe(404);
-    expect((await patch(app(), { role: "admin" }, "nope")).status).toBe(404);
+    expect((await patch(app(), { role: "owner" }, "nope")).status).toBe(404);
   });
 
   test("a body that is not a role patch is refused", async () => {
     expect((await patch(app(), { role: "guest" })).status).toBe(400);
     expect((await patch(app(), { disabled: true })).status).toBe(400);
-    const huge = JSON.stringify({ role: "admin", pad: "x".repeat(2_000_000) });
+    const huge = JSON.stringify({ role: "owner", pad: "x".repeat(2_000_000) });
     expect((await patch(app(), huge)).status).toBe(413);
   });
 
@@ -642,7 +643,7 @@ describe("PATCH /v1/members/{user_id}", () => {
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
-      { role: "admin" },
+      { role: "owner" },
       DEPARTED,
       key,
     );
@@ -706,7 +707,7 @@ describe.each([
         created_at: "2026-10-11T00:00:00.000Z",
       },
       receipt_id: RECEIPT,
-      agents_left_without_admin: [],
+      agents_left_without_manager: [],
     });
     expect(asked).toMatchObject({
       actor: { userId: OWNER_USER },
@@ -729,7 +730,7 @@ describe.each([
   });
 
   test("a body that is not an access change is refused; a reason over 1 KiB is too large", async () => {
-    expect((await post(app(), { role: "admin" })).status).toBe(400);
+    expect((await post(app(), { role: "owner" })).status).toBe(400);
     expect((await post(app(), "not json")).status).toBe(400);
     expect((await post(app(), { reason: "é".repeat(513) })).status).toBe(413);
   });
@@ -784,6 +785,7 @@ describe.each([
             revokedWebSessions: 0,
             revokedPersonalKeys: 0,
             revokedLinkedAccounts: 0,
+            revokedInviteIds: [],
             sessionsFrozen: 0,
             turnsStopped: 0,
             agentsLeftWithoutAdmin: [agent],
@@ -793,7 +795,7 @@ describe.each([
       expect(response.status).toBe(200);
       expect(
         setAccessResponseSchema.parse(await response.json())
-          .agents_left_without_admin,
+          .agents_left_without_manager,
       ).toEqual([agent]);
     });
 
@@ -803,20 +805,20 @@ describe.each([
       expect((await errorOf(self)).code).toBe("SELF_PROTECTED");
     });
 
-    test("the primary owner cannot be disabled, and the refusal says why", async () => {
-      const response = await post(answering({ outcome: "emergency_admin" }));
+    test("whoever alone signs in with a password cannot be disabled, and the refusal says why", async () => {
+      const response = await post(answering({ outcome: "emergency_login" }));
       expect(response.status).toBe(409);
       expect(await errorOf(response)).toMatchObject({
         code: "REVISION_CONFLICT",
-        details: { reason_code: "emergency_admin" },
+        details: { reason_code: "emergency_login" },
       });
     });
   }
   if (disabled && scope === "membership") {
     test("the last owner cannot be disabled", async () => {
-      const last = await post(answering({ outcome: "last_admin" }));
+      const last = await post(answering({ outcome: "last_owner" }));
       expect(last.status).toBe(409);
-      expect((await errorOf(last)).code).toBe("LAST_ADMIN");
+      expect((await errorOf(last)).code).toBe("LAST_OWNER");
     });
   }
   if (!disabled && scope === "membership") {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   MemberNotice,
   MemberNoticeClaim,
+  MemberNoticeOver,
   MemberNoticeSettle,
 } from "@werft-ai/platform";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
@@ -9,6 +10,7 @@ import {
   createSlackLastNotice,
   createSlackMemberNotices,
   slackMemberNoticeMessage,
+  slackMemberNoticeOverMessage,
   slackMemberNoticeSettle,
 } from "./slack-member-notice.ts";
 
@@ -51,27 +53,27 @@ const UNLINKED: MemberNotice = {
 };
 const ADDED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "role_change" },
+  facts: { owner_name: "민호", by_name: "지수", via: "role_change" },
 };
 const INVITED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "invite" },
+  facts: { owner_name: "민호", by_name: "지수", via: "invite" },
 };
 const OWN_INVITE: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "own_invite" },
+  facts: { owner_name: "민호", by_name: "지수", via: "own_invite" },
 };
 const RECOVERED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: null, via: "operator" },
+  facts: { owner_name: "민호", by_name: null, via: "operator" },
 };
 const YOU_ADDED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "you_by_role_change" },
+  facts: { owner_name: "민호", by_name: "지수", via: "you_by_role_change" },
 };
 const YOU_RECOVERED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: null, via: "you_by_operator" },
+  facts: { owner_name: "민호", by_name: null, via: "you_by_operator" },
 };
 
 const message = (
@@ -183,7 +185,7 @@ describe("what a notice says", () => {
     [
       {
         kind: "conversation_hide_done",
-        facts: { ...HAD, restored_by: "admin" },
+        facts: { ...HAD, restored_by: "owner" },
       },
       "ko",
       "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 오너가 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
@@ -368,6 +370,18 @@ describe("what a notice says", () => {
       expect(message(notice, locale).text).toBe(text);
     },
   );
+
+  test("one queued before the roles were renamed still says whom to ask", () => {
+    const queued = (restored_by: string) =>
+      message(
+        {
+          kind: "conversation_hidden_yours",
+          facts: { ...HAD, restored_by },
+        } as MemberNotice,
+        "en",
+      ).text;
+    expect(queued("admin")).toBe(queued("owner"));
+  });
 
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
@@ -569,6 +583,75 @@ describe("the last notice of an app taken out", () => {
   );
 });
 
+describe("a request to hide a conversation, once settled", () => {
+  const over = (state: "hidden" | "refused" | "cancelled" | null) => ({
+    workspaceName: "Acme",
+    settled: state && { state, requester_name: "Kim" },
+  });
+
+  test.each([
+    [
+      "ko",
+      "hidden",
+      "Kim 님이 부탁한 대화를 오너가 숨겼습니다. 하실 일은 없습니다.",
+    ],
+    [
+      "ko",
+      "refused",
+      "Kim 님이 부탁한 대화를 오너가 숨기지 않기로 했습니다. 하실 일은 없습니다.",
+    ],
+    [
+      "ko",
+      "cancelled",
+      "Kim 님이 대화를 숨겨 달라는 부탁을 취소했습니다. 하실 일은 없습니다.",
+    ],
+    ["ko", null, "하실 일은 없습니다."],
+    [
+      "en",
+      "hidden",
+      "An owner hid the conversation Kim asked about. There is nothing to do.",
+    ],
+    [
+      "en",
+      "refused",
+      "An owner decided not to hide the conversation Kim asked about. There is nothing to do.",
+    ],
+    [
+      "en",
+      "cancelled",
+      "Kim withdrew the request to hide a conversation. There is nothing to do.",
+    ],
+    ["en", null, "There is nothing to do."],
+    [
+      "ja",
+      "hidden",
+      "Kim さんが依頼した会話をオーナーが非表示にしました。必要な操作はありません。",
+    ],
+    [
+      "ja",
+      "refused",
+      "Kim さんが依頼した会話について、オーナーは非表示にしないことにしました。必要な操作はありません。",
+    ],
+    [
+      "ja",
+      "cancelled",
+      "Kim さんが会話を非表示にする依頼を取り消しました。必要な操作はありません。",
+    ],
+    ["ja", null, "必要な操作はありません。"],
+  ] as const)(
+    "in %s, %s: says so with nothing to open",
+    (locale, state, body) => {
+      const { text, blocks } = slackMemberNoticeOverMessage(
+        { ...over(state), locale },
+        CONSOLE,
+      );
+      expect(text.split("\n")[1]).toBe(body);
+      expect(JSON.stringify(blocks)).toContain(body);
+      expect(JSON.stringify(blocks)).not.toContain('"url"');
+    },
+  );
+});
+
 describe("a pass", () => {
   const claimOf = (id: string): MemberNoticeClaim => ({
     ...KEY,
@@ -584,9 +667,16 @@ describe("a pass", () => {
   async function pass(
     claims: MemberNoticeClaim[],
     post: SlackBotSender["postMessage"],
-    options: { token?: string | null; deadline?: number } = {},
+    options: {
+      token?: string | null;
+      deadline?: number;
+      overs?: MemberNoticeOver[];
+      edit?: SlackBotSender["editMessage"];
+    } = {},
   ) {
     const settled: [string, MemberNoticeSettle][] = [];
+    const overs = [...(options.overs ?? [])];
+    const redrawn: (number | null)[] = [];
     const swept = await createSlackMemberNotices({
       store: {
         collect: () => Promise.resolve(0),
@@ -596,8 +686,15 @@ describe("a pass", () => {
           settled.push([claim.id, result]);
           return Promise.resolve();
         },
+        claimOver: () => Promise.resolve(overs.shift() ?? null),
+        settleOver: async (_over, retryInMs) => {
+          redrawn.push(retryInMs);
+        },
       },
-      slack: { postMessage: post },
+      slack: {
+        postMessage: post,
+        editMessage: options.edit ?? (() => Promise.reject(new Error("none"))),
+      },
       botToken: () =>
         Promise.resolve(options.token === undefined ? "bot" : options.token),
       consoleOrigin: CONSOLE,
@@ -606,8 +703,82 @@ describe("a pass", () => {
       limit: 10,
       deadline: options.deadline ?? Number.POSITIVE_INFINITY,
     });
-    return { swept, settled };
+    return { swept, settled, redrawn };
   }
+
+  const settledAsk = (attempts: number): MemberNoticeOver => ({
+    id: "ask",
+    workspaceId: "workspace-1",
+    workspaceName: "Acme",
+    slackAppId: "app-1",
+    channelId: "D0ADA",
+    slackTs: "1.0",
+    locale: "en",
+    attempts,
+    settled: { state: "refused", requester_name: "Kim" },
+  });
+  const noPost = () => Promise.reject(new Error("nothing is posted"));
+
+  test("edits the message of a request settled since, where it was put", async () => {
+    const edits: unknown[] = [];
+    const { swept, redrawn } = await pass([], noPost, {
+      overs: [settledAsk(1)],
+      edit: async (_token, input) => {
+        edits.push(input);
+        return answer({});
+      },
+    });
+    expect(edits).toEqual([
+      {
+        channelId: "D0ADA",
+        ts: "1.0",
+        ...slackMemberNoticeOverMessage(settledAsk(1), CONSOLE),
+      },
+    ]);
+    expect(redrawn).toEqual([null]);
+    expect(swept).toEqual({ sent: 0, unsent: 0 });
+  });
+
+  test.each([
+    ["no answer", 1, () => Promise.reject(new Error("closed")), 30_000],
+    [
+      "an answer that says nothing",
+      2,
+      async () => answer({ body: null }),
+      120_000,
+    ],
+    [
+      "a wait longer than its own",
+      1,
+      async () => answer({ httpStatus: 429, retryAfterHeader: "90" }),
+      90_000,
+    ],
+    ["a failure at its last try", 5, async () => refusal("fatal_error"), null],
+    [
+      "a message no edit reaches",
+      1,
+      async () => refusal("channel_not_found"),
+      null,
+    ],
+  ] as [string, number, () => Promise<SlackSendResponse>, number | null][])(
+    "an edit met by %s waits or is given up",
+    async (_label, attempts, edit, retryInMs) => {
+      const { redrawn } = await pass([], noPost, {
+        overs: [settledAsk(attempts)],
+        edit,
+      });
+      expect(redrawn).toEqual([retryInMs]);
+    },
+  );
+
+  test("an edit waits for the app's token", async () => {
+    const { redrawn } = await pass([], noPost, {
+      overs: [settledAsk(1)],
+      token: null,
+      edit: noPost,
+    });
+    expect(redrawn).toEqual([30_000]);
+  });
 
   test("goes to the person's direct messages as the app, with no sender's name or icon", async () => {
     const posts: unknown[] = [];

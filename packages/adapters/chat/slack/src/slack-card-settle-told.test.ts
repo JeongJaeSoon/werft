@@ -30,6 +30,8 @@ async function settled(
     messageTs: "1700000000.000300",
     dedupeKey: "prompt:link-1:toolu_1",
     body: { text: "what was read elsewhere", blocks: [], locale: "en" },
+    kind: "input_notice",
+    surfaceUserId: null,
     rendered: null,
     uncertainRev: 0,
     uncertain: false,

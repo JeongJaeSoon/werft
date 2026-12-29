@@ -33,10 +33,10 @@ import { registerSlackAppRoutes } from "./slack-apps.ts";
 import { registerSlackInstallRoutes } from "./slack-install.ts";
 
 const workspaceId = randomUUID();
-const people = { admin: randomUUID(), member: randomUUID() };
+const people = { owner: randomUUID(), member: randomUUID() };
 const web = fakeWebSessions(workspaceId);
 const cookies = {
-  admin: web.cookieFor("admin", { userId: people.admin }),
+  owner: web.cookieFor("owner", { userId: people.owner }),
   member: web.cookieFor("member", { userId: people.member }),
 };
 const slack = createFakeSlackConfigApi();
@@ -75,7 +75,7 @@ beforeAll(async () => {
     await db.insert(schema.memberships).values({
       workspaceId,
       userId: id,
-      role: role === "admin" ? "admin" : "member",
+      role: role as keyof typeof people,
     });
   }
   const releaseId = await makeFixtureRelease(db, {
@@ -109,7 +109,7 @@ beforeAll(async () => {
     api: slack.api,
   });
   await tokens.register(workspaceId, slack.issueRefresh(), {
-    principal: { actor: { userId: people.admin } } as never,
+    principal: { actor: { userId: people.owner } } as never,
     receiptId: randomUUID(),
   });
   const service = createSlackAppService({
@@ -177,14 +177,14 @@ test("[보안] an owner makes, installs and disconnects the assistant's app, and
     expect([method, path, refused.status]).toEqual([method, path, 404]);
   }
 
-  const none = await ask("admin", "GET", `${of}/slack/app`);
+  const none = await ask("owner", "GET", `${of}/slack/app`);
   expect([none.status, none.body.slack_app]).toEqual([200, null]);
-  const made = await ask("admin", "POST", `${of}/slack/app`, {
+  const made = await ask("owner", "POST", `${of}/slack/app`, {
     replace_uncertain: false,
   });
   expect([made.status, made.body.created]).toEqual([200, true]);
 
-  const started = await ask("admin", "POST", `${of}/slack/install/start`);
+  const started = await ask("owner", "POST", `${of}/slack/install/start`);
   expect(started.status).toBe(200);
   const consent = new URL(started.body.authorize_url);
   expect(consent.searchParams.get("scope")?.split(",").sort()).toEqual(
@@ -194,16 +194,16 @@ test("[보안] an owner makes, installs and disconnects the assistant's app, and
     ].sort(),
   );
   const { state, code } = slack.authorize(started.body.authorize_url);
-  const installed = await ask("admin", "POST", "/v1/slack/install/complete", {
+  const installed = await ask("owner", "POST", "/v1/slack/install/complete", {
     agent_id: agentId,
     state,
     code,
   });
   expect(installed.status).toBe(200);
 
-  const listed = await ask("admin", "GET", `${of}/identities`);
+  const listed = await ask("owner", "GET", `${of}/identities`);
   const [identity] = listed.body.items;
   expect(identity.status).toBe("active");
-  const ended = await ask("admin", "DELETE", `${of}/identities/${identity.id}`);
+  const ended = await ask("owner", "DELETE", `${of}/identities/${identity.id}`);
   expect(ended.status).toBe(200);
 });

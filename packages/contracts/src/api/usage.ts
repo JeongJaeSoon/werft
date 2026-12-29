@@ -241,7 +241,7 @@ export const sessionUsageResponseSchema = z
     token_count: countSchema,
     token_limit: countSchema.nullable(),
     unknown_price: unknownPriceFiguresSchema,
-    admin_zeroed: adminZeroedFiguresSchema.optional(),
+    unbilled: adminZeroedFiguresSchema.optional(),
     // The cost limit or the token limit reached.
     budget_exceeded: z.boolean(),
     queued_input_count: countSchema,
@@ -303,6 +303,9 @@ const usagePeopleFiguresSchema = z
     // false while one of the calls is reserved, in flight or resolved
     // without a report.
     cost_complete: z.boolean(),
+    // The calls among them on a model nothing prices, which `cost_usd` holds
+    // no part of. Absent from an older server.
+    unknown_price_call_count: countSchema.optional(),
   })
   .strict();
 
@@ -565,7 +568,7 @@ export const usageSummaryResponseSchema = z
     session_by_requester: sessionByRequesterSchema.optional(),
     token_count: countSchema,
     unknown_price: unknownPriceFiguresSchema,
-    admin_zeroed: adminZeroedFiguresSchema.optional(),
+    unbilled: adminZeroedFiguresSchema.optional(),
     // Wall-clock time turns ran: an open turn counts up to `refreshed_at`.
     run_seconds: countSchema,
     basis: z
@@ -634,6 +637,10 @@ const usageOutcomeFiguresSchema = z.object({
   // turn once, apart from cost_usd; false while one of them is not settled.
   conversation_cost_usd: costUsdSchema,
   conversation_cost_complete: z.boolean(),
+  // The sessions' calls no cost here holds any part of, and those turns' own.
+  // Absent from an older server, as in the other answers below.
+  unknown_price: unknownPriceFiguresSchema.optional(),
+  conversation_unknown_price_call_count: countSchema.optional(),
 });
 
 export const usageOutcomesResponseSchema = usageOutcomeFiguresSchema
@@ -708,6 +715,8 @@ export const usageAchievementsResponseSchema = z
     // Absent from an older server.
     judge_estimated_call_count: countSchema.optional(),
     cost_per_achievement_usd: costUsdSchema.nullable(),
+    // The sessions' calls `cost_usd` holds no part of.
+    unknown_price: unknownPriceFiguresSchema.optional(),
     // Rows with an achievement counted or waiting for review; a category or
     // type under its current name.
     by_category: z.array(
@@ -755,6 +764,7 @@ export const usageAchievementsResponseSchema = z
           cost_usd: costUsdSchema,
           achievement_count: countSchema,
           cost_per_achievement_usd: costUsdSchema.nullable(),
+          unknown_price: unknownPriceFiguresSchema.optional(),
         })
         .strict(),
     ),
@@ -834,8 +844,8 @@ export const usageSeriesResponseSchema = z
       )
       .max(USAGE_SERIES_TOP_MAX)
       .optional(),
-    // Of the whole period, not of a bucket: the calls on a model nothing
-    // prices, which the buckets' cost leaves out.
+    // Of the whole period: the calls on a model nothing prices, which the
+    // buckets' cost leaves out.
     unknown_price: unknownPriceFiguresSchema,
     buckets: z.array(
       z
@@ -860,6 +870,11 @@ export const usageSeriesResponseSchema = z
           // or resolved without a report; a report that came after its call
           // was resolved is added as its adjustment.
           conversation_cost_complete: z.boolean(),
+          // The calls `cost_usd` holds no part of: with a cost of 0 it is
+          // unknown, not free. Those under none of `top` are the rest's.
+          unknown_price: unknownPriceFiguresSchema.optional(),
+          // The same of the calls behind `conversation_cost_usd`.
+          conversation_unknown_price: unknownPriceFiguresSchema.optional(),
           // Only with `by`: the period's top keys' share of `cost_usd` plus
           // `conversation_cost_usd`, and the rest: the sum of every other
           // key's, so the top and the rest add up to the two. By model a
@@ -868,7 +883,13 @@ export const usageSeriesResponseSchema = z
           top: z
             .array(
               z
-                .object({ key: z.string().nullable(), cost_usd: costUsdSchema })
+                .object({
+                  key: z.string().nullable(),
+                  cost_usd: costUsdSchema,
+                  unknown_price: unknownPriceFiguresSchema.optional(),
+                  conversation_unknown_price:
+                    unknownPriceFiguresSchema.optional(),
+                })
                 .strict(),
             )
             .max(USAGE_SERIES_TOP_MAX)

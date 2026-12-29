@@ -35,15 +35,15 @@ The redirect address comes from the server's `CONSOLE_ORIGIN`. Changing to anoth
 
 Use one when agents should see chosen folders only, with nobody signing in.
 
-1. Turn on the 6 APIs in Google Cloud, create a service account and download its JSON key. If company policy blocks keys, ask your Google Cloud manager or sign in with Google instead.
+1. Turn on the 6 APIs in Google Cloud, create a service account and download its JSON key. If company policy blocks keys, ask whoever manages your Google Cloud or sign in with Google instead.
 2. Upload the key file in the connect window. A stored key is never shown again.
 3. In Google Drive, add the service account's email shown on the screen to each folder agents may see. Add it as a **Viewer** to read only, or as an **Editor** to make changes (**Content manager** in a shared drive).
 4. Check **Folders it sees**. A folder you just shared can take about a minute to show up. An empty list does not mean the connection failed: click **Check again** a little later.
 
 A service account has no storage of its own, so in My Drive folders it can only read and edit. To let it create files, add it to a shared drive. If the email cannot be added, check your company's external sharing settings. Werft does not use domain-wide delegation, so the service account never acts for another person.
 
-- When the person who connected the service account leaves the workspace, the connection ends. Another manager connects it again.
-- That person may still have the key file. Create a new key in Google Cloud and delete the old one.
+- The connection stays when the person who connected the service account leaves the workspace.
+- That person may still have the key file. Create a new key in Google Cloud, upload it and delete the old one.
 
 ## Connect and disconnect accounts
 
@@ -57,6 +57,7 @@ A service account has no storage of its own, so in My Drive folders it can only 
 - An account shows as connected only after a tool has been called with it and succeeded.
 - Only those who can connect an account see its email.
 - An account whose sign-in ended or whose key was blocked shows **Connect again**. Werft does not switch to another account, and the agent says who has to connect it again.
+- A workspace or agent account stays when the person who connected it leaves. To stop using that person's Google account, disconnect it or connect another account. An owner does this for the workspace account, and an owner or a manager of the agent for an agent account. The person's own personal connection is deleted.
 - The window that disconnects a workspace or agent account shows how many agents, channels and routines it affects.
 - Disconnecting deletes the stored sign-in or key. For a Google sign-in, Werft also asks Google to revoke it. If the same Google account is connected elsewhere with the same client, that connection may end too.
 

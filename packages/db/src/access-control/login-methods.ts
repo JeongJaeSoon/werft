@@ -1,10 +1,13 @@
-import type {
-  LinkLoginMethodInput,
-  LinkLoginMethodResult,
-  LoginMethodStore,
-  LoginMethodsRecord,
-  UnlinkLoginMethodInput,
-  UnlinkLoginMethodResult,
+import {
+  type CreatePasswordInput,
+  type CreatePasswordResult,
+  type LinkLoginMethodInput,
+  type LinkLoginMethodResult,
+  type LoginMethodStore,
+  type LoginMethodsRecord,
+  roleHolds,
+  type UnlinkLoginMethodInput,
+  type UnlinkLoginMethodResult,
 } from "@werft-ai/platform";
 import { and, asc, eq, getTableColumns, gt, isNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
@@ -22,14 +25,27 @@ import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { lockSubjectAndProvider, signUpWithInvite } from "./identity.ts";
 import {
   confirmsPerson,
+  emergencyLoginOf,
   lockLoginSettings,
+  moveEmergencyLogin,
   passwordOpenTo,
-  userWorkspaceReceiptExists,
+  provenReceipts,
+  userWorkspaceReceipt,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
+import {
+  inviteSenderManages,
+  isPrimaryOwner,
+  lockedRole,
+} from "./people-locks.ts";
 import { loginMethodChanges } from "./primary-owner.ts";
 import { deletePhotoFrom } from "./profiles.ts";
-import { linkProofHolds, reauthMethod, reauthReceiptId } from "./reauth.ts";
+import {
+  linkProofHolds,
+  onceProven,
+  reauthMethod,
+  reauthReceiptId,
+} from "./reauth.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
@@ -68,7 +84,7 @@ async function linkLoginMethod(
       tx,
       input.userId,
       input.proof,
-      userWorkspaceReceiptExists,
+      provenReceipts.receiptExists,
     );
     if (held.refusal) return { outcome: held.refusal };
     const { confirmed } = held;
@@ -123,6 +139,57 @@ async function linkLoginMethod(
       loginMethodId: input.newLoginMethodId,
       confirmed,
     };
+  });
+}
+
+/** Locks run settings, user, membership, login methods. */
+async function createPassword(
+  db: Database,
+  input: CreatePasswordInput,
+): Promise<CreatePasswordResult> {
+  const { userId, workspaceId } = input;
+  return db.transaction(async (tx) => {
+    const settings = await lockLoginSettings(tx, "update");
+    const [user] = await tx
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(and(eq(users.id, userId), isNull(users.disabledAt)))
+      .for("update");
+    if (!user) return { outcome: "sender_changed" };
+    // Only whoever may come to hold the sign-in that stays open while
+    // passwords are closed.
+    const role = await lockedRole(tx, workspaceId, userId);
+    if (!roleHolds(role, "workspace.manage")) {
+      return { outcome: "not_owner" };
+    }
+    return onceProven(tx, input, provenReceipts, async () => {
+      if (user.passwordHash !== null) {
+        return { outcome: "has_password" as const, receipt: null };
+      }
+      await tx
+        .update(users)
+        .set({ passwordHash: input.passwordHash })
+        .where(eq(users.id, userId));
+      await tx.insert(loginMethods).values({
+        id: input.newLoginMethodId,
+        userId,
+        kind: "password",
+        confirmed: true,
+      });
+      // The one an upgrade found named signs in with theirs until now.
+      const moved = (await isPrimaryOwner(tx, userId, workspaceId))
+        ? await moveEmergencyLogin(tx, settings, userId)
+        : null;
+      return {
+        outcome: "created" as const,
+        receipt: userWorkspaceReceipt(input, "link_login_method", {
+          login_method_id: input.newLoginMethodId,
+          kind: "password",
+          confirmed_with: "provider",
+          ...(moved && { emergency_login_before: moved.from }),
+        }),
+      };
+    });
   });
 }
 
@@ -184,7 +251,7 @@ async function listLoginMethods(
   const [settings] = await db
     .select({
       passwordLogin: loginSettings.passwordLogin,
-      emergencyAdminUserId: loginSettings.emergencyAdminUserId,
+      emergencyLoginUserId: loginSettings.emergencyLoginUserId,
     })
     .from(loginSettings);
   const hasPassword =
@@ -241,8 +308,8 @@ async function unlinkLoginMethod(
   input: UnlinkLoginMethodInput,
 ): Promise<UnlinkLoginMethodResult> {
   return db.transaction(async (tx) => {
-    // Ahead of the provider rows. Closing passwords and naming an emergency
-    // owner wait for this; this counts by what they left.
+    // Ahead of the provider rows. Closing passwords and handing the
+    // workspace over wait for this; this counts by what they left.
     const settings = await lockLoginSettings(tx, "share");
     const on = await tx
       .select({ issuer: loginProviders.issuer })
@@ -282,12 +349,11 @@ async function unlinkLoginMethod(
     if (target.id !== askedWith?.id && !askedWith?.confirmed) {
       return { outcome: "method_unconfirmed" };
     }
-    // The emergency admin is whoever still has a password.
     if (
       target.kind === "password" &&
-      settings.emergencyAdminUserId === input.userId
+      emergencyLoginOf(settings) === input.userId
     ) {
-      return { outcome: "emergency_admin" };
+      return { outcome: "emergency_login" };
     }
     const enabledIssuers = new Set(on.map((row) => row.issuer));
     const left = methods.filter(
@@ -387,6 +453,8 @@ async function inviteForSignUp(
   const [row] = await db
     .select({
       id: invites.id,
+      workspaceId: invites.workspaceId,
+      invitedBy: invites.invitedBy,
       acceptedAt: invites.acceptedAt,
       revokedAt: invites.revokedAt,
       live: sql<boolean>`${invites.expiresAt} > ${DB_NOW}`,
@@ -395,7 +463,13 @@ async function inviteForSignUp(
     .where(eq(invites.tokenHash, tokenHash));
   if (!row) return { outcome: "unknown" };
   if (row.acceptedAt !== null) return { outcome: "used" };
-  if (row.revokedAt !== null || !row.live) return { outcome: "expired" };
+  if (
+    row.revokedAt !== null ||
+    !row.live ||
+    !(await inviteSenderManages(db, row))
+  ) {
+    return { outcome: "expired" };
+  }
   return { outcome: "pending", inviteId: row.id };
 }
 
@@ -406,9 +480,10 @@ export function createPostgresLoginMethodStore(db: Database): LoginMethodStore {
     sessionIsFresh: (input) => sessionIsFresh(db, input),
     reauthMethod: (input) => reauthMethod(db, input),
     linkProofRefusal: async ({ userId, proof }) =>
-      (await linkProofHolds(db, userId, proof, userWorkspaceReceiptExists))
+      (await linkProofHolds(db, userId, proof, provenReceipts.receiptExists))
         .refusal,
     link: (input) => linkLoginMethod(db, input),
+    createPassword: (input) => createPassword(db, input),
     list: (userId, sessionId) => listLoginMethods(db, userId, sessionId),
     unlink: (input) => unlinkLoginMethod(db, input),
     changes: (workspaceId, userId, since) =>

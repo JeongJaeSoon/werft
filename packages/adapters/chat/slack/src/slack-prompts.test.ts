@@ -323,6 +323,59 @@ describe("Slack prompt cards", () => {
       }
     });
 
+    test.each([
+      ["ko", "in_a_row", 3, "3번 이어서 막혔습니다", "자동 모드가 든 이유: "],
+      ["ko", "in_all", 20, "모두 20번 막혔습니다", "자동 모드가 든 이유: "],
+      [
+        "en",
+        "in_a_row",
+        4,
+        "4 calls were blocked in a row",
+        "Auto mode's reason: ",
+      ],
+      [
+        "en",
+        "in_all",
+        20,
+        "20 calls were blocked in all",
+        "Auto mode's reason: ",
+      ],
+      [
+        "ja",
+        "in_a_row",
+        3,
+        "3回続けてブロックされました",
+        "自動モードの理由: ",
+      ],
+      ["ja", "in_all", 20, "合計20回ブロックされました", "自動モードの理由: "],
+    ] as const)(
+      "%s: a call refused at a denial limit (%s, %d) says so in the reader's language, and one with no such count shows the engine's words whole",
+      (locale, kind, count, said, why) => {
+        const engine = "The engine's notice.\n\nLatest: Deletes *files*";
+        const texts = (limit: object) =>
+          (
+            slackPromptMessage(
+              permission(
+                { command: "rm -rf build" },
+                {
+                  classifier: { verdict: "blocked", reason: engine },
+                  ...limit,
+                },
+              ),
+              { locale, requesterSlackUserId: null },
+            ).blocks as { text?: { text: string } }[]
+          ).flatMap(({ text }) => text?.text ?? []);
+        const known = texts({
+          classifierLimit: { kind, count, reason: "Deletes *files*" },
+        });
+        expect(known).toContain(said);
+        expect(known).toContain(`${why}Deletes *files*`);
+        expect(known.join()).not.toContain("The engine's notice");
+        expect(texts({})).toContain(`${why}${engine}`);
+        expect(texts({})).not.toContain(said);
+      },
+    );
+
     test("a hostile rule stays plain text in the dialog", () => {
       const { blocks } = slackPromptMessage(
         permission(

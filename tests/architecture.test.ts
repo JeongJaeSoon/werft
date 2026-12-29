@@ -4016,7 +4016,7 @@ describe("architecture", () => {
       (await filesImporting(scripts, "@werft-ai/runtime-claude-codec"))
         .map((file) => relative(lib, file))
         .sort(),
-    ).toEqual(["checkpoint-pins-cli.ts", "decode-manifest.ts"]);
+    ).toEqual(["checkpoint-pins-cli.ts", "verify-rows.ts"]);
   });
 
   test("the worker and the control plane read the checkpoint limits from runtime-core", async () => {

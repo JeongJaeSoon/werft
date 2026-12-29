@@ -31,14 +31,14 @@ const createApiApp = recordRouteErrors(
 const workspaceId = randomUUID();
 const people = {
   primary: randomUUID(),
-  admin: randomUUID(),
+  owner: randomUUID(),
   member: randomUUID(),
   other: randomUUID(),
 };
 type Who = keyof typeof people;
 const web = fakeWebSessions(workspaceId);
 const cookieOf = (who: Who) =>
-  web.cookieFor(who === "member" || who === "other" ? "member" : "admin", {
+  web.cookieFor(who === "member" || who === "other" ? "member" : "owner", {
     userId: people[who],
   });
 let client: PGlite;
@@ -113,7 +113,7 @@ beforeAll(async () => {
     await db.insert(schema.memberships).values({
       workspaceId,
       userId: id,
-      role: name === "member" || name === "other" ? "member" : "admin",
+      role: name === "member" || name === "other" ? "member" : "owner",
     });
   }
   await db
@@ -210,9 +210,9 @@ test("a person makes, edits, stops, starts and deletes their own", async () => {
   expect((await ask("member", "GET")).body).toEqual({ routines: [] });
 });
 
-test("[보안] nobody else's is there: not another member's, an admin's or the primary owner's to see", async () => {
+test("[보안] nobody else's is there: not another member's, an owner's or the primary owner's to see", async () => {
   const { id } = await made("member");
-  for (const who of ["other", "admin", "primary"] as const) {
+  for (const who of ["other", "owner", "primary"] as const) {
     expect((await ask(who, "GET")).body).toEqual({ routines: [] });
     const answers = [
       await ask(who, "PUT", `/${id}`, { ...WORDS, revision: 0 }),

@@ -1,18 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
-import type { AgentAdminsView } from "@werft-ai/contracts";
+import type {
+  AgentAdditionalTeamsView,
+  AgentManagersView,
+} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { agentAdminsQuery } from "../api/queries.ts";
+import {
+  agentAdditionalTeamsQuery,
+  agentManagersQuery,
+} from "../api/queries.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { adminNames } from "./budget-zero.tsx";
 
 const SHOWN = 5;
 
 /** Who manages the agent, the managing team's people first; null is a person without a name. */
-function managersOf(admins: AgentAdminsView): (string | null)[] {
+function managersOf(
+  { managers }: AgentManagersView,
+  { managing_team, additional_teams }: AgentAdditionalTeamsView,
+): (string | null)[] {
   const named = [
-    ...(admins.managing_team?.member_names ?? []),
-    ...admins.users.map((user) => user.display_name ?? user.email),
-    ...admins.teams.flatMap((team) => team.member_names ?? []),
+    ...managing_team.manager_names,
+    ...managers.map((user) => user.display_name ?? user.email ?? null),
+    ...additional_teams.flatMap((team) => team.manager_names),
   ];
   return [...new Set(named)];
 }
@@ -26,17 +35,18 @@ export function useAgentManagers(agentId: string): {
   readonly more: number;
 } {
   const { client } = useWerft();
-  const admins = useQuery(agentAdminsQuery(client, agentId)).data;
-  if (!admins) return { people: [], more: 0 };
-  const managers = managersOf(admins);
+  const people = useQuery(agentManagersQuery(client, agentId)).data;
+  const teams = useQuery(agentAdditionalTeamsQuery(client, agentId)).data;
+  if (!people || !teams) return { people: [], more: 0 };
+  const managers = managersOf(people, teams);
   const names = managers.filter((name) => name !== null).slice(0, SHOWN);
   return {
     people: names.map((name) => ({
       name,
       // A team's people come by name alone, and a namesake has another face.
-      photo: admins.managing_team?.member_names.includes(name)
+      photo: teams.managing_team.manager_names.includes(name)
         ? undefined
-        : (admins.users.find(
+        : (people.managers.find(
             (user) => (user.display_name ?? user.email) === name,
           )?.photo_url ?? undefined),
     })),
@@ -49,7 +59,7 @@ export function useAgentManagerNames(agentId: string): string {
   const { t, locale } = useI18n();
   const { people, more } = useAgentManagers(agentId);
   return adminNames(t, locale, {
-    admins: people.map(({ name }) => name),
-    more_admins: more,
+    owners: people.map(({ name }) => name),
+    more_owners: more,
   });
 }

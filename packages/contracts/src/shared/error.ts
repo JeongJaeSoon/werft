@@ -91,15 +91,17 @@ export const API_ERROR_CODE_VALUES = [
   "INVITE_EXPIRED",
   "INVITE_USED",
   // The change would leave the workspace with no live owner.
-  "LAST_ADMIN",
+  "LAST_OWNER",
   // Removing the last person or team that administers an agent.
-  "LAST_AGENT_ADMIN",
+  "LAST_AGENT_MANAGER",
+  // Lowering or taking out a team's last active manager with people still in it.
+  "LAST_TEAM_MANAGER",
   // Naming a manager of an agent no one administers: a disabled person, or a
-  // team that is deleted or has no active member, would leave it so.
-  "ADMIN_SUBJECT_INACTIVE",
+  // team that is deleted or has no active manager, would leave it so.
+  "MANAGER_SUBJECT_INACTIVE",
   // Naming an owner from the ownerless list for an agent that is archived or
   // that someone administers again.
-  "AGENT_NOT_OWNERLESS",
+  "AGENT_HAS_MANAGER",
   // A manager changing their own role or access.
   "SELF_PROTECTED",
   // A role change for a member whose membership is disabled.
@@ -121,10 +123,10 @@ export const API_ERROR_CODE_VALUES = [
   // An external login whose verified address already has an account: it is
   // never joined by email, the owner links it after signing in.
   "LOGIN_LINK_REQUIRED",
-  // A release whose spec no longer runs here: it has none, or its connection
-  // was disabled or its model taken off the connection's list. It has to be
-  // released again before it can run.
-  "RELEASE_SPEC_UNAVAILABLE",
+  // Agent settings that no longer run here: their connection was disabled, or
+  // their model was taken off the connection's list. They have to be saved
+  // again before they can run.
+  "AGENT_SETTINGS_UNAVAILABLE",
   "ALREADY_EXISTS",
   "NOT_READY",
   "CURSOR_EXPIRED",
@@ -182,8 +184,6 @@ export const API_ERROR_CODE_VALUES = [
   // An achievement write while the installation has no decision model (an
   // enabled openai_decisions connection).
   "DECISION_MODEL_REQUIRED",
-  // A route kept only to tell old callers it is gone for good (410).
-  "ENDPOINT_RETIRED",
 ] as const;
 
 export const apiErrorCodeSchema = z.enum(API_ERROR_CODE_VALUES);

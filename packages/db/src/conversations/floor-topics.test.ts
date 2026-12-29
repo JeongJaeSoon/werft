@@ -159,6 +159,22 @@ describe("the answer to a message of the talk", () => {
     expect(await answers(dm)).toEqual([]);
   });
 
+  test("stands in the DM of an account linked after the talk began, once Slack has shown it there", async () => {
+    const dm = await world.person({ linked: false });
+    await dm.writeOnWeb("before the link");
+    await client.query(
+      "UPDATE conversation_topics SET created_at = now() - interval '1 day' WHERE conversation_id = $1",
+      [dm.conversationId],
+    );
+    await dm.link();
+    await dm.writeInSlack("and now from Slack");
+    const { receipt, turnId } = await dm.writeOnWeb("and here");
+    await dm.decided(turnId, "Here.");
+    await dm.mirrored(receipt.inputId);
+    expect(await world.replies.post(turnId)).toBe("enqueued");
+    expect(await answers(dm)).toMatchObject([{ thread_ts: "" }]);
+  });
+
   test("to a person with no Slack account is on the web alone", async () => {
     const dm = await world.person({ linked: false });
     const { receipt, turnId } = await dm.writeOnWeb("hello");

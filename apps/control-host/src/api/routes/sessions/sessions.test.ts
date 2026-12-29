@@ -261,13 +261,6 @@ describe("POST /v1/sessions validation", () => {
     expect((await issuesOf(unnamed)).map((issue) => issue.path)).toEqual([
       "agent_id",
     ]);
-    // A caller that still sends the retired field is told what to send.
-    const messagesOf = async (extra: object) =>
-      (await issuesOf({ ...unnamed, ...extra })).map((issue) => issue.message);
-    const retired =
-      "agent_release_id is no longer taken: send agent_id, or settings_id for a preview";
-    expect(await messagesOf({ agent_release_id: RELEASE })).toContain(retired);
-    expect(await messagesOf({ unknown: 1 })).not.toContain(retired);
     expect(
       (await issuesOf({ ...valid, message: "", title: 7 })).map(
         (issue) => issue.path,
@@ -351,7 +344,7 @@ describe("POST /v1/sessions validation", () => {
       displayName: "Ada",
       locale: null,
       workspaceId: crypto.randomUUID(),
-      role: "admin",
+      role: "owner",
       expiresAt: new Date(Date.now() + 60_000),
     };
     const identity = {
@@ -730,14 +723,14 @@ describe("GET /v1/sessions validation", () => {
       ).status,
     ).toBe(200);
     const response = await reader.request(
-      "/v1/sessions/counts?relation=administered&q=abc",
+      "/v1/sessions/counts?relation=assigned&q=abc",
       { headers },
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(counts);
     expect(seen).toEqual([
       { limit: 50, relation: "shared", q: "Fix" },
-      { relation: "administered", q: "abc" },
+      { relation: "assigned", q: "abc" },
     ]);
   });
 

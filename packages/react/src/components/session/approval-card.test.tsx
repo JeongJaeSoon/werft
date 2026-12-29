@@ -54,6 +54,7 @@ const CLASSIFIER = {
   unavailable: "Auto mode could not judge it",
   reason: (reason: string) => `Why: ${reason}`,
   unavailableReason: "It gave no verdict",
+  limit: () => "limit",
   once: "Allowing lets it run once more",
 };
 
@@ -86,6 +87,23 @@ describe("ApprovalCard", () => {
       ).toBeTruthy();
       view.unmount();
     }
+  });
+
+  test("시간이 지난 요청에는 허용하면 무엇이 되는지 말하지 않는다", () => {
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          classifier: { verdict: "blocked", reason: "r" },
+        }}
+        messages={{ ...MESSAGES, classifier: CLASSIFIER }}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={Date.parse(REQUEST.expires_at) + 1}
+      />,
+    );
+    const note = view.container.querySelector('[data-slot="classifier-note"]');
+    expect(note?.textContent).toBe(`${CLASSIFIER.blocked}Why: r`);
   });
 
   test("분류기 판정이 없는 요청이나 문구가 없는 화면에는 분류기 안내를 그리지 않는다", () => {

@@ -326,7 +326,11 @@ export function ThreadsHead({
         </Button>
       ) : null}
       <div className="flex min-h-7 min-w-0 flex-1 flex-col justify-center">
-        <h2 className="m-0 font-semibold text-part wrap-anywhere max-md:sr-only">
+        <h2
+          // Takes the focus as the column changes.
+          tabIndex={-1}
+          className="m-0 font-semibold text-part wrap-anywhere max-md:sr-only"
+        >
           {thread?.title ?? t("talk.threads")}
         </h2>
         {thread?.line ? (
@@ -350,7 +354,13 @@ export function ThreadsButton({
 }): JSX.Element {
   const { t } = useBlockText();
   return (
-    <Button asChild variant="outline" size="sm" className="talk-beside:hidden">
+    <Button
+      asChild
+      variant="outline"
+      size="sm"
+      data-slot="threads-button"
+      className="talk-beside:hidden"
+    >
       {renderLink({
         children: (
           <>

@@ -70,7 +70,7 @@ async function installation(
   }) as unknown as Database;
   const admin = await newWorkspaceAdmin(db);
   const workspaceId = admin.ownerId;
-  const owner = await person(db, workspaceId, "admin");
+  const owner = await person(db, workspaceId, "owner");
   await db.execute(
     sql`UPDATE workspaces SET primary_owner_user_id = ${idOf(owner)} WHERE id = ${workspaceId}`,
   );
@@ -227,7 +227,6 @@ const SPELLED: Record<string, unknown> = {
   ],
   workspace_enforce: "fail",
   packages_redirect_hosts: ["cdn.example.com:443"],
-  trace_content_mode: "metadata",
   budget_time_zone: "Asia/Seoul",
   session_cleanup_after_days: 60,
   parked_request_ttl_sec: 600_000,

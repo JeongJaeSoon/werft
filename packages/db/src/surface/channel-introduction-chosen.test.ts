@@ -79,14 +79,14 @@ describe("a channel chosen in the console", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "admin",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     const owner: Caller = callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),

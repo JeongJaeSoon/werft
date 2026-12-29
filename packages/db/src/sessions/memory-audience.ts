@@ -28,7 +28,7 @@ const scopeOf = (stored: string): SessionShareScope | "unknown" =>
 
 /**
  * The live team that manages the agent now, with whether `userId` is inside
- * the agent. The team that only holds unassigned agents is nobody's: null.
+ * the agent.
  */
 async function managingTeamOf(
   db: Database,
@@ -39,7 +39,7 @@ async function managingTeamOf(
     await db.execute(sql`
       SELECT (SELECT t.id FROM agents a
           JOIN member_teams t ON t.id = a.managing_team_id
-            AND t.archived_at IS NULL AND NOT t.holds_unassigned
+            AND t.archived_at IS NULL
           WHERE a.id = ${agent.agentId}) AS id,
         ${
           userId === null
@@ -104,7 +104,7 @@ export async function sessionAudiences(
         ${behindPrivateChannel} AS behind,
         parent.kind AS parent_kind, parent.team_id AS parent_team,
         parent.channel_id AS parent_channel, parent.person_user_id,
-        ${openToWorkspace()} AS open,
+        ${openToWorkspace} AS open,
         ${sessionCleanupHid(sessions.id)} AS cleaned_up
       FROM ${sessions}
       LEFT JOIN conversations parent

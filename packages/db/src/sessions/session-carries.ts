@@ -108,7 +108,7 @@ async function refusalOf(
   by: { userId: string | null; apiKeyId: string | null; team: boolean },
   said: boolean,
 ): Promise<Exclude<CarryRefusal, "not_found"> | null> {
-  if (source.adminStop !== null) return "admin_terminated";
+  if (source.adminStop !== null) return "terminated";
   if (source.executionRevokedAt !== null) return "execution_revoked";
   if (source.sourceDeletedAt !== null) return "source_deleted";
   if (source.takeoverRequiredAt !== null) return "awaiting_takeover";
@@ -147,7 +147,6 @@ async function refusalOf(
       and(
         eq(agentReleases.id, source.agentReleaseId),
         isNull(memberTeams.archivedAt),
-        eq(memberTeams.holdsUnassigned, false),
       ),
     )
     .limit(1);

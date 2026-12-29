@@ -15,17 +15,20 @@ const USAGE = {
        bun run apps/control-host/src/cli/login-recovery.ts enable-password
        bun run apps/control-host/src/cli/login-recovery.ts disable-provider (--id <provider_id> | --all)
        bun run apps/control-host/src/cli/login-recovery.ts reset-password --email <owner's address>
-  status           the providers, whether passwords are open to everyone, and the primary owner
+  status           the providers, whether passwords are open to everyone, and who signs in with one
+                   while they are closed
   enable-password  opens password sign-in to everyone again
   disable-provider turns the provider(s) off and ends the sessions made through them; if passwords
                    were closed and no provider is left on, opens them in the same transaction
-  reset-password   prints a one-time token for a live owner (60 minutes). Setting a password with it
-                   (POST /v1/auth/password-reset {"token","password"}) makes that owner the
-                   emergency admin; a token nobody uses changes nothing
+  reset-password   prints a one-time token for a live owner (60 minutes), to set a password with
+                   (POST /v1/auth/password-reset {"token","password"}). While passwords are closed
+                   it is for the primary owner alone, who signs in with one: name them first with
+                   main.ts admin set-primary-owner --email <address>
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout. reset-password's line carries the token; keep it out of logs.
 Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usage;
-            3 no such provider, or no live owner with that address`,
+            3 no such provider, or no live owner with that address;
+            4 passwords are closed and that owner is not the primary owner`,
   settings: `Usage: bun run apps/control-host/src/cli/settings.ts seed --document <file|->`,
 } as const;
 
@@ -62,6 +65,8 @@ const CASES: Record<Command, readonly Case[]> = {
     [["--nope"], 1, unknownOption("--nope")],
     [["restore", "--reason"], 1, missingValue("--reason")],
     [["nope"], 1, null],
+    // Removed, and must not read as done.
+    [["revoke", "s"], 1, null],
   ],
   "login-recovery": [
     [[], 2, null],
@@ -119,78 +124,6 @@ describe("a command's refusal of its arguments, as an operator sees it", () => {
       );
     }, 60_000);
   }
-
-  // A chart, a Compose file or a script of an earlier release may still call
-  // one: it must fail, and name what to do instead.
-  test.each<[string, string[], string[], number, string]>([
-    [
-      "admin close-session",
-      MAIN_ADMIN,
-      ["close-session", "s"],
-      2,
-      "/terminate",
-    ],
-    ["grants revoke", [cli("grants")], ["revoke", "s"], 1, "revocation"],
-    ["agents-without-budget", [cli("agents-without-budget")], [], 2, "budgets"],
-    ["budget-unknown", [cli("budget-unknown")], ["list"], 2, "a day after"],
-    [
-      "conversation-records",
-      [cli("conversation-records")],
-      ["delete", "--conversation", "c"],
-      2,
-      "Nothing was deleted",
-    ],
-    [
-      "conversation-runtime-tokens",
-      [cli("conversation-runtime-tokens")],
-      ["list"],
-      2,
-      "/v1/conversation-runtime-tokens",
-    ],
-    ["conversation-turn", [cli("conversation-turn")], [], 2, "Slack"],
-    [
-      "private-channel-sessions",
-      [cli("private-channel-sessions")],
-      ["apply"],
-      2,
-      "on its own",
-    ],
-    [
-      "slack-app",
-      [cli("slack-app")],
-      ["create", "--kind", "link", "--replace-uncertain"],
-      2,
-      "> Slack > Werft app",
-    ],
-    [
-      "slack-inbound-payloads",
-      [cli("slack-inbound-payloads")],
-      [],
-      2,
-      "nothing to run instead",
-    ],
-    ["slack-install", [cli("slack-install")], ["register"], 2, "Slack page"],
-    [
-      "slack-interaction-sign",
-      [cli("slack-interaction-sign")],
-      [],
-      2,
-      "press the button in Slack",
-    ],
-    ["slack-notice", [cli("slack-notice")], ["show"], 2, "notice/rollout"],
-  ])(
-    "the removed %s fails and says what to do instead",
-    async (_name, entry, argv, exit, instead) => {
-      const seen = await run(entry, argv);
-      expect({ exit: seen.exit, stdout: seen.stdout }).toEqual({
-        exit,
-        stdout: "",
-      });
-      expect(seen.stderr).toStartWith("This server command was removed. ");
-      expect(seen.stderr).toContain(instead);
-    },
-    60_000,
-  );
 
   // Thrown, so the runtime prints its source line and stack around it: only
   // the exit code and the message line hold still.

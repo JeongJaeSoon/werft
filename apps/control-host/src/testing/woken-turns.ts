@@ -110,7 +110,7 @@ export async function wokenTurnWorld(
     card: { capabilities: { tools: ["Read"], mcp: null, forbidden: [] } },
   });
   await setWaitBudget(db, world as never, 10);
-  const admin = await newPerson(db, world.workspaceId, "admin");
+  const admin = await newPerson(db, world.workspaceId, "owner");
   // Another of its team: the agent runs on when a test has the person leave.
   await teamPerson(db, world.workspaceId);
   const linkedPerson = async (slackUserId: string) => {

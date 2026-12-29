@@ -35,6 +35,7 @@ describe("ApprovalRow", () => {
             unavailable: "not judged",
             reason: (reason) => `Why: ${reason}`,
             unavailableReason: "no verdict",
+            limit: () => "limit",
             once: "once more",
           },
         }}

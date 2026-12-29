@@ -385,7 +385,7 @@ describe("whether the message names the session", () => {
     const roleHolder = await member("U0ROLE");
     await member("U0UNTOLD");
     await client.query(
-      "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+      "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
       [roleHolder],
     );
     // The agent's bot stands in the team, so Slack can be asked who they are.

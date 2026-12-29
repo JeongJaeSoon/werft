@@ -12,6 +12,7 @@ export type AccessEffects =
       revokedWebSessions: number;
       revokedPersonalKeys: number;
       revokedLinkedAccounts: number;
+      revokedInviteIds: string[];
       sessionsFrozen: number;
       turnsStopped: number;
       /**
@@ -32,9 +33,9 @@ export type SetAccessResult =
     }
   | { outcome: "unchanged"; member: MemberRecord }
   | { outcome: "not_found" }
-  | { outcome: "last_admin" }
-  /** The emergency admin is not turned off; name another one first. */
-  | { outcome: "emergency_admin" }
+  | { outcome: "last_owner" }
+  /** Whoever signs in with a password while that is closed is not turned off. */
+  | { outcome: "emergency_login" }
   /** The primary owner stays a live owner; the role moves off them first. */
   | { outcome: "primary_owner" }
   /** The account also belongs to a workspace the actor does not manage. */
@@ -47,8 +48,8 @@ export const accessRefusal = refusals<SetAccessResult["outcome"]>({
   actor_inactive: "role",
   elsewhere: "role",
   self_protected: "self_protected",
-  last_admin: "last_admin",
-  emergency_admin: "emergency_admin",
+  last_owner: "last_owner",
+  emergency_login: "emergency_login",
   primary_owner: "primary_owner",
 });
 
@@ -75,10 +76,10 @@ export interface MemberStore {
   /**
    * Disabling, in one transaction with its receipt: the membership (or the
    * account) disabled, every web session of the user revoked, their personal
-   * keys and linked accounts revoked, the turns they asked for stopped, and
-   * their open private sessions frozen (with a freeze mark). Enabling
-   * restores no key or stopped turn; it only releases the sessions still
-   * waiting for them. The actor is re-checked as
+   * keys and linked accounts revoked, the pending invites they sent revoked,
+   * the turns they asked for stopped, and their open private sessions frozen
+   * (with a freeze mark). Enabling restores no key, invite or stopped turn; it
+   * only releases the sessions still waiting for them. The actor is re-checked as
    * a member manager under the same locks. `decision` is kept in that
    * transaction as `accessRefusal` reads the outcome.
    */

@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
+import type { AgentDetail } from "@werft-ai/contracts";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  agentAdminReads,
+  MANAGER_ACTIONS,
+} from "../../test-support/agent-admins.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -147,7 +152,7 @@ function routes(app: typeof APP | null = null, installed = false) {
     [`GET ${PATH}/slack-bindings`]: () =>
       json(200, { items: installed ? [BINDING] : [] }),
     [`GET ${PATH}/slack/proactive`]: () => json(200, PROACTIVE),
-    [`GET ${PATH}/slack/notice`]: () =>
+    [`GET ${PATH}/slack/conversation`]: () =>
       json(200, {
         rollout: "off",
         can_approve: true,
@@ -172,6 +177,11 @@ function routes(app: typeof APP | null = null, installed = false) {
       json(200, { state: "unread", reason: "no_commit" }),
   };
 }
+
+/** The agent as someone reads it who may do only `actions` on it. */
+const holding = (actions: AgentDetail["actions"]) => ({
+  [`GET ${PATH}`]: () => json(200, agentServer({ actions }).detail()),
+});
 
 /** The row of the conversation section under this title. */
 const settingRow = (title: string) =>
@@ -319,6 +329,57 @@ describe("Slack management", () => {
     ).toBe(true);
   });
 
+  describe("a team member of the agent", () => {
+    const reading = (bindings: unknown) => ({
+      ...routes(APP, true),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...holding(["agent.emergency_stop"]),
+      [`GET ${PATH}/slack-bindings`]: () => json(200, bindings),
+      [`GET ${PATH}/slack/channels`]: () =>
+        apiError(403, "FORBIDDEN", "refused"),
+      [`GET ${PATH}/slack/proactive`]: () =>
+        json(200, { ...PROACTIVE, can_manage: false }),
+      [`GET ${PATH}/slack-channels`]: () =>
+        json(200, { items: [{ id: "C123", name: "general", state: "known" }] }),
+    });
+
+    test("reads the channels by name and how many private ones are kept from them, with nothing to change", async () => {
+      const { api } = renderAt(
+        DETAIL,
+        reading({ items: [BINDING], hidden_private_channels: 2 }),
+      );
+      const list = await screen.findByRole("list", { name: "연결된 채널" });
+      await waitFor(() => expect(list.textContent).toContain("#general"));
+      const status = screen.getByRole("region", { name: "Slack" });
+      await waitFor(() => expect(status.textContent).toContain("#general"));
+      expect(screen.getByText("볼 수 없는 비공개 채널 2개")).toBeDefined();
+      const section = list.closest("section") as HTMLElement;
+      expect(within(section).queryAllByRole("button")).toHaveLength(0);
+      expect(within(section).queryAllByRole("switch")).toHaveLength(0);
+      expect(within(section).queryAllByRole("alert")).toHaveLength(0);
+      expect(
+        api.calls.filter((call) => call.path === `${PATH}/slack/channels`),
+      ).toHaveLength(0);
+    });
+
+    test("is not asked to pick a home channel they cannot pick", async () => {
+      renderAt(DETAIL, reading({ items: [], hidden_private_channels: 0 }));
+      await screen.findByText("연결된 채널이 없습니다");
+      expect(
+        screen.queryByRole("heading", { name: "홈 채널 지정" }),
+      ).toBeNull();
+      expect(screen.queryByText(/홈 채널을 먼저 고르세요/)).toBeNull();
+    });
+
+    test("reads the home as unknown, not unset, while private channels are kept from them", async () => {
+      renderAt(DETAIL, reading({ items: [], hidden_private_channels: 1 }));
+      await screen.findByText("볼 수 없는 비공개 채널 1개");
+      const status = screen.getByRole("region", { name: "Slack" });
+      expect(status.textContent).not.toContain("선택 안 됨");
+      expect(screen.queryByText("연결된 채널이 없습니다")).toBeNull();
+    });
+  });
+
   test("the channels section says every channel member reads the replies, managing team or not", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
@@ -329,9 +390,7 @@ describe("Slack management", () => {
     });
     const section = heading.closest("section") as HTMLElement;
     expect(
-      within(section).getByText(
-        "이 채널의 모든 사람이 답을 읽습니다. 담당 팀 밖 사람도 포함됩니다.",
-      ),
+      within(section).getByText("담당 팀 밖 사람도 이 채널의 답을 읽습니다."),
     ).toBeDefined();
   });
 
@@ -761,7 +820,7 @@ describe("Slack management", () => {
     let row: typeof BINDING = { ...BINDING };
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
-      [`GET ${PATH}/slack/notice`]: () =>
+      [`GET ${PATH}/slack/conversation`]: () =>
         json(200, {
           rollout: "on",
           can_approve: true,
@@ -827,7 +886,7 @@ describe("Slack management", () => {
   test("names per step as the default while the agent does not answer in conversations", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
-      [`GET ${PATH}/slack/notice`]: () =>
+      [`GET ${PATH}/slack/conversation`]: () =>
         json(200, {
           rollout: "shadow",
           can_approve: true,
@@ -882,7 +941,7 @@ describe("Slack management", () => {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
       // Not the managing team's manager: no binding.manage on this agent.
-      "GET /v1/my-teams": () => json(200, { items: [] }),
+      ...holding([]),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, listen: "off" }] }),
     });
@@ -1084,7 +1143,7 @@ describe("Slack management", () => {
       renderAt(DETAIL, {
         ...routes(APP, true),
         "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/my-teams": () => json(200, { items: [] }),
+        ...holding([]),
         [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [PAUSED] }),
       });
       const list = await screen.findByRole("list", { name: "연결된 채널" });
@@ -2209,9 +2268,7 @@ describe("Slack management", () => {
     expect(
       document.getElementById(reinstall.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toBe(
-      "권한이나 이벤트 설정이 바뀌었을 때 다시 설치합니다. Slack 동의 화면으로 이동합니다.",
-    );
+    ).toBe("권한이 바뀌었을 때 다시 설치합니다.");
     // The bot ID is the card's.
     expect(section.textContent?.includes("봇 ID")).toBe(false);
     expect(screen.getByRole("region", { name: "Slack" }).textContent).toContain(
@@ -2239,7 +2296,6 @@ describe("Slack management", () => {
     // One token: its state, name and link are the section's own, not a row
     // in a box under it, and only this section says where it is registered.
     expect(within(token).queryByRole("list") === null).toBe(true);
-    expect(token.textContent).toContain("App Configuration Token입니다");
     expect(
       screen.getByRole("region", { name: "Slack" }).textContent,
     ).not.toContain("앱 연동 > Slack");
@@ -2293,7 +2349,7 @@ describe("Slack management", () => {
         const line = within(advanced).getByText("/invite @billing");
         expect(line.tagName).toBe("CODE");
         expect(line.parentElement?.textContent).toContain(
-          "Slack 채널 입력창에 붙여 넣어 보내면 봇이 그 채널에 초대됩니다.",
+          "채널에 붙여 넣으면 초대됩니다.",
         );
         expect(line.parentElement?.contains(button)).toBe(false);
         expect(button.parentElement?.children.length).toBe(1);
@@ -2405,19 +2461,18 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [
-            {
-              user_id: USER_ID,
-              email: "owner@example.com",
-              display_name: "Owner",
-              created_by: USER_ID,
-              created_at: "2026-10-11T00:00:00.000Z",
-            },
-          ],
-          teams: [],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [
+          {
+            user_id: USER_ID,
+            email: "owner@example.com",
+            display_name: "Owner",
+            created_by: USER_ID,
+            created_at: "2026-10-11T00:00:00.000Z",
+          },
+        ],
+        teams: [],
+      })),
       [`GET ${PATH}/slack/app`]: () =>
         json(200, appResponse(null, [], "needs_reentry")),
     });
@@ -2440,19 +2495,18 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [
-            {
-              user_id: USER_ID,
-              email: "owner@example.com",
-              display_name: "Owner",
-              created_by: USER_ID,
-              created_at: "2026-10-11T00:00:00.000Z",
-            },
-          ],
-          teams: [],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [
+          {
+            user_id: USER_ID,
+            email: "owner@example.com",
+            display_name: "Owner",
+            created_by: USER_ID,
+            created_at: "2026-10-11T00:00:00.000Z",
+          },
+        ],
+        teams: [],
+      })),
       [`GET ${PATH}/slack/app`]: () =>
         down
           ? apiError(500, "INTERNAL_ERROR", "down")
@@ -2825,7 +2879,7 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/my-teams": () => json(200, { items: [] }),
+      ...holding([]),
       [`GET ${PATH}/slack/app`]: () =>
         json(200, {
           ...appResponse(APP),
@@ -3116,8 +3170,7 @@ describe("Slack management", () => {
       ...subscribed({ state: "pending", checked_at: AT, url: SENT }),
       "GET /v1/auth/me": () => json(200, memberMe()),
       // Outside the managing team: its members manage the agent.
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      [`GET ${PATH}/admins`]: () => json(200, { users: [], teams: [] }),
+      ...holding([]),
     });
     const channels = await screen.findByRole("region", {
       name: "채널",
@@ -3267,7 +3320,7 @@ describe("Slack management", () => {
         json(
           200,
           appResponse(null, [
-            { code: "release_unavailable", settings_id: "sha256:rel-1" },
+            { code: "settings_unavailable", settings_id: "sha256:rel-1" },
           ]),
         ),
     });
@@ -3283,7 +3336,7 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
-        json(200, appResponse(null, [{ code: "no_active_release" }])),
+        json(200, appResponse(null, [{ code: "no_active_settings" }])),
     });
     expect(await screen.findByText("지금 설정이 없습니다")).toBeDefined();
   });
@@ -3317,11 +3370,15 @@ describe("Slack management", () => {
     });
     expect(revoke.textContent).toBe("연결 해제");
     await user.click(revoke);
-    await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "연결 해제",
-      }),
-    );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog
+        .getByText(
+          "채널 연결도 모두 해지되고, Slack의 글을 더 받지 않습니다. 앱은 남지만, 다시 설치하면 채널을 새로 연결해야 합니다.",
+        )
+        .closest("details"),
+    ).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "연결 해제" }));
     const result = await screen.findByText("Slack 연결을 해제했습니다.");
     await waitFor(() => expect(document.activeElement === result).toBe(true));
     // No active bot is left to invite into a channel.
@@ -3609,19 +3666,18 @@ describe("Slack management", () => {
     ).toEqual([]);
   });
 
-  test("the overview names the managing team's size and where the agent is connected, and says what it could not read", async () => {
+  test("the overview says where the agent is connected, and says what it could not read", async () => {
     renderAt(`/agents/${AGENT_ID}`, {
       ...routes(APP, true),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [],
-          teams: [],
-          managing_team: {
-            team_id: ID,
-            name: "플랫폼 팀",
-            member_names: ["Ada", "Grace"],
-          },
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [],
+        teams: [],
+        managing_team: {
+          team_id: ID,
+          name: "플랫폼 팀",
+          manager_names: ["Ada", "Grace"],
+        },
+      })),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, {
           items: [
@@ -3637,7 +3693,6 @@ describe("Slack management", () => {
         }),
       [`GET ${PATH}/github`]: () => apiError(500, "INTERNAL_ERROR", "boom"),
     });
-    await screen.findByText(/\(2명\)$/);
     const list = await screen.findByRole("list", { name: "연결" });
     const lines = () =>
       within(list)
@@ -3693,7 +3748,7 @@ describe("Slack management", () => {
               previous_user_id: "U0MOCK",
               user_id: "U123",
             },
-            { code: "no_active_release" },
+            { code: "no_active_settings" },
           ]),
         ),
       [`POST ${PATH}/slack/install/start`]: () =>
@@ -4259,10 +4314,10 @@ describe("Slack private channel states", () => {
   };
   // The default viewer administers the agent as its managing team's manager;
   // this one is a workspace owner in no team and on no manager row.
-  const notAdmin = {
-    "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-    [`GET ${PATH}/admins`]: () => json(200, { users: [], teams: [] }),
-  };
+  // What an owner may do on an agent they do not manage.
+  const notAdmin = holding(
+    MANAGER_ACTIONS.filter((action) => action !== "binding.approve"),
+  );
 
   test("shows a channel waiting for approval and approves it with the revision it read", async () => {
     let approved = false;
@@ -4368,18 +4423,18 @@ describe("Slack private channel states", () => {
           items: [{ id: LENT, name: "approvers", role: "member" }],
           next_cursor: null,
         }),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [],
-          teams: [
-            {
-              team_id: LENT,
-              name: "approvers",
-              created_by: USER_ID,
-              created_at: "2026-10-11T00:00:00.000Z",
-            },
-          ],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [],
+        teams: [
+          {
+            team_id: LENT,
+            name: "approvers",
+            manager_names: [],
+            created_by: USER_ID,
+            created_at: "2026-10-11T00:00:00.000Z",
+          },
+        ],
+      })),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, pending] }),
     });
@@ -5362,7 +5417,7 @@ describe("M1 judgment records behind the Slack tab", () => {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
       // Not the managing team's manager: not this agent's manager.
-      "GET /v1/my-teams": () => json(200, { items: [] }),
+      ...holding([]),
     });
     expect(
       await screen.findByText(
@@ -5604,7 +5659,7 @@ describe("Slack emergency stop", () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/my-teams": () => json(200, { items: [] }),
+      ...holding([]),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, home: false }] }),
     });

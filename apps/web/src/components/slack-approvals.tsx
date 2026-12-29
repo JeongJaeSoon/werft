@@ -1,5 +1,4 @@
 import {
-  keepPreviousData,
   queryOptions,
   useMutation,
   useQuery,
@@ -20,10 +19,11 @@ import {
   Text,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
-import { administeredAgentsQuery, queryKeysOf } from "../api/queries.ts";
-import { useHasPermission, useMe } from "../auth/guard.tsx";
+import { queryKeysOf } from "../api/queries.ts";
+import { useMe } from "../auth/guard.tsx";
 import { knownCodeLabel, type Translate } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
+import { useAgentsAllowing } from "./assigned-agents.ts";
 
 export const SLACK_APPROVALS_PATH = "/agents/slack-approvals";
 
@@ -52,8 +52,6 @@ export function slackApprovalsQuery(
           },
         }),
       ) as Promise<ListSlackAppApprovalsResponse>,
-    // Picking a filter keeps the rows on screen until its list arrives.
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -70,12 +68,11 @@ export const slackApprovalsLeft = ({
 export function useSlackApprovals() {
   const { client } = useWerft();
   const workspaceId = useMe()?.workspace?.id;
-  const everywhere = useHasPermission("binding.manage");
-  const administered = useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: !everywhere,
-  });
-  const manages = everywhere || (administered.data?.items.length ?? 0) > 0;
+  const {
+    everywhere,
+    any: manages,
+    read: administered,
+  } = useAgentsAllowing("binding.manage");
   const read = useQuery({
     ...slackApprovalsQuery(client, workspaceId ?? ""),
     enabled: manages && workspaceId !== undefined,

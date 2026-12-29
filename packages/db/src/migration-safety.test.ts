@@ -83,6 +83,17 @@ describe("migration safety", () => {
       [],
     ],
     [
+      "a column type changed on a table of any size is caught, unless the migration creates it",
+      [
+        `CREATE TABLE "widgets" ("id" integer);`,
+        `ALTER TABLE "widgets" ALTER COLUMN "id" TYPE bigint;`,
+        `ALTER TABLE "agents" ALTER COLUMN "name" SET DATA TYPE varchar(100);`,
+      ],
+      [
+        "under_test.sql: changing a column type rewrites agents under an exclusive lock, and fails requests of the servers still running; add a new column",
+      ],
+    ],
+    [
       "an INSERT that goes by the order of the columns is caught",
       [
         `INSERT INTO "teams" SELECT * FROM "teams_old";`,
@@ -183,7 +194,7 @@ describe("migration safety", () => {
     ).toEqual([
       "a volatile DEFAULT on a new column rewrites events",
       "a NOT NULL column without a DEFAULT fails on a non-empty events",
-      "changing a column type rewrites turns under an exclusive lock",
+      "changing a column type rewrites turns under an exclusive lock, and fails requests of the servers still running",
       "SET NOT NULL scans turns under an exclusive lock",
       "a new constraint on sessions scans it under a lock that blocks writes",
       "a new UNIQUE or PRIMARY KEY constraint builds its index on sessions under an exclusive lock",

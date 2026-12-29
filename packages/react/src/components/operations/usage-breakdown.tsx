@@ -52,6 +52,7 @@ export function foldBreakdown(
       tokenCount: sum((part) => part.token_count),
       costUsd: sum((part) => Number(part.cost_usd ?? 0) + talk(part)),
       conversationUsd: sum(talk),
+      unknownCalls: sum((part) => part.unknown_price?.call_count ?? 0),
       totalUsd: Number(answer.totals.cost_usd) + talk(answer.totals),
     },
   };

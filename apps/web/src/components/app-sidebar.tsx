@@ -400,15 +400,15 @@ interface UnlistedScreen extends NavItem {
  * row. The search lists them.
  */
 export function useUnlistedScreens(): readonly UnlistedScreen[] {
-  const ownerless = useHasPermission("agent.ownerless.manage");
-  const cleanups = useHasPermission("session.admin_list");
+  const ownerless = useHasPermission("agent.without_manager.assign");
+  const cleanups = useHasPermission("session.workspace_list");
   const hides = useHasPermission("conversation.hide");
   const packages = useHasPermission("workspace.manage");
   const slackApprovals = useSlackApprovals().access === "some";
   return allowed<UnlistedScreen>(
     ownerless && {
       to: "/agents/ownerless",
-      label: "ownerlessAgents.nav",
+      label: "agentsWithoutManager.nav",
       icon: User,
       under: "nav.agents",
     },

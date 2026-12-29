@@ -1,13 +1,12 @@
 import {
-  type AnswerChannelsRead,
   BOUNDARY_STOP_REASON_VALUES,
   type BoundaryStopReason,
   GITHUB_POLICY_SOURCE_VALUES,
   GITHUB_PULL_REQUEST_OUTCOME_STATE_VALUES,
   GITHUB_REVIEW_OUTCOME_STATE_VALUES,
   KILL_RECEIPT_OPERATIONS,
+  type McpAccountTold,
   MEMORY_ACCESS_VALUES,
-  type OwnAccountSignIn,
   PAUSE_REASON_VALUES,
   type PlatformPrompt,
   SESSION_OUTCOME_CHECK_ERROR_VALUES,
@@ -77,9 +76,11 @@ import {
   type PrependSkipReason,
 } from "./prepend-skip-reasons.ts";
 import { sessionRestoreColumns } from "./restore-columns.ts";
+import type { SaveHeld } from "./save-held.ts";
 import { beganFromColumns } from "./schema-began-from.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
+import { toldColumns } from "./schema-told.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
 
 /**
@@ -171,6 +172,8 @@ export const sessions = pgTable(
     // A CheckpointBlockReason that outlives the turn that produced it
     // (durability.ts CHECKPOINT_REASONS); null once a checkpoint commits.
     checkpointPendingReason: text("checkpoint_pending_reason"),
+    // Why, as people are told (save-block-row.ts).
+    checkpointPendingCause: jsonb("checkpoint_pending_cause").$type<SaveHeld>(),
     // The attempt that reported the reason. A checkpoint clears a blocking
     // reason only when another attempt commits one: the runtime holds a
     // mirror failure for the whole run, so a checkpoint from the same attempt
@@ -280,15 +283,7 @@ export const sessions = pgTable(
     // shared with no one, and every input and answer is judged again against
     // the agent's managers. Fixed at create.
     preview: boolean().notNull().default(false),
-    closedToGuests: boolean("closed_to_guests").notNull().default(false),
-    // The Slack channels whose posts it was told of, by id alone, on a session
-    // closed to guests. Null there: which ones is not known.
-    toldChannelIds: text("told_channel_ids").array(),
-    // The channels a search found posts in that the session was started with,
-    // and when. Never what a post said.
-    foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
-    // `AcceptSessionInput.staysPrivate`, kept by a session that goes on from it.
-    staysPrivate: boolean("stays_private").notNull().default(false),
+    ...toldColumns,
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same
@@ -683,9 +678,9 @@ export const turns = pgTable(
     // before that allow is answered (forward-allowed-turn.ts); written once.
     // Null when none was let out, and on turns from before the column.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
-    // The MCP servers its person was told under it to sign in to again
+    // The MCP servers its person was told under it have no account to use
     // (release-follow.ts), with the connection each was told of. Null: none.
-    signInAgain: jsonb("sign_in_again").$type<OwnAccountSignIn[]>(),
+    signInAgain: jsonb("sign_in_again").$type<McpAccountTold[]>(),
   },
   (table) => [
     check(

@@ -190,7 +190,7 @@ describe("내 비서의 대화", () => {
 
   test("예산이 0이면 멤버에게는 정할 사람을, 오너에게는 정하는 곳을 알린다", async () => {
     const assistant = fakeAssistant({
-      awaiting_budget: { admins: ["정서윤"], more_admins: 0 },
+      awaiting_budget: { owners: ["정서윤"], more_owners: 0 },
     });
     const { unmount } = await (async () => {
       const view = renderAt(AT, assistantWorld(assistant));

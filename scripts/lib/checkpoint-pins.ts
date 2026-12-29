@@ -58,6 +58,7 @@ import {
   sha256Hex,
   storedOutputs,
 } from "@werft-ai/runtime-core";
+import { digestVersion, ReadObjects } from "./read-objects.ts";
 
 /**
  * Whether cleanup row `k` of session `s` is one no restore brings back:
@@ -617,19 +618,18 @@ export function pinnedObjectsOf(
 export async function planProblems(
   objects: CheckpointObjectStore,
   pinned: readonly PinnedObject[],
+  read: ReadObjects = ReadObjects.none(),
 ): Promise<string[]> {
   const problems: string[] = [];
   for (const object of pinned) {
-    if (object.version === undefined) {
+    const { key, version } = object;
+    if (version === undefined) {
       problems.push(`${object.key} has no version in the plan`);
       continue;
     }
-    const bytes = await objects.get(object.key, object.version);
-    if (
-      bytes === undefined ||
-      bytes.byteLength !== object.bytes ||
-      sha256Hex(bytes) !== object.sha256
-    ) {
+    if (read.has({ ...object, version })) continue;
+    const found = await digestVersion(objects, key, version);
+    if (found?.bytes !== object.bytes || found.sha256 !== object.sha256) {
       problems.push(
         `${object.key} version ${object.version} does not read back`,
       );
@@ -638,7 +638,9 @@ export async function planProblems(
     const head = await objects.head(object.key, object.version);
     if (head?.held !== true) {
       problems.push(`${object.key} version ${object.version} is not held`);
+      continue;
     }
+    read.add({ ...object, version });
   }
   return problems;
 }

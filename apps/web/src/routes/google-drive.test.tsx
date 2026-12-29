@@ -488,7 +488,9 @@ describe("에이전트의 Google Drive 계정", () => {
 
   test("who does not manage the agent is told it has an account, and not that Google kept which", async () => {
     renderAt(TAB, {
-      ...agent(() => [line({ state: "active", auth_kind: "oauth" })]),
+      ...agentServer({ actions: [] }).routes,
+      [`GET ${SERVERS}`]: () =>
+        json(200, { items: [line({ state: "active", auth_kind: "oauth" })] }),
       "GET /v1/auth/me": () => json(200, memberMe()),
       // In no team of the agent's, so not one of its managers.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),

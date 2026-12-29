@@ -9,10 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
-import {
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "@werft-ai/db/testing/fixture-team";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   allowGuests,
   linkSlackAccount,
@@ -225,9 +222,8 @@ describe("the api and slack roles' one authorization policy", () => {
     let asked = "";
     beforeAll(async () => {
       await allowGuests(db, workspaceId, true);
-      await holdFixtureTeam(db, workspaceId);
       asked = await queuedSession(db, {
-        principal: await joined(db, workspaceId, "admin"),
+        principal: await joined(db, workspaceId, "owner"),
         agentReleaseId: releaseId,
       });
       await db.insert(schema.sessionShares).values({
@@ -258,10 +254,10 @@ describe("the api and slack roles' one authorization policy", () => {
       const caller = await joined(
         db,
         workspaceId,
-        standing === "workspace owner" ? "admin" : "member",
+        standing === "workspace owner" ? "owner" : "member",
       );
       const userId = idOf(caller);
-      await joinFixtureTeam(db, workspaceId, userId);
+      await joinFixtureTeam(db, workspaceId, userId, "member");
       await linkSlackAccount(db, { workspaceId, agentId, userId, kind });
       if (standing === "agent manager") {
         await db
@@ -357,9 +353,7 @@ describe("the api and slack roles' one authorization policy", () => {
         const member = await waysOf("member", standing);
         expect(await member("console", "session.submit")).toBe("ok");
         expect(await member("personal key", "session.submit")).toBe("ok");
-        expect(await member("console", "session.approve")).toBe(
-          standing === "member" ? "role" : "ok",
-        );
+        expect(await member("console", "session.approve")).toBe("ok");
       }
     }, 60_000);
   });

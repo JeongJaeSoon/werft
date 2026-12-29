@@ -142,11 +142,11 @@ const RETRY_CASES: ReadonlyArray<{
       json(200, {
         counts: {
           all: 0,
-          administered: 0,
+          assigned: 0,
           active: 0,
           draft: 0,
           inactive: 0,
-          ownerless: 0,
+          without_manager: 0,
         },
       }),
     after: /아직 에이전트가 없습니다/,

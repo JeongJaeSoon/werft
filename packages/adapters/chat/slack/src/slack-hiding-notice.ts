@@ -1,5 +1,9 @@
 import type { HiddenConversationReason, UserLocale } from "@werft-ai/contracts";
-import type { MemberNotice, NoticedConversation } from "@werft-ai/platform";
+import type {
+  HideAskSettled,
+  MemberNotice,
+  NoticedConversation,
+} from "@werft-ai/platform";
 import type { NoticeWords } from "./slack-member-notice.ts";
 
 // Product copy of the notices about a hidden conversation. An owner who hid
@@ -19,6 +23,10 @@ type Phrases = {
   back: Readonly<Record<Told["facts"]["restored_by"], string>>;
 };
 
+/** A notice queued before the roles were renamed says "admin" for an owner. */
+const back = ({ back }: Phrases, by: Told["facts"]["restored_by"]) =>
+  back[by] ?? back.owner;
+
 const KO: Phrases = {
   place: { dm: "DM", thread: "스레드", web: "세션" },
   reason: {
@@ -28,7 +36,7 @@ const KO: Phrases = {
     asked: "본인이 부탁함",
   },
   back: {
-    admin: "다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
+    owner: "다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
     primary_owner:
       "다시 보아야 하면 프라이머리 오너에게 세션 ID를 알려 주세요.",
   },
@@ -43,7 +51,7 @@ const EN: Phrases = {
     asked: "Asked for by the person",
   },
   back: {
-    admin: "If you need it back, give an owner the session ID.",
+    owner: "If you need it back, give an owner the session ID.",
     primary_owner:
       "If you need it back, give the primary owner the session ID.",
   },
@@ -59,10 +67,60 @@ const JA: Phrases = {
     asked: "本人からの依頼",
   },
   back: {
-    admin:
+    owner:
       "再度見る必要がある場合は、オーナーにセッション ID を伝えてください。",
     primary_owner:
       "再度見る必要がある場合は、プライマリーオーナーにセッション ID を伝えてください。",
+  },
+};
+
+type Over = Pick<NoticeWords, "title" | "body">;
+
+/** What a request to hide a conversation says once it is settled. */
+export const HIDE_ASK_OVER: Readonly<
+  Record<UserLocale, (settled: HideAskSettled | null) => Over>
+> = {
+  ko: (settled) => {
+    const what = {
+      hidden: (name: string) =>
+        `${name} 님이 부탁한 대화를 오너가 숨겼습니다. `,
+      refused: (name: string) =>
+        `${name} 님이 부탁한 대화를 오너가 숨기지 않기로 했습니다. `,
+      cancelled: (name: string) =>
+        `${name} 님이 대화를 숨겨 달라는 부탁을 취소했습니다. `,
+    };
+    return {
+      title: "대화 숨기기 부탁이 끝났습니다",
+      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}하실 일은 없습니다.`,
+    };
+  },
+  en: (settled) => {
+    const what = {
+      hidden: (name: string) =>
+        `An owner hid the conversation ${name} asked about. `,
+      refused: (name: string) =>
+        `An owner decided not to hide the conversation ${name} asked about. `,
+      cancelled: (name: string) =>
+        `${name} withdrew the request to hide a conversation. `,
+    };
+    return {
+      title: "A request to hide a conversation is settled",
+      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}There is nothing to do.`,
+    };
+  },
+  ja: (settled) => {
+    const what = {
+      hidden: (name: string) =>
+        `${name} さんが依頼した会話をオーナーが非表示にしました。`,
+      refused: (name: string) =>
+        `${name} さんが依頼した会話について、オーナーは非表示にしないことにしました。`,
+      cancelled: (name: string) =>
+        `${name} さんが会話を非表示にする依頼を取り消しました。`,
+    };
+    return {
+      title: "会話を非表示にする依頼は終了しました",
+      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}必要な操作はありません。`,
+    };
   },
 };
 
@@ -74,7 +132,7 @@ export const HIDING_WORDS: Readonly<
       `${agent_name === null ? "" : `${agent_name} `}에이전트와 나눈 ${KO.place[place]}`;
     const home = { link: "콘솔 열기", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
-      `이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다.${place === "web" ? "" : " Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요."} ${KO.back[restored_by]}`;
+      `이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다.${place === "web" ? "" : " Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요."} ${back(KO, restored_by)}`;
     switch (notice.kind) {
       case "conversation_hidden": {
         const { facts } = notice;
@@ -130,7 +188,7 @@ export const HIDING_WORDS: Readonly<
       `${EN.place[place]} with ${agent_name ?? "an agent"}`;
     const home = { link: "Open the console", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
-      `You can no longer see it in the console, and the agent no longer reads it.${place === "web" ? "" : " What you wrote in Slack is still there, so delete it yourself if you need to."} ${EN.back[restored_by]}`;
+      `You can no longer see it in the console, and the agent no longer reads it.${place === "web" ? "" : " What you wrote in Slack is still there, so delete it yourself if you need to."} ${back(EN, restored_by)}`;
     switch (notice.kind) {
       case "conversation_hidden": {
         const { facts } = notice;
@@ -194,7 +252,7 @@ export const HIDING_WORDS: Readonly<
       `${agent_name === null ? "エージェント" : `${agent_name} `}との${JA.place[place]}`;
     const home = { link: "コンソールを開く", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
-      `コンソールでは見られなくなり、エージェントも読みません。${place === "web" ? "" : "Slack に書いたメッセージは残っているので、必要なら自分で削除してください。"}${JA.back[restored_by]}`;
+      `コンソールでは見られなくなり、エージェントも読みません。${place === "web" ? "" : "Slack に書いたメッセージは残っているので、必要なら自分で削除してください。"}${back(JA, restored_by)}`;
     switch (notice.kind) {
       case "conversation_hidden": {
         const { facts } = notice;

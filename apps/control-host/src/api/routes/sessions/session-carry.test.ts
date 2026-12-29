@@ -50,7 +50,7 @@ import {
   createSessionStop,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { errorOf } from "../../../testing/api-error.ts";
 import { testCatalog } from "../../../testing/catalog.ts";
@@ -406,10 +406,10 @@ describe("a session that is not carried on, whoever asks", () => {
   const now = new Date();
   test.each([
     [
-      "admin_terminated",
+      "terminated",
       { adminStop: { at: now.toISOString(), reason: "stopped" } as never },
       403,
-      "admin_terminated",
+      "terminated",
     ],
     [
       "execution_revoked",
@@ -546,7 +546,7 @@ test("an owner hides it with every session that carries it on, and nobody carrie
   const hiding = hidingBy(
     db,
     world.workspaceId,
-    await person(db, world.workspaceId, "admin"),
+    await person(db, world.workspaceId, "owner"),
   );
   // The owner may choose among those they see: the private ones they do not.
   expect(await hiding.shown(source)).toContain(team);
@@ -564,7 +564,7 @@ test("an owner hides it with every session that carries it on, and nobody carrie
 
 describe("whoever started it shares it with another team, which they are not in", () => {
   test("after asking what that team and its people could do there", async () => {
-    const lead = await person(db, world.workspaceId, "admin");
+    const lead = await person(db, world.workspaceId, "owner");
     const team = await newTeam(db, lead);
     const theirs = await person(db, world.workspaceId, "member");
     await joinTeam(db, lead, team, theirs);
@@ -668,7 +668,7 @@ describe("with the team that manages the agent", () => {
       workspaceId: world.workspaceId,
       teamId: team,
       userId: idOf(await person(db, world.workspaceId, "member")),
-      role: "lead",
+      role: "manager",
     });
     await db
       .delete(memberTeamMembers)
@@ -683,10 +683,15 @@ describe("with the team that manages the agent", () => {
       403,
       "not_in_team",
     ]);
-    await db
-      .update(memberTeams)
-      .set({ holdsUnassigned: true })
-      .where(eq(memberTeams.id, team));
+    await db.transaction(async (tx) => {
+      // As an earlier release left it: a person's own delete is refused while
+      // an agent has the team.
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx
+        .update(memberTeams)
+        .set({ archivedAt: new Date() })
+        .where(eq(memberTeams.id, team));
+    });
     expect(await team_refused(world.asker)).toBe("no_team");
     expect(await refusal(await carry(world.asker, TEAM))).toEqual([
       403,

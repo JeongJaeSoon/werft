@@ -158,7 +158,7 @@ export function registerPublicInviteRoutes(
     }
     const { password } = body;
     const existing = peek.existingUser;
-    // Before the password is looked at, and for everyone, the emergency
+    // Before the password is looked at, and for everyone, the primary
     // owner included (hence nobody's id): closed is closed whoever the
     // invite is for and whatever was typed, so the answer, the lockout and
     // the time taken say neither who the primary owner is nor whether the
@@ -230,15 +230,6 @@ export function registerPublicInviteRoutes(
       case "password_closed":
         // Closed after the check above. The invite is untouched.
         throw passwordClosed();
-      case "emergency_admin":
-        // Nothing is spent: with another emergency admin named, it goes
-        // through.
-        throw new SessionServiceError(
-          "REVISION_CONFLICT",
-          "The emergency admin cannot rejoin this workspace; name another emergency admin first",
-          undefined,
-          { reason_code: "emergency_admin" },
-        );
     }
     const workspace = await deps.identity.findWorkspace(result.workspaceId);
     if (!workspace) throw new Error("accepted invite has no workspace");

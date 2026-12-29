@@ -25,13 +25,13 @@ const WORKSPACE = crypto.randomUUID();
 const ASSISTANT = crypto.randomUUID();
 const OTHER = crypto.randomUUID();
 
-const admin = callerFor(
+const owner = callerFor(
   {
     kind: "user",
     id: crypto.randomUUID(),
     workspace_id: WORKSPACE,
-    role: "admin",
-    scopes: [...scopesForRole("admin")],
+    role: "owner",
+    scopes: [...scopesForRole("owner")],
   },
   { kind: "web" },
   crypto.randomUUID(),
@@ -75,7 +75,7 @@ async function setup(icon: (appId: string) => Promise<void>) {
       agents: {
         agentOf: async (_workspace, resource) =>
           resource.kind === "agent" ? resource.id : null,
-        isAdmin: async () => false,
+        relationTo: async () => null,
       },
     }),
     apps: apps.store,
@@ -87,12 +87,12 @@ async function setup(icon: (appId: string) => Promise<void>) {
     now: () => clock,
   });
   await tokens.register(WORKSPACE, slack.issueRefresh(), {
-    principal: admin,
+    principal: owner,
     receiptId: crypto.randomUUID(),
   });
   const make = async (agentId: string) => {
-    await service.createAgentApp(admin, agentId, { replace_uncertain: false });
-    const { slack_app } = await service.recheckAgentAppEvents(admin, agentId);
+    await service.createAgentApp(owner, agentId, { replace_uncertain: false });
+    const { slack_app } = await service.recheckAgentAppEvents(owner, agentId);
     const appId = slack_app?.app_id;
     if (!appId) throw new Error("no app");
     return appId;

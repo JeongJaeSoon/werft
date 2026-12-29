@@ -159,7 +159,7 @@ test("the assistant deleted, its people's routines are over", async () => {
   const id = await routineOf("stays");
   await db
     .update(schema.memberships)
-    .set({ role: "admin" })
+    .set({ role: "owner" })
     .where(eq(schema.memberships.userId, people.leaves));
   const deleted = await schema.createPostgresAgentStore(db).archive({
     principal: actorOf(people.leaves),

@@ -63,7 +63,7 @@ async function untilQuiet(calls: readonly unknown[]) {
 describe("데모 픽스처", () => {
   test("데모 관리자는 모든 세션을 보는 권한이 있어 세션 관리 표에 종료 단추가 선다", () => {
     const me = answer<{ permissions: string[] }>("/v1/auth/me");
-    expect(me.permissions).toContain("session.admin_list");
+    expect(me.permissions).toContain("session.workspace_list");
   });
 
   test("녹화한 JSON 응답은 모두 그 GET의 계약을 지킨다", () => {
@@ -245,12 +245,11 @@ describe("데모 픽스처", () => {
     }
 
     expect(missing).toEqual([]);
-    fireEvent.click(await screen.findByRole("button", { name: "표" }));
-    const table = await screen.findByRole("table", {
-      name: "에이전트 나눠 보기",
-    });
+    fireEvent.click(await screen.findByRole("button", { name: "자세히" }));
+    const details = within(await screen.findByRole("dialog"));
+    const table = within(await details.findByRole("table"));
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
-      expect(within(table).getByText(name)).toBeDefined();
+      expect(await table.findByText(name)).toBeDefined();
   });
 
   test("현황의 숫자는 눌러서 여는 목록의 수와 같다", async () => {
@@ -343,7 +342,7 @@ describe("데모 픽스처", () => {
     expect(
       screen.queryByText("불러오지 못했습니다", { exact: false }),
     ).toBeNull();
-    expect(screen.getAllByText("90일").length).toBe(2);
+    expect(screen.getAllByText("90일").length).toBe(1);
     expect(screen.getAllByText("365일").length).toBe(2);
     expect(
       api.calls

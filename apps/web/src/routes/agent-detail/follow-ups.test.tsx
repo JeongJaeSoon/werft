@@ -37,7 +37,7 @@ const owner: MemberView = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "admin",
+  role: "owner",
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 };
@@ -617,7 +617,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
   test("someone who does not manage the agent gets a turn-off only on the lines they asked for", async () => {
     const theirs = { kind: "user", user_id: OTHER_ID } as const;
     renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),
@@ -829,7 +829,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
     expect(
       await within(dialog).findByText(
-        "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+        "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 오너.",
       ),
     ).toBeDefined();
   });

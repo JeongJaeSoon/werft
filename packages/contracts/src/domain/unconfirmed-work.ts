@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UserLocale } from "../access-control/auth.ts";
+import type { ApiName } from "./api-name.ts";
 import type { SlackNoticeName } from "./slack-notice-kinds.ts";
 
 /**
@@ -69,7 +70,7 @@ export const ENDING_TELLS = {
 
 type EndingNotice = {
   cause: EndingCause;
-  as: EndingAskedAs;
+  as: EndingAskedAs | ApiName<EndingAskedAs>;
   agentName: string;
   /** Null when its reader cannot see the session now; its title may be none. */
   session: { title: string | null } | null;
@@ -89,11 +90,11 @@ export const CHECK_ON_GITHUB: Record<UserLocale, string> = {
   ja: "GitHub で確認",
 };
 
-/** What comes of saves that keep failing. */
-export const SAVES_FAILING_OUTCOME: Record<UserLocale, string> = {
-  ko: "계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요.",
-  ja: "保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。",
-  en: "I'll keep trying. If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost.",
+/** What comes of a save that is never made. */
+export const SAVES_NEVER_MADE: Record<UserLocale, string> = {
+  ko: "끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요.",
+  ja: "最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。",
+  en: "If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost.",
 };
 
 const COPY: Record<
@@ -314,9 +315,7 @@ export function endingNoticeText(
     saves_failing: [copy.failing, copy.failingUnnamed] as const,
   }[cause];
   const then =
-    cause === "saves_failing"
-      ? SAVES_FAILING_OUTCOME[locale]
-      : copy.unconfirmed;
+    cause === "saves_failing" ? SAVES_NEVER_MADE[locale] : copy.unconfirmed;
   const said = (line: string) =>
     line
       .replace("{agent}", () => agentName)

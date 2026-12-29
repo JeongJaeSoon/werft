@@ -17,20 +17,18 @@ import {
   Badge,
   Button,
   Page,
-  RelativeTime,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import {
-  AdministersAgentProvider,
+  AgentActionsProvider,
   ManagesAgentProvider,
   useAgentAccess,
-  useAgentAdmin,
 } from "../components/agent-access.tsx";
 import { useAgentManagerNames } from "../components/agent-manager-names.ts";
 import {
@@ -52,15 +50,11 @@ import {
   TAB_ROW,
   useActiveTabInView,
 } from "../components/tab-row.ts";
-import { withNodes } from "../components/with-nodes.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
 import { ConnectTab } from "./agent-detail/connect-tab.tsx";
 import { ConversationsTab } from "./agent-detail/conversations.tsx";
-import {
-  EmergencyStopBanner,
-  useCanEmergencyStop,
-} from "./agent-detail/emergency-stop.tsx";
+import { EmergencyStopBanner } from "./agent-detail/emergency-stop.tsx";
 import { saveFailureText } from "./agent-detail/held-settings.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
 import { MemoryTab } from "./agent-detail/memory.tsx";
@@ -153,7 +147,7 @@ function AgentView({
   readonly onPlaced: (placed: Placed | null) => void;
   readonly onReload: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   // Validated again: the root route passes the raw query through, so an
   // unknown `tab` still reaches this route's search.
   const urlTab: AgentTab =
@@ -173,9 +167,9 @@ function AgentView({
   };
   const { agent } = detail;
   const access = useAgentAccess(agent);
-  const administers = useAgentAdmin(agent) === "admin";
+  const actions = detail.actions ?? [];
   const manages = access === "manage";
-  const canStop = useCanEmergencyStop(administers);
+  const canResume = actions.includes("agent.emergency_resume");
   const agentName = useRef<HTMLSpanElement>(null);
   const historySection = useRef<HTMLDivElement>(null);
   const activation = useSettingsActivation({
@@ -202,8 +196,8 @@ function AgentView({
     },
   };
   // The history it opens is where the keyboard goes next, not this link.
-  const toHistory = (label: ReactNode, inWords = true) => (
-    <TextLink asChild underline={inWords ? "always" : "hover"}>
+  const historyLink = (
+    <TextLink asChild underline="always">
       <Link
         to="/agents/$id"
         params={{ id: agent.id }}
@@ -224,11 +218,10 @@ function AgentView({
           open("settings", historySection);
         }}
       >
-        {label}
+        {t("agent.tabs.toHistory")}
       </Link>
     </TextLink>
   );
-  const historyLink = toHistory(t("agent.tabs.toHistory"));
 
   const body = (
     <Tabs
@@ -333,10 +326,10 @@ function AgentView({
         </span>
       }
       titleAside={
-        <span className="flex flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2 max-md:[&_[data-state=active]]:hidden">
           <AgentStateText agent={agent} />
           {card ? (
-            <Badge variant="gray" className="font-mono">
+            <Badge variant="gray" className="font-mono max-md:hidden">
               {card.model}
             </Badge>
           ) : null}
@@ -346,29 +339,13 @@ function AgentView({
         <span className="[overflow-wrap:anywhere]">
           {description ? `${description} · ` : null}
           {agent.managing_team_name}
-          {running ? (
-            <>
-              {" · "}
-              {toHistory(
-                withNodes((vars) => t("agent.lastChanged", vars), {
-                  at: (
-                    <RelativeTime
-                      value={running.activated_at ?? running.created_at}
-                      locale={locale}
-                    />
-                  ),
-                }),
-                false,
-              )}
-            </>
-          ) : null}
         </span>
       }
       // The way back is the trail above the title alone.
       actions={
         <NewSessionAction
           start={newSession}
-          audienceLimited={agent.audience_limited}
+          audience={agent}
           toHistory={historyLink}
         />
       }
@@ -376,7 +353,7 @@ function AgentView({
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
       <EmergencyStopBanner
         agent={agent}
-        canAct={canStop}
+        canAct={canResume}
         landing={agentName}
         onDone={(text) =>
           onPlaced({ at: "page", outcome: { kind: "notice", text } })
@@ -392,7 +369,9 @@ function AgentView({
         <UnpublishedAlert detail={detail} activation={activation} />
       ) : null}
       <ModelRemovedAlert settings={running} />
-      <AgentReadiness detail={detail} historyLink={historyLink} />
+      {tab === "overview" ? (
+        <AgentReadiness detail={detail} historyLink={historyLink} />
+      ) : null}
       {access === "read" ? (
         <Alert>
           <AlertDescription>
@@ -402,9 +381,7 @@ function AgentView({
         </Alert>
       ) : null}
       <ManagesAgentProvider value={manages}>
-        <AdministersAgentProvider value={administers}>
-          {body}
-        </AdministersAgentProvider>
+        <AgentActionsProvider value={actions}>{body}</AgentActionsProvider>
       </ManagesAgentProvider>
     </Page>
   );

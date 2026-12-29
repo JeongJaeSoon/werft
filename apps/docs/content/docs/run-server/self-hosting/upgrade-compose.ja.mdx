@@ -60,7 +60,7 @@ scripts/test-ops.sh upgrade release-new.json
 
 worker イメージが変わると、未回収 checkpoint の復元可否を新イメージで検査します。非互換セッションがあれば終了コード `3` で止まり、`$TEST_OPS_STATE_DIR/upgrade-<時刻>.sessions` に一覧を書き出します。利用者へ通知のうえ正確な ID 一覧を `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` で渡します（1 件でも異なると拒否）。検査を完走できない場合は未回収 checkpoint を持つ全セッションを影響対象とする fail-closed で停止します。
 
-セッションが多いインストールは、worker を上げる段階で保存済みのセッションを 1 つずつ検査するため、長く止まります。テスト用サーバーでは 52 個で 4 分、269 個で 24 分かかりました。S3 を使うインストールでは測っていません。時間に余裕を見て上げます。
+保存済みのセッションは、サービスを止める前にすべて検査します。止めた後は、その間に新しく保存されたものか変わったものだけを読むため、セッションが多くても停止時間はほとんど延びません。テスト用サーバー（LocalStack）では、worker まで一度に上げる間、セッション 30 個で 132 秒、60 個で 115 秒止まりました。検査の進みは `verify: 30 of 60 checkpoints` のように出力されます。AWS S3 を使うインストールでは測っていません。
 
 api が予告して止まるとき（`compose stop`、upgrade）、進行中のターンは api がない間も約 65 秒まで続きます。api は止まる前の 3 秒間、worker に 75 秒の lease を渡し、worker はその終わりの 10 秒前に自分で手放します。突然落ちた場合（SIGKILL、メモリ不足）は通常の lease のままなので 20 秒です。
 
@@ -343,7 +343,7 @@ GROUP BY agent_id;
 #### API の古い名前と env 二つをなくすリリース [#api의-옛-이름과-env-두-개를-빼는-릴리스]
 
 エージェント API を呼ぶプログラムが、`v0.6.20` で変わった名前をまだ古い名前で読んでいる場合は、上げる前に直す。そのようなプログラムがなければ、することはない。応答から `active_release_id`、`previous_release_id`、`agent_release_id`、`release_id`、`active_release`、`releases`、`unreadable_releases`、`release`、`release_` で始まる項目がなくなり、新しい名前だけが残る。例外は receipt（`GET /v1/receipts/{receipt_id}`）の `result` で、`agent_release_id` がそのまま残る。`POST /v1/agents/{id}/releases` はなくなり、`POST /v1/agents/{id}/activate` は `settings_id` だけを受け取る。新しい名前は `v0.6.20` から使える。
-migrate は `TRACE_CONTENT_MODE` と `PACKAGES_MIN_RELEASE_AGE_DAYS` をもう移さない。前の版の migrate がすでにコンソールのセッションルールへ移している。値が残っていれば migrate のログに `Ignored removed settings: <名前>` が残るので、env から消す。
+migrate は `TRACE_CONTENT_MODE` と `PACKAGES_MIN_RELEASE_AGE_DAYS` をもう移さない。前の版の migrate がすでにコンソールのセッションルールへ移している。どちらかが env に残っていれば消す。migrate のログの `Ignored removed settings: <名前>` に出るのは `PACKAGES_MIN_RELEASE_AGE_DAYS` だけだ。
 
 migrate は、もう使わない古いトークン予算の値を DB から削除する。`v0.6.21` もその値を読まないため、戻せる。
 

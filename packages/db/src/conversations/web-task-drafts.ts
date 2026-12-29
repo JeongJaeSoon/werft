@@ -36,6 +36,7 @@ import { lockedDeletedSource } from "./deleted-sources.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { JUDGMENT_BUFFER_TTL_MS } from "./judgment-buffer.ts";
 import { handedUnknownMemory } from "./talk-messages.ts";
+import { wokenTurns } from "./turn-asks.ts";
 
 /** A web turn whose task its person starts from a draft. */
 type DraftingTurn = {
@@ -257,13 +258,17 @@ export function createTalkToldStoreWith(
 } {
   return {
     async keepTold(turnId, { sources, notes }) {
-      const told = {
-        sources: storedSourceSet(sources) ?? { direct: [], inherited: [] },
-        notes,
-      };
+      const listed = storedSourceSet(sources) ?? { direct: [], inherited: [] };
+      // What woke a turn, work handed on or its own plan, may be made of what
+      // an earlier turn held; and one handed out again may have read the notes.
       await db.execute(sql`
-        UPDATE conversation_turns SET told = ${JSON.stringify(told)}::jsonb
-        WHERE id = ${turnId}::uuid`);
+        UPDATE conversation_turns ct SET told = jsonb_build_object(
+          'sources', ${JSON.stringify(listed)}::jsonb,
+          'notes', ${notes}::boolean
+            OR coalesce((ct.told->>'notes')::boolean, false)
+            OR EXISTS (SELECT 1 FROM ${wokenTurns} woke
+              WHERE woke.turn_id = ct.id))
+        WHERE ct.id = ${turnId}::uuid`);
     },
 
     async told(turnId) {
@@ -367,7 +372,8 @@ export function createPostgresWebTaskDrafts(
         await keepStartedAddresses(tx, box, request.turnId, request.text);
         // Back in the pass that opens a turn's task.
         await tx.execute(sql`
-          UPDATE conversation_turns SET slack_status_reset_at = NULL
+          UPDATE conversation_turns
+          SET slack_status_reset_at = NULL, web_effects_due = true
           WHERE id = ${request.turnId}::uuid`);
         await wakeSlack(tx, "turn_ended");
         return "started";

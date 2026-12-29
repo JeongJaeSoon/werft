@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import { agentAdminReads } from "../../test-support/agent-admins.ts";
+import {
+  AGENT_ID,
+  agentServer,
+  asReader,
+} from "../../test-support/fake-agents.ts";
 import {
   apiError,
   GITHUB_SETTINGS,
@@ -32,7 +37,6 @@ function githubTab(
     github: null,
     settings_revision: null,
     selected_repositories: [],
-    start_repository_id: null,
     push_attached: "deny",
     legacy_defaults: null,
     options: {
@@ -141,11 +145,18 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     renderAt(DETAIL, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, who),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [{ user_id: who.user?.id, name: "Kim", email: null }],
-          teams: [],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [
+          {
+            user_id: who.user?.id ?? "",
+            display_name: "Kim",
+            email: "kim@example.com",
+            created_by: null,
+            created_at: "2026-10-01T00:00:00.000Z",
+          },
+        ],
+        teams: [],
+      })),
     });
     await waitFor(async () =>
       expect(await lines()).toEqual([
@@ -295,8 +306,8 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
       [`GET ${PATH}/identities`]: refused,
       [`GET ${PATH}/github`]: refused,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
+      ...asReader(agentServer()),
     });
     await screen.findByText(/보기만 할 수 있습니다/);
     expect(box()).toBeNull();

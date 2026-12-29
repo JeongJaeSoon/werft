@@ -64,10 +64,12 @@ describe("비용이 큰 세션", () => {
             created_by: null,
             cost_complete: false,
           },
+          { ...session, cost_usd: "0", cost_complete: false },
         ]}
       />,
     );
     const rows = cells(getByRole("table"));
+    expect(rows[2]?.[3]).toBe("금액 미상");
     // The day is drawn, its time read; the face's letters say the name again.
     expect(rows[0]).toEqual([
       "분기 정산 표 대조문의 분류 · $14.82 · 2시간 41분 · 12월 9일12월 9일 12:00",
@@ -147,7 +149,7 @@ describe("살펴볼 것", () => {
     token_count: 10,
     unknown_price: { call_count: unpriced, token_count: unpriced * 10 },
     ...(zeroed && {
-      admin_zeroed: {
+      unbilled: {
         call_count: zeroed.reduce((sum, calls) => sum + calls, 0),
         token_count: 1_100_000,
         models: zeroed.map((calls, i) => ({
@@ -281,7 +283,7 @@ describe("자리 시간", () => {
   ];
 
   test("정리된 세션이 빠진다는 글은 줄이 있든 없든 같다", () => {
-    const words = "정리된 세션의 자리는 빠지므로";
+    const words = "정리된 세션의 자리는 빠집니다.";
     for (const given of [rows, [], undefined]) {
       const view = show(<SeatTimeCard rows={given} />);
       expect(view.container.textContent).toContain(words);

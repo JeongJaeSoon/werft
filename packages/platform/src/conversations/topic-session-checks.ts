@@ -19,7 +19,11 @@ import type {
   TopicSessionLedger,
 } from "./ports/topic-session-ledger.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
-import { TALK_GOES_ON_WITH_SOURCES, type TalkTold } from "./talk-told.ts";
+import {
+  TALK_GOES_ON_WITH_SOURCES,
+  type TalkTold,
+  tellsMoreThan,
+} from "./talk-told.ts";
 
 /** How far the database's clock may be from this process's. */
 const CLOCKS_APART_MS = 60_000;
@@ -422,7 +426,10 @@ export function createTopicSessionChecks(deps: {
         await deps
           .keepTold?.(turn.turn_id, {
             sources: { direct: [], inherited: merged.keys, overflow },
-            notes: dm.notes || (goesOn && held?.notes === true),
+            notes:
+              dm.notes ||
+              tellsMoreThan(merged.keys, dm.said) ||
+              (goesOn && held?.notes === true),
           })
           .catch(() => undefined);
       }

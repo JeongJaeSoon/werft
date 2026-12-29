@@ -10,7 +10,7 @@ const NOT_RUNNABLE_MESSAGES = {
     "This agent has no monthly budget, so it does not run; a workspace owner has to set one",
   workspace_stopped: WORKSPACE_STOPPED_MESSAGE,
   agent_inactive: "This agent is paused or archived and starts no new session",
-  release_unapproved:
+  settings_unapproved:
     "This agent is not published yet; publish it before starting a session",
 } as const;
 
@@ -34,7 +34,7 @@ export function notRunnable(
     {
       reason_code: reason,
       agent_id: release.agent_id,
-      release_id: release.id,
+      settings_id: release.id,
     },
   );
 }

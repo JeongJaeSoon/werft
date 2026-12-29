@@ -6,7 +6,6 @@ import type {
   SessionSummary,
 } from "@werft-ai/contracts";
 import {
-  administeredAgentsQuery,
   agentSlackActionsQuery,
   answerablePendingRequestsQuery,
   repositoryDockerNoticesQuery,
@@ -29,10 +28,11 @@ import {
 } from "@werft-ai/ui";
 import { Bot, ChevronRight, Inbox, List } from "lucide-react";
 import { agentsQuery } from "../api/queries.ts";
-import { useCan, useHasPermission, useMe } from "../auth/guard.tsx";
+import { useCan, useMe } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { HiddenAgentTile } from "./agent-avatar.tsx";
 import { listedAgentState, RosterStateDot } from "./agent-state.tsx";
+import { useAgentsAllowing } from "./assigned-agents.ts";
 import { AssistantNavItem } from "./assistant.tsx";
 import { useInboxProposals } from "./inbox-proposals.ts";
 import { NewConversation } from "./new-conversation.tsx";
@@ -220,28 +220,18 @@ export function useInboxSetups(): readonly {
 /** The setups, and whether their reads answered: none yet is not none. */
 function useSetupRead() {
   const { client } = useWerft();
-  const managesAgents = useHasPermission("agent.manage");
-  const administered = useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: !managesAgents,
-  });
+  const manages = useAgentsAllowing("agent.manage");
   const read = useQuery({
     ...agentSlackActionsQuery(client),
-    enabled: managesAgents || (administered.data?.items.length ?? 0) > 0,
+    enabled: manages.any,
   });
-  const asksNone =
-    !managesAgents &&
-    administered.isSuccess &&
-    administered.data.items.length === 0;
+  const asksNone = !manages.any && manages.read.isSuccess;
   const known = read.isSuccess || asksNone;
-  const mine = new Set(administered.data?.items.map((agent) => agent.id));
   const setups = read.isError
     ? []
     : (read.data?.items ?? []).flatMap((agent) => {
         const action = agent.summary?.slack_action;
-        return action && (managesAgents || mine.has(agent.id))
-          ? [{ agent, action }]
-          : [];
+        return action && manages.on(agent.id) ? [{ agent, action }] : [];
       });
   return { setups, known };
 }
@@ -287,8 +277,8 @@ export function useInboxCount() {
     docker.notices.length +
     // One line, however many apps it stands for.
     (approvals.left > 0 ? 1 : 0);
-  // Nor does it say 0 while the rest is unread; a count stops short then.
-  if (!known && count === 0) return undefined;
+  // Nothing waits, or the rest is still unread: neither is a number to show.
+  if (count === 0) return undefined;
   return { count, more: requests.more || proposals.more || !known };
 }
 
@@ -361,7 +351,6 @@ export function WorkNavList({
         icon={<Inbox aria-hidden="true" />}
         {...(inbox
           ? {
-              // Text, so 0 keeps its badge too.
               count: inbox.more ? `${inbox.count}+` : `${inbox.count}`,
               countLabel: t(
                 inbox.more ? "shell.inboxWaitingMore" : "shell.inboxWaiting",

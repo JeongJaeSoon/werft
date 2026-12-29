@@ -267,7 +267,7 @@ test("[보안] a redirect is judged as an address of its own", async () => {
   expect(one.reached).toEqual([OPEN]);
 });
 
-test("[보안] an admin's rules, blocks and the company's keys shut an address that came up", async () => {
+test("[보안] an owner's rules, blocks and the company's keys shut an address that came up", async () => {
   await row(OPEN, { methods: ["GET"], pathPatterns: ["^/docs$"] });
   await row("https://post.example/", { methods: ["POST"] });
   await row("https://shut.example/", { kind: "block" });

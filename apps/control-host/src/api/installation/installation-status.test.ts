@@ -14,7 +14,7 @@ import {
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 
-function person(role: "admin" | "member") {
+function person(role: "owner" | "member") {
   return callerFor(
     {
       kind: "user",
@@ -34,7 +34,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -42,7 +42,7 @@ const apiKey = callerFor(
 
 const reader = createInstallationStatusReader({
   authorization: createAuthorizationPolicy({
-    agents: { agentOf: async () => null, isAdmin: async () => false },
+    agents: { agentOf: async () => null, relationTo: async () => null },
     decisions: { record: async () => {} },
   }),
   status: { profile: "test", no_disk_quota: true },
@@ -56,7 +56,7 @@ const outcome = (run: Promise<unknown>) =>
   );
 
 test("owners read the status; a member and an API key do not", async () => {
-  for (const role of ["admin"] as const)
+  for (const role of ["owner"] as const)
     expect(await reader.read(person(role))).toEqual({
       profile: "test",
       no_disk_quota: true,
@@ -69,7 +69,7 @@ test("the installation's own addresses are read afresh on every read, as the wat
   let hosts: "known" | "pending" = "pending";
   const watching = createInstallationStatusReader({
     authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
     status: { profile: "production", no_disk_quota: false },
@@ -83,14 +83,14 @@ test("the installation's own addresses are read afresh on every read, as the wat
             since: "2026-11-30T00:00:00.000Z",
           },
   });
-  expect((await watching.read(person("admin"))).installation_hosts).toEqual({
+  expect((await watching.read(person("owner"))).installation_hosts).toEqual({
     state: "pending",
     reason_code: "installation_hosts_pending",
     cause: "egress_proxy_silent",
     since: "2026-11-30T00:00:00.000Z",
   });
   hosts = "known";
-  expect((await watching.read(person("admin"))).installation_hosts).toEqual({
+  expect((await watching.read(person("owner"))).installation_hosts).toEqual({
     state: "known",
   });
 });
@@ -103,7 +103,7 @@ test("what keeps the key service from being used is told while it does, to an ow
   let asked = 0;
   const watching = createInstallationStatusReader({
     authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
     status: { profile: "production", no_disk_quota: false },
@@ -112,7 +112,7 @@ test("what keeps the key service from being used is told while it does, to an ow
       return trouble;
     },
   });
-  expect((await watching.read(person("admin"))).key_service_trouble).toEqual({
+  expect((await watching.read(person("owner"))).key_service_trouble).toEqual({
     reason: "key_disabled",
     since: "2026-12-27T00:00:00.000Z",
   });
@@ -128,7 +128,7 @@ test("what keeps the key service from being used is told while it does, to an ow
   ).toBe(false);
   expect(asked).toBe(1);
   trouble = null;
-  expect(await watching.read(person("admin"))).toEqual({
+  expect(await watching.read(person("owner"))).toEqual({
     profile: "production",
     no_disk_quota: false,
   });

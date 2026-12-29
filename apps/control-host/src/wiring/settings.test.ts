@@ -47,13 +47,15 @@ describe("every stored setting has one definition", () => {
     );
   });
 
-  // Who changed a row and when is no setting.
+  // Who changed a row and when is no setting; nor who signs in while passwords
+  // are closed, which goes with the primary owner.
   const BOOKKEEPING = new Set([
     "id",
     "workspace_id",
     "revision",
     "updated_at",
     "updated_by",
+    "emergency_admin_user_id",
   ]);
   const TABLES: PgTable[] = [
     githubPackagesSettings,
@@ -71,8 +73,13 @@ describe("every stored setting has one definition", () => {
         ? [...store.columns]
         : [],
     );
+    // What `retireColumns` sets on a column nothing reads any more; drizzle's
+    // types leave it out.
+    const retired = (column: object) =>
+      (column as { shouldDisableInsert(): boolean }).shouldDisableInsert();
     const columns = getTableConfig(table)
-      .columns.map((column) => column.name)
+      .columns.filter((column) => !retired(column))
+      .map((column) => column.name)
       .filter((column) => !BOOKKEEPING.has(column));
     expect(defined.sort()).toEqual(columns.sort());
   });

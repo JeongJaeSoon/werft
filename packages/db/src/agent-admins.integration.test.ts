@@ -8,7 +8,6 @@ import {
   type ActingManager,
   type Caller,
   callerFor,
-  createAgentAdminService,
   createAgentService,
   createAuthorizationPolicy,
   type SessionCatalog,
@@ -21,7 +20,6 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
@@ -38,7 +36,6 @@ import {
   sessions,
   workspaces,
 } from "./schema.ts";
-import { waitsOn } from "./testing/lock-wait.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
 import { person } from "./testing/people.ts";
 import {
@@ -99,7 +96,7 @@ integration(
       return workspaceId;
     }
 
-    /** A live team holding `members` as plain members. */
+    /** A live team of `members`: the first its manager, as the store has it. */
     async function team(workspaceId: string, ...members: Caller[]) {
       const teamId = randomUUID();
       await db.insert(schema.memberTeams).values({
@@ -107,24 +104,16 @@ integration(
         workspaceId,
         name: `team-${teamId.slice(0, 8)}`,
       });
-      for (const member of members) {
+      for (const [i, member] of members.entries()) {
         await db.insert(schema.memberTeamMembers).values({
           id: randomUUID(),
           workspaceId,
           teamId,
           userId: member.actor?.userId ?? "",
+          role: i === 0 ? "manager" : "member",
         });
       }
       return teamId;
-    }
-
-    // Makes `teamId` the holding team of migration 0243, whose agents alone
-    // keep a manager row; no write path names one, so tests set it here.
-    async function hold(teamId: string) {
-      await db
-        .update(schema.memberTeams)
-        .set({ holdsUnassigned: true })
-        .where(eq(schema.memberTeams.id, teamId));
     }
 
     function acting(caller: Caller): ActingManager {
@@ -158,7 +147,7 @@ integration(
 
     test("a member who creates an agent administers it and no other", async () => {
       const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
+      const owner = await person(db, workspaceId, "owner");
       const member = await person(db, workspaceId, "member");
       const other = await person(db, workspaceId, "member");
       const service = agentsService();
@@ -195,229 +184,18 @@ integration(
         .set({ disabledAt: new Date() })
         .where(eq(memberships.userId, member.actor?.userId ?? ""));
       expect(
-        await createDatabaseAgentAuthority(db).isAdmin(
+        await createDatabaseAgentAuthority(db).relationTo(
           workspaceId,
           mine.agent.id,
           member.actor?.userId ?? "",
         ),
-      ).toBe(false);
-    });
-
-    test("an agent of the holding team keeps its last manager row: the service says LAST_AGENT_ADMIN and the database refuses at commit", async () => {
-      const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
-      const member = await person(db, workspaceId, "member");
-      const memberId = member.actor?.userId ?? "";
-      const managing = await team(workspaceId, member);
-      const { agent } = await agentsService().createAgent(member, {
-        slug: "kept",
-        name: "kept",
-        managing_team_id: managing,
-        card: CARD,
-      });
-      await hold(managing);
-      const adminRows = async () =>
-        (
-          await db
-            .select({ userId: agentAdmins.userId })
-            .from(agentAdmins)
-            .where(eq(agentAdmins.agentId, agent.id))
-        ).map((row) => row.userId);
-      // Made with its creator as manager, never with none.
-      expect(await adminRows()).toEqual([memberId]);
-
-      const admins = createAgentAdminService({
-        authorization: policy(),
-        store: createPostgresAgentAdminStore(db),
-      });
-      await expect(
-        admins.removeAgentAdmin(member, agent.id, "users", memberId),
-      ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
-      await expect(
-        admins.removeAgentAdmin(owner, agent.id, "users", memberId),
-      ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
-      expect(await adminRows()).toEqual([memberId]);
-
-      // Past the service, PostgreSQL itself refuses the write at commit.
-      expect(
-        await refusal(
-          pool.query("DELETE FROM agent_admins WHERE agent_id = $1", [
-            agent.id,
-          ]),
-        ),
-      ).toContain("would be left with no admin");
-      expect(await adminRows()).toEqual([memberId]);
-
-      // With a team beside them, the person may go.
-      const teamId = await team(workspaceId, owner);
-      await admins.addAgentAdmin(owner, agent.id, "teams", teamId);
-      await admins.removeAgentAdmin(member, agent.id, "users", memberId);
-      expect(await adminRows()).toEqual([]);
-      await expect(
-        admins.removeAgentAdmin(owner, agent.id, "teams", teamId),
-      ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
-    });
-
-    test("any other agent's last manager row may go: the people in its managing team administer it", async () => {
-      const workspaceId = await workspace();
-      const member = await person(db, workspaceId, "member");
-      const teammate = await person(db, workspaceId, "member");
-      const memberId = member.actor?.userId ?? "";
-      const { agent } = await agentsService().createAgent(member, {
-        slug: "team-run",
-        name: "team-run",
-        managing_team_id: await team(workspaceId, member, teammate),
-        card: CARD,
-      });
-      const admins = createAgentAdminService({
-        authorization: policy(),
-        store: createPostgresAgentAdminStore(db),
-      });
-      // A plain member of the managing team takes the creator's row off.
-      await admins.removeAgentAdmin(teammate, agent.id, "users", memberId);
-      expect(
-        await db
-          .select({ userId: agentAdmins.userId })
-          .from(agentAdmins)
-          .where(eq(agentAdmins.agentId, agent.id)),
-      ).toEqual([]);
-      expect(await allows(member, "agent.manage", agent.id)).toBe(true);
-      expect(await allows(teammate, "api_key.manage", agent.id)).toBe(true);
-    });
-
-    test("two transactions taking an agent's last two manager rows queue on the agent row, and the second is refused", async () => {
-      const workspaceId = await workspace();
-      const member = await person(db, workspaceId, "member");
-      const other = await person(db, workspaceId, "member");
-      const memberId = member.actor?.userId ?? "";
-      const otherId = other.actor?.userId ?? "";
-      const managing = await team(workspaceId, member);
-      const { agent } = await agentsService().createAgent(member, {
-        slug: "queued",
-        name: "queued",
-        managing_team_id: managing,
-        card: CARD,
-      });
-      await hold(managing);
-      await db
-        .insert(agentAdmins)
-        .values({ workspaceId, agentId: agent.id, userId: otherId });
-      const take =
-        "DELETE FROM agent_admins WHERE agent_id = $1 AND user_id = $2";
-      const first = await pool.connect();
-      const second = await pool.connect();
-      try {
-        await first.query("BEGIN");
-        await first.query(take, [agent.id, memberId]);
-        // The deferred checks run now, so the second one runs while the first
-        // transaction is still open.
-        await first.query("SET CONSTRAINTS ALL IMMEDIATE");
-        const pid = (await first.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0]?.pid as number;
-        await second.query("BEGIN");
-        await second.query(take, [agent.id, otherId]);
-        let settled = false;
-        const checked = second
-          .query("SET CONSTRAINTS ALL IMMEDIATE")
-          .then(
-            () => "accepted",
-            (error: Error) => error.message,
-          )
-          .finally(() => {
-            settled = true;
-          });
-        expect(await waitsOn(db, pid, () => settled)).toBe(true);
-        await first.query("COMMIT");
-        expect(await checked).toContain("would be left with no admin");
-      } finally {
-        await first.query("ROLLBACK").catch(() => {});
-        await second.query("ROLLBACK").catch(() => {});
-        first.release();
-        second.release();
-      }
-      const left = await db
-        .select({ userId: agentAdmins.userId })
-        .from(agentAdmins)
-        .where(eq(agentAdmins.agentId, agent.id));
-      expect(left.map((row) => row.userId)).toEqual([otherId]);
-    });
-
-    test("a team archive that commits while a removal is past its count leaves the removal last_admin, not a server error", async () => {
-      const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
-      const member = await person(db, workspaceId, "member");
-      const ownerId = owner.actor?.userId ?? "";
-      const memberId = member.actor?.userId ?? "";
-      const managing = await team(workspaceId, member);
-      const { agent } = await agentsService().createAgent(member, {
-        slug: "archived-under",
-        name: "archived-under",
-        managing_team_id: managing,
-        card: CARD,
-      });
-      await hold(managing);
-      const teamId = await team(workspaceId, owner);
-      await createAgentAdminService({
-        authorization: policy(),
-        store: createPostgresAgentAdminStore(db),
-      }).addAgentAdmin(owner, agent.id, "teams", teamId);
-
-      // Holding the person's row stops the removal at its delete, after it
-      // counted two manager rows.
-      const blocker = await pool.connect();
-      try {
-        await blocker.query("BEGIN");
-        await blocker.query(
-          "SELECT 1 FROM agent_admins WHERE agent_id = $1 AND user_id = $2 FOR UPDATE",
-          [agent.id, memberId],
-        );
-        const pid = (await blocker.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0]?.pid as number;
-        let settled = false;
-        const removal = createPostgresAgentAdminStore(db)
-          .remove({
-            actor: { principal: owner, workspaceId, userId: ownerId },
-            receiptId: randomUUID(),
-            agentId: agent.id,
-            subject: { kind: "user", id: memberId },
-          })
-          .finally(() => {
-            settled = true;
-          });
-        expect(await waitsOn(db, pid, () => settled)).toBe(true);
-        // The team archive's own writes, committed in between.
-        const archiver = await pool.connect();
-        try {
-          await archiver.query("BEGIN");
-          await archiver.query(
-            "DELETE FROM agent_admin_teams WHERE team_id = $1",
-            [teamId],
-          );
-          await archiver.query(
-            "UPDATE member_teams SET archived_at = now() WHERE id = $1",
-            [teamId],
-          );
-          await archiver.query("COMMIT");
-        } finally {
-          archiver.release();
-        }
-        await blocker.query("ROLLBACK");
-        expect(await removal).toEqual({ outcome: "last_admin" });
-      } finally {
-        await blocker.query("ROLLBACK").catch(() => {});
-        blocker.release();
-      }
-      const left = await db
-        .select({ userId: agentAdmins.userId })
-        .from(agentAdmins)
-        .where(eq(agentAdmins.agentId, agent.id));
-      expect(left.map((row) => row.userId)).toEqual([memberId]);
+      ).toBeNull();
     });
 
     test("an owner changes another owner's role and invites an owner", async () => {
       const workspaceId = await workspace();
-      const other = await person(db, workspaceId, "admin");
-      const admin = await person(db, workspaceId, "admin");
+      const other = await person(db, workspaceId, "owner");
+      const admin = await person(db, workspaceId, "owner");
       const member = await person(db, workspaceId, "member");
       const store = createPostgresInviteStore(db);
       const change = (by: Caller, target: Caller, role: WorkspaceRole) =>
@@ -429,9 +207,9 @@ integration(
           receiptId: randomUUID(),
         });
 
-      expect(await change(admin, member, "admin")).toMatchObject({
+      expect(await change(admin, member, "owner")).toMatchObject({
         outcome: "changed",
-        member: { role: "admin" },
+        member: { role: "owner" },
       });
       expect(await change(admin, other, "member")).toMatchObject({
         outcome: "changed",
@@ -443,7 +221,7 @@ integration(
           id: randomUUID(),
           actor: acting(admin),
           email: "new-admin@example.invalid",
-          role: "admin",
+          role: "owner",
           tokenHash: new Uint8Array(32).fill(7),
           ttlMs: 60_000,
           receiptId: randomUUID(),
@@ -454,8 +232,8 @@ integration(
     test("an agent key is a service key of its own workspace's agent", async () => {
       const workspaceId = await workspace();
       const elsewhere = await workspace();
-      const owner = await person(db, workspaceId, "admin");
-      const foreignOwner = await person(db, elsewhere, "admin");
+      const owner = await person(db, workspaceId, "owner");
+      const foreignOwner = await person(db, elsewhere, "owner");
       const agent = await agentsService().createAgent(owner, {
         slug: "bot",
         name: "bot",
@@ -519,7 +297,7 @@ integration(
 
     test("keys issued, listed and revoked leave receipts and reach only their agent", async () => {
       const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
+      const owner = await person(db, workspaceId, "owner");
       const member = await person(db, workspaceId, "member");
       const agent = await agentsService().createAgent(member, {
         slug: "bot",
@@ -736,8 +514,8 @@ integration(
 
     test("a role lowered after the decision stops the key and narrows the list", async () => {
       const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
-      const demoted = await person(db, workspaceId, "admin");
+      const owner = await person(db, workspaceId, "owner");
+      const demoted = await person(db, workspaceId, "owner");
       const userId = demoted.actor?.userId ?? "";
       const agent = await agentsService().createAgent(owner, {
         slug: "bot",

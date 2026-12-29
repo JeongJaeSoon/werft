@@ -26,21 +26,10 @@ const PATH = "/v1/login-settings";
 
 const SETTINGS: LoginSettingsView = {
   password_login: "emergency_only",
-  emergency_admin: {
-    user_id: OWNER,
-    email: "owner@example.com",
-    display_name: "Owner",
-    eligible: true,
-  },
+  emergency_login: { ready: true },
   enabled_providers: 2,
 };
-const READ = {
-  settings: SETTINGS,
-  emergency_admin_candidates: [
-    { user_id: OWNER, email: "owner@example.com", display_name: "Owner" },
-  ],
-  caller_has_provider_account: false,
-};
+const READ = { settings: SETTINGS };
 
 function request(
   admin: Partial<LoginSettingsAdmin>,
@@ -90,7 +79,6 @@ describe("sign-in settings routes", () => {
     for (const change of [
       { password_login: "emergency_only" },
       { password_login: "on" },
-      { emergency_admin_user_id: OWNER },
     ]) {
       const asked: unknown[] = [];
       const response = await request(
@@ -115,8 +103,8 @@ describe("sign-in settings routes", () => {
     {},
     { password_login: "off" },
     { password_login: "on", emergency_admin_user_id: OWNER },
-    { emergency_admin_user_id: "not-a-uuid" },
-    { emergency_admin_user_id: null },
+    // Of earlier releases: the primary owner is the one, and nobody is named.
+    { emergency_admin_user_id: OWNER },
     { password_login: "on", extra: 1 },
   ]) {
     test(`PATCH refuses ${JSON.stringify(invalid)} before the service`, async () => {
@@ -152,12 +140,7 @@ describe("sign-in settings routes", () => {
     });
   }
 
-  for (const reason of [
-    "no_provider",
-    "no_emergency_admin",
-    "locks_out_actor",
-    "not_eligible",
-  ]) {
+  for (const reason of ["no_provider", "no_password"]) {
     test(`PATCH answers 409 with reason_code ${reason} when the change is refused`, async () => {
       const response = await request(
         { change: refusing("REVISION_CONFLICT", { reason_code: reason }) },
@@ -201,13 +184,10 @@ describe("credential lifetime routes", () => {
   test("PATCH hands the service the kinds named and answers every kind with the receipt", async () => {
     for (const change of [
       { web_session_max_days: 30 },
-      { personal_key_max_days: null, operator_key_max_days: 1 },
       {
         web_session_max_days: 365,
-        personal_key_max_days: 365,
+        personal_key_max_days: 1,
         agent_key_max_days: null,
-        operator_key_max_days: null,
-        org_admin_key_max_days: 1,
       },
     ]) {
       const asked: unknown[] = [];
@@ -233,13 +213,12 @@ describe("credential lifetime routes", () => {
 
   for (const invalid of [
     {},
-    // The key that calls the admin API on no person's behalf always ends.
-    { org_admin_key_max_days: null },
     { web_session_max_days: 0 },
     { agent_key_max_days: 366 },
     { personal_key_max_days: 1.5 },
-    { operator_key_max_days: "90" },
-    { web_session_max_days: 30, extra: 1 },
+    { personal_key_max_days: "90" },
+    { web_session_max_days: 30, operator_key_max_days: 30 },
+    { org_admin_key_max_days: 30 },
   ]) {
     test(`PATCH refuses ${JSON.stringify(invalid)} before the service`, async () => {
       let called = false;
@@ -285,7 +264,6 @@ describe("applying the lifetimes to keys with no expiry", () => {
     const preview = {
       personal: { count: 3, last_used_at: "2026-12-15T08:30:00.000Z" },
       agent: null,
-      operator_without_expiry: 2,
     };
     const callers: unknown[] = [];
     const response = await request(

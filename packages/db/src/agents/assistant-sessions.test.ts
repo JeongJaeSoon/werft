@@ -113,7 +113,7 @@ describe("a session of the assistant", () => {
     const { caller } = work.effects(dm);
     const others = [
       work.effects(await world.person()).caller,
-      await person(db, world.workspaceId, "admin"),
+      await person(db, world.workspaceId, "owner"),
     ];
     for (const action of [
       "session.read",
@@ -146,9 +146,9 @@ describe("a session of the assistant", () => {
 
   test("is read past its person by the primary owner alone, who says why, and so is the talk", async () => {
     const { workspaceId } = world;
-    const [admin, primary] = [
-      await person(db, workspaceId, "admin"),
-      await person(db, workspaceId, "admin"),
+    const [owner, primary] = [
+      await person(db, workspaceId, "owner"),
+      await person(db, workspaceId, "owner"),
     ];
     await db
       .update(workspaces)
@@ -186,7 +186,7 @@ describe("a session of the assistant", () => {
       "justification_required",
       "justification_required",
     ]);
-    for (const other of [admin, colleague]) {
+    for (const other of [owner, colleague]) {
       expect(await audit(other, true)).not.toContain("ok");
     }
     // What there is to read is listed by its number, and nothing is told of it.
@@ -285,7 +285,7 @@ describe("a session of the assistant", () => {
   });
 
   test("is started by a person and never by a key, their own included", async () => {
-    const admin = await person(db, world.workspaceId, "admin");
+    const owner = await person(db, world.workspaceId, "owner");
     const keyId = randomUUID();
     await db.insert(apiKeys).values({
       id: keyId,
@@ -295,7 +295,7 @@ describe("a session of the assistant", () => {
       kind: "personal",
       name: "key",
       scopes: ["sessions:write"],
-      createdByUserId: idOf(admin),
+      createdByUserId: idOf(owner),
     });
     const key = callerFor(
       {
@@ -307,10 +307,10 @@ describe("a session of the assistant", () => {
       },
       { kind: "api" },
       randomUUID(),
-      { creatorId: idOf(admin), kind: "personal" },
+      { creatorId: idOf(owner), kind: "personal" },
     );
     await expect(start(key)).rejects.toThrow("agent_private");
-    expect((await start(admin)).session_id).toBeString();
+    expect((await start(owner)).session_id).toBeString();
   });
 });
 
