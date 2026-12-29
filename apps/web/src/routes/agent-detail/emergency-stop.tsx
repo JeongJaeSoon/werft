@@ -102,13 +102,7 @@ export function EmergencyStopButton({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button
-        type="button"
-        variant="danger"
-        // Set apart from the button beside it, which is pressed often.
-        className="ml-1 md:ml-2"
-        onClick={() => setOpen(true)}
-      >
+      <Button type="button" variant="danger" onClick={() => setOpen(true)}>
         {t("agent.estop.action")}
       </Button>
       <EmergencyStopDialog
