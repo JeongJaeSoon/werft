@@ -8,9 +8,12 @@
 #
 # Without a number it takes every open pull request. A run still going cannot
 # be started again: `check` in it refuses a main that moved after the job, and
-# this waits for the run to end and then runs the job again. Where GitHub
+# this waits for the run to end and then runs the job again. Where the pull
+# request conflicts with main, so that the job could only fail, or GitHub
 # refuses the rerun (a run past 30 days), the head gets a pending `check`
-# status instead, which only a new push clears. It never writes a success.
+# status instead, which only a new push clears: a conflict that a later commit
+# to main undoes leaves no earlier `check` to merge on. It never writes a
+# success.
 #
 #   migration-recheck.sh --ready <pull request number>
 #
@@ -37,7 +40,7 @@ block() {
 
 # 0 when there is nothing left to do for the pull request, 75 to come back.
 recheck() {
-  local pr=$1 pull sha added run job since passed
+  local pr=$1 pull sha added run job since passed mergeable refusal
   pull=$(gh api "$repo/pulls/$pr" --jq '"\(.state) \(.base.ref) \(.head.sha)"')
   sha=${pull##* }
   if [ "$pull" != "open main $sha" ]; then
@@ -68,14 +71,25 @@ recheck() {
     echo "#$pr: not tested with main's last migration ($since), or not passed; run: gh workflow run migration-recheck.yml -f pr=$pr"
     return 1
   fi
-  [ "${run#* }" = completed ] || return 75
+  # Read apart from the first answer, which has GitHub work it out against the
+  # main of now: until then it is null.
+  mergeable=$(gh api "$repo/pulls/$pr" --jq .mergeable)
+  if [ "$mergeable" = false ]; then
+    block "$pr" "$sha" "it conflicts with main"
+    return 0
+  fi
+  [ "$mergeable" = true ] && [ "${run#* }" = completed ] || return 75
   job=$(gh api --paginate "$repo/actions/runs/${run% *}/jobs?per_page=100" \
     --jq '.jobs[] | select(.name == "migration-order") | .id')
   if [ -z "$job" ]; then
     block "$pr" "$sha" "its CI run has no migration-order job"
-  elif gh api -X POST "$repo/actions/jobs/$job/rerun" >/dev/null; then
+  elif refusal=$(gh api -X POST "$repo/actions/jobs/$job/rerun" 2>&1 >/dev/null); then
     echo "#$pr: migration-order runs again on $sha"
+  elif [[ "$refusal" == *"already running"* ]]; then
+    # Another run of this script, by hand or for a push, was first.
+    return 75
   else
+    echo "$refusal"
     block "$pr" "$sha" "GitHub refused to run the job again"
   fi
 }
