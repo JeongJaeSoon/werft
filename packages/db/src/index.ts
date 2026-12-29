@@ -769,8 +769,8 @@ const departedTurnsSurface = {
 };
 
 /**
- * The members: calls to a workspace MCP server go out under the external
- * account of whoever connected it, so that stops with their access.
+ * The members: a person's own MCP connections, and the sign-ins they have not
+ * finished, end with their access. The workspace's and agents' stay.
  */
 export const createPostgresMemberStore = (db: Database) =>
   createMemberStoreWith(db, departedTurnsSurface, disconnectWorkspaceMcpOf);
