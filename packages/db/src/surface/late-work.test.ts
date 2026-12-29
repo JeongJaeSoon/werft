@@ -217,6 +217,39 @@ describe("work is either begun or told of as not begun, whichever is written fir
     expect(await sessionsOf(dm)).toBe(0);
   });
 
+  test("another run of it ends it for another reason: no session is made either", async () => {
+    const dm = await world.person();
+    const { turnId, messageId } = await askedOnWeb(dm, IN_TIME);
+    const meanwhile = async () => {
+      const ended = work.effects(dm, { allowed: false }).spawn(turnId);
+      expect(await ended).toBe("refused");
+    };
+    await expect(
+      work.effects(dm, { meanwhile }).spawn(turnId),
+    ).rejects.toThrow();
+    expect((await shown(dm, messageId)).refused).toBe("no_right");
+    expect(await sessionsOf(dm)).toBe(0);
+  });
+
+  test("work told of as late says nothing more once a stop meets it", async () => {
+    const dm = await world.person();
+    const { sessionId } = await work.askedFor(dm, "write the report");
+    const first = await askedInSlack(dm, LATE);
+    const spawn = await askedInSlack(dm, LATE);
+    const route = await askedInSlack(dm, LATE, { sessionId });
+    const onWeb = await askedOnWeb(dm, LATE);
+    await dm.mirrored(onWeb.messageId);
+    await spawnInSlack(first.turnId);
+    const said = (await dm.posted()).length;
+    for (const { turnId } of [spawn, route, onWeb]) {
+      await giveUpDecisions(db, sql`t.id = ${turnId}::uuid`, "agent");
+    }
+    expect(await spawnInSlack(spawn.turnId)).toBe("failed");
+    expect(await routeInSlack(route.turnId)).toBe("failed");
+    expect(await work.effects(dm).spawn(onWeb.turnId)).toBe("failed");
+    expect(await dm.posted()).toHaveLength(said);
+  });
+
   test("another's notice names it: nothing is begun for it, and it is told of once", async () => {
     const dm = await world.person();
     const { sessionId } = await work.askedFor(dm, "write the report");
