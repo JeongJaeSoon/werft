@@ -21,8 +21,8 @@ export type SessionScopeRow = {
 /**
  * The session, aliased `s`, `guard` picks narrowed to `private_channel`:
  * from any scope but a private one, save that the people or team chosen are
- * kept. A missing guard narrows none. Once narrowed, open streams are woken with `sessionId`, spelled as the caller
- * names the session.
+ * kept. A missing guard narrows none. Once narrowed, open streams are woken
+ * with `sessionId`, spelled as the caller names the session.
  */
 export async function narrowSessionToChannel(
   tx: Database,

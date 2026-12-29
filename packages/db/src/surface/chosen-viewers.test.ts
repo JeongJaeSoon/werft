@@ -77,6 +77,9 @@ test("[보안] while the channel is private, who may see it changes only for a s
 test("[보안] the release before shows a kept share to its starter alone, whatever the channel becomes, and this one shows it to those chosen again", async () => {
   const scene = await chosenViewers(db);
   await scene.turn("private_channel");
+  // Chosen while the channel is private, and so kept the same way.
+  await scene.share(scene.sessions.people, "people", "other");
+  await scene.share(scene.sessions.people, "people", "picked");
   const ids = [scene.sessions.people, scene.sessions.team];
   const rows = await db
     .select()
