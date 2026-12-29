@@ -60,7 +60,6 @@ import {
   WAITING_LABEL,
   withheldLabel,
 } from "./conversation-turn-detail.tsx";
-import { FollowUpsSection } from "./follow-ups.tsx";
 
 type Turn = ConversationTurnItem;
 type Show = "all" | Initiator;
@@ -131,12 +130,7 @@ const REFUSAL_LABEL = {
   unknown_price_tokens: "agent.conversations.refusal.unknown_price_tokens",
 } as const satisfies Record<NonNullable<Turn["refusal"]>, MessageKey>;
 
-function turnPagesQuery(
-  client: ApiClient,
-  agentId: string,
-  show: Show,
-  enabled: boolean,
-) {
+function turnPagesQuery(client: ApiClient, agentId: string, show: Show) {
   const initiator = show === "all" ? undefined : show;
   return infiniteQueryOptions({
     queryKey: scopedKey(client, "agent-conversation-turns", agentId, show),
@@ -158,7 +152,6 @@ function turnPagesQuery(
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    enabled,
     retry: false,
   });
 }
@@ -168,23 +161,12 @@ function turnPagesQuery(
  * ended and where; a row opens what was said, why, and what it cost. The
  * server lists only what the reader may see.
  */
-export function ConversationsTab({
-  agentId,
-  manages,
-  mounted,
-}: {
-  readonly agentId: string;
-  readonly manages: boolean;
-  /** Read once the tab has been opened. */
-  readonly mounted: boolean;
-}) {
+export function ConversationsTab({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const [show, setShow] = useState<Show>("all");
   const [from, goTo] = useListFrom();
-  const pages = useInfiniteQuery(
-    turnPagesQuery(client, agentId, show, mounted),
-  );
+  const pages = useInfiniteQuery(turnPagesQuery(client, agentId, show));
   const listed = useCursorPage({
     list: pages,
     from,
@@ -195,7 +177,6 @@ export function ConversationsTab({
   const gone = isApiError(pages.error, "NOT_FOUND");
   return (
     <>
-      <FollowUpsSection agentId={agentId} manages={manages} mounted={mounted} />
       <Section
         className="min-w-0"
         title={t("agent.conversations.title")}

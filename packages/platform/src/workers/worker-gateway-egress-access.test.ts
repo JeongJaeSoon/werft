@@ -202,6 +202,11 @@ describe("a repository's grant and the access log", () => {
       const { instance, rows } = gateway(started);
       const grant = await fetchRepository(instance, asked);
       expect(grant.attempt_id).toBe(ATTEMPT);
+      // What the proxy counts the grant's exchanges under.
+      expect(grant.counted).toEqual({
+        route: "repository",
+        route_ref: row.routeRef,
+      });
       expect(rows).toEqual([
         { attemptId: ATTEMPT, route: "repository", ...row },
       ]);
@@ -288,11 +293,12 @@ describe("a public registry's grant and the access log", () => {
     expect(REGISTRIES).toHaveLength(9);
     const { instance, rows } = gateway("packages");
     for (const registry of REGISTRIES) {
-      await instance.authorizePackagesEgress({
+      const grant = await instance.authorizePackagesEgress({
         token: "wek",
         registry,
         path: "/left-pad/-/left-pad-1.3.0.tgz?token=secret-query",
       });
+      expect(grant.counted).toEqual({ route: "packages", route_ref: registry });
     }
     expect(rows).toEqual(
       REGISTRIES.map((registry) => ({
@@ -409,6 +415,7 @@ describe("a public registry's grant and the access log", () => {
         off.instance.authorizePackagesEgress(request),
       ).rejects.toMatchObject({ reasonCode: "shared_tools_channel_off" });
       const grant = await instance.authorizePackagesEgress(request);
+      expect(grant).not.toHaveProperty("counted");
       expect(grant.upstream.headers).toEqual([
         ["authorization", "Bearer fake-bot-credential"],
       ]);

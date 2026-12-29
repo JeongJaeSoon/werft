@@ -109,7 +109,7 @@ export function WorkspaceMcpCallback() {
         await navigate({
           to: "/agents/$id",
           params: { id: subject.id },
-          search: { tab: "connect" },
+          search: { tab: "mcp" },
           state: (previous) => ({ ...previous, agentMcpConnected: name }),
           replace: true,
         });
@@ -172,7 +172,7 @@ export function WorkspaceMcpCallback() {
             <Link
               to="/agents/$id"
               params={{ id: subject.id }}
-              search={{ tab: "connect" }}
+              search={{ tab: "mcp" }}
             >
               {t("agentMcpConnection.callbackBack")}
             </Link>

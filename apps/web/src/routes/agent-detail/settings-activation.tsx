@@ -14,34 +14,15 @@ import {
   Button,
   formatSettingLabel,
 } from "@werft-ai/ui";
-import { type RefObject, useState } from "react";
+import { useState } from "react";
 import { agentQuery, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import type { Outcome } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { AgentBasics } from "./basics.tsx";
-import {
-  AgentBudget,
-  BUDGET_ANCHOR,
-  budgetWithheld,
-  useAgentBudget,
-} from "./budget.tsx";
-import { AgentDangerZone, useCanEmergencyStop } from "./delete-agent.tsx";
-import { AgentDocker } from "./docker.tsx";
-import { AgentInstructions } from "./instructions.tsx";
-import { AgentIsolation } from "./isolation.tsx";
-import { AgentPackages } from "./packages.tsx";
-import {
-  type Placed,
-  PlacedOutcome,
-  TabSection,
-  TakesFocus,
-} from "./placement.tsx";
-import { SectionNavLayout } from "./section-nav.tsx";
+import { type Placed, PlacedOutcome, TakesFocus } from "./placement.tsx";
 import { SettingsHistory } from "./settings-history.tsx";
-import { AgentSkills } from "./skills.tsx";
 
 /** What the screen showed when its activation lost the race. */
 interface Conflict {
@@ -201,99 +182,8 @@ export function useSettingsActivation({
   };
 }
 
-export function SettingsTab({
-  detail,
-  manages,
-  shown,
-  placed,
-  activation,
-  onReload,
-  historySection,
-}: {
-  readonly detail: AgentDetail;
-  readonly manages: boolean;
-  readonly shown: boolean;
-  readonly placed: Placed | null;
-  readonly activation: ReturnType<typeof useSettingsActivation>;
-  readonly onReload: () => void;
-  readonly historySection: RefObject<HTMLDivElement | null>;
-}) {
-  const { t } = useI18n();
-  const budget = useAgentBudget(detail.agent.id);
-  const stops = useCanEmergencyStop(detail.agent);
-  const danger = manages || stops;
-  return (
-    <SectionNavLayout
-      label={t("integrations.sectionNav")}
-      groups={[
-        {
-          items: [
-            { id: "set-basic", label: t("agent.basic.title") },
-            { id: "set-isolation", label: t("agent.isolation.title") },
-            { id: "set-instr", label: t("agent.instructions.title") },
-            { id: "set-skills", label: t("agentSkills.title") },
-          ],
-        },
-        {
-          label: t("agent.settings.others"),
-          items: [
-            { id: "set-docker", label: t("agent.docker.title") },
-            { id: "set-packages", label: t("agent.packages.title") },
-            { id: "set-release", label: t("agent.settingsHistory.title") },
-            ...(budgetWithheld(budget)
-              ? []
-              : [{ id: BUDGET_ANCHOR, label: t("agentBudget.title") }]),
-            ...(danger
-              ? [{ id: "set-danger", label: t("workspace.danger") }]
-              : []),
-          ],
-        },
-      ]}
-    >
-      <TabSection anchor="set-basic">
-        <AgentBasics detail={detail} manages={manages} />
-      </TabSection>
-      <TabSection anchor="set-isolation">
-        <AgentIsolation detail={detail} />
-      </TabSection>
-      <TabSection anchor="set-instr">
-        <AgentInstructions detail={detail} historySection={historySection} />
-      </TabSection>
-      <TabSection anchor="set-skills">
-        <AgentSkills agentId={detail.agent.id} />
-      </TabSection>
-      <TabSection anchor="set-docker">
-        <AgentDocker detail={detail} />
-      </TabSection>
-      <TabSection anchor="set-packages">
-        <AgentPackages detail={detail} />
-      </TabSection>
-      <TabSection
-        anchor="set-release"
-        ref={historySection}
-        label={t("agent.settingsHistory.title")}
-      >
-        <HistorySection
-          detail={detail}
-          shown={shown}
-          placed={placed}
-          activation={activation}
-          onReload={onReload}
-        />
-      </TabSection>
-      <AgentBudget agent={detail.agent} />
-      {danger ? (
-        <AgentDangerZone
-          anchor="set-danger"
-          agent={detail.agent}
-          manages={manages}
-        />
-      ) : null}
-    </SectionNavLayout>
-  );
-}
-
-function HistorySection({
+/** The settings the agent has run on, and what became of a rollback. */
+export function HistorySection({
   detail,
   shown,
   placed,

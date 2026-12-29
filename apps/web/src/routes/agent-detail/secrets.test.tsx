@@ -20,7 +20,8 @@ import { appHarness, type Routes } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const TAB = `/agents/${AGENT_ID}?tab=connect`;
+const TAB = `/agents/${AGENT_ID}?tab=secrets`;
+const ADDRESSES = `/agents/${AGENT_ID}?tab=network`;
 const ALLOWED = `/v1/agents/${AGENT_ID}/egress-destinations`;
 const REFUSED = `/v1/agents/${AGENT_ID}/egress-denials`;
 const ASKED = `/v1/agents/${AGENT_ID}/egress-allow-requests`;
@@ -47,8 +48,8 @@ const refusal = {
   agent_id: AGENT_ID,
   host: "api.vendor.example",
   port: 443,
-  first_denied_at: AT,
-  last_denied_at: AT,
+  first_denied_on: AT.slice(0, 10),
+  last_denied_on: AT.slice(0, 10),
   denied_turns: 1,
 };
 const destination = (host: string) => ({
@@ -66,9 +67,10 @@ function open(
   over: Routes = {},
   signedIn = memberMe(),
   validate?: "warn",
+  page = TAB,
 ) {
   return renderAt(
-    TAB,
+    page,
     {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, signedIn),
@@ -298,8 +300,6 @@ describe("[보안] an agent's secrets", () => {
       for (const word of ["막힌", "막힘", "허용", "값 없음", "값을 넣으세요"])
         expect(row.textContent).not.toContain(word);
     }
-    const list = await screen.findByRole("table", { name: "허용 주소" });
-    expect(list.textContent).not.toContain("붙는 비밀 값:");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "SERVER_TOKEN 변경" }));
     const dialog = await screen.findByRole("dialog", { name: "SERVER_TOKEN" });
@@ -467,20 +467,20 @@ describe("[보안] an agent's secrets", () => {
     );
   });
 
-  test("the allowed addresses name no secret that has no value", async () => {
+  test.each([
+    ["has no value", { has_key: false, open: false }],
+    ["is not used there", { unused: true }],
+  ])("the allowed addresses name no secret that %s", async (_, over) => {
     open(
-      [
-        listed("DEPLOY_HOOK_KEY", "hooks.example.com", {
-          has_key: false,
-          open: false,
-        }),
-      ],
+      [listed("DEPLOY_HOOK_KEY", "hooks.example.com", over)],
       {
         [`GET ${ALLOWED}`]: () =>
           json(200, { items: [destination("hooks.example.com")] }),
       },
+      memberMe(),
+      undefined,
+      ADDRESSES,
     );
-    await rows();
     const list = await screen.findByRole("table", { name: "허용 주소" });
     const allowed = within(list).getAllByRole("row").slice(1);
     expect(allowed).toHaveLength(1);
@@ -488,12 +488,21 @@ describe("[보안] an agent's secrets", () => {
   });
 
   test("the allowed addresses name the secrets that go there, and those a secret alone opened", async () => {
-    open([HOOK, OWN, REPLACED, REPORT, VENDOR], {
-      [`GET ${ALLOWED}`]: () =>
-        json(200, {
-          items: [destination("hooks.example.com"), destination("npm.example")],
-        }),
-    });
+    open(
+      [HOOK, OWN, REPLACED, REPORT, VENDOR],
+      {
+        [`GET ${ALLOWED}`]: () =>
+          json(200, {
+            items: [
+              destination("hooks.example.com"),
+              destination("npm.example"),
+            ],
+          }),
+      },
+      memberMe(),
+      undefined,
+      ADDRESSES,
+    );
     const list = await screen.findByRole("table", { name: "허용 주소" });
     await waitFor(() =>
       expect(within(list).getAllByRole("row")).toHaveLength(5),
@@ -510,15 +519,21 @@ describe("[보안] an agent's secrets", () => {
   });
 
   test("the requests are this agent's, without an agent column", async () => {
-    open([HOOK], {
-      [`GET ${AGENT_LOG}`]: () =>
-        json(200, {
-          items: [requestLine()],
-          next_cursor: null,
-          unseen: [],
-          requesters: [],
-        }),
-    });
+    open(
+      [HOOK],
+      {
+        [`GET ${AGENT_LOG}`]: () =>
+          json(200, {
+            items: [requestLine()],
+            next_cursor: null,
+            unseen: [],
+            requesters: [],
+          }),
+      },
+      memberMe(),
+      undefined,
+      `${TAB}#con-secret-log`,
+    );
     const table = await screen.findByRole("table", { name: "요청 기록" });
     expect(
       within(table)

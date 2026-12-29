@@ -69,7 +69,7 @@ export const managingTeamChangeKo = {
     "{at}에 담당 팀이 {from}에서 바뀌었습니다. 확인하기 전에는 이 에이전트가 하던 일의 일부를 하지 못합니다.",
   "teamReview.connections": "끊긴 연결 {count}개",
   "teamReview.connectionsHint":
-    "이름과 붙는 주소는 남아 있습니다. 쓸 것만 다시 연결하세요.",
+    "이름과 붙는 주소는 남아 있습니다. 비밀 값, MCP 서버, 외부 사이트 접속에서 쓸 것만 다시 연결하세요.",
   "teamReview.connectionsOpen": "연결 보기",
   "teamReview.repositories": "끊긴 저장소 {count}개",
   "teamReview.repositoriesHint": "쓸 저장소만 다시 켜세요.",
@@ -96,7 +96,7 @@ export const managingTeamChangeKo = {
   "teamCut.reconnectBody":
     "넣은 값은 다음 주소로 나가는 요청에만 붙습니다: {hosts}",
   "teamCut.reconnectAsk":
-    "주소는 워크스페이스 오너가 허용해야 열립니다. 막히면 이 탭의 막힌 주소에서 허용을 요청하세요.",
+    "주소는 워크스페이스 오너가 허용해야 열립니다. 막히면 외부 사이트 접속의 접속 기록에서 허용을 요청하세요.",
   "teamCut.reconnecting": "연결하는 중…",
   "teamCut.reconnected": "다시 연결했습니다: {name}",
   "teamCut.taken":
@@ -178,7 +178,7 @@ export const managingTeamChangeEn: Record<
     "The responsible team changed from {from} at {at}. Until you check these, the agent cannot do some of what it did.",
   "teamReview.connections": "Cut connections: {count}",
   "teamReview.connectionsHint":
-    "Their names and addresses are kept. Reconnect only the ones you will use.",
+    "Their names and addresses are kept. Under Secrets, MCP servers and Website access, reconnect only the ones you will use.",
   "teamReview.connectionsOpen": "View connections",
   "teamReview.repositories": "Cut repositories: {count}",
   "teamReview.repositoriesHint": "Turn on only the ones you will use.",
@@ -206,7 +206,7 @@ export const managingTeamChangeEn: Record<
   "teamCut.reconnectBody":
     "The value you enter is added only to requests to {hosts}.",
   "teamCut.reconnectAsk":
-    "A workspace owner has to allow the address. If it is blocked, ask for it under Blocked addresses in this tab.",
+    "A workspace owner has to allow the address. If it is blocked, ask for it in the access log under Website access.",
   "teamCut.reconnecting": "Connecting…",
   "teamCut.reconnected": "Reconnected {name}.",
   "teamCut.taken":
@@ -288,7 +288,7 @@ export const managingTeamChangeJa: Record<
     "{at}に担当チームが{from}から変わりました。確認するまで、このエージェントはこれまでの作業の一部ができません。",
   "teamReview.connections": "切れた接続{count}件",
   "teamReview.connectionsHint":
-    "名前と送り先のアドレスは残っています。使うものだけ接続し直してください。",
+    "名前と送り先のアドレスは残っています。シークレット、MCP サーバー、外部サイトへのアクセスで、使うものだけ接続し直してください。",
   "teamReview.connectionsOpen": "接続を見る",
   "teamReview.repositories": "切れたリポジトリ{count}件",
   "teamReview.repositoriesHint":
@@ -315,7 +315,7 @@ export const managingTeamChangeJa: Record<
   "teamCut.reconnectFor": "{name}を接続し直す",
   "teamCut.reconnectBody": "入れた値は{hosts}へのリクエストにだけ付きます。",
   "teamCut.reconnectAsk":
-    "アドレスはワークスペースオーナーが許可すると開きます。ブロックされたら、このタブのブロックされたアドレスから許可を依頼してください。",
+    "アドレスはワークスペースオーナーが許可すると開きます。ブロックされたら、外部サイトへのアクセスのアクセス記録から許可を依頼してください。",
   "teamCut.reconnecting": "接続しています…",
   "teamCut.reconnected": "{name}を接続し直しました。",
   "teamCut.taken":

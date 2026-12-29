@@ -212,7 +212,10 @@ export function addEgressAccessBatch(
       tokens.map((token) => [hex(token.tokenHash), token]),
     );
     // One value per row: an insert may not touch the same row twice.
-    const rows = new Map<string, typeof egressAccesses.$inferInsert>();
+    const rows = new Map<
+      string,
+      Omit<typeof egressAccesses.$inferInsert, "allowedBy"> & { allowedBy: SQL }
+    >();
     let skipped = 0;
     for (const tally of batch.tallies) {
       const token = byHash.get(hex(tally.tokenHash));
@@ -253,6 +256,11 @@ export function addEgressAccessBatch(
         hostTruncated: stored.truncated,
         port: tally.port,
         network: tally.network,
+        // The turn that opened it may have ended before its last bytes came.
+        allowedBy: sql`(SELECT e.allowed_by FROM ${egressAccesses} e
+          WHERE e.attempt_id = ${token.attemptId} AND e.route = ${tally.route}
+            AND e.host = ${stored.host} AND e.port = ${tally.port}
+          ORDER BY e.last_at DESC LIMIT 1)`,
         connections: tally.connections,
         bytesSent: tally.bytesSent,
         bytesReceived: tally.bytesReceived,

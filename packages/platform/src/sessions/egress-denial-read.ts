@@ -14,6 +14,8 @@ import {
   requirePermitted,
   wouldAllow,
 } from "../access-control/index.ts";
+import type { SessionViewer } from "./ports/session-share-store.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 export interface EgressDenialReadStore {
   /** The agent of the session's release; null for a session without one. */
@@ -26,16 +28,16 @@ export interface EgressDenialReadStore {
   }): Promise<{ items: SessionEgressDenial[]; nextCursor: string | null }>;
   /**
    * The workspace's sessions' refusals, one line per agent, host and port,
-   * the latest refused first. With `agentId`, that agent's alone, and null
+   * the latest day refused first. With `agentId`, that agent's alone, and null
    * when it is no live agent of the workspace; `presentTeamOnly` leaves out
-   * those of before its managing team came to it. With `address`, that
-   * host:port's line alone.
+   * those of before its managing team came to it. The turns of a line are of
+   * the sessions `viewer` may view, and left out where they may view none.
    */
   summaries(input: {
     workspaceId: string;
+    viewer: SessionViewer;
     agentId?: string;
     presentTeamOnly?: boolean;
-    address?: { host: string; port: number };
     cursor?: string;
     limit: number;
   }): Promise<{
@@ -90,6 +92,7 @@ export function createEgressDenialReadService(deps: {
       return summaryPage(
         await store.summaries({
           workspaceId: caller.ownerId,
+          ...(await viewerFor(authorization, caller)),
           ...pageOf(query),
         }),
       );
@@ -113,6 +116,7 @@ export function createEgressDenialReadService(deps: {
       return summaryPage(
         await store.summaries({
           workspaceId: caller.ownerId,
+          ...(await viewerFor(authorization, caller)),
           agentId,
           presentTeamOnly: await readsPresentTeamOnly(
             authorization,

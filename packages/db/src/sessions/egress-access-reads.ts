@@ -1,17 +1,7 @@
 import type { EgressRequestLine } from "@werft-ai/contracts";
 import type { EgressAccessReadStore } from "@werft-ai/platform";
 import { maskedQuery } from "@werft-ai/system/redaction";
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  isNull,
-  like,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { presentTeamSince, sessionVisibleTo } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
@@ -33,7 +23,8 @@ import {
   users,
 } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
-import { sessionAgentOf } from "./egress-denials.ts";
+import { sessionAgentOf, utcDate } from "./egress-denials.ts";
+import { viewedTurns } from "./egress-viewed-turns.ts";
 
 const iso = (value: Date) => value.toISOString();
 
@@ -292,6 +283,7 @@ export function createPostgresEgressAccessRead(
       workspaceId,
       agentId,
       presentTeamOnly = false,
+      viewer,
       route,
       cursor: after,
       limit,
@@ -303,8 +295,6 @@ export function createPostgresEgressAccessRead(
         return null;
       }
       const cursor = after ? decodeEgressAccessSummaryCursor(after) : null;
-      const utcDate = (at: SQL) =>
-        sql<string>`to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
       const lastOn = utcDate(sql`max(${egressAccesses.lastAt})`);
       const teamSince =
         agentId !== undefined && presentTeamOnly
@@ -321,6 +311,12 @@ export function createPostgresEgressAccessRead(
         egressAccesses.network,
         sql`coalesce(${egressAccesses.agentId}::text, '')`,
       ];
+      const asked = and(
+        eq(egressAccesses.workspaceId, workspaceId),
+        agentId === undefined ? undefined : eq(egressAccesses.agentId, agentId),
+        teamSince && sql`${egressAccesses.lastAt} >= ${teamSince}`,
+        route ? eq(egressAccesses.route, route) : undefined,
+      );
       const rows = await db
         .select({
           agentId: egressAccesses.agentId,
@@ -336,22 +332,12 @@ export function createPostgresEgressAccessRead(
               : sql`min(greatest(${egressAccesses.firstAllowedAt}, ${teamSince}))`,
           ),
           lastOn,
-          turns: count(egressAccesses.turnId),
           connections: total(egressAccesses.connections),
           bytesSent: total(egressAccesses.bytesSent),
           bytesReceived: total(egressAccesses.bytesReceived),
         })
         .from(egressAccesses)
-        .where(
-          and(
-            eq(egressAccesses.workspaceId, workspaceId),
-            agentId === undefined
-              ? undefined
-              : eq(egressAccesses.agentId, agentId),
-            teamSince && sql`${egressAccesses.lastAt} >= ${teamSince}`,
-            route ? eq(egressAccesses.route, route) : undefined,
-          ),
-        )
+        .where(asked)
         .groupBy(
           egressAccesses.agentId,
           egressAccesses.route,
@@ -369,8 +355,32 @@ export function createPostgresEgressAccessRead(
         .limit(limit + 1);
       const page = rows.slice(0, limit);
       const last = page.at(-1);
+      const turnsOf = await viewedTurns(
+        db,
+        viewer,
+        page.map((row) => ({
+          agent_id: row.agentId,
+          host: row.host,
+          port: row.port,
+          route: row.route,
+          route_ref: row.routeRef ?? "",
+          network: row.network,
+        })),
+        sql`
+          SELECT line.n, ${egressAccesses.sessionId} AS session_id,
+            count(${egressAccesses.turnId}) AS turns
+          FROM line JOIN ${egressAccesses}
+            ON ${egressAccesses.host} = line.host
+            AND ${egressAccesses.port} = line.port
+            AND ${egressAccesses.route} = line.route
+            AND coalesce(${egressAccesses.routeRef}, '') = line.route_ref
+            AND ${egressAccesses.network} = line.network
+            AND ${egressAccesses.agentId} IS NOT DISTINCT FROM line.agent_id
+          WHERE ${asked}
+          GROUP BY line.n, ${egressAccesses.sessionId}`,
+      );
       return {
-        items: page.map((row) => ({
+        items: page.map((row, n) => ({
           agent_id: row.agentId,
           route: row.route,
           route_ref: row.routeRef,
@@ -379,7 +389,7 @@ export function createPostgresEgressAccessRead(
           network: row.network,
           first_on: row.firstOn,
           last_on: row.lastOn,
-          turns: row.turns,
+          ...(turnsOf[n] === undefined ? {} : { turns: turnsOf[n] }),
           connections: row.connections,
           bytes_sent: row.bytesSent,
           bytes_received: row.bytesReceived,
