@@ -49,8 +49,8 @@ export const UNRESTORED_PATH_PATTERN =
 
 /**
  * What a restore left behind, from a `workspace_paths_not_restored` event:
- * paths .gitignore kept out of the checkpoint, and how many there were in
- * all. Null for anything else.
+ * paths the checkpoint does not keep (.gitignore, untracked links), and how
+ * many there were in all. Null for anything else.
  */
 export function unrestoredPathsOf(
   data: unknown,
