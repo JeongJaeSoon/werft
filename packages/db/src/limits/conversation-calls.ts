@@ -934,20 +934,6 @@ export function createPostgresCallLedger(
 }
 
 /**
- * How many holders of calls in flight whose end is unknown there are, a turn
- * for all its calls and a call of no turn for itself, leaving out the turns
- * `counted` is true of. Each holds a conversation cell until its calls are
- * settled by a late report or closed by the reconciler
- * (settleDeadUnknownBudget).
- */
-export const unknownCallHolders = (counted: (turnId: SQL) => SQL) => sql`(
-  SELECT count(DISTINCT COALESCE(u.conversation_turn_id, u.id))::int
-  FROM conversation_calls u
-  WHERE u.state = 'in_flight' AND u.unknown_at IS NOT NULL
-    AND (u.conversation_turn_id IS NULL
-      OR NOT ${counted(sql`u.conversation_turn_id`)}))`;
-
-/**
  * Each call under way for one of the conversation turns is regranted no
  * more: its grant ends now.
  */

@@ -14,9 +14,6 @@ import {
 } from "../shared/index.ts";
 import { USAGE_TOOL_CALL_OUTCOME_VALUES } from "./usage.ts";
 
-/** From this many milliseconds a call counts as slow. */
-export const MODEL_CALL_SLOW_MS = 10_000;
-
 const countSchema = z.number().int().nonnegative();
 const msSchema = countSchema;
 

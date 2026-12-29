@@ -84,23 +84,6 @@ export type SessionCleanupNotices = {
   outcome(noticeId: SQL): SQL;
 };
 
-/** For an installation no surface takes part in: no thread to tell. */
-export const cleanupWithoutSurface: SessionCleanupNotices = {
-  async held() {
-    return false;
-  },
-  async tell() {
-    return false;
-  },
-  async deferred() {
-    return false;
-  },
-  async deleted() {},
-  outcome() {
-    return sql`'failed'`;
-  },
-};
-
 // The sessions one run reads for a notice due, and the notices not yet due it
 // reads for one to let go: more than it acts on, as most read are left.
 const READ_PER_RUN = SESSION_CLEANUPS_PER_RUN * 5;

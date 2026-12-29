@@ -493,7 +493,6 @@ export {
   retryRunAgain,
   sessionAwaitsRecovery,
   sessionClosed,
-  sessionIsTask,
   sessionLimitOfTurn,
   sessionOpen,
   sessionPaused,

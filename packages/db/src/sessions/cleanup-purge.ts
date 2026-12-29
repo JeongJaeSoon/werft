@@ -53,13 +53,6 @@ export type SessionPurgeParticipation = {
   ): Promise<number>;
 };
 
-/** For an installation no surface takes part in: nothing of its to delete. */
-export const purgeWithoutSurface: SessionPurgeParticipation = {
-  async clear() {
-    return 0;
-  },
-};
-
 type Purged = {
   [Table in keyof typeof SESSION_TABLES_ON_PURGE]: (typeof SESSION_TABLES_ON_PURGE)[Table] extends "purge"
     ? Table
