@@ -244,7 +244,7 @@ worker는 claim 시 `HOME` tmpfs에 `0600` 권한의 user 수준 설정만 쓰�
 - **Gradle의 `plugins.gradle.org`와 Gradle wrapper의 `services.gradle.org`**: 공개 패키지 레지스트리에 들지 않는다.
 허용 목록에 GitHub owner가 있으면 claim의 `packages.github`에 owner 이름만 전달되고(token 제외), worker가 `.npmrc`에 `replace-registry-host=always`, `@<owner>:registry=<relay>/packages/github-npm/`를, `.bundle/config`에 `https://rubygems.pkg.github.com/<owner>/` mirror를 추가한다(Bundler는 소문자 키를 쓰므로 `Gemfile`의 `source`도 소문자 owner 사용; 저장소 `.npmrc`의 `@<owner>:registry=https://npm.pkg.github.com`은 제거 필요). Go는 `GOPROXY`에 `direct`가 없고 `GONOSUMDB`·`GOPRIVATE`·`GONOSUMCHECK`를 두지 않아 모든 모듈이 checksum DB 검증을 거친다.
 
-proxy는 lockfile을 검사하지 않으므로 세션에서는 frozen 설치(`npm ci`, `bundle install --deployment` 또는 `BUNDLE_FROZEN=true`, `go mod download`와 `-mod=readonly`)를 사용한다. 저장소 `.npmrc` 우선순위는 [사용자 registry 이미지 빌드](/run-server/self-hosting/build-images)를 본다.
+proxy는 lockfile을 검사하지 않으므로 세션에서는 frozen 설치(`npm ci`, `bundle install --deployment` 또는 `BUNDLE_FROZEN=true`, `go mod download`와 `-mod=readonly`)를 사용한다. 저장소 `.npmrc` 우선순위는 [이미지 직접 빌드하기](/run-server/self-hosting/build-images)를 본다.
 
 ### 격리 계약 지문과 stale 교체
 

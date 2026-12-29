@@ -20,9 +20,9 @@ export const guides: MenuEntry[] = [
   "",
   {
     title: {
-      ko: "에이전트 쓰기",
-      en: "Using agents",
-      ja: "エージェントを使う",
+      ko: "에이전트 쓰기 (일을 맡기는 멤버)",
+      en: "Using agents (members who hand over work)",
+      ja: "エージェントを使う（仕事を任せるメンバー）",
     },
     pages: [
       "integrations/slack-use",
@@ -33,9 +33,9 @@ export const guides: MenuEntry[] = [
   },
   {
     title: {
-      ko: "에이전트 만들고 관리하기",
-      en: "Building and managing agents",
-      ja: "エージェントの作成と管理",
+      ko: "에이전트 만들고 관리하기 (에이전트 관리자)",
+      en: "Building and managing agents (agent managers)",
+      ja: "エージェントの作成と管理（エージェント管理者）",
     },
     pages: [
       "getting-started/first-agent",
@@ -60,7 +60,11 @@ export const guides: MenuEntry[] = [
     ],
   },
   {
-    title: { ko: "회사 관리", en: "Company administration", ja: "会社の管理" },
+    title: {
+      ko: "회사 관리 (오너)",
+      en: "Company administration (owners)",
+      ja: "会社の管理（オーナー）",
+    },
     pages: [
       "members",
       "roles-and-permissions",
@@ -69,6 +73,7 @@ export const guides: MenuEntry[] = [
       "integrations/google-drive",
       "usage-and-limits",
       "achievements",
+      "audit",
     ],
   },
   {
@@ -116,7 +121,7 @@ export const selfHosting: MenuGroup = {
         "sso",
         "model-connections",
         "build-images",
-        "worker-nodes",
+        "after-install",
       ),
     },
     {
@@ -142,7 +147,6 @@ export const selfHosting: MenuGroup = {
         "diagnose-database",
         "recover",
         "incident-response",
-        "stop-test-record",
       ),
     },
     {

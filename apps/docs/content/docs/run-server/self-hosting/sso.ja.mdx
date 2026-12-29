@@ -1,5 +1,5 @@
 ---
-title: "SSO ログインの構成"
+title: "SSO ログイン"
 description: "OIDC プロバイダーでログインできるようにし、参加ルールを定めます"
 pageId: "P34"
 docType: "作業"
@@ -9,7 +9,7 @@ outcome: "OIDC プロバイダーでログインできるようにし、参加�
 
 ## 作業内容 [#무엇을-하게-되나]
 
-プロバイダーの追加・変更・オン・オフ・削除、パスワードログインを閉じる操作と開く操作は [プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) だけが行えます。ほかのワークスペースオーナーは参照のみで、画面のボタンはロックされます。
+プロバイダーの追加・変更・オン・オフ・削除、パスワードログインを閉じる操作と開く操作は [プライマリーオーナー](/members#primary-owner) だけが行えます。ほかのワークスペースオーナーは参照のみで、画面のボタンはロックされます。
 
 プライマリーオーナー が自社の OpenID Connect（OIDC）プロバイダー（Google Workspace、OneLogin、Microsoft Entra ID、Okta、Keycloak など）をコンソールへ登録し、テストログインで検証して有効化したうえで、参加ルールとパスワードログイン方針を構成します。
 
@@ -210,7 +210,7 @@ curl -s "$CONSOLE_ORIGIN/v1/auth/login-methods"
 - **ログイン方法画面のボタンが押せない、連携・解除 API の `403`（`session_too_old`）**: ログインから 10 分経過しています。ログアウトして再ログインしてから実行します。
 - **IdP から戻った後に拒否される**: `CONSOLE_ORIGIN` とは別の host でコンソールを開いたため cookie が紐づきません。`CONSOLE_ORIGIN` で開き直します。
 
-全理由コードは [SSO プロバイダーごとの値と理由コード](/run-server/self-hosting/reference/sso-providers) にあり、誰もログインできない場合は [ログインの復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)に従います。
+全理由コードは [SSO プロバイダーごとの値](/run-server/self-hosting/reference/sso-providers) にあり、誰もログインできない場合は [ログインの復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)に従います。
 
 ## 元に戻す [#되돌리기]
 
@@ -231,4 +231,4 @@ curl -s "$CONSOLE_ORIGIN/v1/auth/login-methods"
 
 ## 次に読む [#다음에-읽을-곳]
 
-[SSO プロバイダーごとの値と理由コード](/run-server/self-hosting/reference/sso-providers)、[ログインの復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)、[最初のオーナーと利用者 key の発行](/run-server/self-hosting/users-and-keys)。
+[SSO プロバイダーごとの値](/run-server/self-hosting/reference/sso-providers)、[ログインの復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)、[最初のオーナーの作成](/run-server/self-hosting/users-and-keys)。
