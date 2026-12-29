@@ -9,6 +9,6 @@ test("a save of every setting asks for the settings action and the cleanup actio
     "session_cleanup.manage",
   ]);
   expect(() =>
-    installationConfigActions(["max_turn_seconds", "unregistered"]),
+    installationConfigActions(["warm_seats", "unregistered"]),
   ).toThrow(SessionServiceError);
 });

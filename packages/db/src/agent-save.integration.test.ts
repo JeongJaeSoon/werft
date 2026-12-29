@@ -659,10 +659,10 @@ integration("a card save releases on PostgreSQL", () => {
       );
     expect((await resolve(active)).id).toBe(active);
     const refused = {
-      code: "RELEASE_SPEC_UNAVAILABLE" as const,
+      code: "AGENT_SETTINGS_UNAVAILABLE" as const,
       details: {
-        reason_code: "release_unreadable",
-        release_id: topKey,
+        reason_code: "settings_unreadable",
+        settings_id: topKey,
         unreadable: "policy_pins_unreadable",
       },
     };
@@ -732,10 +732,10 @@ integration("a card save releases on PostgreSQL", () => {
         }),
       ),
     ).toEqual({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       details: {
-        reason_code: "release_unreadable",
-        release_id: unreadable,
+        reason_code: "settings_unreadable",
+        settings_id: unreadable,
         unreadable: "policy_pins_unreadable",
       },
     });
@@ -752,8 +752,16 @@ integration("a card save releases on PostgreSQL", () => {
     );
     expect(withConnection.settings_save).toMatchObject({
       status: "failed",
-      reason: "release_unreadable",
+      reason: "settings_unreadable",
     });
+    // Kept with the draft under the name the release before reads.
+    const read = await agentsService.getAgent(caller, made.agent.id);
+    expect(read.draft?.failure).toBe("settings_unreadable");
+    const [row] = await db
+      .select({ failure: agents.draftFailure })
+      .from(agents)
+      .where(eq(agents.id, made.agent.id));
+    expect(row?.failure).toBe("release_unreadable");
     expect(await releaseCount(made.agent.id)).toBe(before);
   });
 

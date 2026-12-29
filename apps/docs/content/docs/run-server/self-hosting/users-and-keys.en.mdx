@@ -251,7 +251,6 @@ The installation has a maximum, in days, for a sign-in and for each kind of API 
 | Sign-in (cookie) | `web_session_max_days` | 90 | 1 to 365, or `null` for no maximum |
 | Personal key | `personal_key_max_days` | 365 | 1 to 365, or `null` |
 | Agent key | `agent_key_max_days` | 365 | 1 to 365, or `null` |
-| Organization API key (not issued yet) | `workspace_key_max_days` | 90 | 1 to 365; `null` is refused |
 
 - **Sign-ins.** A sign-in still ends after 14 days without use. It also ends when it reaches the maximum counted from the sign-in itself, however much it is used. The person then signs in again; agent sessions keep running on the server meanwhile. The maximum is read on every request, so a lowered value holds at once, and a sign-in already older than it signs in again on its next request.
 - **Keys.** The maximum is put on a key when it is issued. A key issued without an expiry gets 90 days, or the maximum when that is shorter, and an expiry later than the maximum is refused (`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). A key that exists is not changed by a new maximum, whatever expiry it has or lacks.

@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { CheckpointRef } from "@werft-ai/contracts";
 import {
   type AgentRun,
@@ -8,6 +12,7 @@ import type {
   EngineMessage,
   ScriptedStep,
 } from "@werft-ai/runtime-core/testing";
+import { isolatedGit } from "@werft-ai/testkit/git";
 
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
@@ -22,6 +27,7 @@ import {
   WorkerHost,
   type WorkerLogger,
 } from "./worker-host.ts";
+import { captureWorkspace } from "./workspace-capture.ts";
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -1107,3 +1113,93 @@ describe("WorkerHost interrupt", () => {
     });
   });
 });
+
+// Untracked files are read by descriptor, which needs procfs.
+describe.skipIf(!existsSync("/proc/self/fd"))(
+  "WorkerHost interrupt with an untracked link in the repository",
+  () => {
+    const ASKS: ScriptedStep[] = [
+      { type: "await-input" },
+      {
+        type: "permissions",
+        requests: [
+          {
+            input: { command: "make deploy" },
+            requestId: "req-deploy",
+            tool: "Bash",
+            toolUseId: "toolu_deploy",
+          },
+        ],
+      },
+      { type: "emit", message: resultMessage(uuidForTurn(1)) },
+      { type: "await-input" },
+    ];
+
+    test.each([
+      { link: "inside", stopped: "while it runs", steps: TWO_TURNS },
+      { link: "outside", stopped: "while it runs", steps: TWO_TURNS },
+      // A person's refusal reaches the worker as the same interrupt.
+      { link: "inside", stopped: "while it asks", steps: ASKS },
+      { link: "outside", stopped: "while it asks", steps: ASKS },
+    ])(
+      "a turn stopped $stopped, a link pointing $link the workspace, ends interrupted",
+      async ({ link, stopped, steps }) => {
+        const scratch = await mkdtemp(join(tmpdir(), "94s-4160-stop-"));
+        try {
+          const root = join(scratch, "workspace");
+          await mkdir(root);
+          const git = isolatedGit(() => scratch);
+          await git(root, "init", "--quiet", "--initial-branch=main");
+          await writeFile(join(root, "a.txt"), "a\n");
+          await git(root, "add", "--all");
+          await git(root, "commit", "--quiet", "-m", "first");
+          await writeFile(join(scratch, "outside.txt"), "outside\n");
+          await symlink(
+            link === "inside" ? "a.txt" : join(scratch, "outside.txt"),
+            join(root, "link"),
+          );
+          const refused: string[] = [];
+          const checkpoints: WorkerCheckpointPort = {
+            ...capturing(),
+            capture: async (preparation) => {
+              if (preparation.status !== "ready") return null;
+              const result = await captureWorkspace({
+                root,
+                bundlePath: join(scratch, "bundle"),
+                signal: new AbortController().signal,
+              });
+              if (result.status === "refused") {
+                refused.push(result.reason);
+                return null;
+              }
+              return {
+                revision: 0,
+                manifest_ref: "manifests/1.json",
+                manifest_sha256: "c".repeat(64),
+              };
+            },
+          };
+          const { gateway, host, runtime } = harness(steps, { checkpoints });
+          gateway.enqueue("long task");
+          const loop = host.runLoop();
+          await waitFor(
+            () =>
+              stopped === "while it asks"
+                ? gateway.questions().length === 1
+                : runtime.inputs.length === 1,
+            "the turn",
+          );
+          gateway.interrupt("1");
+
+          const summary = await loop;
+
+          expect(summary.turns).toMatchObject([{ status: "interrupted" }]);
+          expect(refused).toEqual([]);
+          expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+        } finally {
+          await rm(scratch, { force: true, recursive: true });
+        }
+      },
+    );
+  },
+);

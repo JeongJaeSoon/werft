@@ -81,11 +81,11 @@ export const SLACK_WARNING_KEY = {
     title: "slack.repositoryRequired.title",
     body: "slack.repositoryRequired.body",
   },
-  release_unavailable: {
+  settings_unavailable: {
     title: "slack.settingsUnavailable.title",
     body: "slack.settingsUnavailable.body",
   },
-  no_active_release: {
+  no_active_settings: {
     title: "slack.noActiveSettings.title",
     body: "slack.noActiveSettings.body",
   },

@@ -26,18 +26,3 @@ cli-args.ts
 database-command.ts
 kube-request.ts
 one-shot-job.ts
-
-# Removed: each fails and says what to do instead
-removed-command.ts
-agents-without-budget.ts
-budget-unknown.ts
-conversation-records.ts
-conversation-runtime-tokens.ts
-conversation-turn.ts
-grants.ts
-private-channel-sessions.ts
-slack-app.ts
-slack-inbound-payloads.ts
-slack-install.ts
-slack-interaction-sign.ts
-slack-notice.ts

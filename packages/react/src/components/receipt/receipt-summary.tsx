@@ -50,6 +50,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   enable_user: "계정 정지 해제",
   create_agent: "에이전트 생성",
   update_agent: "에이전트 수정",
+  save_agent_settings: "에이전트 설정 변경",
   create_agent_release: "에이전트 설정 변경",
   activate_agent: "에이전트 설정 전환",
   delete_agent: "에이전트 삭제",

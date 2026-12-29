@@ -368,7 +368,7 @@ export const slackKo = {
   "slack.judgments.reason.concurrency_limited": "순서를 기다려 미룸",
   "slack.judgments.reason.rate_limited": "이전 판의 시간당 상한 넘김",
   "slack.judgments.reason.input_too_large": "입력이 너무 큼",
-  "slack.judgments.reason.no_active_release": "지금 설정 없음",
+  "slack.judgments.reason.no_active_settings": "지금 설정 없음",
   "slack.judgments.reason.model_unavailable": "모델을 쓸 수 없음",
   "slack.judgments.reason.timed_out": "시간 초과",
   "slack.judgments.reason.unreachable": "모델에 닿지 못함",

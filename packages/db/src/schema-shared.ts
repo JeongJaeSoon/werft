@@ -46,6 +46,27 @@ export function retireColumns<
  */
 export type PersonKind = SlackUserKind | "unknown";
 
+/**
+ * Reasons whose columns hold another name than the code and the API use: a
+ * check constraint or an earlier release still reads the stored one.
+ */
+const STORED_REASONS: ReadonlyMap<string, string> = new Map([
+  ["no_active_settings", "no_active_release"],
+  ["settings_refused", "release_refused"],
+  ["settings_unreadable", "release_unreadable"],
+]);
+const READ_REASONS: ReadonlyMap<string, string> = new Map(
+  [...STORED_REASONS].map(([reason, stored]) => [stored, reason]),
+);
+
+/** The name `reason` is stored under. */
+export const storedReason = (reason: string): string =>
+  STORED_REASONS.get(reason) ?? reason;
+
+/** The reason a stored name stands for. `R` is what the column can hold. */
+export const readReason = <R extends string>(stored: string): R =>
+  (READ_REASONS.get(stored) ?? stored) as R;
+
 /** The largest `sessions.cost_usd` numeric(14, 6) holds; sums saturate here. */
 export const MAX_SESSION_COST_USD = 99_999_999.999999;
 

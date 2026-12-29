@@ -208,13 +208,13 @@ export function useSlackProactive(agentId: string) {
   });
 }
 
-export function useSlackNotice(agentId: string) {
+export function useSlackConversation(agentId: string) {
   const { client } = useWerft();
   return useQuery({
-    queryKey: [...slackKey(client, agentId), "notice"],
+    queryKey: [...slackKey(client, agentId), "conversation"],
     queryFn: () =>
       unwrap(
-        client.GET("/v1/agents/{id}/slack/notice", {
+        client.GET("/v1/agents/{id}/slack/conversation", {
           params: { path: { id: agentId } },
         }),
       ),

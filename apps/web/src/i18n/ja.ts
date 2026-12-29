@@ -367,7 +367,7 @@ export const slackJa = {
   "slack.judgments.reason.concurrency_limited": "順番待ちのため見送り",
   "slack.judgments.reason.rate_limited": "以前の版の1時間の上限超え",
   "slack.judgments.reason.input_too_large": "入力が大きすぎる",
-  "slack.judgments.reason.no_active_release": "現在の設定なし",
+  "slack.judgments.reason.no_active_settings": "現在の設定なし",
   "slack.judgments.reason.model_unavailable": "モデルを使えない",
   "slack.judgments.reason.timed_out": "時間切れ",
   "slack.judgments.reason.unreachable": "モデルに届かない",

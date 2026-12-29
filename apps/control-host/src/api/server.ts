@@ -96,7 +96,6 @@ import {
   createAgentCallerLimitsService,
   createAgentGitHubService,
   createAgentIdentityService,
-  createAgentPullRequestService,
   createAgentService,
   createAgentUsageService,
   createApiKeyService,
@@ -363,7 +362,6 @@ import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
-import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
@@ -426,11 +424,11 @@ import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-appro
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
+import { registerSlackConversationRoutes } from "./routes/surface/slack-conversation.ts";
 import { registerSlackEventRoutes } from "./routes/surface/slack-events.ts";
 import { registerSlackInstallRoutes } from "./routes/surface/slack-install.ts";
 import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-instructions-head.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
-import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
@@ -904,7 +902,10 @@ const slackSystemApp = startSlackSystemApp({
   config: { api: slackConfigApi, tokens: slackConfigTokens },
   slack: { apps: slackApps, linkApps: slackLinkApps, lastNotice },
 });
-const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
+const conversationRollouts = createConversationRolloutAdmin(
+  authorization,
+  rollouts,
+);
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
   store: slackSettingsStore,
@@ -1434,10 +1435,6 @@ const agentGitHub = createAgentGitHubService({
   pinned: { apps: githubAppStore, pins: githubPins },
 });
 const agentWorkspaceMcp = wireAgentMcp(db, authorization, mcpStores.store);
-const agentPullRequest = createAgentPullRequestService({
-  authorization,
-  agents: agentStore,
-});
 const pullRequestStore = createPostgresPullRequests(db);
 const pullRequestsFor = (authorization: AuthorizationPolicy) =>
   createPullRequestService({
@@ -2084,7 +2081,6 @@ const app = createApiApp({
     registerGitHubPackagesRoutes(router, githubPackages);
     registerAgentGitHubRoutes(router, agentGitHub);
     registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
-    registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
     registerFileRoutes(router, sessionOutputs, db, sessions, skillObjects);
     registerTurnToolCallRoutes(router, {
@@ -2193,7 +2189,7 @@ const app = createApiApp({
       approvals: slackAppApprovals,
       install: slackInstall,
     });
-    registerSlackNoticeRoutes(router, slackNotices);
+    registerSlackConversationRoutes(router, conversationRollouts);
     registerApiKeyRoutes(router, apiKeys);
     registerTeamRoutes(
       router,

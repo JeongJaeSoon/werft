@@ -436,11 +436,11 @@ export const sessionsKo = {
   "session.event.checkpointRestoreFallback":
     "마지막 저장 지점을 복원하지 못해 그 전 저장 지점에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
-    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로 {count}개는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: {paths}",
+    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크 {count}개는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: {paths}",
   "session.event.workspacePathsNotRestoredUnnamed":
-    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspacePathsNotRestoredUnnamed.one":
-    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspaceBaseMissing":
     "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 지금 브랜치에 없어 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 옮기지 않은 것은 다른 브랜치 {branches}개, stash {stashes}개입니다.",
   ...lostBranchesKo,
@@ -905,11 +905,11 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.checkpointRestoreFallback":
     "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
   "session.event.workspacePathsNotRestored":
-    "The workspace was restored from its checkpoint without the {count} paths .gitignore leaves out. Make them again if they are needed: {paths}",
+    "The workspace was restored from its checkpoint without {count} paths that .gitignore leaves out or that are symbolic links git does not track. Make them again if they are needed: {paths}",
   "session.event.workspacePathsNotRestoredUnnamed":
-    "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} files with a name that cannot be shown",
+    "The workspace was restored from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: {count} files with a name that cannot be shown",
   "session.event.workspacePathsNotRestoredUnnamed.one":
-    "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} file with a name that cannot be shown",
+    "The workspace was restored from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: {count} file with a name that cannot be shown",
   "session.event.workspaceBaseMissing":
     "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits not on the branch now, left as uncommitted changes: {commits}. Not carried: other branches {branches}, stash entries {stashes}.",
   ...lostBranchesEn,
@@ -1364,11 +1364,11 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.checkpointRestoreFallback":
     "最新の保存ポイントを復元できなかったため、その前の保存ポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.workspacePathsNotRestored":
-    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパス {count} 件は戻していません。必要なら作り直してください: {paths}",
+    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンク {count} 件は戻していません。必要なら作り直してください: {paths}",
   "session.event.workspacePathsNotRestoredUnnamed":
-    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンクは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspacePathsNotRestoredUnnamed.one":
-    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンクは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspaceBaseMissing":
     "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、今のブランチにないため未コミットの変更になったコミット {commits} 件です。移していないのは、他のブランチ {branches} 件と stash {stashes} 件です。",
   ...lostBranchesJa,

@@ -77,12 +77,10 @@ const detail: AgentRecord = {
     status: "active",
     active_settings_id: null,
     activation_revision: -1,
-    auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard" as const,
     docker_policy: "repository" as const,
     dm_enabled: true,
-    model_migration_failure: null,
     without_manager: false,
     without_manager_since: null,
     created_by: OWNER_USER,
@@ -1077,7 +1075,6 @@ describe("GET /v1/connections", () => {
         kind: "litellm",
         billing: "metered",
         models: ["claude-sonnet-5"],
-        model_successors: {},
       },
     ]);
     expect(JSON.stringify(body)).not.toContain("catalog-provider-key");

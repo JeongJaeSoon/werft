@@ -2853,7 +2853,7 @@ export function createSlackSessionHandler(
           onceKey: `${agent.installationId}:${surfaceRef}:github_connect`,
           connectCard: true,
         });
-      } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
+      } else if (error.code === "AGENT_SETTINGS_UNAVAILABLE") {
         await notice("release_unavailable", releaseNotice(error.details));
       } else if (reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON) {
         await notice(

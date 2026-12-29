@@ -13,7 +13,6 @@ export * from "./extensions/api-connections/service.ts";
 export * from "./extensions/api-connections/session-note.ts";
 export * from "./extensions/api-connections/stand-in.ts";
 export * from "./agents/agent-name.ts";
-export * from "./agents/agent-pull-request-service.ts";
 export * from "./agents/agent-service.ts";
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-budget-alerts.ts";
@@ -488,7 +487,6 @@ export {
   MEMORY_FILE_FIELDS,
   MEMORY_FILE_OPERATIONS,
 } from "./sessions/receipt-memory-files.ts";
-export * from "./action/change-request/pull-request-settings-retired.ts";
 export * from "./action/change-request/pull-request-tail.ts";
 export * from "./github/service/github-connection-resolver.ts";
 export * from "./github/service/github-gate.ts";

@@ -83,7 +83,7 @@ The default is **Follow repository settings**. Anyone who can manage the agent c
 
 ## Bind to a session
 
-Send the agent's ID as `agent_id` in `POST /v1/sessions`. Sessions always start on the agent's current settings; only [preview](#try-it-before-you-publish) sessions pin the settings sent. If the connection of those settings is disabled or its model is no longer on the connection's list, the request returns `409 RELEASE_SPEC_UNAVAILABLE`.
+Send the agent's ID as `agent_id` in `POST /v1/sessions`. Sessions always start on the agent's current settings; only [preview](#try-it-before-you-publish) sessions pin the settings sent. If the connection of those settings is disabled or its model is no longer on the connection's list, the request returns `409 AGENT_SETTINGS_UNAVAILABLE`.
 
 Use `GET /v1/usable-agents` to list agents that can start a session right now and read their `id` (oldest first, up to 200 per page, paginate with `next_cursor`). Issue an agent API key in the web console ([API keys](/api-keys)). `repository_id` is optional; see [Start without a repository](/sessions/start#without-repository) for what happens when you omit it.
 
