@@ -236,11 +236,12 @@ export function SegmentedControlItem({
       {...props}
     >
       {typeof children === "string" ? (
-        // As wide unpicked as in the medium of the picked one, so a pick
-        // moves none of its neighbours.
+        // As wide as the wider of its two weights, picked or not, so a pick
+        // moves none of its neighbours. Either can be the wider one: where
+        // letters are set on whole pixels, the lighter may round up.
         <span
           data-label={children}
-          className="inline-grid justify-items-center before:invisible before:h-0 before:font-medium before:content-[attr(data-label)]"
+          className="inline-grid justify-items-center before:invisible before:h-0 before:font-medium before:content-[attr(data-label)] after:invisible after:h-0 after:font-normal after:content-[attr(data-label)]"
         >
           {children}
         </span>
