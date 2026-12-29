@@ -7,12 +7,18 @@ import {
 } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
 import { because, type Refusal } from "./capture-refusal.ts";
+import { promisorRemotes } from "./promisor-remotes.ts";
 import { type Git, GitOutputLimitError, type GitResult } from "./workspace.ts";
 
-/** Why `add -u` against this repository would not stage what is on disk. */
+/**
+ * Why `add -u` against this repository would not stage what is on disk, or why
+ * a bundle of it could not be complete: it lacks objects that would come from
+ * a remote not among `reachable`.
+ */
 export async function unrepresentable(
   git: Git,
   gitDirectory: string,
+  reachable: readonly string[],
 ): Promise<Refusal | undefined> {
   const setup = (reason: string) => because("git_setup", reason);
   const shallow = await git(["rev-parse", "--is-shallow-repository"]);
@@ -29,12 +35,8 @@ export async function unrepresentable(
       return setup(`the workspace ${what}`);
     }
   }
-  const partial = await git([
-    "config",
-    "--get-regexp",
-    "^(extensions\\.partialclone|remote\\..*\\.promisor)$",
-  ]);
-  if (partial.code === 0 && partial.stdout.trim() !== "") {
+  const promisors = await promisorRemotes(git);
+  if (promisors.some((remote) => !reachable.includes(remote))) {
     return setup("the workspace is a partial clone");
   }
   const shared = (await readdir(gitDirectory)).find((name) =>

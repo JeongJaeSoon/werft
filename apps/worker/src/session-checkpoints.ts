@@ -70,7 +70,7 @@ import {
 } from "./branch-instructions.ts";
 import { type SessionHistory, sessionAuthors } from "./capture-history.ts";
 import type { Refusal } from "./capture-refusal.ts";
-import { RemoteWaits, submoduleGrounds } from "./capture-submodule-remotes.ts";
+import { RemoteWaits } from "./capture-submodule-remotes.ts";
 import {
   type CheckpointCaptureContext,
   claimScope,
@@ -89,6 +89,7 @@ import type { WorkerLogger } from "./console-logger.ts";
 import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
   attachMoved,
+  captureGrounds,
   type LeftToRemote,
   type RemoteBaseOptions,
   type RemoteCommits,
@@ -1226,7 +1227,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       signal: new AbortController().signal,
       limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
       instructions: this.#bound?.instructions.pin,
-      ...submoduleGrounds(this.#options, this.#bound, this.#remoteWaits, true),
+      ...captureGrounds(this.#options, this.#bound, this.#remoteWaits, true),
       // The capture marks a repository-less session's new files tracked
       // first, so no limit on untracked files applies to them.
       untracked: this.#bound?.claim.workspace.repository !== null,
@@ -1512,8 +1513,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     try {
       const workspaceCapture =
         this.#options.captureWorkspace ?? captureWorkspace;
-      const waits = this.#remoteWaits;
-      const grounds = submoduleGrounds(this.#options, bound, waits);
+      const grounds = captureGrounds(this.#options, bound, this.#remoteWaits);
       const capture = (
         extra: Partial<Parameters<typeof captureWorkspace>[0]>,
       ) =>

@@ -60,6 +60,13 @@ import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
+import { promisorRemotes } from "./promisor-remotes.ts";
+import {
+  fetchObjects,
+  RemoteBaseRefused,
+  type RepositoryAccess,
+} from "./remote-base.ts";
+import { untrackedPaths } from "./untracked-paths.ts";
 import {
   check,
   filterOverrides,
@@ -306,8 +313,6 @@ export function probeGitLimits(deadlineMs: number): GitResourceLimits {
  * them.
  */
 const OUTPUT_LIMIT_BYTES = 256 * 1024 * 1024;
-/** The longest path Linux hands back, plus its NUL. */
-const PATH_BYTES = 4096 + 1;
 
 const SNAPSHOT_IDENTITY = {
   GIT_AUTHOR_EMAIL: "checkpoint@werft.invalid",
@@ -349,15 +354,21 @@ const SNAPSHOT_IDENTITY = {
  * history rewritten under it), or over what the chain has left of the byte
  * limit — the bundle stands alone instead.
  *
+ * A workspace cloned without the contents of old files is captured when
+ * `origin` says how to reach the repository they are in. Those the bundle has
+ * to hold are downloaded into the scratch repository, and the capture fails
+ * when they cannot be. Such a workspace has no whole bundle, which would
+ * need all of them.
+ *
  * A workspace whose state this cannot represent exactly is refused, never
- * approximated: an unborn HEAD, a shallow or partial clone, sparse checkout,
- * a split index, unmerged paths, entries marked assume-unchanged or
- * skip-worktree (their disk content is not what `add -u` stages), a tracked
- * submodule the session added or changed something in, a tracked path that
- * is now a special file, and untracked nested repositories. An untracked
- * link is left out unfollowed, wherever it points, and named in `ignored`;
- * a special file (a FIFO, say), which git does not list, unnamed. Ignored
- * files are not captured at all — build output and dependencies, but also an
+ * approximated: an unborn HEAD, a shallow clone, a partial clone of any other
+ * remote, sparse checkout, a split index, unmerged paths, entries marked
+ * assume-unchanged or skip-worktree (their disk content is not what `add -u`
+ * stages), a tracked submodule the session added or changed something in, a
+ * tracked path that is now a special file, and untracked nested repositories.
+ * An untracked link is left out unfollowed, wherever it points, and named in
+ * `ignored`; a special file (a FIFO, say), which git does not list, unnamed.
+ * Ignored files are not captured at all — build output and dependencies, but also an
  * ignored `.env`; a resumed session starts without them.
  *
  * Git reads the repository's metadata as the engine left it, links
@@ -383,6 +394,8 @@ type WorkspaceCaptureInput = {
   /** HEAD of the checkpoint it went on from, whose submodules are not new. */
   restored?: string | undefined;
   submodules?: SubmoduleRemotes;
+  /** The way to the session's own repository, `origin` in the workspace. */
+  origin?: RepositoryAccess;
   base?: BundleBase;
   /**
    * For a session without a repository: first marks every new file in the
@@ -608,6 +621,9 @@ async function captureWorkspaceOnce(
     );
     if ("status" in early) return early;
     const { headCommit, submodules } = early;
+    // Set where contents may be missing here, and are origin's.
+    const missingFrom =
+      (await promisorRemotes(workspace)).length > 0 ? input.origin : undefined;
     await check(
       run(["init", "--quiet", "--bare", repository], {}),
       "init scratch",
@@ -637,8 +653,13 @@ async function captureWorkspaceOnce(
       run(args, { ...staging, ...env });
     // Before anything is staged into the copy, it is still the engine's index.
     // write-tree leaves intent-to-add entries out, as a restore expects.
+    // It may name contents that were never downloaded, after a `git read-tree`
+    // of an old commit: those are downloaded with the rest of the bundle's.
+    const missingOk = missingFrom === undefined ? [] : ["--missing-ok"];
     const indexTree = input.writeIndex
-      ? (await required(stage(["write-tree"]), "write-tree")).trim()
+      ? (
+          await required(stage(["write-tree", ...missingOk]), "write-tree")
+        ).trim()
       : undefined;
     // No `.` pathspec: on an empty index (a local git whose engine wrote
     // nothing) it matches nothing, and git calls that an error.
@@ -844,6 +865,23 @@ async function captureWorkspaceOnce(
         },
       );
       if (listing === undefined) return undefined;
+      if (missingFrom !== undefined) {
+        const found = await required(
+          run(
+            ["cat-file", "--batch-check"],
+            { GIT_DIR: repository },
+            `${listing.objects.join("\n")}\n`,
+          ),
+          "cat-file",
+        );
+        const missing = found
+          .split("\n")
+          .filter((line) => line.endsWith(" missing"))
+          .map((line) => line.slice(0, 40));
+        if (missing.length > 0) {
+          await fetchObjects(missingFrom, repository, missing, signal);
+        }
+      }
       const tips = (
         await required(bundling(["rev-parse", ...names]), "rev-parse")
       )
@@ -997,6 +1035,8 @@ async function captureWorkspaceOnce(
           : undefined;
       if (chained !== undefined) return chained;
       if (remote.length > 0) return incremental([], limits.maxBundleBytes);
+      // A whole one would need every old content of a large repository.
+      if (missingFrom !== undefined) return undefined;
       await direct();
       const digest = await bundleOnto(
         refs.map(([name]) => name),
@@ -1153,6 +1193,7 @@ async function captureWorkspaceOnce(
     ) {
       return refused(because("git_limit", error.message));
     }
+    if (error instanceof RemoteBaseRefused) return refused(error.message);
     throw error;
   } finally {
     await rm(scratch, { force: true, recursive: true });
@@ -1202,7 +1243,7 @@ function captureGit(
 
 type BeforeStaging = Pick<
   WorkspaceCaptureInput,
-  "instructions" | "began" | "restored" | "submodules"
+  "instructions" | "began" | "restored" | "submodules" | "origin"
 >;
 
 /**
@@ -1218,7 +1259,13 @@ async function beforeStaging(
   index: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-  { instructions: pin, began = [], restored, submodules }: BeforeStaging,
+  {
+    instructions: pin,
+    began = [],
+    restored,
+    submodules,
+    origin,
+  }: BeforeStaging,
 ): Promise<
   | { headCommit: string; submodules: LeftSubmodules | undefined }
   | CaptureRefused
@@ -1236,10 +1283,14 @@ async function beforeStaging(
   if (copied !== undefined) return refused(copied);
   const indexed = (args: string[]) =>
     runBytes(args, { ...env, GIT_INDEX_FILE: index });
-  const problem = await unrepresentable(async (args) => {
-    const result = await indexed(args);
-    return { ...result, stdout: new TextDecoder().decode(result.stdout) };
-  }, gitDirectory);
+  const problem = await unrepresentable(
+    async (args) => {
+      const result = await indexed(args);
+      return { ...result, stdout: new TextDecoder().decode(result.stdout) };
+    },
+    gitDirectory,
+    origin === undefined ? [] : ["origin"],
+  );
   if (problem !== undefined) return refused(problem);
   const staged = await trackedSizes(indexed, root, limits, signal);
   if (staged !== undefined) return refused(staged);
@@ -1280,70 +1331,6 @@ async function beforeStaging(
   return checked.status === "refused"
     ? checked
     : { headCommit, submodules: checked.submodules };
-}
-
-/**
- * The untracked, unignored paths of the workspace as the `index` copy
- * sees them, or why a capture refuses them: a nested repository, more of
- * them than a checkpoint carries, a name that is not UTF-8.
- */
-async function untrackedPaths(
-  runBytes: CaptureGit,
-  root: string,
-  index: string,
-  limits: WorkspaceCaptureLimits,
-): Promise<string[] | CaptureRefused> {
-  let listed: Uint8Array;
-  try {
-    // Against the workspace's repository: a file its own excludes leave
-    // out is left out like an ignored one.
-    const others = await runBytes(
-      ["ls-files", "-z", "--others", "--exclude-standard"],
-      {
-        GIT_DIR: join(root, ".git"),
-        GIT_INDEX_FILE: index,
-        GIT_WORK_TREE: root,
-      },
-      (limits.maxUntrackedFiles + 1) * PATH_BYTES,
-    );
-    if (others.code !== 0) {
-      throw new OutsideError(
-        "git",
-        `git ls-files failed (exit ${others.code}): ${others.stderr.trim()}`,
-      );
-    }
-    listed = others.stdout;
-  } catch (error) {
-    if (!(error instanceof GitOutputLimitError)) throw error;
-    return refused(
-      `more untracked files than the ${limits.maxUntrackedFiles} a checkpoint carries`,
-      true,
-    );
-  }
-  const others = namesOf(listed);
-  if (others === undefined) {
-    return refused(
-      because("file_name", "an untracked file's name is not valid UTF-8"),
-    );
-  }
-  const paths = others.split("\0").filter((path) => path !== "");
-  const nested = paths.find((path) => path.endsWith("/"));
-  if (nested !== undefined) {
-    return refused(
-      because(
-        "nested_repository",
-        `untracked ${nested} is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)`,
-        nested,
-      ),
-    );
-  }
-  if (paths.length > limits.maxUntrackedFiles) {
-    return refused(
-      `${paths.length} untracked files, over the ${limits.maxUntrackedFiles} a checkpoint carries`,
-      true,
-    );
-  }
-  return paths;
 }
 
 /**

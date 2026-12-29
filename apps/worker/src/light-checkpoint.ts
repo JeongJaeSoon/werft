@@ -12,6 +12,10 @@ import {
   readGitBundleHeaderFrom,
 } from "@werft-ai/runtime-core";
 import type { SessionHistory } from "./capture-history.ts";
+import {
+  type RemoteWaits,
+  submoduleGrounds,
+} from "./capture-submodule-remotes.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import { messageOf } from "./message-of.ts";
 import {
@@ -22,6 +26,7 @@ import {
   remoteFailure,
 } from "./remote-base.ts";
 import { RestoreRefused } from "./restore-plan-parts.ts";
+import type { SessionCheckpointsOptions } from "./session-checkpoints.ts";
 import { AttachLimitError } from "./workspace.ts";
 import type {
   captureWorkspace,
@@ -59,6 +64,26 @@ export function repositoryAccess(
     egressTraceId: options.egressTraceId?.(),
   };
 }
+
+/**
+ * What the captures of one save judge the workspace by, sharing the answers:
+ * `submoduleGrounds`, and the way to the session's own repository.
+ */
+export const captureGrounds = (
+  options: Pick<SessionCheckpointsOptions, "clonedCommit" | "remoteBase">,
+  bound: Parameters<typeof submoduleGrounds>[1],
+  waits: RemoteWaits,
+  judging = false,
+) => {
+  const repository = bound?.claim.workspace?.repository;
+  return {
+    ...submoduleGrounds(options, bound, waits, judging),
+    ...(options.remoteBase &&
+      repository && {
+        origin: repositoryAccess(options.remoteBase, repository),
+      }),
+  };
+};
 
 /** The commits a light checkpoint left to the session's own repository. */
 export const ownCommits = ({

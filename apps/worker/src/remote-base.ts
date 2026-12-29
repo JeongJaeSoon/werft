@@ -7,6 +7,8 @@ import { messageOf } from "./message-of.ts";
 import {
   check,
   type Git,
+  type GitRunOptions,
+  LOCAL_DEADLINE_MS,
   redactor,
   routed,
   runGit,
@@ -74,7 +76,7 @@ export function repositoryGit(
   access: RepositoryAccess,
   into: string,
   signal: AbortSignal,
-): { git: Git; url: string } {
+) {
   const { repository } = access;
   const remote = routed(
     splitSecret(repository.url),
@@ -82,8 +84,13 @@ export function repositoryGit(
     access.repositoryTransport,
     access.attachedId,
   );
-  const git: Git = (args, options = {}) =>
+  const git = (
+    args: string[],
+    options: NonNullable<Parameters<Git>[1]> &
+      Pick<GitRunOptions, "deadlineMs" | "input"> = {},
+  ) =>
     runGit(args, {
+      ...options,
       cwd: options.cwd ?? into,
       egressTraceId: access.egressTraceId,
       extra: { env: { GIT_DIR: into } },
@@ -157,6 +164,40 @@ async function fetchCommits(
     );
   }
   return gone;
+}
+
+/**
+ * Downloads the objects `ids` into `into`: contents of files that a workspace
+ * was cloned without. All of them arrive or it throws.
+ */
+export async function fetchObjects(
+  access: RepositoryAccess,
+  into: string,
+  ids: readonly string[],
+  signal: AbortSignal,
+): Promise<void> {
+  const { git, url } = repositoryGit(access, into, signal);
+  const fetched = await git(
+    [
+      // Nothing to negotiate: a file's contents have no history.
+      ...["-c", "fetch.negotiationAlgorithm=noop"],
+      ...["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"],
+      ...["--stdin", "--", url],
+    ],
+    {
+      network: true,
+      input: `${ids.join("\n")}\n`,
+      // A capture waits for it, so it gets no longer than the rest of one.
+      deadlineMs: LOCAL_DEADLINE_MS,
+    },
+  );
+  if (fetched.code !== 0) {
+    const said = fetched.stderr.trim();
+    // It no longer has them, so asking again would not help.
+    throw NOT_BY_ID.test(said)
+      ? new RemoteBaseRefused(said, access.attachedId)
+      : remoteFailure(said, access.attachedId);
+  }
 }
 
 const initBare = (access: RepositoryAccess, into: string, stop: AbortSignal) =>

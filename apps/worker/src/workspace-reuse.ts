@@ -40,7 +40,7 @@ import {
 import { messageOf } from "./message-of.ts";
 import { fetchCommitApart } from "./remote-base.ts";
 import { RESTORE_SPOOL_PREFIX } from "./restore-plan-parts.ts";
-import { restoreUpstreams, unsoundObjects } from "./reused-git-checks.ts";
+import { restoreTracking, unsoundObjects } from "./reused-git-checks.ts";
 import { settleReusedGitDirectory } from "./reused-git-directory.ts";
 import type { SessionCheckpointsOptions } from "./session-checkpoints.ts";
 import { settledWithin } from "./waits.ts";
@@ -120,7 +120,7 @@ export async function openSealedDisk(input: {
       git(["remote", "add", "origin", storableRepositoryUrl(repository.url)]),
       "remote add",
     );
-    await restoreUpstreams(git, root);
+    await restoreTracking(git, root);
   }
   return (await unsoundObjects(git)) ? "unsound_objects" : undefined;
 }
@@ -183,10 +183,12 @@ export async function resumeSealedVolume(
   if (refused !== undefined) return declined(refused);
   let current: Awaited<ReturnType<typeof currentInstructions>> | undefined;
   const commit = seal.instructions_commit;
+  const access =
+    options.remoteBase &&
+    repository &&
+    repositoryAccess(options.remoteBase, repository);
   if (repository !== null) {
-    const { remoteBase } = options;
-    const access = remoteBase && repositoryAccess(remoteBase, repository);
-    if (access === undefined || commit === undefined) {
+    if (!access || commit === undefined) {
       return declined("instructions_unavailable");
     }
     const into = await mkdtemp(join(root, ".git", "werft-instructions-"));
@@ -215,7 +217,7 @@ export async function resumeSealedVolume(
         ...(current?.pins.pin === undefined
           ? {}
           : { instructions: current.pins.pin }),
-        ...(repository === null ? { markNewFiles: true } : {}),
+        ...(access ? { origin: access } : { markNewFiles: true }),
         keepBranches: true,
         instructionFiles,
         writeIndex: light,
