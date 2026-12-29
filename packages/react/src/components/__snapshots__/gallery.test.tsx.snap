@@ -368,7 +368,7 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
         </span>
         <span class="werft-receipt-link__text">접수 내역</span>
         <span class="werft-receipt-link__status">접수됨</span>
-        <span class="werft-visually-hidden">, 접수 번호 </span>
+        <span class="werft-visually-hidden">, 접수 ID </span>
         <span class="werft-receipt-link__id">rcpt_01J8Z5</span>
       </a>
     </div>

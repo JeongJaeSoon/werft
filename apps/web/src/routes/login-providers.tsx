@@ -282,10 +282,7 @@ export function LoginProvidersScreen() {
       </Page>
     );
   return (
-    <Page
-      title={t("loginProviders.title")}
-      description={t("loginProviders.description")}
-    >
+    <Page title={t("loginProviders.title")}>
       <SectionNavLayout
         label={t("loginProviders.sections")}
         groups={[

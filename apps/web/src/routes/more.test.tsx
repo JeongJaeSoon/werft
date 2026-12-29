@@ -30,15 +30,15 @@ const rows = (region: HTMLElement) =>
 const ADMIN_ROWS = [
   ["현황볼 일과 오늘 한 일", "/"],
   ["에이전트 관리설정, 권한, 루틴, Slack, GitHub", "/agents"],
-  ["세션 관리모든 세션의 수, 목록은 볼 수 있는 것만", "/sessions"],
+  ["세션 관리볼 수 있는 세션과 전체 수", "/sessions"],
   ["사용량비용, 지금 도는 것, 도구, 에이전트 예산", "/operations/usage"],
-  ["성과성과와 그 비용", "/achievements"],
+  ["성과세션이 낸 결과와 그 비용", "/achievements"],
   ["멤버·팀사람, 팀, 초대", "/members"],
   ["감사 기록누가 무엇을 바꿨는지", "/audit-log"],
   ["워크스페이스 설정조직, 연결·도구, 시스템", "/more/settings"],
 ];
 
-const ACCOUNT_NOTE = "언어·테마, 계정 연결, 로그인한 기기, 개인 API 키";
+const ACCOUNT_NOTE = "언어·테마, 계정 연결, 로그인한 기기, API 키";
 
 describe("More", () => {
   test("an owner sees every owner row, then the account: who (leading to it), their teams, logout", async () => {
@@ -324,8 +324,5 @@ describe("More's head", () => {
     });
     const head = title.closest('[data-slot="page-header"]');
     expect(head?.getAttribute("class")?.split(" ")).toContain("max-md:sr-only");
-    expect(head?.textContent).toContain(
-      "폰에서는 관리 화면과 내 계정이 여기 모입니다.",
-    );
   });
 });

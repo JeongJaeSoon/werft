@@ -52,7 +52,10 @@ export function PermissionsTab({
             ) : null}
           </RowList>
           {manages ? (
-            <Text variant="meta">{t("managingTeam.audience")}</Text>
+            <div>
+              <Text variant="meta">{t("managingTeam.audience")}</Text>
+              <Text variant="meta">{t("managingTeam.audience.sessions")}</Text>
+            </div>
           ) : null}
         </SettingsSection>
       </TabSection>

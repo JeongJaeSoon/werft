@@ -276,8 +276,8 @@ export function useInboxCount() {
     docker.notices.length +
     // One line, however many apps it stands for.
     (approvals.left > 0 ? 1 : 0);
-  // Nor does it say 0 while the rest is unread; a count stops short then.
-  if (!known && count === 0) return undefined;
+  // Nothing waits, or the rest is still unread: neither is a number to show.
+  if (count === 0) return undefined;
   return { count, more: requests.more || proposals.more || !known };
 }
 
@@ -350,7 +350,6 @@ export function WorkNavList({
         icon={<Inbox aria-hidden="true" />}
         {...(inbox
           ? {
-              // Text, so 0 keeps its badge too.
               count: inbox.more ? `${inbox.count}+` : `${inbox.count}`,
               countLabel: t(
                 inbox.more ? "shell.inboxWaitingMore" : "shell.inboxWaiting",

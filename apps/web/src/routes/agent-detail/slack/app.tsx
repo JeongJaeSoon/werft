@@ -142,12 +142,7 @@ export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
           <StatusText status="idle">{t("workspace.tokenUnset")}</StatusText>
         ) : null
       }
-      description={
-        <>
-          {t("slack.tokenHint", { token: t("workspace.token") })}
-          {stateHint ? ` ${stateHint}` : null}
-        </>
-      }
+      description={stateHint}
       actions={
         manageWorkspace ? (
           <MoreLink asChild size="control" arrow>
