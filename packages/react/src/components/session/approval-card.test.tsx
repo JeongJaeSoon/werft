@@ -433,7 +433,7 @@ describe("ApprovalCard", () => {
   describe("what decides a call", () => {
     const REVIEW = "mcp__github__submit_review";
     const body = `Looks right.\n${"A long line of the review.\n".repeat(400)}End.`;
-    const drawn = (tool: string, input: unknown) => {
+    const drawn = (tool: string, input: PermissionRequest["input"]) => {
       const request: PermissionRequest = {
         ...REQUEST,
         tool,

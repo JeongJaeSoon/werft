@@ -7,6 +7,7 @@ import {
   THREAD_POST_REQUEST_TOOL,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { AskedRequest } from "@werft-ai/platform";
 import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
 import { SLACK_HOME_ANSWER_CALLBACK } from "./slack-home-view.ts";
 import { slackOutboxGuard } from "./slack-outbox-render.ts";
@@ -279,9 +280,10 @@ describe("the window a permission request is answered in", () => {
       at,
       {
         standing: async () => "open",
-        asked: async () => ({
-          ...asked("Bash", { command: `${"x".repeat(2490)} ${key}` }),
-        }),
+        asked: async () =>
+          asked("Bash", {
+            command: `${"x".repeat(2490)} ${key}`,
+          }) as unknown as AskedRequest,
         scope: async () => null,
         consoleOrigin: null,
       },
