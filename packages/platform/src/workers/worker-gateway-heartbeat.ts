@@ -5,6 +5,7 @@ import type {
   HeartbeatResponse,
   WorkerScope,
 } from "@werft-ai/contracts";
+import type { AgentError } from "@werft-ai/contracts/agent-error";
 import type { RetryCase } from "@werft-ai/contracts/errors";
 import { CodedError } from "@werft-ai/runtime-core";
 import type { PackageNotice } from "../package-security/ports/package-records.ts";
@@ -30,6 +31,9 @@ export const HEARTBEAT_STATES = new Set<AttemptState>([
 ]);
 
 export class WorkerGatewayError extends CodedError<ApiErrorCode> {
+  /** What the egress proxy tells the agent of it, where it refused a request. */
+  agent?: AgentError;
+
   constructor(
     readonly status: WorkerGatewayStatus,
     code: ApiErrorCode,
@@ -43,6 +47,11 @@ export class WorkerGatewayError extends CodedError<ApiErrorCode> {
     readonly retryCase?: RetryCase,
   ) {
     super(code, message, { reason: retryCase ?? reasonCode });
+  }
+
+  tells(agent: AgentError | undefined): this {
+    if (agent !== undefined) this.agent = agent;
+    return this;
   }
 }
 
@@ -101,7 +110,7 @@ export function mcpRefused(
     decision.message,
     decision.receiptId,
     decision.reasonCode,
-  );
+  ).tells(decision.agent);
 }
 
 const TOKEN_REFUSALS: Record<

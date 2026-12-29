@@ -1,6 +1,15 @@
 {
   "every-notice-copy": {
     "en": {
+      "addressAsk": "You can ask the workspace owners to allow the blocked address {address}. Nothing is sent until you press",
+      "addressAskNoRight": "Only a manager of this agent or a workspace owner can ask for an address",
+      "addressAskOpen": "{address} is allowed already",
+      "addressAskSend": "Ask to allow",
+      "addressAskShut": "{address} can't be asked for: a workspace owner has blocked it",
+      "addressAskUnavailable": "The request couldn't be sent right now. Press again in a moment",
+      "addressAskWhy": "The agent's reason: {why}",
+      "addressAsked": "Asked to allow {address}. It opens once a workspace owner allows it in the console",
+      "addressAskedBefore": "{address} was asked for already. It opens once a workspace owner allows it in the console",
       "agentAccountGuestPaused": "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an agent manager or an owner turns it back on",
       "agentAccountGuestPausedAdmin": "A guest or someone from another organization joined a channel, so the agent's account is paused there. It doesn't turn back on when they leave. To turn it back on, switch on the agent's account in this agent's channel settings",
       "agentAccountGuestsLeftAdmin": "Every guest and everyone from another organization has left a channel where the agent's account was paused. To turn it back on, switch on the agent's account in this agent's channel settings",
@@ -356,6 +365,15 @@
       "writeInNewThread": "Please write to me in a new thread."
     },
     "ja": {
+      "addressAsk": "ブロックされた宛先 {address} の許可をワークスペースのオーナーに依頼できます。押すまで依頼は送られません",
+      "addressAskNoRight": "許可を依頼できるのは、エージェントの管理者とワークスペースのオーナーだけです",
+      "addressAskOpen": "{address} はすでに許可されています",
+      "addressAskSend": "許可を依頼",
+      "addressAskShut": "{address} はワークスペースのオーナーがブロックした宛先のため、依頼できません",
+      "addressAskUnavailable": "今は許可を依頼できませんでした。しばらくしてからもう一度押してください",
+      "addressAskWhy": "エージェントが書いた理由: {why}",
+      "addressAsked": "{address} の許可を依頼しました。ワークスペースのオーナーがコンソールで許可すると開きます",
+      "addressAskedBefore": "{address} の許可はすでに依頼されています。ワークスペースのオーナーがコンソールで許可すると開きます",
       "agentAccountGuestPaused": "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。エージェント管理者かオーナーが再びオンにするまで停止したままです",
       "agentAccountGuestPausedAdmin": "チャンネルにゲストか他の組織の人が参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。全員が退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
       "agentAccountGuestsLeftAdmin": "エージェントのアカウント利用を停止していたチャンネルから、ゲストと他の組織の人が全員退出しました。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
@@ -711,6 +729,15 @@
       "writeInNewThread": "新しいスレッドで話しかけてください。"
     },
     "ko": {
+      "addressAsk": "막힌 주소 {address}를 열어 달라고 워크스페이스 오너에게 요청할 수 있어요. 누르기 전에는 요청이 가지 않아요",
+      "addressAskNoRight": "허용 요청은 에이전트 관리자와 워크스페이스 오너만 보낼 수 있어요",
+      "addressAskOpen": "{address}는 이미 허용돼 있어요",
+      "addressAskSend": "허용 요청",
+      "addressAskShut": "{address}는 워크스페이스 오너가 막아 둔 주소라 요청할 수 없어요",
+      "addressAskUnavailable": "지금은 허용을 요청하지 못했어요. 잠시 뒤 다시 눌러 주세요",
+      "addressAskWhy": "에이전트가 적은 까닭: {why}",
+      "addressAsked": "{address}의 허용을 요청했어요. 워크스페이스 오너가 콘솔에서 허용하면 열려요",
+      "addressAskedBefore": "{address}의 허용은 이미 요청돼 있어요. 워크스페이스 오너가 콘솔에서 허용하면 열려요",
       "agentAccountGuestPaused": "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 에이전트 관리자나 오너가 다시 켤 때까지 멈춰 있어요",
       "agentAccountGuestPausedAdmin": "채널에 게스트나 다른 조직 사람이 들어와 그 채널의 에이전트 계정 쓰기를 멈췄어요. 모두 나가도 저절로 다시 켜지지 않아요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
       "agentAccountGuestsLeftAdmin": "에이전트 계정 쓰기를 멈췄던 채널에서 게스트와 다른 조직 사람이 모두 나갔어요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",

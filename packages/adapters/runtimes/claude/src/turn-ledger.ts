@@ -1,3 +1,4 @@
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { CLAUDE_AGENT_SDK_VERSION } from "@werft-ai/runtime-claude-codec";
 import type {
   AdmissionHold,
@@ -582,8 +583,12 @@ export type ToolAdmission =
 
 const leasedAdmission: ToolAdmission = {
   allowed: false,
-  message:
-    "A checkpoint is being saved; no tool may start until it is committed",
+  message: agentErrorJson(
+    agentError("CALL_NOT_RUN", {
+      fill: { why: "The session is being saved, and no tool starts meanwhile" },
+      next: "retry_later",
+    }),
+  ),
 };
 
 function mirrorErrorDetail(message: NativeSdkMessage): string {

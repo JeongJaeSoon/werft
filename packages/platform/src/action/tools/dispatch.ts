@@ -11,20 +11,23 @@ import {
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_SWITCHES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
-  GITHUB_WORK_SWITCHES,
   type GitHubCeiling,
   type GitHubMcpTool,
   type GitHubPolicySource,
-  type GitHubSwitchesResponse,
-  githubMcpTools,
   MCP_TOOL_PREFIX,
   type ReceiptActor,
 } from "@werft-ai/contracts";
+import {
+  type AgentError,
+  type AgentPlace,
+  agentError,
+  type PlainAgentErrorCode,
+  wrongInputError,
+} from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import {
   type AuthorizationPolicy,
-  SessionServiceError,
-  SHARED_TOOLS_HINTS,
+  SHARED_TOOLS_ERRORS,
   type SharedToolsRefusal,
 } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
@@ -32,136 +35,51 @@ import {
   type AttemptRequesterRefusal,
   refusedCallActor,
 } from "../../workers/index.ts";
-import { NEVER_MERGES_HERE } from "../ports/push-outcome.ts";
-import { refusalFromServiceError, refusalOf } from "../refusal.ts";
 import { callApproved } from "./approval.ts";
-import {
-  type GitHubMcpServices,
-  refused,
-  type ToolContext,
-  type ToolHandlers,
+import type {
+  GitHubMcpServices,
+  ToolContext,
+  ToolHandlers,
 } from "./handler.ts";
-import { withMergeHint } from "./merge-refusals.ts";
 import { actorFor } from "./session-bound.ts";
+import {
+  type GitHubSwitch,
+  switchOffError,
+  toolErrorOf,
+} from "./tool-error.ts";
 
-/** The console's name of each switch a refusal names (apps/web agentGitHub.feature.*). */
-const SWITCH_LABELS = {
-  actions: {
-    en: "Run workflows",
-    ko: "workflow 실행",
-    ja: "ワークフローの実行",
-  },
-  workflows: {
-    en: "Edit workflow files and read CI results",
-    ko: "workflow 파일 고치고 CI 결과 보기",
-    ja: "ワークフローファイルの編集と CI 結果の確認",
-  },
-  review: {
-    en: "Approve reviews",
-    ko: "리뷰 승인",
-    ja: "レビューの承認",
-  },
-  merge: {
-    en: "Merge PRs",
-    ko: "PR 병합",
-    ja: "PR のマージ",
-  },
-} as const;
-type Switch = keyof typeof SWITCH_LABELS;
-const isSwitch = (feature: string | null): feature is Switch =>
-  feature !== null && Object.hasOwn(SWITCH_LABELS, feature);
-
-/** What the agent cannot do while a switch is off, and what it does instead. */
-const CANNOT: Record<Switch, readonly [cannot: string, instead: string]> = {
-  actions: [
-    "run workflows",
-    "Do not start the workflow another way, and do not push a commit only to make it run. Pushes the work itself needs are fine.",
-  ],
-  workflows: [
-    "push workflow files or read CI results",
-    "Do not do it another way.",
-  ],
-  review: ["approve reviews", "Do not approve it another way."],
-  merge: [
-    "merge pull requests",
-    "Do not get it merged another way, such as with `git push` or `gh`.",
-  ],
-};
-
-/**
- * Where a switch is off, and who turns it on: the agent's GitHub settings
- * (an agent manager or a workspace owner), the workspace ceiling (a workspace
- * owner only), or both, the ceiling first. A session on a release's settings
- * keeps the agent's side it started with.
- */
-export function switchOffDetails(
-  feature: Switch,
-  offIn: "agent" | "ceiling" | "both",
-  source: GitHubPolicySource = "agent",
-) {
-  const label = SWITCH_LABELS[feature];
-  const [cannot, instead] = CANNOT[feature];
-  const where =
-    offIn === "agent"
-      ? "Werft's settings stop it, not GitHub: it is off in this agent's GitHub settings, where an agent manager or a workspace owner turns it on."
-      : offIn === "ceiling"
-        ? "Werft's settings stop it, not GitHub: it is off for the whole workspace in App integrations > GitHub, where only a workspace owner turns it on."
-        : "Werft's settings stop it, not GitHub: it is off for the whole workspace in App integrations > GitHub and in this agent's GitHub settings. A workspace owner turns it on for the workspace first, then an agent manager or a workspace owner for the agent.";
-  const then =
-    source === "release" && offIn !== "ceiling"
-      ? "This session keeps the agent's settings it started with, so only a session started after the change can do it."
-      : "Once it is on, it works in this same conversation from the person's next message: tell them to ask again here.";
-  return {
-    reason_code: `${feature}_off` as const,
-    off_in: offIn,
-    switch_labels: SWITCH_LABELS[feature],
-    hint: `This agent cannot ${cannot}: "${label.en}" ("${label.ko}" in Korean, "${label.ja}" in Japanese) is off for it. Tell the person that this agent cannot do it, and where it is turned on. ${instead} ${where} ${then}`,
-  };
-}
-
-const NEVER_MERGES = {
-  reason_code: "package_updates_never_merge",
-  hint: `${NEVER_MERGES_HERE} ${CANNOT.merge[1]}`,
-} as const;
+const SWITCHES = ["actions", "workflows", "review", "merge"] as const;
+const isSwitch = (feature: string | null): feature is GitHubSwitch =>
+  (SWITCHES as readonly (string | null)[]).includes(feature);
 
 type SwitchState = {
   github: AgentGitHubSettings;
-  source: GitHubPolicySource;
   ceiling?: GitHubCeiling | undefined;
   neverMerges: boolean;
 };
 
 /** Why a switch is off now; null while it is on. */
 function switchOff(
-  feature: Switch,
+  feature: GitHubSwitch,
   state: SwitchState,
-): { hint: string } | null {
-  if (state.neverMerges && feature === "merge") return NEVER_MERGES;
+  place: AgentPlace,
+): AgentError | null {
+  if (state.neverMerges && feature === "merge") {
+    return agentError("MERGES_NOT_HERE");
+  }
   const agentOff = state.github.features[feature] !== true;
   // A ceiling that was not read says nothing: the gate reads it again.
   const ceilingOff = state.ceiling?.[feature] === false;
   if (!agentOff && !ceilingOff) return null;
-  return switchOffDetails(
+  return switchOffError(
     feature,
     agentOff && ceilingOff ? "both" : agentOff ? "agent" : "ceiling",
-    state.source,
+    place,
   );
 }
 
-function switchesOf(state: SwitchState): GitHubSwitchesResponse {
-  const of = (feature: Switch) => {
-    const off = switchOff(feature, state);
-    return { on: off === null, hint: off?.hint ?? null };
-  };
-  return {
-    approve_reviews: of(GITHUB_WORK_SWITCHES.approve_reviews),
-    run_workflows: of(GITHUB_WORK_SWITCHES.run_workflows),
-    merge_pull_requests: of(GITHUB_WORK_SWITCHES.merge_pull_requests),
-  };
-}
-
 /** The switch each tool is refused without, by engine name. */
-const SWITCHED_TOOLS = new Map<string, Switch>(
+const SWITCHED_TOOLS = new Map<string, GitHubSwitch>(
   Object.entries(GITHUB_MCP_TOOL_SWITCHES).flatMap(([tool, needs]) =>
     isSwitch(needs)
       ? [[`${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`, needs] as const]
@@ -177,28 +95,30 @@ const SWITCHED_TOOLS = new Map<string, Switch>(
 export async function switchedOff(
   store: Pick<GitHubMcpStore, "sessionState">,
   call: { sessionId: string; attemptId: string; tool: string },
-): Promise<string | null> {
+  consoleOrigin: string | null,
+): Promise<AgentError | null> {
   const feature = SWITCHED_TOOLS.get(call.tool);
   if (feature === undefined) return null;
   const state = await store.sessionState(call.sessionId, call.attemptId);
   if (state === null || state.github === null) return null;
-  const { github, source, ceiling, neverMerges } = state;
-  return (
-    switchOff(feature, { github, source, ceiling, neverMerges })?.hint ?? null
+  const { github, ceiling, neverMerges, agentId } = state;
+  return switchOff(
+    feature,
+    { github, ceiling, neverMerges },
+    { consoleOrigin, agentId },
   );
 }
 
 /**
  * A tool's answer: the envelope as `structuredContent`, and the same JSON as
  * `text` for a client that reads only content. `isError` is for a call that
- * was wrong (`validation_error`) or a server fault; any other refusal is a
- * normal result.
+ * was wrong or a server fault; any other error is a normal result.
  */
 export function toolAnswer(envelope: ActionResult<unknown>) {
   const isError =
-    !envelope.ok &&
-    (envelope.refusal.code === "validation_error" ||
-      envelope.refusal.code === "internal_error");
+    "error" in envelope &&
+    (envelope.error.code === "bad_request" ||
+      envelope.error.code === "internal_error");
   return {
     content: [{ type: "text", text: JSON.stringify(envelope) }],
     structuredContent: envelope,
@@ -280,18 +200,14 @@ export type ToolCall = {
   };
 };
 
-const OUTSIDE_REQUESTER_HINT =
-  "The GitHub tools (pull requests, issues, reviews, CI, pushes, workflow runs), reading included, are off for now, because a guest or someone who could not be confirmed took part in this work. Attaching an allowed repository, cloning and fetching still work. A member of the workspace can ask to go on with this work.";
 /** What the agent is told of a refused call. It never says who took part. */
-export const REQUESTER_REFUSAL_HINTS: Record<AttemptRequesterRefusal, string> =
-  {
-    mcp_place_external: OUTSIDE_REQUESTER_HINT,
-    mcp_place_unconfirmed: OUTSIDE_REQUESTER_HINT,
-    attempt_outside_requester: OUTSIDE_REQUESTER_HINT,
-    session_outside_requester:
-      "The GitHub tools (pull requests, issues, reviews, CI, pushes, workflow runs), reading included, are off while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work. Attaching an allowed repository, cloning and fetching still work. They are on again once a member of the workspace writes in this session.",
-    attempt_no_turn: "The GitHub tools are off before a turn has started.",
-  };
+export const REQUESTER_ERRORS = {
+  mcp_place_external: "GUEST_TOOK_PART",
+  mcp_place_unconfirmed: "GUEST_TOOK_PART",
+  attempt_outside_requester: "GUEST_TOOK_PART",
+  session_outside_requester: "GUEST_TOOK_PART",
+  attempt_no_turn: "NO_TURN_YET",
+} as const satisfies Record<AttemptRequesterRefusal, PlainAgentErrorCode>;
 
 /**
  * Why the GitHub tools and a push are refused now, and what the agent is told
@@ -302,14 +218,17 @@ export function gitHubCallRefusal(
   channel: SharedToolsRefusal | null,
 ): {
   reason: AttemptRequesterRefusal | SharedToolsRefusal;
-  message: string;
+  error: AgentError;
 } | null {
   if (requester !== null) {
-    return { reason: requester, message: REQUESTER_REFUSAL_HINTS[requester] };
+    return {
+      reason: requester,
+      error: agentError(REQUESTER_ERRORS[requester]),
+    };
   }
   return channel === null
     ? null
-    : { reason: channel, message: SHARED_TOOLS_HINTS[channel] };
+    : { reason: channel, error: agentError(SHARED_TOOLS_ERRORS[channel]) };
 }
 
 /**
@@ -337,70 +256,39 @@ export function createToolDispatcher(deps: {
   ) => void;
   /** The session services for a call bound to this session. */
   services: (sessionId: string) => GitHubMcpServices;
+  consoleOrigin: string | null;
 }) {
   return async function dispatch(call: ToolCall) {
     const { grant, tool, args, requestId, startedAt, github, state } = call;
-    // A run started directly and approving a review each have their own switch; the code names it, and where it is off. The agent's
-    // side is off here (its settings are why the tool is refused); the
-    // ceiling may be off too.
-    const off = () => {
-      const feature = GITHUB_MCP_TOOL_FEATURES[tool];
-      return refusalOf(
-        tool,
-        "feature_off",
-        isSwitch(feature)
-          ? switchOffDetails(
-              feature,
-              state.ceiling?.[feature] === false ? "both" : "agent",
-              state.source,
-            )
-          : undefined,
-      );
-    };
-    if (state.source === "release") {
-      if (!githubMcpTools(github).includes(tool)) {
-        return toolAnswer(refused(off()));
-      }
-    } else {
-      // The tool stays listed so the session's config never moves: its
-      // refusal is the answer, in the model's turn.
-      const feature = GITHUB_MCP_TOOL_FEATURES[tool];
-      const code = !state.enabled
-        ? "github_disabled"
-        : feature !== null && !github.features[feature]
-          ? "feature_off"
-          : null;
-      if (code === "feature_off") return toolAnswer(refused(off()));
-      if (code !== null) return toolAnswer(refused(refusalOf(tool, code)));
+    const { agentId, ceiling, neverMerges } = state;
+    const place = { consoleOrigin: deps.consoleOrigin, agentId };
+    const switches = { github, ceiling, neverMerges };
+    const failed = (error: AgentError) => toolAnswer({ error });
+    // The tool stays listed so the session's config never moves: its refusal
+    // is the answer, in the model's turn.
+    const feature = GITHUB_MCP_TOOL_FEATURES[tool];
+    if (state.source !== "release" && !state.enabled) {
+      return failed(agentError("GITHUB_DISABLED", { place }));
     }
-    // On for the agent, off in the ceiling: the same code, naming the
-    // ceiling, before the gate would refuse it as over_workspace_ceiling.
-    const switched = GITHUB_MCP_TOOL_FEATURES[tool];
-    if (isSwitch(switched) && state.ceiling?.[switched] === false) {
-      return toolAnswer(
-        refused(
-          refusalOf(tool, "feature_off", switchOffDetails(switched, "ceiling")),
-        ),
-      );
+    if (isSwitch(feature)) {
+      // Named here with where it is off, before the gate would refuse it.
+      const off = switchOff(feature, switches, place);
+      if (off !== null) return failed(off);
+    } else if (feature !== null && !github.features[feature]) {
+      return failed(agentError("FEATURE_OFF", { place }));
     }
     if (state.readsOnly && GITHUB_MCP_TOOL_WRITES_AT_ONCE[tool]) {
-      return toolAnswer(
-        refused(
-          refusalOf(tool, "forbidden", {
-            reason_code: "look_around_reads_only",
-          }),
-        ),
-      );
+      return failed(agentError("LOOK_AROUND_READS_ONLY"));
     }
-    if (state.neverMerges && GITHUB_MCP_TOOL_SWITCHES[tool] === "merge") {
-      return toolAnswer(refused(refusalOf(tool, "forbidden", NEVER_MERGES)));
+    if (neverMerges && GITHUB_MCP_TOOL_SWITCHES[tool] === "merge") {
+      return failed(agentError("MERGES_NOT_HERE"));
     }
     const lent = gitHubCallRefusal(
       GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool] ? null : state.requesterRefusal,
       state.channelRefusal,
     );
     if (lent !== null) {
-      const { reason, message } = lent;
+      const { reason, error } = lent;
       try {
         await deps.store.recordRequesterRefusal({
           ownerId: state.ownerId,
@@ -411,38 +299,20 @@ export function createToolDispatcher(deps: {
           agentId: state.agentId,
           actor: refusedCallActor(reason, state.actor),
           reason,
-          message,
+          message: error.message,
         });
-      } catch (error) {
+      } catch (fault) {
         // Refused all the same: only the record is missing.
-        deps.onRecordError?.(error, {
+        deps.onRecordError?.(fault, {
           tool,
           sessionId: grant.sessionId,
           requestId,
         });
       }
-      return toolAnswer(
-        refused(
-          refusalOf(tool, "forbidden", {
-            reason_code: reason,
-            hint: message,
-          }),
-        ),
-      );
+      return failed(error);
     }
     const parsed = GITHUB_MCP_TOOL_ARGUMENTS[tool].safeParse(args ?? {});
-    if (!parsed.success) {
-      return toolAnswer(
-        refused(
-          refusalOf(tool, "validation_error", {
-            issues: parsed.error.issues.map((issue) => ({
-              path: issue.path.join("."),
-              message: issue.message,
-            })),
-          }),
-        ),
-      );
-    }
+    if (!parsed.success) return failed(wrongInputError(parsed.error.issues));
     const unapproved = await callApproved(deps, {
       grant,
       tool,
@@ -450,23 +320,21 @@ export function createToolDispatcher(deps: {
       args: (args ?? {}) as Record<string, unknown>,
       requestId,
     });
-    if (unapproved !== null) {
-      return toolAnswer(refused(refusalOf(tool, "forbidden", unapproved)));
-    }
+    if (unapproved !== null) return failed(unapproved);
     const actor = actorFor(state.ownerId, state.actor, requestId);
     const { sessionId } = grant;
+    const mergeOff = switchOff("merge", switches, place);
     const context: ToolContext = {
       services: deps.services(sessionId),
       actor,
       receiptActor: state.actor,
       sessionId,
       attemptId: grant.attemptId,
-      switches: switchesOf({
-        github,
-        source: state.source,
-        ceiling: state.ceiling,
-        neverMerges: state.neverMerges,
-      }),
+      mergingHere: {
+        on: mergeOff === null,
+        ...(mergeOff?.who && { who: mergeOff.who }),
+        ...(mergeOff?.where && { where: mergeOff.where }),
+      },
       // The state read and the validation above are inside the wait. No wait
       // asked for (omitted or 0) leaves the option out; a spent budget is
       // `waitMs: 0`, which the services treat as a deadline already passed.
@@ -493,7 +361,7 @@ export function createToolDispatcher(deps: {
       });
       // Fenced out: nothing was recorded, and GitHub is not called.
       if (recorded.outcome !== "recorded") {
-        return toolAnswer(refused(refusalOf(tool, "lease_expired")));
+        return failed(agentError("LEASE_EXPIRED"));
       }
     }
     try {
@@ -505,34 +373,9 @@ export function createToolDispatcher(deps: {
       ) => ReturnType<ToolHandlers[GitHubMcpTool]>;
       return toolAnswer(await handler(context, parsed.data));
     } catch (error) {
-      if (error instanceof SessionServiceError) {
-        const refusal = refusalFromServiceError(tool, error);
-        // The gate says where merging is off; the switch's name and who
-        // turns it on are added here, as for the switches judged above.
-        const offIn = refusal.details?.off_in;
-        if (
-          refusal.details?.reason_code === "merge_off" &&
-          (offIn === "agent" || offIn === "ceiling" || offIn === "both")
-        ) {
-          return toolAnswer(
-            refused({
-              ...refusal,
-              details: {
-                ...refusal.details,
-                ...switchOffDetails("merge", offIn, state.source),
-              },
-            }),
-          );
-        }
-        return toolAnswer(
-          refused(
-            GITHUB_MCP_TOOL_SWITCHES[tool] === "merge"
-              ? withMergeHint(refusal)
-              : refusal,
-          ),
-        );
-      }
-      throw error;
+      const told = toolErrorOf(error, place);
+      if (told === null) throw error;
+      return failed(told);
     }
   };
 }

@@ -464,6 +464,41 @@ export async function cancelAddressRequests(
   return closed;
 }
 
+type AgentAddress = {
+  workspaceId: string;
+  agentId: string;
+  host: string;
+  port: number;
+};
+
+/** Why nobody has to ask for the address: a block shuts it, or it is allowed. */
+async function settledAddress(
+  db: Database,
+  { workspaceId, agentId, host, port }: AgentAddress,
+): Promise<"address_blocked" | "already_allowed" | null> {
+  if (await egressBlocked(db, workspaceId, agentId, host, port)) {
+    return "address_blocked";
+  }
+  const [allowed] = await db
+    .select({ id: egressBundleEntries.id })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(
+      and(
+        eq(egressBundleEntries.workspaceId, workspaceId),
+        eq(egressBundleEntries.host, host),
+        eq(egressBundleEntries.port, port),
+        plainAllow,
+        placedFor(agentId),
+      ),
+    )
+    .limit(1);
+  return allowed === undefined ? null : "already_allowed";
+}
+
 export function createPostgresEgressAllowRequestStore(
   db: Database,
 ): EgressAllowRequestStore {
@@ -487,29 +522,13 @@ export function createPostgresEgressAllowRequestStore(
         ) {
           return { outcome: "agent_not_found" as const };
         }
-        if (await egressBlocked(tx, ws, agentId, input.host, input.port)) {
-          return { outcome: "address_blocked" as const };
-        }
-        const [allowed] = await tx
-          .select({ id: egressBundleEntries.id })
-          .from(egressBundleEntries)
-          .innerJoin(
-            egressBundlePlaces,
-            eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
-          )
-          .where(
-            and(
-              eq(egressBundleEntries.workspaceId, ws),
-              eq(egressBundleEntries.host, input.host),
-              eq(egressBundleEntries.port, input.port),
-              plainAllow,
-              placedFor(agentId),
-            ),
-          )
-          .limit(1);
-        if (allowed !== undefined) {
-          return { outcome: "already_allowed" as const };
-        }
+        const settled = await settledAddress(tx, {
+          workspaceId: ws,
+          agentId,
+          host: input.host,
+          port: input.port,
+        });
+        if (settled !== null) return { outcome: settled };
         // The agent's own refusals of this host:port, as the refused
         // destinations list folds them.
         const refused = await refusalsOfAddress(tx, {

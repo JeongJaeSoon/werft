@@ -120,6 +120,8 @@ No delete API can be called with an API key. Content is deleted in two ways: wit
 | Work handed to another agent and what the two wrote (`agent_handoffs`, `handoff_messages`) | PostgreSQL | Indefinite | Unused session cleanup purge and conversation deletion, the text only | None |
 | Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, conversation deletion | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
+| The agent's own work it looked up (`agent_work_reads`, ids of the work and its channels only) | PostgreSQL | Indefinite | Conversation deletion | None |
+| What Werft told a session's agent it blocked (`told_errors`) | PostgreSQL | Indefinite | Unused session cleanup purge | None |
 | Conversation thread engine ledger (`conversation_topic_sessions`) | PostgreSQL | `10`m after the thread's last turn. Holds the ids of the turn and the runtime, the places of the messages read, the session ids and creation times of the tasks it could not read, and when its first turn was handed out, never any text | Reconciler, conversation deletion | None |
 | Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge; conversation deletion, the text only | None |
 | Locations of the notices of deleted sessions still to be deleted or changed in Slack, with the fixed words to put there (`slack_post_removals`, no session content) | PostgreSQL | Until deleted or changed, at most `30` days | slack role | None |

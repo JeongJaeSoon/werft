@@ -7,6 +7,7 @@ import {
   type PullRequest,
   type ReceiptActor,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { SessionServiceError } from "../../access-control/index.ts";
 import type { GitHubToolCallRecord } from "../../github/ports/github-mcp.ts";
 import { openTools } from "../../testing/session-tools.ts";
@@ -219,6 +220,7 @@ function server(
       spendApproval: async () => ({ kind: "not_needed" }),
     },
     tools: openTools,
+    consoleOrigin: null,
     authorization: sessionBoundAuthorization("unused"),
     services,
   });
@@ -244,7 +246,6 @@ const ARGUMENTS: Record<GitHubMcpTool, unknown> = {
     commit_id: "a".repeat(40),
     event: "APPROVE",
   },
-  check_github_switches: {},
   list_repositories: {},
   attach_repository: { repository_id: "docs" },
 };
@@ -314,7 +315,7 @@ describe("tools/call", () => {
     }
   });
 
-  test("every tool refuses with code, by and retryable, and no message anywhere", async () => {
+  test("every tool tells a failure in the one shape, never in the words of what failed", async () => {
     const handle = server(
       new SessionServiceError(
         "BACKEND_UNAVAILABLE",
@@ -322,9 +323,6 @@ describe("tools/call", () => {
       ),
     );
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
-      // It answers from the settings the call already read, so no service of
-      // its own can fail.
-      if (tool === "check_github_switches") continue;
       const result = await callTool(handle, tool);
       expect(result.isError).toBeUndefined();
       expect(
@@ -332,19 +330,7 @@ describe("tools/call", () => {
           .success,
       ).toBe(true);
       expect(result.structuredContent).toEqual({
-        ok: false,
-        refusal: {
-          code: "backend_unavailable",
-          by: "github",
-          retryable: true,
-          // A merge says, in words of the server's own, what to tell of it.
-          ...(tool === "merge_pull_request"
-            ? {
-                by: "platform",
-                details: { hint: expect.stringContaining("its own storage") },
-              }
-            : {}),
-        },
+        error: agentError("BACKEND_UNAVAILABLE"),
       });
       expect(result.content[0]?.text).not.toContain("instruction");
     }
@@ -404,9 +390,8 @@ describe("the record a write leaves before GitHub is called", () => {
         expect(seen).toHaveLength(1);
         expect(seen[0]).not.toBe("service");
         expect(result.isError).toBeUndefined();
-        expect(result.structuredContent).toEqual({
-          ok: false,
-          refusal: { code: "lease_expired", by: "platform", retryable: true },
+        expect(result.structuredContent).toMatchObject({
+          error: { code: "lease_expired" },
         });
       }
     }
@@ -423,8 +408,7 @@ describe("the record a write leaves before GitHub is called", () => {
       expect(seen[0]).not.toBe("service");
       expect(result.isError).toBe(true);
       expect(result.structuredContent).toMatchObject({
-        ok: false,
-        refusal: { code: "internal_error" },
+        error: { code: "internal_error" },
       });
     }
   });

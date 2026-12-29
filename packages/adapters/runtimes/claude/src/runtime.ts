@@ -6,6 +6,8 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import {
   type HookCallback,
   type Options,
+  type PostToolUseFailureHookInput,
+  type PostToolUseHookInput,
   type Query,
   query,
   type SpawnedProcess,
@@ -16,7 +18,9 @@ import {
   dependsOnFolder,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import type {
+  EndedCommand,
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
@@ -195,14 +199,26 @@ const ENGINE_LANGUAGE_NAMES = {
 
 // Not a person's refusal: the platform could not record that the
 // checkpoint this turn waits on no longer holds once the tool runs.
-const ADMISSION_GUARD_REFUSED =
-  "The platform could not record that this tool is starting, so it was not run. This is not a user decision.";
+const ADMISSION_GUARD_REFUSED = agentErrorJson(
+  agentError("CALL_NOT_RUN", {
+    fill: { why: "That it was starting could not be recorded" },
+    next: "retry_later",
+  }),
+);
 
-const SKILL_SET_UNCONFIRMED =
-  "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.";
+const SKILL_SET_UNCONFIRMED = agentErrorJson(
+  agentError("SESSION_NOT_GUARDED", {
+    fill: { why: "the engine's skills are not those of the session" },
+  }),
+);
 
-export const RULES_NOT_LOADED =
-  "This session could not start: the permission rules that guard it could not be loaded, so no tool runs in it. This is not a user decision, and another tool or another try will be refused too. Tell the user, in the language you answer in, that the session could not start and that they should let their manager know.";
+export const RULES_NOT_LOADED = agentErrorJson(
+  agentError("SESSION_NOT_GUARDED", {
+    fill: { why: "the permission rules that guard it could not be loaded" },
+  }),
+);
+
+const TOOL_NOT_GIVEN = agentErrorJson(agentError("TOOL_NOT_GIVEN"));
 
 export function refusedFileNote(
   call: { tool_name: string; tool_use_id: string },
@@ -402,6 +418,22 @@ export function isWebFetchPreflightFailure(
   return tool === "WebFetch" && WEB_FETCH_PREFLIGHT_FAILURE.test(error);
 }
 
+/** What the engine says of a shell call that ended, whichever way it did. */
+function endedCommand(
+  input: PostToolUseHookInput | PostToolUseFailureHookInput,
+): EndedCommand {
+  const { stdout, stderr } = recordOf(
+    input.hook_event_name === "PostToolUse" ? input.tool_response : undefined,
+  );
+  const said =
+    input.hook_event_name === "PostToolUse" ? [stdout, stderr] : [input.error];
+  return {
+    command: String(recordOf(input.tool_input).command ?? ""),
+    output: said.filter((text) => typeof text === "string").join("\n"),
+    tookMs: input.duration_ms ?? 0,
+  };
+}
+
 const MONITOR_TOOL = "Monitor";
 /**
  * Every field of the engine's Monitor input that names what it watches.
@@ -409,8 +441,12 @@ const MONITOR_TOOL = "Monitor";
  * egress proxy like Bash. Any other source the engine opens itself.
  */
 export const MONITOR_SOURCE_FIELDS = ["command", "ws"] as const;
-export const MONITOR_SOURCE_REFUSED =
-  "Monitor watches a command's output only; other sources are not allowed here";
+export const MONITOR_SOURCE_REFUSED = agentErrorJson(
+  agentError("CALL_NOT_RUN", {
+    fill: { why: "Monitor watches only a command's output here" },
+    next: "fix_call",
+  }),
+);
 
 export function monitorSourceAllowed(input: Record<string, unknown>): boolean {
   return (
@@ -538,27 +574,29 @@ export function buildSdkOptions(
     if (hooks.endsTurn?.() === true) return { continue: false };
     const note = notes.get(input.tool_use_id);
     notes.delete(input.tool_use_id);
-    if (
-      input.hook_event_name !== "PostToolUse" &&
-      input.hook_event_name !== "PostToolUseFailure"
-    ) {
-      if (note !== undefined) hooks.noteSettled?.(input.tool_use_id, false);
-      return {};
-    }
-    if (note !== undefined) hooks.noteSettled?.(input.tool_use_id, true);
-    const said = [
-      ...(note === undefined ? [] : [approverNote(note)]),
-      ...(input.hook_event_name === "PostToolUseFailure" &&
+    const preflight =
+      input.hook_event_name === "PostToolUseFailure" &&
       isWebFetchPreflightFailure(input.tool_name, input.error)
-        ? [WEB_FETCH_PREFLIGHT_NOTE]
-        : []),
+        ? WEB_FETCH_PREFLIGHT_NOTE
+        : undefined;
+    const ran =
+      input.hook_event_name === "PostToolUse" ||
+      input.hook_event_name === "PostToolUseFailure";
+    if (note !== undefined) hooks.noteSettled?.(input.tool_use_id, ran);
+    if (!ran) return {};
+    const under = [
+      note === undefined ? undefined : approverNote(note),
+      preflight,
+      input.tool_name === "Bash"
+        ? await hooks.commandEnded?.(endedCommand(input)).catch(() => undefined)
+        : undefined,
       ...(hooks.takeNotes?.() ?? []),
-    ];
-    if (said.length === 0) return {};
+    ].filter((text) => text !== undefined);
+    if (under.length === 0) return {};
     return {
       hookSpecificOutput: {
         hookEventName: input.hook_event_name,
-        additionalContext: said.join("\n\n"),
+        additionalContext: under.join("\n\n"),
       },
     };
   };
@@ -728,7 +766,7 @@ export function buildSdkOptions(
         };
       };
       if (!permittedTools.has(tool)) {
-        return deny("Tool is outside the server allowlist", "not_permitted");
+        return deny(TOOL_NOT_GIVEN, "not_permitted");
       }
       // The call PreToolUse handed a person's allow to, after auto mode
       // refused the same call.
@@ -879,10 +917,7 @@ export function buildSdkOptions(
                 "tool_name" in input &&
                 !permittedTools.has(input.tool_name)
               ) {
-                return deny(
-                  "Tool is outside the server allowlist",
-                  "not_permitted",
-                );
+                return deny(TOOL_NOT_GIVEN, "not_permitted");
               }
               if (
                 toolName === MONITOR_TOOL &&

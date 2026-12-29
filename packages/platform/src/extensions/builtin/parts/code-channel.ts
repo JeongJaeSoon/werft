@@ -1,5 +1,11 @@
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
-import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
+import {
+  errorResult,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  werftTool,
+} from "../part.ts";
 
 export const WERFT_CODE_CHANNEL_TOOL = "move_to_code_channel";
 
@@ -24,8 +30,6 @@ const DESCRIPTION = [
 
 const OPENING =
   "Werft is opening the code channel and will say in the thread where it is. Go on with the work.";
-const NOBODY_ASKED =
-  "no person asked for this turn, and only a person may have the work moved.";
 
 export function codeChannelPart(asker: CodeChannelAsker): WerftMcpPart {
   return {
@@ -39,15 +43,13 @@ export function codeChannelPart(asker: CodeChannelAsker): WerftMcpPart {
             const answer = await asker.ask(call);
             return answer !== null && "asked" in answer
               ? { content: [{ type: "text", text: OPENING }] }
-              : {
-                  isError: true,
-                  content: [
-                    {
-                      type: "text",
-                      text: `Refused: ${answer?.refused ?? NOBODY_ASKED}`,
-                    },
-                  ],
-                };
+              : errorResult(
+                  answer === null
+                    ? agentError("NO_PERSON_ASKED")
+                    : agentError("CODE_CHANNEL_NOT_OPENED", {
+                        fill: { why: answer.refused },
+                      }),
+                );
           },
         }),
         writes: true,

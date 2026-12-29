@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { listedFrom, nextField } from "../listed.ts";
 import { type WerftMcpPart, werftTool } from "../part.ts";
 
 export const WERFT_THREAD_PEOPLE_TOOL = "people_in_thread";
@@ -30,20 +31,30 @@ export function threadPeoplePart(reader: ThreadPeopleReader): WerftMcpPart {
       werftTool({
         name: WERFT_THREAD_PEOPLE_TOOL,
         description: DESCRIPTION,
-        input: z.strictObject({}),
-        async call(_args, call) {
+        input: z.strictObject({ next: nextField }),
+        async call(args, call) {
           const people = await reader.peopleInThread(call.sessionId);
-          const text =
-            people === null
-              ? "This session has no Slack thread."
-              : JSON.stringify({
-                  people: people.map((person) => ({
-                    call: `<@${person.slackUserId}>`,
-                    ...(person.name === null ? {} : { name: person.name }),
-                    last_wrote_at: person.lastWroteAt.toISOString(),
-                    ...(person.opener ? { asked_for_this_work: true } : {}),
-                  })),
-                });
+          if (people === null) {
+            return {
+              content: [
+                { type: "text", text: "This session has no Slack thread." },
+              ],
+            };
+          }
+          const { shown, next } = listedFrom(
+            people,
+            ({ slackUserId }) => slackUserId,
+            args.next,
+          );
+          const text = JSON.stringify({
+            people: shown.map((person) => ({
+              call: `<@${person.slackUserId}>`,
+              ...(person.name === null ? {} : { name: person.name }),
+              last_wrote_at: person.lastWroteAt.toISOString(),
+              ...(person.opener ? { asked_for_this_work: true } : {}),
+            })),
+            ...(next === null ? {} : { next }),
+          });
           return { content: [{ type: "text", text }] };
         },
       }),

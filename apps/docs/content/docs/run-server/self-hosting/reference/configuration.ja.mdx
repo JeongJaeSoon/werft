@@ -368,7 +368,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
   3. 取り上げた Pod・hostname は再登録できない。ランタイムをもう一度動かすには作り直す。Kubernetes は `kubectl -n <namespace> delete pod <seat>`、単一サーバーは `docker stop <seat>`、`docker rm -v <seat>` の後に `scripts/test-ops.sh start`。
 - **状態と自動削除**: コンソールの応答サーバー画面は「接続中」、「応答なし」（最後に要求した日時も表示）、「切断済み」（人が切った、または別のプロセスが使ったため取り消した）を表示します。停止時に接続を切ったサーバーと、同じ場所（同じ Pod やコンテナ）が登録し直して前の接続が取り消されたサーバーは、処理中のターンがなければ一覧に出ません。何も伝えずに止まったサーバーは、新しいサーバーが起動しても「応答なし」のまま残り、オーナーがその行で接続を切ります。Kubernetes で登録したランタイムが 1 日のあいだ api を呼ばず、処理中のターンもなければ、reconciler が一覧から削除して登録を終えます。起動し直したランタイムは新しく登録します。運用者が切った行、別のプロセスが使ったため取り消した行、Compose（ソケット）と env の値の行は自動では削除されません。登録と自動削除は監査記録に残ります。
 - **エンジンと登録の資格**: エンジンの子プロセスはランタイムと同じユーザー（`uid 1000`）で動くため、登録トークンのファイルや登録ソケットに届く。防げないが痕跡は残る。同じ席が再登録すると前の bearer は取り上げられてそのターンは終わり、登録した bearer を別の `runtime_id` で使うと api が取り上げる。
-- **ツールと決定**: workspace volume や組み込みツールなしで、読み取りツール五つ（`read_thread`・`read_channel_summary`・`read_turns`・`list_open_tasks`・`read_task_progress`、出力最大 `12` KiB）と決定ツール（`reply`・`route_to_task`・`spawn_task`・`no_reply`）のみ許可します（1 ターンにモデル最大 `8` 回・ツール最大 `12` 回）。
+- **ツールと決定**: workspace volume や組み込みツールなしで、読み取りツール三つ（`read_thread`・`read_channel_summary`・`read_turns`、出力最大 `12` KiB）、エージェント自身の作業を探す `find_work`、今の状態を読む `get_status`、Werft のドキュメントを探す `search_docs` と使い方を読む `read_skill`、決定ツール（`reply`・`route_to_task`・`spawn_task`・`no_reply`）のみ許可します（1 ターンにモデル最大 `8` 回・ツール最大 `12` 回）。
 - **メモリ・終了・時計**: トピックセッションは `10` 分アイドルまたは `96` KiB 超で初期化され、既定 `2560Mi` コンテナで `8` セッションを保持します。SIGTERM 時は実行中ターンを最大 `150` 秒 lease まで完了してから終了します（猶予 `165` 秒）。`api`・`slack`・DB ホストの時計は NTP で同期します。
 
 ## 設定ドキュメントのインポート・エクスポート [#설정-문서-가져오기내보내기]

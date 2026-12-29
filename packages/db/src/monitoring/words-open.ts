@@ -66,10 +66,12 @@ const searchedIn = (found: SQL): SQL => sql`(
 
 /**
  * Whether the session `s` was itself given what not every owner may open: the
- * posts of a channel, or a folder of memory. What nothing tells of counts.
+ * posts of a channel, a folder of memory, or other work of its agent, which it
+ * found as the person who asked may see it. What nothing tells of counts.
  */
 const sessionGivenClosed = sql`(
   (s.closed_to_guests AND s.told_channel_ids IS NULL)
+  OR EXISTS (SELECT 1 FROM agent_work_reads wr WHERE wr.session_id = s.id)
   OR ${closedChannelIn(sql`
     SELECT s.workspace_id, sc.team_id, told.id AS channel_id
     FROM (SELECT unnest(s.told_channel_ids) AS id

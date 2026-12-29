@@ -464,9 +464,9 @@ describe("the packages route: PyPI", () => {
     const young = await fetch(`${filesAt}/demo-2.0.tar.gz`, { headers });
     expect(young.status).toBe(403);
     const reason = await young.text();
-    expect(reason).toContain("demo@2.0 was published ");
+    expect(reason).toContain("demo 2.0 out: it was published ");
     expect(reason).toContain(
-      "this installation takes a release once it is 7 days old",
+      "this installation uses a release once it is 7 days old",
     );
     expect(held).toEqual([holdOf("2.0")]);
     const old = await fetch(`${filesAt}/demo-1.0-py3-none-any.whl`, {
@@ -500,7 +500,7 @@ describe("the packages route: PyPI", () => {
       { status: 200 },
     );
     expect(pypi.seen).toHaveLength(1);
-    const unlisted = "PyPI's index of demo does not list this file";
+    const unlisted = "PyPI's index of it does not list this file";
     for (const other of ["ab/ce/demo-1.0.tar.gz", "ab/cd/demo-0.9.tar.gz"]) {
       expect(await get(other)).toEqual(refused(other, unlisted));
     }
@@ -509,7 +509,7 @@ describe("the packages route: PyPI", () => {
     expect(await get("ab/cd/demo-3.0.tar.gz")).toEqual(
       refused(
         "ab/cd/demo-3.0.tar.gz",
-        "the release age of demo@3.0 could not be confirmed",
+        "demo@3.0: it could not check it, because when it was published could not be confirmed",
       ),
     );
     const unknown = { ...holdOf("3.0"), publishedAt: null };
@@ -518,7 +518,7 @@ describe("the packages route: PyPI", () => {
     expect(await get("ab/cd/demo-latest.tar.gz")).toEqual(
       refused(
         "ab/cd/demo-latest.tar.gz",
-        "the packages route cannot tell which version this path reads",
+        "which version this path reads cannot be told",
       ),
     );
     expect(files.seen).toHaveLength(asked);
@@ -540,7 +540,7 @@ describe("the packages route: PyPI", () => {
     listed.push(fileEntry("demo-1.0-py3-none-any.whl", ago(1)));
     const added = await get("demo-1.0-py3-none-any.whl");
     expect(added.status).toBe(403);
-    expect(await added.text()).toContain("demo@1.0 was published ");
+    expect(await added.text()).toContain("demo 1.0 out: it was published ");
     expect((await get("demo-1.0.tar.gz")).status).toBe(403);
   });
 
@@ -551,7 +551,7 @@ describe("the packages route: PyPI", () => {
       { headers },
     );
     expect(response.status).toBe(502);
-    expect(await response.text()).toContain("could not be checked");
+    expect(await response.text()).toContain('"code":"package_not_checked"');
   });
 
   test("PyPI's HTML index and its JSON API are refused while releases wait: neither names a file's upload time", async () => {

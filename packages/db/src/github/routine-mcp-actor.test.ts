@@ -5,6 +5,8 @@ import type { ClaimedRoutine, RoutineRecord } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { NO_CREDENTIAL_ROUTES } from "../extensions/api-connections/requests.ts";
+import { createPostgresWerftStatusStore } from "../extensions/builtin/status.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
@@ -20,6 +22,7 @@ import {
   turns,
   users,
 } from "../schema.ts";
+import { sessionStatusReads } from "../sessions/status-reads.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { packagesRepository } from "../testing/package-sessions.ts";
@@ -29,6 +32,7 @@ import {
   routineWorld,
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { openWaitsOf } from "../waits/index.ts";
 import { createPostgresGitHubGateStore } from "./github-settings.ts";
 import {
   createPostgresGitHubMcpStore,
@@ -883,6 +887,25 @@ describe("a session a package update routine ran in", () => {
     // What a push is judged by says the same.
     const gate = await createPostgresGitHubGateStore(db).context(session.id);
     expect(gate?.neverMerges).toBe(state?.neverMerges);
+    // And what the agent is told of it.
+    const status = await createPostgresWerftStatusStore(db, {
+      routesOf: async () => NO_CREDENTIAL_ROUTES,
+      minReleaseAgeDays: async () => 7,
+      waits: (ask) => openWaitsOf(db, ask),
+      session: sessionStatusReads(db),
+    }).connections({
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      sessionId: session.id,
+      topicId: null,
+      alone: null,
+      outsiders: false,
+      opens: true,
+    });
+    if (status === null) throw new Error("no status");
+    expect(status.github.mergePullRequests === "never_here").toBe(
+      state?.neverMerges === true,
+    );
     return {
       offersMerge: tools?.includes(MERGE),
       offersOther: (tools?.length ?? 0) > 1,

@@ -28,6 +28,8 @@ export type TopicSessionEntry = {
   instructions: { digest: string; sure: boolean };
   /** The session may hold what only an internal channel's turn is given. */
   internal: boolean;
+  /** The session was told of the agent's work beyond its thread. */
+  toldWork: boolean;
   /** The session may hold answers of its agent that its thread was not shown. */
   unposted: boolean;
   /** The tasks no turn of the session could read; it may hold any other. */

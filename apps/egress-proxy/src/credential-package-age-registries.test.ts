@@ -276,7 +276,7 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const response = await get("/rubygems/gems/rack-2.0.0.gem");
     expect(response.status).toBe(403);
     expect(await response.text()).toContain(
-      "this installation takes a release once it is 7 days old",
+      "this installation uses a release once it is 7 days old",
     );
     expect(held).toEqual([holdOf("rubygems", "rack", "2.0.0")]);
     expect(gems.seen.map((seen) => seen.path)).toEqual([
@@ -392,9 +392,9 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const latest = await get("/go/example.com/emptied/mod/@latest");
     expect(latest.status).toBe(403);
     const text = await latest.text();
-    expect(text).toContain("example.com/emptied/mod@v1.0.1 was published ");
+    expect(text).toContain("example.com/emptied/mod v1.0.1 out: ");
     expect(text).toMatch(
-      /this installation takes a release once it is 7 days old \(from \d{4}-\d\d-\d\dT[^)]+\); a version that has waited is still taken when named, as in go get example\.com\/emptied\/mod@<version>\n$/,
+      /can be installed from \d{4}-\d\d-\d\dT[^ ]+\. A version that has waited is still taken when named, as in go get example\.com\/emptied\/mod@<version>\."/,
     );
   });
 
@@ -425,9 +425,9 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const go = registry();
     const { get, held } = proxy(go.port);
     // Only @latest, which go asks when a list is empty, says how to go on.
-    const refusal = String.raw`example\.com/Azure/mod@v1\.1\.0 was published \d{4}-\d\d-\d\dT[^;]+; this installation takes a release once it is 7 days old \(from \d{4}-\d\d-\d\dT[^)]+\)`;
+    const refusal = String.raw`example\.com/Azure/mod v1\.1\.0 out: it was published on \d{4}-\d\d-\d\dT[^ ]+, and this installation uses a release once it is 7 days old\. It can be installed from \d{4}-\d\d-\d\dT[^ ]+\.`;
     const how =
-      "; a version that has waited is still taken when named, as in go get example\\.com/Azure/mod@<version>";
+      " A version that has waited is still taken when named, as in go get example\\.com/Azure/mod@<version>\\.";
     for (const [path, note] of [
       ["@v/v1.1.0.info", ""],
       ["@latest", how],
@@ -436,7 +436,7 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
       expect(response.status).toBe(403);
       expect(response.headers.get("content-type")).toStartWith("text/plain");
       expect(await response.text()).toMatch(
-        new RegExp(`^${refusal}${note}\\n$`),
+        new RegExp(`${refusal}${note}","next":"retry_later",.*\\n$`),
       );
     }
     expect(held).toEqual([
@@ -528,7 +528,9 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
       }).toEqual({
         path,
         status: 403,
-        text: "the packages route cannot tell which version this path reads\n",
+        text: expect.stringContaining(
+          "which version this path reads cannot be told",
+        ),
       });
     }
     expect(reg.seen).toEqual([]);

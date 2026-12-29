@@ -63,6 +63,7 @@ import {
 } from "./request-bodies.ts";
 import { startRequestEnds } from "./request-ends.ts";
 import { sourceDigest } from "./source.ts";
+import { createToldReporter, type TellAgent } from "./told-report.ts";
 
 const MIB = 1024 * 1024;
 /** How long a stop waits for the last log lines to reach the api. */
@@ -183,6 +184,11 @@ export async function main(
       ? {}
       : {
           reportMcpServerRefusal: createMcpServerRefusalReporter({
+            authorizerUrl: config.credential.authorizerUrl,
+            token: config.credential.authorizerToken,
+            logger,
+          }),
+          tellAgent: createToldReporter({
             authorizerUrl: config.credential.authorizerUrl,
             token: config.credential.authorizerToken,
             logger,
@@ -360,11 +366,15 @@ export function listenerOptions(
     packages?: Awaited<ReturnType<typeof packageSecurity>>["routes"];
     reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
     reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
+    tellAgent?: TellAgent;
   },
 ): { forward: EgressProxyOptions; credential: CredentialProxyOptions | null } {
   const { logger, rooms } = parts;
   const waitRoom = createWaitRoom(parts.connections.count);
+  const { tellAgent } = parts;
+  const told = tellAgent === undefined ? {} : { tellAgent };
   const forward: EgressProxyOptions = {
+    ...told,
     ...(config.gateway === null ? {} : { gateway: config.gateway }),
     connectionsFrom: parts.connections.from,
     ...(parts.connections.roomBytes === null
@@ -410,6 +420,7 @@ export function listenerOptions(
     // grant carries, the network of the setting that names it. A grant with
     // no mark the proxy keeps to is refused, wherever it points.
     policy: { allow: [], allowPrivate: [] },
+    ...told,
     ...parts.packages,
     ...(parts.reportModelCall === undefined
       ? {}

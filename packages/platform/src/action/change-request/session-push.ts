@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PushReasonCode, PushRefusal } from "@werft-ai/contracts";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import type {
   AuthorizationPolicy,
   SessionToolsGate,
 } from "../../access-control/index.ts";
+import type { ToldErrorStore } from "../../access-control/ports/told-errors.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
 import {
   createSpoolDirectories,
@@ -15,11 +17,7 @@ import {
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusedCallActor } from "../../workers/index.ts";
 import type { PushReceivable } from "../ports/git-push.ts";
-import {
-  NEVER_MERGES_HERE,
-  type PushOutcome,
-  pushRefusalError,
-} from "../ports/push-outcome.ts";
+import type { PushOutcome } from "../ports/push-outcome.ts";
 import type {
   PushCommand,
   SessionPushBy,
@@ -27,6 +25,7 @@ import type {
 } from "../ports/session-pushes.ts";
 import { gitHubCallRefusal } from "../tools/dispatch.ts";
 import { actorFor, sessionBoundAuthorization } from "../tools/session-bound.ts";
+import { LEND_ERRORS, pushErrorOf, pushLineOf } from "./push-errors.ts";
 import type { SessionPushPolicy } from "./push-policy.ts";
 import type { PushLogger, PushSender, PushTarget } from "./push-sender.ts";
 import {
@@ -49,17 +48,6 @@ const LISTINGS_AT_ONCE = 4;
 /** Many times over in what push-state.ts gives a sender to be heard of again. */
 const SENDING_EVERY_MS = 30_000;
 
-export const PUSH_NOT_LENT =
-  "git push does not reach GitHub from this session: its agent has GitHub off, or its settings do not push to this repository. An owner changes that in the agent's GitHub tab; tell the requester.";
-
-const LEND_REFUSALS = {
-  not_lent: PUSH_NOT_LENT,
-  access_lost:
-    "whoever asked for this work can no longer use this session, so nothing is pushed for them",
-  budget_spent:
-    "this agent's monthly budget is 0 or spent, so nothing is pushed until it is raised or the next month starts",
-};
-
 type Attempt = { sessionId: string; attemptId: string };
 
 /**
@@ -74,9 +62,11 @@ export function createSessionPush(deps: {
   >;
   tools: SessionToolsGate;
   /** Why the App's name is not lent to the attempt now; null when it is. */
-  lendRefusal(attempt: Attempt): Promise<keyof typeof LEND_REFUSALS | null>;
+  lendRefusal(attempt: Attempt): Promise<keyof typeof LEND_ERRORS | null>;
   policy(authorization: AuthorizationPolicy): SessionPushPolicy;
   records: SessionPushRecords;
+  /** Where what the agent was told is kept: git shows it one line of it. */
+  told: Pick<ToldErrorStore, "keep">;
   sender: PushSender;
   receiver: PushReceivable;
   logger: PushLogger;
@@ -107,15 +97,15 @@ export function createSessionPush(deps: {
       deps.lendRefusal(attempt),
     ]);
     if (state === null || state.actor === null) {
-      return { refused: PUSH_NOT_LENT };
+      return { refused: agentError("PUSH_NOT_ALLOWED") };
     }
-    if (notLent !== null) return { refused: LEND_REFUSALS[notLent] };
+    if (notLent !== null) return { refused: agentError(LEND_ERRORS[notLent]) };
     if (state.readsOnly) {
-      return { refused: "a look-around run only reads" };
+      return { refused: agentError("LOOK_AROUND_READS_ONLY") };
     }
     const lent = gitHubCallRefusal(state.requesterRefusal, tools.refused);
     if (lent !== null) {
-      const { reason, message } = lent;
+      const { reason, error } = lent;
       await store.recordRequesterRefusal({
         ownerId: state.ownerId,
         sessionId,
@@ -125,13 +115,11 @@ export function createSessionPush(deps: {
         agentId: state.agentId,
         actor: refusedCallActor(reason, state.actor),
         reason,
-        message,
+        message: error.message,
       });
-      return { refused: message };
+      return { refused: error };
     }
-    if (state.turnId === null) {
-      return { refused: "a push goes out only while a turn runs" };
-    }
+    if (state.turnId === null) return { refused: agentError("NO_TURN_YET") };
     const requestId = randomUUID();
     const target = await deps.policy(sessionBoundAuthorization(sessionId))(
       actorFor(state.ownerId, state.actor, requestId),
@@ -165,9 +153,10 @@ export function createSessionPush(deps: {
     push: SessionPushBy,
     command: PushCommand | null,
     outcome: PushOutcome,
-    reason = outcome.state === "pushed" ? null : reasonOf(outcome),
+    told = outcome.state === "pushed" ? null : pushErrorOf(outcome),
     sent: { id: string | null; unknown: boolean } = NOT_SENT,
-  ): Promise<string | null> {
+  ): Promise<AgentError | null> {
+    const reason = told && pushLineOf(told);
     try {
       await deps.records.end({ ...push, ...sent, command, outcome, reason });
     } catch (error) {
@@ -185,7 +174,7 @@ export function createSessionPush(deps: {
         error,
       });
     }
-    return reason;
+    return told;
   }
 
   /** The end of a push whose refs are not looked at. */
@@ -193,11 +182,28 @@ export function createSessionPush(deps: {
     push: SessionPushBy,
     refusal: PushRefusal,
     reasonCode?: PushReasonCode,
-  ): Promise<string> {
+  ): Promise<AgentError> {
     const outcome = failed(refusal, reasonCode);
-    const reason = reasonOf(outcome);
-    await ended(push, null, outcome, reason);
-    return reason;
+    const told = pushErrorOf(outcome);
+    await ended(push, null, outcome, told);
+    return told;
+  }
+
+  /** The error as git's line has it, the whole of it kept for the agent. */
+  async function lineOf(
+    attempt: Attempt,
+    repositoryId: string,
+    error: AgentError,
+  ): Promise<string> {
+    await deps.told
+      .keep(attempt, [{ error, names: [`repository/${repositoryId}`] }])
+      .catch((cause: unknown) => {
+        logger.warn("What a session was told of its push was not kept", {
+          session_id: attempt.sessionId,
+          error: cause,
+        });
+      });
+    return pushLineOf(error);
   }
 
   // A git or forge failure carries no secret in its message.
@@ -221,11 +227,13 @@ export function createSessionPush(deps: {
     const { commands, pack } = await readPush(body);
     if (commands === null) {
       await readToEnd(pack);
-      return pushRefusedAtOnce("the push could not be read");
+      return pushRefusedAtOnce(agentError("PUSH_NOT_READ").message);
     }
     if (commands.length === 0) return "";
-    const all = (reason: string) =>
-      pushReport(commands.map(({ ref }) => ({ ref, reason })));
+    const all = async (error: AgentError) => {
+      const reason = await lineOf(attempt, repositoryId, error);
+      return pushReport(commands.map(({ ref }) => ({ ref, reason })));
+    };
     const arrived = await judge(attempt, repositoryId);
     if ("refused" in arrived) {
       await readToEnd(pack);
@@ -237,11 +245,11 @@ export function createSessionPush(deps: {
       const now = await judge(attempt, repositoryId);
       if ("refused" in now) return now;
       if (now.record.turnId !== arrived.record.turnId) {
-        return { refused: "the turn that started this push has ended" };
+        return { refused: agentError("PUSH_TURN_ENDED") };
       }
       return bindingOf(now.target) === bindingOf(arrived.target)
         ? now
-        : { refused: SETTINGS_CHANGED };
+        : { refused: agentError("PUSH_SETTINGS_CHANGED") };
     };
 
     const path = join(directory, "pushed.pack");
@@ -249,8 +257,9 @@ export function createSessionPush(deps: {
       logger.warn("The disk has no room for a session's push", {
         session_id: attempt.sessionId,
       });
-      await ended(arrived.record, null, failed("push_failed"), NO_ROOM);
-      return all(NO_ROOM);
+      const noRoom = agentError("PUSH_NO_ROOM");
+      await ended(arrived.record, null, failed("push_failed"), noRoom);
+      return all(noRoom);
     }
     const opened = await inSlot(async () => {
       const judged = await judgedAgain();
@@ -285,16 +294,16 @@ export function createSessionPush(deps: {
         tool: GIT_PUSH,
       });
       if (outcome !== "recorded") {
-        return all("this worker no longer holds the session");
+        return all(agentError("LEASE_EXPIRED"));
       }
     }
 
     /** Why the refs still to come do not go either. */
-    let over: string | undefined;
+    let over: AgentError | undefined;
     const stillAllowed = async () => {
       const now = await judgedAgain();
       if ("refused" in now) over = now.refused;
-      if (signal.aborted) over = CUT_OFF;
+      if (signal.aborted) over = agentError("PUSH_CUT_OFF");
       return over === undefined;
     };
     const refs: Array<{ ref: string; reason: string | null }> = [];
@@ -317,22 +326,23 @@ export function createSessionPush(deps: {
       };
       const end = async (
         outcome: PushOutcome,
-        reason?: string,
+        error?: AgentError,
         unknown = false,
       ) => {
+        const told = await ended(record, command, outcome, error, {
+          id,
+          unknown,
+        });
         refs.push({
           ref,
-          reason: await ended(record, command, outcome, reason, {
-            id,
-            unknown,
-          }),
+          reason: told && (await lineOf(attempt, repositoryId, told)),
         });
       };
       if (!isPushed(ref)) {
         await end(failed("target_refused"));
         continue;
       }
-      if (signal.aborted) over ??= CUT_OFF;
+      if (signal.aborted) over ??= agentError("PUSH_CUT_OFF");
       const outcome =
         !whole || over !== undefined
           ? null
@@ -359,9 +369,10 @@ export function createSessionPush(deps: {
           (outcome.state === "failed" &&
             outcome.refusal === "push_failed" &&
             outcome.reasonCode === undefined));
-      if (unknown) await end(failed("push_failed"), UNKNOWN, true);
-      else if (outcome === null || over !== undefined) {
-        await end(failed("push_failed"), over ?? UNREAD);
+      if (unknown) {
+        await end(failed("push_failed"), agentError("PUSH_UNANSWERED"), true);
+      } else if (outcome === null || over !== undefined) {
+        await end(failed("push_failed"), over);
       } else await end(outcome);
     }
     return pushReport(refs);
@@ -374,16 +385,16 @@ export function createSessionPush(deps: {
       repositoryId: string,
       signal: AbortSignal,
     ): Promise<string> {
+      const none = async (error: AgentError) =>
+        pushRefusedAtOnce(await lineOf(attempt, repositoryId, error));
       const ask = async () => {
         const judged = await judge(attempt, repositoryId);
-        if ("refused" in judged) return pushRefusedAtOnce(judged.refused);
+        if ("refused" in judged) return none(judged.refused);
         const { record, target } = judged;
         const allowed = await sender.access(target);
         if ("refusal" in allowed) {
           const { refusal, reasonCode } = allowed;
-          return pushRefusedAtOnce(
-            await refusedAtOnce(record, refusal, reasonCode),
-          );
+          return none(await refusedAtOnce(record, refusal, reasonCode));
         }
         const refs = await withDirectory((directory) =>
           receiver.refs({
@@ -393,7 +404,7 @@ export function createSessionPush(deps: {
           }),
         );
         return refs === null
-          ? pushRefusedAtOnce("the repository could not be read; try again")
+          ? none(agentError("PUSH_REMOTE_NOT_READ"))
           : pushAdvertisement(refs);
       };
       return listing(attempt.sessionId, signal, (inSlot) => inSlot(ask));
@@ -421,14 +432,7 @@ export function createSessionPush(deps: {
 
 export type SessionGitPush = ReturnType<typeof createSessionPush>;
 
-const UNREAD = "the push could not be checked, so it was not sent; try again";
-const UNKNOWN =
-  "the push was sent, but GitHub's answer did not arrive, so whether it moved is not known; look at it on GitHub before you push again";
-const SETTINGS_CHANGED = "the repository's settings have changed; push again";
 const NOT_SENT = { id: null, unknown: false };
-const CUT_OFF = "the push was cut off before this was sent; push it again";
-const NO_ROOM =
-  "the server's disk has no room left for this push, so nothing was sent; push fewer commits at a time, or tell the requester that the server's operator has to make room";
 
 const bindingOf = (target: PushTarget) =>
   repositoryBinding(target.repositoryId, target.repository);
@@ -440,28 +444,3 @@ const failed = (refusal: PushRefusal, reasonCode?: PushReasonCode) => ({
 });
 
 const isPushed = (ref: string) => /^refs\/(?:heads|tags)\/./.test(ref);
-
-/** Why a push failed, in one line of the client's output. */
-function reasonOf(outcome: Extract<PushOutcome, { state: "failed" }>): string {
-  const { refusal, reasonCode, files = [], said } = outcome;
-  if (outcome.runStarting) {
-    return "a workflow run was just started on this branch or tag, so it takes no push for a minute; push it again after that";
-  }
-  if (outcome.settingsChanged) return SETTINGS_CHANGED;
-  if (outcome.neverMerges) {
-    return `This push would bring the commits of an open pull request into the branch that pull request merges into: push without those commits. ${NEVER_MERGES_HERE}`;
-  }
-  if (said !== undefined) return `GitHub turned this down: ${said}`;
-  if (refusal === "internal_registry_address") {
-    return `these files hold the installation's internal package registry address: ${files.join(", ")}; put the public registry's address back, commit and push again`;
-  }
-  if (refusal === "push_failed" && reasonCode !== undefined) {
-    return `GitHub refused a change under .github/workflows, because this push has no workflows permission (${reasonCode}); an owner turns it on`;
-  }
-  const { message } = pushRefusalError(refusal, reasonCode);
-  return [
-    // Where first: what the agent looks for in a long line.
-    ...(files.length === 0 ? [] : [`files: ${files.join(", ")}`]),
-    reasonCode === undefined ? message : `${message} (${reasonCode})`,
-  ].join("; ");
-}

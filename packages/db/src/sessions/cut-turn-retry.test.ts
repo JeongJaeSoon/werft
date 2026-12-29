@@ -44,6 +44,7 @@ import {
 } from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import { launchSession } from "../testing/launches.ts";
 import { person } from "../testing/people.ts";
 import { routineInput } from "../testing/routines.ts";
@@ -726,7 +727,7 @@ describe("input that waited behind the cut-off turn", () => {
     const worker = workerOf(claimed, launch.executionId);
     const next = await gateway.nextInput(worker.principal, worker.scope);
     expect(next.input?.turn_id).toBe("2");
-    expect(next.input?.message).toBe(
+    expect(withoutLastTurn(next.input?.message ?? "")).toBe(
       `${LEFT_TRACE_LINE}\n\nfirst input\n\n${NEW_WORKER_LINE}\n\nThe new request:\n\nsecond input`,
     );
     const [delivered] = await db
@@ -761,8 +762,10 @@ describe("a cut-off turn that left no trace of its own", () => {
     });
     expect(appended.outcome).toBe("accepted");
   };
-  const given = async (run: Run) =>
-    (await gateway.nextInput(run.principal, run.scope)).input?.message;
+  const given = async (run: Run) => {
+    const { input } = await gateway.nextInput(run.principal, run.scope);
+    return withoutLastTurn(input?.message ?? "");
+  };
   /** Turn 1, which left a trace unless `trace` is false, was cut off. */
   const tracedCut = async ({ trace = true, bind = true } = {}) => {
     const run = await firstRun({ bind });

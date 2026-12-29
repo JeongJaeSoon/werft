@@ -4,5 +4,10 @@ export { readablePullRequestText } from "./change-request/pull-request-read.ts";
 export { ciJobOf, ciLogTail } from "./github/ci-log.ts";
 export { signBuiltinMcpGrant } from "./github/github-mcp-server.ts";
 export { judgeGiver, judgeGiverSafely } from "./tools/approval.ts";
-export { hiddenFields, maskedFieldsMessage } from "./tools/approval-fields.ts";
+export { hiddenFields, maskedFieldsError } from "./tools/approval-fields.ts";
 export { switchedOff } from "./tools/dispatch.ts";
+export {
+  gitHubRefusalError,
+  switchOffError,
+  toolErrorOf,
+} from "./tools/tool-error.ts";

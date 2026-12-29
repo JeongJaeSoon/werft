@@ -408,7 +408,7 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 요청한 사람이 이용 권한이나 공유를 잃거나 요청에 쓴 API key가 폐기되면, 그 요청이 남긴 백그라운드 작업은 끝난다. worker는 작업 폴더를 저장하는 일만 하고, 그동안 모델, 허용한 주소, 저장소, MCP 서버를 부르지 못한다. 권한이 있는 사람이 이어서 부르면 새 worker가 저장된 작업 폴더에서 이어 간다. 저장하지 못하면 이어서 부른 턴은 저장될 때까지 기다리고, 기다리는 까닭이 세션 화면과 스레드에 나온다. 저장되면 기다리던 턴을 새 worker가 차례대로 시작한다. 작업 폴더가 너무 큰 때처럼 기다려도 저장되지 않는 까닭이면 그렇게 나온다. 기다리지 않으려면 작업을 멈출 수 있는 사람이 세션을 [새로 시작](/sessions/waiting-and-resume)한다. 그러면 마지막으로 저장한 뒤에 한 일은 사라질 수 있다.
 
-워크스페이스에 등록한 서버 자체가 연결된 자격을 401로 받지 않으면(만료, 철회 등) egress proxy는 서버가 보낸 본문과 헤더를 세션에 전달하지 않고 `401 mcp_server_unauthorized`만 돌려준다. Claude 엔진에는 위 거절과 같이 그 서버의 도구를 찾을 수 없다고 나온다. 워크스페이스 오너가 서버 연결을 다시 하면 풀린다. 내장 서버(`werft`, `github`)는 이 안내에 해당하지 않는다.
+워크스페이스에 등록한 서버 자체가 연결된 자격을 401로 받지 않으면(만료, 철회 등) egress proxy는 서버가 보낸 본문과 헤더를 세션에 전달하지 않고 연결이 만료됐거나 받아들여지지 않는다는 오류만 돌려준다. Claude 엔진에는 위 거절과 같이 그 서버의 도구를 찾을 수 없다고 나온다. 워크스페이스 오너가 서버 연결을 다시 하면 풀린다. 내장 서버(`werft`, `github`)는 이 안내에 해당하지 않는다.
 
 루틴의 일로 부른 호출과 거절은 `call_mcp` 영수증에 그 루틴의 설치 계정이 행위자로 남고, `routine_id`와 `routine_run_id`가 함께 남는다. 루틴 턴 뒤에 에이전트가 스스로 이어 가는 턴도 같다. 사람이 연 스레드 안의 루틴 턴도 그 사람으로 남지 않는다. 루틴의 일이 아닌 턴에서 사람이 말하면, 세션을 시작한 사람이 아니어도 말한 사람이 행위자로 남고 그 뒤 에이전트가 이어 가는 턴도 같다. 회차 뒤에 API 키나 Slack 봇이 보낸 턴은 행위자가 세션을 연 쪽 그대로이고 두 id가 함께 남는다. 기록만 그렇게 남으며, 서버를 부르는 계정은 바뀌지 않는다.
 
@@ -520,7 +520,7 @@ Slack DM과 웹 세션은 세션을 시작한 사람과 그 턴에 말을 보탠
 
 모든 작업 세션에는 설치된 버전의 문서를 제공하는 내장 `werft` MCP 서버(`werft://docs/…`)가 함께 붙는다. Claude 세션은 `plan` 모드가 아닐 때 `ListMcpResourcesTool`·`ReadMcpResourceTool`로 사람 승인 없이 문서를 읽을 수 있으며, 다른 MCP 서버의 resource는 세션에 전달되지 않는다.
 
-이 서버의 도구는 `wait_for`, `propose_task`, `needs_own_account`, `post_to_thread`를 빼고 읽기만 한다. `wait_for`는 pull request의 CI, 리뷰, 병합을 기다리는 기록 하나를 Werft 안에 쓰거나 거둔다([pull request를 기다렸다가 이어 하기](/autonomy/waiting-and-handoffs#waits)). GitHub에는 아무것도 쓰지 않는다. `propose_task`는 둘러보기 루틴의 회차가 연 세션에만 보이고(`readOnlyHint: false`), 그 회차의 에이전트와 워크스페이스에 한 번 부를 때 대상 하나에 작업 제안 행 하나를 쓴다. 부를 때마다 서버가 회차의 턴인지 다시 판정하므로, 같은 세션에 사람이 보낸 턴이나 이름을 알고 직접 부른 다른 세션은 거절된다.
+이 서버의 도구는 `wait_for`, `propose_task`, `needs_own_account`, `post_to_thread`, `send_files`, `offer_address_request`를 빼고 읽기만 한다. `offer_address_request`는 막힌 주소의 허용 요청 카드를 낼 뿐이고, 요청은 사람이 카드의 버튼을 누를 때 간다([막힌 주소](/agents/network-access)). `wait_for`는 pull request의 CI, 리뷰, 병합을 기다리는 기록 하나를 Werft 안에 쓰거나 거둔다([pull request를 기다렸다가 이어 하기](/autonomy/waiting-and-handoffs#waits)). GitHub에는 아무것도 쓰지 않는다. `propose_task`는 둘러보기 루틴의 회차가 연 세션에만 보이고(`readOnlyHint: false`), 그 회차의 에이전트와 워크스페이스에 한 번 부를 때 대상 하나에 작업 제안 행 하나를 쓴다. 부를 때마다 서버가 회차의 턴인지 다시 판정하므로, 같은 세션에 사람이 보낸 턴이나 이름을 알고 직접 부른 다른 세션은 거절된다.
 
 나머지 둘은 [채널 스레드에서 내 계정 쓰기](#slack-account-card)에 쓴다. `needs_own_account`는 채널 스레드에서 답하는 세션에만 보인다. 부탁한 사람의 계정이 있어야 하는 서버를 알려 주고, 그 가운데 하나가 필요하다고 적어 두면 턴이 끝난 뒤 Werft가 그 사람에게 카드로 묻는다. `post_to_thread`는 내 계정으로 일하는 세션에만 보이고, 그 일을 부탁한 스레드에만 글을 올린다. 부를 때마다 계정 주인이 올릴 글을 먼저 보고 정한다.
 

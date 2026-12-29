@@ -296,7 +296,7 @@ describe("a version known to be malicious, with no wait set", () => {
       const refused = await get(bad);
       expect(refused.status).toBe(403);
       expect(refused.text).toMatch(
-        /@v?1\.1(\.0)?(-java)? is known to be malicious \(MAL-.+\) and is not installed here\. Use another version, or another package\. An owner can review it in Package security\./,
+        /@v?1\.1(\.0)?(-java)?: it is known to be malicious \(MAL-.+\)\. Other versions of it are not\. A workspace owner can review it in Werft's Package security\./,
       );
       expect(seen()).toEqual([]);
       expect(held).toEqual([
@@ -327,9 +327,9 @@ describe("a version known to be malicious, with no wait set", () => {
       const [listed, file] = [await get(listing.evil), await get(evilFile)];
       expect([listed.status, file.status]).toEqual([403, 403]);
       expect(listed.text).toContain(
-        `Every version of ${evil} is known to be malicious (MAL-${evil}) and is not installed here. Use another package. An owner can review it in Package security.`,
+        `${evil}: it is known to be malicious (MAL-${evil}). Every version of it is.`,
       );
-      expect(file.text).toContain("so use another package");
+      expect(file.text).toContain("Every version of it is.");
       expect(held.map(({ version }) => version)).toEqual([
         "*",
         expect.stringMatching(/^v?9\.0/),
@@ -448,7 +448,7 @@ describe("a version known to be malicious, with no wait set", () => {
     );
     expect(await get("/npm/demo/latest")).toMatchObject({
       status: 403,
-      text: expect.stringContaining("demo@1.1.0 is known to be malicious"),
+      text: expect.stringContaining("demo@1.1.0: it is known to be malicious"),
     });
   });
 
@@ -466,7 +466,7 @@ describe("a version known to be malicious, with no wait set", () => {
     );
     expect(await get("/go/example.com/m/@v/main.info")).toMatchObject({
       status: 403,
-      text: expect.stringContaining("v1.1.0 is known to be malicious"),
+      text: expect.stringContaining("v1.1.0: it is known to be malicious"),
     });
   });
 
@@ -554,7 +554,7 @@ describe("a version known to be malicious, with no wait set", () => {
       });
       expect(await get(gem("demo-2-next-3-1.0.3"))).toMatchObject({
         status: 403,
-        text: expect.stringContaining("demo-2-next-3@1.0.3 is known"),
+        text: expect.stringContaining("demo-2-next-3@1.0.3: it is known"),
       });
       expect(held).toMatchObject([
         { package: "demo-2-next-3", version: "1.0.3" },
@@ -641,7 +641,7 @@ describe("a young version", () => {
     expect((await get("/npm/demo/-/demo-1.0.1.tgz")).status).toBe(200);
     expect(await get("/npm/demo/-/demo-1.0.2.tgz")).toMatchObject({
       status: 403,
-      text: expect.stringContaining("demo@1.0.2 was published"),
+      text: expect.stringContaining("demo 1.0.2 out: it was published"),
     });
     expect(installed).toMatchObject([{ version: "1.0.1", early: "fix" }]);
   });
@@ -679,7 +679,7 @@ describe("a young version", () => {
     expect(await get("/npm/demo/-/demo-1.0.1.tgz")).toMatchObject({
       status: 403,
       text: expect.stringContaining(
-        `; the default branch's lockfile names it ${why}, so it waits as any new release does`,
+        `. The default branch's lockfile names it ${why}, so it waits as any new release does.`,
       ),
     });
     expect((await get("/npm/demo/-/demo-1.0.2.tgz")).text).not.toContain(
@@ -793,7 +793,7 @@ describe("a young version", () => {
         {
           logger: createProxyLogger("error", () => {}),
           releaseTimes: new ReleaseTimes(),
-          reply: (status, message) => new Response(message, { status }),
+          reply: (status) => new Response(null, { status }),
           send: async () => {
             sent += 1;
             return new Response(null, { status: 404 });
@@ -810,6 +810,7 @@ describe("a young version", () => {
         session: {
           onRefused: () => {},
           onInstalled: () => {},
+          onWithheld: async () => {},
           defaultBranch: async () => null,
           allowances: async () => [],
           registryAt: async () => ({ ...own, at: { ...own.at, ...late } }),
@@ -890,7 +891,7 @@ describe("crates.io", () => {
     expect((await at("1.0.0")).status).toBe(200);
     expect(await at("1.1.0")).toMatchObject({
       status: 403,
-      text: expect.stringContaining("demo@1.1.0 was published"),
+      text: expect.stringContaining("demo 1.1.0 out: it was published"),
     });
     expect((await at("1.2.0")).status).toBe(502);
   });
@@ -919,7 +920,9 @@ describe("Maven Central", () => {
     expect((await get(at("1.0"))).status).toBe(200);
     expect(await get(at("1.1"))).toMatchObject({
       status: 403,
-      text: expect.stringContaining("org.example:demo@1.1 was published"),
+      text: expect.stringContaining(
+        "org.example:demo 1.1 out: it was published",
+      ),
     });
     expect((await get(at("1.1", "pom"))).status).toBe(403);
     expect((await get(at("1.2"))).status).toBe(502);

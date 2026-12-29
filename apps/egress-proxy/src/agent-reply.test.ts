@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { agentError } from "@werft-ai/contracts/agent-error";
+import { toldHost } from "./agent-reply.ts";
 import { refuseRead } from "./intercept.ts";
+
+const readsOnly = (host: string) =>
+  agentError("ADDRESS_LOOK_AROUND", { fill: { host } });
 
 const WHOLE = [{ kind: "allow" as const, methods: null, pathPatterns: [] }];
 
@@ -29,12 +34,9 @@ describe("what a look-around run's refused call to GitHub is told", () => {
       expect(reply?.head).toBe(
         "content-type: application/json; charset=utf-8\r\n",
       );
-      const { message } = JSON.parse(reply?.message ?? "");
-      expect(message).toStartWith(
-        "egress denied: a look-around run reads GitHub only through its REST API",
-      );
-      expect(message).toContain("read with `gh api repos/OWNER/REPO/...`");
-      expect(message).toEndWith(`(${host}:443)`);
+      const { error, message } = JSON.parse(reply?.message ?? "");
+      expect(error).toEqual(agentError("GRAPHQL_LOOK_AROUND"));
+      expect(message).toBe(error.message);
       expect(reports).toEqual([
         {
           token: "trace",
@@ -47,21 +49,19 @@ describe("what a look-around run's refused call to GitHub is told", () => {
     },
   );
 
-  test("a REST write is told in JSON that the run only reads", () => {
+  test("a REST write is told that the run only reads, where GitHub's clients look", () => {
     const { reply } = refused("api.github.com", "/repos/acme/app/issues", true);
+    const error = readsOnly("api.github.com");
     expect(JSON.parse(reply?.message ?? "")).toEqual({
-      message:
-        "egress denied: a look-around run only reads, and method POST may write (api.github.com:443)",
+      message: error.message,
+      error,
     });
   });
 
-  test("another address is told in plain words, whatever its path is named", () => {
+  test("another address gets the error alone, whatever its path is named", () => {
     const { reply } = refused("api.example.com", "/graphql", true);
-    expect(reply).toEqual({
-      kind: "reply",
-      status: 403,
-      message:
-        "egress denied: a look-around run only reads, and method POST may write (api.example.com:443)",
+    expect(JSON.parse(reply?.message ?? "")).toEqual({
+      error: readsOnly("api.example.com"),
     });
   });
 
@@ -71,4 +71,23 @@ describe("what a look-around run's refused call to GitHub is told", () => {
       reports: [],
     });
   });
+});
+
+test("an address is named as a person writes it, and not at all where it is no address", () => {
+  const named = (host: string, port: number) => toldHost({ host, port });
+  expect([
+    named("api.example.com", 443),
+    named("api.example.com", 80),
+    named("api.example.com", 8443),
+    named("2001:db8::1", 443),
+    named("api.example.com", 0),
+    named("a\r\nb", 443),
+  ]).toEqual([
+    "api.example.com",
+    "api.example.com",
+    "api.example.com:8443",
+    "[2001:db8::1]",
+    "this address",
+    "this address",
+  ]);
 });

@@ -2,11 +2,13 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_SERVER,
+  GITHUB_MCP_TOOL_WRITES_AT_ONCE,
   type GitHubMcpTool,
   githubMcpTools,
   isRecord,
   withoutMergeTools,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import type {
   AuthorizationPolicy,
@@ -14,7 +16,6 @@ import type {
   SharedToolsRefusal,
 } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
-import { refusalOf } from "../refusal.ts";
 import { retiredTool } from "../retired-tools.ts";
 import {
   createToolDispatcher,
@@ -24,7 +25,6 @@ import {
   toolAnswer,
 } from "../tools/dispatch.ts";
 import { GITHUB_TOOL_HANDLERS } from "../tools/github-handlers.ts";
-import { refused } from "../tools/handler.ts";
 import {
   type SessionServices,
   sessionBoundAuthorization,
@@ -119,6 +119,8 @@ export function createGitHubMcpServer(deps: {
   services: SessionServices;
   /** The platform's policy, which a person's kept allow is judged on. */
   authorization: AuthorizationPolicy;
+  /** What an error's screens are linked under; null where it is not set. */
+  consoleOrigin: string | null;
   /** Where the exception behind an `internal_error` answer goes to be logged. */
   onInternalError?: (
     error: unknown,
@@ -134,6 +136,7 @@ export function createGitHubMcpServer(deps: {
     handlers: GITHUB_TOOL_HANDLERS,
     store: deps.store,
     authorization: deps.authorization,
+    consoleOrigin: deps.consoleOrigin,
     ...(deps.onJudgeError && { onJudgeError: deps.onJudgeError }),
     ...(deps.onInternalError && { onRecordError: deps.onInternalError }),
     services: (sessionId) =>
@@ -222,7 +225,16 @@ export function createGitHubMcpServer(deps: {
           requestId,
         });
       } catch {}
-      return answer(toolAnswer(refused(refusalOf(tool, "internal_error"))));
+      const writes = GITHUB_MCP_TOOL_WRITES_AT_ONCE[tool];
+      return answer(
+        toolAnswer({
+          error: agentError("INTERNAL_ERROR", {
+            next: writes ? "check_first" : "retry_later",
+            // The log line of the same fault names it.
+            id: requestId,
+          }),
+        }),
+      );
     };
     let channelRefusal: SharedToolsRefusal | null = null;
     let state: Awaited<ReturnType<typeof deps.store.sessionState>>;
@@ -260,14 +272,9 @@ export function createGitHubMcpServer(deps: {
     const instead = retiredTool(params.name);
     if (instead !== null) {
       return answer(
-        toolAnswer(
-          refused({
-            code: "tool_removed",
-            by: "platform",
-            retryable: false,
-            details: { instead },
-          }),
-        ),
+        toolAnswer({
+          error: agentError("TOOL_REMOVED", { fill: { instead } }),
+        }),
       );
     }
     const tool = servedTool(params.name);

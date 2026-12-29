@@ -9,6 +9,7 @@ import {
   FOLLOW_UP_TOOL,
   followUpToolArgsSchema,
 } from "@werft-ai/contracts/follow-ups";
+import { errorOf, expectWrong } from "../testing/agent-errors.ts";
 import { ConversationTools } from "./conversation-tools.ts";
 import {
   FOLLOW_UP_TOOL_INPUT_SCHEMA,
@@ -95,17 +96,20 @@ describe("the tool a conversation turn sets one more look with", () => {
   });
 
   test("one too soon says the earliest and leads repeated work to a routine; one another set says who can turn it off", () => {
-    const soon = followUpToolAnswer({
-      outcome: "refused",
-      reason: "too_soon",
-      earliest_local: "2026-12-27 09:00 (Asia/Tokyo)",
-    });
-    expect(soon.isError).toBe(true);
-    expect(soon.text).toContain("2026-12-27 09:00 (Asia/Tokyo)");
-    expect(soon.text).toContain("propose_routine");
+    const { message } = errorOf(
+      followUpToolAnswer({
+        outcome: "refused",
+        reason: "too_soon",
+        earliest_local: "2026-12-27 09:00 (Asia/Tokyo)",
+      }),
+    );
+    expect(message).toContain("2026-12-27 09:00 (Asia/Tokyo)");
+    expect(message).toContain("propose_routine");
     expect(
-      followUpToolAnswer({ outcome: "refused", reason: "set_by_another" }).text,
-    ).toContain("an owner can turn this one off");
+      errorOf(
+        followUpToolAnswer({ outcome: "refused", reason: "set_by_another" }),
+      ),
+    ).toMatchObject({ next: "ask_person", who: expect.any(String) });
   });
 
   test("hands back the note of the one it took the place of, as data", () => {
@@ -126,10 +130,7 @@ describe("the tool a conversation turn sets one more look with", () => {
     );
     expect(followUpToolArgsSchema.safeParse(SET).success).toBe(true);
     const bad = await call(FOLLOW_UP_TOOL, { ...SET, after_minutes: 0 });
-    expect(bad).toEqual({
-      text: "Not a valid set_follow_up call (after_minutes); call it again with what it takes.",
-      isError: true,
-    });
+    expectWrong(bad, "after_minutes");
     expect(calls).toEqual([]);
   });
 
@@ -151,32 +152,28 @@ describe("the tool a conversation turn sets one more look with", () => {
     });
     t.hold("key-1", turn);
     const lost = await call(FOLLOW_UP_TOOL, SET);
-    expect(lost.isError).toBe(true);
-    expect(lost.text).toContain("may not be done");
+    expect(errorOf(lost).code).toBe("call_unanswered");
   });
 
-  test("every refusal says why; one of a later control host still says to promise nothing", () => {
+  test("every refusal says why; one of a later control host says that it cannot be told", () => {
+    const told = (reason: string, latest_at?: string) =>
+      errorOf(
+        followUpToolAnswer({
+          outcome: "refused",
+          reason,
+          ...(latest_at === undefined ? {} : { latest_at }),
+        }),
+      );
     for (const reason of FOLLOW_UP_SET_REFUSAL_VALUES) {
-      const { text, isError } = followUpToolAnswer({
-        outcome: "refused",
-        reason,
-      });
-      expect([reason, isError]).toEqual([reason, true]);
-      expect(text).toStartWith(`Not set (${reason}): `);
+      expect([reason, told(reason).code]).not.toEqual([reason, "forbidden"]);
     }
-    expect(
-      followUpToolAnswer({
-        outcome: "refused",
-        reason: "too_far",
-        latest_at: DUE,
-      }).text,
-    ).toContain(DUE);
-    expect(
-      followUpToolAnswer({ outcome: "refused", reason: "a_later_reason" }),
-    ).toEqual({
-      text: "Not set (a_later_reason); do not say that you will come back.",
-      isError: true,
+    expect(told("too_far", DUE).message).toContain(DUE);
+    expect(told("a_later_reason")).toMatchObject({
+      code: "forbidden",
+      reason: "withheld",
     });
-    expect(followUpToolAnswer({ outcome: "turn_not_held" }).isError).toBe(true);
+    expect(errorOf(followUpToolAnswer({ outcome: "turn_not_held" })).code).toBe(
+      "turn_over",
+    );
   });
 });

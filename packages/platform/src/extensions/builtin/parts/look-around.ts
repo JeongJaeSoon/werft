@@ -12,6 +12,11 @@ import {
   TASK_INTERPRETATION_TEXT_MAX,
   type TaskProposalId,
 } from "@werft-ai/contracts";
+import {
+  type AgentError,
+  agentError,
+  wrongInputError,
+} from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import type { ConversationTaskDraft } from "../../../conversations/index.ts";
 import {
@@ -24,7 +29,12 @@ import {
   lookAroundTargetKey,
   lookAroundTargetVerdict,
 } from "../../../routines/index.ts";
-import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
+import {
+  errorResult,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  werftTool,
+} from "../part.ts";
 
 export const WERFT_PROPOSE_TASK_TOOL = "propose_task";
 
@@ -106,7 +116,7 @@ export const LOOK_AROUND_TARGETS_PER_CALL = 3;
 
 const text = z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX);
 const name = z.string().min(1).max(200);
-const OFFER_TOO_LONG = `Not proposed: \`offer\` is all the channel is shown, and it must say what you suggest and why in one or two sentences on one line, of at most ${PROPOSAL_BODY_MAX} characters. Move the rest to \`goal\` and call propose_task again.`;
+const OFFER_TOO_LONG = `it is all the channel is shown, one or two sentences on one line of at most ${PROPOSAL_BODY_MAX} characters. The rest goes in \`goal\``;
 
 const input = z.strictObject({
   source_id: z
@@ -198,18 +208,25 @@ const SKIPPED: Record<LookAroundProposalSkip, string> = {
     "Not proposed: this item was proposed before, and Werft could not read whether it changed since. Do not propose it again in this run; the next run looks again.",
 };
 
+const wrong = (field: string, message: string) =>
+  wrongInputError([{ path: [field], message }]);
 const REFUSED: Record<
   Extract<LookAroundProposalOutcome, { outcome: "refused" }>["reason"],
-  string
+  AgentError
 > = {
-  not_look_around:
-    "Refused: only a look-around routine's run may propose a task here.",
-  unknown_source:
-    "Refused: source_id is not one of this routine's places. Use an id the run lists.",
-  item_not_of_source:
-    "Refused: that kind of item is not found in that kind of place.",
-  item_gone:
-    "Refused: that post was deleted since. Do not propose it again in this run.",
+  not_look_around: agentError("LOOK_AROUND_ONLY"),
+  unknown_source: wrong(
+    "source_id",
+    "it is not one of this routine's places, whose ids the run lists",
+  ),
+  item_not_of_source: wrong(
+    "item",
+    "that kind of item is not found in that kind of place",
+  ),
+  item_gone: agentError("NOT_FOUND", {
+    next: "stop",
+    fill: { what: "post of that `ts`, which was deleted since," },
+  }),
 };
 
 const DESCRIPTION = [
@@ -319,10 +336,7 @@ export function lookAroundPart(deps: {
                   content: [{ type: "text", text: SKIPPED[outcome.reason] }],
                 };
               case "refused":
-                return {
-                  isError: true,
-                  content: [{ type: "text", text: REFUSED[outcome.reason] }],
-                };
+                return errorResult(REFUSED[outcome.reason]);
             }
           },
         }),
