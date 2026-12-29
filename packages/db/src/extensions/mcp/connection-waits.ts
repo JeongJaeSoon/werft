@@ -161,6 +161,30 @@ export async function endConnectionWait(
     );
 }
 
+/**
+ * Keeps that a person stopped the work of the session's waits, or of those
+ * `askedBy` asked for, taken up too. `goingOf` is the query of the ids of those
+ * that would have gone on, given which waits `w` the stop is of: read in the
+ * same statement, before the stop is kept. How many they were.
+ */
+export async function stopConnectionWaits(
+  tx: Database,
+  { sessionId, askedBy }: { sessionId: string; askedBy: string | null },
+  goingOf: (ofStop: SQL) => SQL,
+): Promise<number> {
+  const ofStop = (w: SQL) => sql`(${w}.session_id = ${sessionId}::uuid
+    AND ${w}.state IN ('waiting', 'going_on')
+    ${askedBy === null ? sql`` : sql`AND ${w}.requester_user_id = ${askedBy}::uuid`})`;
+  const rows = rowsOf<{ stopped: boolean }>(
+    await tx.execute(sql`
+      WITH going AS (${goingOf(ofStop(sql`w`))})
+      UPDATE mcp_connection_waits kept SET needs_person = 'stopped'
+      WHERE ${ofStop(sql`kept`)}
+      RETURNING kept.id IN (SELECT going.id FROM going) AS stopped`),
+  );
+  return rows.filter(({ stopped }) => stopped).length;
+}
+
 /** Ends those of work a person asked for in the workspace, taken up too. */
 export async function endConnectionWaitsOfPerson(
   tx: Database,
