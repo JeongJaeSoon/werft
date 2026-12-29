@@ -727,7 +727,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           ).toString()
         : settingsAgent !== undefined && deps.consoleOrigin !== null
           ? new URL(
-              `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "settings"}`,
+              `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "runtime"}`,
               deps.consoleOrigin,
             ).toString()
           : modelLink;

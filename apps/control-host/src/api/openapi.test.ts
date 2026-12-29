@@ -805,6 +805,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/egress-requests",
         "/v1/workspace/egress-requests/file",
         "/v1/agents/{id}/egress-requests/file",
+        "/v1/workspace/egress-log",
+        "/v1/agents/{id}/egress-log",
         "/v1/workspace/egress-denials",
         "/v1/agents/{id}/egress-denials",
         "/v1/agents/{id}/egress-allow-requests",

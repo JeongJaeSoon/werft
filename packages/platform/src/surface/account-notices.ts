@@ -25,7 +25,7 @@ export const connectPathOf = (
 ) =>
   ({
     own: "/account#linked-accounts",
-    agent: `/agents/${agentId}?tab=connect#con-mcp`,
+    agent: `/agents/${agentId}?tab=mcp`,
     workspace: "/settings/workspace/mcp-servers",
   })[account];
 

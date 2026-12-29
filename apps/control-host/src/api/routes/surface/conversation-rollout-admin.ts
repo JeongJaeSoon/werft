@@ -28,7 +28,7 @@ const refused = (
   );
 
 /**
- * An agent's conversation switch on its Slack tab. Whoever reads the agent's
+ * An agent's conversation switch on its Slack page. Whoever reads the agent's
  * settings sees it; only workspace owners change it.
  */
 export function createConversationRolloutAdmin(

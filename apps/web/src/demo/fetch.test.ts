@@ -97,6 +97,38 @@ describe("demo fetch", () => {
     });
   });
 
+  test("a recorded access log is narrowed to the result, agent and address asked for", async () => {
+    const line = (host: string, result: string, agent_id: string | null) => ({
+      host,
+      port: 443,
+      result,
+      agent_id,
+    });
+    const items = [
+      line("api.example.com", "reached", "a"),
+      line("api.example.com", "denied", "b"),
+      line("docs.example.com", "denied", null),
+    ];
+    const path = "/v1/workspace/egress-log";
+    const demo = createDemoFetch({
+      recorded_at: RECORDED,
+      responses: {
+        [path]: { status: 200, json: { items, next_cursor: null } },
+      },
+    });
+    const hosts = async (query: string) => {
+      const answer = await demo(`https://demo.example.test${path}${query}`);
+      return ((await answer.json()) as { items: typeof items }).items.map(
+        (item) => items.findIndex((kept) => Bun.deepEquals(kept, item)),
+      );
+    };
+
+    expect(await hosts("?limit=50&from=2026-12-01")).toEqual([0, 1, 2]);
+    expect(await hosts("?result=denied")).toEqual([1, 2]);
+    expect(await hosts("?agent_id=a")).toEqual([0]);
+    expect(await hosts("?q=DOCS")).toEqual([2]);
+  });
+
   test("timestamps move forward by the time since the recording", async () => {
     const demoFetch = createDemoFetch(fixtures, {
       now: at(Date.parse(RECORDED) + 10 * DAY),

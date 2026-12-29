@@ -2,10 +2,10 @@ import type { AdvisoryList } from "@werft-ai/system/package-advisories";
 import {
   failedBeforeRequest,
   type UpstreamBody,
-  upstreamExchange,
   wroteNothing,
 } from "@werft-ai/system/upstream-http";
 import type { Server } from "bun";
+import type { AccessCounts } from "./access-report.ts";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { metered, tracked } from "./answer-body.ts";
@@ -57,7 +57,7 @@ import {
 import {
   askedAtConnection,
   createDialing,
-  type Dialable,
+  createSend,
   RefusedAtConnection,
   UnrenewedAtConnection,
 } from "./credential-dial.ts";
@@ -65,6 +65,7 @@ import {
   AUTHORIZER_ADDRESS_MEMORY_MS,
   type Authorized,
   addressMemory,
+  countedAs,
   deniedNow,
   EGRESS_FEATURES,
   type EgressGrant,
@@ -339,6 +340,8 @@ export type CredentialProxyOptions = {
     token: string,
     attemptId: string | null,
   ) => Promise<DefaultBranchVersions | null>;
+  /** Counts what the repository and packages routes carry; nothing when absent. */
+  access?: AccessCounts;
   /** Where the end of each model call that went out is reported; nowhere when absent. */
   reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
@@ -568,6 +571,11 @@ export function startCredentialProxy(
       logger.error("Egress authorizer answered something unusable", {});
       return { kind: "refused", status: 503 };
     }
+    const counted = countedAs(granted);
+    const { access } = options;
+    if (counted !== null && access !== undefined) {
+      grant.count = (at) => access.open({ token, ...counted, ...at });
+    }
     return { kind: "granted", grant };
   }
 
@@ -583,33 +591,7 @@ export function startCredentialProxy(
       retryLater,
     });
 
-  function send(
-    upstream: URL,
-    at: Dialable,
-    exchange: Parameters<typeof upstreamExchange>[1],
-    connectTimeoutMs?: number,
-    // Asked once the connection stands, before the request is written.
-    beforeRequest?: () => Promise<void>,
-  ): Promise<Response> {
-    return upstreamExchange(
-      {
-        address: at.address,
-        port: at.port,
-        ...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs }),
-        ...(beforeRequest === undefined ? {} : { beforeRequest }),
-        tls:
-          upstream.protocol === "https:"
-            ? {
-                serverName: at.host,
-                ...(options.upstreamCa === undefined
-                  ? {}
-                  : { ca: options.upstreamCa }),
-              }
-            : null,
-      },
-      exchange,
-    );
-  }
+  const send = createSend(options.upstreamCa);
   const { followRedirects, lfsObject } = createRedirects({
     dialable,
     logger,
@@ -869,6 +851,7 @@ export function startCredentialProxy(
       since?.sending?.(true);
       written = true;
       response = await send(
+        grant,
         upstream,
         at,
         call,

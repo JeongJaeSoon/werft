@@ -245,7 +245,7 @@ describe("연동 › Slack의 Slack 알림을 받는 주소", () => {
         .map((row) => row.textContent),
     ).toEqual([
       "Release notes보냄",
-      "Triage보냄Slack이 새 권한도 함께 받았습니다. 에이전트의 Slack 탭에서 앱을 다시 설치하세요.",
+      "Triage보냄Slack이 새 권한도 함께 받았습니다. 에이전트의 Slack 화면에서 앱을 다시 설치하세요.",
     ]);
     expect(
       within(area).queryByRole("button", {

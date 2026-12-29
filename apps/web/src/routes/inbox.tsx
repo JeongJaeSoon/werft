@@ -908,7 +908,7 @@ const dockerTarget = (agentId: string) =>
   ({
     to: "/agents/$id",
     params: { id: agentId },
-    search: { tab: "settings" },
+    search: { tab: "runtime" },
   }) as const;
 
 /** A row's quiet second line: its parts with a dot between two that are shown. */
@@ -969,8 +969,7 @@ const connectTarget = (
     ? ({
         to: "/agents/$id",
         params: { id: agentId },
-        search: { tab: "connect" },
-        hash: "con-mcp",
+        search: { tab: "mcp" },
       } as const)
     : account === "workspace"
       ? ({ to: "/settings/workspace/mcp-servers" } as const)

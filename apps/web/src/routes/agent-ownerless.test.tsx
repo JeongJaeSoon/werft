@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AuthMeResponse } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentMenu } from "../test-support/agent-menu.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -98,11 +99,7 @@ describe("관리자 없는 에이전트: 상세", () => {
     ).toBeDefined();
     expect(screen.queryByText(/막힙니다|2026\. 11\. 15\./)).toBeNull();
     await user.click(screen.getByRole("button", { name: "관리자 지정하기" }));
-    await waitFor(() =>
-      expect(
-        screen.getByRole("tab", { name: "권한" }).getAttribute("aria-selected"),
-      ).toBe("true"),
-    );
+    await waitFor(() => expect(agentMenu(screen).open()).toBe("사람과 권한"));
     expect(history.location.search).toContain("tab=permissions");
   });
 
@@ -170,7 +167,7 @@ describe("관리자 없는 에이전트: 상세", () => {
       ...server.routes,
       ...departed(0),
     });
-    await screen.findByRole("tab", { name: "권한" });
+    await agentMenu(screen).ready();
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === departedPath)).toBe(true),
     );
