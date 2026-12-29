@@ -29,7 +29,7 @@ The tabs at the top narrow the list to one state: **Waiting for an answer**, **I
 
 Werft keeps a copy of each message you send, and the cost comes out of that agent's monthly budget. A message waits its turn behind earlier ones. After 10 seconds of waiting you see "Working through earlier requests. It will answer shortly.", and while the agent tries again, "Trying again."
 
-**Answering** stays under your message until the agent replies. If it decides not to, you see "Chose not to answer."; if it opened a task session, "Handed this to a task." If it could not answer, for example because the budget ran out or an error occurred, the reason is shown. When nothing is free to run the agent for 2 minutes, the message ends with a note that it cannot answer right now. The full waiting and retry rules are in [Approvals and answers](/integrations/slack#approvals-and-answers).
+**Answering** stays under your message until the agent replies. If it decides not to, you see "Chose not to answer."; if it opened a task session, "Handed this to a task." If it could not answer, for example because the budget ran out or an error occurred, the reason is shown. When nothing is free to run the agent for 2 minutes, the message ends with a note that it cannot answer right now. The full waiting and retry rules are in [Task reports](/integrations/slack#task-reports).
 
 ### Handing off to a task session
 
@@ -59,7 +59,7 @@ On an installation with no response server, an agent may not take conversations 
 
 ## Use alongside Slack DMs
 
-If you have linked a Slack account, messages you send from the web are posted to your Slack DM with the agent app as `name (Web console)`, and the agent's replies go to the same thread. Without a linked account, the message box shows **Link a Slack account**. Other cases where nothing is posted to Slack are listed in [Approvals and answers](/integrations/slack#approvals-and-answers).
+If you have linked a Slack account, messages you send from the web are posted to your Slack DM with the agent app as `name (Web console)`, and the agent's replies go to the same thread. Without a linked account, the message box shows **Link a Slack account**. Other cases where nothing is posted to Slack are listed in [Task reports](/integrations/slack#task-reports).
 
 A message whose Slack delivery cannot be confirmed is never sent again automatically. If you see "Could not confirm it reached Slack", click **Send to Slack again**.
 
