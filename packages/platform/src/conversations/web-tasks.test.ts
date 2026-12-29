@@ -6,6 +6,7 @@ import {
   callerFor,
 } from "../access-control/index.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
+import type { AnswerHeld } from "./ports/talk-fold-store.ts";
 import { type TalkTold, THREAD_SOURCES } from "./talk-told.ts";
 import type { WebTaskDrafted } from "./web-task-drafts.ts";
 import {
@@ -54,6 +55,8 @@ function stage(options: {
   readsItsMemory?: boolean;
   standing?: Standing;
   told?: TalkTold | null;
+  /** What each answer of the talk before it held. */
+  said?: readonly AnswerHeld[];
   opens?: boolean;
 }) {
   const asked: unknown[] = [];
@@ -135,7 +138,7 @@ function stage(options: {
         talkBefore: async () => ({
           text: "the talk before",
           sources: [],
-          said: [],
+          said: options.said ?? [],
         }),
         talk: {
           told: async () => (options.told === undefined ? TOLD : options.told),
@@ -213,6 +216,19 @@ describe("work the talk opens", () => {
     expect(body.message).toContain("Fix it.");
     expect(staysPrivate).toBe(true);
   });
+
+  test.each<[string, AnswerHeld, true | undefined]>([
+    ["held the notes", { sources: [], notes: true }, true],
+    ["held a post it does not name", { sources: posts(2), notes: false }, true],
+    ["held what it names", { sources: posts(1), notes: false }, undefined],
+  ])(
+    "[보안] is its person's own by what an answer in the talk before it %s",
+    async (_, held, own) => {
+      const { body, staysPrivate } = await first({ said: [held] });
+      expect(body.message).toContain("the talk before");
+      expect(staysPrivate).toBe(own);
+    },
+  );
 
   const sources = (over: Partial<TalkTold["sources"]>) => ({
     ...TOLD,

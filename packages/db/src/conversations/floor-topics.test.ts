@@ -167,8 +167,10 @@ describe("the answer to a message of the talk", () => {
       [dm.conversationId],
     );
     await dm.link();
-    const { turnId } = await dm.writeInSlack("and now from Slack");
+    await dm.writeInSlack("and now from Slack");
+    const { receipt, turnId } = await dm.writeOnWeb("and here");
     await dm.decided(turnId, "Here.");
+    await dm.mirrored(receipt.inputId);
     expect(await world.replies.post(turnId)).toBe("enqueued");
     expect(await answers(dm)).toMatchObject([{ thread_ts: "" }]);
   });

@@ -110,6 +110,12 @@ describe("what a web turn decided is done once, whichever Slack role ended it", 
       threads: 1,
     });
     expect(await pass(dm)).toMatchObject({ spawned: 0, failed: 0 });
+    const due = await createPostgresMentionTurnStatuses(db).due(
+      100,
+      60_000,
+      new Date(),
+    );
+    expect(due.map((turn) => turn.turnId)).not.toContain(turnId);
   });
 
   test("a message for a thread reaches it", async () => {

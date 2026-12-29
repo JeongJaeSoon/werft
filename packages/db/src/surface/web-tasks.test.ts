@@ -272,6 +272,19 @@ describe("work a web message of the talk asks for", () => {
     });
   });
 
+  test("[보안] is not opened from a talk that is another person's", async () => {
+    const dm = await world.person({ linked: false });
+    const other = await world.person({ linked: false });
+    const { turnId } = await dm.writeOnWeb("look into it");
+    await dm.askedForWork(turnId);
+    await client.query(
+      "UPDATE conversation_turns SET requester_id = $2 WHERE id = $1",
+      [turnId, other.userId],
+    );
+    expect(await effects(dm).spawn(turnId)).toBe("none");
+    expect(await threadsOf(dm)).toEqual([]);
+  });
+
   test("[보안] is not opened for someone who may no longer ask it", async () => {
     const dm = await world.person();
     const { turnId } = await dm.writeOnWeb("look into it");
