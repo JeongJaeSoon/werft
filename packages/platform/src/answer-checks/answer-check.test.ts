@@ -273,8 +273,8 @@ describe("a check that cannot be made", () => {
         outcome: "refused",
         rootKind: "none",
         accountId: null,
-        by: "agent",
-      } as ConversationCallResult<never>,
+        by: "budget",
+      },
     ]);
     expect(finished).toEqual(none("no_budget"));
     expect(asked).toMatchObject([

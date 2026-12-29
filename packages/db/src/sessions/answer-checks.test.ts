@@ -155,6 +155,14 @@ test("a turn that made a tool call is taken once, with what its agent was asked,
   expect(await claim(it)).toBeNull();
 });
 
+test("a deleted message that went along with the turn is left out of what was asked", async () => {
+  const it = await world();
+  await turn(it, 1, { takenAlongBy: 2, ...FROM_SLACK }, []);
+  await turn(it, 2);
+  await deleteMessage(it);
+  expect((await taken(it)).asked).toEqual(["request 2"]);
+});
+
 test("of a very long turn the newest events are read, and the tool calls before them counted", async () => {
   const it = await world();
   const calls = Array.from({ length: 250 }, () => TOOL_CALL).flat();
