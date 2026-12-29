@@ -5129,7 +5129,7 @@ describe("편집 중 다른 곳의 저장", () => {
         : screen.findByText(/^모델 목록을 불러오지 못해/));
       expect(judge.value).toBe(judgment_model);
       expect(
-        screen.queryAllByText(/^이 판단 모델은 연결의 모델 목록에 없어/),
+        screen.queryAllByText(/^이 판단 모델은 이 연결에서 쓸 수 없어/),
       ).toHaveLength(warned);
     });
   }
@@ -5178,7 +5178,42 @@ describe("편집 중 다른 곳의 저장", () => {
     ]);
   });
 
-  test("카탈로그에 없는 카드 모델은 '카탈로그에 없음'으로 남고, 손대지 않으면 그대로 저장한다", async () => {
+  test.each([
+    [
+      "ko",
+      "claude-legacy-4 · 쓸 수 없음",
+      "이 모델은 이 연결에서 쓸 수 없어 새 세션을 시작하지 못합니다. 다른 모델을 고르세요.",
+      "이 판단 모델은 이 연결에서 쓸 수 없어 판단하지 못합니다. 다른 모델을 고르거나 위의 모델과 같게 하세요.",
+    ],
+    [
+      "en",
+      "claude-legacy-4 · not available",
+      "This connection doesn't offer this model, so new sessions can't start. Choose another model.",
+      "This connection doesn't offer this judgment model, so no judgment runs. Choose another model, or use the same one as above.",
+    ],
+    [
+      "ja",
+      "claude-legacy-4 · 利用不可",
+      "この接続ではこのモデルを使えないため、新しいセッションを開始できません。別のモデルを選んでください。",
+      "この接続ではこの判断モデルを使えないため、判断は実行されません。別のモデルを選ぶか、上のモデルと同じにしてください。",
+    ],
+  ] as const)(
+    "연결에 없는 모델 둘은 무엇이 안 되고 무엇을 할지 말한다: %s",
+    async (locale, option, model, judgment) => {
+      const legacy = "claude-legacy-4";
+      const server = agentServer({
+        card: { ...CARD, model: legacy, judgment_model: legacy },
+      });
+      await saveSettings(server);
+      renderAt(CARD_TAB, { ...meOk, ...server.routes }, locale);
+      for (const sentence of [model, judgment]) {
+        const row = (await screen.findByText(sentence)).closest("li");
+        expect(row?.textContent).toContain(option);
+      }
+    },
+  );
+
+  test("연결에 없는 카드 모델은 그대로 남고, 손대지 않으면 그대로 저장한다", async () => {
     const server = agentServer();
     const legacy = (body: ReturnType<typeof server.detail>) => ({
       ...body,
@@ -5206,10 +5241,9 @@ describe("편집 중 다른 곳의 저장", () => {
     const model = (await screen.findByLabelText("모델")) as HTMLSelectElement;
     await waitFor(() =>
       expect(model.selectedOptions[0]?.textContent).toBe(
-        "claude-legacy-4 · 카탈로그에 없음",
+        "claude-legacy-4 · 쓸 수 없음",
       ),
     );
-    expect(model.closest("li")?.textContent).toContain("카탈로그에 없어");
     await pickLanguage(user, "en");
     await screen.findByText(/저장했습니다/);
     const patch = api.calls.find((c) => c.method === "PATCH");
