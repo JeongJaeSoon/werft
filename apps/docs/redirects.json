@@ -1496,5 +1496,27 @@
       "/autonomy/waiting-and-handoffs#follow-ups": ["follow-ups"],
       "/autonomy/waiting-and-handoffs#reminder-ends": ["reminder-ends"]
     }
+  },
+  "/agents/network-access": {
+    "anchors": {
+      "/agents/web-reading#outbound-ways": ["outbound-ways"],
+      "/agents/web-reading#webfetch": ["webfetch"],
+      "/agents/web-reading#public-web-read": ["public-web-read"],
+      "/agents/web-reading#package-registries": ["package-registries"],
+      "/agents/web-reading#web-search": ["web-search"],
+      "/agents/web-reading#web-search-domains": ["web-search-domains"],
+      "/agents/secrets#api-connections": ["api-connections"],
+      "/agents/secrets#secrets-screen": ["secrets-screen"],
+      "/agents/secrets#secret-methods": ["secret-methods"],
+      "/agents/secrets#api-connections-api": ["api-connections-api"],
+      "/agents/secrets#same-env-name": [
+        "같은-환경-변수-이름",
+        "same-environment-variable-name",
+        "同じ環境変数名"
+      ],
+      "/agents/secrets#api-connection-addresses": ["api-connection-addresses"],
+      "/agents/secrets#api-connection-requests": ["api-connection-requests"],
+      "/agents/secrets#secret-requests": ["secret-requests"]
+    }
   }
 }

@@ -105,7 +105,7 @@ The values below stay unredacted. Treat the bucket, the database, the workspace 
 
 - **The engine transcript stays unredacted under `transcripts/` in the bucket** (D9). On a default installation, where session cleanup is off, the latest transcript stays.
 - **The content of `.gitignore` files the agent read also stays in that transcript, as tool results** (D9).
-- **A key that came in through chat is redacted in events and logs but stays in the originals.** A credential pasted into input also shows unchanged on screen and in the public API (D1, D9). Have people register keys as [secrets](/agents/network-access#api-connections) instead of pasting them into chat, and replace any key that was pasted.
+- **A key that came in through chat is redacted in events and logs but stays in the originals.** A credential pasted into input also shows unchanged on screen and in the public API (D1, D9). Have people register keys as [secrets](/agents/secrets#api-connections) instead of pasting them into chat, and replace any key that was pasted.
 - **A credential pasted into a web DM stays as is until that conversation is deleted** (D14). An owner deletes it, from [hidden conversations](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제).
 - **A key of unknown shape is redacted nowhere.** If it is neither a secret Werft gave that run nor a known secret shape, it stays as is.
 - **`.gitignore` files do not go into checkpoints, but stay in the working folder and on the volume (D12).** The worker ends after its idle time (`120` seconds by default) and lives longer while a background program runs. Until then the next turn reads those files, and when a session that comes back uses its working folder as it is, the next worker's turns read them too.

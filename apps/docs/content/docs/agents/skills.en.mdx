@@ -72,7 +72,7 @@ Skill scripts use the Python packages, system packages and commands in the sessi
 
 The list comes from workers as they take sessions, so it is empty until a session has run. With several images, the one first reported most recently is at the top, marked **latest**. Images are told apart by the first 12 characters of their list digest.
 
-An agent with [public package downloads](/agents/network-access#package-registries) on can fetch more packages in a session with `npm`, `pip` and `go`. No checkpoint includes them, so another worker that takes the session over has to fetch them again. System packages cannot be installed from inside a session.
+An agent with [public package downloads](/agents/web-reading#package-registries) on can fetch more packages in a session with `npm`, `pip` and `go`. No checkpoint includes them, so another worker that takes the session over has to fetch them again. System packages cannot be installed from inside a session.
 
 The automatic check of a repository skill looks at whether the modules that Python scripts under `scripts/` import are in the image of the latest session. Those that are not are reported as **Modules missing from the runtime**. If the image has not reported its modules yet, or a script has a string that never closes, the check says it did not judge them. Neither notice blocks approval.
 

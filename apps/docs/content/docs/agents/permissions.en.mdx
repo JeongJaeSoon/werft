@@ -13,7 +13,7 @@ Agent permissions work in three layers:
 
 ## Tools
 
-Saved settings pin every built-in tool of their connection's runtime (`effective_tools.tools` in the API response). The only built-in tool you can turn off on its own is web search (WebSearch) ([Web search](/agents/network-access#web-search)). Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
+Saved settings pin every built-in tool of their connection's runtime (`effective_tools.tools` in the API response). The only built-in tool you can turn off on its own is web search (WebSearch) ([Web search](/agents/web-reading#web-search)). Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
 
 Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent manager can block additional tools for that agent on its **MCP servers** page. In a card's `tool_policy`, the default for MCP tools is `ask`.
 
@@ -322,7 +322,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 ## Keys for external services
 
-An agent card holds no keys. Manage keys for external APIs under [API connections](/agents/network-access#api-connections), and sign-ins for remote MCP servers under [workspace MCP servers](#workspace-mcp-servers).
+An agent card holds no keys. Manage keys for external APIs under [API connections](/agents/secrets#api-connections), and sign-ins for remote MCP servers under [workspace MCP servers](#workspace-mcp-servers).
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
