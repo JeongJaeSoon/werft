@@ -14,6 +14,7 @@ import {
   createPostgresSessionFleet,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
+  createPostgresSlackHomePlaces,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -80,8 +81,7 @@ const deleted = (ts: string) =>
 const TOOL = { file_path: "/w/out/of-it.md", content: "KEPT" };
 const QUESTION = {
   question_id: "q",
-  question: "SAID in words?",
-  header: "h",
+  prompt: "SAID in words?",
   multi_select: false,
   options: [],
   allow_free_text: true,
@@ -136,6 +136,26 @@ async function asked(
   return id;
 }
 
+/** The session does work handed on for a message none of its turns names. */
+const HANDED_FOR = "1792800000.000900";
+const handedOn = () =>
+  lay(sql`
+    INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+      receiver_agent_id, conversation_id, giver_topic_id, giver_turn_id,
+      giver_source_ts, send_key, asked_by_user_id, person_wrote_at, state,
+      receiver_session_id, opened_at)
+    VALUES (${randomUUID()}::uuid, ${stage.workspaceId}::uuid,
+      ${randomUUID()}::uuid, ${randomUUID()}::uuid,
+      ${stage.conversationId}::uuid, ${stage.topicId}::uuid,
+      ${randomUUID()}::uuid, ${HANDED_FOR}, 'k', ${stage.userId}::uuid, now(),
+      'working', ${sessionId}::uuid, now())`);
+
+/** What the Home tab's button opens. */
+const atHome = async (requestId: string) =>
+  JSON.stringify(
+    await createPostgresSlackHomePlaces(db).askedOf({ sessionId, requestId }),
+  );
+
 const requests = () => createPostgresPendingRequests(db);
 /** Everything people read of the session's requests that are over. */
 const read = async (ids: readonly string[]) => {
@@ -156,6 +176,7 @@ const read = async (ids: readonly string[]) => {
         ids.map((id) => requests().displayOf(owner, sessionId, id)),
       ),
     ),
+    home: (await Promise.all(ids.map(atHome))).join(),
     cards: JSON.stringify(
       await Promise.all(
         ids.map((id) =>
@@ -186,7 +207,7 @@ test.each([
     ];
     const before = await read(ids);
     for (const said of Object.values(before)) expect(said).toContain("KEPT");
-    for (const said of [before.events, before.settled]) {
+    for (const said of [before.events, before.settled, before.home]) {
       expect(said).toContain("SAID");
     }
 
@@ -196,7 +217,7 @@ test.each([
       expect(said).not.toContain("KEPT");
       expect(said).not.toContain("of-it.md");
     }
-    for (const said of [after.events, after.settled]) {
+    for (const said of [after.events, after.settled, after.home]) {
       expect(said).toContain("SAID");
     }
     // Which tool it was, and how it ended.
@@ -213,24 +234,16 @@ test.each([
 test("[보안] of another request's turn, its approval stays as it was", async () => {
   const id = await asked(1, "permission", "answered");
   await deleted(SECOND_TS);
-  const { events, settled, shown } = await read([id]);
-  for (const said of [events, settled, shown]) expect(said).toContain("KEPT");
+  const { events, settled, shown, home } = await read([id]);
+  for (const said of [events, settled, shown, home]) {
+    expect(said).toContain("KEPT");
+  }
 });
 
 test("one still open in work handed on shows what it asks, until it is over", async () => {
   const id = await asked(3, "permission", "open");
   // No turn of this session names the message: its deletion stops nothing.
-  const askedAt = "1792800000.000900";
-  await lay(sql`
-    INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
-      receiver_agent_id, conversation_id, giver_topic_id, giver_turn_id,
-      giver_source_ts, send_key, asked_by_user_id, person_wrote_at, state,
-      receiver_session_id, opened_at)
-    VALUES (${randomUUID()}::uuid, ${stage.workspaceId}::uuid,
-      ${randomUUID()}::uuid, ${randomUUID()}::uuid,
-      ${stage.conversationId}::uuid, ${stage.topicId}::uuid,
-      ${randomUUID()}::uuid, ${askedAt}, 'k', ${stage.userId}::uuid, now(),
-      'working', ${sessionId}::uuid, now())`);
+  await handedOn();
   const open = async () => ({
     listed: (await requests().listOpen(stage.workspaceId, sessionId))?.map(
       (request) => request.request_id,
@@ -239,7 +252,7 @@ test("one still open in work handed on shows what it asks, until it is over", as
       ?.state,
   });
   expect(await open()).toEqual({ listed: [id], state: "open" });
-  await deleted(askedAt);
+  await deleted(HANDED_FOR);
   // Hidden, the turn would wait for an answer nobody could give.
   expect(await open()).toEqual({ listed: [id], state: "open" });
   expect(
@@ -247,11 +260,15 @@ test("one still open in work handed on shows what it asks, until it is over", as
       await requests().displayOf(stage.workspaceId, sessionId, id),
     ),
   ).toContain("KEPT");
+  expect(await atHome(id)).toContain("KEPT");
   await lay(sql`
     UPDATE pending_requests SET answer = '{"decision":"allow"}',
       answered_at = now(), resolved_at = now()
     WHERE request_id = ${id}`);
-  expect((await read([id])).shown).not.toContain("KEPT");
+  const { shown, home } = await read([id]);
+  expect(shown).not.toContain("KEPT");
+  expect(home).not.toContain("KEPT");
+  expect(home).toContain("Write");
 });
 
 test("one whose session takes no answer any more is open nowhere", async () => {
@@ -300,21 +317,34 @@ test("one whose session takes no answer any more is open nowhere", async () => {
   );
 });
 
+/** The receipt of a push refused in the turn, as it reads each time. */
+async function receipt(turn: string | null) {
+  const id = randomUUID();
+  await lay(sql`
+    INSERT INTO receipts (id, owner_id, operation, target_ref, status, result)
+    VALUES (${id}::uuid, ${stage.workspaceId}, 'push', ${JSON.stringify({
+      session_id: sessionId,
+      turn_id: turn,
+      request_id: null,
+    })}::jsonb, 'failed',
+      '{"refusal":"x","files":["src/of-it.ts:3"]}'::jsonb)`);
+  return async () =>
+    (await createPostgresSessionReader(db).getReceipt(stage.workspaceId, id))
+      ?.result;
+}
+
+test("[보안] nor does that of work handed on for a deleted message", async () => {
+  await handedOn();
+  const [first, untold] = [await receipt("1"), await receipt(null)];
+  const both = () => Promise.all([first(), untold()]);
+  const whole = { refusal: "x", files: ["src/of-it.ts:3"] };
+  expect(await both()).toEqual([whole, whole]);
+  await deleted(HANDED_FOR);
+  const bare = { refusal: "x", files: [] };
+  expect(await both()).toEqual([bare, bare]);
+});
+
 test("[보안] the receipt of a refused push names no file of such a turn", async () => {
-  const receipt = async (turn: string | null) => {
-    const id = randomUUID();
-    await lay(sql`
-      INSERT INTO receipts (id, owner_id, operation, target_ref, status, result)
-      VALUES (${id}::uuid, ${stage.workspaceId}, 'push', ${JSON.stringify({
-        session_id: sessionId,
-        turn_id: turn,
-        request_id: null,
-      })}::jsonb, 'failed',
-        '{"refusal":"x","files":["src/of-it.ts:3"]}'::jsonb)`);
-    return async () =>
-      (await createPostgresSessionReader(db).getReceipt(stage.workspaceId, id))
-        ?.result;
-  };
   const [first, third, untold] = [
     await receipt("1"),
     await receipt("3"),

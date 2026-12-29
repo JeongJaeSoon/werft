@@ -53,7 +53,11 @@ type Origin = {
 export type SessionRequests = {
   id: string;
   workspaceId: string | null;
-  turns: readonly (TurnLink & { places: readonly Place[] })[];
+  turns: readonly (TurnLink & {
+    places: readonly Place[];
+    /** Its sources say in full that nothing asked or read before came along. */
+    alone: boolean;
+  })[];
   /**
    * Its content is purged, and it may have been asked in Slack: by which
    * messages, only what is kept of them elsewhere says.
@@ -102,6 +106,8 @@ const turnsOf = async (db: Database, sessionId: string) =>
           OR EXISTS (SELECT 1 FROM ${directKeys} WHERE i.turn_id = t.id
             OR (NOT was.read AND i.id IS NOT NULL AND i.turn_id IS NULL
               AND t.slack_message IS NULL))) AS known,
+        coalesce(t.sources->'inherited' = '[]'::jsonb
+          AND t.sources->'overflow' IS NULL, false) AS alone,
         array_remove(ARRAY(
           SELECT ${placeOf(
             sql`(t.slack_message->>'team_id')`,
@@ -322,9 +328,14 @@ export function judgeTurns(
   ) {
     return { all: "session_request", turns: new Set() };
   }
-  // The messages it was handed on for may be named on its own turns too.
+  // The messages it was handed on for may be named on its own turns too, the
+  // first of which took the giver's sources over. What came along there tells
+  // no request from a message only read, so it has to be none.
+  const [first] = session.turns;
   const named =
-    (session.turns[0]?.places.length ?? 0) > 0 &&
+    first !== undefined &&
+    first.places.length > 0 &&
+    first.alone &&
     session.turns.every(({ known, places }) => known || places.length > 0);
   if (
     !told &&

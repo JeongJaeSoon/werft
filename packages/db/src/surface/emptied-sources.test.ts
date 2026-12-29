@@ -117,7 +117,7 @@ const checkpoint = (
 const turnOf = (
   id: string,
   sequence: number,
-  channel: string,
+  channel: string | null,
   sources: object | null = null,
 ) =>
   lay(sql`
@@ -358,6 +358,116 @@ test("[보안] work handed on twice, after both before it are emptied", async ()
 test("[보안] and where nothing was written down as the first was", async () => {
   const [first, second, third] = await handedTwice();
   await emptied(first);
+  expect(await why(third, "a.md")).toBe("source_emptied");
+  await gone(second);
+  expect(await why(third, "a.md")).toBe("source_emptied");
+});
+
+test("[보안] work an emptied session handed on opens only where its first turn says that nothing came along", async () => {
+  const giver = await asked();
+  const direct = [slackPlaceAt(SECOND_TS)];
+  const inherited = [slackPlaceAt(FIRST_TS)];
+  const receiver = async (
+    sources: object | null,
+    later?: [channel: string | null, sources: object | null],
+  ) => {
+    const id = await sessionLike(giver);
+    await turnOf(id, 1, "api", sources);
+    if (later !== undefined) await turnOf(id, 2, ...later);
+    await handed(giver, 2, id);
+    return id;
+  };
+  const alone = await receiver({ direct, inherited: [] }, [
+    "api",
+    { direct: [slackPlaceAt(THIRD_TS)], inherited: direct },
+  ]);
+  const cameAlong = await receiver({ direct, inherited });
+  const cutShort = await receiver({ direct, inherited: [], overflow: true });
+  const unknownLater = await receiver({ direct, inherited: [] }, [null, null]);
+  // Its input's row is gone, and with it where the message was.
+  const unplaced = await receiver({
+    direct: [{ input_id: randomUUID() }],
+    inherited: [],
+  });
+  // From before a turn's sources were stored.
+  const unsaid = await receiver(null);
+  await lay(sql`
+    UPDATE turns SET slack_message = (SELECT slack_message FROM turns
+      WHERE session_id = ${giver}::uuid AND sequence = 2)
+    WHERE session_id = ${unsaid}::uuid`);
+  const others = [cameAlong, cutShort, unknownLater, unplaced, unsaid];
+  const all = () => Promise.all(others.map((id) => why(id, "a.md")));
+  expect(await why(alone, "a.md")).toBeNull();
+  expect(await all()).toEqual(Array(5).fill(null));
+  await emptied(giver);
+  expect(await why(alone, "a.md")).toBeNull();
+  expect(await all()).toEqual(Array(5).fill("source_emptied"));
+  await deleted(FIRST_TS);
+  expect(await why(alone, "a.md")).toBeNull();
+  expect(await all()).toEqual(Array(5).fill("source_emptied"));
+});
+
+test.each(["checkpoints", "sources"])(
+  "[보안] a session whose %s alone are emptied yet counts as emptied to its copy",
+  async (part) => {
+    const source = await asked();
+    await checkpoint(source, 0, 1, null);
+    await lay(sql`UPDATE sessions SET checkpoint_revision = 0
+      WHERE id = ${source}::uuid`);
+    const copy = await sessionLike(source, { id: source, revision: 0 });
+    await checkpoint(copy, 1, null, null);
+    await seedSessionCleanup(db, {
+      sessionId: source,
+      workspaceId: stage.workspaceId,
+      state: "purging",
+    });
+    const brought = () => why(copy, "a.md", at(copy, BROUGHT));
+    expect(await brought()).toBeNull();
+    await lay(
+      part === "checkpoints"
+        ? sql`DELETE FROM checkpoints WHERE session_id = ${source}::uuid`
+        : sql`
+          UPDATE turns SET slack_message = NULL,
+            sources = '{"direct":[],"inherited":[],"overflow":true}'::jsonb
+          WHERE session_id = ${source}::uuid`,
+    );
+    expect(await brought()).toBe("source_emptied");
+  },
+);
+
+test("[보안] a session asked on the web alone counts too once a message it stood on is deleted", async () => {
+  const base = await asked();
+  const web = await sessionLike(base);
+  await turnOf(web, 1, "web");
+  const copy = await sessionLike(base, { id: web, revision: 0 });
+  await checkpoint(copy, 1, null, null);
+  await emptied(web);
+  expect(await why(copy, "a.md")).toBeNull();
+  await lay(sql`UPDATE sessions SET source_deleted_at = now()
+    WHERE id = ${web}::uuid`);
+  expect(await why(copy, "a.md")).toBe("source_emptied");
+});
+
+test("[보안] a copy without a list goes by what was written down of its source", async () => {
+  const source = await asked();
+  await checkpoint(source, 0, 1, []);
+  await checkpoint(source, 1, 2, ["out/b.md=1"]);
+  const copy = await sessionLike(source, { id: source, revision: 1 });
+  await checkpoint(copy, 1, null, null);
+  await gone(source);
+  expect(await why(copy, "b.md")).toBeNull();
+  await deleted(SECOND_TS);
+  expect(await why(copy, "b.md")).toBe("copied_request");
+});
+
+test("[보안] a copy of a copy is told that nobody knows, once the one between is emptied", async () => {
+  const first = await asked();
+  const second = await sessionLike(first, { id: first, revision: 0 });
+  await checkpoint(second, 1, null, null);
+  await turnOf(second, 1, "web");
+  await emptied(first);
+  const third = await sessionLike(first, { id: second, revision: 1 });
+  await checkpoint(third, 1, null, null);
   expect(await why(third, "a.md")).toBe("source_emptied");
   await gone(second);
   expect(await why(third, "a.md")).toBe("source_emptied");
