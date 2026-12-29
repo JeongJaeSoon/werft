@@ -53,6 +53,9 @@ export const MEMORY_SCAN_STATUS_VALUES = [
   "unscanned",
 ] as const;
 
+/** For the `memory_tombstones` CHECK, until that table is dropped. */
+export const MEMORY_TOMBSTONE_KIND_VALUES = ["normal", "contaminated"] as const;
+
 /**
  * How an agent's memory folder reaches a turn, lowest first: not mounted,
  * mounted with its changes thrown away at turn end, or mounted and harvested.

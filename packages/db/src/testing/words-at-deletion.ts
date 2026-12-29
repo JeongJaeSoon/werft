@@ -141,12 +141,14 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "owner_id agent_release_id url repository_id external_id state check_error +metadata",
 
   // Memory: its files stay, and what was not taken into one goes.
+  memory_candidate_releases: "released_body_sha256",
   memory_documents: "session_owner_id +path",
   memory_dropped_paths: "-path handed_attempt_id",
   memory_folders: "key slack_team_id channel_id",
   memory_harvest_answers: "request_sha256 -answer",
   memory_harvest_refusals: "-path body_sha256 cause",
   memory_index_lines: "line_sha256 sources",
+  memory_promotions: "source_body_sha256 released_body_sha256",
   // Of the lines deleted from a file it keeps digests alone.
   memory_revisions: "+title +body body_sha256 sources +unmerged removed",
 

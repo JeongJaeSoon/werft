@@ -113,7 +113,9 @@ async function filled(agent: Agent) {
     await file(folder.id, `folder-${at}`);
   }
   const first = await file(null, "from-before");
+  const second = await file(null, "made-from-it");
   await file(null, "the-agent-deleted-it", "deleted");
+  const of = [h.workspaceId, first];
   await h.query(
     "INSERT INTO memory_moves (id, document_id, to_folder_id, revision, moved_by) VALUES ($1, $2, $3, 1, $4)",
     [randomUUID(), first, folders[0]?.id, agent.asker],
@@ -121,6 +123,26 @@ async function filled(agent: Agent) {
   await h.query(
     "INSERT INTO memory_index_lines (document_id, line_sha256, sources) VALUES ($1, $2, '{}')",
     [first, SHA],
+  );
+  await h.query(
+    "INSERT INTO memory_derivations (workspace_id, document_id, derives_from_id) VALUES ($1, $3, $2)",
+    [...of, second],
+  );
+  await h.query(
+    "INSERT INTO memory_tombstones (workspace_id, document_id, kind) VALUES ($1, $2, 'normal')",
+    of,
+  );
+  await h.query(
+    "INSERT INTO memory_candidates (workspace_id, document_id, releaser_user_id, expires_at) VALUES ($1, $2, $3, now())",
+    [...of, agent.asker],
+  );
+  await h.query(
+    "INSERT INTO memory_candidate_releases (document_id, user_id, released_body_sha256) VALUES ($1, $2, $3)",
+    [first, agent.asker, SHA],
+  );
+  await h.query(
+    "INSERT INTO memory_promotions (id, workspace_id, target_document_id, target_revision, target_scope, released_body_sha256, released_by, released_at, adopted_by) VALUES ($3, $1, $2, 1, 'agent', $4, $5, now(), $5)",
+    [...of, randomUUID(), SHA, agent.asker],
   );
   const session = await agent.session();
   // Its mount, its answer, a file taken and one refused.
@@ -132,7 +154,7 @@ async function filled(agent: Agent) {
     paths: [`${WORD}-dropped.md`],
     more: 1,
   });
-  return { session, files: folders.length + 2, document: first };
+  return { session, files: folders.length + 3, document: first };
 }
 
 /** The rows of every table of the memory, by the table. */

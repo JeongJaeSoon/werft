@@ -316,3 +316,13 @@ export function mergeMemoryLines(input: {
     unmerged: [...unmerged].map((line) => texts[line] as string),
   };
 }
+
+/** The non-blank lines of `next` that `previous` does not have, once each. */
+export function newIndexLines(previous: string, next: string): string[] {
+  const before = new Set(linesOf(previous));
+  return [
+    ...new Set(
+      linesOf(next).filter((line) => line.trim() !== "" && !before.has(line)),
+    ),
+  ];
+}

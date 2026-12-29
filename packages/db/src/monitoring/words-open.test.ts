@@ -985,6 +985,8 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "handoff_messages.asker_awaited_turn_id",
         "turn_continuations.parked_turn_id",
         // Memory, judged by the folder it is in.
+        "memory_candidates.source_session_id",
+        "memory_promotions.source_session_id",
         "memory_revisions.author_session_id",
         "memory_revisions.author_turn_id",
         // Handed to no turn: what a place did, cost, posted or was stopped by.

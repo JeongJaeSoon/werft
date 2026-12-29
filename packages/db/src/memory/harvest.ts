@@ -15,6 +15,7 @@ import {
   type DeletionRecords,
   lineUpMemoryFile,
   MEMORY_FOLDER_DIRECTORIES,
+  MEMORY_INDEX_PATH,
   type MemoryDeletionRecord,
   type MemoryFolderDirectory,
   type MemoryHarvestFileResult,
@@ -28,8 +29,10 @@ import {
   memoryHarvestWrite,
   memoryLineTexts,
   type mergeMemoryLines,
+  newIndexLines,
   type SourceSet,
   type StoredMemoryHarvestAnswer,
+  type StoredSourceSet,
   sourceSetOf,
   storedMemoryHarvestAnswer,
   storedSourceSet,
@@ -45,6 +48,7 @@ import {
   memoryDocuments,
   memoryHarvestAnswers,
   memoryHarvestRefusals,
+  memoryIndexLines,
   memoryRevisions,
 } from "../schema.ts";
 import { memorySince, memoryTurnOf } from "../sessions/index.ts";
@@ -654,6 +658,29 @@ async function harvestBody(
       ...(write.written ? { currentRevision: revision } : {}),
     })
     .where(eq(memoryDocuments.id, documentId));
+  if (
+    write.written &&
+    path === MEMORY_INDEX_PATH &&
+    turn.row.sources !== null
+  ) {
+    const previous =
+      doc?.currentRevision != null
+        ? ((await revisionBody(db, documentId, doc.currentRevision)) ?? "")
+        : "";
+    const lines = newIndexLines(previous, body);
+    if (lines.length > 0) {
+      await db
+        .insert(memoryIndexLines)
+        .values(
+          lines.map((line) => ({
+            documentId: documentId as string,
+            lineSha256: sha256(line),
+            sources: turn.row.sources as StoredSourceSet,
+          })),
+        )
+        .onConflictDoNothing();
+    }
+  }
   const kept: FolderRow = {
     id: documentId,
     folderId: turn.folderId,

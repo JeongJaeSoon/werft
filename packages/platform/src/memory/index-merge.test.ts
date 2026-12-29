@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mergeMemoryLines } from "./index-merge.ts";
+import { mergeMemoryLines, newIndexLines } from "./index-merge.ts";
 
 type Versions = Parameters<typeof mergeMemoryLines>[0];
 const linedUp = (input: Versions) => {
@@ -81,6 +81,10 @@ describe("merging two sessions' changes to the index file", () => {
         mine: "- one\n- three\n- mine\n",
       }),
     ).toBe("- one\n- three\n- theirs\n- mine\n");
+  });
+
+  test("the new lines of a revision are the non-blank ones its previous one lacks", () => {
+    expect(newIndexLines("- a\n", "- a\n\n- b\n- b\n")).toEqual(["- b"]);
   });
 });
 
