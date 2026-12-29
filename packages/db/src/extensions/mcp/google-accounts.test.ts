@@ -749,7 +749,7 @@ describe("Google Drive's accounts", () => {
         google.consent(own.authorization_url, PERSON),
       );
       const personal = `workspace_mcp:${id}:user:${idOf(leaver)}`;
-      const held = async () =>
+      const held = async (): Promise<string[]> =>
         (
           await db
             .select({ owner: secretValues.ownerRef })
