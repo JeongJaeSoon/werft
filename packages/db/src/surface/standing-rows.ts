@@ -85,15 +85,16 @@ const idAtEnd = (row: SQL) =>
 /** Part `n` of the row's key as a uuid; null where it is none. */
 const idAt = (row: SQL, n: number) =>
   sql`substring(split_part(${row}.dedupe_key, ':', ${sql.raw(String(n))}) FROM ${`^${UUID_AT_END}`}::text)::uuid`;
-/** Part `n` of the row's key as a number; null where it is none. */
-const numberOf = (row: Expression, n = 3) =>
+/** The third part of the row's key as a number; null where it is none. */
+const numberOf = (row: Expression) =>
   expression(
-    sql`substring(split_part(${row}.dedupe_key, ':', ${sql.raw(String(n))}) FROM '^[0-9]{1,9}$')::int`,
+    sql`substring(split_part(${row}.dedupe_key, ':', 3) FROM '^[0-9]{1,9}$')::int`,
   );
 /** The turn a line says has yet to start: a line about its save names it later. */
 const turnToStart = (row: Expression) =>
   expression(sql`CASE WHEN ${row}.dedupe_key LIKE 'checkpoint-turn-%'
-    THEN ${numberOf(row, 4)} ELSE ${numberOf(row)} END`);
+    THEN substring(split_part(${row}.dedupe_key, ':', 4) FROM '^[0-9]{1,9}$')::int
+    ELSE ${numberOf(row)} END`);
 
 // A row that names no turn in a column names it in its key, or none.
 const turnOf = (row: Expression) =>
