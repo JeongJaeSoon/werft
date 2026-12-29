@@ -73,11 +73,13 @@ export {
   lockedTurnReadDeleted,
   markTurnEndDetail,
   markTurnGaveUp,
+  markWorkLate,
   proposalEffectWriter,
   recordRouteEffect,
   recordTaskEffect,
   runtimeTurnsOf,
   turnThreads,
+  workTurnEnded,
 } from "./conversation-turns.ts";
 export {
   channelMarksSettledAt,
@@ -212,7 +214,6 @@ export {
 } from "./source-mark-lock.ts";
 export {
   handOffClosing,
-  handOffTurnEnded,
   ownDmTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";

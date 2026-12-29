@@ -59,7 +59,12 @@ import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
-import { lateAsksOf, tellLateWork, workLate } from "./late-work.ts";
+import {
+  lateAsksOf,
+  lockLateWork,
+  tellLateWork,
+  workLate,
+} from "./late-work.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
 import { emojiAboutTs } from "./slack-emoji-asks.ts";
@@ -486,9 +491,9 @@ export function createPostgresConversationRoutes(
       line: SlackNoticeMessage | null,
       mirror: ConversationRouteTaskThread | null,
     ) {
-      const late =
-        line === "taskLate" ? await lateAsksOf(db, route.topicId) : [];
+      const late = line === "taskLate" ? await lateAsksOf(db, route) : [];
       return db.transaction(async (tx) => {
+        if (line === "taskLate") await lockLateWork(tx, route.topicId);
         // After a hand-off of this turn writing its input, or before it
         // starts: the receipt read below is then the last word.
         await lockConversationTurnInput(tx, {
@@ -515,6 +520,7 @@ export function createPostgresConversationRoutes(
         );
         await releaseKeptTurnRequest(tx, route.turnId);
         if (written === undefined) return false;
+        if (written.told_late) return true;
         const stopped = stoppedTaskLine(effect, written.stopped_by);
         const told = stopped ?? line;
         if (effect === "routed" && route.floor) {

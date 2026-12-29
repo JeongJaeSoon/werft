@@ -1,6 +1,7 @@
 import {
   type AnswerChannelsRead,
   type ConversationId,
+  type ConversationTurnId,
   type CreateSessionResponse,
   newSessionGitHubPolicy,
   normalizeSessionTitle,
@@ -210,6 +211,8 @@ export function sessionStart(
         carry?: AcceptSessionInput["carry"];
         /** As `AcceptSessionInput.threadLinkId`. */
         threadLinkId?: string;
+        /** As `AcceptSessionInput.taskTurnId`. */
+        taskTurnId?: ConversationTurnId;
         /** As `AcceptSessionInput.accountAskId`; needs `private`. */
         accountAskId?: string;
         /** As `AcceptSessionInput.handoffId`. */
@@ -491,6 +494,7 @@ export function sessionStart(
         ...(input.threadLinkId === undefined
           ? {}
           : { threadLinkId: input.threadLinkId }),
+        ...(input.taskTurnId && { taskTurnId: input.taskTurnId }),
         ...(input.accountAskId && { accountAskId: input.accountAskId }),
         message: input.body.message,
         ...(input.files

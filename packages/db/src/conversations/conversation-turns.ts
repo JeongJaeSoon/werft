@@ -169,12 +169,71 @@ export function proposalEffectWriter(tx: Database, turnId: ConversationTurnId) {
 
 /**
  * The turn a route's or a task's effect was recorded on, and what was stopped
- * when an emergency stop met it first; null for no stop.
+ * when an emergency stop met it first; null for no stop. `told_late`: its
+ * conversation was told before that it is not begun, by `markWorkLate`.
  */
 type EffectRecorded = {
   id: ConversationTurnId;
   stopped_by: StoppedScope | null;
+  told_late: boolean;
 };
+
+const markedLate = (turn: SQL) =>
+  sql`${turn}.task_refused IS NOT DISTINCT FROM 'late'`;
+
+/** The turn, as `before`, held as it was before its effect is written. */
+const turnBefore = (turnId: ConversationTurnId) => sql`(
+  SELECT b.id, b.task_refused FROM conversation_turns b
+  WHERE b.id = ${turnId}::uuid FOR NO KEY UPDATE) before`;
+
+const refusedAs = (refused: DmTaskRefused | null) => sql`
+  CASE WHEN ${markedLate(sql`before`)} THEN 'late' ELSE ${refused} END`;
+
+/**
+ * Marks work the turn decided on as not to begin, for whoever tells of it
+ * ahead of its own effect: from then on nothing is begun for the turn
+ * (`workTurnEnded`). False when it has an effect, was stopped or marked
+ * already, or is being begun or settled right now.
+ */
+export async function markWorkLate(
+  tx: Database,
+  turnId: ConversationTurnId,
+  begun: () => Promise<boolean>,
+): Promise<boolean> {
+  const held = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM conversation_turns t
+      WHERE t.id = ${turnId}::uuid AND t.task_effect IS NULL
+        AND t.given_up_at IS NULL AND NOT ${markedLate(sql`t`)}
+      FOR UPDATE OF t SKIP LOCKED`),
+  );
+  if (held.length === 0 || (await begun())) return false;
+  await tx.execute(sql`
+    UPDATE conversation_turns SET task_refused = 'late'
+    WHERE id = ${turnId}::uuid`);
+  return true;
+}
+
+/**
+ * Whether the work the turn decided on has ended other than `begun`, is marked
+ * not to begin, or was given up by an emergency stop: such a turn opens and
+ * hands on nothing. Holds the turn's row against whoever settles it, for its
+ * key alone, so an emergency stop marks it with no wait.
+ */
+export async function workTurnEnded(
+  tx: Database,
+  turnId: string,
+  begun: "opened" | "routed",
+): Promise<boolean> {
+  const [turn] = rowsOf<{ ended: boolean }>(
+    await tx.execute(sql`
+      SELECT t.given_up_at IS NOT NULL OR ${markedLate(sql`t`)}
+        OR (t.task_effect IS NOT NULL AND t.task_effect <> ${begun}) AS ended
+      FROM conversation_turns t
+      WHERE t.id = ${turnId}::uuid FOR KEY SHARE OF t`),
+  );
+  return turn?.ended === true;
+}
 
 export async function recordRouteEffect(
   tx: Database,
@@ -185,13 +244,15 @@ export async function recordRouteEffect(
 ) {
   return rowsOf<EffectRecorded>(
     await tx.execute(sql`
-      UPDATE conversation_turns
-      SET task_effect = ${effect}, task_refused = ${refused}
-      WHERE id = ${turnId}::uuid AND decision = 'route_to_task'
-        AND task_effect IS NULL
+      UPDATE conversation_turns t
+      SET task_effect = ${effect}, task_refused = ${refusedAs(refused)}
+      FROM ${turnBefore(turnId)}
+      WHERE t.id = before.id AND t.decision = 'route_to_task'
+        AND t.task_effect IS NULL
         AND (${effect} = 'routed' OR NOT ${handedInput})
         -- No other end for a turn whose input its task took.
-      RETURNING id, given_up_by AS stopped_by`),
+      RETURNING t.id, t.given_up_by AS stopped_by,
+        ${markedLate(sql`before`)} AS told_late`),
   );
 }
 
@@ -203,11 +264,13 @@ export async function recordTaskEffect(
 ) {
   return rowsOf<EffectRecorded>(
     await tx.execute(sql`
-      UPDATE conversation_turns
-      SET task_effect = ${effect}, task_refused = ${refused}
-      WHERE id = ${turnId}::uuid AND decision = 'spawn_task'
-        AND task_effect IS NULL
-      RETURNING id, given_up_by AS stopped_by`),
+      UPDATE conversation_turns t
+      SET task_effect = ${effect}, task_refused = ${refusedAs(refused)}
+      FROM ${turnBefore(turnId)}
+      WHERE t.id = before.id AND t.decision = 'spawn_task'
+        AND t.task_effect IS NULL
+      RETURNING t.id, t.given_up_by AS stopped_by,
+        ${markedLate(sql`before`)} AS told_late`),
   );
 }
 

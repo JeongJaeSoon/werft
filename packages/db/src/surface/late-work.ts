@@ -18,6 +18,7 @@ import {
   askedThreadTs,
   askOfTurn,
   lockedDeletedSource,
+  markWorkLate,
   taskOpenerOf,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -29,10 +30,7 @@ import {
   turnInputHanded,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import {
-  conversationReplyDedupeKey,
-  replyKeyOf,
-} from "./conversation-replies.ts";
+import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { AFTER_TURN_CLOSED_LINK_GRACE } from "./link-posting.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -107,33 +105,36 @@ export async function openedLink(
   return link;
 }
 
-export type LateAsk = NonNullable<SurfaceOutboxBody["not_started"]>[number];
+type LateRow = AskRow & {
+  id: ConversationTurnId;
+  workspace_id: string;
+  agent_id: string;
+  conversation_id: string;
+  installation_id: string | null;
+  routed_session_id: string | null;
+  sources: StoredSourceSet | null;
+  thread_ts: string | null;
+  floor: boolean;
+  web_channel_id: string | null;
+  web_ts: string | null;
+};
+
+export type LateAsk = {
+  row: LateRow;
+  named: NonNullable<SurfaceOutboxBody["not_started"]>[number];
+};
 
 /**
  * What the topic's messages in Slack asked for that is not to begin any more
- * and is not settled yet, oldest first: none that began after all, or whose
- * message was deleted. Read before the turn is settled, as deletes are held off
- * for it.
+ * and was not told of yet, oldest first, `turnId`'s among them: none when that
+ * one is not. Leaves out what began after all, and whose message was deleted.
+ * Read before the turn is settled, as deletes are held off for it.
  */
 export async function lateAsksOf(
   db: Database,
-  topicId: ConversationTopicId,
+  { turnId, topicId }: { turnId: string; topicId: ConversationTopicId },
 ): Promise<LateAsk[]> {
-  const rows = rowsOf<
-    AskRow & {
-      id: ConversationTurnId;
-      workspace_id: string;
-      agent_id: string;
-      conversation_id: string;
-      installation_id: string | null;
-      routed_session_id: string | null;
-      sources: StoredSourceSet | null;
-      thread_ts: string | null;
-      floor: boolean;
-      web_channel_id: string | null;
-      web_ts: string | null;
-    }
-  >(
+  const rows = rowsOf<LateRow>(
     await db.execute(sql`
       SELECT t.id, t.workspace_id, t.agent_id, t.conversation_id,
         t.slack_installation_id AS installation_id, t.routed_session_id,
@@ -151,15 +152,16 @@ export async function lateAsksOf(
         AND t.state = 'decided'
         AND t.decision IN ('spawn_task', 'route_to_task')
         AND t.task_effect IS NULL AND t.given_up_at IS NULL
+        AND t.task_refused IS NULL AND coalesce(e.ts, i.slack_ts) IS NOT NULL
         AND ${workLate(sql`t`)}
       ORDER BY t.created_at, t.id`),
   );
+  if (!rows.some(({ id }) => id === turnId)) return [];
   const asks: LateAsk[] = [];
   for (const row of rows) {
     const channelId = row.channel_id ?? row.web_channel_id;
     const ts = row.ts ?? row.web_ts;
     if (channelId === null || ts === null) continue;
-    if (await begun(db, row)) continue;
     const deleted = await db.transaction((tx) =>
       lockedDeletedSource(tx, {
         workspaceId: row.workspace_id,
@@ -171,27 +173,18 @@ export async function lateAsksOf(
     if (deleted !== null) continue;
     const threadTs = row.floor ? undefined : (row.thread_ts ?? undefined);
     asks.push({
-      turn_id: row.id,
-      at: new Date(Number(ts) * 1000).toISOString(),
-      url: slackMessageUrl(channelId, ts, threadTs),
+      row,
+      named: {
+        at: new Date(Number(ts) * 1000).toISOString(),
+        url: slackMessageUrl(channelId, ts, threadTs),
+      },
     });
   }
   return asks;
 }
 
 /** The turn's session or input was written, by a run that ended before its mark. */
-async function begun(
-  db: Database,
-  row: AskRow & {
-    id: ConversationTurnId;
-    workspace_id: string;
-    agent_id: string;
-    conversation_id: string;
-    installation_id: string | null;
-    routed_session_id: string | null;
-    thread_ts: string | null;
-  },
-): Promise<boolean> {
+async function begun(db: Database, row: LateRow): Promise<boolean> {
   if (row.routed_session_id !== null) {
     const handed = turnInputHanded({
       workspaceId: row.workspace_id,
@@ -226,9 +219,22 @@ async function begun(
 }
 
 /**
- * Says of `asks` in their topic, in one post, that they are not begun. In the
- * transaction that settles the turn: each of the others finds itself named
- * here as it is settled, and says nothing.
+ * Lets one turn of the topic at a time be settled as late, so the next finds
+ * whether it was told of. Taken before the turn.
+ */
+export async function lockLateWork(
+  tx: Database,
+  topicId: ConversationTopicId,
+): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(
+    'late_work:' || ${topicId}::text, 0))`);
+}
+
+/**
+ * Says of `asks` in their topic, in one post, that they are not begun, and
+ * marks each of the others so: it is not begun from then on, and says nothing
+ * as it is settled. In the transaction that settles the turn, under
+ * `lockLateWork`. One being begun or settled right now is left to itself.
  */
 export async function tellLateWork(
   tx: Database,
@@ -247,24 +253,16 @@ export async function tellLateWork(
   },
   asks: readonly LateAsk[],
 ): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(
-    'late_work:' || ${task.topicId}::text, 0))`);
-  const named = new Set(
-    rowsOf<{ turn_id: string }>(
-      await tx.execute(sql`
-        SELECT ask ->> 'turn_id' AS turn_id
-        FROM slack_outbox o
-        CROSS JOIN LATERAL jsonb_array_elements(
-          coalesce(o.body -> 'not_started', '[]'::jsonb)) ask
-        WHERE o.dedupe_key IN (SELECT ${replyKeyOf(sql`n.id`)}
-          FROM conversation_turns n
-          WHERE n.topic_id = ${task.topicId}::uuid
-            AND n.task_refused = 'late')`),
-    ).map(({ turn_id }) => turn_id),
-  );
-  if (named.has(task.turnId)) return;
-  const left = asks.filter(({ turn_id }) => !named.has(turn_id));
-  if (!left.some(({ turn_id }) => turn_id === task.turnId)) return;
+  const told: LateAsk["named"][] = [];
+  for (const { row, named } of asks) {
+    if (
+      row.id === task.turnId ||
+      (await markWorkLate(tx, row.id, () => begun(tx, row)))
+    ) {
+      told.push(named);
+    }
+  }
+  if (told.length === 0) return;
   const locale = await conversationTurnLocale(tx, task.turnId);
   await createPostgresSlackOutboxStore(tx).enqueue({
     workspaceId: task.workspaceId,
@@ -281,7 +279,7 @@ export async function tellLateWork(
       tells: "taskLate",
       text: SLACK_NOTICE_MESSAGES[locale].taskLate,
       locale,
-      not_started: left,
+      not_started: told,
       ...(task.floor && { in_talk: true as const }),
     }),
     dedupeKey: conversationReplyDedupeKey(task.turnId),

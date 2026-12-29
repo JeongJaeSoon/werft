@@ -75,6 +75,9 @@ export function dmWork(db: Database, world: World) {
     if (taken.outcome === "source_deleted") {
       throw new SessionServiceError("SOURCE_DELETED", "deleted");
     }
+    if (taken.outcome === "conflict") {
+      throw new SessionServiceError("IDEMPOTENCY_CONFLICT", "conflict");
+    }
     if (!("response" in taken)) throw new Error(taken.outcome);
     return taken.response;
   };
@@ -108,8 +111,19 @@ export function dmWork(db: Database, world: World) {
 
   function effects(
     dm: Dm,
-    over: { allowed?: boolean; signIn?: WebSessionId } = {},
+    over: {
+      allowed?: boolean;
+      signIn?: WebSessionId;
+      /** What happens beside the work once it is about to be written. */
+      meanwhile?: () => Promise<unknown>;
+    } = {},
   ) {
+    const beside =
+      <A extends unknown[], R>(write: (...given: A) => Promise<R>) =>
+      async (...given: A) => {
+        await over.meanwhile?.();
+        return write(...given);
+      };
     const caller: Caller = callerFor(
       {
         kind: "user",
@@ -125,7 +139,10 @@ export function dmWork(db: Database, world: World) {
     );
     const deps: Parameters<typeof spawnWebTask>[0] = {
       store: createPostgresWebTasks(db, world.secretKey),
-      sessions: { createSession, appendMessage },
+      sessions: {
+        createSession: beside(createSession),
+        appendMessage: beside(appendMessage),
+      },
       authorization,
       requester:
         over.allowed === false

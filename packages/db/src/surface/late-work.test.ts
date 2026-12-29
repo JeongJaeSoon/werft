@@ -7,6 +7,7 @@ import {
 import {
   routeConversationTurn,
   spawnConversationTask,
+  webTaskKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -21,6 +22,7 @@ import { dmWork } from "../testing/dm-work.ts";
 import { createPostgresConversationRoutes } from "./conversation-routes.ts";
 import { createPostgresConversationTasks } from "./conversation-tasks.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
+import { createPostgresWebTasks } from "./web-tasks.ts";
 
 const LATE = "24 hours 1 minute";
 const IN_TIME = "23 hours 50 minutes";
@@ -107,6 +109,13 @@ const inputsOf = async (sessionId: string) =>
   (await client.query("SELECT 1 FROM turns WHERE session_id = $1", [sessionId]))
     .rows.length;
 
+const sessionsOf = async (dm: Dm) =>
+  (
+    await client.query("SELECT 1 FROM sessions WHERE created_by_user_id = $1", [
+      dm.userId,
+    ])
+  ).rows.length;
+
 /** What the talk shows of the message on the web. */
 async function shown(dm: Dm, messageId: string) {
   const talk = await createPostgresDmTalkReadStore(db).talk({
@@ -182,6 +191,91 @@ describe("work decided on over a day ago is not begun", () => {
   });
 });
 
+describe("work is either begun or told of as not begun, whichever is written first", () => {
+  /** Another run finds the work late as this one is about to begin it. */
+  const lateBeside = (
+    turnId: ConversationTurnId,
+    other: () => Promise<unknown>,
+  ) => ({
+    meanwhile: async () => {
+      await decided(turnId, LATE);
+      expect(await other()).toBe("failed");
+    },
+  });
+
+  test("another run of it ends it as late: no session is made", async () => {
+    const dm = await world.person();
+    const { turnId, messageId } = await askedOnWeb(dm, IN_TIME);
+    const beside = lateBeside(turnId, () => work.effects(dm).spawn(turnId));
+    await expect(work.effects(dm, beside).spawn(turnId)).rejects.toThrow();
+    expect(await work.effects(dm).spawn(turnId)).toBe("none");
+    expect(await shown(dm, messageId)).toEqual({
+      open: false,
+      refused: "late",
+      threads: 0,
+    });
+    expect(await sessionsOf(dm)).toBe(0);
+  });
+
+  test("another's notice names it: nothing is begun for it, and it is told of once", async () => {
+    const dm = await world.person();
+    const { sessionId } = await work.askedFor(dm, "write the report");
+    const spawn = await askedOnWeb(dm, IN_TIME);
+    const route = await askedOnWeb(dm, IN_TIME, sessionId);
+    const run = {
+      spawn: (over = {}) => work.effects(dm, over).spawn(spawn.turnId),
+      route: (over = {}) => work.effects(dm, over).route(route.turnId),
+    };
+    for (const [work, begin] of [
+      [spawn, run.spawn],
+      [route, run.route],
+    ] as const) {
+      await dm.mirrored(work.messageId);
+      const { turnId } = await askedInSlack(dm, LATE);
+      const beside = lateBeside(work.turnId, () => spawnInSlack(turnId));
+      await expect(begin(beside)).rejects.toThrow();
+      expect(await begin()).toBe("failed");
+      expect((await shown(dm, work.messageId)).refused).toBe("late");
+    }
+    expect((await notices(dm)).map(({ named }) => named.length)).toEqual([
+      2, 2,
+    ]);
+    expect(await sessionsOf(dm)).toBe(1);
+    expect(await inputsOf(sessionId)).toBe(1);
+  });
+
+  test("its session is made before a run that found it late ends it: it stands as begun", async () => {
+    const dm = await world.person();
+    const { turnId, messageId } = await askedOnWeb(dm, LATE);
+    const store = createPostgresWebTasks(db, world.secretKey);
+    const task = await store.pendingTask(turnId);
+    if (task === null) throw new Error("no task");
+    await work.createSession(work.effects(dm).caller, {
+      idempotencyKey: webTaskKey(turnId),
+      taskTurnId: turnId,
+      body: { agent_release_id: world.releaseId, message: "look into it" },
+      shareScope: "private",
+      parentConversationId: dm.conversationId,
+      readBefore: {
+        sources: { direct: [], inherited: [] },
+        restsOn: { direct: [], inherited: [] },
+        standings: [],
+        asked: { inputId: task.inputId, topicId: task.topicId },
+      },
+    });
+    expect(
+      await store.settleTask(
+        task,
+        { effect: "failed", refused: "late" },
+        "taskLate",
+      ),
+    ).toBe(false);
+    expect(await work.effects(dm).spawn(turnId)).toBe("opened");
+    expect(await shown(dm, messageId)).toMatchObject({ threads: 1 });
+    expect(await notices(dm)).toEqual([]);
+  });
+});
+
 /** Work decided on five days ago whose draft its person was shown then. */
 async function drafted(dm: Dm) {
   const { turnId, messageId } = await askedOnWeb(dm, "1 minute");
@@ -244,39 +338,49 @@ describe("work its person was shown a draft of", () => {
 });
 
 describe("the conversation is told once of what is not begun", () => {
-  test("in one post, naming each message by its link, oldest first", async () => {
-    const dm = await world.person();
-    const { sessionId } = await work.askedFor(dm, "write the report");
-    const first = await askedInSlack(dm, "3 days");
-    const second = await askedInSlack(dm, "2 days", { sessionId });
-    const third = await askedOnWeb(dm, LATE);
-    const { ts } = await dm.mirrored(third.messageId);
-    for (const { turnId } of [first, second, third]) {
-      await client.query(
-        "UPDATE conversation_turns SET created_at = ended_at WHERE id = $1",
-        [turnId],
-      );
-    }
+  test.each([
+    [0, 1, 2],
+    [1, 0, 2],
+    [2, 1, 0],
+  ])(
+    "in one post, naming each message by its link, oldest first, whichever is come to first (%i, %i, %i)",
+    async (...order) => {
+      const dm = await world.person();
+      const { sessionId } = await work.askedFor(dm, "write the report");
+      const first = await askedInSlack(dm, "3 days");
+      const second = await askedInSlack(dm, "2 days", { sessionId });
+      const third = await askedOnWeb(dm, LATE);
+      const { ts } = await dm.mirrored(third.messageId);
+      for (const { turnId } of [first, second, third]) {
+        await client.query(
+          "UPDATE conversation_turns SET created_at = ended_at WHERE id = $1",
+          [turnId],
+        );
+      }
 
-    await spawnInSlack(first.turnId);
-    await routeInSlack(second.turnId);
-    await work.effects(dm).spawn(third.turnId);
-    expect(await notices(dm)).toEqual([
-      {
-        threadTs: "",
-        text: SLACK_NOTICE_MESSAGES.en.taskLate,
-        named: [first.ts, second.ts, ts].map((each) => linkTo(dm, each)),
-      },
-    ]);
+      const runs = [
+        () => spawnInSlack(first.turnId),
+        () => routeInSlack(second.turnId),
+        () => work.effects(dm).spawn(third.turnId),
+      ];
+      for (const at of order) expect(await runs[at]?.()).toBe("failed");
+      expect(await notices(dm)).toEqual([
+        {
+          threadTs: "",
+          text: SLACK_NOTICE_MESSAGES.en.taskLate,
+          named: [first.ts, second.ts, ts].map((each) => linkTo(dm, each)),
+        },
+      ]);
 
-    // One that becomes too old later is told of alone.
-    const later = await askedInSlack(dm, LATE);
-    await spawnInSlack(later.turnId);
-    expect((await notices(dm)).map(({ named }) => named)).toEqual([
-      expect.anything(),
-      [linkTo(dm, later.ts)],
-    ]);
-  });
+      // One that becomes too old later is told of alone.
+      const later = await askedInSlack(dm, LATE);
+      await spawnInSlack(later.turnId);
+      expect((await notices(dm)).map(({ named }) => named)).toEqual([
+        expect.anything(),
+        [linkTo(dm, later.ts)],
+      ]);
+    },
+  );
 
   test("each thread in itself, of its own", async () => {
     const dm = await world.person();

@@ -452,7 +452,7 @@ export function createPostgresSessionUnitOfWork(
         const surfaceRefusal = await participation.startRefused(tx, {
           workspaceId,
           releaseId: input.agentReleaseId,
-          threadLinkId: input.threadLinkId,
+          task: input,
           from,
           readBefore,
         });

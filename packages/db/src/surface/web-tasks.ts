@@ -50,7 +50,12 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { tellEffect } from "./conversation-tasks.ts";
 import { stoppedTaskLine } from "./emergency-stop-hold.ts";
-import { type LateAsk, lateAsksOf, workLate } from "./late-work.ts";
+import {
+  type LateAsk,
+  lateAsksOf,
+  lockLateWork,
+  workLate,
+} from "./late-work.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 import { agentAppInstallJoin } from "./slack-input-mirrors.ts";
 import { threadOfWebWork } from "./talk-threads.ts";
@@ -186,10 +191,11 @@ export function createPostgresWebTasks(
     tx: Database,
     ask: WebAsk,
     effect: Parameters<typeof stoppedTaskLine>[0],
-    stoppedBy: StoppedScope | null,
+    written: { stopped_by: StoppedScope | null; told_late: boolean },
     line: SlackNoticeMessage | null,
     late: readonly LateAsk[],
   ) {
+    if (written.told_late) return;
     const [at] = rowsOf<{
       floor: boolean;
       app_id: string;
@@ -223,14 +229,20 @@ export function createPostgresWebTasks(
           threadTs: at.thread_ts,
         },
       },
-      stoppedTaskLine(effect, stoppedBy),
+      stoppedTaskLine(effect, written.stopped_by),
       line === null ? null : { message: line },
       late,
     );
   }
 
+  const taskSession = (executor: Database, task: PendingWebTask) =>
+    sessionMadeUnderKey(executor, {
+      principal: task.workspaceId,
+      key: webTaskKey(task.turnId),
+    });
+
   const lateOf = async (ask: WebAsk, line: SlackNoticeMessage | null) =>
-    line === "taskLate" ? lateAsksOf(db, ask.topicId) : [];
+    line === "taskLate" ? lateAsksOf(db, ask) : [];
 
   const handOf = (route: PendingWebRoute) => ({
     workspaceId: route.workspaceId,
@@ -276,11 +288,7 @@ export function createPostgresWebTasks(
 
     request: (turnId) => keptTurnWords(db, secretKey, turnId),
 
-    madeSession: (task) =>
-      sessionMadeUnderKey(db, {
-        principal: task.workspaceId,
-        key: webTaskKey(task.turnId),
-      }),
+    madeSession: (task) => taskSession(db, task),
 
     async handed(route) {
       const [row] = rowsOf<{ handed: boolean }>(
@@ -293,8 +301,18 @@ export function createPostgresWebTasks(
       const late = await lateOf(task, line);
       return db.transaction(async (tx) => {
         const { effect } = settled;
-        // Before the turn, as an emergency stop takes the two.
-        if (effect === "opened") await holdSessionKey(tx, settled.sessionId);
+        if (line === "taskLate") await lockLateWork(tx, task.topicId);
+        if (effect === "opened") {
+          // Before the turn, as an emergency stop takes the two.
+          await holdSessionKey(tx, settled.sessionId);
+        } else {
+          // Held against a session create for the task, which shares it: what
+          // is read after is the last word on whether there is one.
+          await tx.execute(sql`
+            SELECT 1 FROM conversation_turns
+            WHERE id = ${task.turnId}::uuid FOR UPDATE`);
+          if ((await taskSession(tx, task)) !== null) return false;
+        }
         const [written] = await recordTaskEffect(
           tx,
           task.turnId,
@@ -309,7 +327,7 @@ export function createPostgresWebTasks(
           const topicId = await threadOfWebWork(tx, { ...task, sessionId });
           await placeTurnMessage(tx, task.turnId, topicId, "agent", sql`1`);
         }
-        await tell(tx, task, effect, written.stopped_by, line, late);
+        await tell(tx, task, effect, written, line, late);
         return true;
       });
     },
@@ -317,6 +335,7 @@ export function createPostgresWebTasks(
     async settleRoute(route, effect, line) {
       const late = await lateOf(route, line);
       return db.transaction(async (tx) => {
+        if (line === "taskLate") await lockLateWork(tx, route.topicId);
         // After a hand-off of this turn writing its input.
         await lockConversationTurnInput(tx, route);
         const [written] = await recordRouteEffect(
@@ -337,7 +356,7 @@ export function createPostgresWebTasks(
             turnInputHandedAs(handOf(route)),
           );
         }
-        await tell(tx, route, effect, written.stopped_by, line, late);
+        await tell(tx, route, effect, written, line, late);
         return true;
       });
     },

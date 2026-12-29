@@ -45,6 +45,7 @@ import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
 import {
   type LateAsk,
   lateAsksOf,
+  lockLateWork,
   openedLink,
   slackTaskSession,
   tellLateWork,
@@ -187,7 +188,7 @@ export function createPostgresConversationTasks(
 
     async settle(task, settled: SettledConversationTask, line) {
       const late =
-        line?.message === "taskLate" ? await lateAsksOf(db, task.topicId) : [];
+        line?.message === "taskLate" ? await lateAsksOf(db, task) : [];
       return db.transaction((tx) => settleIn(tx, task, settled, line, late));
     },
 
@@ -242,6 +243,7 @@ async function settleIn(
   line: SlackNotice | null,
   late: readonly LateAsk[] = [],
 ): Promise<boolean> {
+  if (line?.message === "taskLate") await lockLateWork(tx, task.topicId);
   if (settled.effect === "opened") {
     // Before the turn, as an emergency stop takes the two.
     await holdSessionKey(tx, settled.sessionId);
@@ -267,7 +269,7 @@ async function settleIn(
     }
   }
   const { appId } = task.thread;
-  if (appId === null) return true;
+  if (appId === null || written.told_late) return true;
   await tellEffect(
     tx,
     { ...task, at: { ...task.thread, appId } },

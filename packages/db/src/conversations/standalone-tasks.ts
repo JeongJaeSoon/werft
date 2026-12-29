@@ -118,25 +118,6 @@ export async function syncHandOffClosing(
     closing: handOffClosing(),
   });
 }
-/**
- * Whether the conversation turn that hands an input on has ended other than
- * handed, or an emergency stop gave its hand-off up: such a turn hands
- * nothing on.
- */
-export async function handOffTurnEnded(
-  tx: Database,
-  conversationTurnId: string,
-): Promise<boolean> {
-  return (
-    rowsOf<{ ended: boolean }>(
-      await tx.execute(sql`
-              SELECT given_up_at IS NOT NULL
-                OR (task_effect IS NOT NULL AND task_effect <> 'routed') AS ended
-              FROM conversation_turns
-              WHERE id = ${conversationTurnId}::uuid`),
-    )[0]?.ended === true
-  );
-}
 
 /**
  * The input a task session's first turn took its Slack message as, for the
