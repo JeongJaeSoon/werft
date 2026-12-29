@@ -227,7 +227,7 @@ export function AppNavSwitchItem({
         // min-w-0: the two halves stay equal and inside the sidebar however
         // long a language's words are; the words cut instead.
         "min-w-0 flex-1 justify-center [&>svg]:hidden [&>svg]:stroke-[1.5]",
-        "group-data-[collapsed=true]/app-nav:flex-none group-data-[collapsed=true]/app-nav:px-0 group-data-[collapsed=true]/app-nav:[&>svg]:block",
+        "group-data-[collapsed=true]/app-nav:flex-none group-data-[collapsed=true]/app-nav:justify-center group-data-[collapsed=true]/app-nav:px-0 group-data-[collapsed=true]/app-nav:[&>svg]:block",
         className,
       )}
       {...props}

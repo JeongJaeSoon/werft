@@ -20,6 +20,7 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  FilterBar,
   formatTableDateTime,
   Input,
   Link,
@@ -313,15 +314,15 @@ function NetworkAccess() {
               <EmptyState framed title={t("networkAccess.empty")} />
             ) : (
               <>
-                <SearchInput
-                  type="search"
-                  // Sized for a row: in this column its basis would be a height.
-                  wrapperClassName="flex-none max-w-none sm:max-w-60"
-                  aria-label={t("networkAccess.filter")}
-                  placeholder={t("networkAccess.filter")}
-                  value={filter}
-                  onChange={(event) => setFilter(event.currentTarget.value)}
-                />
+                <FilterBar>
+                  <SearchInput
+                    type="search"
+                    aria-label={t("networkAccess.filter")}
+                    placeholder={t("networkAccess.filter")}
+                    value={filter}
+                    onChange={(event) => setFilter(event.currentTarget.value)}
+                  />
+                </FilterBar>
                 {shown.length === 0 ? (
                   <Text variant="sub">{t("networkAccess.noMatch")}</Text>
                 ) : (

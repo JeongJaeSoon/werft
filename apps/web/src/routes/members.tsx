@@ -16,6 +16,7 @@ import {
   Button,
   ConfirmDialog,
   EmptyState,
+  FilterBar,
   LinkTab,
   LinkTabs,
   NativeSelect,
@@ -229,10 +230,9 @@ export function PeopleToolbar({
 }) {
   const { t } = useI18n();
   return (
-    <div className="flex flex-wrap gap-2 max-sm:*:data-[slot=native-select-wrapper]:w-full">
+    <FilterBar>
       <SearchInput
         type="search"
-        wrapperClassName="max-sm:max-w-none max-sm:basis-full"
         data-people-search=""
         aria-label={searchLabel}
         placeholder={searchLabel}
@@ -254,7 +254,7 @@ export function PeopleToolbar({
           </NativeSelectOption>
         ))}
       </NativeSelect>
-    </div>
+    </FilterBar>
   );
 }
 

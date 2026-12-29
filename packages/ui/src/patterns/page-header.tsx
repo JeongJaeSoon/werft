@@ -166,6 +166,7 @@ export function PageHeader({
       </div>
       {actions ? (
         <div
+          data-slot="page-actions"
           className={cn(
             "flex flex-wrap items-center gap-2",
             STACK[stackBelow].actions,

@@ -52,7 +52,8 @@ export function RowList({
         variant === "separate"
           ? "gap-2 [&>li]:rounded-card [&>li]:bg-card [&>li]:shadow-card"
           : cn(
-              "[&>li:last-child]:border-b-0 [&>li]:border-b",
+              // Its rows lay out by the card's own width (styles.css).
+              "[container:werft-rows/inline-size] [&>li:last-child]:border-b-0 [&>li]:border-b",
               framed && "overflow-hidden rounded-card bg-card shadow-card",
             ),
         className,

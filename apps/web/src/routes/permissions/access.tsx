@@ -15,6 +15,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  FilterBar,
   ItemCount,
   NativeSelect,
   SearchInput,
@@ -176,14 +177,13 @@ function ActionTable({
     .filter((group) => group.rows.length > 0);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 max-md:[&>[data-slot=native-select-wrapper]]:flex-auto">
+      <FilterBar>
         <SearchInput
           type="search"
           aria-label={t("permissions.search")}
           placeholder={t("permissions.search")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          wrapperClassName="max-md:max-w-none max-md:basis-full"
         />
         <NativeSelect
           aria-label={t("permissions.area")}
@@ -208,7 +208,7 @@ function ActionTable({
             </option>
           ))}
         </NativeSelect>
-      </div>
+      </FilterBar>
       {groups.length === 0 ? (
         <EmptyState
           framed

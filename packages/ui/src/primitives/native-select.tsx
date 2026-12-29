@@ -29,7 +29,7 @@ export function NativeSelect({
         data-size={size}
         className={cn(
           FIELD_CLASS,
-          "werft-line-field h-[var(--werft-control-height)] w-full min-w-0 appearance-none px-3 py-0 pr-10 text-button transition-[color,border-color] disabled:pointer-events-none disabled:cursor-not-allowed data-[size=sm]:h-[var(--werft-control-height-sm)] md:data-[size=sm]:text-description motion-reduce:transition-none",
+          "werft-line-field h-[var(--werft-control-height)] w-full min-w-0 appearance-none truncate px-3 py-0 pr-10 text-button transition-[color,border-color] disabled:pointer-events-none disabled:cursor-not-allowed data-[size=sm]:h-[var(--werft-control-height-sm)] md:data-[size=sm]:text-description motion-reduce:transition-none",
           className,
         )}
         {...useFieldControl(props)}

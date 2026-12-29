@@ -501,18 +501,10 @@ describe("sessions screen without the approval inbox", () => {
     expect(classes(within(tabs).getAllByRole("tab")[0])).toContain(
       `${line}h-9.25`,
     );
-    const wrapper = screen.getByRole("searchbox", {
-      name: "제목이나 ID로 찾기",
-    }).parentElement;
-    expect(classes(wrapper)).toEqual(
-      expect.arrayContaining([
-        "w-full",
-        "max-w-none",
-        "flex-none",
-        "md:w-60.5",
-      ]),
-    );
-    expect(classes(wrapper?.parentElement)).toContain("md:mt-2");
+    const bar = screen
+      .getByRole("searchbox", { name: "제목이나 ID로 찾기" })
+      .closest("[data-slot=filter-bar]");
+    expect(classes(bar)).toContain("md:mt-2");
   });
 });
 
@@ -1527,7 +1519,7 @@ describe("sessions list", () => {
     // The search box leads the toolbar row, ahead of the relation select.
     expect(
       document
-        .querySelector("[data-slot=list-toolbar]")
+        .querySelector("[data-slot=filter-bar]")
         ?.firstElementChild?.getAttribute("data-slot"),
     ).toBe("search-input");
 

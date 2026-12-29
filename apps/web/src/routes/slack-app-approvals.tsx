@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  FilterBar,
   formatTableDateTime,
   Meter,
   MoreLink,
@@ -445,9 +446,8 @@ function FilteredApps({
   };
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-2">
+      <FilterBar>
         <SearchInput
-          wrapperClassName="max-w-none flex-none max-sm:w-full sm:w-60"
           type="search"
           aria-label={t("slackApprovals.search")}
           placeholder={t("slackApprovals.search")}
@@ -460,7 +460,6 @@ function FilteredApps({
         />
         <NativeSelect
           aria-label={t("slackApprovals.filterState")}
-          className="px-2.5 pr-7"
           value={state}
           onChange={(event) =>
             narrow({ ...filters, state: event.target.value as StateFilter })
@@ -476,7 +475,6 @@ function FilteredApps({
         </NativeSelect>
         <NativeSelect
           aria-label={t("slackApprovals.filterFeature")}
-          className="px-2.5 pr-7"
           value={feature ?? ""}
           onChange={(event) => {
             const { feature: _, ...rest } = filters;
@@ -496,7 +494,7 @@ function FilteredApps({
             </NativeSelectOption>
           ))}
         </NativeSelect>
-      </div>
+      </FilterBar>
       {failure ? (
         <LoadFailure
           error={failure}

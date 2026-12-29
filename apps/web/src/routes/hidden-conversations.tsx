@@ -29,6 +29,7 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  FilterBar,
   formatTableDateTime,
   Input,
   Page,
@@ -628,15 +629,16 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
         <EmptyState title={t("hiddenConversations.none")} />
       ) : (
         <div className="flex flex-col gap-4">
-          <SearchInput
-            type="search"
-            aria-label={t("hiddenConversations.search")}
-            placeholder={t("hiddenConversations.search")}
-            maxLength={SEARCH_MAX}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            wrapperClassName="w-full max-w-none flex-none sm:w-60"
-          />
+          <FilterBar>
+            <SearchInput
+              type="search"
+              aria-label={t("hiddenConversations.search")}
+              placeholder={t("hiddenConversations.search")}
+              maxLength={SEARCH_MAX}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </FilterBar>
           {rows.length === 0 ? (
             <Text role="status" variant="meta">
               {t("hiddenConversations.noMatch")}

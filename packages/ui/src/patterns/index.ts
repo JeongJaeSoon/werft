@@ -131,6 +131,7 @@ export {
 export { EmptyState, type EmptyStateProps } from "./empty-state.tsx";
 export { ErrorState, type ErrorStateProps } from "./error-state.tsx";
 export { FileCard, type FileCardProps, FileCards } from "./file-card.tsx";
+export { FilterBar } from "./filter-bar.tsx";
 export {
   FilterMenu,
   type FilterMenuOption,

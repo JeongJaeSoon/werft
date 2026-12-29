@@ -21,7 +21,13 @@ export function ReasonButton({
 }: ReasonButtonProps) {
   return (
     <DisabledReason mode="control" reason={reason} {...rest}>
-      <button type={type} className={className} {...holdRepeats}>
+      <button
+        type={type}
+        className={className}
+        {...holdRepeats}
+        // Sized with the shared buttons around it (styles.css).
+        data-werft-button=""
+      >
         {children}
       </button>
     </DisabledReason>

@@ -30,8 +30,11 @@ export type SettingRowProps = Omit<ComponentProps<"li">, "title"> & {
   /** Buttons. They keep their own names. */
   readonly actions?: ReactNode | undefined;
   /**
-   * Below 640px, puts the right column under the text. For a control as wide
-   * as a SegmentedControl, which leaves the text a few words per line.
+   * In a card narrower than 544px, on whatever screen, the right column goes
+   * under the text: a value at the left and its button at the right end, a
+   * dropdown or segments over the whole width. For a value beside a button and
+   * for a wide control. The width is the card's, so a narrow column on a tablet
+   * does the same.
    */
   readonly stackOnPhone?: boolean | undefined;
 };
@@ -59,9 +62,9 @@ function saysItself(control: ReactNode): boolean {
  * One setting in a `RowList variant="joined"`, or one action in a
  * DangerZone: title and description on the left, the control or buttons on
  * the right. At every width the text keeps to its column and the right
- * column is centred on the whole row; nothing drops under the text on a
- * phone unless the row sets `stackOnPhone`. The status words drop out below
- * 640px, since the control's own state says the same.
+ * column is centred on the whole row; nothing drops under the text unless the
+ * row sets `stackOnPhone` (styles.css lays it out). The status words drop out
+ * below 640px, since the control's own state says the same.
  */
 export function SettingRow({
   title,
@@ -92,6 +95,7 @@ export function SettingRow({
       </span>
       {below ? (
         <span
+          data-slot="setting-row-below"
           // Beside the control, a long address must break, not run under it.
           className="col-start-1 row-start-2 flex min-w-0 flex-col gap-[var(--werft-row-line-gap)] wrap-anywhere leading-4 max-md:leading-5"
         >
@@ -109,11 +113,11 @@ export function SettingRow({
       ) : null}
       {labelled || status || actions ? (
         <div
+          data-slot="setting-row-end"
+          data-stack={stackOnPhone || undefined}
           className={cn(
             "col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 self-center",
             below && "row-span-2",
-            stackOnPhone &&
-              "max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-3 max-sm:mt-1 max-sm:justify-start",
           )}
         >
           {status ? <span className="hidden sm:contents">{status}</span> : null}

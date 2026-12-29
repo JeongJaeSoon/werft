@@ -39,6 +39,7 @@ import {
   Button,
   cn,
   EmptyState,
+  FilterBar,
   Page,
   SearchInput,
   Tabs,
@@ -428,10 +429,7 @@ export function SessionsScreen() {
             onPick={(next) => go(withSessionsFilter(address, { status: next }))}
           />
           {/* 24px under the tabs from md; below it the column's own 16. */}
-          <div
-            data-slot="list-toolbar"
-            className="flex flex-wrap items-center gap-2.5 max-md:grid max-md:grid-cols-2 max-md:*:w-full max-md:*:max-w-none max-md:[&>:first-child]:col-span-2 md:mt-2 md:[&>*+*]:w-49.5 [&_[data-slot=native-select-wrapper]]:w-full"
-          >
+          <FilterBar className="md:mt-2">
             <SearchInput
               ref={search}
               type="search"
@@ -443,7 +441,6 @@ export function SessionsScreen() {
                 setQuery(event.target.value);
                 if (from > 1) goTo(1, { replace: true });
               }}
-              wrapperClassName="w-full max-w-none flex-none md:w-60.5"
             />
             <SelectFilter
               label={t("sessionList.relation.label")}
@@ -462,7 +459,7 @@ export function SessionsScreen() {
                 go(withSessionsFilter(address, { agent_id: next }))
               }
             />
-          </div>
+          </FilterBar>
           {left ? (
             <Alert>
               <AlertDescription>{t("sessionList.departed")}</AlertDescription>

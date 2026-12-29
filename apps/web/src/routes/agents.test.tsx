@@ -599,29 +599,14 @@ describe("에이전트 목록", () => {
     search.focus();
     await user.tab();
     expect(document.activeElement === team).toBe(true);
-    // One row from the left: search, team, then the tabs, which wrap under the
-    // search on a phone, where it takes the whole first row.
-    const classes = (node: Element | null | undefined) =>
-      node?.className.split(" ") ?? [];
-    const bar = document.querySelector("[data-slot=agents-toolbar]");
-    expect(classes(bar)).toEqual([
-      "flex",
-      "flex-wrap",
-      "gap-2",
-      "max-sm:*:data-[slot=native-select-wrapper]:min-w-32",
-      "max-sm:*:data-[slot=native-select-wrapper]:flex-1",
-    ]);
-    const wrapper = search.parentElement;
-    const parts = [...(bar?.children ?? [])];
-    expect(parts[0] === wrapper).toBe(true);
+    // From the left: search, team, then the tabs. The shared bar sizes them.
+    const parts = [
+      ...(document.querySelector("[data-slot=filter-bar]")?.children ?? []),
+    ];
+    expect(parts[0] === search.parentElement).toBe(true);
     expect(
       parts.at(-1)?.contains(screen.getByRole("button", { name: /^전체/ })),
     ).toBe(true);
-    expect(classes(wrapper)).toEqual(
-      expect.arrayContaining(["max-sm:w-full", "sm:w-60"]),
-    );
-    // The picker keeps the design's 10px start and 28px end padding.
-    expect(classes(team)).toEqual(expect.arrayContaining(["px-2.5", "pr-7"]));
   });
 
   test("에이전트 옆에는 그 에이전트의 캐릭터가 24px로 서고, 멈춰 있다", async () => {

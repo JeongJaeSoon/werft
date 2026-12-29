@@ -396,6 +396,8 @@
     --werft-switch-height: 1.25rem;
     /* A checkbox and a radio. */
     --werft-check-size: 1rem;
+    /* A dropdown at the end of a setting row, all of one width. */
+    --werft-setting-control-width: 16rem;
 
     /*
      * A chart that counts one thing draws it in one blue. A part a reader
@@ -420,6 +422,7 @@
       --werft-switch-width: 2.5rem;
       --werft-switch-height: 1.5rem;
       --werft-check-size: 1.125rem;
+      --werft-row-min-height: 3.25rem;
     }
   }
 

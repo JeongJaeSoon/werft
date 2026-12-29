@@ -1047,7 +1047,6 @@ function GitHubSettings({
           title={t("workspace.danger")}
         >
           <DangerZoneRow
-            stackOnPhone
             title={t("agentGitHub.disableRow")}
             description={t("agentGitHub.enabledHint")}
             actionLabel={t("agentGitHub.disableConfirm")}

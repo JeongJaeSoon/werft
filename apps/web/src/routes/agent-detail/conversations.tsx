@@ -15,6 +15,7 @@ import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Button,
   EmptyState,
+  FilterBar,
   FilterMenu,
   formatDay,
   Link,
@@ -193,9 +194,8 @@ export function ConversationsTab({ agentId }: { readonly agentId: string }) {
           />
         ) : (
           <div className="flex min-w-0 flex-col gap-4">
-            <div className="flex flex-wrap gap-2">
+            <FilterBar>
               <FilterMenu
-                className="max-md:w-full max-md:justify-between"
                 label={t(
                   show === "all"
                     ? "agent.conversations.initiator.any"
@@ -211,7 +211,7 @@ export function ConversationsTab({ agentId }: { readonly agentId: string }) {
                   if (from > 1) goTo(1, { replace: true });
                 }}
               />
-            </div>
+            </FilterBar>
             {pages.isPending ? (
               <Skeleton lines={3} label={t("agent.conversations.loading")} />
             ) : pages.error &&

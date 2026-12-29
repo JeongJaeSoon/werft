@@ -925,8 +925,7 @@
     [data-phone-window]
       :is([data-slot="dialog-footer"], [data-window-foot])
       > [data-werft-button] {
-      flex: 1 1 auto;
-      height: 2.75rem;
+      flex: 1 1 0;
     }
     [data-phone-window]
       :is([data-slot="dialog-footer"], [data-window-foot])
@@ -992,6 +991,120 @@
         outline-color: transparent;
         box-shadow: inset 0 0 0 2px var(--werft-color-focus-ring);
       }
+    }
+  }
+
+  /* Setting rows ----------------------------------------------------------- */
+
+  [data-slot="setting-row-end"] > [data-slot="native-select-wrapper"] {
+    width: var(--werft-setting-control-width);
+  }
+  /* A live region with nothing to say yet takes no line: the name and what is
+     at the row's end share one middle. */
+  :where(
+      [data-slot="setting-row"]:has(
+          > [data-slot="setting-row-below"] > :only-child:empty
+        )
+    ) {
+    > [data-slot="setting-row-below"] {
+      position: absolute;
+    }
+    > [data-slot="setting-row-end"] {
+      grid-row: 1;
+    }
+  }
+  @container werft-rows (width < 34rem) {
+    [data-slot="setting-row-end"][data-stack] {
+      grid-area: 3 / 1 / auto / -1;
+      flex-wrap: nowrap;
+      justify-content: space-between;
+      margin-top: var(--werft-space-2);
+
+      > [data-slot="native-select-wrapper"],
+      [data-slot="segmented-control"] {
+        width: 100%;
+      }
+      [data-slot="segmented-control"]:not([data-stacked]) > * {
+        flex: 1 1 auto;
+      }
+      [data-werft-button]:last-child {
+        margin-inline-start: auto;
+      }
+    }
+  }
+
+  /* Filters over a list (filter-bar.tsx) ------------------------------------ */
+
+  [data-slot="filter-bar"] {
+    > [data-slot="search-input"] {
+      flex: 0 0 15rem;
+      max-width: none;
+    }
+    [data-slot="native-select-wrapper"] {
+      max-width: 13.75rem;
+    }
+  }
+  @media (width < 48rem) {
+    [data-slot="filter-bar"] {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--werft-space-2);
+
+      > * {
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+      }
+      [data-slot="native-select-wrapper"],
+      > * > [data-werft-button] {
+        width: 100%;
+        max-width: none;
+      }
+      > [data-slot="segmented-control"]:not([data-stacked]) > * {
+        flex: 1 1 auto;
+      }
+      /* A line of its own: these, and the last of an odd number of the rest. */
+      > :is(
+          [data-slot="search-input"],
+          [data-slot="segmented-control"],
+          [data-slot="filter-bar"]
+        ),
+      > :nth-child(
+          odd of :not(
+              [data-slot="search-input"],
+              [data-slot="segmented-control"],
+              [data-slot="filter-bar"]
+            )
+        ):nth-last-child(
+          1 of :not(
+              [data-slot="search-input"],
+              [data-slot="segmented-control"],
+              [data-slot="filter-bar"]
+            )
+        ) {
+        grid-column: 1 / -1;
+      }
+    }
+
+    /* Two of a page's actions share its width; one keeps its own. */
+    [data-slot="page-actions"] > div:only-child {
+      flex: 1 1 auto;
+    }
+    [data-slot="page-actions"]
+      [data-werft-button]:not(:only-child, [data-size^="icon"]) {
+      flex: 1 1 0;
+    }
+  }
+
+  /* In a window a dropdown fills its line, and beside words the rest of it. A
+     unit after a number keeps its own width. */
+  :is([data-slot="dialog-content"], [data-slot="sheet"] form)
+    [data-slot="native-select-wrapper"]:not([data-slot="input"] ~ *) {
+    width: 100%;
+
+    .flex-wrap > & {
+      flex: 1 1 10rem;
+      width: auto;
     }
   }
 
