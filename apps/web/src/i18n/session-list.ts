@@ -108,6 +108,8 @@ export const sessionListKo = {
   "session.shareChange.teamsOther.one": "목록에 없는 팀 1개는 그대로 둡니다.",
   "session.shareChange.teamsRequired": "팀을 하나 이상 고르세요.",
   "session.shareChange.peopleRequired": "사람을 한 명 이상 고르세요.",
+  "session.shareChange.tooMany":
+    "{max}개까지 고를 수 있습니다. 몇 개를 빼세요.",
   "session.shareChange.peopleInvalid":
     "저장하지 못했습니다. 사람은 100명까지 고를 수 있고, 지금 워크스페이스에 없는 사람이나 팀은 고를 수 없습니다. 목록을 확인하고 다시 저장하세요.",
   "session.shareChange.peopleChosen": "고른 사람",
@@ -269,6 +271,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "1 team not in the list stays as it is.",
   "session.shareChange.teamsRequired": "Choose at least one team.",
   "session.shareChange.peopleRequired": "Choose at least one person.",
+  "session.shareChange.tooMany": "You can choose up to {max}. Take some out.",
   "session.shareChange.peopleInvalid":
     "Not saved. You can choose up to 100 people, and no person or team that is not in the workspace now. Check the list and save again.",
   "session.shareChange.peopleChosen": "Chosen people",
@@ -431,6 +434,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "一覧にないチーム 1 件はそのままにします。",
   "session.shareChange.teamsRequired": "チームを 1 つ以上選んでください。",
   "session.shareChange.peopleRequired": "1 人以上選んでください。",
+  "session.shareChange.tooMany":
+    "選べるのは {max} 件までです。いくつか外してください。",
   "session.shareChange.peopleInvalid":
     "保存できませんでした。選べるのは 100 人までで、今ワークスペースにいない人やチームは選べません。一覧を確認して、もう一度保存してください。",
   "session.shareChange.peopleChosen": "選んだ人",

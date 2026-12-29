@@ -293,19 +293,19 @@ export function RequestAnswer({
 export function RequestSplitAnswer({
   menuLabel,
   menu,
-  busy,
+  held,
   ...props
 }: ButtonProps & {
   readonly menuLabel: string;
   readonly menu: (close: () => void) => ReactNode;
   /** An answer is on its way: the arrow opens nothing. */
-  readonly busy: boolean;
+  readonly held: boolean;
 }): JSX.Element {
   if (props.onClick === undefined) {
     return (
       <RowMenu
         label={props["aria-label"] ?? menuLabel}
-        disabled={busy}
+        disabled={held}
         trigger={{
           variant: "default",
           className: ANSWER,
@@ -330,7 +330,7 @@ export function RequestSplitAnswer({
       />
       <RowMenu
         label={menuLabel}
-        disabled={busy}
+        disabled={held}
         trigger={{
           variant: "default",
           className:

@@ -149,10 +149,7 @@ function InviteTable({
     },
     // The confirmation has closed: the person reads why it did not happen.
     onError: (error) =>
-      notify(memberRefusal(t, error, role), {
-        tone: "error",
-        persistent: true,
-      }),
+      notify(memberRefusal(t, error, role), { tone: "error" }),
     onSettled: () => setWithdrawing(null),
   });
 

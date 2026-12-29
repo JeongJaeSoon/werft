@@ -43,7 +43,7 @@ export function PhoneHeader({
     <header
       data-slot="phone-header"
       className={cn(
-        "sticky top-0 z-20 flex h-(--werft-layout-mobile-header-height) flex-none items-center gap-1 bg-background pr-2 pl-4 md:hidden",
+        "sticky top-0 z-20 flex h-(--werft-layout-mobile-header-height) flex-none items-center gap-2 bg-background pr-2 pl-4 md:hidden",
         className,
       )}
       {...props}
@@ -56,7 +56,7 @@ export function PhoneHeader({
         {title}
       </span>
       {actions ? (
-        <span className="flex flex-none items-center gap-1">{actions}</span>
+        <span className="flex flex-none items-center gap-2">{actions}</span>
       ) : null}
     </header>
   );

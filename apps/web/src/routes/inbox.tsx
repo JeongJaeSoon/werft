@@ -10,7 +10,10 @@ import type {
   EndingNoticeItem,
   StoppedWaitItem,
 } from "@werft-ai/contracts";
-import { answerablePendingRequestsQuery } from "@werft-ai/core";
+import {
+  answerablePendingRequestsQuery,
+  linkedAccountsQuery,
+} from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   endingNoticeText,
@@ -31,10 +34,10 @@ import {
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
-  FieldError,
   formatTableDateTime,
   KeyValueList,
   Page,
+  RefusalNote,
   Skeleton,
   Tabs,
   TabsList,
@@ -60,6 +63,7 @@ import {
   useState,
 } from "react";
 import { HiddenAgentTile } from "../components/agent-avatar.tsx";
+import { useHeldRequests } from "../components/held-requests.ts";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
 import {
   SLACK_APPROVALS_PATH,
@@ -199,25 +203,28 @@ function Inbox() {
   const read = useQuery(answerablePendingRequestsQuery(client));
   const setups = useInboxSetups();
   const proposals = useInboxProposals();
+  // Read with the list, so that a proposal opens knowing what holds its start.
+  useQuery({
+    ...linkedAccountsQuery(client),
+    enabled: proposals.items.length > 0,
+  });
   const now = useMinute(true);
   const waitText = useWaitText();
 
-  const requestRows: Row[] = [...(read.data?.items ?? [])]
-    .sort(
-      (a, b) =>
-        Date.parse(a.request.created_at) - Date.parse(b.request.created_at),
-    )
-    .map((item) => ({
-      id: `${item.session_id}:${item.request.request_id}`,
-      kind: item.request.kind === "permission" ? "approval" : "question",
-      title: item.session_title ?? shortSessionId(item.session_id),
-      agent:
-        item.agent_name ??
-        t(item.agent_hidden ? "session.agent.hidden" : "session.agent.none"),
-      agentHidden: item.agent_name === null && item.agent_hidden === true,
-      since: item.request.created_at,
-      request: item,
-    }));
+  const { asked, isHeld, hold, release } = useHeldRequests(
+    read.data?.items ?? [],
+  );
+  const requestRows: Row[] = asked.map((item) => ({
+    id: `${item.session_id}:${item.request.request_id}`,
+    kind: item.request.kind === "permission" ? "approval" : "question",
+    title: item.session_title ?? shortSessionId(item.session_id),
+    agent:
+      item.agent_name ??
+      t(item.agent_hidden ? "session.agent.hidden" : "session.agent.none"),
+    agentHidden: item.agent_name === null && item.agent_hidden === true,
+    since: item.request.created_at,
+    request: item,
+  }));
   const accountRows: Row[] = (read.data?.account_notices ?? []).map(
     (notice) => ({
       id: `account:${notice.id}`,
@@ -320,10 +327,14 @@ function Inbox() {
     ...setupRows,
     ...dockerRows,
   ];
+  // An answer counts at once, though its row stays until it is taken.
+  const waiting = items.filter(
+    ({ request }) => request === undefined || !isHeld(request),
+  );
   const count = (kind: Kind) =>
-    items.filter((item) => item.kind === kind).length;
+    waiting.filter((item) => item.kind === kind).length;
   const counts = {
-    all: items.length,
+    all: waiting.length,
     approval: count("approval"),
     question: count("question"),
     account: count("account"),
@@ -331,30 +342,27 @@ function Inbox() {
     suggestion: count("suggestion"),
     setup: count("setup"),
   };
-  // A kind with nothing waiting has no tab; "all" always stays.
+  // A kind with no row has no tab; "all" always stays.
   const present = new Set<InboxTab>(
-    TABS.filter((tab) => tab === "all" || counts[tab] > 0),
+    TABS.filter(
+      (tab) => tab === "all" || items.some((item) => item.kind === tab),
+    ),
   );
   // A name that is no kind, or has none waiting, shows "all".
-  const asked = askedTab(search);
-  const tab = asked !== undefined && present.has(asked) ? asked : "all";
+  const named = askedTab(search);
+  const tab = named !== undefined && present.has(named) ? named : "all";
   const listed = items.filter((item) => tab === "all" || item.kind === tab);
 
   const opened = useOpened("request");
   const [ownPick, setPickedId] = useState(opened.id);
   const pickedId = opened.open ? opened.id : ownPick;
-  // The request an answer is on its way for: gone from the lists, still here.
+  // The proposal an answer is on its way for: gone from the list, still here.
   const [going, setGoing] = useState<{
     readonly id: string;
     readonly item: Row;
   } | null>(null);
-  // Where the pick goes once the answer is taken: the row after, else before.
-  const nextRef = useRef<string | undefined>(undefined);
-  // The row whose answer, given in the list, was refused, and why.
-  const [refused, setRefused] = useState<{
-    readonly id: string;
-    readonly why: string;
-  } | null>(null);
+  // The row picked for the reader, as the one before it was answered.
+  const [followed, setFollowed] = useState<string | undefined>();
   const [focusId, setFocusId] = useState<string | null | undefined>();
   const emptyRef = useRef<HTMLParagraphElement>(null);
 
@@ -368,9 +376,9 @@ function Inbox() {
     ? going.item
     : listed.find((item) => item.id === effectiveId);
 
-  // What the panel shows now, for a proposal's answer that comes later: it
-  // moves the pick or the screen only if the person still looks at that
-  // proposal, so not once they have left the inbox.
+  // What the panel shows now, for an answer that comes later: it moves the
+  // pick or the screen only if the person still looks at what was answered,
+  // so not once they have left the inbox.
   const viewingRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     viewingRef.current = effectiveId;
@@ -410,8 +418,8 @@ function Inbox() {
   useEffect(() => {
     const was = shownTab.current;
     shownTab.current = tab;
-    if (was !== "all" && tab === "all" && asked === was) goToTab("all");
-  }, [tab, asked, goToTab]);
+    if (was !== "all" && tab === "all" && named === was) goToTab("all");
+  }, [tab, named, goToTab]);
 
   // Someone else answered the row the keyboard stood on: the page would take
   // the focus, so it goes to the row that took its place.
@@ -440,15 +448,22 @@ function Inbox() {
         inSentence: true,
       }),
     });
-  // The row after, else before. The last row of a tab takes the tab with it:
-  // "all" shows, and the next row is one of its rows.
+  // The row after, else before, of those still to answer. The last row of a
+  // tab takes the tab with it: "all" shows, and the next is one of its rows.
   const nextAfter = (id: string) => {
-    const among = listed.length > 1 ? listed : items;
+    const open = (among: readonly Row[]) =>
+      among.filter((item) => item.id === id || waiting.includes(item));
+    const inTab = open(listed);
+    const among = inTab.length > 1 ? inTab : open(items);
     const at = among.findIndex((item) => item.id === id);
     return (among[at + 1] ?? among[at - 1])?.id;
   };
+  // As the lists are when an answer comes, not when it went.
+  const nextNow = useRef(nextAfter);
+  nextNow.current = nextAfter;
   const leave = (next: string | undefined) => {
     setGoing(null);
+    setFollowed(next);
     setPickedId(next);
     opened.setOpen(false);
     setFocusId(next ?? null);
@@ -485,12 +500,13 @@ function Inbox() {
   };
 
   /** The end of a row that asks for an approval; the picked one leaves it to its detail. */
-  const answers = (item: Row) => {
+  const answers = (item: Row, at: number) => {
     const { request } = item;
     if (request?.request.kind !== "permission") return null;
     return (
       <span
         data-slot="row-answers"
+        data-answers={item.id}
         className={cn(
           "flex flex-none gap-2 empty:hidden",
           item.id === effectiveId && "beside:hidden",
@@ -501,30 +517,36 @@ function Inbox() {
           request={request.request}
           unavailable={unavailable}
           refusal={(error) => t(errorKey(error.code))}
-          onSend={() => {
-            setRefused(null);
-            nextRef.current = nextAfter(item.id);
-          }}
-          onSettled={(taken, why) => {
-            // The row went with its button: the keyboard goes on to the next,
-            // or back to a refused one, unless it has moved on by itself.
-            const lost = document.activeElement === document.body;
-            if (taken) notify(t("inbox.answered"));
-            else setRefused({ id: item.id, why: why ?? "" });
-            if (lost) setFocusId(taken ? (nextRef.current ?? null) : item.id);
+          at={at}
+          onSend={() => hold(request)}
+          onSettled={(taken) => {
+            release(request);
+            if (!taken) return;
+            notify(t("inbox.answered"));
+            // The row goes with its button: the keyboard goes on to the next,
+            // unless it has moved on by itself.
+            const on = document.activeElement;
+            if (
+              on === document.body ||
+              on?.closest("[data-answers]")?.getAttribute("data-answers") ===
+                item.id
+            )
+              setFocusId(nextNow.current(item.id) ?? null);
           }}
         />
       </span>
     );
   };
-  const row = (item: Row) => {
+  const row = (item: Row, at: number) => {
     const { id, request } = item;
     const linkProps = {
       "data-inbox-link": id,
       "aria-current": id === effectiveId || undefined,
-      className:
+      className: cn(
         // On a phone the whole row is the link's to press.
-        "line-clamp-2 font-medium text-foreground text-control leading-5 break-keep wrap-anywhere hover:underline focus-visible:underline max-md:before:absolute max-md:before:inset-0 max-md:before:content-['']",
+        "font-medium text-foreground text-control leading-5 hover:underline focus-visible:underline max-md:before:absolute max-md:before:inset-0 max-md:before:content-['']",
+        item.proposal ? "truncate" : "line-clamp-2 break-keep wrap-anywhere",
+      ),
       // The title picks the row; where it leads is the detail's link.
       onClick: (event: MouseEvent) => {
         event.preventDefault();
@@ -615,9 +637,8 @@ function Inbox() {
             ) : null}
             {waited(item)}
           </Facts>
-          {refused?.id === id ? <FieldError>{refused.why}</FieldError> : null}
         </div>
-        {answers(item)}
+        {answers(item, at)}
       </li>
     );
   };
@@ -724,7 +745,15 @@ function Inbox() {
                       <KindTag kind={picked.kind}>
                         {kindWord(picked.kind)}
                       </KindTag>
-                      <h2 className="m-0 min-w-0 font-semibold text-part break-keep wrap-anywhere">
+                      <h2
+                        className={cn(
+                          "m-0 min-w-0 font-semibold text-part",
+                          // Its task says in full below what is cut here.
+                          picked.proposal
+                            ? "truncate"
+                            : "break-keep wrap-anywhere",
+                        )}
+                      >
                         {titleOf(picked)}
                       </h2>
                     </div>
@@ -792,21 +821,18 @@ function Inbox() {
                         request={picked.request.request}
                         unavailable={unavailable}
                         refusal={(error) => t(errorKey(error.code))}
+                        takesOver={picked.id === followed}
                         onSend={() => {
-                          setRefused(null);
-                          nextRef.current = nextAfter(picked.id);
+                          if (picked.request) hold(picked.request);
                           setPickedId(picked.id);
-                          setGoing({ id: picked.id, item: picked });
                         }}
                         onSettled={(taken) => {
+                          if (picked.request) release(picked.request);
+                          if (!taken) return;
+                          notify(t("inbox.answered"));
                           // The person may have gone on to another meanwhile.
-                          const here = viewingRef.current === picked.id;
-                          if (taken) notify(t("inbox.answered"));
-                          if (taken && here) leave(nextRef.current);
-                          else
-                            setGoing((now) =>
-                              now?.id === picked.id ? null : now,
-                            );
+                          if (viewingRef.current === picked.id)
+                            leave(nextNow.current(picked.id));
                         }}
                       />
                       <InboxContext
@@ -831,7 +857,7 @@ function Inbox() {
                       onGone={(said) => {
                         notify(t(said));
                         if (viewingRef.current === picked.id)
-                          leave(nextAfter(picked.id));
+                          leave(nextNow.current(picked.id));
                       }}
                     />
                   ) : picked.stopped ? (
@@ -975,6 +1001,9 @@ const connectTarget = (
       ? ({ to: "/settings/workspace/mcp-servers" } as const)
       : ({ to: "/account", hash: "linked-accounts" } as const);
 
+const isOver = (error: unknown) =>
+  isApiError(error) && error.code === "REQUEST_EXPIRED";
+
 /**
  * What Slack asked the reader about an account their work stopped for: their
  * answer, or the way to connect it when they are one who can.
@@ -1000,13 +1029,14 @@ function AccountDetail({
       ),
     onSuccess: () => onGone("inbox.answered"),
     onError: (error) => {
-      if (isApiError(error) && error.code === "REQUEST_EXPIRED") {
-        onGone("inbox.account.closed");
-      }
+      if (isOver(error)) onGone("inbox.account.closed");
     },
     onSettled: () =>
       queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
   });
+  const gone = isOver(answer.error);
+  // Its line is there until the list is read again.
+  const held = answer.isPending || answer.isSuccess || gone;
   const { need, account } = notice;
   const connect =
     need === "choose" || account === null ? null : (
@@ -1035,18 +1065,27 @@ function AccountDetail({
               type="button"
               size="sm"
               variant={choice === "use" ? undefined : "outline"}
-              disabled={answer.isPending}
-              onClick={() => answer.mutate(choice)}
+              busy={
+                answer.isPending &&
+                answer.variables === choice &&
+                t("common.working")
+              }
+              aria-disabled={held || undefined}
+              // The next line's button takes this one's place.
+              once={true}
+              onClick={() => {
+                if (!held) answer.mutate(choice);
+              }}
             >
               {t(`inbox.account.answer.${choice}`)}
             </Button>
           ))}
         </div>
       )}
-      {answer.error ? (
-        <FieldError>
+      {answer.error && !gone ? (
+        <RefusalNote>
           {t(errorKey(isApiError(answer.error) ? answer.error.code : ""))}
-        </FieldError>
+        </RefusalNote>
       ) : null}
     </>
   );

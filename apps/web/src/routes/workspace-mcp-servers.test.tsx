@@ -216,19 +216,6 @@ describe("워크스페이스 MCP 서버", () => {
     );
   });
 
-  test("the result line is a live region before the first result arrives", async () => {
-    renderAt(PAGE, routes([oauthServer()]));
-    await rowOf("wiki");
-    // The section, then the table's own frame inside it.
-    const [section] = screen.getAllByRole("region", {
-      name: "워크스페이스 서버",
-    });
-    const empty = [
-      ...(section as HTMLElement).querySelectorAll('output[data-slot="alert"]'),
-    ].filter((region) => region.textContent === "");
-    expect(empty).toHaveLength(1);
-  });
-
   test("a server not yet connected shows no acting account", async () => {
     renderAt(PAGE, routes([oauthServer({ connection: UNCONNECTED })]));
     const wiki = await pageOf("wiki");
@@ -379,6 +366,41 @@ describe("워크스페이스 MCP 서버", () => {
     ]);
   });
 
+  test("a name another server has is said before the press, and nothing is registered", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([bearerServer()]),
+      [`POST ${LIST}/discover`]: () =>
+        json(200, { url: "https://mcp.example.com/mcp", oauth: null }),
+    });
+    const user = await setupUser();
+    await byAddress(user);
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("서버 URL"),
+      "https://mcp.example.com/mcp",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "탐색" }));
+    await within(dialog).findByRole("region", { name: "탐색 결과" });
+    await user.type(within(dialog).getByLabelText("이름"), bearerServer().name);
+    await user.type(
+      dialog.querySelector('input[name="token"]') as HTMLInputElement,
+      "example-static-value",
+    );
+    const submit = within(dialog).getByRole("button", { name: "등록" });
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await user.click(submit);
+    expect(
+      (
+        await screen.findAllByText(
+          "이미 쓰는 이름입니다. 이 워크스페이스의 다른 서버가 쓰고 있습니다.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      api.calls.some((call) => call.method === "POST" && call.path === LIST),
+    ).toBe(false);
+  });
+
   test("a reserved name is refused in the dialog and nothing is registered", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([]),
@@ -402,7 +424,7 @@ describe("워크스페이스 MCP 서버", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "등록" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "github, browser, memory, werft는 쓸 수 없는 이름입니다.",
       ),
     ).toBeDefined();
@@ -542,8 +564,7 @@ describe("워크스페이스 MCP 서버", () => {
       "https://mcp.example.com/mcp",
     );
     await user.click(within(dialog).getByRole("button", { name: "탐색" }));
-    const refusal =
-      await within(dialog).findByText(/계정 정보나 #이 들어 있거나/);
+    const refusal = await screen.findByText(/계정 정보나 #이 들어 있거나/);
     expect(refusal.textContent).toContain(
       "(http는 사설 주소로만 풀리는 서버만 됩니다)",
     );
@@ -566,7 +587,7 @@ describe("워크스페이스 MCP 서버", () => {
       "https://user@mcp.example.com/mcp",
     );
     await user.click(within(dialog).getByRole("button", { name: "탐색" }));
-    const refusal = await within(dialog).findByText(/URL이 올바르지 않습니다/);
+    const refusal = await screen.findByText(/URL이 올바르지 않습니다/);
     expect(refusal.textContent).toContain("URL 형식이어야 하고");
     expect(refusal.textContent).toContain("계정 정보(user@)나 #이 없어야");
     expect(refusal.textContent).toContain("IP 주소가 아닌 호스트 이름");
@@ -589,7 +610,7 @@ describe("워크스페이스 MCP 서버", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "탐색" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         /운영자 설정에 없는 host:port의 서버는 등록할 수 없습니다\. 운영자에게 API 업그레이드를 요청하세요/,
       ),
     ).toBeDefined();
@@ -796,7 +817,7 @@ describe("워크스페이스 MCP 서버", () => {
         .map((cell) => cell.textContent);
     expect(await cells("wiki")).toEqual([
       // Two letters stand in for an icon; the end of the cell is the phone's line.
-      "WIwikimcp.example.comOAuth · 도구 2 · 배포 외 2개",
+      "WIwikimcp.example.com세션에서 빠짐 · OAuth · 도구 2 · 배포 외 2개",
       "연결됨세션에서 빠짐",
       "OAuth",
       "2",
@@ -1166,7 +1187,7 @@ describe("서버가 받는 인증 방식", () => {
       current = { ...open, ...now };
       await user.click(within(dialog).getByRole("button", { name: "저장" }));
       expect(
-        await within(dialog).findByText(
+        await screen.findByText(
           "그사이 다른 사람이 이 설정을 바꿔서 저장하지 않았습니다. 저장된 값을 다시 읽었으니 확인한 뒤 고치세요.",
         ),
       ).toBeDefined();
@@ -1310,7 +1331,7 @@ describe("서버가 받는 인증 방식", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "저장하면 연결 2개가 끊깁니다. 끊고 저장하려면 한 번 더 누르세요.",
       ),
     ).toBeDefined();
@@ -1504,9 +1525,9 @@ describe("사설 주소의 서버 등록", () => {
         }),
     });
     const user = await setupUser();
-    const dialog = await askFor(user, url);
+    await askFor(user, url);
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         /loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다/,
       ),
     ).toBeDefined();

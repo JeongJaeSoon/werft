@@ -861,8 +861,10 @@ function consoleWrites(
 
     retryConnection(id, actor) {
       return asWriter("connection", actor, async (tx) => {
-        if ((await heldRow(tx, "connection", id)) === null) {
-          return { outcome: "not_found" as const };
+        const held = await heldRow(tx, "connection", id);
+        if (held === null) return { outcome: "not_found" as const };
+        if (held.disabled) {
+          return { outcome: "conflict" as const, reason: "disabled" };
         }
         await clearProviderRefusals(tx, id);
         const receiptId = await consoleReceipt(tx, actor, "retry_connection", {

@@ -161,6 +161,7 @@ export const slackKo = {
   "slack.eventsUrl.failed": "등록 실패",
   "slack.eventsUrl.unsent": "아직 보내지 않음",
   "slack.eventsUrl.recheck": "다시 확인",
+  "slack.eventsUrl.checking": "Slack에 다시 확인하는 중입니다.",
   "slack.eventsUrl.done": "Slack이 Request URL을 확인했습니다.",
   "slack.eventsUrl.reinstall":
     "manifest를 Slack에 다시 보냈습니다. 앱에 새 권한이 더해져, 앱을 다시 설치해야 적용됩니다.",
@@ -254,7 +255,6 @@ export const slackKo = {
   "slack.proactive.savedOn": "먼저 제안하기를 켰습니다.",
   "slack.proactive.savedOff": "먼저 제안하기를 껐습니다.",
   "slack.channelColumn": "채널",
-  "slack.listenRefused": "저장 안 됨",
   "slack.reportColumn": "보고 방식",
   "slack.report.notify_only": "알림만",
   "slack.report.progress": "진행 메시지 하나",
@@ -424,6 +424,8 @@ export const slackKo = {
   "slack.approve": "승인",
   "slack.approveChannel": "채널 승인: {channel}",
   "slack.approved": "채널을 승인했습니다.",
+  "slack.approveManagersOnly":
+    "이 에이전트의 관리자만 승인하거나 거절할 수 있습니다. 에이전트 관리자에게 요청하세요.",
   "slack.inactive": "비활성",
   "slack.channelMenu": "{channel} 메뉴",
   "slack.channelSettings": "채널 설정",

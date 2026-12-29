@@ -20,15 +20,23 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldLabel,
   focusBack,
   Input,
+  RefusalNote,
   type StatusDotStatus,
   StatusText,
 } from "@werft-ai/ui";
-import { type FormEvent, type ReactNode, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { queryKeysOf, scopedKey } from "../api/queries.ts";
 import { type ManagedPermission, refusalText } from "../auth/guard.tsx";
 import type { Outcome } from "../components/outcome.tsx";
@@ -306,7 +314,6 @@ export function FormDialog({
   pendingLabel,
   onSubmit,
   opener,
-  gated = false,
   blocked = false,
   destructive = false,
   lead,
@@ -323,10 +330,12 @@ export function FormDialog({
   readonly submitLabel: string;
   readonly pendingLabel: string;
   readonly onSubmit: (form: FormData) => void;
-  /** Keeps the submit button off until every field holds what it accepts. */
-  readonly gated?: boolean;
-  /** Keeps the submit button off while the form still lacks what it needs. */
-  readonly blocked?: boolean;
+  /**
+   * Keeps the submit button off while the form still lacks what it needs: a
+   * string says what, where the form does not. An empty required field keeps
+   * it off either way; one filled wrong is told by the browser on sending.
+   */
+  readonly blocked?: boolean | string;
   /** What it does cannot be taken back here, so the submit button is red. */
   readonly destructive?: boolean;
   /** Another way on, at the far side of the buttons. */
@@ -354,7 +363,6 @@ export function FormDialog({
           submitLabel={submitLabel}
           pendingLabel={pendingLabel}
           onSubmit={onSubmit}
-          gated={gated}
           blocked={blocked}
           destructive={destructive}
           lead={lead}
@@ -366,7 +374,16 @@ export function FormDialog({
   );
 }
 
-/** Mounted with each opening, so a gated form starts off again. */
+function isFilled(form: HTMLFormElement): boolean {
+  const required = form.querySelectorAll<
+    HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+  >(
+    'input:is([required], [aria-required="true"]), textarea:is([required], [aria-required="true"]), select[required]',
+  );
+  return [...required].every(({ value }) => value.trim() !== "");
+}
+
+/** Mounted with each opening, so a form starts off again. */
 function DialogForm({
   pending,
   title,
@@ -375,7 +392,6 @@ function DialogForm({
   submitLabel,
   pendingLabel,
   onSubmit,
-  gated,
   blocked,
   destructive,
   lead,
@@ -388,37 +404,43 @@ function DialogForm({
   readonly submitLabel: string;
   readonly pendingLabel: string;
   readonly onSubmit: (form: FormData) => void;
-  readonly gated: boolean;
-  readonly blocked: boolean;
+  readonly blocked: boolean | string;
   readonly destructive: boolean;
   readonly lead: ReactNode;
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
-  const [filled, setFilled] = useState(!gated);
-  const off = pending || !filled || blocked;
+  const [filled, setFilled] = useState(true);
+  const form = useRef<HTMLFormElement>(null);
+  const look = () => {
+    if (form.current) setFilled(isFilled(form.current));
+  };
+  // Every draw: a choice may have brought another field in.
+  useLayoutEffect(look);
+  const withheld =
+    pending || (filled && !blocked)
+      ? undefined
+      : typeof blocked === "string" && blocked
+        ? blocked
+        : t("common.fillFirst");
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!off) onSubmit(new FormData(event.currentTarget));
+    if (!pending && withheld === undefined)
+      onSubmit(new FormData(event.currentTarget));
   };
   return (
     <form
+      ref={form}
       className="flex flex-col gap-4"
       onSubmit={submit}
-      onInput={(event) => {
-        if (gated) setFilled(event.currentTarget.checkValidity());
-      }}
+      onInput={look}
     >
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
-      {error === null ? null : (
-        <Alert variant="red" role="alert">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
       {children}
+      <RefusalNote>{error}</RefusalNote>
       <DialogFooter>
         {lead ? <div className="grid sm:me-auto">{lead}</div> : null}
         <DialogClose asChild>
@@ -430,15 +452,15 @@ function DialogForm({
             {t("common.cancel")}
           </Button>
         </DialogClose>
-        {/* aria-disabled, not disabled: it stays in the tab order, and a
-            click still runs the browser's check, which says what is missing. */}
-        <Button
-          type="submit"
-          variant={destructive ? "destructive" : "default"}
-          aria-disabled={off || undefined}
-        >
-          {pending ? pendingLabel : submitLabel}
-        </Button>
+        <DisabledReason mode="control" reason={withheld}>
+          <Button
+            type="submit"
+            variant={destructive ? "destructive" : "default"}
+            busy={pending ? pendingLabel : undefined}
+          >
+            {submitLabel}
+          </Button>
+        </DisabledReason>
       </DialogFooter>
     </form>
   );
@@ -629,7 +651,6 @@ export function useRowActions(
         pending={value.isPending}
         title={t("settings.setValueTitle", { id: valueFor ?? "" })}
         description={t("settings.setValueDescription")}
-        gated
         error={error}
         submitLabel={t("settings.save")}
         pendingLabel={t("settings.saving")}

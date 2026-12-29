@@ -43,8 +43,9 @@ export const PIECE_COLOR: Readonly<Record<CallPiece, string>> = {
   other: "var(--werft-color-status-dot-idle)",
 };
 export const FIRST_COLOR = "var(--werft-chart-mark-active)";
+/** Mixed into a dark surface the mark all but sinks into its track. */
 export const ANSWER_COLOR =
-  "color-mix(in srgb, var(--werft-chart-mark) 62%, var(--werft-color-surface))";
+  "light-dark(color-mix(in srgb, var(--werft-chart-mark) 62%, var(--werft-color-surface)), var(--werft-color-series-2))";
 
 export const colorOf = (result: ModelCallResult): string => {
   const piece = PIECES.find((name) =>

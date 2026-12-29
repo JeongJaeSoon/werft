@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
+import { lastPress, markRefused } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { reasonCode } from "../../components/refusal.ts";
 import { errorKey, type MessageKey, useI18n } from "../../i18n/i18n.tsx";
@@ -100,6 +101,7 @@ export function useRepositoryToggles(agentId: string) {
     enabled: boolean,
   ) => {
     const click = ++clicks.current;
+    const press = lastPress();
     newest.current.set(key, click);
     kept.current.delete(key);
     setWanted((held) => ({ ...held, [key]: enabled }));
@@ -147,6 +149,7 @@ export function useRepositoryToggles(agentId: string) {
             kept.current.add(key);
             setWanted((held) => ({ ...held, [key]: known }));
           }
+          markRefused(press);
           setErrors((held) => ({ ...held, [key]: message }));
         }
         await cache.invalidateQueries({

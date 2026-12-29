@@ -87,6 +87,36 @@ test("a question about the reader's account is a line of its own kind, and leave
   );
 });
 
+test("an answer that is refused says why by its button, which stays and can be pressed again", async () => {
+  const user = await setupUser();
+  const sent: unknown[] = [];
+  const one = notice();
+  const refusal = Promise.withResolvers<Response>();
+  renderAt("/inbox", {
+    "GET /v1/auth/me": () => json(200, memberMe()),
+    [LIST]: () => json(200, { items: [], more: false, account_notices: [one] }),
+    [`POST /v1/account-asks/${one.id}/answer`]: async (request: Request) => {
+      sent.push(await request.json());
+      return refusal.promise;
+    },
+  });
+  const panel = await panelOf();
+  const use = within(panel).getByRole("button", { name: "쓰기" });
+  const decline = within(panel).getByRole("button", { name: "하지 않기" });
+  await user.click(use);
+  await waitFor(() => expect(use.getAttribute("aria-disabled")).toBe("true"));
+  // Neither is taken away meanwhile, and neither is sent twice.
+  expect(document.activeElement).toBe(use);
+  await user.click(decline);
+  expect(sent).toEqual([{ choice: "use" }]);
+  refusal.resolve(apiError(403, "FORBIDDEN", "no"));
+  await waitFor(() =>
+    expect(document.querySelector("[data-refusal-note]")).not.toBeNull(),
+  );
+  expect(use.isConnected).toBe(true);
+  expect(use.getAttribute("aria-disabled")).toBeNull();
+});
+
 test("one answered in Slack meanwhile says so", async () => {
   const user = await setupUser();
   inboxOver(notice(), () =>

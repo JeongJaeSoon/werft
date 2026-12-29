@@ -12,6 +12,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   Field,
   FieldContent,
   FieldDescription,
@@ -24,11 +25,11 @@ import {
   Link,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { GITHUB_APP_ID_MAX } from "../auth/limits.ts";
-import { FormError } from "../components/auth-page.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import type { NamedConnection } from "./github-permission-table.ts";
@@ -49,6 +50,12 @@ const REFUSALS = {
   github_unreachable: "github.saveUnreachable",
   github_refused: "github.saveRefused",
   github_api_base: "github.saveApiBase",
+} as const;
+
+const LACKS = {
+  appId: "github.appIdMissing",
+  appIdRange: "github.appIdRange",
+  key: "github.keyMissing",
 } as const;
 
 export function keyRefusal(
@@ -78,7 +85,7 @@ function useDialogError(onOutcome: OnOutcome) {
       onOutcome(outcome);
     }
   };
-  const line = error === null ? null : <FormError>{error}</FormError>;
+  const line = <RefusalNote>{error}</RefusalNote>;
   return { route, line, clear: () => setError(null) };
 }
 
@@ -104,8 +111,9 @@ function KeyForm({
   readonly onOutcome: OnOutcome;
 }) {
   const { t } = useI18n();
+  // What the form still lacks, kept up as it is filled in.
   const [missing, setMissing] = useState<"appId" | "appIdRange" | "key" | null>(
-    null,
+    appId === undefined ? "appId" : "key",
   );
   const ids = {
     appId: useId(),
@@ -115,27 +123,29 @@ function KeyForm({
   };
   const submitting = useRef(false);
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = event.currentTarget.elements;
-    const idInput = form.namedItem("app_id");
-    const keyInput = form.namedItem("private_key");
+  const read = (form: HTMLFormElement) => {
+    const idInput = form.elements.namedItem("app_id");
+    const keyInput = form.elements.namedItem("private_key");
     const id =
       appId ??
       Number(idInput instanceof HTMLInputElement ? idInput.value.trim() : "");
     const file =
       keyInput instanceof HTMLInputElement ? keyInput.files?.[0] : undefined;
-    if (!Number.isInteger(id) || id <= 0 || id > GITHUB_APP_ID_MAX) {
-      setMissing(id > GITHUB_APP_ID_MAX ? "appIdRange" : "appId");
-      if (idInput instanceof HTMLInputElement) idInput.focus();
-      return;
-    }
-    if (file === undefined || file.size === 0) {
-      setMissing("key");
-      if (keyInput instanceof HTMLInputElement) keyInput.focus();
-      return;
-    }
-    setMissing(null);
+    const lacks =
+      id > GITHUB_APP_ID_MAX
+        ? "appIdRange"
+        : !Number.isInteger(id) || id <= 0
+          ? "appId"
+          : file === undefined || file.size === 0
+            ? "key"
+            : null;
+    return { id, file, lacks } as const;
+  };
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const { id, file, lacks } = read(event.currentTarget);
+    setMissing(lacks);
+    if (lacks !== null || file === undefined) return;
     if (file.size > KEY_FILE_MAX_BYTES) {
       onOutcome({ kind: "error", text: t("github.invalidKey") });
       return;
@@ -153,6 +163,7 @@ function KeyForm({
     <form
       className="flex w-full flex-col gap-4"
       noValidate
+      onChange={(event) => setMissing(read(event.currentTarget).lacks)}
       onSubmit={(event) =>
         void submit(event).catch(() => {
           submitting.current = false;
@@ -173,14 +184,12 @@ function KeyForm({
             spellCheck={false}
             autoFocus
             aria-describedby={ids.appIdHint}
-            aria-invalid={missing?.startsWith("appId") || undefined}
+            aria-invalid={missing === "appIdRange" || undefined}
           />
           <FieldDescription id={ids.appIdHint}>
             {t("github.appIdHint")}
           </FieldDescription>
-          {missing === "appId" ? (
-            <FieldError>{t("github.appIdMissing")}</FieldError>
-          ) : missing === "appIdRange" ? (
+          {missing === "appIdRange" ? (
             <FieldError>{t("github.appIdRange")}</FieldError>
           ) : null}
         </Field>
@@ -193,17 +202,10 @@ function KeyForm({
           type="file"
           accept=".pem,application/x-pem-file"
           aria-describedby={ids.keyHint}
-          aria-invalid={missing === "key" || undefined}
-          onChange={() => {
-            if (missing === "key") setMissing(null);
-          }}
         />
         <FieldDescription id={ids.keyHint}>
           {t("github.keyHint")}
         </FieldDescription>
-        {missing === "key" ? (
-          <FieldError>{t("github.keyMissing")}</FieldError>
-        ) : null}
       </Field>
       <div
         data-window-foot
@@ -212,9 +214,14 @@ function KeyForm({
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t("common.cancel")}
         </Button>
-        <Button type="submit" aria-disabled={busy || undefined}>
-          {submitLabel}
-        </Button>
+        <DisabledReason
+          mode="control"
+          reason={busy || missing === null ? undefined : t(LACKS[missing])}
+        >
+          <Button type="submit" busy={busy && t("settings.saving")}>
+            {submitLabel}
+          </Button>
+        </DisabledReason>
       </div>
     </form>
   );

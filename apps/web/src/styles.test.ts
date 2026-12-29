@@ -35,8 +35,10 @@ describe("styles.css", () => {
     );
   });
 
-  test("Japanese wraps between characters, not only at spaces", () => {
-    expect(css).toMatch(/:lang\(ja\) body \{\s*word-break: normal;/);
+  test("Japanese wraps between phrases or characters, not only at spaces", () => {
+    expect(css).toMatch(
+      /:lang\(ja\) body \{\s*word-break: normal;\s*@supports \(word-break: auto-phrase\) \{\s*word-break: auto-phrase;/,
+    );
   });
 
   test("Japanese takes a Japanese face before Pretendard, so no word mixes faces", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type MemberView, memberViewSchema } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
@@ -19,15 +19,12 @@ const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 // The toast's region mounts empty and is filled a beat later (so a screen
 // reader announces it): wait for the words, not just the region.
-async function toastAlert(persistent = false): Promise<string> {
+async function toastAlert(): Promise<string> {
   const region = await screen.findByRole("alert");
   await waitFor(() => expect(region.textContent).not.toBe(""));
   expect(region.getAttribute("data-slot")).toBe("toast");
-  // An error nobody must act on goes by itself: no dismiss button. One that
-  // follows a confirm dialog waits to be dismissed, so it has one.
-  const dismiss = screen.queryByRole("button", { name: "알림 닫기" });
-  if (persistent) expect(dismiss).not.toBeNull();
-  else expect(dismiss).toBeNull();
+  // It waits to be dismissed.
+  within(region).getByRole("button", { name: "알림 닫기" });
   return region.textContent ?? "";
 }
 
@@ -488,7 +485,7 @@ describe("멤버 화면", () => {
     });
     const user = await setupUser();
     await changeRole(user, "Boss", "member");
-    expect(await toastAlert(true)).toBe(
+    expect(await toastAlert()).toBe(
       "하나뿐인 오너의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
     );
   });
@@ -509,7 +506,7 @@ describe("멤버 화면", () => {
     await screen.findByRole("button", { name: "Mate 관리" });
     const before = reads().length;
     await changeRole(user, "Mate", "admin");
-    await toastAlert(true);
+    await toastAlert();
     expect(reads().length > before).toBe(rereads);
   });
 
@@ -532,7 +529,7 @@ describe("멤버 화면", () => {
     });
     const user = await setupUser();
     await changeRole(user, "Boss", "member");
-    expect(await toastAlert(true)).toBe("먼저 프라이머리 오너를 넘기세요.");
+    expect(await toastAlert()).toBe("먼저 프라이머리 오너를 넘기세요.");
   });
 
   test("역할을 바꾸기 전에 올리면 무엇이 열리고 내리면 무엇이 닫히는지 말한다", async () => {
@@ -673,12 +670,14 @@ describe("멤버 화면", () => {
 
   test("재활성", async () => {
     let current = gone;
+    let failing = true;
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner, current], next_cursor: null })),
       ...noInvites,
       [`POST /v1/members/${GONE_ID}/enable`]: () => {
+        if (failing) return apiError(500, "INTERNAL", "failed");
         current = { ...gone, disabled_at: null };
         return json(200, {
           member: current,
@@ -689,11 +688,36 @@ describe("멤버 화면", () => {
     });
     const user = await setupUser();
     await choose(user, "Gone", "다시 활성화");
+    await refusalNote();
+    failing = false;
+    await choose(user, "Gone", "다시 활성화");
     expect(
       await screen.findByText(
         "Gone 계정을 다시 활성화했습니다. 이제 다시 로그인할 수 있습니다.",
       ),
     ).toBeDefined();
+  });
+
+  test("재활성이 거절되고 다시 읽은 목록에 그 줄이 없어도 이유는 화면에 남는다", async () => {
+    let items = [owner, gone];
+    renderAt("/members", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items, next_cursor: null })),
+      ...noInvites,
+      [`POST /v1/members/${GONE_ID}/enable`]: () => {
+        items = [owner];
+        return apiError(409, "REVISION_CONFLICT", "x");
+      },
+    });
+    const user = await setupUser();
+    await choose(user, "Gone", "다시 활성화");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Gone 관리" }) === null).toBe(
+        true,
+      ),
+    );
+    await toastAlert();
   });
 
   test("초대 링크는 한 번 보이고, 비활성 멤버의 주소면 재활성을 안내한다", async () => {
@@ -895,7 +919,9 @@ describe("되돌리기 어려운 동작의 확인", () => {
     }) as HTMLButtonElement;
     await user.click(confirm);
     try {
-      await waitFor(() => expect(confirm.disabled).toBe(true));
+      await waitFor(() =>
+        expect(confirm.getAttribute("aria-disabled")).toBe("true"),
+      );
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("dialog") === null).toBe(false);
     } finally {
@@ -1547,7 +1573,7 @@ describe("멤버 페이지와 서버 검색", () => {
       ).length;
     const before = reads();
     await changeRole(user, "Mate", "admin");
-    expect(await toastAlert(true)).toBe(
+    expect(await toastAlert()).toBe(
       "비활성 멤버의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
     );
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
@@ -1687,9 +1713,7 @@ describe("권한", () => {
     });
     const user = await setupUser();
     await changeRole(user, "Mate", "admin");
-    expect(await toastAlert(true)).toBe(
-      "오너만 할 수 있습니다. 지금 역할: 오너.",
-    );
+    expect(await toastAlert()).toBe("오너만 할 수 있습니다. 지금 역할: 오너.");
   });
 
   test("이 빌드가 모르는 역할이어도 서버가 목록을 주면 관리할 수 있다", async () => {

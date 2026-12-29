@@ -10,7 +10,14 @@ import type {
 import { queryKeysOf, sessionPushesQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
-import { Button, Code, Link, RelativeTime, Text } from "@werft-ai/ui";
+import {
+  Button,
+  Code,
+  Link,
+  RefusalNote,
+  RelativeTime,
+  Text,
+} from "@werft-ai/ui";
 import { Tag, Upload } from "lucide-react";
 import { useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -124,11 +131,7 @@ function SayHowItEnded({ push }: { readonly push: SessionPush }) {
           </Link>
         ) : null}
       </span>
-      {end.error === null ? null : (
-        <Text as="span" variant="meta" role="alert">
-          {t(errorKey(end.error.code))}
-        </Text>
-      )}
+      <RefusalNote>{end.error && t(errorKey(end.error.code))}</RefusalNote>
     </span>
   );
 }
