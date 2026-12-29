@@ -60,6 +60,40 @@ const unreachable = (to: Recipient): MemberNoticeSkip | null => {
   return to.linked_id === null ? "not_linked" : null;
 };
 
+/** The app a notice goes out by now and its reader; none connected, undefined. */
+async function noticeTo(db: Database, workspaceId: string, userId: SQL) {
+  const [to] = rowsOf<
+    Recipient & { slack_app_id: string; installation_id: string }
+  >(
+    await db.execute(sql`
+      SELECT a.id AS slack_app_id, i.id AS installation_id, ${memberNoticeRecipient}
+      FROM slack_apps a
+      JOIN slack_installations i ON i.app_id = a.app_id
+        AND i.workspace_id = a.workspace_id
+      JOIN users u ON u.id = ${userId}
+      WHERE a.workspace_id = ${workspaceId}::uuid
+        AND a.kind = 'link' AND a.state = 'created'
+        AND i.status = 'verified' AND i.connected_at IS NOT NULL
+      ORDER BY i.connected_at DESC
+      LIMIT 1`),
+  );
+  return to;
+}
+
+/** Whether a notice to the primary owner would go out, as things are now. */
+export async function noticesReachPrimaryOwner(
+  db: Database,
+  workspaceId: string,
+): Promise<boolean> {
+  const to = await noticeTo(
+    db,
+    workspaceId,
+    sql`(SELECT w.primary_owner_user_id FROM workspaces w
+      WHERE w.id = ${workspaceId}::uuid)`,
+  );
+  return to !== undefined && unreachable(to) === null;
+}
+
 /**
  * Queues one notice from the workspace's own Slack app to one person. It asks
  * Slack nothing and may join the caller's transaction. The one way in for
@@ -79,21 +113,7 @@ async function queueNotice(
     facts: Record<string, unknown>;
   },
 ): Promise<MemberNoticeQueued> {
-  const [to] = rowsOf<
-    Recipient & { slack_app_id: string; installation_id: string }
-  >(
-    await db.execute(sql`
-      SELECT a.id AS slack_app_id, i.id AS installation_id, ${memberNoticeRecipient}
-      FROM slack_apps a
-      JOIN slack_installations i ON i.app_id = a.app_id
-        AND i.workspace_id = a.workspace_id
-      JOIN users u ON u.id = ${input.userId}::uuid
-      WHERE a.workspace_id = ${input.workspaceId}::uuid
-        AND a.kind = 'link' AND a.state = 'created'
-        AND i.status = 'verified' AND i.connected_at IS NOT NULL
-      ORDER BY i.connected_at DESC
-      LIMIT 1`),
-  );
+  const to = await noticeTo(db, input.workspaceId, sql`${input.userId}::uuid`);
   if (to === undefined) return "not_connected";
   const skip = unreachable(to);
   const [row] = await db

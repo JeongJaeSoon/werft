@@ -96,6 +96,8 @@ export type HiddenConversationRow = {
   deleteAfter: Date | null;
   deletedAt: Date | null;
   deletionReleasedAt: Date | null;
+  /** Its deletion is booked, and the reader may call it off. */
+  callableOff: boolean;
   nameId: string;
   /** Null for one the reader hid without seeing it. */
   conversation: HidingConversation | null;
@@ -189,7 +191,8 @@ export interface ConversationHidingStore {
   >;
   /**
    * Calls off a booked deletion whose days are not over; the conversation
-   * stays hidden. For the owner who booked it and the primary owner.
+   * stays hidden. For the owner who booked it and the primary owner, and for
+   * every owner who has it in their list once who booked it is one no more.
    */
   cancelDeletion(
     input: Omit<HidingAct, "all"> & { hiddenId: string },
@@ -200,6 +203,8 @@ export interface ConversationHidingStore {
   find(
     input: HidingReader & { hiddenId: string },
   ): Promise<HiddenConversationRow | null>;
+  /** Whether a booking would be told to the primary owner in Slack now. */
+  tellsPrimaryOwner(workspaceId: string): Promise<boolean>;
 
   /** The requests that wait, oldest first. */
   requests(workspaceId: string): Promise<HideRequestRow[]>;

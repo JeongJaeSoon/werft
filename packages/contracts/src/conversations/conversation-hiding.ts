@@ -110,6 +110,17 @@ export const hiddenConversationSchema = z
     /** The id it goes by: of its session, or of its topic with none. */
     name_id: z.uuid(),
     restorable: z.boolean(),
+    /**
+     * Its deletion is booked, and the caller may call it off; absent from an
+     * older server.
+     */
+    deletion_cancellable: z.boolean().optional(),
+    /**
+     * Whether the workspace's Slack app can tell the primary owner of a
+     * deletion the caller books. In the answer to one conversation, to an
+     * owner who is not the primary owner.
+     */
+    primary_owner_told: z.boolean().optional(),
     /** Null for one the caller hid and may not see. */
     conversation: hidingConversationSchema.nullable(),
   })

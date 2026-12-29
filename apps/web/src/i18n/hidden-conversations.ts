@@ -1,6 +1,6 @@
 /**
  * Sessions > Hidden conversations: what people asked to have hidden, hiding a
- * conversation and bringing it back, and the primary owner's delete.
+ * conversation and bringing it back, and deleting it.
  */
 export const hiddenConversationsKo = {
   "hiddenConversations.nav": "숨긴 대화",
@@ -210,8 +210,17 @@ export const hiddenConversationsKo = {
   "hiddenConversations.copied": "다른 대화와 기억에 옮겨 적힌 내용",
   "hiddenConversations.copiedHint":
     "에이전트가 이 대화의 내용을 다른 대화의 답이나 기억에 옮겨 적었다면 그 글은 남습니다.",
+  "hiddenConversations.copiesStay": "함께 숨기지 않은 복제한 세션",
+  "hiddenConversations.copiesStayHint":
+    "있으면 그대로 남습니다. 이어받은 말과 파일이 그 세션에 계속 보입니다.",
+  "hiddenConversations.staysUnseenDelete":
+    "있으면 그대로 남습니다. Slack의 글은 부탁한 사람에게 직접 삭제해 달라고 하세요. 기억은 프라이머리 오너에게 확인해 달라고 하세요.",
+  "hiddenConversations.unsettledUnseen":
+    "볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지 알려 드릴 수 없습니다.",
   "hiddenConversations.tellPrimary":
     "프라이머리 오너도 알림을 받고 취소할 수 있습니다.",
+  "hiddenConversations.untoldPrimary":
+    "프라이머리 오너에게 Slack으로 알림이 가지 않습니다. 예약한 삭제는 콘솔의 세션 관리 > 숨긴 대화에서 보고 취소할 수 있다고 직접 알려 주세요.",
   "hiddenConversations.bookedBy": "삭제를 예약한 사람",
   "hiddenConversations.bookedWhy": "삭제하는 이유",
   "hiddenConversations.bookedOnly":
@@ -531,8 +540,17 @@ export const hiddenConversationsEn: Record<
     "What was copied into other conversations and memory",
   "hiddenConversations.copiedHint":
     "If the agent copied something from here into an answer in another conversation or into its memory, that text stays.",
+  "hiddenConversations.copiesStay": "Copied sessions not hidden with it",
+  "hiddenConversations.copiesStayHint":
+    "If there are any, they stay. The words and files carried over still show in those sessions.",
+  "hiddenConversations.staysUnseenDelete":
+    "If there are any, they stay. Ask the person who made the request to delete their messages in Slack, and the primary owner to check the memory.",
+  "hiddenConversations.unsettledUnseen":
+    "You can't see this conversation, so we can't tell you whether it has work whose result nobody confirmed.",
   "hiddenConversations.tellPrimary":
     "The primary owner is notified and can cancel it too.",
+  "hiddenConversations.untoldPrimary":
+    "The primary owner gets no Slack notification. Tell them yourself that they can see and cancel the scheduled deletion in the console, under Sessions > Hidden conversations.",
   "hiddenConversations.bookedBy": "Deletion scheduled by",
   "hiddenConversations.bookedWhy": "Reason for deletion",
   "hiddenConversations.bookedOnly":
@@ -856,8 +874,17 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.copied": "ほかの会話やメモリーに書き写された内容",
   "hiddenConversations.copiedHint":
     "エージェントがこの会話の内容をほかの会話の返信やメモリーに書き写していた場合、その文章は残ります。",
+  "hiddenConversations.copiesStay": "一緒に非表示にしなかった複製セッション",
+  "hiddenConversations.copiesStayHint":
+    "ある場合はそのまま残ります。引き継いだ内容とファイルは、そのセッションに表示され続けます。",
+  "hiddenConversations.staysUnseenDelete":
+    "ある場合はそのまま残ります。Slack のメッセージは、依頼した人に自分で削除するよう頼んでください。メモリは、プライマリーオーナーに確認を頼んでください。",
+  "hiddenConversations.unsettledUnseen":
+    "閲覧できない会話のため、結果を確認できていない作業があるかどうかはお知らせできません。",
   "hiddenConversations.tellPrimary":
     "プライマリーオーナーも通知を受け取り、取り消せます。",
+  "hiddenConversations.untoldPrimary":
+    "プライマリーオーナーに Slack の通知は届きません。予約した削除はコンソールの「セッション管理 > 非表示の会話」で確認して取り消せることを、直接伝えてください。",
   "hiddenConversations.bookedBy": "削除を予約した人",
   "hiddenConversations.bookedWhy": "削除の理由",
   "hiddenConversations.bookedOnly":

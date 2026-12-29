@@ -553,7 +553,8 @@ export function useMayUndo() {
   const me = useMe()?.user;
   return (row: HiddenConversationView) =>
     row.state === "delete_scheduled" &&
-    (me?.primary_owner === true || row.delete_by_user_id === me?.id);
+    (row.deletion_cancellable ??
+      (me?.primary_owner === true || row.delete_by_user_id === me?.id));
 }
 
 /** Calls a booked deletion off; the conversation stays hidden. */

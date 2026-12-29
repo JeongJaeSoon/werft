@@ -412,6 +412,25 @@ test("handed work whose conversation is gone is still hidden by its own session"
   expect(hidden.outcome).toBe("hidden");
 });
 
+test("a booked deletion is said to be told to the primary owner only while the app is connected and knows their account", async () => {
+  const { workspaceId } = world;
+  const told = () => store.tellsPrimaryOwner(workspaceId);
+  const linked = (status: "active" | "revoked") =>
+    db.execute(sql`
+      UPDATE linked_accounts SET status = ${status},
+        revoked_at = ${status === "revoked" ? sql`now()` : sql`NULL`},
+        revoked_reason = ${status === "revoked" ? "unlinked" : null}
+      WHERE user_id = ${idOf(world.primaryOwner)}::uuid`);
+  expect(await told()).toBe(true);
+  await linked("revoked");
+  expect(await told()).toBe(false);
+  await linked("active");
+  expect(await told()).toBe(true);
+  await db.execute(sql`
+    DELETE FROM slack_apps WHERE workspace_id = ${workspaceId}::uuid`);
+  expect(await told()).toBe(false);
+});
+
 test("[보안] a deletion another owner books is told to the primary owner, and one the primary owner calls off to who booked it, by its id alone", async () => {
   const dm = await hidingDm(db, world);
   const hidden = await store.hide({

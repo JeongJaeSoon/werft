@@ -669,6 +669,10 @@ describe("[보안] an owner books the deletion of what is in their list", () => 
       UPDATE memberships SET role = 'member'
       WHERE user_id = ${idOf(world.admin)}::uuid`);
     expect(await bookAs(world.admin, id, 1)).toBe("owner_only");
+    await db.execute(sql`
+      UPDATE memberships SET role = 'owner', disabled_at = now()
+      WHERE user_id = ${idOf(world.admin)}::uuid`);
+    expect(await bookAs(world.admin, id, 1)).toBe("owner_only");
     expect(await stateOf(id)).toBe("hidden");
   });
 });
@@ -790,6 +794,71 @@ describe("calling a deletion off", () => {
       WHERE user_id = ${idOf(other)}::uuid`);
     expect(await cancel(unseen, other)).toEqual({ outcome: "owner_only" });
     expect(await stateOf(unseen)).toBe("delete_scheduled");
+  });
+
+  describe("[보안] booked by who is an owner no more", () => {
+    const left = {
+      "made a member": sql`UPDATE memberships SET role = 'member'`,
+      "taken out of the workspace": sql`UPDATE memberships SET disabled_at = now()`,
+    };
+    const leaves = (how: keyof typeof left) =>
+      db.execute(sql`${left[how]} WHERE user_id = ${idOf(world.admin)}::uuid
+        AND workspace_id = ${world.workspaceId}::uuid`);
+    /** Whether they see it is booked and that they may call it off. */
+    const shown = async (hiddenId: string, by: Caller) => {
+      const row = await hidingOf().find({ ...actIn(world, by), hiddenId });
+      return row && [row.state, row.callableOff];
+    };
+
+    for (const how of Object.keys(left) as (keyof typeof left)[]) {
+      test(`${how}: the primary owner and another owner who sees it may call it off in time`, async () => {
+        const other = await person(db, world.workspaceId, "owner");
+        const seen = await hidden(
+          (await hidingThread(db, world, thread())).sessionId,
+        );
+        await book(seen, world.admin);
+        expect(await shown(seen, other)).toEqual(["delete_scheduled", false]);
+        await leaves(how);
+        for (const by of [other, world.primaryOwner]) {
+          expect(await shown(seen, by)).toEqual(["delete_scheduled", true]);
+        }
+        expect(await cancel(seen, world.admin)).toEqual({
+          outcome: "owner_only",
+        });
+        expect(await cancel(seen, other)).toEqual({ outcome: "done" });
+        expect(await stateOf(seen)).toBe("hidden");
+        expect(await book(seen, world.admin)).toEqual({
+          outcome: "owner_only",
+        });
+      });
+    }
+
+    test("it is carried out when nobody calls it off, and who may not see it is told of none", async () => {
+      const other = await person(db, world.workspaceId, "owner");
+      const unseen = await hidden((await hidingDm(db, world)).sessionId);
+      await db.execute(sql`
+        UPDATE hidden_conversations
+        SET hidden_by_user_id = ${idOf(world.admin)}::uuid
+        WHERE id = ${unseen}::uuid`);
+      expect(
+        await hidingOf().scheduleDeletion({
+          ...actIn(world, world.admin),
+          hiddenId: unseen,
+          reason: "personal_data",
+          sessionCount: 0,
+          proof: await passwordProof(world.admin),
+        }),
+      ).toEqual({ outcome: "done" });
+      await leaves("made a member");
+      expect(await shown(unseen, other)).toBeNull();
+      expect(await cancel(unseen, other)).toEqual({ outcome: "not_found" });
+      await db.execute(sql`
+        UPDATE hidden_conversations SET delete_after = now()
+        WHERE id = ${unseen}::uuid`);
+      await pass();
+      expect(await stateOf(unseen)).toStartWith("delet");
+      expect(await stateOf(unseen)).not.toBe("delete_scheduled");
+    });
   });
 
   test("once its days are over, begun or not, it is refused", async () => {

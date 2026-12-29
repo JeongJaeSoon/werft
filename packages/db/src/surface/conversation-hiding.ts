@@ -98,6 +98,7 @@ import {
   topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
+import { noticesReachPrimaryOwner } from "./member-notices.ts";
 
 // Hiding a conversation, bringing it back, and what the person who started it
 // asks of the workspace's owners. Nothing of the conversation is written or
@@ -128,8 +129,27 @@ export type HiddenRow = {
   deletion_released_at: Date | string | null;
 };
 
-const HIDDEN_ROW = sql`SELECT hc.*, hc.hidden_at::text AS hidden_at_text
+type ListedRow = HiddenRow & {
+  /** Who booked its deletion is an owner of the workspace still. */
+  booker_owns: boolean;
+};
+
+const HIDDEN_ROW = sql`SELECT hc.*, hc.hidden_at::text AS hidden_at_text,
+    EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+      WHERE m.workspace_id = hc.workspace_id
+        AND m.user_id = hc.delete_by_user_id AND m.role = 'owner'
+        AND m.disabled_at IS NULL AND u.disabled_at IS NULL) AS booker_owns
   FROM hidden_conversations hc`;
+
+/**
+ * Whether an owner who has the hidden conversation in their list may call its
+ * booked deletion off: the primary owner, who booked it, and any once who
+ * booked it is an owner no more.
+ */
+const mayCallOff = (
+  { userId, all }: Pick<HidingReader, "userId" | "all">,
+  row: ListedRow,
+) => all || row.delete_by_user_id === userId || !row.booker_owns;
 
 export const placeOfHidden = (
   workspaceId: string,
@@ -204,8 +224,8 @@ async function hiddenById(
   db: Database,
   workspaceId: string,
   hiddenId: string,
-): Promise<HiddenRow | null> {
-  const [row] = rowsOf<HiddenRow>(
+): Promise<ListedRow | null> {
+  const [row] = rowsOf<ListedRow>(
     await db.execute(sql`${HIDDEN_ROW}
       WHERE hc.id = ${hiddenId}::uuid
         AND hc.workspace_id = ${workspaceId}::uuid`),
@@ -572,7 +592,7 @@ export function createPostgresConversationHiding(
 
   const rowOf = (
     reader: HidingReader,
-    row: HiddenRow,
+    row: ListedRow,
     found: SeenPlace | null,
   ): HiddenConversationRow => ({
     id: row.id,
@@ -588,6 +608,7 @@ export function createPostgresConversationHiding(
       row.deletion_released_at === null
         ? null
         : new Date(row.deletion_released_at),
+    callableOff: row.state === "delete_scheduled" && mayCallOff(reader, row),
     nameId: found?.nameId ?? row.session_id ?? row.topic_id ?? row.id,
     conversation:
       found !== null && (reader.all || found.seen) ? found.conversation : null,
@@ -768,11 +789,12 @@ export function createPostgresConversationHiding(
             return refused({ outcome: "wrong_state", state: row.state });
           }
           const booker = row.delete_by_user_id;
-          if (!owner.all && booker !== act.userId) {
+          if (!mayCallOff(reader, row)) {
             return refused({ outcome: "scheduled_by_another" });
           }
           await clearHiddenDeletion(tx, hiddenId);
-          if (booker !== null && booker !== act.userId) {
+          // One who is an owner no more has no list to find it in.
+          if (booker !== act.userId && booker !== null && row.booker_owns) {
             await tellOfCancelling(tx, {
               workspaceId: act.workspaceId,
               hiddenId,
@@ -814,7 +836,7 @@ export function createPostgresConversationHiding(
       // A row the reader may not know of is passed over, so a page is filled
       // from the next ones.
       for (;;) {
-        const rows: HiddenRow[] = rowsOf<HiddenRow>(
+        const rows: ListedRow[] = rowsOf<ListedRow>(
           await db
             .execute(sql`${HIDDEN_ROW}
               WHERE hc.workspace_id = ${reader.workspaceId}::uuid
@@ -860,6 +882,9 @@ export function createPostgresConversationHiding(
       const found = await readHidden(db, reader, row);
       return mayKnowOf(reader, row, found) ? rowOf(reader, row, found) : null;
     },
+
+    tellsPrimaryOwner: (workspaceId) =>
+      noticesReachPrimaryOwner(db, workspaceId),
 
     async requests(workspaceId) {
       return rowsOf<{
@@ -1034,7 +1059,7 @@ export async function lockedHidden(
   tx: Database,
   workspaceId: string,
   hiddenId: string,
-): Promise<HiddenRow | null> {
+): Promise<ListedRow | null> {
   const row = await hiddenById(tx, workspaceId, hiddenId);
   if (row === null) return null;
   const { thread } = placeOfHidden(workspaceId, row);

@@ -679,9 +679,15 @@ function Deletion({ row, conversation, names }: Shown) {
                     <SettingRow
                       key="unseen"
                       title={t("hiddenConversations.staysUnseen")}
-                      description={t("hiddenConversations.staysUnseenHint")}
+                      description={t("hiddenConversations.staysUnseenDelete")}
                     />,
                   ]),
+              // Always said: a copy may be one the owner cannot see.
+              <SettingRow
+                key="copies"
+                title={t("hiddenConversations.copiesStay")}
+                description={t("hiddenConversations.copiesStayHint")}
+              />,
               <SettingRow
                 key="copied"
                 title={t("hiddenConversations.copied")}
@@ -702,7 +708,9 @@ function Deletion({ row, conversation, names }: Shown) {
             </TextLink>
           </Text>
         </div>
-        {conversation?.unsettled_work ? (
+        {conversation === null ? (
+          <Text variant="meta">{t("hiddenConversations.unsettledUnseen")}</Text>
+        ) : conversation.unsettled_work ? (
           <Alert variant="red">
             <AlertTitle>{t("hiddenConversations.unsettled")}</AlertTitle>
             <AlertDescription>
@@ -725,7 +733,11 @@ function Deletion({ row, conversation, names }: Shown) {
           </AlertDescription>
           {primary ? null : (
             <AlertDescription>
-              {t("hiddenConversations.tellPrimary")}
+              {t(
+                row.primary_owner_told === false
+                  ? "hiddenConversations.untoldPrimary"
+                  : "hiddenConversations.tellPrimary",
+              )}
             </AlertDescription>
           )}
         </Alert>

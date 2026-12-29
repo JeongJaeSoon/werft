@@ -526,6 +526,60 @@ describe("한 대화와 삭제", () => {
     }
   });
 
+  test("[보안] 볼 수 없는 대화를 삭제할 때는 결과를 확인하지 못한 일이 있는지 알려 줄 수 없다고 늘 말한다", async () => {
+    const cannotSay =
+      "볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지 알려 드릴 수 없습니다.";
+    const has = "이 대화에는 결과를 확인하지 못한 일이 있습니다";
+    for (const [conversation, unseen, warned] of [
+      [null, true, false],
+      [conversationOf({ unsettled_work: true }), false, true],
+      [conversationOf(), false, false],
+    ] as const) {
+      renderAt(
+        `${one}/delete`,
+        oneServer(ADMIN, () => ({ ...row, conversation })),
+      );
+      // A copy may stay that the owner cannot see, so it is always said.
+      await screen.findByText("함께 숨기지 않은 복제한 세션");
+      expect([
+        screen.queryByText(cannotSay) !== null,
+        screen.queryByText(has) !== null,
+      ]).toEqual([unseen, warned]);
+      cleanup();
+    }
+  });
+
+  test("프라이머리 오너에게 알림이 갈 수 없으면 그렇다고 말하고, 예약을 볼 수 있는 곳을 알려 준다", async () => {
+    for (const [told, words] of [
+      [true, /^프라이머리 오너도 알림을 받고 취소할 수 있습니다\.$/],
+      [
+        false,
+        /^프라이머리 오너에게 Slack으로 알림이 가지 않습니다\. .*세션 관리 > 숨긴 대화/,
+      ],
+    ] as const) {
+      renderAt(
+        `${one}/delete`,
+        oneServer(ADMIN, () => ({ ...row, primary_owner_told: told })),
+      );
+      await screen.findByText(words);
+      expect(screen.queryAllByText(/알림을 받고/).length).toBe(told ? 1 : 0);
+      cleanup();
+    }
+  });
+
+  test("[보안] 예약한 사람이 오너가 아니게 되면, 서버가 취소할 수 있다고 한 오너에게 삭제 취소가 있다", async () => {
+    renderAt(
+      one,
+      oneServer(ADMIN, () => ({
+        ...booked,
+        delete_by_user_id: PEOPLE.minseo
+          .id as HiddenConversationView["delete_by_user_id"],
+        deletion_cancellable: true,
+      })),
+    );
+    await button("삭제 취소");
+  });
+
   test("[보안] 다른 사람이 예약한 삭제는 누가 왜 예약했는지 보이고, 취소는 할 수 없다고 말한다", async () => {
     renderAt(
       one,

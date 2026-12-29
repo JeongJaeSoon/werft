@@ -126,6 +126,7 @@ function hiddenView(
     deletion_released_at: row.deletionReleasedAt?.toISOString() ?? null,
     name_id: row.nameId,
     restorable: row.state === "hidden" && (all || conversation !== null),
+    deletion_cancellable: row.callableOff,
     conversation,
   };
 }
@@ -267,7 +268,11 @@ export function createConversationHidingService(deps: {
     const row = await store.find({ ...reader, hiddenId });
     const [view] = row ? await rowViewsOf(caller, reader, [row]) : [];
     if (view === undefined) throw NOT_FOUND();
-    return view;
+    if (reader.all) return view;
+    return {
+      ...view,
+      primary_owner_told: await store.tellsPrimaryOwner(reader.workspaceId),
+    };
   }
 
   return {
