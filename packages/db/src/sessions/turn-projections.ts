@@ -199,7 +199,33 @@ export type BudgetEnd =
   | "no_budget"
   | "budget_too_small"
   | "budget_held"
-  | "session_limit";
+  | "session_limit"
+  | "unknown_price";
+
+/**
+ * Whether all the events of the turn `turn` are still here to read: a purge
+ * deletes them and an archive moves them, the refusals kept among them too.
+ */
+export function turnEventsKept(turn: "t" | "turns"): SQL {
+  const t = sql.raw(turn);
+  return sql`(EXISTS (
+      SELECT 1 FROM events e
+      WHERE e.session_id = ${t}.session_id AND e.turn_id = ${t}.id)
+    AND NOT EXISTS (
+      SELECT 1 FROM session_event_archives a
+      WHERE a.session_id = ${t}.session_id
+        AND a.last_created_at >= ${t}.created_at))`;
+}
+
+/**
+ * How a budget ended `turn`, of a turn that one did: with no refusal among
+ * its events the session's own total did. Null where those are gone, and
+ * nothing says which it was.
+ */
+export const budgetEndTold = (turn: "t" | "turns") =>
+  sql<BudgetEnd | null>`coalesce(
+    ${budgetEndOfTurn(sql`${sql.raw(turn)}.session_id`, sql`${sql.raw(turn)}.id`)},
+    CASE WHEN ${turnEventsKept(turn)} THEN 'session_limit' END)`;
 
 /**
  * Which of a turn's budget refusals ended it, the last one kept; null where
@@ -211,6 +237,7 @@ export function budgetEndOfTurn(
 ): SQL<BudgetEnd | null> {
   return sql<BudgetEnd | null>`(
     SELECT CASE
+      WHEN e.payload->>'session_limit' = 'unknown_price_tokens' THEN 'unknown_price'
       WHEN NOT e.payload ? 'budget_owner' THEN 'session_limit'
       WHEN e.payload->>'budget_zero' = 'true' THEN 'budget_zero'
       WHEN e.payload->>'budget_held' = 'true' THEN 'budget_held'

@@ -38,6 +38,8 @@ export const sessionHandoffsKo = {
     "{agent}: 이 에이전트가 하고 있는 다른 일이 남은 예산을 잡아 두고 있어 하지 못했습니다. 그 일이 끝난 뒤 다시 맡겨 보세요.",
   "session.handoff.end.session_limit":
     "{agent}: 맡은 세션이 정해진 한도에 닿아 끝내지 못했습니다.",
+  "session.handoff.end.unknown_price":
+    "{agent}: 모델의 단가를 알 수 없어 비용을 셀 수 없기 때문에 하지 못했습니다. 워크스페이스 오너에게 알려 주세요.",
   "session.handoff.end.asker_gone":
     "{agent}: 부탁한 사람이 지금은 일을 시작할 수 없어 시작하지 못했습니다.",
   "session.handoff.end.could_not_start": "{agent}: 일을 시작하지 못했습니다.",
@@ -118,6 +120,8 @@ export const sessionHandoffsEn: Record<keyof typeof sessionHandoffsKo, string> =
       "{agent}: not done, as other work the agent is doing held what is left of its budget. Hand it over again once that work ends.",
     "session.handoff.end.session_limit":
       "{agent}: not finished, as its session reached a limit set for it.",
+    "session.handoff.end.unknown_price":
+      "{agent}: not done, as the model's price is not known and its cost cannot be counted. Let a workspace owner know.",
     "session.handoff.end.asker_gone":
       "{agent}: it did not start, as the person who asked cannot start work now.",
     "session.handoff.end.could_not_start": "{agent}: it could not start.",
@@ -204,6 +208,8 @@ export const sessionHandoffsJa: Record<keyof typeof sessionHandoffsKo, string> =
       "{agent}: このエージェントが進めているほかの作業が残りの予算を確保していたため、作業できませんでした。その作業が終わってから、もう一度依頼してください。",
     "session.handoff.end.session_limit":
       "{agent}: 引き受けたセッションが決められた上限に達したため、完了できませんでした。",
+    "session.handoff.end.unknown_price":
+      "{agent}: モデルの単価がわからず費用を計算できないため、作業できませんでした。ワークスペースオーナーに知らせてください。",
     "session.handoff.end.asker_gone":
       "{agent}: 依頼した人が今は作業を始められないため、開始できませんでした。",
     "session.handoff.end.could_not_start":

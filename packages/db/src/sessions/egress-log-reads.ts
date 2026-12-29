@@ -372,9 +372,9 @@ export async function refusedAddressIn(
     ) === "request";
   const stands = (): RefusedAddress["stands"] => {
     if (judged.blocked) return "address_blocked";
-    if (judged.allowed) return "already_allowed";
     // Whether allowing it helps, whatever was asked or allowed by now.
     if (!asks({ allowed: false, request: null })) return "not_opened";
+    if (judged.allowed) return "already_allowed";
     if (last?.state === "open") return "asked";
     if (!asks()) return "already_allowed";
     return last?.state === "returned" && last.here ? "returned" : "unasked";

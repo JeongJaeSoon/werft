@@ -473,6 +473,14 @@ describe("what the receiver's turn came to", () => {
       "session_limit",
       (turn) => recordSessionLimitRefusal(db, { ...turn, limit: "spend" }),
     ],
+    [
+      "unknown_price",
+      (turn) =>
+        recordSessionLimitRefusal(db, {
+          ...turn,
+          limit: "unknown_price_tokens",
+        }),
+    ],
   ])("a budget that ended its turn is named: %s", async (end, refuse) => {
     const id = await handIn(db, world);
     await pass();

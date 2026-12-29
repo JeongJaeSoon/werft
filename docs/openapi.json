@@ -52351,7 +52351,8 @@
                           "source_deleted",
                           "budget_too_small",
                           "budget_held",
-                          "session_limit"
+                          "session_limit",
+                          "unknown_price"
                         ]
                       },
                       {
@@ -52650,7 +52651,8 @@
                         "source_deleted",
                         "budget_too_small",
                         "budget_held",
-                        "session_limit"
+                        "session_limit",
+                        "unknown_price"
                       ]
                     },
                     {

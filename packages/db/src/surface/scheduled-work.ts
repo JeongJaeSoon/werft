@@ -16,11 +16,7 @@ import { sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
 import { leftForLaterTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  type BudgetEnd,
-  budgetEndOfTurn,
-  turnError,
-} from "../sessions/index.ts";
+import { type BudgetEnd, budgetEndTold, turnError } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -89,7 +85,7 @@ export function createPostgresScheduledWork(db: Database) {
             ORDER BY x.scheduled_at DESC LIMIT 1) last ON true
           LEFT JOIN LATERAL (
             SELECT t.status, t.terminal_reason, t.error_code,
-              ${budgetEndOfTurn(sql`t.session_id`, sql`t.id`)} AS budget_end
+              ${budgetEndTold("t")} AS budget_end
             FROM turns t
             WHERE last.state = 'failed' AND t.session_id = last.session_id
               AND t.sequence >= last.turn_sequence

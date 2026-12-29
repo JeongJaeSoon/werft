@@ -274,6 +274,7 @@ describe("the session that handed work on", () => {
     ["budget_too_small", "한 번 부르기에는 모자라"],
     ["budget_held", "다른 일이 남은 예산을 잡아 두고"],
     ["session_limit", "정해진 한도에 닿아"],
+    ["unknown_price", "모델의 단가를 알 수 없어"],
   ] as const)("says why one was not done: %s", async (end_reason, words) => {
     open({
       given: [

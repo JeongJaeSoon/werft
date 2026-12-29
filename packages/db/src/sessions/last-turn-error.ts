@@ -12,11 +12,11 @@ import {
   agentErrorJson,
   isPlainAgentErrorCode,
 } from "@werft-ai/contracts/agent-error";
-import { and, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, ne } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 import { notBeforeInput } from "./status-sets.ts";
-import { type BudgetEnd, budgetEndOfTurn } from "./turn-projections.ts";
+import { type BudgetEnd, budgetEndTold } from "./turn-projections.ts";
 
 /** The line before the error of the turn before, in the turn after it. */
 export const LAST_TURN_LINE = "[Werft] Your last turn did not finish:";
@@ -25,7 +25,7 @@ type EndedTurn = Pick<
   typeof turns.$inferSelect,
   "status" | "terminalReason" | "errorCode"
 > & {
-  /** The refusal kept on it; null where the session's own total ended it. */
+  /** Which budget, of one that a budget ended; null where nothing says. */
   budgetEnd: BudgetEnd | null;
 };
 
@@ -35,6 +35,7 @@ const BUDGET_ENDS = {
   budget_zero: "BUDGET_ZERO",
   no_budget: "BUDGET_EXCEEDED",
   session_limit: "SESSION_LIMIT",
+  unknown_price: "MODEL_PRICE_UNKNOWN",
 } as const satisfies Record<BudgetEnd, string>;
 
 /**
@@ -49,9 +50,11 @@ export function turnError(turn: EndedTurn): AgentError | null {
   }
   switch (turn.terminalReason) {
     case TURN_BUDGET_EXCEEDED_REASON:
-      return agentError(BUDGET_ENDS[turn.budgetEnd ?? "session_limit"], {
-        fill: { action: "finish the turn" },
-      });
+      return turn.budgetEnd === null
+        ? agentError("TURN_OUT_OF_BUDGET")
+        : agentError(BUDGET_ENDS[turn.budgetEnd], {
+            fill: { action: "finish the turn" },
+          });
     case TURN_EMERGENCY_STOPPED_REASON:
     case TURN_CONVERSATION_HIDDEN_REASON:
       return agentError("TURN_STOPPED");
@@ -83,9 +86,7 @@ export async function lastTurnErrorLine(
       status: turns.status,
       terminalReason: turns.terminalReason,
       errorCode: turns.errorCode,
-      // Named in full: the select drops the table's name of its own columns,
-      // and the events read inside have columns of the same names.
-      budgetEnd: budgetEndOfTurn(sql`turns.session_id`, sql`turns.id`),
+      budgetEnd: budgetEndTold("turns"),
     })
     .from(turns)
     .where(

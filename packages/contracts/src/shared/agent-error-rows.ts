@@ -676,6 +676,14 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     where: "workspace_limits",
     actor: "werft",
   }),
+  MODEL_PRICE_UNKNOWN: told("forbidden", {
+    message:
+      "Werft did not {action}: the model has no known price, or an earlier call of this session had a cost that could not be counted, so what a call costs cannot be counted.",
+    next: ["ask_person"],
+    who: "workspace_owner",
+    where: "workspace_models",
+    actor: "werft",
+  }),
 
   // A turn that ended before its answer.
   TURN_CUT_OFF: told("internal", {
@@ -695,6 +703,14 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
       "The turn was ended before its answer, because Werft's own storage did not answer and the work could not be saved. What it had done outside the workspace stands.",
     next: ["check_first"],
     actor: "werft",
+  }),
+  TURN_OUT_OF_BUDGET: told("forbidden", {
+    message:
+      "The turn was ended before its answer, because a budget or a limit on it let no more model calls through. Which one is no longer on record.",
+    next: ["ask_person"],
+    who: "workspace_owner",
+    actor: "werft",
+    reason: "unknown",
   }),
   TURN_STALLED: told("limited", {
     message:

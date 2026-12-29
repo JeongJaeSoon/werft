@@ -225,14 +225,18 @@ describe("a turn starts with why the one before it did not finish", () => {
   const afterEnd = async (
     end: Partial<Pick<typeof turns.$inferSelect, "status" | "terminalReason">> &
       Partial<Pick<typeof turns.$inferSelect, "errorCode">>,
-    refused: (turn: RefusedTurn) => Promise<unknown> = async () => {},
+    before:
+      | ((turn: RefusedTurn) => Promise<unknown>)
+      | "purged" = async () => {},
   ) => {
     const worker = await runningTurn();
-    await refused({
-      sessionId: worker.sessionId,
-      attemptId: worker.scope.attempt_id,
-      turnId: "1",
-    });
+    if (before !== "purged") {
+      await before({
+        sessionId: worker.sessionId,
+        attemptId: worker.scope.attempt_id,
+        turnId: "1",
+      });
+    }
     await cutOff(worker);
     await send(worker.sessionId, "second input");
     const next = await nextWorker(worker.sessionId);
@@ -242,6 +246,11 @@ describe("a turn starts with why the one before it did not finish", () => {
       .update(turns)
       .set(end)
       .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 1)));
+    if (before === "purged") {
+      await db.execute(
+        sql`DELETE FROM events WHERE session_id = ${worker.sessionId}::uuid`,
+      );
+    }
     const said = async () =>
       (await gateway.nextInput(next.principal, next.scope)).input?.message;
     const message = await said();
@@ -278,8 +287,14 @@ describe("a turn starts with why the one before it did not finish", () => {
     (over: Partial<Parameters<typeof recordBudgetAccountRefusal>[1]> = {}) =>
     (turn: RefusedTurn) =>
       recordBudgetAccountRefusal(db, { ...turn, owner: "agent", ...over });
+  /** Something the turn's engine said, which refuses nothing. */
+  const said = ({ sessionId }: RefusedTurn) =>
+    db.execute(sql`
+      INSERT INTO events (session_id, turn_id, type, payload)
+      SELECT session_id, id, 'text', '{"text": "On it."}' FROM turns
+      WHERE session_id = ${sessionId}::uuid AND sequence = 1`);
   const short = { reserveCostUsd: 1, budgetLeftUsd: 0.5 };
-  test.each<[string, ((turn: RefusedTurn) => Promise<unknown>) | undefined]>([
+  test.each<[string, ((turn: RefusedTurn) => Promise<unknown>) | "purged"]>([
     ["budget_exceeded", agentBudget()],
     ["budget_zero", agentBudget({ budgetZero: true })],
     ["budget_too_small", agentBudget(short)],
@@ -288,8 +303,36 @@ describe("a turn starts with why the one before it did not finish", () => {
       "session_limit",
       (turn) => recordSessionLimitRefusal(db, { ...turn, limit: "spend" }),
     ],
+    [
+      "model_price_unknown",
+      (turn) =>
+        recordSessionLimitRefusal(db, {
+          ...turn,
+          limit: "unknown_price_tokens",
+        }),
+    ],
     // The session's own total ended it, and no call was refused.
-    ["session_limit", undefined],
+    ["session_limit", (turn) => said(turn)],
+    ["turn_out_of_budget", "purged"],
+    // The refusal went into the archive, with some of its events left.
+    [
+      "turn_out_of_budget",
+      async (turn) => {
+        await said(turn);
+        await db.insert(schema.sessionEventArchives).values({
+          sessionId: turn.sessionId,
+          fromId: 0,
+          throughId: 0,
+          objectKey: "chunk",
+          versionId: "1",
+          sha256: "0",
+          eventCount: 1,
+          bytes: 1,
+          lastCreatedAt: sql`now()`,
+          lastOccurredAt: sql`now()`,
+        });
+      },
+    ],
   ])("a budget that ended it is named: %s", async (code, refused) => {
     const error = await afterEnd(
       { terminalReason: "budget_exceeded", errorCode: "BUDGET_EXCEEDED" },

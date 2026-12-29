@@ -44,6 +44,8 @@ export const HANDOFF_END_DETAIL_VALUES = [
   "budget_held",
   // The receiver's session reached a limit of its own.
   "session_limit",
+  // What a call of the receiver's model costs cannot be counted.
+  "unknown_price",
 ] as const;
 export type HandoffEndDetail = (typeof HANDOFF_END_DETAIL_VALUES)[number];
 
@@ -77,9 +79,7 @@ export type HandoffFailure = Exclude<HandoffEndReason, "done" | "declined">;
 /** Ends that tell of a budget, which nobody outside the company is told of. */
 export const HANDOFF_BUDGET_ENDS: ReadonlySet<HandoffEndReason> = new Set([
   "no_budget",
-  "budget_too_small",
-  "budget_held",
-  "session_limit",
+  ...HANDOFF_END_DETAIL_VALUES,
 ]);
 
 /**

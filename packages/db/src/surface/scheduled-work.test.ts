@@ -137,7 +137,11 @@ test.each([
   ["BUDGET_TOO_SMALL", { budget_owner: "agent", reserve_cost_usd: "1" }],
   ["BUDGET_EXCEEDED", { budget_owner: "agent" }],
   ["SESSION_LIMIT", { session_limit: "spend" }],
-  ["SESSION_LIMIT", null],
+  ["MODEL_PRICE_UNKNOWN", { session_limit: "unknown_price_tokens" }],
+  // The session's own total ended it, and no call was refused.
+  ["SESSION_LIMIT", {}],
+  // Its events are gone with a purge or into the archive.
+  ["TURN_OUT_OF_BUDGET", null],
 ] as const)(
   "a budget that ended the last run is named: %s, %p",
   async (code, refused) => {

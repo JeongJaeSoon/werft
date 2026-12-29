@@ -134,6 +134,7 @@ describe("what a giver is told of what came back", () => {
     ["budget_too_small", "too little for one model call"],
     ["budget_held", "other work that agent is doing held"],
     ["session_limit", "its session reached a limit"],
+    ["unknown_price", "its price is not known"],
   ] as const)("which way a budget ended it: %s", (endReason, words) => {
     const input = handoffReturnsInput({
       back: [back({ endReason, messageId: null, text: null })],

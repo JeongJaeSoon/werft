@@ -376,9 +376,14 @@ describe("offering the card", () => {
     expect(await cards()).toEqual([]);
   });
 
-  test("offered again it is one card, and another port is another", async () => {
+  test("offered again it is one card, and another port or person's is another", async () => {
     const call = await asked("owner");
     await refuse(call);
+    // Another agent's request for it is not this one's.
+    await press("owner");
+    await run(
+      "UPDATE egress_allow_request_agents SET agent_id = gen_random_uuid()",
+    );
     expect((await offer(call)).said).toMatchObject({ state: "card_shown" });
     expect((await offer(call, { host: "API.example.com" })).said).toMatchObject(
       { state: "shown_already" },
@@ -387,6 +392,14 @@ describe("offering the card", () => {
     await refuse(call, HOST, 8443);
     await offer(call, { port: 8443 });
     expect(await cards()).toHaveLength(2);
+    await run(
+      "UPDATE turns SET requester_id = $2::uuid::text, actor_id = $2::uuid WHERE session_id = $1",
+      [call.sessionId, idOf(people.manager)],
+    );
+    expect((await offer(call, { port: 443 })).said).toMatchObject({
+      state: "card_shown",
+    });
+    expect(await cards()).toHaveLength(3);
   });
 
   test("while the request waits it is told so, with no new card", async () => {
@@ -441,11 +454,18 @@ describe("offering the card", () => {
     expect(await cards()).toHaveLength(2);
   });
 
-  test.each<[string, string, Record<string, string>]>([
+  test.each<[string, string, Record<string, string | boolean>]>([
     ["a path no rule lets by", HOST, { reason: "traversal" }],
     ["web search being off", HOST, { reason: "web_search_off" }],
+    ["a websocket", HOST, { reason: "websocket" }],
     ["a package registry", "registry.npmjs.org", {}],
+    ["a repository's route", "git.example.com", { credential_route: true }],
   ])("allowing it would not open it: %s", async (_, host, columns) => {
+    await run(
+      `INSERT INTO catalog_repositories (id, owner, name, url, branch, auth_kind, source)
+       VALUES ('repo', 'acme', 'app', 'https://git.example.com/acme/app.git', 'main', 'none', 'console')
+       ON CONFLICT DO NOTHING`,
+    );
     const call = await asked("owner");
     await refuse(call, host);
     for (const [column, value] of Object.entries(columns)) {
@@ -454,6 +474,9 @@ describe("offering the card", () => {
     const { said, code } = await offer(call, { host });
     expect(code).toBe("address_not_opened");
     expect(said.error).toMatchObject({ next: "stop" });
+    // Nor does it once it is on the list.
+    await fixtureEgressEntry(db, { workspaceId: ws, agentId, host, port: 443 });
+    expect((await offer(call, { host })).code).toBe("address_not_opened");
     expect(await cards()).toEqual([]);
   });
 
