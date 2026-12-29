@@ -6,8 +6,8 @@ import type { WorkspaceRepository } from "@werft-ai/contracts";
 import { isolatedGit } from "@werft-ai/testkit/git";
 import { startGitHttpServer } from "@werft-ai/testkit/git-http";
 import {
+  goneFromRemote,
   type RepositoryAccess,
-  remoteHolds,
   repositoryGit,
 } from "./remote-base.ts";
 
@@ -27,7 +27,7 @@ async function environmentOf(
   network: boolean,
 ) {
   const access: RepositoryAccess = {
-    descriptor: { repository },
+    repository,
     repositoryTransport: () => "http://127.0.0.1:1",
   };
   const { git } = repositoryGit(access, into, new AbortController().signal);
@@ -61,19 +61,16 @@ test("a server that gives no commit by its id still holds one below the branch's
   }
   await git(into, "clone", "--quiet", "--bare", ".", `${server.root}/app.git`);
   const url = `${server.origin}/app.git`;
-  const holds = (...asked: string[]) =>
-    remoteHolds(
-      {
-        descriptor: { repository: { id: "sample-app", branch: "main", url } },
-        repositoryTransport: null,
-      },
-      asked,
+  const gone = (...commits: string[]) =>
+    goneFromRemote(
+      [{ access: { repository: { url }, repositoryTransport: null }, commits }],
       new AbortController().signal,
     );
 
   const [below = "", , tip = ""] = commits;
-  expect(await holds(tip, below)).toBe(true);
-  expect(await holds(tip, "a".repeat(40))).toBe(false);
+  const unknown = "a".repeat(40);
+  expect(await gone(tip, below)).toEqual([]);
+  expect(await gone(tip, unknown)).toEqual([unknown]);
 });
 
 // Booleans only: a failure must not print an environment.

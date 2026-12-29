@@ -293,9 +293,46 @@
     opacity: 0.8;
   }
 
-  .werft-status__spinner[data-animated="true"],
-  .werft-button__spinner {
+  .werft-status__spinner[data-animated="true"] {
     animation: werft-spin 900ms linear infinite;
+  }
+
+  /* A busy button looks as it did for 0.2 seconds: a quick answer comes and
+     goes without a flicker. */
+  .werft-button__spinner {
+    animation:
+      werft-spin 900ms linear infinite,
+      werft-button-busy 1ms 200ms both;
+  }
+  .werft-button__busy {
+    animation: werft-button-fade 1ms 200ms both;
+  }
+  .werft-button__held {
+    animation: werft-button-held 1ms 200ms both;
+  }
+  @keyframes werft-button-busy {
+    from {
+      visibility: hidden;
+    }
+    to {
+      visibility: visible;
+    }
+  }
+  @keyframes werft-button-held {
+    from {
+      visibility: visible;
+    }
+    to {
+      visibility: hidden;
+    }
+  }
+  @keyframes werft-button-fade {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0.5;
+    }
   }
 
   /* Same box as the axis icon whose slot it takes, so the text holds still. */
@@ -691,6 +728,14 @@
     [data-stack] tr {
       position: relative;
     }
+    /* Nothing to slide: a small button's 44px past the edge is no wider row. */
+    [data-slot="table-container"]:has(> [data-stack]) {
+      overflow: clip;
+    }
+    /* A card's rounded corners cut its rows, which have room of their own. */
+    [data-slot="table-container"]:not([data-framed]):has(> [data-stack]) {
+      overflow-clip-margin: var(--werft-space-2);
+    }
     /* Words end in "…" sideways; a small link's 44px reaches out up and down. */
     [data-stack] td:not([data-keep]) {
       overflow: clip visible;
@@ -857,11 +902,6 @@
     [data-phone-window] [data-window-body] [data-window-buttons] {
       order: 1;
       width: 100%;
-
-      & > div {
-        flex: 1 1 auto;
-        align-items: stretch;
-      }
     }
     [data-phone-window] [data-window-body] [data-window-answers] button,
     [data-phone-window] [data-window-body] [data-window-answers] a {
@@ -870,6 +910,13 @@
         align-self: stretch;
         height: 2.75rem;
       }
+    }
+    /* Answers side by side are as wide as each other, whatever they say. */
+    [data-phone-window]
+      [data-window-body]
+      [data-window-buttons]
+      > :is(button, a)[data-werft-button] {
+      flex: 1 1 6rem;
     }
     /* Its arrow at the top closes it already. */
     [data-phone-window="page"] [data-slot="dialog-footer"][data-close-only] {
@@ -964,8 +1011,18 @@
    * without its twin here, which is what keeps the repetition honest.
    */
   @media (prefers-reduced-motion: reduce) {
+    /* The wait before they change is not motion. */
+    .werft-button__spinner {
+      animation: werft-button-busy 1ms 200ms both;
+    }
+    .werft-button__busy {
+      animation: werft-button-fade 1ms 200ms both;
+    }
+    .werft-button__held {
+      animation: werft-button-held 1ms 200ms both;
+    }
+
     .werft-status__spinner[data-animated="true"],
-    .werft-button__spinner,
     .werft-skeleton[data-animated="true"] .werft-skeleton__bar,
     .werft-dialog__overlay,
     .werft-dialog,

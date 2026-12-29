@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
@@ -196,15 +196,24 @@ describe("[보안] the workspace's secrets", () => {
     });
   }
 
-  test("what is wrong is said at its field, the keyboard goes to the first, and nothing is sent", async () => {
+  test("what is wrong is each field's own reason, the first is said by the button, and nothing is sent", async () => {
     const { api } = renderAt(
       PAGE,
       routes([shared("SENTRY_TOKEN", "sentry.example.com")]),
     );
     await rows();
     const { user, dialog, field, save } = await openAdd();
+    expect(
+      await whyNot(user, within(dialog).getByRole("button", { name: "저장" })),
+    ).toBe("필요한 항목을 먼저 채우거나 고르세요.");
+    await user.type(field("이름"), "sentry");
+    await user.type(field("값"), "short");
+    await user.type(field("주소"), "http");
     await save();
-    expect(document.activeElement).toBe(field("이름"));
+    expect((await refusalNote()).textContent).toBe(
+      "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
+    );
+    expect(document.activeElement?.textContent).toBe("저장");
     for (const text of [
       "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
       "8자에서 4096자까지, 빈칸 없이 영문·숫자·기호로 넣으세요.",
@@ -254,7 +263,7 @@ describe("[보안] the workspace's secrets", () => {
       await user.type(field("값"), typed);
       await user.type(field("주소"), "billing.example.com");
       await save();
-      const alert = await within(dialog).findByRole("alert");
+      const alert = await screen.findByRole("alert");
       expect(alert.textContent).toBe(why);
       expect(dialog.textContent).not.toContain("저장하면 이 주소가 열립니다.");
       expect(document.body.textContent).not.toContain(typed);
@@ -409,10 +418,10 @@ describe("[보안] the workspace's secrets", () => {
     expect(screen.queryByText("붙는 요청")).toBeNull();
     const { user, dialog } = await openChange("SENTRY_TOKEN");
     expect(within(dialog).queryByRole("radio")).toBeNull();
-    await user.click(
-      within(dialog).getByRole("button", { name: "새 값 저장" }),
+    const save = within(dialog).getByRole("button", { name: "새 값 저장" });
+    expect(await whyNot(user, save)).toBe(
+      "필요한 항목을 먼저 채우거나 고르세요.",
     );
-    expect(dialog.textContent).toContain("8자에서 4096자까지");
   });
 
   test("one with no value says so in the list, where a value is entered, and before it is deleted", async () => {
@@ -691,6 +700,10 @@ describe("[보안] the requests that used the workspace's secrets", () => {
   test("a line says who, whose value, where to and how it ended, and nothing after the path's ?", async () => {
     renderAt(LOG, { ...routes([]), [`GET ${WORKSPACE_LOG}`]: log });
     const table = await screen.findByRole("table", { name: "요청 기록" });
+    // The same head as the list's, so the tabs stay under the finger.
+    expect(
+      screen.queryByRole("button", { name: "비밀 값 추가" }) === null,
+    ).toBe(false);
     const [first, second] = within(table).getAllByRole("row").slice(1);
     const cells = (row: HTMLElement | undefined) =>
       within(row as HTMLElement)

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { PGlite } from "@electric-sql/pglite";
+import { rmSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "./migrate.ts";
+import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
+import { migrationsThrough } from "./testing/migrations-through.ts";
 
 /**
  * The counters kept by trigger, against the full aggregations /metrics and
@@ -44,12 +49,12 @@ const USAGE_FULL = `
          sum(cost_usd)::float8 AS cost, min(recorded_at) AS first_at
   FROM provider_usage GROUP BY 1, 2 ORDER BY 1, 2`;
 const USAGE_COUNTED = `
-  SELECT model, priced_by, calls::int AS calls,
-         input_tokens::float8 AS input, output_tokens::float8 AS output,
-         cache_read_input_tokens::float8 AS cache_read,
-         cache_creation_input_tokens::float8 AS cache_write,
-         cost_usd::float8 AS cost, first_at
-  FROM provider_usage_totals WHERE calls > 0 ORDER BY 1, 2`;
+  SELECT model, priced_by, sum(calls)::int AS calls,
+         sum(input_tokens)::float8 AS input, sum(output_tokens)::float8 AS output,
+         sum(cache_read_input_tokens)::float8 AS cache_read,
+         sum(cache_creation_input_tokens)::float8 AS cache_write,
+         sum(cost_usd)::float8 AS cost, min(first_at) AS first_at
+  FROM provider_usage_totals WHERE calls > 0 GROUP BY 1, 2 ORDER BY 1, 2`;
 
 // The installation usage query before the counters.
 const OUTPUTS_FULL = `
@@ -239,6 +244,42 @@ describe("session data rollups", () => {
       [],
     );
   });
+
+  // PGlite is one backend, so the slot its reports go to is moved off 0 by
+  // hand to have a pair in two slots after the upgrade.
+  test("provider usage totals written before the slots are kept by the upgrade, added to, and counted again into one row", async () => {
+    const folder = migrationsThrough(
+      "20261229165600_provider_usage_total_slots",
+      { exclusive: true },
+    );
+    const client = new PGlite();
+    clients.push(client);
+    try {
+      await migrate(drizzle(client), { migrationsFolder: folder });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+    const sessionId = await session(client);
+    const at = { sessionId, attemptId: await attempt(client, sessionId) };
+    const call = { model: "m-a", pricedBy: "table", tokens: 10, cost: 0.125 };
+    await usage(client, at, [call, { ...call, model: "m-b" }]);
+    const before = await rows(client, USAGE_FULL);
+
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    expect(await rows(client, USAGE_COUNTED)).toEqual(before);
+
+    await client.query(
+      `UPDATE provider_usage_totals SET slot = (pg_backend_pid() + 1) % 16`,
+    );
+    await usage(client, at, [{ ...call, tokens: 20 }]);
+    const pair = `SELECT slot FROM provider_usage_totals WHERE model = 'm-a'`;
+    expect(await rows(client, pair)).toHaveLength(2);
+    await expectUsageCounted(client);
+
+    await client.query(`DELETE FROM provider_usage WHERE input_tokens = 20`);
+    expect(await rows(client, pair)).toEqual([{ slot: 0 }]);
+    await expectUsageCounted(client);
+  }, 120_000);
 
   test("kept output bytes follow commits, inherited keys, purges and deletes", async () => {
     const client = await database();

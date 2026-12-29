@@ -9,7 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { AnswerablePendingRequest } from "@werft-ai/contracts";
 import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { inTimeZone } from "@werft-ai/ui/test-support/time-zone";
 import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
@@ -858,6 +858,9 @@ function lineup(count: number): AnswerablePendingRequest[] {
   );
 }
 
+/** Past the half second in which what just came up takes no press. */
+const cameUp = () => Bun.sleep(520);
+
 /**
  * A fake API that holds `items`: an answer (after `gate`, if given) takes its
  * request off the list the next read gives.
@@ -1467,13 +1470,17 @@ describe("answering", () => {
       const panel = await detail();
       const drawn = panel.querySelector("[data-slot=inbox-request]");
       const send = await open(panel, user);
-      // The table is drawn only while a row is listed.
-      const tables = () => screen.queryAllByRole("list", LIST);
+      // The answer counts at once; its row stays, and is listed once.
+      const all = () => screen.getByRole("tab", { name: /^전체/ }).textContent;
+      const rows = () =>
+        within(screen.getByRole("list", LIST)).getAllByRole("listitem");
       try {
         await send();
-        await waitFor(() => expect(tables()).toHaveLength(0));
+        await waitFor(() => expect(all()).toBe("전체 0"));
+        expect(rows()).toHaveLength(1);
         await services.queryClient.refetchQueries({ type: "active" });
-        await waitFor(() => expect(tables()).toHaveLength(1));
+        await waitFor(() => expect(all()).toBe("전체 1"));
+        expect(rows()).toHaveLength(1);
         release();
         expect(await screen.findByText("답했습니다.")).toBeTruthy();
         await waitFor(() =>
@@ -1486,7 +1493,7 @@ describe("answering", () => {
           true,
         );
         await send();
-        expect(await within(panel).findByText(EXPIRED)).toBeTruthy();
+        expect(await screen.findByText(EXPIRED)).toBeTruthy();
         expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
           2,
         );
@@ -1567,7 +1574,7 @@ describe("answering", () => {
     }
   });
 
-  test("the detail stays on the request being answered until the answer lands", async () => {
+  test("the row and the detail stay on the request being answered until the answer lands", async () => {
     const user = await setupUser();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -1577,14 +1584,84 @@ describe("answering", () => {
     const panel = await detail();
     await user.click(allow(panel));
     await waitFor(() =>
-      expect(screen.queryAllByRole("link", { name: "요청 1" }).length).toBe(0),
+      expect(screen.getByRole("tab", { name: /^전체/ }).textContent).toBe(
+        "전체 1",
+      ),
     );
+    expect(screen.queryAllByRole("link", { name: "요청 1" }).length).toBe(1);
     expect(within(panel).getByRole("heading", { name: "요청 1" })).toBeTruthy();
     release();
     await waitFor(() =>
       expect(
         within(panel).getByRole("heading", { name: "요청 2" }),
       ).toBeTruthy(),
+    );
+    expect(screen.queryAllByRole("link", { name: "요청 1" }).length).toBe(0);
+  });
+
+  test("answered in the list, a row stays where it was until its answer lands, and the one that comes up drops a press meant for it", async () => {
+    const user = await setupUser();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { api } = renderAt("/inbox", holding(lineup(3), gate).routes);
+    const list = await findList();
+    const names = () =>
+      within(list)
+        .getAllByRole("link")
+        .map((link) => link.textContent);
+    const allowIn = (row: string) =>
+      within(
+        within(list)
+          .getByRole("link", { name: row })
+          .closest("li") as HTMLElement,
+      ).getByRole("button", { name: /^허용: / });
+    const posts = () =>
+      api.calls.filter((call) => call.method === "POST").length;
+    const before = names();
+    const pressed = allowIn("요청 2");
+    await user.click(pressed);
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /^전체/ }).textContent).toBe(
+        "전체 2",
+      ),
+    );
+    expect(names()).toEqual(before);
+    expect(document.activeElement === pressed).toBe(true);
+    release();
+    await waitFor(() => expect(names()).toEqual(["요청 1", "요청 3"]));
+    expect(focused()).toBe("요청 3");
+    await user.click(allowIn("요청 3"));
+    expect(posts()).toBe(1);
+    await cameUp();
+    await user.click(allowIn("요청 3"));
+    await waitFor(() => expect(posts()).toBe(2));
+  });
+
+  test("refused in the list, a row stays, says why beside its button and can be pressed again", async () => {
+    const user = await setupUser();
+    const items = lineup(2);
+    const { api } = renderAt("/inbox", {
+      ...holding(items).routes,
+      [`POST /v1/sessions/${items[1]?.session_id}/answers`]: () =>
+        apiError(403, "FORBIDDEN", "no", false, { reason_code: "role" }),
+    });
+    const list = await findList();
+    const press = within(list).getByRole("button", { name: "거절: 요청 2" });
+    await user.click(press);
+    // In a DM the owner may not answer either, so it does not point there.
+    expect((await refusalNote()).textContent).toBe(
+      "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+    );
+    expect(press.isConnected).toBe(true);
+    expect(document.activeElement === press).toBe(true);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    await user.click(press);
+    await waitFor(() =>
+      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
+        2,
+      ),
     );
   });
 });
@@ -1606,6 +1683,7 @@ describe("where the keyboard goes after an answer", () => {
         within(panel).getByRole("heading", { name: "요청 3" }),
       ).toBeTruthy(),
     );
+    await cameUp();
     await user.click(allow(panel));
     await waitFor(() => expect(focused()).toBe("요청 1"));
   });
@@ -1641,6 +1719,7 @@ describe("where the keyboard goes after an answer", () => {
           screen.queryAllByRole("link", { name: "첫째 질문" }).length,
         ).toBe(0),
       );
+      await cameUp();
       return panel;
     }
 

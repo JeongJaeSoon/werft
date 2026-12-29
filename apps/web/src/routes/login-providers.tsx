@@ -35,6 +35,7 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowLines,
   SettingRow,
   SettingsSection,
@@ -843,11 +844,8 @@ function ProviderSettings({
               }
               actions={
                 <Action
-                  label={t(
-                    refresh.isPending
-                      ? "loginProviders.refreshing"
-                      : "loginProviders.refresh",
-                  )}
+                  label={t("loginProviders.refresh")}
+                  working={refresh.isPending && t("loginProviders.refreshing")}
                   reason={withheld ?? locked}
                   busy={busy}
                   onClick={() => {
@@ -1045,11 +1043,8 @@ function ProviderSettings({
               description={t("loginProviders.testHint")}
               actions={
                 <Action
-                  label={t(
-                    test.isPending
-                      ? "loginProviders.testStarting"
-                      : "loginProviders.test",
-                  )}
+                  label={t("loginProviders.test")}
+                  working={test.isPending && t("loginProviders.testStarting")}
                   reason={
                     withheld ??
                     (provider.state === "draft"
@@ -1069,11 +1064,8 @@ function ProviderSettings({
                 title={t("loginProviders.enable")}
                 actions={
                   <Action
-                    label={t(
-                      enable.isPending
-                        ? "loginProviders.enabling"
-                        : "loginProviders.enable",
-                    )}
+                    label={t("loginProviders.enable")}
+                    working={enable.isPending && t("loginProviders.enabling")}
                     reason={
                       withheld ??
                       (provider.state === "ready"
@@ -1241,6 +1233,12 @@ function ProviderSettings({
             <FieldLabel>{t("loginProviders.domains")}</FieldLabel>
             <Input
               name="allowed_domains"
+              // Joining without an invite takes a domain list to go by; one
+              // saved with none keeps its other settings editable.
+              required={
+                provider.jit_role !== null &&
+                provider.allowed_domains.length > 0
+              }
               autoComplete="off"
               spellCheck={false}
               placeholder="example.com"
@@ -1312,11 +1310,7 @@ function ProviderSettings({
         busy={disable.isPending}
         onConfirm={() => disable.mutate(undefined)}
       >
-        {dialogError ? (
-          <Alert variant="red" role="alert">
-            <AlertDescription>{dialogError}</AlertDescription>
-          </Alert>
-        ) : null}
+        <RefusalNote>{dialogError}</RefusalNote>
       </ConfirmDialog>
       <ConfirmDialog
         open={editing === "delete"}
@@ -1329,11 +1323,7 @@ function ProviderSettings({
         busy={remove.isPending}
         onConfirm={() => remove.mutate(undefined)}
       >
-        {dialogError ? (
-          <Alert variant="red" role="alert">
-            <AlertDescription>{dialogError}</AlertDescription>
-          </Alert>
-        ) : null}
+        <RefusalNote>{dialogError}</RefusalNote>
       </ConfirmDialog>
     </div>
   );

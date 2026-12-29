@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { TeamChangeResponse } from "@werft-ai/contracts";
+import { TEAM_SLACK_CHANNEL_ID } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { queryKeysOf } from "../api/queries.ts";
 
-const CHANNEL_ID = /^[CG][A-Z0-9]{8,}$/;
-const CHANNEL_LINK = /\/archives\/([CG][A-Z0-9]{8,})(?:[/?#]|$)/;
+const CHANNEL_LINK = /\/archives\/([A-Z0-9]+)(?:[/?#]|$)/;
 
 /**
  * The channel id a person pasted: the id itself, or the one inside a link to
@@ -14,8 +14,8 @@ const CHANNEL_LINK = /\/archives\/([CG][A-Z0-9]{8,})(?:[/?#]|$)/;
  */
 export function parseSlackChannelId(text: string): string | null {
   const typed = text.trim();
-  if (CHANNEL_ID.test(typed)) return typed;
-  return CHANNEL_LINK.exec(typed)?.[1] ?? null;
+  const id = CHANNEL_LINK.exec(typed)?.[1] ?? typed;
+  return TEAM_SLACK_CHANNEL_ID.test(id) ? id : null;
 }
 
 /**

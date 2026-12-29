@@ -32,6 +32,7 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { useSentPress } from "../components/sent-press.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import {
@@ -553,7 +554,9 @@ function ExportButton({
   // cancelled, so it neither saves a file nor speaks for the new ones.
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
+  const sent = useSentPress();
   const run = async () => {
+    const refused = sent();
     const controller = new AbortController();
     running.current = controller;
     setBusy(true);
@@ -583,7 +586,8 @@ function ExportButton({
       const end = await exportEnd(file);
       if (controller.signal.aborted) return;
       if (end === null) {
-        onOutcome({ kind: "error", text: t("auditLog.exportCut") });
+        const text = t("auditLog.exportCut");
+        if (refused(text)) onOutcome({ kind: "error", text });
         return;
       }
       save(file);
@@ -595,13 +599,11 @@ function ExportButton({
       });
     } catch (error) {
       if (controller.signal.aborted) return;
-      onOutcome({
-        kind: "error",
-        // An API from before exports waited their turn refuses the second.
-        text: isApiError(error, "RATE_LIMITED")
-          ? t("auditLog.exportBusy")
-          : t(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN"),
-      });
+      // An API from before exports waited their turn refuses the second.
+      const text = isApiError(error, "RATE_LIMITED")
+        ? t("auditLog.exportBusy")
+        : t(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN");
+      if (refused(text)) onOutcome({ kind: "error", text });
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -612,11 +614,12 @@ function ExportButton({
       variant="outline"
       title={t("auditLog.exportHint")}
       aria-disabled={busy || undefined}
+      busy={busy && t("auditLog.exporting")}
       onClick={() => {
         if (!busy) void run();
       }}
     >
-      {busy ? t("auditLog.exporting") : t("auditLog.export")}
+      {t("auditLog.export")}
     </Button>
   );
 }

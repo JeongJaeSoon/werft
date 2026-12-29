@@ -793,8 +793,11 @@ describe("styles.css", () => {
         /^(animation|transition)(-|$)/.test(d.property),
     );
     expect(stilled.length).toBeGreaterThan(0);
+    // A busy button's is the wait before it changes, not a motion.
     for (const declaration of stilled) {
-      expect(declaration.value).toBe("none");
+      expect(declaration.value).toMatch(
+        /^(none|werft-button-(busy|fade|held) 1ms 200ms both)$/,
+      );
     }
   });
 

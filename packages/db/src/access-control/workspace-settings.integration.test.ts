@@ -6,15 +6,27 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
 import { memberships, users, workspaces } from "../schema.ts";
+import { recordProviderUsageIn } from "../sessions/usage-report.ts";
+import { testWorkerGateway } from "../testing/gateway.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
+import { backendPid, waitsOn } from "../testing/lock-wait.ts";
+import { idOf, newWorkspaceAdmin } from "../testing/people.ts";
+import { claimedSession } from "../testing/sessions.ts";
+import { createPostgresAuditRetention } from "./authz-decisions.ts";
 import {
+  createPostgresAuditSlackTextSetting,
   createPostgresChannelReadingSetting,
+  createPostgresGitHubSetupSkipSetting,
+  createPostgresNewAgentPackagesSetting,
+  createPostgresPublicWebReadSetting,
   createPostgresSharedChannelsSetting,
   createPostgresWebSearchSetting,
+  createPostgresWorkspaceNameStore,
 } from "./workspace-settings.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -123,6 +135,117 @@ integration("two owners and one setting on PostgreSQL", () => {
         ...atOnce[0],
         ...atOnce[1],
       });
+    },
+  );
+
+  test.each([
+    ...settings.map(({ name, save, first }) => ({
+      name,
+      save: (by: By) => save(by, first),
+    })),
+    {
+      name: "audit Slack text",
+      save: (by: By) =>
+        createPostgresAuditSlackTextSetting(db).setAuditSlackTextHidden({
+          ...by,
+          hidden: true,
+        }),
+    },
+    {
+      name: "public web read",
+      save: (by: By) =>
+        createPostgresPublicWebReadSetting(db).setPublicWebRead({
+          ...by,
+          enabled: true,
+        }),
+    },
+    {
+      name: "new agent packages",
+      save: (by: By) =>
+        createPostgresNewAgentPackagesSetting(db).setNewAgentPackages({
+          ...by,
+          enabled: false,
+        }),
+    },
+    {
+      name: "GitHub setup skipped",
+      save: (by: By) =>
+        createPostgresGitHubSetupSkipSetting(db).setGitHubSetupSkipped({
+          ...by,
+          skipped: true,
+        }),
+    },
+    {
+      name: "workspace name",
+      save: (by: By) =>
+        createPostgresWorkspaceNameStore(db).rename({
+          ...by,
+          name: "Other",
+          expectedName: "fixture",
+        }),
+    },
+    {
+      name: "audit retention",
+      save: ({ actorUserId, ...by }: By) =>
+        createPostgresAuditRetention(db).setAuditRetentionDays({
+          ...by,
+          adminUserId: actorUserId,
+          days: 400,
+        }),
+    },
+  ])(
+    "a cost report does not wait for a save of $name under way",
+    async ({ save }) => {
+      const principal = await newWorkspaceAdmin(db);
+      const workspaceId = principal.ownerId;
+      const owner = { workspaceId, actorUserId: idOf(principal), principal };
+      // Two of the settings are the primary owner's.
+      await db
+        .update(workspaces)
+        .set({ primaryOwnerUserId: owner.actorUserId })
+        .where(eq(workspaces.id, workspaceId));
+      const gateway = testWorkerGateway(db, CATALOG);
+      const { sessionId, scope } = await claimedSession(db, gateway, principal);
+      const receiptsLock = await pool.connect();
+      let saving: Promise<unknown> | undefined;
+      try {
+        // The save stops at its receipt, holding the workspace's row.
+        await receiptsLock.query("BEGIN; LOCK TABLE receipts IN SHARE MODE");
+        const pid = await backendPid(drizzle(receiptsLock, { schema }));
+        let settled = false;
+        saving = save(owner).finally(() => {
+          settled = true;
+        });
+        expect(await waitsOn(db, pid, () => settled)).toBe(true);
+        const reported = await db.transaction(async (tx) => {
+          await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+          return recordProviderUsageIn(tx, {
+            exchangeId: randomUUID(),
+            sessionId,
+            attemptId: scope.attempt_id,
+            usage: {
+              model: "claude-sonnet-5",
+              inputTokens: 1,
+              outputTokens: 1,
+              cacheCreationInputTokens: 0,
+              cacheCreation1hInputTokens: 0,
+              cacheReadInputTokens: 0,
+              speed: "standard",
+              inferenceGeo: "unknown",
+              webSearchRequests: 0,
+              webFetchRequests: 0,
+              codeExecutionRequests: 0,
+              estimated: false,
+            },
+            priceFor: () => ({ costUsd: 0.001, pricedBy: "table" }),
+          });
+        });
+        expect(reported.outcome).toBe("recorded");
+      } finally {
+        await receiptsLock.query("ROLLBACK");
+        receiptsLock.release();
+      }
+      expect(await saving).toBeTruthy();
     },
   );
 });

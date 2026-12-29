@@ -37,7 +37,6 @@ export const modelsKo = {
   "settings.connections.cost.list": "정가",
   "settings.connections.cost.zeroed": "정가 대신 $0",
   "settings.connections.cost.converted": "단가로 환산",
-  "settings.connections.cost.unpriced": "단가 없음",
   "settings.unpriced.title": "단가 없는 모델",
   "settings.unpriced.description":
     "단가가 없는 모델은 $0으로 세어 에이전트의 월 예산에서 빠지지 않습니다. 단가를 적으면 그때부터 예산에서 빠집니다.",
@@ -115,7 +114,6 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
   "settings.connections.cost.list": "List price",
   "settings.connections.cost.zeroed": "$0 instead of list price",
   "settings.connections.cost.converted": "Converted at its price",
-  "settings.connections.cost.unpriced": "No price",
   "settings.unpriced.title": "Models without a price",
   "settings.unpriced.description":
     "A model without a price counts as $0 and does not come out of an agent's monthly budget. Once you enter a price, its use comes out of the budget from then on.",
@@ -193,7 +191,6 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
   "settings.connections.cost.list": "定価",
   "settings.connections.cost.zeroed": "定価の代わりに$0",
   "settings.connections.cost.converted": "単価で換算",
-  "settings.connections.cost.unpriced": "単価なし",
   "settings.unpriced.title": "単価のないモデル",
   "settings.unpriced.description":
     "単価のないモデルは$0として数え、エージェントの月間予算から差し引かれません。単価を入力すると、その時点から予算から差し引かれます。",

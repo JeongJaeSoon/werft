@@ -2433,7 +2433,7 @@ export interface paths {
         put?: never;
         /**
          * Change who sees the session
-         * @description `private` is the creator alone; `people` and `team` add the people named, or whoever is in the teams named now; `workspace` is every member, or, while `audience_limited` holds, those inside the agent and for a public channel's session whoever may use it (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by owners and the managers of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept, save that a session no person started (an agent key's, a routine's) is 409 with `session_without_starter`. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null). A session moved because its Slack channel changed kind gets one too, whose `reason` is `slack_channel_converted` (Slack's message of the change), `slack_message_channel_kind` (a message showed the channel's kind had changed) or `operator_private_channel_migration` (a server command an earlier release had).
+         * @description `private` is the creator alone; `people` and `team` add the people named, or whoever is in the teams named now; `workspace` is every member, or, while `audience_limited` holds, those inside the agent and for a public channel's session whoever may use it (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by owners and the managers of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept, save that a session no person started (an agent key's, a routine's) is 409 with `session_without_starter`. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`, save that one shared with `people` or `team` can change to other people or teams or to `private` while the channel is private: whoever is named, only those in the channel now see it, and `workspace` is refused until the channel is public. Its `people` or `team` scope stays as the channel turns private or public. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null). A session moved because its Slack channel changed kind gets one too, whose `reason` is `slack_channel_converted` (Slack's message of the change), `slack_message_channel_kind` (a message showed the channel's kind had changed) or `operator_private_channel_migration` (a server command an earlier release had).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6779,7 +6779,7 @@ export interface paths {
         get: operations["getMemoryFile"];
         /**
          * Change the text of an agent's memory file
-         * @description Writes `body` as the file's next revision, which sessions that start from then on are handed. `revision` is the one the text was made from: a file written since is 409 `REVISION_CONFLICT` with `details.reason_code` `file_changed`, and nothing is written. A body with a secret in it, an empty or too long one, or one the folder has no room for is 400 with `details.reason_code` `secret`, `size` or `folder_size`, and `check_failed` when it could not be checked. With `secret`, `details.lines` has the number of every line of `body` that holds a part of one, counted from 1, and never the value. The same text again writes nothing and answers the revision there is. Earlier revisions keep their text: to delete what a file says, use `POST /v1/agents/{id}/memory/files/{document_id}/delete-lines`. An `edit_memory_file` receipt records it, with the file's id, revisions and body hashes, never its text or path. For whoever may read the file; API keys are refused.
+         * @description Writes `body` as the file's next revision, which sessions that start from then on are handed. `revision` is the one the text was made from: a file written since is 409 `REVISION_CONFLICT` with `details.reason_code` `file_changed`, and nothing is written. A body with a secret in it, an empty or too long one, or one the folder has no room for is 400 with `details.reason_code` `secret`, `size` or `folder_size`, `head` when the file's name and description at the top no longer sit between two `---` lines, and `check_failed` when it could not be checked. With `secret`, `details.lines` has the number of every line of `body` that holds a part of one, counted from 1, and never the value. The same text again writes nothing and answers the revision there is. Earlier revisions keep their text: to delete what a file says, use `POST /v1/agents/{id}/memory/files/{document_id}/delete-lines`. An `edit_memory_file` receipt records it, with the file's id, revisions and body hashes, never its text or path. For whoever may read the file; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -9652,7 +9652,7 @@ export interface paths {
         put?: never;
         /**
          * Let agents call a connection its provider refused again
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Clears the connection's `refusals`, so what agents do unasked goes out on it again. Calls no provider: the next call it refuses stops them again. Writes a `retry_connection` receipt.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Clears the connection's `refusals`, so what agents do unasked goes out on it again. Calls no provider: the next call it refuses stops them again. A disabled connection is 409 `disabled`. Writes a `retry_connection` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -13458,6 +13458,7 @@ export interface components {
                 reason: string;
                 failures: number;
                 retry_at: string | null;
+                repository_id?: string;
             } | {
                 /** @constant */
                 code: "STARTUP_FAILED";
@@ -15254,7 +15255,7 @@ export interface components {
             /** @description While `audience_limited` holds, the names of the teams whose people `workspace` reaches: the team that managed the agent when the session was last shared with it and, while it still does, the teams added to the agent. Absent otherwise, to an API key, and from a server older than the field. */
             audience_teams?: string[];
             /**
-             * @description Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). Absent for a private channel's session whose `scope` is not `private_channel`, and from a server older than the field.
+             * @description Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). With `channel_members`, a `people` or `team` scope reaches only those of the named who are in the channel now, and `workspace` cannot be set until the channel is public. Absent for a private channel's session whose `scope` is `private`, and from a server older than the field.
              * @enum {string}
              */
             audience?: "workspace" | "managing_team" | "agent_users" | "channel_members";

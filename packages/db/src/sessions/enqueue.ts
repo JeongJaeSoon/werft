@@ -63,7 +63,9 @@ export async function enqueueWithin(
     .from(sessions)
     .where(eq(sessions.id, input.sessionId))
     .limit(1)
-    .for("update");
+    // A turn's end comes here under its fence, which nothing may raise
+    // (lockFenceRows). A caller that holds the full lock keeps it.
+    .for("no key update");
   if (!session) {
     throw new Error("Session not found");
   }

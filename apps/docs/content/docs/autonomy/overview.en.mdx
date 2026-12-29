@@ -1,0 +1,39 @@
+---
+title: "An agent that is always on"
+description: When an agent wakes up, when it asks a person, and how to stop it
+---
+
+An agent in Werft is more than a tool that moves when you call it. It works at set times, carries on when what it waited for happens, and asks the person in charge when it is stuck. Start here when you hand over work your team repeats or work someone has to keep watching.
+
+## A day in an agent's life [#a-day]
+
+Here is one day of an agent that looks after customer support.
+
+1. At 9 in the morning a [routine](/autonomy/routines) runs, counts yesterday's questions by kind and reports to the channel.
+2. During the day a teammate calls it: "check whether this customer gets a refund". It answers in that thread.
+3. For what needs a decision it [asks the person in charge or requests approval](/sessions/waiting-and-resume#who-is-called). Once answered, it goes on from where it stopped.
+4. Asked to "look on Friday whether the reply went out", it [looks again then](/autonomy/waiting-and-handoffs#look-back).
+5. When it sees the same request coming back in a channel, it [proposes a task](/autonomy/proposals). The work starts only when someone presses **Start**.
+
+Weekly reports, research and code changes are handed over the same way.
+
+## Four times it wakes up [#when-it-wakes]
+
+| When | Example | Read more |
+| --- | --- | --- |
+| A person calls it | A Slack mention or DM, the web chat, the API | [Using agents in Slack](/integrations/slack-use) |
+| At a set time | A report every weekday morning | [Routines](/autonomy/routines) |
+| What it waited for happens | Checks or a review on a pull request, a reply in a thread, a reminder, the answer to work it handed over | [Waiting, carrying on and handing work over](/autonomy/waiting-and-handoffs) |
+| It finds something to propose | It reads a channel's posts and posts a proposal card | [Proposals from the agent](/autonomy/proposals) |
+
+## What a person decides [#human-decides]
+
+- **Work it finds on its own is only proposed.** It goes ahead when a person presses **Start**. A routine too is on only after a person makes it or presses **Start** on its draft.
+- **It asks when it is stuck.** A tool that needs permission, or a matter that needs judgment, goes to a person through [the Inbox and Slack approval cards](/sessions/waiting-and-resume).
+- **With a budget of 0 it does not move.** Every agent has a monthly budget (USD), which is 0 until set. At 0, neither work a person asks for nor routines run ([Budgets and usage](/usage-and-limits#set-an-agents-monthly-budget)).
+
+## How to stop it [#how-to-stop]
+
+- Stop one piece of running work with [Stop](/integrations/slack-use#stop).
+- Pause a routine with [**Pause**](/autonomy/routines#pause), and end a wait or a reminder with [**Turn off**](/autonomy/waiting-and-handoffs#follow-ups).
+- To stop all of an agent's work at once, use [emergency stop](/agents/create#emergency-stop).

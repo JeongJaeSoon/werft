@@ -3,6 +3,7 @@ import {
   Button,
   Checkbox,
   cn,
+  DisabledReason,
   Field,
   FieldError,
   FieldLabel,
@@ -11,6 +12,7 @@ import {
   Input,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   RequestCard,
   Textarea,
   type TimestampLocale,
@@ -25,7 +27,6 @@ import {
   useState,
 } from "react";
 
-import { Busy } from "./busy.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
 import { RequestNotice } from "./request-notice.tsx";
 
@@ -50,7 +51,7 @@ export interface QuestionCardMessages {
   readonly freeText: string;
   /** The button that opens that field beside a simple question's options. */
   readonly answerDirect: string;
-  /** Shown under a question left without a choice or text. */
+  /** Why it cannot be sent while a question has neither a choice nor text. */
   readonly unanswered: string;
   readonly submit: string;
 }
@@ -108,7 +109,6 @@ export function QuestionCard({
 }: QuestionCardProps): JSX.Element {
   const titleId = useId();
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
-  const [tried, setTried] = useState(false);
   const [only] = request.questions;
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
@@ -123,6 +123,11 @@ export function QuestionCard({
       },
     }));
 
+  /** The first question still without an answer. */
+  const open = request.questions.find(
+    (question) => answerOf(question, draftOf(question)) === null,
+  );
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // The button is disabled while sending or when the reader may not answer,
@@ -131,10 +136,7 @@ export function QuestionCard({
     const answers = request.questions.map((question) =>
       answerOf(question, draftOf(question)),
     );
-    if (answers.some((answer) => answer === null)) {
-      setTried(true);
-      return;
-    }
+    if (open) return;
     onSubmit(answers as QuestionAnswer[]);
   };
 
@@ -187,27 +189,36 @@ export function QuestionCard({
               onChange={(change) => edit(question, change)}
               disabled={expired || pending || disabled}
               freeTextLabel={messages.freeText}
-              unanswered={
-                tried && answerOf(question, draftOf(question)) === null
-                  ? messages.unanswered
-                  : undefined
-              }
             />
           ))}
           {expired ? (
             <FieldError>{error}</FieldError>
           ) : (
             <div data-window-answers className="contents">
-              <FieldError>{error}</FieldError>
-              <Button
-                type="submit"
-                size="sm"
-                className={cn("self-end", variant === "card" && "mt-1")}
-                disabled={pending || disabled}
+              <RefusalNote>{error}</RefusalNote>
+              <DisabledReason
+                mode="control"
+                reason={
+                  open && !pending && !disabled ? (
+                    <>
+                      {request.questions.length > 1 ? (
+                        <span className="block">{open.prompt}</span>
+                      ) : null}
+                      {messages.unanswered}
+                    </>
+                  ) : undefined
+                }
               >
-                <Busy shown={pending} />
-                {messages.submit}
-              </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className={cn("self-end", variant === "card" && "mt-1")}
+                  disabled={pending || disabled}
+                  busy={pending && messages.submit}
+                >
+                  {messages.submit}
+                </Button>
+              </DisabledReason>
             </div>
           )}
         </form>
@@ -290,8 +301,8 @@ function ChoiceRow({
                   setPicked(option.option_id);
                   answer([option.option_id]);
                 }}
+                busy={pending && picked === option.option_id && option.label}
               >
-                <Busy shown={pending && picked === option.option_id} />
                 {option.label}
               </Button>
             ))}
@@ -335,13 +346,13 @@ function ChoiceRow({
                 className="self-start border border-primary px-2.5"
                 disabled={blocked && !pending}
                 aria-disabled={pending || undefined}
+                busy={pending && picked === null && messages.submit}
               >
-                <Busy shown={pending && picked === null} />
                 {messages.submit}
               </Button>
             </form>
           ) : null}
-          <FieldError>{error}</FieldError>
+          <RefusalNote>{error}</RefusalNote>
         </div>
       )}
       {expired ? <FieldError>{error}</FieldError> : null}
@@ -355,14 +366,12 @@ function QuestionFields({
   onChange,
   disabled,
   freeTextLabel,
-  unanswered,
 }: {
   readonly question: Question;
   readonly draft: Draft;
   readonly onChange: (change: Partial<Draft>) => void;
   readonly disabled: boolean;
   readonly freeTextLabel: string;
-  readonly unanswered: string | undefined;
 }) {
   const legendId = useId();
   const textRef = useRef<HTMLInputElement>(null);
@@ -414,7 +423,6 @@ function QuestionFields({
             />
           </Field>
         ) : null}
-        <FieldError>{unanswered}</FieldError>
       </FieldSet>
     );
   }
@@ -488,7 +496,6 @@ function QuestionFields({
           {freeText ? <ul className="m-0 list-none p-0">{freeText}</ul> : null}
         </div>
       )}
-      <FieldError>{unanswered}</FieldError>
     </FieldSet>
   );
 }

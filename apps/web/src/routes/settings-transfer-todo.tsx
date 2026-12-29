@@ -308,7 +308,6 @@ function ApiKeyDialog(props: KeyDialogProps) {
       }
       submitLabel={t("settingsTransfer.key.save")}
       pendingLabel={t("settingsTransfer.key.saving")}
-      gated
       blocked={fields.length === 0}
       onSubmit={save}
     >

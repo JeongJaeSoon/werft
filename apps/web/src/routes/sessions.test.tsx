@@ -5007,22 +5007,27 @@ describe("a session waiting on a recovery decision", () => {
     expect(await screen.findByText(SENT)).toBeTruthy();
   });
 
-  test("a restore its repository refused says so, not that it just failed", async () => {
-    render({
-      session: () =>
-        ({
-          ...restoreGivenUp,
-          attention: {
-            ...restoreGivenUp.attention,
-            reason: "remote_base_refused",
-          },
-        }) as SessionDetail,
-      turns: [ran],
-    });
-    expect(
-      (await screen.findAllByText(/저장소에 접근할 수 없어서/)).length,
-    ).toBeGreaterThan(0);
-  });
+  test.each([
+    [{}, /저장소에 접근할 수 없어서/],
+    [{ repository_id: "docs" }, /저장소 docs에 접근할 수 없어서/],
+  ])(
+    "a restore a repository refused says so, not that it just failed (%o)",
+    async (named, said) => {
+      render({
+        session: () =>
+          ({
+            ...restoreGivenUp,
+            attention: {
+              ...restoreGivenUp.attention,
+              reason: "remote_base_refused",
+              ...named,
+            },
+          }) as SessionDetail,
+        turns: [ran],
+      });
+      expect((await screen.findAllByText(said)).length).toBeGreaterThan(0);
+    },
+  );
 
   test("a restore given up on offers no retry to whoever lacks sessions:recover", async () => {
     render({
@@ -5405,12 +5410,7 @@ describe("a session waiting on a recovery decision", () => {
       decided: () => apiError(403, "FORBIDDEN", "Forbidden"),
     });
     await user.click(await screen.findByRole("button", ABANDON));
-    await waitFor(() =>
-      expect(
-        document.querySelector("[data-slot='recovery-decisions'] ~ output")
-          ?.textContent,
-      ).not.toBe(""),
-    );
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
     expect(screen.getByRole("button", ABANDON)).toBeTruthy();
   });
 });
@@ -5673,7 +5673,7 @@ describe("session runtime", () => {
     );
   });
 
-  test("focus moves on too when an event takes the card before the answer's receipt", async () => {
+  test("a card an event takes before its answer's receipt stays until the receipt, then focus moves on", async () => {
     const user = await setupUser();
     const second = {
       ...pending.items[0],
@@ -5707,11 +5707,13 @@ describe("session runtime", () => {
     // waitFor's polling starves the refetch while the answer is held, so the
     // test waits on the clock instead.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(shownText("Bash 도구 사용")).toBe(false);
+    expect(shownText("Bash 도구 사용")).toBe(true);
+    expect(document.activeElement === allow).toBe(true);
+    await act(async () => release(receiptAccepted()));
+    await waitFor(() => expect(shownText("Bash 도구 사용")).toBe(false));
     expect(document.activeElement?.closest("article")?.textContent).toContain(
       "Write 도구 사용",
     );
-    await act(async () => release(receiptAccepted()));
   });
 
   test("an answer refused after an event took its card still says why", async () => {
@@ -5741,7 +5743,7 @@ describe("session runtime", () => {
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
     // As above, the clock instead of waitFor while the answer is held.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(shownText("Bash 도구 사용")).toBe(false);
+    expect(shownText("Bash 도구 사용")).toBe(true);
     await act(async () =>
       release(apiError(409, "REQUEST_EXPIRED", "request expired")),
     );
@@ -6624,7 +6626,7 @@ describe("session runtime", () => {
     expect(answers()).toEqual([]);
     expect(
       screen.getByText(
-        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
     expect(
@@ -6657,7 +6659,7 @@ describe("session runtime", () => {
         }),
     });
     const why =
-      "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.";
+      "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.";
     const row = () => screen.findByRole("article", { name: "Bash 도구 사용" });
     expect(answers(await row())).toEqual([
       "거절: Bash 도구 사용",
@@ -7165,23 +7167,14 @@ describe("세션 상세 레이아웃", () => {
     await user.click(
       within(controls).getByRole("button", { name: "새로 시작" }),
     );
-    // The line under the buttons' row.
-    const outcome = controls.parentElement
-      ?.nextElementSibling as HTMLOutputElement;
-    expect(outcome.tagName).toBe("OUTPUT");
-    await waitFor(() =>
-      expect(outcome.textContent).toBe(
-        "일시 정지를 확정하는 중이라 지금은 취소할 수 없습니다. 멈춘 뒤 다시 시작하세요.",
-      ),
+    await screen.findByText(
+      "일시 정지를 확정하는 중이라 지금은 취소할 수 없습니다. 멈춘 뒤 다시 시작하세요.",
     );
     expect(
       within(controls)
         .getAllByRole("button")
         .filter((button) => button.dataset.action),
     ).toEqual(buttons);
-    // The outcome takes the buttons' width instead of setting it.
-    expect(outcome.classList.contains("w-0")).toBe(true);
-    expect(outcome.classList.contains("min-w-full")).toBe(true);
   });
 
   test("머리 한 줄은 에이전트, 요청한 사람, 시작한 곳을 가운뎃점으로 잇고, Slack 링크는 상세 탭에 둔다", async () => {
@@ -7294,7 +7287,7 @@ describe("세션 상세 레이아웃", () => {
     });
     expect(
       await screen.findByText(
-        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
   });
