@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
   type CheckpointObjectStore,
@@ -15,14 +15,14 @@ import {
 const DOWNLOAD_CONCURRENCY = 8;
 
 /**
- * Streams `ref` into a new file at `path`, held to the manifest's size and
- * digest as it arrives: a body longer than pinned stops at the first byte
- * past it.
+ * Streams `ref` into a new file at `path`, or with null to nowhere, held to
+ * the manifest's size and digest as it arrives: a body longer than pinned
+ * stops at the first byte past it.
  */
 async function download(
   objects: CheckpointObjectStore,
   ref: ObjectRef,
-  path: string,
+  path: string | null,
   signal: AbortSignal,
   refused: (reason: string) => Error,
 ): Promise<void> {
@@ -44,7 +44,9 @@ async function download(
         }
       })(),
     ),
-    createWriteStream(path, { flags: "wx", mode: 0o600 }),
+    path === null
+      ? new Writable({ write: (_chunk, _encoding, done) => done() })
+      : createWriteStream(path, { flags: "wx", mode: 0o600 }),
     { signal },
   );
   if (bytes !== ref.bytes || hash.digest("hex") !== ref.sha256) {
@@ -53,14 +55,15 @@ async function download(
 }
 
 /**
- * Every artifact into `spool`, `DOWNLOAD_CONCURRENCY` at a time. The first
+ * Every artifact into `spool`, or with null only read through and checked,
+ * `DOWNLOAD_CONCURRENCY` at a time. The first
  * failure stops the rest and they are waited out before it is thrown, so a
  * restore redone after it never shares the volume with this one's streams.
  */
 export async function downloadAll(
   objects: CheckpointObjectStore,
   artifacts: readonly { name: string; ref: ObjectRef }[],
-  spool: string,
+  spool: string | null,
   signal: AbortSignal,
   refused: (reason: string) => Error,
 ): Promise<void> {
@@ -81,7 +84,7 @@ export async function downloadAll(
             download(
               objects,
               ref,
-              join(spool, name),
+              spool === null ? null : join(spool, name),
               round.signal,
               refused,
             ).catch((error: unknown) => {

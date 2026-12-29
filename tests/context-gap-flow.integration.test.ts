@@ -982,7 +982,7 @@ integration(
       });
     }, 60_000);
 
-    test("SIGTERM during the background grace whose capture fails still leaves the session to a recovery decision", async () => {
+    test("SIGTERM during the background grace whose capture fails gives that turn up, and the session goes on with no one asked", async () => {
       const sessionId = await newSession("start a dev server and leave it");
       const work = backgroundProcess();
       const { graced, logger } = graceLogger();
@@ -1013,12 +1013,13 @@ integration(
       ]);
       await confirmExecutionGone(flow.db, first.executionId);
       expect(await detail(sessionId)).toMatchObject({
-        admission_state: "recovery_required",
-        status: "failed",
-        attention: {
-          code: "CONTEXT_GAP",
-          last_ran_turn_id: "1",
-          checkpointed_turn_id: null,
+        admission_state: "active",
+        status: "idle",
+        attention: null,
+        durability: {
+          last_completed_turn_id: "1",
+          last_checkpointed_turn_id: null,
+          checkpoint_pending_reason: null,
         },
       });
     }, 60_000);
