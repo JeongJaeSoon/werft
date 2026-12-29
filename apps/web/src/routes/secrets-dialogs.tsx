@@ -307,6 +307,9 @@ function AddSecret({
       (overridden?.opens_hosts === true &&
         !withoutValue(overridden) &&
         overridden.hosts.some((host) => sameAddress(host, to))));
+  const opening = t(
+    opens && !blocked ? "secrets.form.opens" : "secrets.form.staysBlocked",
+  );
   return (
     <FormDialog
       open
@@ -385,15 +388,15 @@ function AddSecret({
           />
           <FieldDescription>{t("secrets.form.addressHint")}</FieldDescription>
           {to === null ||
-          error !== null ||
           addresses === undefined ||
           (open && !blocked) ? null : (
-            <FieldDescription role="status">
-              {t(
-                opens && !blocked
-                  ? "secrets.form.opens"
-                  : "secrets.form.staysBlocked",
-              )}
+            // Taken back once refused, with its room kept.
+            <FieldDescription
+              role="status"
+              data-room={error === null ? undefined : opening}
+              className="data-room:after:invisible data-room:after:content-[attr(data-room)]"
+            >
+              {error === null ? opening : null}
             </FieldDescription>
           )}
           <FieldError>{problems.address && t(problems.address)}</FieldError>

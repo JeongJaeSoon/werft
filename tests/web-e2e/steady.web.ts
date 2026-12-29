@@ -146,6 +146,17 @@ describe("a write held, then refused, moves nothing and says why beside its butt
       button: (page) => page.getByRole("combobox", { name: "답변 언어" }),
       pick: "en",
     },
+    "an agent's new secret": {
+      path: `/agents/${AGENT}?tab=secrets`,
+      button: async (page) => {
+        await page.getByRole("button", { name: "비밀 값 추가" }).click();
+        const window = page.getByRole("dialog");
+        await window.getByLabel("이름", { exact: true }).fill("SAMPLE_NAME");
+        await window.getByLabel("값", { exact: true }).fill("x".repeat(12));
+        await window.getByLabel("주소").fill("api.partner.example");
+        return window.getByRole("button", { name: "저장" });
+      },
+    },
     "a switch in a table of services": {
       path: `/agents/${AGENT}?tab=mcp`,
       button: (page) => page.getByRole("switch", { name: "helpdesk 켜기" }),
