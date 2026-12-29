@@ -1,58 +1,32 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { WERFT_FIRST_RULE } from "../instructions.ts";
 import {
   type WerftMcpPart,
   type WerftMcpPartContext,
   type WerftMcpPrompt,
+  type WerftMcpTool,
   werftTool,
 } from "../part.ts";
+import {
+  GUIDE_TEXTS,
+  GUIDE_TOPICS,
+  guideFile,
+  WERFT_SKILL,
+  WERFT_SKILL_DESCRIPTION,
+  WERFT_SKILL_NAME,
+} from "./guide-texts.ts";
 
-/** The usage skill's name: its directory and its frontmatter `name`. */
-export const WERFT_SKILL_NAME = "werft";
+const SKILL_ROOT = `skill://${WERFT_SKILL_NAME}`;
 /** Where the skill's `SKILL.md` is read, as the Skills over MCP extension maps it. */
-export const WERFT_SKILL_URI = `skill://${WERFT_SKILL_NAME}/SKILL.md`;
-const SKILL_DESCRIPTION =
-  "How to answer a question about Werft itself (what this agent is connected to, what it may do here, how to set something up) from the built-in werft MCP server instead of general knowledge.";
+export const WERFT_SKILL_URI = `${SKILL_ROOT}/SKILL.md`;
 
-/**
- * The usage skill, one file and the same bytes in every session of a
- * version: no script, no `allowed-tools`, nothing a host runs. It names no
- * tool of another part; a tool is found by its description.
- */
-export const WERFT_SKILL = `---
-name: ${WERFT_SKILL_NAME}
-description: ${SKILL_DESCRIPTION}
----
-
-# Answering questions about Werft
-
-Werft is the platform this agent runs on. The built-in werft MCP server answers for the installed version of Werft: its documentation, and what this agent is connected to and allowed to do right now. These lookups only read.
-
-## When this applies
-
-Questions like these are about Werft, not about a tool in general:
-
-- "Can you use GitHub?" "Which repositories can you push to?"
-- "Are you connected to Slack?" "Why did you not answer in that channel?"
-- "Which MCP servers, skills or tools do you have?"
-- "Why was that refused?"
-- "How do I connect GitHub to this agent?" "Where do I change this setting?"
-
-## How to answer
-
-1. Check this agent's status on the werft server first. The check only reads and is cheap, so do it also when it is unclear whether the question is about Werft.
-2. Answer from that status. For each integration, say whether it is connected, not connected, or not allowed for this agent, and name the Werft console menu where that is changed.
-3. For how to set something up or change it, search the documentation on the werft server and give the page and its link.
-4. Do not answer with a command-line tool's own setup steps, such as \`gh auth login\` or creating a personal token. In Werft a person connects GitHub and Slack for an agent in the Werft console; the agent does not log in by itself.
-
-## Limits
-
-- The werft server never returns a secret value such as a token or a key. It says only whether one is set. Do not ask for one and do not make one up.
-- Some details, such as the names of private repositories or channels, are shown only to people allowed to see them. When one is left out, say that it is not shown, not that it does not exist.
-`;
-
-const SKILL_BYTES = new TextEncoder().encode(WERFT_SKILL);
+const FILES: ReadonlyMap<string, string> = new Map([
+  [WERFT_SKILL_URI, WERFT_SKILL],
+  ...GUIDE_TOPICS.map((topic): [string, string] => [
+    `${SKILL_ROOT}/${guideFile(topic)}`,
+    GUIDE_TEXTS[topic].text,
+  ]),
+]);
 
 /**
  * The skill's entry as the Skills over MCP extension describes it: its
@@ -61,22 +35,46 @@ const SKILL_BYTES = new TextEncoder().encode(WERFT_SKILL);
  */
 export const WERFT_SKILL_ENTRY = {
   uri: WERFT_SKILL_URI,
-  frontmatter: { name: WERFT_SKILL_NAME, description: SKILL_DESCRIPTION },
-  resources: [
-    {
-      uri: WERFT_SKILL_URI,
-      digest: `sha256:${createHash("sha256").update(SKILL_BYTES).digest("hex")}`,
-      size: SKILL_BYTES.byteLength,
-    },
-  ],
+  frontmatter: {
+    name: WERFT_SKILL_NAME,
+    description: WERFT_SKILL_DESCRIPTION,
+  },
+  resources: [...FILES].map(([uri, text]) => {
+    const bytes = new TextEncoder().encode(text);
+    return {
+      uri,
+      digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
+      size: bytes.byteLength,
+    };
+  }),
 } as const;
 
-const READ_SKILL_DESCRIPTION = [
-  `Reads this server's usage guide: how to answer a question about Werft itself. It is the same text as the skill ${WERFT_SKILL_URI}, for an engine that does not load skills from an MCP server.`,
-  WERFT_FIRST_RULE,
-  "Read it once, before answering the first such question in a conversation. It returns the guide as Markdown. It never returns a secret value such as a token or a key.",
-  'Example questions it helps answer: "Can you use GitHub?", "Are you connected to Slack?", "How do I let this agent push to a repository?", "Why was that refused?"',
-].join("\n\n");
+export const READ_SKILL_TOOL = "read_skill";
+
+/** One part of the usage guide at a time, for an engine that takes no skill from an MCP server. */
+export function readSkillTool<Call>(): WerftMcpTool<Call> {
+  return werftTool({
+    name: READ_SKILL_TOOL,
+    description:
+      "Reads one part of the guide to working in Werft. Read a part once, when you first need it.",
+    input: z.object({
+      topic: z
+        .enum(GUIDE_TOPICS)
+        .optional()
+        .describe(
+          `${GUIDE_TOPICS.map((topic) => `\`${topic}\`: ${GUIDE_TEXTS[topic].when}.`).join(" ")} Left out: this list.`,
+        ),
+    }),
+    call: async ({ topic }) => ({
+      content: [
+        {
+          type: "text",
+          text: topic === undefined ? WERFT_SKILL : GUIDE_TEXTS[topic].text,
+        },
+      ],
+    }),
+  });
+}
 
 function asked(text: string) {
   return {
@@ -125,28 +123,23 @@ const PROMPTS: WerftMcpPrompt[] = [
 /** How to use this server: the usage guide (also as a tool, for an engine that takes no skill) and the prompts for common checks. */
 export function guidePart(_context: WerftMcpPartContext): WerftMcpPart {
   return {
-    tools: [
-      werftTool({
-        name: "read_skill",
-        description: READ_SKILL_DESCRIPTION,
-        input: z.object({}),
-        call: async () => ({ content: [{ type: "text", text: WERFT_SKILL }] }),
-      }),
-    ],
+    tools: [readSkillTool()],
     resources: {
       list: async () => [
         {
           uri: WERFT_SKILL_URI,
           name: WERFT_SKILL_NAME,
           title: "Werft usage guide",
-          description: SKILL_DESCRIPTION,
+          description: WERFT_SKILL_DESCRIPTION,
           mimeType: "text/markdown",
         },
       ],
-      read: async (uri) =>
-        uri === WERFT_SKILL_URI
-          ? [{ uri, mimeType: "text/markdown", text: WERFT_SKILL }]
-          : null,
+      read: async (uri) => {
+        const text = FILES.get(uri);
+        return text === undefined
+          ? null
+          : [{ uri, mimeType: "text/markdown", text }];
+      },
     },
     prompts: PROMPTS,
   };

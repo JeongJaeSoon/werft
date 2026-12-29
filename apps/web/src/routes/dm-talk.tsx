@@ -363,10 +363,7 @@ export function TalkFeed({
             {
               onSuccess: ({ undo_not_asked }) => {
                 if (undo_not_asked)
-                  notify(t("dm.talk.move.undoNotAsked"), {
-                    tone: "error",
-                    persistent: true,
-                  });
+                  notify(t("dm.talk.move.undoNotAsked"), { tone: "error" });
               },
               onError: (error) =>
                 notify(

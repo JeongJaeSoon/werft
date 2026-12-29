@@ -16,6 +16,7 @@ export {
   type SessionAction,
   type SessionActionProps,
 } from "./session-actions.tsx";
+export type { AddressAsk } from "./session-address-ask.ts";
 export {
   CarriedConversation,
   type CarriedConversationProps,

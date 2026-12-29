@@ -565,6 +565,15 @@ export const SLACK_NOTICE_KINDS = {
   dockerBlockAlready: own("note"),
   dockerBlockNoRight: own("not_done"),
   dockerBlockUnavailable: own("not_done"),
+  addressAsk: turnOfOne(),
+  addressAskWhy: part,
+  addressAskSend: part,
+  addressAsked: own("done"),
+  addressAskedBefore: own("note"),
+  addressAskOpen: own("note"),
+  addressAskShut: own("not_done"),
+  addressAskNoRight: own("not_done"),
+  addressAskUnavailable: own("not_done"),
 
   // To an owner, a publisher or a requester in a direct message.
   "published.team": log("note"),

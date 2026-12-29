@@ -10361,6 +10361,7 @@
                   "STORAGE_LIMIT_EXCEEDED",
                   "BUDGET_EXCEEDED",
                   "WORKSPACE_QUOTA_EXCEEDED",
+                  "TOOL_CALL_LIMIT",
                   "INTERNAL_ERROR",
                   "REVISION_CONFLICT",
                   "IDEMPOTENCY_CONFLICT",
@@ -15027,7 +15028,7 @@
           },
           "error_code": {
             "default": null,
-            "description": "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
+            "description": "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `TOOL_CALL_LIMIT`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
             "anyOf": [
               {
                 "type": "string",
@@ -15929,7 +15930,7 @@
           },
           "error_code": {
             "default": null,
-            "description": "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
+            "description": "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `TOOL_CALL_LIMIT`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
             "anyOf": [
               {
                 "type": "string",
@@ -20891,7 +20892,7 @@
                     },
                     "error_code": {
                       "default": null,
-                      "description": "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
+                      "description": "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `TOOL_CALL_LIMIT`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
                       "anyOf": [
                         {
                           "type": "string",
@@ -29782,6 +29783,8 @@
               "delete_routine",
               "set_routine_channels",
               "cancel_follow_up",
+              "arm_wait",
+              "hand_off_work",
               "cancel_wait",
               "rearm_wait",
               "interject_look_around",
@@ -52404,7 +52407,11 @@
                           "failed",
                           "stopped",
                           "giver_stopped",
-                          "source_deleted"
+                          "source_deleted",
+                          "budget_too_small",
+                          "budget_held",
+                          "session_limit",
+                          "unknown_price"
                         ]
                       },
                       {
@@ -52700,7 +52707,11 @@
                         "failed",
                         "stopped",
                         "giver_stopped",
-                        "source_deleted"
+                        "source_deleted",
+                        "budget_too_small",
+                        "budget_held",
+                        "session_limit",
+                        "unknown_price"
                       ]
                     },
                     {
@@ -90706,7 +90717,7 @@
                         "kind"
                       ],
                       "additionalProperties": false,
-                      "description": "The record of the agent's past tasks. No run can read it yet: it is taken and kept, and each run records it as not read."
+                      "description": "The agent's own past tasks. Each run may read those everyone in the routine's channel may see."
                     }
                   ]
                 }
@@ -93714,7 +93725,7 @@
                   }
                 },
                 "unread_places": {
-                  "description": "The places the run did not read, as the server judged from what the run asked for once it was over: `refused` (GitHub refused the reads), `failed`, `not_read` (it asked for nothing there, said once every record of the run is in), `turned_off` (the agent's settings no longer let it), `not_yet` (`past_tasks`, which no run can read yet) or a channel's own reason. A guest, or someone who cannot be confirmed as a member, gets no `reason`, and no channel or workspace MCP server. A place it cannot tell of is left out. Absent until the run was judged, on a `task` routine's run, on one that failed for another reason, and from an older server. A later release may add a reason.",
+                  "description": "The places the run did not read, as the server judged from what the run asked for once it was over: `refused` (GitHub refused the reads), `failed`, `not_read` (it asked for nothing there, said once every record of the run is in), `turned_off` (the agent's settings no longer let it), `not_yet` (`past_tasks`, on a run of an earlier release, which could not read them yet) or a channel's own reason. A guest, or someone who cannot be confirmed as a member, gets no `reason`, and no channel or workspace MCP server. A place it cannot tell of is left out. Absent until the run was judged, on a `task` routine's run, on one that failed for another reason, and from an older server. A later release may add a reason.",
                   "type": "array",
                   "items": {
                     "type": "object",

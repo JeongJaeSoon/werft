@@ -27,6 +27,7 @@ export const guides: MenuEntry[] = [
     pages: [
       "integrations/slack-use",
       "agents/dm",
+      "agents/what-agents-can-do",
       "sessions/start",
       "sessions/waiting-and-resume",
     ],

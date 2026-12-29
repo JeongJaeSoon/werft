@@ -2,6 +2,7 @@
 // factories and their types from here and receive the built services as
 // arguments.
 export {
+  type AddressAsker,
   agentSlackBotToken,
   authorizeSlackInput,
   batchAsksFor,

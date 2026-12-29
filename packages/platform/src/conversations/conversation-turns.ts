@@ -3,6 +3,7 @@ import {
   CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
+  type ConversationHandoffTool,
   type ConversationId,
   type ConversationInputId,
   type ConversationJudgmentId,
@@ -49,6 +50,7 @@ import {
 import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
 import type { WrittenPost } from "./text-authors.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
+import { withEveryTurnTools } from "./turn-work.ts";
 import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
 import {
   EARLIER_REPLIES_LINE,
@@ -1119,6 +1121,8 @@ export function createConversationRuntimeTurns(deps: {
   earlierReads?: (turnId: ConversationTurnId) => Promise<readonly string[]>;
   /** Absent, or null for a turn, the engine's own words on hiding stand. */
   hideAsk?: (turnId: ConversationTurnId) => Promise<HideAsk | null>;
+  /** As `withEveryTurnTools` has them; absent, none. */
+  everyTurnTools?: readonly ConversationHandoffTool[];
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1213,7 +1217,7 @@ export function createConversationRuntimeTurns(deps: {
       ? await deps.memory?.(leased.turn_id, leased.scope).catch(() => null)
       : null;
     const turn: ConversationRuntimeTurn = {
-      ...leased,
+      ...withEveryTurnTools(leased, deps.everyTurnTools),
       ...(memory == null
         ? {}
         : {
@@ -1241,7 +1245,6 @@ export function createConversationRuntimeTurns(deps: {
       channel_read_tools: channelReadTools,
       tasks_read_files: tasksReadFiles,
       draft_unclear_tasks: draftUnclearTasks,
-      left_out_tools: leftOutTools,
       ...checked
     } = deps.topicSessions === undefined
       ? turn
@@ -1276,10 +1279,6 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takes("draft_unclear_tasks") && draftUnclearTasks !== undefined
         ? { draft_unclear_tasks: draftUnclearTasks }
-        : {}),
-      // An older runtime keeps the tools, and reads nothing with them.
-      ...(takes("left_out_tools") && leftOutTools !== undefined
-        ? { left_out_tools: leftOutTools }
         : {}),
     };
     // Names that cannot be read are left out the same way: the turn

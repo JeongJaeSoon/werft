@@ -1,7 +1,7 @@
 import type { ConversationReadTool } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { ownAccountsUsedIn } from "../sessions/index.ts";
+import { ownAccountsUsedIn, wordsFrom } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // What a DM's topic read of tasks that used its person's own MCP accounts, and
@@ -9,11 +9,11 @@ import { rowsOf } from "../statement-rows.ts";
 // kept of the turns' reads: a topic's later turns go on with what its earlier
 // ones read, so a topic is judged whole.
 
-/** Shows the tasks of the topic's own thread. */
-const THREAD_READS: ConversationReadTool[] = [
-  "read_thread",
-  "read_task_progress",
-];
+/**
+ * Shows the tasks of the topic's own thread. The second is a tool of older
+ * releases, whose turns still name it.
+ */
+const THREAD_READS = ["read_thread", "read_task_progress"];
 /** Shows what the DM's other topics answered. */
 const TOPIC_READS: ConversationReadTool = "read_turns";
 
@@ -89,9 +89,44 @@ async function readBy(
         AND o.slack_ts = k ->> 'ts' AND o.workspace_id = ran.workspace_id
       WHERE k ->> 'channel_id' LIKE 'D%' AND o.session_id IS NOT NULL
       UNION
+      -- Work it was told of, wherever that was done.
+      SELECT 'session', w.work_id::text
+      FROM conversation_turns t JOIN agent_work_reads w ON w.turn_id = t.id
+      WHERE t.topic_id = ANY(${uuids(topicIds)})
+      UNION
       SELECT 'person', ran.person_user_id::text
       FROM ran WHERE coalesce(ran.sources ? 'overflow', false)`),
   );
+}
+
+/**
+ * The sessions, with the work each was told of in turn. A session tells on what
+ * it held of the ones its words came from, but only what they were told of
+ * before it took them; they are not named, since `ownAccountsUsedIn` goes back
+ * to them itself.
+ */
+async function toldOf(
+  db: Database,
+  sessionIds: Iterable<string>,
+): Promise<string[]> {
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      WITH RECURSIVE held(id, until, source) AS (
+        SELECT unnest(${uuids(sessionIds)}), 'infinity'::timestamptz, false
+        UNION
+        SELECT next.* FROM held CROSS JOIN LATERAL (
+          SELECT f.source_id, s.created_at, true
+          FROM ${wordsFrom} f JOIN sessions s ON s.id = f.session_id
+          WHERE f.session_id = held.id
+          UNION ALL
+          SELECT w.work_id, 'infinity'::timestamptz, false
+          FROM agent_work_reads w
+          WHERE w.session_id = held.id AND w.read_at <= held.until
+        ) next
+      )
+      SELECT DISTINCT id::text FROM held WHERE NOT source`),
+  );
+  return rows.map((row) => row.id);
 }
 
 /**
@@ -159,7 +194,10 @@ export async function ownAccountsReadIn(
     const of = (kind: Read["kind"]) =>
       read.flatMap((one) => (one.kind === kind ? [one.id] : []));
     for (const person of of("person")) people.add(person);
-    const sessions = newSessions(of("session"));
+    const tasks = of("session");
+    const sessions = newSessions(
+      tasks.length > 0 ? await toldOf(db, tasks) : [],
+    );
     for (const sessionId of sessions) {
       for (const person of await ownAccountsUsedIn(db, sessionId)) {
         people.add(person);
@@ -176,7 +214,11 @@ export async function ownAccountsHeldIn(
   db: Database,
   sessionId: string,
 ): Promise<string[]> {
-  const used = await ownAccountsUsedIn(db, sessionId);
-  const told = await ownAccountsReadIn(db, await openedFrom(db, [sessionId]));
+  const held = await toldOf(db, [sessionId]);
+  const used = new Set<string>();
+  for (const id of held) {
+    for (const person of await ownAccountsUsedIn(db, id)) used.add(person);
+  }
+  const told = await ownAccountsReadIn(db, await openedFrom(db, held));
   return [...new Set([...used, ...told])];
 }

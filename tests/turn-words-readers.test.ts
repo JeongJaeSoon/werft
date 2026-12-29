@@ -49,6 +49,8 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/conversations/conversation-turns.ts#handSpawnTo": "nobody",
   "packages/db/src/conversations/direct-message-reads.ts#placedMessages":
     "the console",
+  // With the posts it was made from, which the reading turn then holds too.
+  "packages/db/src/conversations/find-work.ts#proposalsOf": "another turn",
   // Compared with one another, to see the same answer come three times.
   "packages/db/src/conversations/follow-up-chain.ts#followUpChain": "nobody",
   // Whether the note is still there.

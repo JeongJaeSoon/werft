@@ -7,6 +7,7 @@ import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import { agents, sessions, turns } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import {
   type LifecycleSession,
   type LifecycleStep,
@@ -98,7 +99,7 @@ async function handedOver(tx: Database, session: LifecycleSession) {
     tx,
     sampleAppCatalog([TEST_MODEL]),
   ).nextInput(now.worker.principal, now.worker.scope);
-  return { text: input?.message ?? "", session: now };
+  return { text: withoutLastTurn(input?.message ?? ""), session: now };
 }
 
 const says = (text: string, message: string) => ({

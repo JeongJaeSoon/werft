@@ -445,7 +445,7 @@ describe("여러 스레드가 함께 기다릴 때", () => {
     ];
     const waiting = new Set(["req_1", "req_2"]);
     const refusing = new Set<string>();
-    let settles: PromiseWithResolvers<void> | undefined;
+    let settles: ReturnType<typeof Promise.withResolvers<void>> | undefined;
     const work = (of: DmThread, id: string): Routes => ({
       ...workOf(of, { asks: [command(id, `run ${id}`)] }),
       [`GET /v1/sessions/${sessionOf(of)}/pending-requests`]: () =>

@@ -597,7 +597,6 @@ describe("an agent's own proposal by the channel's listening, through the real s
       threads: unused,
       door: unused,
       contexts: unused,
-      events: unused,
       sharingOf: unused,
     }).decide({
       runtimeId: scene.runtimeId,

@@ -3,9 +3,15 @@ import {
   PROGRESS_TEXT_MAX,
   type ProgressNoteText,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { maskAnswer } from "@werft-ai/system";
 import { z } from "zod";
-import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
+import {
+  errorResult,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  werftTool,
+} from "../part.ts";
 
 export const WERFT_PROGRESS_TOOL = "update_progress";
 
@@ -87,15 +93,7 @@ export function progressPart(store: ProgressNoteStore): WerftMcpPart {
             );
             return written
               ? { content: [{ type: "text", text: "The note is updated." }] }
-              : {
-                  isError: true,
-                  content: [
-                    {
-                      type: "text",
-                      text: "Refused: no turn of this session is running.",
-                    },
-                  ],
-                };
+              : errorResult(agentError("NO_TURN_YET"));
           },
         }),
         writes: true,

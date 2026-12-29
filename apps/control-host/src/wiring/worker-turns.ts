@@ -1,3 +1,4 @@
+import { createPostgresToldErrors } from "@werft-ai/db";
 import { wireSlackFiles } from "./session-files.ts";
 import { type SlackTimeZoneDeps, turnClockNotes } from "./slack-time-zone.ts";
 
@@ -9,5 +10,6 @@ export function wireSlackTurns(
 ) {
   const files = wireSlackFiles(deps, outputs, objects);
   const clockNote = turnClockNotes(deps).ofSession;
-  return { ...files, gateway: { ...files.gateway, clockNote } };
+  const toldErrors = createPostgresToldErrors(deps.db);
+  return { ...files, gateway: { ...files.gateway, clockNote, toldErrors } };
 }

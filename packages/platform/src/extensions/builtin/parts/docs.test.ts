@@ -320,10 +320,10 @@ describe(SEARCH_DOCS_TOOL, () => {
     expect(excerpt.length).toBeLessThanOrEqual(EXCERPT_CHARS + 2);
   });
 
-  test("no match says where the contents are", async () => {
+  test("no match says which language was looked in", async () => {
     const { structuredContent, content } = await search({ query: "zzzz" });
     expect(structuredContent.results).toEqual([]);
-    expect(content[0]?.text).toContain("werft://docs/ko");
+    expect(content[0]?.text).toContain("documentation (ko)");
   });
 });
 

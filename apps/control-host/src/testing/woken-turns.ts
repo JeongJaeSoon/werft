@@ -151,8 +151,8 @@ export async function wokenTurnWorld(
     ),
     turns: schema.createPostgresConversationReadToolStore(db),
     instructions: () => Promise.resolve(""),
-    progress: () =>
-      Promise.resolve({ threadOnly: false, leftOut: [], unseen: [] }),
+    progress: () => Promise.resolve({ threadOnly: false, unseen: [] }),
+    outsidersRead: () => Promise.resolve(false),
     keepTold: schema.createPostgresTalkToldStore(db).keepTold,
   });
 

@@ -206,7 +206,8 @@ test("a person's first turn carries the commands and the claim the values, and s
   ]);
   // The same worker's next turn is handed nothing again.
   const next = await gateway.nextInput(worker.principal, worker.scope);
-  expect(next.input?.message).toBe("second input");
+  expect(next.input?.message).not.toContain("prepare-the-app");
+  expect(next.input?.message).toEndWith("second input");
 });
 
 test("a worker that lacks either capability is not expected to report", async () => {

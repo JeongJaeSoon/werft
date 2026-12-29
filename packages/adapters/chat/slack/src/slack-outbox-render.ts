@@ -14,6 +14,7 @@ import {
   surfaceOutboxFrom,
   surfaceOutboxLook,
 } from "@werft-ai/platform";
+import { addressAskActions } from "./slack-address-ask.ts";
 import {
   type SlackAiLabel,
   slackWerftCardLabel,
@@ -444,16 +445,16 @@ export function slackOutboxPresentation(
             slackOutboxText(button.length === 0 ? above : unlinked, guard),
             guard,
           );
-    return said === null
-      ? { kind: "text" }
-      : {
-          kind: "blocks",
-          blocks: [
-            ...withDockerActions([...said, ...lines], claim.body, locale),
-            ...button,
-          ],
-          fallback: true,
-        };
+    if (said === null) return { kind: "text" };
+    return {
+      kind: "blocks",
+      blocks: [
+        ...withDockerActions([...said, ...lines], claim.body, locale),
+        ...button,
+        ...addressAskActions(claim.body, locale),
+      ],
+      fallback: true,
+    };
   }
   const reply =
     claim.kind === "reply" ||

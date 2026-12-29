@@ -1,6 +1,8 @@
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import type { AccountNeedStore } from "../../ports/account-need-store.ts";
 import {
+  errorResult,
   type WerftMcpPart,
   type WerftMcpToolResult,
   werftTool,
@@ -24,11 +26,13 @@ const FINISH = {
     "Now finish the turn with one short line, in their language, that this goes on separately. The thread is told whom it waits for in place of your answer.",
 };
 const NONE = "No MCP server can be used that way in this turn.";
-const NOT_ONE_OF_THEM =
-  "Nothing noted: no such MCP server can be used that way in this turn. Call this without `server` to see which ones can.";
+const NOT_ONE_OF_THEM = agentError("NOT_FOUND", {
+  fill: {
+    what: "MCP server of that name on the list this tool gives without `server`",
+  },
+});
 
-const said = (text: string, isError = false): WerftMcpToolResult => ({
-  ...(isError ? { isError: true } : {}),
+const said = (text: string): WerftMcpToolResult => ({
   content: [{ type: "text", text }],
 });
 
@@ -66,7 +70,7 @@ export function ownAccountPart(deps: {
             if (server !== undefined) {
               return (await deps.needs.note({ ...call, server, answeredRest }))
                 ? said(`${NOTED} ${answeredRest ? FINISH.rest : FINISH.alone}`)
-                : said(NOT_ONE_OF_THEM, true);
+                : errorResult(NOT_ONE_OF_THEM);
             }
             const names = await deps.needs.servers(call);
             return names.length === 0

@@ -158,6 +158,12 @@ const URL_PATH_MAX = 40;
 const EXCERPT_LINES = 3;
 const EXCERPT_MAX = 300;
 const GITHUB = `${MCP_TOOL_PREFIX}github__`;
+/** The tool that offers to ask for an address the session was refused. */
+export const ADDRESS_ASK_TOOL = "offer_address_request";
+/** As a session's events name it. */
+export const ADDRESS_ASK_EVENT_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${ADDRESS_ASK_TOOL}`;
+/** As much of the agent's reason as a request's note and a button's value take. */
+export const ADDRESS_ASK_WHY_MAX = 300;
 /** The tool that posts to a session's thread, as a request about it names it. */
 export const THREAD_POST_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__post_to_thread`;
 

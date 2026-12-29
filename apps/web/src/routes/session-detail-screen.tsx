@@ -34,6 +34,7 @@ import { useOpened } from "../components/window-steps.tsx";
 import { errorKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
 import { useDmThread } from "./dm-talk-data.ts";
+import { SessionAddressAsk } from "./session-address-ask.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
 import {
   useAgentStopOnSession,
@@ -127,6 +128,14 @@ export function useSessionChatProps(id: string): {
       carryOn: carryOnOf,
       noApproverAction: ({ agent }) =>
         agent ? <NoApproverAdminsLink agentId={agent.id} /> : null,
+      addressAsk: (ask) =>
+        session?.agent ? (
+          <SessionAddressAsk
+            agentId={session.agent.id}
+            ask={ask}
+            over={session.admission_state === "closed"}
+          />
+        ) : null,
       unavailable: {
         ...budgetZero.unavailable,
         ...agentStop.unavailable,

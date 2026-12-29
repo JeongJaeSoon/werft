@@ -16,7 +16,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
         "text": "We couldn't process the request right now. Try again shortly",
         "threadTs": "100.000100",
         "username": "Werft · Notes Agent"
@@ -84,7 +84,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
         "text": "지금 답하지 못했어요. 다시 해 볼게요",
         "threadTs": "100.000100",
         "username": "Werft"
@@ -115,7 +115,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
         "text": "<@U0ASKER> 開始が遅れています。準備ができしだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
         "threadTs": "100.000100",
         "username": "Werft"
@@ -254,7 +254,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
         "text": "<@U0ASKER> A tool needs your permission\nRun a command: ls\n<https://console.example/sessions/019a0000|Open on the web>",
         "threadTs": "100.000100",
         "username": "Werft"
@@ -334,7 +334,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
         "text": "The model was changed\n\n<https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>",
         "threadTs": "100.000100",
         "username": "Werft"
@@ -365,7 +365,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
         "text": "Link your Slack account on the web",
         "threadTs": "100.000100",
         "userId": "U0READER",

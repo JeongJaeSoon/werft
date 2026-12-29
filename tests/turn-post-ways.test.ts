@@ -107,7 +107,8 @@ test("each place that gives a turn what other turns read says who wrote it, by a
 
 test("each place that names a post read beside a turn's own keeps who wrote it", () => {
   // The read tools name what they read; the second call names posts read
-  // before, whose writers are kept, as does what other agents wrote back.
+  // before, whose writers are kept, as do what other agents wrote back
+  // and the agent's own earlier work.
   expect(calls("addDirectSources")).toEqual({
     [`${db}/conversations/conversation-read-tools.ts`]: 1,
     [`${platform}/channel-reads.ts`]: 1,
@@ -116,6 +117,7 @@ test("each place that names a post read beside a turn's own keeps who wrote it",
     [`${platform}/ports/conversation-read-tool-store.ts`]: 1,
     // What a DM's turns answered and read, their writers kept back then.
     [`${platform}/talk-record.ts`]: 1,
+    [`${platform}/turn-work.ts`]: 1,
   });
   expect(calls("recordSlackPostAuthors")).toEqual({
     // The posts that answered what a session asked.

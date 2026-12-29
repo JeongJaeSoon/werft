@@ -25,6 +25,7 @@ import { pushRequestWaiting } from "../action/index.ts";
 import { proposalStateOfTurn } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  addressSettled,
   answerableRequest,
   answerableTurnAt,
   type Expression,
@@ -230,6 +231,12 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
       AND sc.notice_id = ${idAt(row, 2)} AND sc.state = 'notified')`,
     // The line's own reader keeps it as its work stands (handoff-lines.ts).
     handed_work_over: sql`false`,
+    address_settled: addressSettled({
+      agent: expression(sql`${row}.agent_id`),
+      host: expression(sql`(${row}.body #>> '{address_ask,host}')`),
+      port: expression(sql`(${row}.body #>> '{address_ask,port}')::int`),
+      at: expression(sql`${row}.created_at`),
+    }),
   };
 };
 

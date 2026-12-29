@@ -30,7 +30,10 @@ import {
   SURFACE_OUTBOX_KIND_VALUES,
   type SurfaceOutboxKind,
 } from "../packages/platform/src/ports/surface-outbox-store.ts";
+import { sessionAddressAskPart } from "../packages/platform/src/sessions/address-ask-part.ts";
+import { findWorkPart } from "../packages/platform/src/sessions/find-work-part.ts";
 import { createSessionOutputService } from "../packages/platform/src/sessions/output-service.ts";
+import { sessionStatusPart } from "../packages/platform/src/sessions/status-part.ts";
 import { migratedPGlite } from "../packages/testkit/src/pglite.ts";
 import { typescriptFiles } from "./typescript-files.ts";
 
@@ -98,12 +101,15 @@ const TOOL_WAYS: Record<string, string> = {
   propose_task: "a look-around run alone has it",
   wait_for: "a wait of the session, seen by who sees the session",
   needs_own_account: "a turn answering in a channel alone has it",
+  offer_address_request:
+    "the person who asked alone is shown the text, and sends it by pressing",
   move_to_code_channel: "a session answering in a channel alone has it",
   send_files:
     "to the console, seen by who sees the session; to a thread with a link to it alone",
   // Only what the call answers the session itself.
   search_docs: "reads",
   get_status: "reads",
+  find_work: "reads",
   read_skill: "reads",
   people_in_thread: "reads",
   thread_files: "reads",
@@ -128,7 +134,6 @@ const GITHUB_WAYS: Record<string, string> = {
   read_ci_log: "reads",
   read_merge_status: "reads",
   submit_review: REPOSITORY,
-  check_github_switches: "reads",
   list_repositories: "reads",
   attach_repository: "reads",
 };
@@ -146,6 +151,7 @@ const READER_WAYS: Record<string, string> = {
   // The threads its person sees, told to that person's DM.
   "conversations/talk-messages.ts": SEEN,
   "handoffs/handoff-ends.ts": "the session that handed the work over",
+  "conversations/find-work.ts": SEEN,
   "handoffs/handoff-withheld.ts": SEEN,
   "limits/exchange-budget.ts": ITSELF,
   "limits/workspace-limit.ts": ITSELF,
@@ -304,7 +310,7 @@ test("each file that reads what a session said is listed with whom it is read fo
       ({ path, text }) =>
         /^(?:[\w-]+\/)+?src\//.test(path) &&
         !/\/(?:testing|node_modules|dist)\//.test(path) &&
-        /from\(events\)|(?:FROM|JOIN) events\b|innerJoin\(\s*events\b|\bresult_json\b|\bresultJson\b|\bfinalAnswers\(/.test(
+        /from\(events\)|(?:FROM|JOIN) events\b|innerJoin\(\s*events\b|\bresult_json\b|\bresultJson\b|\bfinalAnswers\(|\blastTextOfTurn\(/.test(
           text,
         ),
     )
@@ -319,11 +325,16 @@ test("each file that reads what a session said is listed with whom it is read fo
 
 test("each tool of the built-in server is listed with what its call lets out", () => {
   expect(
-    werftMcpParts({ version: "test" }, {
-      waits: "on",
-      fileSender: {},
-      threadFiles: {},
-    } as never)
+    [
+      ...werftMcpParts({ version: "test" }, {
+        waits: "on",
+        fileSender: {},
+        threadFiles: {},
+      } as never),
+      findWorkPart({} as never),
+      sessionStatusPart({} as never),
+      sessionAddressAskPart({} as never),
+    ]
       .flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))
       .sort(),
   ).toEqual(Object.keys(TOOL_WAYS).sort());

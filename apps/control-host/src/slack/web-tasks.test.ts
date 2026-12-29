@@ -343,7 +343,15 @@ const SEEN: [
     (held) =>
       schema
         .createPostgresConversationReadToolStore(w.db)
-        .admit({ ...held, tool: "list_open_tasks", now: new Date() } as never),
+        .admit({ ...held, tool: "read_turns", now: new Date() } as never),
+  ],
+  [
+    "how the agent stands, which no read tool's name tells",
+    "the whole reading",
+    ({ turnId }) =>
+      schema
+        .createPostgresConversationReadToolStore(w.db)
+        .markInternalRead(turnId),
   ],
   [
     "a file of the agent's memory, deleted since",
@@ -709,6 +717,26 @@ test("[보안] a draft is not shown where a turn of the topic read a channel no 
   const turn = (await newest())?.turns[0];
   expect(turn?.task_draft).toBeUndefined();
   expect(turn?.task_refused).toBe("unclear");
+});
+
+test("[보안] a session started from a draft is closed to guests where a turn of the topic was told of work done in a channel", async () => {
+  const turnId = await draftedTask([], async (held) => {
+    await seesPost(held);
+    await w.client.query(
+      `INSERT INTO agent_work_reads (turn_id, work_id, channel_ids)
+       VALUES ($1, gen_random_uuid(), '{C0READ}')`,
+      [held.turnId],
+    );
+  });
+  await start(turnId, DRAFTED);
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 1 });
+  const { rows } = await w.client.query(
+    "SELECT closed_to_guests, told_channel_ids FROM sessions WHERE id = $1",
+    [(await newest())?.session_ids[0]],
+  );
+  expect(rows).toEqual([
+    { closed_to_guests: true, told_channel_ids: ["C0READ"] },
+  ]);
 });
 
 test("a task its turn ended without opening is opened by the next pass, asked for or started from a draft", async () => {

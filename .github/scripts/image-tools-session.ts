@@ -336,7 +336,7 @@ const holds = [
   [
     "go",
     "cd go && GOFLAGS=-mod=mod go mod download github.com/pkg/errors@v0.9.1",
-    /takes a release once it is 3650 days old/,
+    /uses a release once it is 3650 days old/,
   ],
   [
     "curl",

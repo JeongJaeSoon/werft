@@ -1494,7 +1494,7 @@ describe("웹 DM 입력창", () => {
             dm_enabled: !(refused && shown === dmKo["dm.notStarted.dmOff"]),
           }),
         );
-      const view = renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
+      renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
       const messages = await threadPane();
       const field = await within(messages).findByRole("textbox", {
         name: FIELD,
@@ -1740,7 +1740,6 @@ describe("웹 DM 입력창", () => {
     renderAt(`/dm/${reviewer.id}?topic=${id}`, {
       ...dmServer({
         agents: [reviewer],
-        topics: { [reviewer.id]: () => json(200, topicList([])) },
         reads: {
           [`${reviewer.id}/dm/topics/${id}`]: () =>
             json(200, topicRead(id, [lines])),

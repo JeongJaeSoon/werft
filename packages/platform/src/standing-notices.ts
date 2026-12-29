@@ -61,7 +61,9 @@ export type StandingFact =
   /** Its session is not up for cleanup any more. */
   | "cleanup_over"
   /** The work its line links is not under way any more. */
-  | "handed_work_over";
+  | "handed_work_over"
+  /** Its address was asked for since, or is allowed or blocked by now. */
+  | "address_settled";
 
 /** What became of the thing: work went on, or there is nothing left to do. */
 export type StandingEnd = "went_on" | "over" | "muted";
@@ -120,6 +122,14 @@ const ROUTINE = [
 const ASK = [["ask_over", "over"]] as const satisfies Rule;
 const CLEANUP = [["cleanup_over", "over"]] as const satisfies Rule;
 const HANDED = [["handed_work_over", "over"]] as const satisfies Rule;
+/**
+ * The turn that offers it ends right after, and later work may need the
+ * address as well: no turn ends it, and it has no deadline.
+ */
+const ADDRESS = [
+  ...SESSION,
+  ["address_settled", "over"],
+] as const satisfies Rule;
 
 /**
  * When each notice that stands comes down. One table for every surface and
@@ -251,6 +261,7 @@ export const STANDING_RULES = {
   "handoff.stopped": HANDED,
 
   "repository.docker_on": [["docker_settled", "over"]],
+  addressAsk: ADDRESS,
 } as const satisfies Record<SlackStandingName, Rule>;
 
 /** The facts the rule of `name` reads, in the order they decide. */

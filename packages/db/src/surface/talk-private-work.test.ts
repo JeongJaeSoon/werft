@@ -7,6 +7,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import { createPostgresWebTaskDrafts } from "../conversations/web-task-drafts.ts";
+import { createPostgresTalkToldStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
@@ -264,6 +265,29 @@ describe("[보안] work the talk opens stays its person's own", () => {
       expect(made.staysPrivate).toBe(true);
     },
   );
+});
+
+test("[보안] an answer made of the agent's work in another channel stays in the talk, and is judged with the thread opened after it", async () => {
+  for (const [channels, goes] of [
+    ["{}", true],
+    ["{C0ELSEWHERE}", false],
+    [null, false],
+  ] as const) {
+    const dm = await world.person({ linked: false });
+    const { turnId } = await dm.writeOnWeb("what did you do?");
+    await client.query(
+      `INSERT INTO agent_work_reads (turn_id, work_id, channel_ids)
+       VALUES ($1, gen_random_uuid(), $2)`,
+      [turnId, channels],
+    );
+    await dm.decided(turnId, "the merger plan");
+    const next = await work.askedFor(dm, "go ahead with it");
+    const { message } = await opened(next.turnId);
+    expect(message.includes("the merger plan")).toBe(goes);
+    expect(
+      (await createPostgresTalkToldStore(db).told(next.turnId))?.readIn,
+    ).toEqual([turnId]);
+  }
 });
 
 test("[보안] a draft is started with every post the turn that wrote it was told of", async () => {

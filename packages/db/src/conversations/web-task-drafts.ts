@@ -62,6 +62,11 @@ const turnsBehind = ({
     AND NOT (ct.state = 'no_decision' AND NOT EXISTS (
       SELECT 1 FROM conversation_turn_permits p WHERE p.turn_id = ct.id))`;
 
+/** Whether the turn `ct` read other channels, or was told of the agent's work. */
+const READ_FROM_OTHERS = sql`(EXISTS (
+    SELECT 1 FROM conversation_turn_channel_reads r WHERE r.turn_id = ct.id)
+  OR EXISTS (SELECT 1 FROM agent_work_reads w WHERE w.turn_id = ct.id))`;
+
 /**
  * All those turns came from: their own sources, and the Slack messages of the
  * whole DM a turn may have been given beside them while they were kept. Every
@@ -128,8 +133,7 @@ export async function webTaskDrafted(
   const readIn = rowsOf<{ id: ConversationTurnId }>(
     await db.execute(sql`
       SELECT ct.id ${turnsBehind(turn)}
-        AND EXISTS (SELECT 1 FROM conversation_turn_channel_reads r
-          WHERE r.turn_id = ct.id)
+        AND ${READ_FROM_OTHERS}
       ORDER BY ct.created_at, ct.id`),
   ).map(({ id }) => id);
   if (shown === undefined) {
@@ -288,8 +292,7 @@ export function createTalkToldStoreWith(
           SELECT ct.id, ct.sources
           ${turnsBehind({ turnId, topicId: turn.topic_id })}
             AND ct.id <> asked.id
-            AND EXISTS (SELECT 1 FROM conversation_turn_channel_reads r
-              WHERE r.turn_id = ct.id)
+            AND ${READ_FROM_OTHERS}
           ORDER BY ct.created_at, ct.id`),
       );
       return {
