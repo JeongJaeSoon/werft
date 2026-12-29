@@ -42,6 +42,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { turnCarriesRoutine } from "../github/index.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -76,6 +77,7 @@ import { codeChannelOpenTo, codeChannelPlaces } from "./code-channel-door.ts";
 import {
   channelKindOf,
   conversationSeenBy,
+  type Ids,
   uuidIn,
   uuidOrNull,
 } from "./conversation-visibility.ts";
@@ -187,6 +189,12 @@ function startedBy(viewer: SessionViewerIdentity): SQL[] {
   ];
 }
 
+/** A SessionViewer, whose channels a row of the statement may carry. */
+type DoorViewer = Omit<SessionViewer, "privateChannels" | "guest"> & {
+  privateChannels?: Ids;
+  guest?: { publicIn: Ids; dms: boolean };
+};
+
 const anyOf = (branches: SQL[]): SQL =>
   branches.length === 0 ? sql`false` : sql`(${sql.join(branches, sql` OR `)})`;
 
@@ -252,7 +260,7 @@ export async function sessionCostsSeen(
  */
 export function sessionVisibleTo(
   db: Database,
-  viewer: SessionViewer,
+  viewer: DoorViewer,
   act: SessionReachAct = "view_session",
   ofThousands: boolean | "givers_first" = false,
 ): SQL {
@@ -320,7 +328,7 @@ export const sessionShownTo = (db: Database, viewer: SessionViewer): SQL =>
 
 // The door of where the session was asked for. A share still the channel's
 // holds its members alone, though the channel is public now.
-const doorOpenTo = (viewer: SessionViewer): SQL => {
+const doorOpenTo = (viewer: DoorViewer): SQL => {
   const at = sql`${sessions}.parent_conversation_id`;
   return sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
@@ -343,7 +351,7 @@ export function sessionSpentForTeam(
 }
 
 /** Whether `viewer` sees the conversation with the id `at`. */
-export const conversationVisibleTo = (viewer: SessionViewer, at: SQL): SQL =>
+export const conversationVisibleTo = (viewer: DoorViewer, at: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${at} AND ${conversationSeenBy(
     {
       userId: viewer.userId,
@@ -372,7 +380,9 @@ export const placeMostlySeen = (session: SQL, conversation: SQL): SQL => {
 };
 
 // The channels the viewer is in now; no key is a channel member.
-const presentIn = (viewer: SessionViewer): readonly string[] =>
+const presentIn = <T extends Ids>(
+  viewer: Pick<SessionViewer, "apiKeyId"> & { privateChannels?: T },
+): T | readonly string[] =>
   viewer.apiKeyId === null ? (viewer.privateChannels ?? []) : [];
 
 /** Recheck the database share for turns admitted under the channel policy:
@@ -425,7 +435,7 @@ export const usageReachesPublicly = (act: SessionReachAct): boolean =>
 // let into the channel is given no more than before.
 const withinShare = (
   db: Database,
-  viewer: SessionViewerIdentity & Pick<SessionViewer, "guest">,
+  viewer: SessionViewerIdentity & Pick<DoorViewer, "guest">,
   act: SessionReachAct,
   door: SQL,
   ofThousands = false,
@@ -863,52 +873,151 @@ async function sessionChannels(
 ): ReturnType<SessionShareStore["privateChannels"]> {
   if (sessionId === null) return ownerPrivateChannels(db, ownerId, kind);
   if (!UUID.test(sessionId)) return [];
-  const rows = await db
-    .selectDistinct({
-      conversationId: conversations.id,
-      agentId: conversations.agentId,
-      channelId: sql<string>`${conversations.channelId}`,
-      kindKnown: sql<boolean>`(${channelKindOf(sql`${conversations}`)} IS NOT NULL)`,
-    })
-    .from(sessions)
-    .innerJoin(
-      conversations,
-      eq(conversations.id, sessions.parentConversationId),
-    )
-    .where(
-      and(
-        eq(sessions.ownerId, ownerId),
-        kind === "private"
-          ? behindPrivateChannel
-          : sql`NOT ${behindPrivateChannel}`,
-        eq(conversations.kind, "channel"),
-        isNotNull(conversations.channelId),
-        eq(sessions.id, sessionId.toLowerCase()),
+  const channelOf = kind === "private" ? privateChannelOf : publicChannelOf;
+  return channelOf(db, ownerId, sessionId.toLowerCase());
+}
+
+const channelOfSession = (kind: "private" | "public") =>
+  readEach(async (db, asked: [ownerId: string, sessionId: string][]) => {
+    const rows = await db
+      .select({
+        ownerId: sessions.ownerId,
+        sessionId: sessions.id,
+        conversationId: conversations.id,
+        agentId: conversations.agentId,
+        channelId: sql<string>`${conversations.channelId}`,
+        kindKnown: sql<boolean>`(${channelKindOf(sql`${conversations}`)} IS NOT NULL)`,
+      })
+      .from(sessions)
+      .innerJoin(
+        conversations,
+        eq(conversations.id, sessions.parentConversationId),
+      )
+      .where(
+        and(
+          inArray(
+            sessions.id,
+            asked.map(([, session]) => session),
+          ),
+          kind === "private"
+            ? behindPrivateChannel
+            : sql`NOT ${behindPrivateChannel}`,
+          eq(conversations.kind, "channel"),
+          isNotNull(conversations.channelId),
+        ),
+      );
+    return asked.map(([ownerId, sessionId]) =>
+      rows.flatMap(
+        ({ ownerId: owner, sessionId: session, kindKnown, ...place }) =>
+          owner !== ownerId || session !== sessionId
+            ? []
+            : [kindKnown ? place : { ...place, kindUnknown: true as const }],
       ),
     );
-  return rows.map(({ kindKnown, ...place }) =>
-    kindKnown ? place : { ...place, kindUnknown: true },
-  );
-}
+  });
+// Apart, so the one is never answered with the other's channels.
+const privateChannelOf = channelOfSession("private");
+const publicChannelOf = channelOfSession("public");
+
+/**
+ * SessionShareStore.visibleTo. Each session is asked about with the channels
+ * found for it alone: another's, though the same person is in it, would open
+ * work one of its sessions handed on.
+ */
+const visibleToEach = readEach(
+  async (
+    db,
+    asked: [
+      ownerId: string,
+      sessionId: string,
+      viewer: SessionViewer,
+      act: SessionReachAct | undefined,
+    ][],
+  ): Promise<boolean[]> => {
+    const seen = asked.map(() => false);
+    const alike: Record<string, number[]> = {};
+    asked.forEach(
+      ([ownerId, , { privateChannels: _, guest, ...viewer }, act], at) => {
+        const key = JSON.stringify([ownerId, viewer, guest?.dms, act]);
+        alike[key] = [...(alike[key] ?? []), at];
+      },
+    );
+    await Promise.all(
+      Object.values(alike).map(async (places) => {
+        const calls = places.map((at) => asked[at] as (typeof asked)[number]);
+        const [ownerId, , viewer, act] = calls[0] as (typeof asked)[number];
+        const listed = (ids: readonly string[] = []) =>
+          `{${ids.filter((id) => UUID.test(id)).join(",")}}`;
+        const rows = await rowsOfEach(
+          db,
+          {
+            session_id: ["uuid", calls.map(([, session]) => session)],
+            present: [
+              "text",
+              calls.map(([, , of]) => listed(of.privateChannels)),
+            ],
+            public_in: [
+              "text",
+              calls.map(([, , of]) => listed(of.guest?.publicIn)),
+            ],
+          },
+          sql`SELECT ${sessions.id} FROM ${sessions}
+            WHERE ${sessions.id} = asked.session_id
+              AND ${sessions.ownerId} = ${ownerId}
+              AND ${sessionVisibleTo(
+                db,
+                {
+                  ...viewer,
+                  privateChannels: sql`asked.present::uuid[]`,
+                  ...(viewer.guest && {
+                    guest: {
+                      publicIn: sql`asked.public_in::uuid[]`,
+                      dms: viewer.guest.dms,
+                    },
+                  }),
+                },
+                act,
+              )}`,
+        );
+        places.forEach((at, i) => {
+          seen[at] = rows[i]?.length === 1;
+        });
+      }),
+    );
+    return seen;
+  },
+);
+
+const kindOfRequest = readEach(
+  async (
+    db,
+    asked: [ownerId: string, sessionId: string, requestId: string][],
+  ) =>
+    (
+      await rowsOfEach<{ kind: PendingRequestKind }>(
+        db,
+        {
+          owner_id: ["text", asked.map(([owner]) => owner)],
+          session_id: ["uuid", asked.map(([, session]) => session)],
+          request_id: ["text", asked.map(([, , request]) => request)],
+        },
+        sql`SELECT p.kind FROM ${pendingRequests} p
+          JOIN ${sessions} s ON s.id = p.session_id
+          WHERE s.owner_id = asked.owner_id AND s.id = asked.session_id
+            AND p.request_id = asked.request_id`,
+      )
+    ).map(([row]) => row?.kind ?? null),
+);
 
 export function createPostgresSessionShareStore(
   db: Database,
 ): SessionShareStore {
   return {
     async visibleTo(ownerId, sessionId, viewer, act) {
-      if (!UUID.test(sessionId)) return false;
-      const [row] = await db
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(
-          and(
-            eq(sessions.id, sessionId.toLowerCase()),
-            eq(sessions.ownerId, ownerId),
-            sessionVisibleTo(db, viewer, act),
-          ),
-        )
-        .limit(1);
-      return row !== undefined;
+      return (
+        UUID.test(sessionId) &&
+        visibleToEach(db, ownerId, sessionId, viewer, act)
+      );
     },
 
     async cleanedUp(ownerId, sessionId) {
@@ -960,20 +1069,9 @@ export function createPostgresSessionShareStore(
     requestAskedOnlyBy: (...request) => requestAskedOnlyBy(db, ...request),
 
     async requestKind(ownerId, sessionId, requestId) {
-      if (!UUID.test(sessionId)) return null;
-      const [row] = await db
-        .select({ kind: pendingRequests.kind })
-        .from(pendingRequests)
-        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-        .where(
-          and(
-            eq(sessions.ownerId, ownerId),
-            eq(sessions.id, sessionId.toLowerCase()),
-            eq(pendingRequests.requestId, requestId),
-          ),
-        )
-        .limit(1);
-      return (row?.kind as PendingRequestKind | undefined) ?? null;
+      return UUID.test(sessionId)
+        ? kindOfRequest(db, ownerId, sessionId, requestId)
+        : null;
     },
 
     requestPlace(ownerId, sessionId, requestId) {
@@ -1205,14 +1303,28 @@ const sessionKey = alias(apiKeys, "session_key");
 const turnKey = alias(apiKeys, "turn_key");
 const rootKey = alias(apiKeys, "root_key");
 
-// `turnRowId` adds the turn's row id; the other reads' statements stay as
-// they were.
-function placeQuery(db: Database, where: SQL, turnRowId = false) {
+// `turnRowId` adds the turn's row id, and `requestIds` which of those
+// requests it asked; the other reads' statements stay as they were.
+function placeQuery(
+  db: Database,
+  where: SQL,
+  turnRowId = false,
+  requestIds?: string[],
+) {
   return db
     .select({
       ownerId: sessions.ownerId,
       sessionId: sessions.id,
       ...(turnRowId ? { turnRowId: turns.id } : {}),
+      ...(requestIds === undefined
+        ? {}
+        : {
+            requestIds: sql<string[]>`ARRAY(
+              SELECT asked.request_id FROM ${pendingRequests} asked
+              WHERE asked.session_id = ${turns.sessionId}
+                AND asked.turn_id = ${turns.id}
+                AND asked.request_id = ANY(${sql.param(requestIds)}::text[]))`,
+          }),
       workspaceId: sessions.workspaceId,
       shareScope: sql<SessionShareScope>`${shareScope}`,
       handed: sql<boolean>`(${sessions.handedByAgentId} IS NOT NULL)`,
@@ -1329,16 +1441,38 @@ export async function requestPlace(
   requestId: string,
 ): Promise<RequestPlace | null> {
   if (!UUID.test(sessionId)) return null;
-  const [row] = await placeRows(
-    db,
-    and(
-      eq(sessions.ownerId, ownerId),
-      eq(sessions.id, sessionId.toLowerCase()),
-      sql`${turns.id} = (SELECT ${pendingRequests.turnId} FROM ${pendingRequests} WHERE ${pendingRequests.requestId} = ${requestId} AND ${pendingRequests.sessionId} = ${sessionId.toLowerCase()})`,
-    ) as SQL,
+  return placeOf(
+    await placeOfRequest(db, ownerId, sessionId.toLowerCase(), requestId),
+    channels,
   );
-  return placeOf(row, channels);
 }
+
+const placeOfRequest = readEach(
+  async (
+    db,
+    asked: [ownerId: string, sessionId: string, requestId: string][],
+  ): Promise<(PlaceRow | undefined)[]> => {
+    const requestIds = asked.map(([, , request]) => request);
+    const rows = await placeQuery(
+      db,
+      sql`${turns.id} IN (SELECT ${pendingRequests.turnId} FROM ${pendingRequests}
+        WHERE (${pendingRequests.sessionId}, ${pendingRequests.requestId}) IN (
+          SELECT * FROM unnest(
+            ${sql.param(asked.map(([, session]) => session))}::uuid[],
+            ${sql.param(requestIds)}::text[])))`,
+      false,
+      requestIds,
+    );
+    return asked.map(([ownerId, sessionId, requestId]) =>
+      rows.find(
+        (row) =>
+          row.ownerId === ownerId &&
+          row.sessionId === sessionId &&
+          row.requestIds?.includes(requestId),
+      ),
+    );
+  },
+);
 
 /** SessionShareStore.turnPlace. */
 export async function turnPlace(

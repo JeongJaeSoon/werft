@@ -1,5 +1,5 @@
 import type { ConversationViewer } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { is, SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { slackInstallations, surfaceBindings } from "../schema.ts";
 
@@ -21,7 +21,11 @@ export const uuidOrNull = (value: string | null) =>
 export const channelKindOf = (conversation: SQL) =>
   sql`(SELECT pb.surface_kind FROM ${surfaceBindings} pb JOIN ${slackInstallations} pi ON pi.id = pb.installation_id WHERE pb.workspace_id = ${conversation}.workspace_id AND pi.team_id = ${conversation}.team_id AND pb.external_surface_id = ${conversation}.channel_id AND pb.surface_kind IS NOT NULL ORDER BY CASE WHEN pb.surface_kind = 'private_channel' THEN CASE WHEN pb.revoked_at IS NULL THEN 0 ELSE 2 END WHEN pb.revoked_at IS NULL AND pb.membership = 'joined' THEN 1 ELSE 3 END LIMIT 1)`;
 
-export const uuidIn = (column: SQL, ids: readonly string[]): SQL => {
+/** Ids given with the statement, or a `uuid[]` one of its rows carries. */
+export type Ids = readonly string[] | SQL;
+
+export const uuidIn = (column: SQL, ids: Ids): SQL => {
+  if (is(ids, SQL)) return sql`${column} = ANY(${ids})`;
   const known = ids.filter((id) => UUID.test(id));
   return known.length === 0
     ? sql`false`
@@ -40,7 +44,10 @@ export const uuidIn = (column: SQL, ids: readonly string[]): SQL => {
  * conversation is held to the same door (session-shares.ts).
  */
 export function conversationSeenBy(
-  viewer: ConversationViewer,
+  viewer: Omit<ConversationViewer, "presentIn" | "guest"> & {
+    presentIn: Ids;
+    guest?: { publicIn: Ids; dms: boolean };
+  },
   conversation: SQL,
 ): SQL {
   const { guest } = viewer;

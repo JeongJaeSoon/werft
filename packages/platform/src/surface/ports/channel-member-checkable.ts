@@ -35,6 +35,11 @@ export interface ChannelMemberCheckable {
    * the caller marks as such throws, as in membership.
    */
   answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
+  /**
+   * The same answers for one read (`ReadingPolicy`), dropped with it: many
+   * questions of the store go together.
+   */
+  forOneRead?(): ChannelMemberCheckable;
 }
 
 export type ChannelMemberQuestion = {

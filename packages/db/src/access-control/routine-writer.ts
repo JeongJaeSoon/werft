@@ -6,6 +6,7 @@ import type {
 import { linkedKindOf, SessionServiceError } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -26,6 +27,45 @@ type Writer = {
   guests_were_on: boolean;
 };
 
+const writerOf = readEach(
+  async (db, asked: [routineId: string][]): Promise<(Writer | undefined)[]> => {
+    const rows = rowsOf<Writer & { id: string }>(
+      await db.execute(sql`
+        SELECT r.id, r.workspace_id, r.instructions,
+          r.instructions_by_user_id AS by_user_id,
+          r.instructions_by_kind AS by_kind, r.created_by_user_id,
+          ${guestsWereOn} AS guests_were_on
+        FROM routines r JOIN workspaces w ON w.id = r.workspace_id
+        WHERE r.id = ANY(${sql.param(asked.flat())}::uuid[])`),
+    );
+    return asked.map(([id]) => rows.find((row) => row.id === id.toLowerCase()));
+  },
+);
+
+/** What Slack last said of each account the person linked, taken off or not. */
+const kindsLinked = readEach(
+  async (db, asked: [workspaceId: string, userId: string][]) =>
+    (
+      await rowsOfEach<{ kind: SlackUserKind }>(
+        db,
+        {
+          workspace_id: ["uuid", asked.map(([workspace]) => workspace)],
+          user_id: ["uuid", asked.map(([, user]) => user)],
+        },
+        sql`SELECT DISTINCT ON (la.external_tenant, la.external_user_id) k.kind
+          FROM linked_accounts la
+          JOIN slack_installations i ON i.workspace_id = la.workspace_id
+            AND i.team_id = la.external_tenant
+          JOIN slack_people_kinds k ON k.installation_id = i.id
+            AND k.slack_user_id = la.external_user_id
+          WHERE la.workspace_id = asked.workspace_id
+            AND la.user_id = asked.user_id AND la.provider = 'slack'
+          ORDER BY la.external_tenant, la.external_user_id, k.seen_at DESC,
+            (k.kind = 'member')`,
+      )
+    ).map((rows) => rows.map(({ kind }) => kind)),
+);
+
 /**
  * What whoever last wrote a routine's instructions is to the workspace: what
  * was kept then, or a guest or another organization's person when they are one
@@ -36,15 +76,7 @@ async function writerKindOf(
   db: Database,
   routineId: string,
 ): Promise<{ workspaceId: string; instructions: string; kind: PersonKind }> {
-  const [row] = rowsOf<Writer>(
-    await db.execute(sql`
-      SELECT r.workspace_id, r.instructions,
-        r.instructions_by_user_id AS by_user_id,
-        r.instructions_by_kind AS by_kind, r.created_by_user_id,
-        ${guestsWereOn} AS guests_were_on
-      FROM routines r JOIN workspaces w ON w.id = r.workspace_id
-      WHERE r.id = ${routineId}::uuid`),
-  );
+  const row = await writerOf(db, routineId);
   if (row === undefined) throw new Error("routine writer: routine lost");
   const { workspace_id: workspaceId, instructions } = row;
   const as = (kind: PersonKind) => ({ workspaceId, instructions, kind });
@@ -78,21 +110,7 @@ async function unkeptKindOf(
   }
   // Links taken off too: leaving takes a person's off.
   const told =
-    userId === null
-      ? []
-      : rowsOf<{ kind: SlackUserKind }>(
-          await db.execute(sql`
-            SELECT DISTINCT ON (la.external_tenant, la.external_user_id) k.kind
-            FROM linked_accounts la
-            JOIN slack_installations i ON i.workspace_id = la.workspace_id
-              AND i.team_id = la.external_tenant
-            JOIN slack_people_kinds k ON k.installation_id = i.id
-              AND k.slack_user_id = la.external_user_id
-            WHERE la.workspace_id = ${routine.workspace_id}::uuid
-              AND la.user_id = ${userId}::uuid AND la.provider = 'slack'
-            ORDER BY la.external_tenant, la.external_user_id, k.seen_at DESC,
-              (k.kind = 'member')`),
-        ).map(({ kind }) => kind);
+    userId === null ? [] : await kindsLinked(db, routine.workspace_id, userId);
   if (told.length > 0) {
     if (linkedKindOf(told) === "guest") return "guest";
     return told.every((kind) => kind === "member") ? "member" : "external";

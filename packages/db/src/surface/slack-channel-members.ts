@@ -1,7 +1,8 @@
 import { SLACK_MEMBER_CACHE_TTL_MS } from "@werft-ai/contracts";
-import type { ChannelMemberStore } from "@werft-ai/platform";
-import { and, desc, eq, sql } from "drizzle-orm";
+import type { ChannelMemberRead, ChannelMemberStore } from "@werft-ai/platform";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { hastenLinesIn } from "../handoffs/index.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -24,33 +25,141 @@ const READ_SPAN = sql`make_interval(secs => ${SLACK_MEMBER_READ_SPAN_MS / 1000})
 const cache = slackChannelMemberCache;
 
 /** The agent's live Slack install, the newest of several; null with none. */
-export async function liveSlackInstallOf(
-  db: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<{ installationId: string; teamId: string } | null> {
-  const [install] = await db
-    .select({
-      installationId: agentIdentities.installationId,
-      teamId: slackInstallations.teamId,
-    })
-    .from(agentIdentities)
-    .innerJoin(
-      slackInstallations,
-      eq(slackInstallations.id, agentIdentities.installationId),
-    )
-    .where(
-      and(
-        eq(agentIdentities.workspaceId, workspaceId.toLowerCase()),
-        eq(agentIdentities.agentId, agentId.toLowerCase()),
-        eq(agentIdentities.status, "active"),
-        eq(slackInstallations.status, "verified"),
-      ),
-    )
-    .orderBy(desc(agentIdentities.createdAt), desc(agentIdentities.id))
-    .limit(1);
-  return install ?? null;
-}
+export const liveSlackInstallOf = readEach(
+  async (
+    db,
+    asked: [workspaceId: string, agentId: string][],
+  ): Promise<({ installationId: string; teamId: string } | null)[]> => {
+    const installs = await db
+      .select({
+        workspaceId: agentIdentities.workspaceId,
+        agentId: agentIdentities.agentId,
+        installationId: agentIdentities.installationId,
+        teamId: slackInstallations.teamId,
+      })
+      .from(agentIdentities)
+      .innerJoin(
+        slackInstallations,
+        eq(slackInstallations.id, agentIdentities.installationId),
+      )
+      .where(
+        and(
+          inArray(
+            agentIdentities.workspaceId,
+            asked.map(([workspaceId]) => workspaceId.toLowerCase()),
+          ),
+          inArray(
+            agentIdentities.agentId,
+            asked.map(([, agentId]) => agentId.toLowerCase()),
+          ),
+          eq(agentIdentities.status, "active"),
+          eq(slackInstallations.status, "verified"),
+        ),
+      )
+      .orderBy(desc(agentIdentities.createdAt), desc(agentIdentities.id));
+    return asked.map(([workspaceId, agentId]) => {
+      const install = installs.find(
+        (one) =>
+          one.workspaceId === workspaceId.toLowerCase() &&
+          one.agentId === agentId.toLowerCase(),
+      );
+      return install
+        ? { installationId: install.installationId, teamId: install.teamId }
+        : null;
+    });
+  },
+);
+
+/** The person's active account in the Slack team; they have one at most. */
+const slackAccountIn = readEach(
+  async (
+    db,
+    asked: [workspaceId: string, userId: string, teamId: string][],
+  ): Promise<(string | undefined)[]> => {
+    const links = await db
+      .select({
+        workspaceId: linkedAccounts.workspaceId,
+        userId: linkedAccounts.userId,
+        teamId: linkedAccounts.externalTenant,
+        slackUserId: linkedAccounts.externalUserId,
+      })
+      .from(linkedAccounts)
+      .where(
+        and(
+          inArray(
+            linkedAccounts.workspaceId,
+            asked.map(([workspaceId]) => workspaceId),
+          ),
+          inArray(
+            linkedAccounts.userId,
+            asked.map(([, userId]) => userId),
+          ),
+          eq(linkedAccounts.provider, "slack"),
+          inArray(
+            linkedAccounts.externalTenant,
+            asked.map(([, , teamId]) => teamId),
+          ),
+          eq(linkedAccounts.status, "active"),
+        ),
+      );
+    return asked.map(
+      ([workspaceId, userId, teamId]) =>
+        links.find(
+          (link) =>
+            link.workspaceId === workspaceId &&
+            link.userId === userId &&
+            link.teamId === teamId,
+        )?.slackUserId,
+    );
+  },
+);
+
+const cachedList = readEach(
+  async (
+    db,
+    asked: [installationId: string, channelId: string][],
+  ): Promise<ChannelMemberRead[]> => {
+    const lists = await rowsOfEach<{
+      checked_at: Date | string;
+      member_ids: string[] | null;
+      fetched_at: Date | string | null;
+      invalidated_at: Date | string | null;
+    }>(
+      db,
+      {
+        installation_id: ["uuid", asked.map(([install]) => install)],
+        channel_id: ["text", asked.map(([, channel]) => channel)],
+      },
+      // A Date holds milliseconds. Cutting the read time down to them keeps
+      // it on the safe side: a read in the same millisecond as a void or a
+      // verify is refused by remember(), never kept stale.
+      sql`
+        SELECT date_trunc('milliseconds', statement_timestamp()) AS checked_at,
+          CASE WHEN entry.fresh THEN entry.member_ids END AS member_ids,
+          CASE WHEN entry.fresh THEN entry.fetched_at END AS fetched_at,
+          entry.invalidated_at
+        FROM (SELECT 1) one LEFT JOIN (
+          SELECT member_ids, fetched_at, invalidated_at,
+            fetched_at > statement_timestamp() - ${TTL}
+              AND (invalidated_at IS NULL OR invalidated_at < fetched_at) AS fresh
+          FROM ${cache}
+          WHERE ${cache.installationId} = asked.installation_id
+            AND ${cache.channelId} = asked.channel_id
+        ) entry ON true`,
+    );
+    const dateOf = (value: Date | string | null) =>
+      value === null ? null : new Date(value);
+    return lists.map(([row]) => {
+      if (!row) throw new Error("statement_timestamp() returned no row");
+      return {
+        memberIds: row.member_ids,
+        checkedAt: new Date(row.checked_at),
+        fetchedAt: dateOf(row.fetched_at),
+        voidedAt: dateOf(row.invalidated_at),
+      };
+    });
+  },
+);
 
 export function createPostgresChannelMemberStore(
   db: Database,
@@ -60,61 +169,19 @@ export function createPostgresChannelMemberStore(
       const workspaceId = input.workspaceId.toLowerCase();
       const install = await liveSlackInstallOf(db, workspaceId, input.agentId);
       if (!install) return null;
-      const [link] = await db
-        .select({ slackUserId: linkedAccounts.externalUserId })
-        .from(linkedAccounts)
-        .where(
-          and(
-            eq(linkedAccounts.workspaceId, workspaceId),
-            eq(linkedAccounts.userId, input.userId.toLowerCase()),
-            eq(linkedAccounts.provider, "slack"),
-            eq(linkedAccounts.externalTenant, install.teamId),
-            eq(linkedAccounts.status, "active"),
-          ),
-        )
-        .limit(1);
-      return link
-        ? {
-            installationId: install.installationId,
-            slackUserId: link.slackUserId,
-          }
-        : null;
+      const slackUserId = await slackAccountIn(
+        db,
+        workspaceId,
+        input.userId.toLowerCase(),
+        install.teamId,
+      );
+      return slackUserId === undefined
+        ? null
+        : { installationId: install.installationId, slackUserId };
     },
 
-    async cached(installationId, channelId) {
-      const [row] = rowsOf<{
-        checked_at: Date | string;
-        member_ids: string[] | null;
-        fetched_at: Date | string | null;
-        invalidated_at: Date | string | null;
-      }>(
-        // A Date holds milliseconds. Cutting the read time down to them keeps
-        // it on the safe side: a read in the same millisecond as a void or a
-        // verify is refused by remember(), never kept stale.
-        await db.execute(sql`
-          SELECT date_trunc('milliseconds', statement_timestamp()) AS checked_at,
-            CASE WHEN entry.fresh THEN entry.member_ids END AS member_ids,
-            CASE WHEN entry.fresh THEN entry.fetched_at END AS fetched_at,
-            entry.invalidated_at
-          FROM (SELECT 1) one LEFT JOIN (
-            SELECT member_ids, fetched_at, invalidated_at,
-              fetched_at > statement_timestamp() - ${TTL}
-                AND (invalidated_at IS NULL OR invalidated_at < fetched_at) AS fresh
-            FROM ${cache}
-            WHERE installation_id = ${installationId}
-              AND channel_id = ${channelId}
-          ) entry ON true`),
-      );
-      if (!row) throw new Error("statement_timestamp() returned no row");
-      const dateOf = (value: Date | string | null) =>
-        value === null ? null : new Date(value);
-      return {
-        memberIds: row.member_ids,
-        checkedAt: new Date(row.checked_at),
-        fetchedAt: dateOf(row.fetched_at),
-        voidedAt: dateOf(row.invalidated_at),
-      };
-    },
+    cached: (installationId, channelId) =>
+      cachedList(db, installationId, channelId),
 
     async remember(installationId, channelId, memberIds, checkedAt) {
       // A void at or after the read's start wins, and so does a list kept

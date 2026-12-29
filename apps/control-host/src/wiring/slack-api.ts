@@ -232,12 +232,14 @@ export function wireSlackChannelMembers(deps: {
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   store: ChannelMemberStore;
+  storeForOneRead?: () => ChannelMemberStore;
   checks?: SurfaceMemberCheckStore;
   logger: StructuredLogger;
   storageUnavailable?: (error: unknown) => boolean;
 }): SlackChannelMembers {
   return createSlackChannelMembers({
     store: deps.store,
+    ...(deps.storeForOneRead && { storeForOneRead: deps.storeForOneRead }),
     ...(deps.checks === undefined ? {} : { checks: deps.checks }),
     ...(deps.storageUnavailable === undefined
       ? {}
