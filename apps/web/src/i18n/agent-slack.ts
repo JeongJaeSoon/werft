@@ -14,6 +14,7 @@ export const agentSlackKo = {
   "agentSlack.rejectChannel": "채널 거절: {channel}",
   "agentSlack.rejected":
     "채널 연결을 거절했습니다. 봇은 채널에 남아 있으니, 내보내려면 Slack에서 빼세요.",
+  "agentSlack.hiddenPrivate": "볼 수 없는 비공개 채널 {count}개",
   "agentSlack.left": "채널에서 내보내짐",
   "agentSlack.leftHint": "다시 쓰려면 Slack에서 초대하세요.",
   "agentSlack.goneHint": "Slack에서 삭제된 채널입니다.",
@@ -62,6 +63,7 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.rejectChannel": "Reject channel: {channel}",
   "agentSlack.rejected":
     "Rejected the channel. The bot is still in it; remove it in Slack to make it leave.",
+  "agentSlack.hiddenPrivate": "Private channels you cannot see: {count}",
   "agentSlack.left": "Removed from the channel",
   "agentSlack.leftHint": "To use it again, invite it in Slack.",
   "agentSlack.goneHint": "This channel was deleted in Slack.",
@@ -110,6 +112,7 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.rejectChannel": "チャンネルを却下: {channel}",
   "agentSlack.rejected":
     "チャンネルの接続を却下しました。ボットはチャンネルに残っています。外すには Slack で削除してください。",
+  "agentSlack.hiddenPrivate": "表示できない非公開チャンネル：{count} 件",
   "agentSlack.left": "チャンネルから外された",
   "agentSlack.leftHint": "再び使うには Slack で招待してください。",
   "agentSlack.goneHint": "Slack で削除されたチャンネルです。",

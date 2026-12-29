@@ -736,8 +736,9 @@ export function SlackChannels({
   const lookedUpNames = useSlackChannelNames(
     agentId,
     unnamedIds,
-    manages && !channels.isPending,
+    !manages || !channels.isPending,
   );
+  const hidden = bindings.data?.hidden_private_channels ?? 0;
   const listed = [
     ...new Map(
       channels.data?.pages.flatMap((page) =>
@@ -1043,7 +1044,8 @@ export function SlackChannels({
         )}
       </>
     );
-  const empty = !homeStep && bindings.isSuccess && rows.length === 0;
+  const empty =
+    !homeStep && bindings.isSuccess && rows.length === 0 && hidden === 0;
   // homeStep needs the bindings read, so rows here are the server's.
   const stepOnly = homeStep && rows.length === 0;
   return (
@@ -1094,7 +1096,9 @@ export function SlackChannels({
             ) : bindings.isError && !bindings.data ? null : empty ? (
               <div className="flex flex-col gap-1">
                 <Text weight="medium">{t("slack.noConnectedChannels")}</Text>
-                <Text variant="sub">{t("slack.addChannelHint")}</Text>
+                {manages ? (
+                  <Text variant="sub">{t("slack.addChannelHint")}</Text>
+                ) : null}
               </div>
             ) : (
               <>
@@ -1167,6 +1171,11 @@ export function SlackChannels({
                       );
                     })}
                   </RowList>
+                ) : null}
+                {hidden > 0 ? (
+                  <Text variant="sub">
+                    {t("agentSlack.hiddenPrivate", { count: hidden })}
+                  </Text>
                 ) : null}
               </>
             )}
