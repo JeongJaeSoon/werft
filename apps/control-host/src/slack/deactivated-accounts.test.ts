@@ -169,6 +169,31 @@ test("a cursor given again ends the read", async () => {
   expect(w.asked).toHaveLength(2);
 });
 
+test("one person's failure keeps nobody on the next page from being told, and the list is read again soon", async () => {
+  const w = world([team()], (_token, cursor) =>
+    cursor === null ? page({ U0BAD: true }, "next") : page({ U0LATE: true }),
+  );
+  w.told.fails = true;
+  await w.passAfter(0);
+  w.told.fails = false;
+  await w.passAfter(PEOPLE_PAGE_SPACING_MS);
+  expect(w.seen.map(({ accounts }) => accounts[0]?.slackUserId)).toEqual([
+    "U0LATE",
+  ]);
+  await w.passAfter(PEOPLE_READ_PAUSE_MS);
+  await w.passAfter(PEOPLE_PAGE_SPACING_MS);
+  expect(w.asked.map(([, cursor]) => cursor)).toEqual([
+    null,
+    "next",
+    null,
+    "next",
+  ]);
+  expect(w.seen).toHaveLength(3);
+  // All were told: the next read is the usual one.
+  await w.passAfter(PEOPLE_READ_PAUSE_MS);
+  expect(w.asked).toHaveLength(4);
+});
+
 test("what could not be kept is read again, and no line names anybody", async () => {
   const w = world([team()], () => page({ U0OFF: true }));
   w.told.fails = true;

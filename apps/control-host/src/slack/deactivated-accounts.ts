@@ -33,6 +33,8 @@ export type PeopleReadState = {
     /** The apps not refused yet; the first is the one asked. */
     agentIds: string[];
     cursors: string[];
+    /** Somebody of a page was not settled: the list is read again soon. */
+    unsettled: boolean;
   } | null;
 };
 
@@ -70,6 +72,10 @@ export async function slackDeactivatedAccounts(
   const at = (deps.now ?? Date.now)();
   if (at < state.nextAt) return;
   state.nextAt = at + PEOPLE_READ_PAUSE_MS;
+  const failed = (error: unknown) =>
+    deps.logger.warn("Slack accounts could not be checked", {
+      error_name: error instanceof Error ? error.name : typeof error,
+    });
   const keyOf = ({ workspaceId, teamId }: LinkedSlackTeam) =>
     `${workspaceId}/${teamId}`;
   try {
@@ -89,6 +95,7 @@ export async function slackDeactivatedAccounts(
         began: at,
         agentIds: [...team.agentIds],
         cursors: [],
+        unsettled: false,
       };
     }
     const { reading } = state;
@@ -107,20 +114,30 @@ export async function slackDeactivatedAccounts(
         return;
       }
       const page = await deps.slack.listPeople(token, cursors.at(-1) ?? null);
-      await deps.accountsSeen({
-        workspaceId: team.workspaceId,
-        teamId: team.teamId,
-        at: new Date(at),
-        accounts: page.people.flatMap(({ id, deleted }) =>
-          deleted === undefined
-            ? []
-            : [{ slackUserId: id, deactivated: deleted }],
-        ),
-      });
+      await deps
+        .accountsSeen({
+          workspaceId: team.workspaceId,
+          teamId: team.teamId,
+          at: new Date(at),
+          accounts: page.people.flatMap(({ id, deleted }) =>
+            deleted === undefined
+              ? []
+              : [{ slackUserId: id, deactivated: deleted }],
+          ),
+        })
+        // One person's failure keeps nobody on the pages after from being told.
+        .catch((error: unknown) => {
+          reading.unsettled = true;
+          failed(error);
+        });
       state.nextAt = at + PEOPLE_PAGE_SPACING_MS;
       // A cursor given twice would go round for ever.
       if (page.nextCursor === null || cursors.includes(page.nextCursor)) {
-        return over(reading.began + PEOPLE_READ_EVERY_MS);
+        return over(
+          reading.unsettled
+            ? at + PEOPLE_READ_PAUSE_MS
+            : reading.began + PEOPLE_READ_EVERY_MS,
+        );
       }
       cursors.push(page.nextCursor);
     } catch (error) {
@@ -134,8 +151,6 @@ export async function slackDeactivatedAccounts(
       throw error;
     }
   } catch (error) {
-    deps.logger.warn("Slack accounts could not be checked", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    });
+    failed(error);
   }
 }
