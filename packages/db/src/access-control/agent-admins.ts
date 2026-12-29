@@ -47,7 +47,7 @@ import { notifyPermissionChange } from "./permission-store.ts";
  * `administers`, inside a write: the rows that make it true are share-locked
  * so removing them waits for this transaction, or is seen by it.
  *
- * The agent row first, FOR NO KEY UPDATE, as admin and managing-team changes
+ * The agent row first, FOR NO KEY UPDATE, as manager and managing-team changes
  * take it before their rows: those changes queue behind this write instead
  * of crossing it, and a caller that then updates the agent already holds it.
  * Callers lock the acting person (lockedRole, lockPeople) before calling.
@@ -62,7 +62,7 @@ export async function lockedAdministers(
 }
 
 /**
- * `lockedAdministers`, saying on what: `teamId` null for an admin row of
+ * `lockedAdministers`, saying on what: `teamId` null for a manager row of
  * their own, else the lent team or the managing team they hold it through.
  */
 async function lockedAdminBasis(
@@ -129,7 +129,7 @@ async function lockedAdminBasis(
  * Whether `userId` is in the live team `teamId` with one of `roles`, both
  * rows share-locked: an archive, a removal or a role change waits for this
  * write or is seen by it. Team before member row, as team writers lock them.
- * `"admin"` asks for a row that makes an admin of an agent the team manages
+ * `"admin"` asks for a row that makes a manager of an agent the team manages
  * (`adminByManagingRole`).
  */
 async function lockedTeamRow(
@@ -175,7 +175,7 @@ async function lockedTeamRow(
 
 /**
  * Whether `teamId` may become an agent's managing team for this actor: any live
- * team of the workspace for an admin, else only one the actor is in.
+ * team of the workspace for a manager, else only one the actor is in.
  * Locks what it read, as `lockedTeamRow`. The holding team of migration 0243 is
  * never a destination, for anyone: its agents keep their old session
  * visibility, which another agent must not get by being moved there. `keep` is
@@ -333,10 +333,10 @@ async function listAdmins(
   };
 }
 
-// The acting person may change this agent's admins: a live member whose role
+// The acting person may change this agent's managers: a live member whose role
 // holds the right, or who administers the agent themselves. `people` are
-// locked first by lockPeople; the agent row, locked before the admin rows,
-// queues changes to one agent's admins so two admins removing each other
+// locked first by lockPeople; the agent row, locked before the manager rows,
+// queues changes to one agent's managers so two managers removing each other
 // cannot each hold the row the other deletes.
 export async function actorMayManage(
   tx: Database,
@@ -426,10 +426,10 @@ async function change(
     const may = await actorMayManage(tx, actor, people, agentId);
     if (may === "no") return { outcome: "actor_inactive" };
     if (may === "no_agent") return { outcome: "not_found" };
-    // An agent of the holding team keeps an admin row; any other agent's
-    // admins are its managing team's members, and its rows may all go. Read
+    // An agent of the holding team keeps a manager row; any other agent's
+    // managers are its managing team's members, and its rows may all go. Read
     // under the agent row lock taken above, so two removals of its last two
-    // admins queue and the second is refused here rather than by the trigger
+    // managers queue and the second is refused here rather than by the trigger
     // at commit.
     if (!add && (await heldAgent(tx, agentId))) {
       const rows = await adminRowKeys(tx, workspaceId, agentId);
@@ -480,7 +480,7 @@ async function change(
         )
         .for("share");
       if (!team) return { outcome: "subject_not_found" };
-      // An admin team makes all its members admins, so only a team manager
+      // An additional team makes all its members managers, so only a team manager
       // lends one. The role is the one lockPeople holds now, not the one the
       // service saw. Rows already there stay.
       const me = people.find((p) => p.userId === actor.userId);
@@ -538,7 +538,7 @@ async function ownerlessAgent(tx: Database, agentId: string) {
   return row?.ownerless === true;
 }
 
-// Rolls back an admin row that still left no live admin.
+// Rolls back a manager row that still left no live manager.
 const stillOwnerless = new TxSignal("still_ownerless");
 
 // Every sampled team member went between the unlocked read and the locks:
@@ -567,7 +567,7 @@ export async function assignOwnerless(
 }
 
 /**
- * Locks in the order the admin changes above take them: the people, the
+ * Locks in the order the manager changes above take them: the people, the
  * agent row, then the team row and its member rows (share). For a team the
  * people are some of its live members too, read unlocked first: a suspension takes
  * the user and membership rows and nothing of the team, so only those locks
@@ -690,12 +690,12 @@ async function assignOwnerlessOnce(
           })
           .onConflictDoNothing()
           .returning({ agentId: agentAdminTeams.agentId });
-        // Already its admin: the team got someone live back since the check
+        // Already its manager: the team got someone live back since the check
         // above, so the agent is not ownerless and this naming adds nothing.
         if (!added) return { outcome: "not_ownerless" };
       }
       // The one rule the list reads: whoever was named must leave a live
-      // admin, whatever committed since the checks above.
+      // manager, whatever committed since the checks above.
       if (await ownerlessAgent(tx, agentId)) throw stillOwnerless.abort();
       await writeSucceededReceipt(tx, actor.principal, {
         id: input.receiptId,

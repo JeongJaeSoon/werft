@@ -16,7 +16,7 @@ export function HomeToday({
   scope,
 }: {
   readonly day: OverviewResponse["day"];
-  /** Absent for an agent admin, who is told no slots. */
+  /** Absent for an agent manager, who is told no slots. */
   readonly limits: InstallationLimitsResponse | undefined;
   /** What keeps a list to the sessions the figures count. */
   readonly scope: Pick<SessionsSearch, "relation">;

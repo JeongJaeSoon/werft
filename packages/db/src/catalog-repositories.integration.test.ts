@@ -135,7 +135,7 @@ integration("catalog repositories on PostgreSQL", () => {
       userId: member.userId,
     });
 
-    // The agent's admin may resolve.
+    // The agent's manager may resolve.
     const receiptId = randomUUID();
     const first = await store.resolve({
       ...member,

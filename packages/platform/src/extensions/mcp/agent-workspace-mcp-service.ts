@@ -131,7 +131,7 @@ function connectionFor(
 
 /**
  * Which of the workspace's MCP servers an agent's sessions may call: all of
- * them unless an agent admin turned one off. Saved apart from the card, so it
+ * them unless an agent manager turned one off. Saved apart from the card, so it
  * makes no release; turning one off reaches running sessions, turning one on
  * (or adding a server) only the next session. Whoever manages
  * the agent reads it; it is saved from a signed-in console session.
@@ -237,7 +237,7 @@ export function createAgentWorkspaceMcpService(deps: {
     /**
      * Blocks tools of one workspace server for the agent. It narrows the
      * workspace's rules only: a tool named `allow` is refused, never
-     * stored, so no agent manager opens what a workspace admin closed.
+     * stored, so no agent manager opens what a workspace owner closed.
      */
     async putTools(
       caller: Caller,

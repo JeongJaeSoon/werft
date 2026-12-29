@@ -146,7 +146,7 @@ const manageAction = (kind: WorkspaceKey["kind"]) =>
   kind === "agent" ? "api_key.manage" : "api_key.manage_own";
 
 // A role that holds the right, or, for a key bound to an agent, an
-// admin of that agent; the admin row is share-locked like the membership.
+// manager of that agent; the manager row is share-locked like the membership.
 export async function holdsRight(
   tx: Database,
   workspaceId: string,
@@ -198,7 +198,7 @@ async function writeReceipt(
   });
 }
 
-// The reason an admin gave, from the revoke's receipt. The receipt is stamped
+// The reason an owner gave, from the revoke's receipt. The receipt is stamped
 // at its transaction's start and `revoked_at` after it, so the two are matched
 // by the key, within a window the index can read.
 const adminRevocationReason = sql<

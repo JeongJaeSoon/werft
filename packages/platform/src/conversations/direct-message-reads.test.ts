@@ -36,7 +36,7 @@ import type { SourcePlace } from "./source-sets.ts";
 
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
-// Usable by the workspace's admins alone.
+// Usable by the workspace's owners alone.
 const PRIVATE_AGENT = randomUUID();
 const CONNECTION = "anthropic-main";
 
@@ -367,7 +367,7 @@ describe("who reads a DM through the person's own DM routes", () => {
     ]);
   });
 
-  test("everyone else, the workspace's and the agent's admins too, finds another person's topic not found and lists only their own", async () => {
+  test("everyone else, the workspace's and the agent's managers too, finds another person's topic not found and lists only their own", async () => {
     const { dmOf, service, calls } = world();
     const members = dmOf(AGENT, USERS.member);
     const ownOfAdmin = dmOf(AGENT, USERS.admin);
@@ -386,7 +386,7 @@ describe("who reads a DM through the person's own DM routes", () => {
     expect(calls).not.toContain(`topic:${members.id}`);
   });
 
-  test("reads the caller's own messages across topics, and another person's for no one, admins included", async () => {
+  test("reads the caller's own messages across topics, and another person's for no one, owners included", async () => {
     const { dmOf, service, calls } = world();
     const members = dmOf(AGENT, USERS.member);
     const ownOfAdmin = dmOf(AGENT, USERS.admin);
@@ -508,7 +508,7 @@ describe("who reads a DM through the person's own DM routes", () => {
     expect(calls).toEqual(["dmConversation", "dmConversation"]);
   });
 
-  test("what a refused call would have cost and what was left go to the workspace's and the agent's admins alone; anyone reads that too little was left", async () => {
+  test("what a refused call would have cost and what was left go to the workspace's and the agent's managers alone; anyone reads that too little was left", async () => {
     const short = () => [
       webMessage([
         {
@@ -979,7 +979,7 @@ describe("whether a new DM message may be sent", () => {
       dm_enabled: false,
       rollout_on: false,
     });
-    // A workspace admin sees every agent.
+    // A workspace owner sees every agent.
     expect(
       (await service.listTopics(caller("admin"), AGENT, query)).dm_enabled,
     ).toBe(true);

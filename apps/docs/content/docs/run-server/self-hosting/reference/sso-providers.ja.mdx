@@ -3,7 +3,7 @@ title: "SSO プロバイダーごとの値と理由コード"
 description: "プロバイダーごとの入力値と画面の理由コードを調べます"
 pageId: "P36"
 docType: "レファレンス"
-audience: "設置の管理者"
+audience: "プライマリーオーナー"
 outcome: "プロバイダーごとの入力値と画面の理由コードを調べます"
 ---
 
@@ -216,10 +216,10 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `409 REVISION_CONFLICT` | `provider_enabled` | オンのプロバイダーの client ID・認証方式・設定ドキュメントを変えるか、削除しようとしました |
 | `409 REVISION_CONFLICT` | `last_provider` | パスワードログインが閉じている間に、オンの最後のプロバイダーをオフにしようとしました |
 | `409 REVISION_CONFLICT` | `no_provider` | オンのプロバイダーなしでパスワードログインを閉じようとしました |
-| `409 REVISION_CONFLICT` | `no_emergency_admin` | 緊急管理者がいないか、パスワードでログインできないのに閉じようとしました |
-| `409 REVISION_CONFLICT` | `locks_out_actor` | 閉じるか緊急管理者を変えると、リクエストしたプライマリーオーナーが入り直せなくなります |
-| `409 REVISION_CONFLICT` | `not_eligible` | 緊急管理者に選んだ人が有効なワークスペースの管理者ではないか、パスワードがありません |
-| `409 REVISION_CONFLICT` | `emergency_admin` | 緊急管理者を無効化するか、ワークスペースの管理者でなくすか、そのパスワードを解除しようとしました |
+| `409 REVISION_CONFLICT` | `no_emergency_admin` | プライマリーオーナーがいないか、パスワードでログインできないのに閉じようとしました |
+| `409 REVISION_CONFLICT` | `locks_out_actor` | 閉じるかプライマリーオーナーを変えると、リクエストしたプライマリーオーナーが入り直せなくなります |
+| `409 REVISION_CONFLICT` | `not_eligible` | プライマリーオーナーに選んだ人が有効なワークスペースオーナーではないか、パスワードがありません |
+| `409 REVISION_CONFLICT` | `emergency_admin` | プライマリーオーナーを無効化するか、ワークスペースオーナーでなくすか、そのパスワードを解除しようとしました |
 | `409 REVISION_CONFLICT` | `last_login_method` | 使える最後のログイン方法を解除しようとしました |
 | `409 REVISION_CONFLICT` | `password_login_closed` | パスワードログインが閉じている間に、再設定リンクを発行しようとしました（誰宛てでも） |
 | `403` | `password_login_closed` | パスワードログインが閉じている間に、招待をパスワードで承諾しようとしました |
@@ -247,7 +247,7 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `refresh_login_provider_discovery` | 設定ドキュメントの読み直し |
 | `test_login_provider` | テストログインの合格 |
 | `enable_login_provider`, `disable_login_provider` | オン、オフ（切ったセッション数） |
-| `set_password_login`, `set_emergency_admin` | パスワードログインを開く・閉じる、緊急管理者の変更 |
+| `set_password_login`, `set_emergency_admin` | パスワードログインを開く・閉じる、緊急ログイン担当（以前の設定）の変更 |
 | `set_credential_lifetimes` | ログインと API key の最大有効期間の変更 |
 | `apply_credential_lifetimes` | 有効期限のない API key に 30 日後の期限を付ける |
 | `link_login_method`, `unlink_login_method` | アカウントの接続、解除。画面から接続した場合、`result` の `confirmed_with` は本人確認に使ったもの（`password`、`provider`）で、確認できなかった場合は `null` です。パスワードと証拠の値は残しません |

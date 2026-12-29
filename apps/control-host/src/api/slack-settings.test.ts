@@ -109,7 +109,7 @@ function admin(
 }
 
 describe("the Slack settings service", () => {
-  test("is the signed-in admin's: a member and an admin's API key read and save nothing", async () => {
+  test("is the signed-in owner's: a member and an owner's API key read and save nothing", async () => {
     const { admin: service, saves } = admin(null);
     for (const who of [caller("member"), apiKey]) {
       for (const attempt of [
@@ -256,7 +256,7 @@ describe("sending the apps the changed address", () => {
     expect(without.resends).toEqual([]);
   });
 
-  test("a retry sends the named apps once each, and is the signed-in admin's", async () => {
+  test("a retry sends the named apps once each, and is the signed-in owner's", async () => {
     const { admin: service, resends } = admin({ eventsPublicUrl: EVENTS });
     const id = UPDATED.slack_app_id;
     expect(

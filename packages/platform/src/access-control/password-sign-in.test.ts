@@ -105,7 +105,7 @@ describe("passwordClosedTo", () => {
     expect(await passwordClosedTo(rules("on", null), null, direct)).toBe(false);
   });
 
-  test("emergency only: closed to everyone but the emergency admin", async () => {
+  test("emergency only: closed to everyone but the primary owner", async () => {
     const admin = crypto.randomUUID();
     const other = crypto.randomUUID();
     const loginSettings = rules("emergency_only", admin);
@@ -183,7 +183,7 @@ describe("PasswordSignIn.check and passwordLoginAccepted", () => {
     expect(passwordLoginAccepted(check)).toBeNull();
   });
 
-  test("the emergency admin still signs in while passwords are closed", async () => {
+  test("the primary owner still signs in while passwords are closed", async () => {
     const user = userWith("h:right");
     const live = membership();
     const { service } = signInWith({

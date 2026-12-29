@@ -154,7 +154,7 @@ export function useSessionLaunchRecords(id: string, enabled: boolean) {
 
 /**
  * The destinations the egress proxy refused the session. A viewer who is not
- * the agent's or the workspace's admin is refused the read and sees none.
+ * the agent's or the workspace's owner is refused the read and sees none.
  */
 export function useSessionEgressDenials(id: string, enabled: boolean) {
   const { client } = useWerft();
@@ -813,7 +813,7 @@ export function useStopHandoffs(id: string) {
 }
 
 /**
- * An admin's stop of any session in the workspace, with the reason they
+ * An owner's stop of any session in the workspace, with the reason they
  * give: its requester can no longer resume it.
  */
 export function useAdminTerminateSession(id: string) {

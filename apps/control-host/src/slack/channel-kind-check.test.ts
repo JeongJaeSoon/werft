@@ -618,7 +618,7 @@ describe("the check's settings", () => {
     await db.insert(schema.users).values({
       id: userId,
       email: `${userId}@example.invalid`,
-      displayName: "Admin",
+      displayName: "Owner",
     });
     await db
       .insert(schema.memberships)

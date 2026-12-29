@@ -810,7 +810,7 @@ describe("what was deleted since the backup a database is restored from", () => 
     },
   );
 
-  test("a later admin delete the backup has keeps its time and its person", async () => {
+  test("a later owner delete the backup has keeps its time and its person", async () => {
     const bucket = deletionBucket();
     await deleteRecords((await restored()).db, bucket);
     const { client, db } = await restored(

@@ -460,7 +460,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
 
   test("a ceiling put by someone demoted or disabled after the policy's check stores nothing", async () => {
     const { workspaceId, userId } = await workspace();
-    // A second admin, so the workspace keeps a live one.
+    // A second owner, so the workspace keeps a live one.
     const keeperId = randomUUID();
     await pool.query(
       "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'keeper')",

@@ -152,7 +152,7 @@ async function setup() {
   return { workspaceId, adminId, memberId, teamId, press, policy, updates };
 }
 
-test("[Block] by an admin saves the policy once, under the presser's name", async () => {
+test("[Block] by an owner saves the policy once, under the presser's name", async () => {
   const { adminId, press, policy, updates } = await setup();
   const admin = { userId: adminId, role: "admin" as const };
   expect(await press(admin)).toEqual({ result: "blocked" });
@@ -210,7 +210,7 @@ test("[Block] judges the presser as they are now and changes nothing for anyone 
     await press({ userId: adminId, role: "admin", workspaceId: elsewhere }),
   ).toEqual({ result: "refused" });
   // Removed since the account was linked: the old role grants nothing. The
-  // managing team keeps another admin.
+  // managing team keeps another owner.
   const other = await person(workspaceId, "admin");
   await db.insert(memberTeamMembers).values({
     id: crypto.randomUUID(),
@@ -234,6 +234,6 @@ test("[Block] judges the presser as they are now and changes nothing for anyone 
     result: "refused",
   });
   expect(await updates()).toEqual([]);
-  // Read back as the other admin.
+  // Read back as the other owner.
   expect(await policy(other)).not.toBe("blocked");
 }, 60_000);

@@ -342,7 +342,7 @@ describe("the account of whoever holds a session only they see", () => {
     expect(await nextListed(asked(owner))).toEqual(["mcp__tracker__mine"]);
   });
 
-  test("goes by the admin's rules for the server and the agent's blocks", async () => {
+  test("goes by the owner's rules for the server and the agent's blocks", async () => {
     const listOf = (readOnly: boolean) =>
       setConnection(`user:${owner}`, {
         toolList: {

@@ -4,7 +4,7 @@ import { EGRESS_PRESET_IDS } from "./egress-presets.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
 // Allowed addresses: the host:port a workspace's agents may reach without a
-// credential, for the whole workspace or one agent. Owners and admins add and
+// credential, for the whole workspace or one agent. Owners add and
 // remove them; every change leaves a receipt.
 
 /** A type brand, not a zod one: a schema brand stays in every bundle. */
@@ -65,12 +65,12 @@ export const egressDestinationSchema = z
     host: z.string(),
     port: portSchema,
     /**
-     * `block`: an admin shuts the address to sessions' own connections, over
+     * `block`: an owner shuts the address to sessions' own connections, over
      * every allow and public web read. Credential routes are not read
      * against it. Absent for an allow.
      */
     kind: z.literal("block").optional(),
-    /** `private` only once an owner or admin acknowledged it; null for a block. */
+    /** `private` only once an owner acknowledged it; null for a block. */
     network: egressDestinationNetworkSchema.nullable(),
     /**
      * `env_import`: carried once by an earlier release from the
@@ -143,7 +143,7 @@ export const createEgressDestinationRequestSchema = z
     /** Left out or null: the whole workspace. */
     agent_id: z.uuid().nullable().optional(),
     /**
-     * True once the owner or admin checked that an IP address on the
+     * True once the owner checked that an IP address on the
      * internal network is one the agents should reach. Such an address is
      * not added without it (`private_address_unacknowledged`). It applies to
      * IP addresses alone: a name that resolves to a private address is

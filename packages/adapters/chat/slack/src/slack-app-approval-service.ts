@@ -115,7 +115,7 @@ export function createSlackAppApprovalService(deps: {
   const { authorization, approvals, tokens } = deps;
   return {
     /**
-     * The apps the caller may approve: a workspace admin's are all of them,
+     * The apps the caller may approve: a workspace owner's are all of them,
      * anyone else's those of the agents they administer. The others are left
      * out of the counts and the search as well, so nothing here tells that
      * they exist. Someone who may approve none is refused.

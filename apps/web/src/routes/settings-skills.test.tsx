@@ -1101,7 +1101,7 @@ describe("저장소 스킬", () => {
     expect(api.calls.some(({ method }) => method !== "GET")).toBe(false);
   });
 
-  test("구성원에게는 저장소 화면으로 가는 링크를 보이지 않는다", async () => {
+  test("멤버에게는 저장소 화면으로 가는 링크를 보이지 않는다", async () => {
     renderAt("/settings/workspace/skills/triage", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...listed(repositorySkill()),

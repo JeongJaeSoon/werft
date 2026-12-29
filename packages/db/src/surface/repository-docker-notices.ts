@@ -48,7 +48,7 @@ function recipient(db: Database) {
 }
 
 /**
- * Has the notice of each who is an admin now, on the Docker the block is of,
+ * Has the notice of each who is an owner now, on the Docker the block is of,
  * say who made it. One already redrawn for the change itself is drawn again.
  */
 export async function tellDockerBlocked(

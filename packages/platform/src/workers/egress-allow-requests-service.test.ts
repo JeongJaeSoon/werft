@@ -109,7 +109,7 @@ const ALREADY_ALLOWED = error(
 );
 const NOT_DENIED = error(
   "BAD_REQUEST",
-  "This agent has no recorded refusal of this address. Once the agent is refused it again, its admins can ask for it",
+  "This agent has no recorded refusal of this address. Once the agent is refused it again, its managers can ask for it",
   400,
   { reason_code: "not_denied" },
 );

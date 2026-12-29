@@ -1,12 +1,12 @@
-// Test fixtures only. Every agent keeps an admin row, so a test that needs an
-// agent no one live administers names a team with no members its admin
+// Test fixtures only. Every agent keeps a manager row, so a test that needs an
+// agent no one live administers names a team with no members its owner
 // before it takes the agent's people off.
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentAdminTeams } from "../schema.ts";
 
-/** Names a new team with no members an admin of `agentId`; returns its id. */
+/** Names a new team with no members an owner of `agentId`; returns its id. */
 export async function emptyAdminTeam(
   db: Database,
   workspaceId: string,

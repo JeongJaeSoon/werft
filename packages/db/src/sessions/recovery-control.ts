@@ -1174,15 +1174,15 @@ export function resumeAtomic(
     if (session.takeoverRequiredAt !== null) {
       return { outcome: "awaiting_takeover" };
     }
-    // An admin stopped the whole workspace: nothing resumes, on record.
+    // An owner stopped the whole workspace: nothing resumes, on record.
     const stopped = await workspaceStopRefusal(tx, scope, session);
     if (stopped !== null) return stopped;
-    // An admin stopped the agent in the session's channel: only turning the
+    // An owner stopped the agent in the session's channel: only turning the
     // channel on again lets it go on.
     if (await hold.sessionHeld(tx, sessionId)) {
       return { outcome: "emergency_stopped" };
     }
-    // An admin stopped it: its requester goes on in a new session instead.
+    // An owner stopped it: its requester goes on in a new session instead.
     if (session.adminStop !== null) return { outcome: "admin_terminated" };
     // stopping: the kill is not yet observed. recovery_required: a turn is
     // unknown. Both are RECOVERY_REQUIRED to the caller.

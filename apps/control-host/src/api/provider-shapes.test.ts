@@ -371,7 +371,7 @@ describe("OneLogin: an issuer under a path, one client authentication per app, n
     expect(who(signedUp)).toEqual(unvouched);
   });
 
-  test("once the admin adds `email_verified` to the token, the address counts and joins by itself", async () => {
+  test("once the owner adds `email_verified` to the token, the address counts and joins by itself", async () => {
     const login = loginWith(
       providerOf(endpoints, { ...POST, ...JIT }),
       request,

@@ -15,7 +15,7 @@ import type {
 } from "./ports/execution-revocation-admin.ts";
 
 /**
- * A workspace admin's revocation of a session's execution Grant, the
+ * A workspace owner's revocation of a session's execution Grant, the
  * operator's grants command behind the API.
  */
 export function createExecutionRevocationAdminService(deps: {
@@ -102,7 +102,7 @@ export function createExecutionRevocationAdminService(deps: {
         case "operator_revoked":
           throw new SessionServiceError(
             "REQUEST_STALE",
-            "The host operator revoked this session; only the operator can restore it",
+            "The server's operator revoked this session; only the operator can restore it",
             undefined,
             { reason_code: "operator_revoked" },
           );

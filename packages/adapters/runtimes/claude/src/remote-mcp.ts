@@ -99,7 +99,7 @@ export type RemoteMcpServer = {
    * The platform's own server: the engine also gets what the server says of
    * itself (its instructions) and its prompts, and the built-in `werft`
    * server's resources. A remote server
-   * an administrator named gives the engine its pinned tools and nothing else.
+   * an owner named gives the engine its pinned tools and nothing else.
    */
   platform?: boolean;
   /** How long the engine's handshake waits for a platform server's own. */

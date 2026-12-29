@@ -273,7 +273,7 @@ async function holdChatter(count: number) {
 describe("the mention-only button", () => {
   beforeEach(() => seat("free"));
 
-  test("a workspace admin's press flips free to mention once, with who, when, a receipt and one line in the proposal's thread", async () => {
+  test("a workspace owner's press flips free to mention once, with who, when, a receipt and one line in the proposal's thread", async () => {
     const result = await mentionOnly();
 
     expect(result).toEqual({ outcome: "changed" });

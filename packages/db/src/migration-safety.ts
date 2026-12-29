@@ -235,7 +235,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "users",
     "view_marks",
   ],
-  "one per agent, and what an admin sets on it": [
+  "one per agent, and what an owner sets on it": [
     "agent_admin_teams",
     "agent_admins",
     "agent_api_connections",
@@ -271,7 +271,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "slack_uninstall_purges",
     "surface_bindings",
   ],
-  "what admins registered or decided": [
+  "what owners registered or decided": [
     "achievement_categories",
     "achievement_rules",
     "achievement_types",

@@ -250,7 +250,7 @@ describe("DELETE /v1/api-keys/{id}", () => {
   });
 });
 
-describe("an admin and a member's personal keys", () => {
+describe("an owner and a member's personal keys", () => {
   const MEMBER = "019a0000-0000-7000-8000-0000000000c2";
   const OTHER_WORKSPACE = "019a0000-0000-7000-8000-0000000000f2";
   const LIST = `/v1/members/${MEMBER}/api-keys`;
@@ -367,7 +367,7 @@ describe("an admin and a member's personal keys", () => {
     });
   });
 
-  test("the owner's own list says an admin revoked the key, and why", async () => {
+  test("the owner's own list says an owner revoked the key, and why", async () => {
     const response = await list(memberKeys(), owner, "/v1/api-keys");
     expect(await response.json()).toMatchObject({
       items: [{ admin_revocation: { reason: "leaked" } }],
@@ -404,7 +404,7 @@ describe("an admin and a member's personal keys", () => {
     expect((await revoke(api, { reason: "x".repeat(1000) })).status).toBe(200);
   });
 
-  test("an API key, a member and another workspace's admin are refused on both routes", async () => {
+  test("an API key, a member and another workspace's owner are refused on both routes", async () => {
     const revoked: unknown[] = [];
     const apiKey = {
       ...owner,

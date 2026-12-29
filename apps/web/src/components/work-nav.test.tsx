@@ -342,7 +342,7 @@ describe("the work side's rows", () => {
     expect(sessionRows()).toHaveLength(6);
   });
 
-  test("a session an admin stopped, with its agent or on its own, reads as stopped and not as resting", async () => {
+  test("a session an owner stopped, with its agent or on its own, reads as stopped and not as resting", async () => {
     const held = {
       ...workSession("긴급 정지", "idle"),
       admission_state: "paused",

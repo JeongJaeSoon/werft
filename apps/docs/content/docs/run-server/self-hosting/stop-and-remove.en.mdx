@@ -3,7 +3,7 @@ title: "Stop and remove (Compose & Kubernetes)"
 description: "Check retention scope and stop, restart, or remove a Docker Compose or Kubernetes installation"
 pageId: "P14"
 docType: "Task"
-audience: "Installation operators"
+audience: "Server operators"
 outcome: "Check retention scope and stop, restart, or remove a Compose or Kubernetes installation"
 ---
 
@@ -164,7 +164,7 @@ helm -n werft uninstall werft
 
 ## Verify [#확인]
 
-- **Compose**: Confirm this project's containers stopped after `stop`, and that the same release, admin account, data, and `/readyz` stay intact after `start`.
+- **Compose**: Confirm this project's containers stopped after `stop`, and that the same release, owner account, data, and `/readyz` stay intact after `start`.
 - **Kubernetes**: Confirm the Helm release and control-plane Deployments are gone, and record remaining worker Pods, PVCs, Jobs, and Secrets.
 
 ## Troubleshooting [#자주-막히는-곳]

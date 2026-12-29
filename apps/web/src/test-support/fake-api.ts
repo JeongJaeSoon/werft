@@ -259,7 +259,7 @@ export const keyServiceError = (retryable = false) =>
     reason_code: "key_service",
   });
 export const KEY_SERVICE_SAID =
-  "저장한 비밀 값을 여는 키 서비스(AWS KMS)를 쓸 수 없어 처리하지 못했습니다. 이유는 어드민이 AI 모델 화면에서 볼 수 있습니다.";
+  "저장한 비밀 값을 여는 키 서비스(AWS KMS)를 쓸 수 없어 처리하지 못했습니다. 이유는 오너가 AI 모델 화면에서 볼 수 있습니다.";
 
 export const WORKSPACE_ID = "6d4c1f5e-4c39-4d7a-9a51-0f4f3c7a2b10";
 export const USER_ID = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f50";
@@ -297,7 +297,7 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "usage.installation_read",
   "usage.people_read",
 ];
-/** What the server's role table gives each role on its workspace; the admin
+/** What the server's role table gives each role on its workspace; the owner
  * is also its primary owner. */
 export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
   {
@@ -312,8 +312,8 @@ export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
     ],
   };
 
-/** Only an admin may hold sessions:recover; the contract rejects it on others. */
-/** An admin who is not the primary owner. */
+/** Only an owner may hold sessions:recover; the contract rejects it on others. */
+/** An owner who is not the primary owner. */
 export function coAdminMe(): AuthMeResponse {
   const self = me();
   const owners: AuthMeResponse["permissions"] = [
@@ -536,7 +536,7 @@ export function githubConnection(
   };
 }
 
-/** An active installation as admins read it; `detail: null` is a member's. */
+/** An active installation as owners read it; `detail: null` is a member's. */
 export function githubInstallation(
   over: Partial<Omit<GitHubSettingsInstallation, "detail">> & {
     readonly detail?: Partial<
@@ -612,7 +612,7 @@ export function openActions(view: MemberView): MemberActions {
  * A GET /v1/members page. A row without `actions` gets them: the signed-in
  * user's own is refused as `self_protected`, as the server always does, and
  * any other is open. Without `assignable_roles` an invite may carry any role,
- * as an admin's may. A row without `administered_agents` or
+ * as an owner's may. A row without `administered_agents` or
  * `last_active_at` administers nothing and has never signed in.
  */
 export function memberPage(page: {

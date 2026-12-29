@@ -126,7 +126,7 @@ describe("a team's Slack channel for its agents' announcements", () => {
     expect(await channelOf(w.team)).toBeNull();
   });
 
-  test("a live member of the team may name it, a member of no such team may not, and an admin may name any", async () => {
+  test("a live member of the team may name it, a member of no such team may not, and an owner may name any", async () => {
     const w = await world();
     expect(await name(w, w.inTeam, "C0AAAAAAA")).toMatchObject({
       outcome: "set",

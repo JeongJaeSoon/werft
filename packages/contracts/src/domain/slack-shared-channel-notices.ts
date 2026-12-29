@@ -1,7 +1,7 @@
 import type { UserLocale } from "../access-control/auth.ts";
 
 const ko = {
-  // The admins let no agent answer in channels other organizations share.
+  // The owners let no agent answer in channels other organizations share.
   sharedChannelOff:
     "이 채널에서는 답하지 않도록 설정되어 있어요. 저와의 1:1 대화에서 말씀해 주세요.",
   // To whoever asked for an open task, once: its channel became shared.
@@ -10,7 +10,7 @@ const ko = {
   // What other agents wrote back, kept from a thread Slack never told of.
   returnsUnconfirmed:
     "다른 에이전트에게 맡긴 일의 결과를 여기에 올리지 못했어요. 이 채널을 다른 조직과 함께 쓰는지 Slack에서 확인하지 못했기 때문이에요. 새 스레드에서 이어 가 주세요.",
-  // To each admin of the agent, as the same share stopped what it did there.
+  // To each manager of the agent, as the same share stopped what it did there.
   channelSharedAdmin:
     "다른 조직이 새로 들어왔거나 초대받은 채널이 있어요. 그 채널로 보내는 루틴은 멈춰 있고, 연결한 도구 쓰기와 파일 올리기는 꺼져 있어요. 그 조직 사람이 봐도 되는지 확인한 뒤 이 에이전트의 루틴과 채널 설정에서 다시 켤 수 있어요",
 };

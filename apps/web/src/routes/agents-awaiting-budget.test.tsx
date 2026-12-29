@@ -10,7 +10,7 @@ const { render, renderAt, screen, waitFor, within } = await appHarness();
 const { I18nProvider } = await import("../i18n/i18n.tsx");
 const { AgentStateText } = await import("../components/agent-state.tsx");
 
-/** With a monthly budget of 0: two workspace admins to ask by name. */
+/** With a monthly budget of 0: two workspace owners to ask by name. */
 const unbudgeted = (agent: AgentListItem): AgentListItem => ({
   ...agent,
   awaiting_budget: { admins: ["정서윤", "박하린"], more_admins: 1 },
@@ -194,14 +194,14 @@ describe("월 예산이 0인 에이전트: 명단", () => {
     await waitFor(() => expect(names()).toEqual(["정산 도우미"]));
     const panel = document.querySelector("[data-slot=roster-panel]");
     const banner = panel?.querySelector("[data-status=budget-zero]");
-    // An admin sets it, so the banner leads there and names no one.
+    // An owner sets it, so the banner leads there and names no one.
     expect(banner?.textContent).toContain("예산을 정하면 바로 움직입니다.");
     expect(banner?.querySelector("a")?.getAttribute("href")).toBe(
       `/agents/${waiting.id}?tab=settings#set-budget`,
     );
   });
 
-  test("구성원에게는 물어볼 어드민의 이름을 적고 예산 화면으로 잇지 않는다", async () => {
+  test("멤버에게는 물어볼 오너의 이름을 적고 예산 화면으로 잇지 않는다", async () => {
     const waiting = unbudgeted(workAgent("정산 도우미"));
     const routes = server([waiting], { member: true });
     renderAt("/dm", {
@@ -214,7 +214,7 @@ describe("월 예산이 0인 에이전트: 명단", () => {
       return found as HTMLElement;
     });
     expect(banner.textContent).toBe(
-      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박하린 외 1명)이 예산을 정하면 쓸 수 있습니다.",
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(정서윤, 박하린 외 1명)가 예산을 정하면 쓸 수 있습니다.",
     );
     expect(banner.querySelector("a") === null).toBe(true);
   });

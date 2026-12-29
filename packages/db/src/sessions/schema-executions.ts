@@ -872,7 +872,7 @@ export const egressDenials = pgTable(
       text("connection_reason").$type<EgressConnectionDenialReason>(),
     // The method refused, of a request the proxy read; never its path.
     method: text(),
-    // What the refused request's path said that an admin can act on.
+    // What the refused request's path said that an owner can act on.
     hint: text().$type<EgressDenialHint>(),
     // How often the proxy reported this same refusal, and when first and
     // last. A row from before these reads 1, and its two times, null, read
@@ -884,7 +884,7 @@ export const egressDenials = pgTable(
     // is kept cut to 253. Not a reason, so a reader that knows only the
     // reasons reads the row as before.
     hostTruncated: boolean("host_truncated").notNull().default(false),
-    // A credential is carried to the address, so no admin opens it.
+    // A credential is carried to the address, so no owner opens it.
     credentialRoute: boolean("credential_route").notNull().default(false),
   },
   (table) => [
@@ -1435,7 +1435,7 @@ export const noApproverNotices = pgTable(
 );
 
 /**
- * What the agent's admins are told of when it comes often in one session, as
+ * What the agent's managers are told of when it comes often in one session, as
  * counted since the session's window opened (signal-windows.ts). One row a
  * session, started over by the first signal after the window ends. Counts
  * alone: what was refused or masked is never here.

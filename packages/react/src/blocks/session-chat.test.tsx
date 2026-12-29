@@ -1023,7 +1023,7 @@ describe("chatItems for a request no one may answer", () => {
       },
     });
 
-  test("is one notice line, marked for the way to name an admin", () => {
+  test("is one notice line, marked for the way to name a manager", () => {
     const items = chatItems(
       [refused("5", "private_channel"), refused("6", "scheduled")],
       [],

@@ -133,7 +133,7 @@ test("in a session kept private too, whose it is may answer only what they may a
     expect(await press(holder, others)).toBe(REFUSED);
     // Changed between the judgement and the write.
     expect(await press(holder, others, {}, { judgedAs })).toBe(REFUSED);
-    // Nor does it fall to the one who asked, an admin here.
+    // Nor does it fall to the one who asked, an owner here.
     expect(await press(member, others)).toBe("NOT_FOUND:undefined");
     expect(await answered(others)).toBeNull();
   }
@@ -168,7 +168,7 @@ test("a presser who changed between the judgement and the write is refused, for 
   expect(await press(guest, theirs, {}, { judgedAs })).toBe("ok");
 });
 
-test("who may not approve may not on the web or on Slack, an admin too, and each refusal is on record", async () => {
+test("who may not approve may not on the web or on Slack, an owner too, and each refusal is on record", async () => {
   for (const role of ["member", "admin"] as const) {
     const by = await toldPerson(db, world, "external", role);
     // Not in work of their own either.

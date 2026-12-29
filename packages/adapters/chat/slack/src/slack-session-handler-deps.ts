@@ -113,7 +113,7 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   logger: SlackInboxLogger;
   /** The web page where a person links their Slack account. */
   connectUrl: string;
-  /** For a link an admin is given; absent or null, the line goes without. */
+  /** For a link an owner is given; absent or null, the line goes without. */
   consoleOrigin?: string | null;
   /** The console's agent list, for a channel with no agent yet; "" for none. */
   agentsUrl: string;

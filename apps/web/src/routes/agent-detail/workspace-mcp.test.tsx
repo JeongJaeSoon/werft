@@ -589,7 +589,7 @@ describe("에이전트 계정 연결", () => {
     renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      // In no team of the agent's, so not one of its admins.
+      // In no team of the agent's, so not one of its managers.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       [`GET ${SERVERS}`]: () =>
         json(200, {

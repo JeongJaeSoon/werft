@@ -491,7 +491,7 @@ describe("[보안] the App's name on a session's own requests", () => {
   });
 
   test("whoever asked for the attempt's newest turn must still have the session, the turn running or over", async () => {
-    // Published: before that only its admins may use the agent.
+    // Published: before that only its owners may use the agent.
     await db.update(agents).set({
       activeReleaseId: sql`(SELECT agent_release_id FROM sessions WHERE id = ${world.sessionId})`,
       activationRevision: 0,

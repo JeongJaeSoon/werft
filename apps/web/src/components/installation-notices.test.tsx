@@ -112,7 +112,7 @@ describe("the banner for the new primary owner", () => {
   });
 });
 
-describe("the banner for keys an admin revoked", () => {
+describe("the banner for keys an owner revoked", () => {
   const LATEST = "2026-12-22T00:00:00.000Z";
   const EARLIER = "2026-12-20T00:00:00.000Z";
   // A member: nothing about it depends on what they may manage.
@@ -130,10 +130,10 @@ describe("the banner for keys an admin revoked", () => {
     });
   };
 
-  test("the owner sees which key, that an admin did it, and the way to their keys", async () => {
+  test("the owner sees which key, that an owner did it, and the way to their keys", async () => {
     open([{ name: "laptop", revoked_at: LATEST }]);
     expect(
-      await screen.findByText(/^어드민이 내 API 키를 폐기했습니다: laptop/),
+      await screen.findByText(/^오너가 내 API 키를 폐기했습니다: laptop/),
     ).toBeDefined();
     expect(
       within(banner() as HTMLElement)
@@ -145,7 +145,7 @@ describe("the banner for keys an admin revoked", () => {
   test("a key without a name reads as the key list shows it", async () => {
     open([{ name: null, revoked_at: LATEST }]);
     expect(
-      await screen.findByText(/^어드민이 내 API 키를 폐기했습니다: 이름 없음/),
+      await screen.findByText(/^오너가 내 API 키를 폐기했습니다: 이름 없음/),
     ).toBeDefined();
   });
 
@@ -171,7 +171,7 @@ describe("the banner for keys an admin revoked", () => {
 
     open([{ name: "script", revoked_at: LATEST }, first]);
     expect(
-      await screen.findByText(/^어드민이 내 API 키 2개를 폐기했습니다/),
+      await screen.findByText(/^오너가 내 API 키 2개를 폐기했습니다/),
     ).toBeDefined();
   });
 });
@@ -234,76 +234,76 @@ describe("the banners each login closes for itself", () => {
     [
       "a way to sign in connected",
       changed(["linked", "Google"]),
-      `${WHEN}에 내 계정에 로그인 수단이 연결되었습니다: Google. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기`,
+      `${WHEN}에 내 계정에 로그인 수단이 연결되었습니다: Google. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 오너에게 알리세요. 내 로그인 수단 보기`,
     ],
     [
       "the password removed",
       changed(["unlinked", null]),
-      `${WHEN}에 내 계정에서 로그인 수단의 연결이 해제되었습니다: 비밀번호. 내가 하지 않았다면 바로 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기`,
+      `${WHEN}에 내 계정에서 로그인 수단의 연결이 해제되었습니다: 비밀번호. 내가 하지 않았다면 바로 워크스페이스 오너에게 알리세요. 내 로그인 수단 보기`,
     ],
     [
       "several changes, each named",
       changed(["unlinked", null], ["linked", "Google"]),
-      "내 계정의 로그인 수단이 2번 바뀌었습니다: 비밀번호 해제 및 Google 연결. 내가 하지 않은 것이 있다면 바로 로그인 수단을 확인하고 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기",
+      "내 계정의 로그인 수단이 2번 바뀌었습니다: 비밀번호 해제 및 Google 연결. 내가 하지 않은 것이 있다면 바로 로그인 수단을 확인하고 워크스페이스 오너에게 알리세요. 내 로그인 수단 보기",
     ],
     [
-      "an admin another admin made",
+      "an owner another owner made",
       added(["민호", "role_change"]),
-      `${WHEN}에 지수 님이 민호 님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요. 구성원 보기`,
+      `${WHEN}에 지수 님이 민호 님을 오너로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 오너에게 물어보세요. 멤버 보기`,
     ],
     [
-      "an admin who joined by an invite",
+      "an owner who joined by an invite",
       added(["민호", "invite"]),
-      `${WHEN}에 지수 님이 어드민으로 초대한 민호 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 어드민에게 물어보세요. 구성원 보기`,
+      `${WHEN}에 지수 님이 오너로 초대한 민호 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 오너에게 물어보세요. 멤버 보기`,
     ],
     [
-      "an admin who joined by the reader's own invite",
+      "an owner who joined by the reader's own invite",
       added(["민호", "own_invite"]),
-      `${WHEN}에 회원님이 어드민으로 초대한 민호 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 어드민에게 알리세요. 구성원 보기`,
+      `${WHEN}에 회원님이 오너로 초대한 민호 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 오너에게 알리세요. 멤버 보기`,
     ],
     [
-      "an admin the server's operator made",
+      "an owner the server's operator made",
       added(["민호", "operator"]),
-      `${WHEN}에 서버 운영자가 민호 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요. 구성원 보기`,
+      `${WHEN}에 서버 운영자가 민호 님을 오너로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요. 멤버 보기`,
     ],
     [
-      "the reader, made an admin by another admin",
+      "the reader, made an owner by another owner",
       added(["민호", "you_by_role_change"]),
-      `${WHEN}에 지수 님이 회원님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요. 구성원 보기`,
+      `${WHEN}에 지수 님이 회원님을 오너로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 오너에게 물어보세요. 멤버 보기`,
     ],
     [
-      "the reader, made an admin by the server's operator",
+      "the reader, made an owner by the server's operator",
       added(["민호", "you_by_operator"]),
-      `${WHEN}에 서버 운영자가 회원님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요. 구성원 보기`,
+      `${WHEN}에 서버 운영자가 회원님을 오너로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요. 멤버 보기`,
     ],
     [
-      "the reader among several admins",
+      "the reader among several owners",
       added(
         ["유나", "invite"],
         ["민호", "you_by_role_change"],
         ["민호", "you_by_operator"],
       ),
-      "어드민이 3번 추가되었습니다: 유나 님(지수 님이 초대), 회원님(지수 님이 변경) 및 회원님(서버 운영자가 지정). 모르는 일이 있다면 추가한 사람이나 다른 어드민에게 물어보세요. 구성원 보기",
+      "오너가 3번 추가되었습니다: 유나 님(지수 님이 초대), 회원님(지수 님이 변경) 및 회원님(서버 운영자가 지정). 모르는 일이 있다면 추가한 사람이나 다른 오너에게 물어보세요. 멤버 보기",
     ],
     [
-      "several admins, each with who made them",
+      "several owners, each with who made them",
       added(
         ["민호", "role_change"],
         ["유나", "invite"],
         ["도윤", "own_invite"],
         ["서준", "operator"],
       ),
-      "어드민이 4번 추가되었습니다: 민호 님(지수 님이 변경), 유나 님(지수 님이 초대), 도윤 님(회원님이 초대) 및 서준 님(서버 운영자가 지정). 모르는 일이 있다면 추가한 사람이나 다른 어드민에게 물어보세요. 구성원 보기",
+      "오너가 4번 추가되었습니다: 민호 님(지수 님이 변경), 유나 님(지수 님이 초대), 도윤 님(회원님이 초대) 및 서준 님(서버 운영자가 지정). 모르는 일이 있다면 추가한 사람이나 다른 오너에게 물어보세요. 멤버 보기",
     ],
     [
       "a transfer, with a password",
       given(true),
-      `${WHEN}에 프라이머리 오너를 김도현 님에게 넘겼습니다. 내가 하지 않았다면 바로 비밀번호를 바꾸고 다른 어드민에게 알리세요.`,
+      `${WHEN}에 프라이머리 오너를 김도현 님에게 넘겼습니다. 내가 하지 않았다면 바로 비밀번호를 바꾸고 다른 오너에게 알리세요.`,
     ],
     [
       "a transfer, with SSO alone",
       given(false),
-      `${WHEN}에 프라이머리 오너를 김도현 님에게 넘겼습니다. 내가 하지 않았다면 바로 로그인 서비스의 계정을 확인하고 다른 어드민에게 알리세요.`,
+      `${WHEN}에 프라이머리 오너를 김도현 님에게 넘겼습니다. 내가 하지 않았다면 바로 로그인 서비스의 계정을 확인하고 다른 오너에게 알리세요.`,
     ],
     [
       "the Slack app taken out by a person",
@@ -326,7 +326,7 @@ describe("the banners each login closes for itself", () => {
     ["a transfer", given(true)],
     ["the Slack app's end", ended("김도현")],
     ["a way to sign in connected", changed(["linked", "Google"])],
-    ["an admin added", added(["민호", "role_change"])],
+    ["an owner added", added(["민호", "role_change"])],
   ])("%s closed in one login still shows in another", async (_label, told) => {
     const user = await setupUser();
     const here = open(told as Partial<User>);
@@ -349,7 +349,7 @@ describe("the banner for a linked Slack account that could not be checked", () =
     unconfirmed:
       "Slack에서 계정을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
     unreadable:
-      "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
+      "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 오너에게 Slack 연결을 확인해 달라고 알려 주세요.",
   } as const;
 
   test("`me` is asked again sooner while something of Slack is not told", async () => {
@@ -446,25 +446,25 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
     [
       { cause: "disconnected" },
       {
-        ko: `Slack 앱의 연결이 해제되어 있습니다. ${KO} 어드민이 에이전트의 Slack 설정에서 앱을 다시 설치하면 다시 확인합니다.`,
-        en: `The Slack app is disconnected. ${EN} Werft will check again after an admin reinstalls the app in the agent's Slack settings.`,
-        ja: `Slack アプリの接続が解除されています。 ${JA} 管理者がエージェントの Slack 設定でアプリを再インストールすると、もう一度確認します。`,
+        ko: `Slack 앱의 연결이 해제되어 있습니다. ${KO} 오너가 에이전트의 Slack 설정에서 앱을 다시 설치하면 다시 확인합니다.`,
+        en: `The Slack app is disconnected. ${EN} Werft will check again after an owner reinstalls the app in the agent's Slack settings.`,
+        ja: `Slack アプリの接続が解除されています。 ${JA} オーナーがエージェントの Slack 設定でアプリを再インストールすると、もう一度確認します。`,
       },
     ],
     [
       { cause: "credentials" },
       {
-        ko: `Slack이 앱의 인증을 받아들이지 않았습니다. ${KO} 어드민에게 에이전트의 Slack 설정에서 앱 연결을 확인해 달라고 요청하세요.`,
-        en: `Slack didn't accept the app's credentials. ${EN} Ask an admin to check the app's connection in the agent's Slack settings.`,
-        ja: `Slack がアプリの認証を受け付けませんでした。 ${JA} エージェントの Slack 設定でアプリの接続を確認するよう、管理者に依頼してください。`,
+        ko: `Slack이 앱의 인증을 받아들이지 않았습니다. ${KO} 오너에게 에이전트의 Slack 설정에서 앱 연결을 확인해 달라고 요청하세요.`,
+        en: `Slack didn't accept the app's credentials. ${EN} Ask an owner to check the app's connection in the agent's Slack settings.`,
+        ja: `Slack がアプリの認証を受け付けませんでした。 ${JA} エージェントの Slack 設定でアプリの接続を確認するよう、オーナーに依頼してください。`,
       },
     ],
     [
       { cause: "missing_scope" },
       {
-        ko: `Slack 앱에 채널 멤버를 읽을 권한이 없습니다. ${KO} 어드민에게 에이전트의 Slack 설정에서 앱 권한을 갱신해 달라고 요청하세요.`,
-        en: `The Slack app doesn't have permission to read channel members. ${EN} Ask an admin to update the app's permissions in the agent's Slack settings.`,
-        ja: `Slack アプリにチャンネルメンバーを読み取る権限がありません。 ${JA} エージェントの Slack 設定でアプリの権限を更新するよう、管理者に依頼してください。`,
+        ko: `Slack 앱에 채널 멤버를 읽을 권한이 없습니다. ${KO} 오너에게 에이전트의 Slack 설정에서 앱 권한을 갱신해 달라고 요청하세요.`,
+        en: `The Slack app doesn't have permission to read channel members. ${EN} Ask an owner to update the app's permissions in the agent's Slack settings.`,
+        ja: `Slack アプリにチャンネルメンバーを読み取る権限がありません。 ${JA} エージェントの Slack 設定でアプリの権限を更新するよう、オーナーに依頼してください。`,
       },
     ],
     [
@@ -668,7 +668,7 @@ describe("the banner for checkpoints a test installation gave up at start", () =
     ).toBeDefined();
   });
 
-  test("closed by another administrator, it goes when this one comes back to the page", async () => {
+  test("closed by another owner, it goes when this one comes back to the page", async () => {
     let open = true;
     renderAt("/", {
       [ME]: () => json(200, me()),

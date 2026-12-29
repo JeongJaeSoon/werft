@@ -51,7 +51,7 @@ export KUBECONFIG="$HOME/.kube/werft-try"
 kubectl config current-context
 ```
 
-出力が `kind-werft-try` であれば、同じシェルで [3. chart 試用用 DB と object store](#3-chart-시험용-db와-object-store) へ進みます。モデル key は Secret に入れず、最初の管理者がコンソールで登録します。
+出力が `kind-werft-try` であれば、同じシェルで [3. chart 試用用 DB と object store](#3-chart-시험용-db와-object-store) へ進みます。モデル key は Secret に入れず、最初のオーナーがコンソールで登録します。
 
 ### 3. chart 試用用 DB と object store [#3-chart-시험용-db와-object-store]
 
@@ -194,7 +194,7 @@ else
 fi
 ```
 
-`/readyz` 本文の database・schema・config が ok で、`/readyz` と `/docs` が両方 200 なら、空の設置の準備は完了です。最初の管理者は、port-forward を再度開いて [最初の管理者作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) の Kubernetes コマンドで作ります。終わったら `kill "$PF"` で閉じます。
+`/readyz` 本文の database・schema・config が ok で、`/readyz` と `/docs` が両方 200 なら、空の設置の準備は完了です。最初のオーナーは、port-forward を再度開いて [最初のオーナー作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) の Kubernetes コマンドで作ります。終わったら `kill "$PF"` で閉じます。
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -204,7 +204,7 @@ until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do slee
 
 ### Compose + LocalStack の確認 [#compose--localstack-확인]
 
-`scripts/test-ops.sh status`、`/readyz` 200、`/docs` 200 を確認し、[最初の管理者と key](/run-server/self-hosting/users-and-keys) で認証を確かめます。どちらの試用経路も、本番 S3 の権限やデータ入りの復元までは確認できません。
+`scripts/test-ops.sh status`、`/readyz` 200、`/docs` 200 を確認し、[最初のオーナーと key](/run-server/self-hosting/users-and-keys) で認証を確かめます。どちらの試用経路も、本番 S3 の権限やデータ入りの復元までは確認できません。
 
 ## よくある問題 [#자주-막히는-곳]
 

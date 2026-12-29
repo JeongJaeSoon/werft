@@ -4,7 +4,7 @@ import { scopedKey } from "../api/queries.ts";
 export const appsKey = (client: ApiClient, workspaceId: string) =>
   scopedKey(client, "workspace", workspaceId, "github-apps");
 
-/** The workspace's GitHub Apps as stored; only its admins read these. */
+/** The workspace's GitHub Apps as stored; only its owners read these. */
 export const gitHubAppsQuery = (client: ApiClient, workspaceId: string) => ({
   queryKey: appsKey(client, workspaceId),
   queryFn: () =>

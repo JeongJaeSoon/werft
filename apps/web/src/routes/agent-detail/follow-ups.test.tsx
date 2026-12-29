@@ -51,7 +51,7 @@ const kim: MemberView = {
 
 const FAILED = { failed_count: 1, failed: ["integration"] };
 
-/** The console as an admin of the agent, with these lines in the list. */
+/** The console as a manager of the agent, with these lines in the list. */
 const adminRoutes = (list: (request: Request) => Response) => ({
   ...agentServer().routes,
   "GET /v1/auth/me": () => json(200, me()),
@@ -224,8 +224,8 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     [
       "a session that needs a member to write",
       { state: "ended", end_reason: "needs_person", ended_at: SET_AT },
-      "12월 14일 · 구성원이 글을 쓰면 이어 감",
-      "에이전트가 스스로 이어 가지 않습니다. 구성원이 글을 쓰면 이어서 합니다.",
+      "12월 14일 · 멤버가 글을 쓰면 이어 감",
+      "에이전트가 스스로 이어 가지 않습니다. 멤버가 글을 쓰면 이어서 합니다.",
     ],
     [
       "a stopped session",
@@ -301,7 +301,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(row.textContent).toContain("기다리는 중 · 모델 연결 문제");
     expect(details.textContent).toContain("보류 · 모델 연결 문제");
     expect(details.textContent).toContain(
-      "소식은 왔지만 모델 연결에 문제가 있어 이어 가지 못하고 있습니다. 12월 21일까지 연결이 다시 되면 저절로 이어서 합니다. 워크스페이스 어드민에게 알려 주세요.",
+      "소식은 왔지만 모델 연결에 문제가 있어 이어 가지 못하고 있습니다. 12월 21일까지 연결이 다시 되면 저절로 이어서 합니다. 워크스페이스 오너에게 알려 주세요.",
     );
     expect(details.textContent).not.toContain("소식이 없으면");
   });
@@ -558,7 +558,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     const { row, details, user } = await opened();
     expect(row.textContent).toContain("스레드에 답글이 오면");
     expect(details.textContent).toContain(
-      "Slack답글이 옴넘기지 않음 · 구성원이 쓴 것이 아님",
+      "Slack답글이 옴넘기지 않음 · 멤버가 쓴 것이 아님",
     );
     expect(details.textContent).not.toContain("GitHub");
     await user.click(within(row).getByRole("button", { name: /끄기/ }));
@@ -641,7 +641,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     // Whether the turns are theirs to read is the server's to say.
     expect(
       await screen.findByText(
-        "대화 기록은 워크스페이스 어드민, 이 에이전트의 관리자와 담당 팀 구성원만 봅니다.",
+        "대화 기록은 워크스페이스 오너, 이 에이전트의 관리자와 담당 팀의 사람만 봅니다.",
       ),
     ).toBeDefined();
   });
@@ -698,7 +698,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 14일 · 요청한 사람이 에이전트를 쓸 수 없게 됐거나, 비공개 채널에 없었습니다",
     );
     expect(rows[3]?.textContent).toContain(
-      "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
+      "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 오너에게 알려 주세요.",
     );
     expect(rows[0].textContent).toContain("끝남");
     expect(rows[0].textContent).toContain("12월 14일 · 사람이 끔");
@@ -829,7 +829,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
     expect(
       await within(dialog).findByText(
-        "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+        "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
       ),
     ).toBeDefined();
   });

@@ -718,7 +718,7 @@ describe("입력 검증(W24 규약)", () => {
     ).toBeTruthy();
   });
 
-  test("이미 구성원인 주소라는 서버 거절(409)은 이메일 칸의 오류가 되고 칸에 포커스가 간다", async () => {
+  test("이미 멤버인 주소라는 서버 거절(409)은 이메일 칸의 오류가 되고 칸에 포커스가 간다", async () => {
     renderMembers(() =>
       apiError(
         409,
@@ -742,7 +742,7 @@ describe("입력 검증(W24 규약)", () => {
       .map((id) => document.getElementById(id)?.textContent)
       .join(" ");
     expect(described).toContain(
-      "이미 이 워크스페이스의 구성원인 주소입니다. 초대하지 않아도 됩니다.",
+      "이미 이 워크스페이스의 멤버인 주소입니다. 초대하지 않아도 됩니다.",
     );
     expect(document.activeElement === email).toBe(true);
     // The field's own error is the only alert; no banner repeats it above.
@@ -801,7 +801,7 @@ describe("입력 검증(W24 규약)", () => {
     );
     const refusal = await within(dialog).findByRole("alert");
     expect(refusal.textContent).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "멤버 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
     );
     // The same banner as the team dialogs use for a refused submit.
     expect(refusal.getAttribute("data-slot")).toBe("alert");

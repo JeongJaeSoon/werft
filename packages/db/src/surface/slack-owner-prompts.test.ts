@@ -228,7 +228,7 @@ describe("a line of a session attached to a thread", () => {
     ]);
   });
 
-  test("never goes to an admin or anyone else, and is closed", async () => {
+  test("never goes to an owner or anyone else, and is closed", async () => {
     const mine = await attachedSession();
     const outbox = createPostgresSlackOutboxStore(db);
     // The card itself, its request still waiting, to someone else.

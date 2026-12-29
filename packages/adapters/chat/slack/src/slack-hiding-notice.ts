@@ -6,7 +6,7 @@ import type {
 } from "@werft-ai/platform";
 import type { NoticeWords } from "./slack-member-notice.ts";
 
-// Product copy of the notices about a hidden conversation. An admin who hid
+// Product copy of the notices about a hidden conversation. An owner who hid
 // one is named to the primary owner alone, and what stays in Slack is said to
 // each who may still delete it there.
 
@@ -32,7 +32,7 @@ const KO: Phrases = {
     asked: "본인이 부탁함",
   },
   back: {
-    admin: "다시 보아야 하면 어드민에게 세션 ID를 알려 주세요.",
+    admin: "다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
     primary_owner:
       "다시 보아야 하면 프라이머리 오너에게 세션 ID를 알려 주세요.",
   },
@@ -47,7 +47,7 @@ const EN: Phrases = {
     asked: "Asked for by the person",
   },
   back: {
-    admin: "If you need it back, give an admin the session ID.",
+    admin: "If you need it back, give an owner the session ID.",
     primary_owner:
       "If you need it back, give the primary owner the session ID.",
   },
@@ -63,7 +63,8 @@ const JA: Phrases = {
     asked: "本人からの依頼",
   },
   back: {
-    admin: "再度見る必要がある場合は、管理者にセッション ID を伝えてください。",
+    admin:
+      "再度見る必要がある場合は、オーナーにセッション ID を伝えてください。",
     primary_owner:
       "再度見る必要がある場合は、プライマリーオーナーにセッション ID を伝えてください。",
   },
@@ -78,9 +79,9 @@ export const HIDE_ASK_OVER: Readonly<
   ko: (settled) => {
     const what = {
       hidden: (name: string) =>
-        `${name} 님이 부탁한 대화를 어드민이 숨겼습니다. `,
+        `${name} 님이 부탁한 대화를 오너가 숨겼습니다. `,
       refused: (name: string) =>
-        `${name} 님이 부탁한 대화를 어드민이 숨기지 않기로 했습니다. `,
+        `${name} 님이 부탁한 대화를 오너가 숨기지 않기로 했습니다. `,
       cancelled: (name: string) =>
         `${name} 님이 대화를 숨겨 달라는 부탁을 취소했습니다. `,
     };
@@ -92,9 +93,9 @@ export const HIDE_ASK_OVER: Readonly<
   en: (settled) => {
     const what = {
       hidden: (name: string) =>
-        `An admin hid the conversation ${name} asked about. `,
+        `An owner hid the conversation ${name} asked about. `,
       refused: (name: string) =>
-        `An admin decided not to hide the conversation ${name} asked about. `,
+        `An owner decided not to hide the conversation ${name} asked about. `,
       cancelled: (name: string) =>
         `${name} withdrew the request to hide a conversation. `,
     };
@@ -106,9 +107,9 @@ export const HIDE_ASK_OVER: Readonly<
   ja: (settled) => {
     const what = {
       hidden: (name: string) =>
-        `${name} さんが依頼した会話を管理者が非表示にしました。`,
+        `${name} さんが依頼した会話をオーナーが非表示にしました。`,
       refused: (name: string) =>
-        `${name} さんが依頼した会話について、管理者は非表示にしないことにしました。`,
+        `${name} さんが依頼した会話について、オーナーは非表示にしないことにしました。`,
       cancelled: (name: string) =>
         `${name} さんが会話を非表示にする依頼を取り消しました。`,
     };
@@ -144,20 +145,20 @@ export const HIDING_WORDS: Readonly<
       }
       case "conversation_hidden_yours":
         return {
-          title: "대화 하나를 어드민이 숨겼습니다",
-          body: `${of(notice.facts)} 하나를 어드민이 숨겼습니다(세션 ID ${notice.facts.short_id}). ${now(notice.facts)}`,
+          title: "대화 하나를 오너가 숨겼습니다",
+          body: `${of(notice.facts)} 하나를 오너가 숨겼습니다(세션 ID ${notice.facts.short_id}). ${now(notice.facts)}`,
           ...home,
         };
       case "conversation_hide_done":
         return {
           title: "부탁하신 대화를 숨겼습니다",
-          body: `부탁하신 대화를 어드민이 숨겼습니다(${of(notice.facts)}, 세션 ID ${notice.facts.short_id}). ${now(notice.facts)}`,
+          body: `부탁하신 대화를 오너가 숨겼습니다(${of(notice.facts)}, 세션 ID ${notice.facts.short_id}). ${now(notice.facts)}`,
           ...home,
         };
       case "conversation_hide_refused":
         return {
           title: "부탁하신 대화를 숨기지 않기로 했습니다",
-          body: `부탁하신 대화를 어드민이 숨기지 않기로 했습니다(${of(notice.facts)}, 세션 ID ${notice.facts.short_id}). 대화는 지금처럼 보고 이어서 쓸 수 있습니다. 필요하면 다시 부탁할 수 있습니다.`,
+          body: `부탁하신 대화를 오너가 숨기지 않기로 했습니다(${of(notice.facts)}, 세션 ID ${notice.facts.short_id}). 대화는 지금처럼 보고 이어서 쓸 수 있습니다. 필요하면 다시 부탁할 수 있습니다.`,
           ...home,
         };
       case "conversation_hide_asked": {
@@ -200,20 +201,20 @@ export const HIDING_WORDS: Readonly<
       }
       case "conversation_hidden_yours":
         return {
-          title: "An admin hid one of your conversations",
-          body: `An admin hid a ${of(notice.facts)} (session ID ${notice.facts.short_id}). ${now(notice.facts)}`,
+          title: "An owner hid one of your conversations",
+          body: `An owner hid a ${of(notice.facts)} (session ID ${notice.facts.short_id}). ${now(notice.facts)}`,
           ...home,
         };
       case "conversation_hide_done":
         return {
           title: "The conversation you asked about is hidden",
-          body: `An admin hid the conversation you asked about (${of(notice.facts)}, session ID ${notice.facts.short_id}). ${now(notice.facts)}`,
+          body: `An owner hid the conversation you asked about (${of(notice.facts)}, session ID ${notice.facts.short_id}). ${now(notice.facts)}`,
           ...home,
         };
       case "conversation_hide_refused":
         return {
           title: "The conversation you asked about stays visible",
-          body: `An admin decided not to hide the conversation you asked about (${of(notice.facts)}, session ID ${notice.facts.short_id}). You can see it and go on with it as before. You can ask again if you need to.`,
+          body: `An owner decided not to hide the conversation you asked about (${of(notice.facts)}, session ID ${notice.facts.short_id}). You can see it and go on with it as before. You can ask again if you need to.`,
           ...home,
         };
       case "conversation_hide_asked": {
@@ -264,20 +265,20 @@ export const HIDING_WORDS: Readonly<
       }
       case "conversation_hidden_yours":
         return {
-          title: "会話の 1 つを管理者が非表示にしました",
-          body: `${of(notice.facts)}の 1 つを管理者が非表示にしました（セッション ID ${notice.facts.short_id}）。${now(notice.facts)}`,
+          title: "会話の 1 つをオーナーが非表示にしました",
+          body: `${of(notice.facts)}の 1 つをオーナーが非表示にしました（セッション ID ${notice.facts.short_id}）。${now(notice.facts)}`,
           ...home,
         };
       case "conversation_hide_done":
         return {
           title: "依頼された会話を非表示にしました",
-          body: `依頼された会話を管理者が非表示にしました（${of(notice.facts)}、セッション ID ${notice.facts.short_id}）。${now(notice.facts)}`,
+          body: `依頼された会話をオーナーが非表示にしました（${of(notice.facts)}、セッション ID ${notice.facts.short_id}）。${now(notice.facts)}`,
           ...home,
         };
       case "conversation_hide_refused":
         return {
           title: "依頼された会話は非表示になりません",
-          body: `依頼された会話について、管理者は非表示にしないことにしました（${of(notice.facts)}、セッション ID ${notice.facts.short_id}）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。`,
+          body: `依頼された会話について、オーナーは非表示にしないことにしました（${of(notice.facts)}、セッション ID ${notice.facts.short_id}）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。`,
           ...home,
         };
       case "conversation_hide_asked": {

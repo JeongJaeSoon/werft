@@ -59,7 +59,7 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/handoff-lines.ts`]: 1,
     // That a stop word ended work handed on, and nothing of the work.
     [`${slack}/slack-stop-request.ts`]: 1,
-    // To each admin of the agent: counts, and the session only to one sure to
+    // To each manager of the agent: counts, and the session only to one sure to
     // be able to open it.
     [`${db}/session-signals-notices.ts`]: 1,
     // To the channel its memory was moved out of: how many files and where to,
@@ -154,7 +154,7 @@ test("each call that writes in Slack is one of these", () => {
     // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account, and what
-    // became of a request it sent an admin.
+    // became of a request it sent an owner.
     [`${slack}/slack-member-notice.ts`]: 2,
     // Proposals and routines, before any session of theirs.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,

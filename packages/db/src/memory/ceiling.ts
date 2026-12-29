@@ -11,7 +11,7 @@ export const memoryCeilingOf = (workspaceId: SQL | unknown) =>
   sql<string>`coalesce((SELECT c.access_ceiling FROM ${memoryWorkspaceSettings} c WHERE c.workspace_id = ${workspaceId}), 'read_write')`;
 
 /**
- * Saves the ceiling while `actorUserId` is still an active admin of the
+ * Saves the ceiling while `actorUserId` is still an active owner of the
  * workspace, under the same membership lock offboarding takes. A change
  * writes its receipt with it; the value before is read-write when no row
  * was stored, as every reader takes it.

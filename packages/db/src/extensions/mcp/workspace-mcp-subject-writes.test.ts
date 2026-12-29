@@ -209,7 +209,7 @@ describe("writing a person's workspace MCP connection", () => {
     expect(workspaceView?.bearerLast4).toBe(shared.slice(-4));
   });
 
-  test("nobody else writes a person's connection, a workspace admin neither", async () => {
+  test("nobody else writes a person's connection, a workspace owner neither", async () => {
     const { ws, admin, member } = await world();
     const serverId = await bearerServer(ws, admin, fresh());
     const other = await person(db, ws, "member");
@@ -644,7 +644,7 @@ describe("writing a person's workspace MCP connection", () => {
     );
   });
 
-  // An agent with `agentAdmin` as its admin, managed by `team`.
+  // An agent with `agentAdmin` as its owner, managed by `team`.
   async function agentIn(ws: string, agentAdmin: Caller, team?: string) {
     return (await fixtureAgent(
       db,
@@ -672,7 +672,7 @@ describe("writing a person's workspace MCP connection", () => {
       .map((row) => row.subject)
       .sort();
 
-  test("the agent's admin and a workspace admin write the agent's connection, which sits beside the workspace's", async () => {
+  test("the agent's manager and a workspace owner write the agent's connection, which sits beside the workspace's", async () => {
     const { ws, admin, member } = await world();
     const workspaceValue = fresh();
     const serverId = await bearerServer(ws, admin, workspaceValue);
@@ -721,7 +721,7 @@ describe("writing a person's workspace MCP connection", () => {
     }
   });
 
-  test("another team's member, another agent's admin and a plain member do not write the agent's connection", async () => {
+  test("another team's member, another agent's manager and a plain member do not write the agent's connection", async () => {
     const { ws, admin, member } = await world();
     const serverId = await oauthServer(ws, admin);
     const teamMember = await person(db, ws, "member");
@@ -1136,7 +1136,7 @@ describe("writing a person's workspace MCP connection", () => {
     expect((await store().get(ws, serverId))?.authKind).toBe("oauth");
   });
 
-  test("another team's member, another agent's admin and a plain member are refused the agent's connection: 403", async () => {
+  test("another team's member, another agent's manager and a plain member are refused the agent's connection: 403", async () => {
     const { ws, admin, member } = await world();
     const context = services();
     const server = await context.service.create(admin, {
@@ -1171,7 +1171,7 @@ describe("writing a person's workspace MCP connection", () => {
     expect(await subjectsOf(server.id)).toEqual(["workspace"]);
   });
 
-  test("another workspace's admin does not write the agent's connection", async () => {
+  test("another workspace's owner does not write the agent's connection", async () => {
     const { ws, admin, member } = await world();
     const context = services();
     const server = await context.service.create(admin, {

@@ -77,7 +77,7 @@ function WebSearchNotes({
 
 /**
  * WebSearch for the whole workspace, and the one domain list its searches
- * are held to. Admins only; the switch sends the opposite of what the server
+ * are held to. Owners only; the switch sends the opposite of what the server
  * last said, as the other switches do, with the list as it is stored.
  */
 export function WebSearchSetting({

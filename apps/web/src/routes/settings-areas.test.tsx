@@ -120,7 +120,7 @@ const menuIn = (locale: keyof typeof MENU) =>
 
 describe("settings in the app sidebar", () => {
   for (const locale of LOCALES) {
-    test(`an admin's settings are the design's three groups, in ${locale}`, async () => {
+    test(`an owner's settings are the design's three groups, in ${locale}`, async () => {
       renderAt(
         `${SETTINGS}/permissions`,
         { "GET /v1/auth/me": () => json(200, me()) },
@@ -151,7 +151,7 @@ describe("settings in the app sidebar", () => {
     });
   }
 
-  test("the settings take the admin rows' place, with the way back in the foot", async () => {
+  test("the settings take the manager rows' place, with the way back in the foot", async () => {
     renderAt(SETTINGS, { "GET /v1/auth/me": () => json(200, me()) });
     const nav = await mainNav();
     await within(nav).findByRole("link", { name: "MCP 서버" });
@@ -174,7 +174,7 @@ describe("settings in the app sidebar", () => {
     );
   });
 
-  test("the way back takes an admin to the admin side's first row", async () => {
+  test("the way back takes an owner to the owner side's first row", async () => {
     const { history } = renderAt(`${SETTINGS}/login`, {
       "GET /v1/auth/me": () => json(200, me()),
     });
@@ -192,7 +192,7 @@ describe("settings in the app sidebar", () => {
   });
 
   // The package list still opens for a member by its address.
-  test("a member on a settings page keeps the admin side's rows, with no settings among them", async () => {
+  test("a member on a settings page keeps the owner side's rows, with no settings among them", async () => {
     renderAt(`${SETTINGS}/runtime/packages`, {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
@@ -287,7 +287,7 @@ describe("settings in the app sidebar", () => {
     });
   }
 
-  test("off the settings the admin side shows its rows and no way back", async () => {
+  test("off the settings the owner side shows its rows and no way back", async () => {
     renderAt("/agents", { "GET /v1/auth/me": () => json(200, me()) });
     const nav = await mainNav();
     await within(nav).findByRole("link", { name: "워크스페이스 설정" });
@@ -318,7 +318,7 @@ describe("settings in the app sidebar", () => {
 
   for (const [who, self, agentKeys] of [
     ["a member", memberMe(), []],
-    ["an admin", me(), ["에이전트 키"]],
+    ["an owner", me(), ["에이전트 키"]],
   ] as const) {
     test(`my account lists every section it shows ${who}, in order`, async () => {
       renderAt("/account", {

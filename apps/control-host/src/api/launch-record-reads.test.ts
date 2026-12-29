@@ -192,7 +192,7 @@ beforeEach(async () => {
     agentId: a1.agentId,
     userId: ids.agentAdmin,
   });
-  // The member reads a1 and the agent's admin a2, neither administering the
+  // The member reads a1 and the agent's manager a2, neither administering the
   // agent of that session.
   await shareWith(a1.sessionId, [ids.admin, ids.agentAdmin, ids.member]);
   await shareWith(a2.sessionId, [ids.admin, ids.agentAdmin]);
@@ -268,7 +268,7 @@ describe("a session's launch records", () => {
     ).toBe(400);
   });
 
-  test("are read by the workspace's admins and the session's agent's admins alone", async () => {
+  test("are read by the workspace's owners and the session's agent's managers alone", async () => {
     await launch(sessionsOf.a1, "standard");
     await launch(sessionsOf.a2, "standard");
     const status = async (cookie: string, sessionId: string) =>

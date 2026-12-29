@@ -227,7 +227,7 @@ export const skillDefaultInstalls = pgTable(
 );
 
 // One SKILL.md directory of a skill repository, as its last listing read it.
-// The switch is off until an admin turns it on.
+// The switch is off until an owner turns it on.
 export const skillRepositorySkills = pgTable(
   "skill_repository_skills",
   {

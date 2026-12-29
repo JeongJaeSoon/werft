@@ -791,7 +791,7 @@ describe("how a workspace MCP connection signs in", () => {
     });
   });
 
-  test("an admin demoted after the service's check changes no kinds and cuts no connection", async () => {
+  test("an owner demoted after the service's check changes no kinds and cuts no connection", async () => {
     const { ws, admin } = await world();
     const serverId = await register(
       ws,
@@ -806,7 +806,7 @@ describe("how a workspace MCP connection signs in", () => {
     });
     const before = await connectionsOf(serverId);
     const generation = await workspaceGenerationOf(serverId);
-    // The workspace keeps a live admin, as a demotion requires.
+    // The workspace keeps a live owner, as a demotion requires.
     await person(db, ws, "admin");
     await db
       .update(memberships)

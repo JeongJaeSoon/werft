@@ -44,7 +44,7 @@ afterEach(async () => {
   await client.close();
 });
 
-/** A live member with a linked Slack account, an admin of the agent unless told. */
+/** A live member with a linked Slack account, a manager of the agent unless told. */
 async function member(slackUserId: string, admin = true): Promise<string> {
   const userId = randomUUID();
   await client.query(
@@ -95,8 +95,8 @@ const age = (minutes: number) =>
     [minutes],
   );
 
-describe("what comes often in one session, told to its agent's admins", () => {
-  test("one under the count tells no one, the one that reaches it tells every admin once, and more in the same window tell no one again", async () => {
+describe("what comes often in one session, told to its agent's managers", () => {
+  test("one under the count tells no one, the one that reaches it tells every owner once, and more in the same window tell no one again", async () => {
     await member("U0ADMINA");
     await member("U0ADMINB");
     await member("U0MEMBER", false);
@@ -148,7 +148,7 @@ describe("what comes often in one session, told to its agent's admins", () => {
       "the agent's app is being deleted",
       "UPDATE slack_apps SET state = 'deleting' WHERE $1::uuid IS NOT NULL",
     ],
-  ])("an admin is not told while %s", async (_why, change) => {
+  ])("an owner is not told while %s", async (_why, change) => {
     const admin = await member("U0ADMIN");
     await client.query(change, [admin]);
     await note({ egress: SIGNALS_TOLD_AT });
@@ -255,7 +255,7 @@ describe("whether the message names the session", () => {
       .set({ createdByUserId: userId })
       .where(eq(sessions.id, world.sessionId));
 
-  test("one the workspace may open is named to each admin", async () => {
+  test("one the workspace may open is named to each owner", async () => {
     await member("U0ADMIN");
     expect((await bodies()).get("U0ADMIN")).toEqual({
       tells: "session.signals",
@@ -265,7 +265,7 @@ describe("whether the message names the session", () => {
     });
   });
 
-  test("one kept to a person is named to them alone, and another admin is told the same without it", async () => {
+  test("one kept to a person is named to them alone, and another owner is told the same without it", async () => {
     const holder = await member("U0HOLDER");
     await member("U0OTHER");
     await heldBy(holder);
@@ -277,7 +277,7 @@ describe("whether the message names the session", () => {
     expect(rest).toEqual({ tells: "session.signals", locale: "en" });
   });
 
-  test("one of another workspace is not opened by an admin of this one", async () => {
+  test("one of another workspace is not opened by an owner of this one", async () => {
     const userId = await member("U0ADMIN");
     const asked = {
       sessionId: world.sessionId,
@@ -314,7 +314,7 @@ describe("whether the message names the session", () => {
     await client.exec("SET session_replication_role = origin");
   };
 
-  test("one an admin hid is named to no one", async () => {
+  test("one an owner hid is named to no one", async () => {
     await member("U0ADMIN");
     await hide();
     expect((await bodies()).get("U0ADMIN")).not.toHaveProperty("session_id");
@@ -370,7 +370,7 @@ describe("whether the message names the session", () => {
     expect(await withoutClosedSession(db, other)).toBe(other);
   });
 
-  test("an admin Slack says is a guest is told without it", async () => {
+  test("an owner Slack says is a guest is told without it", async () => {
     await member("U0GUEST");
     await db.insert(slackPeopleKinds).values({
       installationId: world.installationId,
@@ -381,7 +381,7 @@ describe("whether the message names the session", () => {
     expect((await bodies()).get("U0GUEST")).not.toHaveProperty("session_id");
   });
 
-  test("an admin Slack has not said anything of yet is told without it, one with the workspace's admin role too, and with it once Slack says they are a member", async () => {
+  test("an owner Slack has not said anything of yet is told without it, one with the workspace's owner role too, and with it once Slack says they are a member", async () => {
     const roleHolder = await member("U0ROLE");
     await member("U0UNTOLD");
     await client.query(

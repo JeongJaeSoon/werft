@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 describe("에이전트 예산 탭", () => {
-  test("어드민은 손볼 것부터 선 표를 보고, 이름에서 그 에이전트의 예산 설정으로 간다", async () => {
+  test("오너는 손볼 것부터 선 표를 보고, 이름에서 그 에이전트의 예산 설정으로 간다", async () => {
     setSystemTime(NOW);
     const ok = row("문서 지기", 100, 40);
     renderAt("/operations/limits", {
@@ -340,7 +340,7 @@ describe("에이전트 예산 탭", () => {
     expect(cellsOf(await table())).toHaveLength(1);
   });
 
-  test("어드민이 아니면 비용 탭으로 가고 예산은 읽지도 않는다", async () => {
+  test("오너가 아니면 비용 탭으로 가고 예산은 읽지도 않는다", async () => {
     const { api, history } = renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });

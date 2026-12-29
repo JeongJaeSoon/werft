@@ -250,7 +250,7 @@ test("the primary owner is not told of their own hiding, and its person learns w
   expect(Asker).toMatchObject([["conversation_hidden_yours", { place: "dm" }]]);
 });
 
-test("the admin who hides and the primary owner are not told again for having spoken there", async () => {
+test("the owner who hides and the primary owner are not told again for having spoken there", async () => {
   const at = ts();
   await hidingThread(db, world, at, world.admin);
   const theirs = await hidingThread(
@@ -472,7 +472,7 @@ test("[보안] a notice names the agent to who may see it as it is sent, and to 
   });
 });
 
-test("a request is told to the admins once, and a refusal to who asked alone", async () => {
+test("a request is told to the owners once, and a refusal to who asked alone", async () => {
   const dm = await hidingDm(db, world);
   const request = await ask(dm.sessionId);
   await ask(dm.sessionId);
@@ -503,7 +503,7 @@ test("a request is told to the admins once, and a refusal to who asked alone", a
   });
 });
 
-/** What each admin's message still asks for is settled as, taken once each. */
+/** What each owner's message still asks for is settled as, taken once each. */
 const overs = async () => {
   const notices = createPostgresMemberNoticeStore(db);
   const all = [];
@@ -547,7 +547,7 @@ const settleAs = {
     ).toBe(true);
   },
 };
-/** A request sent to the admins as asked, and the id it has. */
+/** A request sent to the owners as asked, and the id it has. */
 const askSent = async (channelId?: string) => {
   const mine = await hidingThread(db, world, ts());
   const request = await ask(mine.sessionId);
@@ -560,7 +560,7 @@ const dueNow = () =>
     WHERE workspace_id = ${world.workspaceId}::uuid`);
 
 test.each(["hidden", "refused", "cancelled"] as const)(
-  "the message that asks an admin says so once the request is %s, and once only",
+  "the message that asks an owner says so once the request is %s, and once only",
   async (state) => {
     const requestId = await askSent();
     expect(await overs()).toEqual([]);
@@ -568,7 +568,7 @@ test.each(["hidden", "refused", "cancelled"] as const)(
     // What the settling itself told people is sent, and asks for nothing.
     await sendAsk();
     const taken = await overs();
-    // The admin and the primary owner, each in their own.
+    // The owner and the primary owner, each in their own.
     expect(taken).toHaveLength(2);
     for (const over of taken) {
       expect(over).toMatchObject({
@@ -610,7 +610,7 @@ test("a message a build before the column sent stays as it is", async () => {
   expect(await overs()).toEqual([]);
 });
 
-test("a request settled before its message goes out is not sent to the admins", async () => {
+test("a request settled before its message goes out is not sent to the owners", async () => {
   const mine = await hidingThread(db, world, ts());
   const request = await ask(mine.sessionId);
   await settleAs.cancelled(request?.id ?? "");
@@ -627,7 +627,7 @@ test("a request settled before its message goes out is not sent to the admins", 
 
 test("[보안] who may not settle a request any more is not told what became of it", async () => {
   const change = {
-    "no longer an admin": (id: string) =>
+    "no longer an owner": (id: string) =>
       db.execute(
         sql`UPDATE memberships SET role = 'member' WHERE user_id = ${id}::uuid`,
       ),

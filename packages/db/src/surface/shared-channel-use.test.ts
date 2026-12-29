@@ -212,7 +212,7 @@ describe("another organization comes to share a channel", () => {
       when,
       organizations,
     );
-  /** What an agent's admin turned on, a routine that is on, an open thread. */
+  /** What an agent's manager turned on, a routine that is on, an open thread. */
   const inUse = async () => {
     await setBinding({ sharedTools: true, sharedFiles: true });
     await db

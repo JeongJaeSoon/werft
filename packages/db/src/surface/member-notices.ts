@@ -424,7 +424,7 @@ export function createPostgresMemberNoticeStore(
                      EXISTS (
                        SELECT 1 FROM memberships m
                        WHERE m.workspace_id = n.workspace_id
-                         AND m.user_id = n.user_id AND m.role = 'admin') AS admin,
+                         AND m.user_id = n.user_id AND m.role = 'admin') AS owner,
                      ${memberNoticeRecipient}
               FROM slack_member_notices n
               JOIN workspaces w ON w.id = n.workspace_id
@@ -449,7 +449,7 @@ export function createPostgresMemberNoticeStore(
           }
           const skip =
             unreachable(row) ??
-            // For who is an admin as it is sent, not as it was queued.
+            // For who is an owner as it is sent, not as it was queued.
             (row.notice.kind === "admin_added" && !row.admin
               ? "not_an_admin"
               : null) ??

@@ -36,7 +36,7 @@ const pauseUser = alias(users, "pause_user");
 
 /**
  * Whom a routine's pause calls, by Slack user id: the one who made it and
- * every admin of its agent, its managing team's members among them, once
+ * every manager of its agent, its managing team's members among them, once
  * each. Only live members of the workspace with a Slack account linked, and
  * active, in the routine's Slack team; anyone else is left out.
  */

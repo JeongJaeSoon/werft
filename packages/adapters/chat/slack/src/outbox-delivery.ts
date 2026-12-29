@@ -682,7 +682,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // A card's text is its own, escaped and linked already.
     // A model notice links the session, where the fix is made; an approval
     // wait links it too, where the request is answered, and so does an agent
-    // admin's line, where the level it ran at is told.
+    // owner's line, where the level it ran at is told.
     const linkedSession =
       claim.kind === "agent_admin_dm"
         ? (claim.body.session_id ?? null)

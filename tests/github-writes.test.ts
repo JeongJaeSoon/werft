@@ -70,7 +70,7 @@ type Services = ReturnType<typeof services>;
 type Actor = Parameters<Services["work"]["dispatch"]>[0];
 type Call = (services: Services, actor: Actor) => Promise<unknown>;
 /**
- * `admin` is a workspace admin's act on a session they cannot speak to, so it
+ * `admin` is a workspace owner's act on a session they cannot speak to, so it
  * is judged by its own action and not as a session write.
  */
 type Method = { write: Call } | { read: Call } | { admin: Call };
@@ -417,7 +417,7 @@ describe("what a caller writes to GitHub", () => {
     }
   });
 
-  test("an admin's write is refused to anyone who is not an admin", async () => {
+  test("an owner's write is refused to anyone who is not an owner", async () => {
     for (const by of ["web", "key", "agent key"] as const) {
       const { actor, services: made } = person(by, {
         kind: "member",
@@ -432,7 +432,7 @@ describe("what a caller writes to GitHub", () => {
     }
   });
 
-  test("an admin's write asks of the admin what any write to GitHub asks", async () => {
+  test("an owner's write asks of the owner what any write to GitHub asks", async () => {
     const outside = { external: false, alone: false };
     for (const [who, expected] of [
       [{ ...outside, kind: "member" }, "went on"],

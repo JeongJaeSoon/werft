@@ -395,7 +395,7 @@ export const GITHUB_INSTALLATION_STATUS_VALUES = [
   "unknown",
 ] as const;
 
-/** What only admins read of an installation. */
+/** What only owners read of an installation. */
 export const githubInstallationDetailSchema = z
   .object({
     connection_id: z.string().min(1),

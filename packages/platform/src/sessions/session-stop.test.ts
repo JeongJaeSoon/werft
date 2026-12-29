@@ -207,7 +207,7 @@ describe("createSessionStop", () => {
     expect(asked).toEqual(["session.control"]);
   });
 
-  test("a caller an admin denied this is told apart from one who never could", async () => {
+  test("a caller an owner denied this is told apart from one who never could", async () => {
     const run = stopWith(
       {
         outcome: "cancelled",

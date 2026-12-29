@@ -83,7 +83,7 @@ beforeEach(async () => {
   world = await hidingWorld(db);
 });
 
-/** Hidden by `by`, the world's admin unless told. */
+/** Hidden by `by`, the world's owner unless told. */
 async function hide(
   ref: HidingRef,
   by: Caller = world.admin,
@@ -146,7 +146,7 @@ describe("what is hidden with a conversation", () => {
   });
 
   test.each(COPIED)(
-    "a copy %s is left out when the admin sees it, and one they do not see goes with the rest unsaid",
+    "a copy %s is left out when the owner sees it, and one they do not see goes with the rest unsaid",
     async (_, open) => {
       const mine = await hidingThread(db, world, thread());
       const seen = await open(db, world, mine.sessionId, world.admin);
@@ -202,7 +202,7 @@ describe("what is hidden with a conversation", () => {
       true,
       false,
     ]);
-    // An admin who sees that session brings it back.
+    // An owner who sees that session brings it back.
     expect(
       await store.restore({ ...actIn(world, world.admin), hiddenId }),
     ).toEqual({ outcome: "done" });
@@ -462,7 +462,7 @@ describe("what was still to run", () => {
 });
 
 describe("who finds what", () => {
-  test("a short id finds only what the admin sees; a hidden DM answers as nothing there", async () => {
+  test("a short id finds only what the owner sees; a hidden DM answers as nothing there", async () => {
     const dm = await hidingDm(db, world);
     const mine = await hidingThread(db, world, thread());
     const short = (id: string): HidingRef => ({
@@ -540,7 +540,7 @@ describe("who finds what", () => {
     ).toEqual({ outcome: "not_found" });
   });
 
-  test("an admin lists what they could see, and by id alone what they hid unseen; the primary owner all", async () => {
+  test("an owner lists what they could see, and by id alone what they hid unseen; the primary owner all", async () => {
     const mine = await hidingThread(db, world, thread());
     const [dm, others] = [await hidingDm(db, world), await hidingDm(db, world)];
     const seen = await hide(byId(mine.sessionId), world.primaryOwner);
@@ -669,7 +669,7 @@ describe("a request to hide", () => {
     expect(await store.requests(world.workspaceId)).toEqual([]);
   });
 
-  test("taken back by its thread, it leaves the admins' list; settled before, it says how, and another's is none", async () => {
+  test("taken back by its thread, it leaves the owners' list; settled before, it says how, and another's is none", async () => {
     const asked = async () => {
       const ts = thread();
       const mine = await hidingThread(db, world, ts);
@@ -907,7 +907,7 @@ describe("a request to hide", () => {
     expect(await ask(linked, world.member)).toEqual(byLink);
   });
 
-  test("an admin hides what was asked without seeing it, for the reason given; one refused can be asked again", async () => {
+  test("an owner hides what was asked without seeing it, for the reason given; one refused can be asked again", async () => {
     const [dm, other] = [await hidingDm(db, world), await hidingDm(db, world)];
     const asked = await ask(dm.topicId, world.member, "sensitive");
     const refused = await ask(other.sessionId, world.member);
@@ -937,7 +937,7 @@ describe("a request to hide", () => {
     });
 
     // Its person is told when, and that the primary owner brings it back; an
-    // admin who could not have seen it is told nothing by its id.
+    // owner who could not have seen it is told nothing by its id.
     const told = (who: Caller) => toldOf(who, dm.sessionId);
     expect(await told(world.member)).toEqual({
       mayAsk: false,

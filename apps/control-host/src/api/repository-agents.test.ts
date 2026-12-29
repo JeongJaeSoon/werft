@@ -54,7 +54,7 @@ beforeAll(async () => {
   await db.insert(schema.users).values({
     id: ADMIN,
     email: "admin@example.invalid",
-    displayName: "Admin",
+    displayName: "Owner",
   });
   await db
     .insert(schema.memberships)

@@ -176,7 +176,7 @@ export function createPostgresMentionTurnRetries(
   db: Database,
   secretKey: SecretBox,
   now?: () => Date,
-  /** For the link an admin's budget line carries; null, it goes without. */
+  /** For the link an owner's budget line carries; null, it goes without. */
   consoleOrigin: string | null = null,
 ): MentionTurnRetryStore &
   MentionTurnRetryRequests &
@@ -464,7 +464,7 @@ export function createPostgresMentionTurnRetries(
       const short =
         line === "budget" && turn.budget_short && !turn.unknown_price_too;
       const direct = turn.channel_id.startsWith("D");
-      // That its provider refused, or that an admin may be told, is the
+      // That its provider refused, or that an owner may be told, is the
       // company's alone to read: in a channel, said only if members alone read
       // it as the line is sent.
       const forMembers: SlackNoticeMessage | null =

@@ -179,7 +179,7 @@ const code = (json: unknown) => apiErrorResponseSchema.parse(json).error.code;
 const github = (id = AGENT) => `/v1/agents/${id}/github`;
 
 describe("the agent GitHub API", () => {
-  test("an admin reads the tab and its activity; an agent with no row starts from the first-save defaults", async () => {
+  test("an owner reads the tab and its activity; an agent with no row starts from the first-save defaults", async () => {
     const { call } = appWith();
     const admin = cookieFor("admin");
     const read = await call("GET", github(), { cookie: admin });
@@ -325,7 +325,7 @@ describe("the agent GitHub API", () => {
     });
     const put = `${github()}/settings`;
 
-    test("an admin saves and gets the revision back", async () => {
+    test("an owner saves and gets the revision back", async () => {
       const { call } = appWith();
       const saved = await call("PUT", put, {
         cookie: cookieFor("admin"),
@@ -440,7 +440,7 @@ describe("the agent GitHub API", () => {
       const ref = repositoryRefOf("sample-app");
       const on = { repository: { ref }, enabled: true };
 
-      test("an admin toggles by ref and gets the revision and the name back", async () => {
+      test("an owner toggles by ref and gets the revision and the name back", async () => {
         const { call } = appWith();
         const saved = await call("PUT", toggle, {
           cookie: cookieFor("admin"),

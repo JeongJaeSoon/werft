@@ -375,7 +375,7 @@ describe("topic turn fragments", () => {
     expect(goals).toEqual(["first goal"]);
   });
 
-  test("a turn whose source is deleted, one past its source list, one with no answer, and one an admin deleted are not read", async () => {
+  test("a turn whose source is deleted, one past its source list, one with no answer, and one an owner deleted are not read", async () => {
     const read = ts();
     await answered({ answer: "from a deleted message", read });
     const elsewhere = ts();

@@ -250,7 +250,7 @@ export function registerLinkedAccountRoutes(
     const caller = context.get("caller");
     const { slackInstalled, ...page } =
       await deps.service.listLinkedAccounts(caller);
-    // Names the services only: what they are set up with is for admins.
+    // Names the services only: what they are set up with is for owners.
     const linkable: LinkedAccountProvider[] = [];
     if (deps.slack !== null && slackInstalled) linkable.push("slack");
     if (await findGitHubClient(caller.ownerId)) linkable.push("github");

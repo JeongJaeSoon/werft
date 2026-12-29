@@ -98,7 +98,7 @@ function itemOf(row: FollowUpListed): FollowUpItem {
 
 /**
  * The follow-ups an agent's turns set, from the console. Whoever sees the
- * agent, its admins alike, reads and counts those in the conversations
+ * agent, its owners alike, reads and counts those in the conversations
  * conversation.view gives them. Cancelling is for those with
  * `routine.manage` on the agent and for the person who asked; one the list
  * would not show them is 404 to them. Who asked need not see the agent, which

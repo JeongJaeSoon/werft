@@ -113,7 +113,7 @@ const REFUSED: Record<WaitArmRefusal, string> = {
   no_person:
     "no person asked for this turn, so there would be no one to tell how it ended. A wait starts only in a turn a person or a routine asked for.",
   no_budget:
-    "this agent has no monthly budget, or a budget of 0, and work it goes on with by itself is paid from that budget. Tell the person: an admin can set the agent's budget in the Werft console, and then they can ask again.",
+    "this agent has no monthly budget, or a budget of 0, and work it goes on with by itself is paid from that budget. Tell the person: an owner can set the agent's budget in the Werft console, and then they can ask again.",
   turned_off:
     "a person turned off the wait that started this turn. Finish what you can now, and do not wait again unless a person asks.",
   restarted:
@@ -131,9 +131,9 @@ const GITHUB_REFUSED: Partial<Record<GitHubRefusal, string>> = {
   repository_none:
     "this session has no repository of its own. Name one in `repository`.",
   feature_off:
-    'reading CI is off for this agent. A workspace admin turns on "Edit workflow files and see CI results" in the agent\'s GitHub settings.',
+    'reading CI is off for this agent. A workspace owner turns on "Edit workflow files and see CI results" in the agent\'s GitHub settings.',
   over_workspace_ceiling:
-    "the workspace's GitHub settings do not allow this read for any agent. Only a workspace admin can change them.",
+    "the workspace's GitHub settings do not allow this read for any agent. Only a workspace owner can change them.",
 };
 
 /** What a failed read is told as, or null for a fault of ours. */

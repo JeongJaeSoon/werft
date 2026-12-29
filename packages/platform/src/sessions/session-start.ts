@@ -263,7 +263,7 @@ export function sessionStart(
       // Judged here but refused by the acceptance, after it finds no earlier
       // acceptance of this key: a retry of a session made before the agent
       // was paused still gets its original answer. A preview runs a release
-      // its admin has not activated yet.
+      // its manager has not activated yet.
       const judged = deps.releases
         ? await deps.releases.notRunnableReason(actor.ownerId, release)
         : null;

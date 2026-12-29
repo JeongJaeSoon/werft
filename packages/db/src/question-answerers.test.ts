@@ -114,7 +114,7 @@ describe("a question whose answerer must have asked for all of the work", () => 
     );
   });
 
-  test("is not by one who did not ask, an admin too, judged before the write and in it, on record", async () => {
+  test("is not by one who did not ask, an owner too, judged before the write and in it, on record", async () => {
     const at = await askingSession(db, world, asker, QUESTION);
     await seenBy(db, at.sessionId, by);
     expect(await answer(at)).toBe("FORBIDDEN:role");

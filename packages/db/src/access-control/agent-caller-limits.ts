@@ -57,7 +57,7 @@ import { lockAgentUsageForWrite, lockEditRight } from "../usage/index.ts";
 import { recordDecisionIn } from "./authz-decisions.ts";
 
 // An edit takes rows in the order of agent-usage.ts: user → membership →
-// agent → agent_usage → admin rows → teams (id order) → relation rows → the
+// agent → agent_usage → manager rows → teams (id order) → relation rows → the
 // actor's member rows. Whoever writes this agent's rules holds its
 // agent_usage row (this edit, a team's archive), so the rules need no lock of
 // their own. The v1 API never sees a `user` rule, and an edit leaves those rows

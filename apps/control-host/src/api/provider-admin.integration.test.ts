@@ -76,7 +76,7 @@ const alice: MockOidcClaims = {
 };
 
 /**
- * The admin's way through the settings, start to end, against the routes
+ * The owner's way through the settings, start to end, against the routes
  * the server registers: make a provider, fill it in, test it, turn it on,
  * replace its secret, turn it off, delete it. The tests run in order and
  * each leaves the provider where the next one picks it up.
@@ -132,7 +132,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
     };
   };
   const path = (suffix = "") => `${BASE}/${provider.id}${suffix}`;
-  /** A test sign-in from the admin's session, through to its answer. */
+  /** A test sign-in from the owner's session, through to its answer. */
   const runTest = async (claims: MockOidcClaims = alice, session = owner) => {
     const started = await send("POST", path("/test/start"), { cookie: owner });
     expect(started.status).toBe(200);
@@ -382,7 +382,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
     ).toBe("not_tested");
   });
 
-  test("a test whose admin is demoted while it is at the provider is refused and unlocks nothing", async () => {
+  test("a test whose owner is demoted while it is at the provider is refused and unlocks nothing", async () => {
     const started = await send("POST", path("/test/start"), { cookie: owner });
     expect(started.status).toBe(200);
     const flowCookie = cookieOf(started, LOGIN_FLOW_COOKIE_NAME);
@@ -390,7 +390,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
       await started.json(),
     );
     const back = await idp.authorize(authorization_url, alice);
-    // A second admin, so the workspace keeps a live admin while this one is
+    // A second owner, so the workspace keeps a live owner while this one is
     // demoted.
     const keeperId = crypto.randomUUID();
     await db.insert(users).values({
@@ -550,7 +550,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
     expect(member).not.toBe("");
   });
 
-  test("someone who is not an admin is refused by every route", async () => {
+  test("someone who is not an owner is refused by every route", async () => {
     const attempts: Array<[string, string, unknown?]> = [
       ["GET", BASE],
       ["POST", `${BASE}/discover`, { issuer: idp.issuer }],
@@ -716,7 +716,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
     );
   });
 
-  test("every change left a receipt, in order, by the admin, with no secret in it", async () => {
+  test("every change left a receipt, in order, by the owner, with no secret in it", async () => {
     const rows = await db
       .select()
       .from(receipts)
