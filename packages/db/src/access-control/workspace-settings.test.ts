@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import type {
+  ChannelReadingRequest,
+  SharedChannelsRequest,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -73,9 +77,9 @@ test("the Slack guest setting reads as off whatever is stored, and turning it of
   expect(await stored(never)).toEqual({ audit_retention_days: 45 });
 });
 
-test("only an active owner sets how Slack channels are read, beside the other settings, with the values before and after", async () => {
+test("only an active owner sets how Slack channels are read, each value on its own, with what changed before and after", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
-  const set = (actorUserId: string, days: number, posts: number) =>
+  const set = (actorUserId: string, change: ChannelReadingRequest) =>
     createPostgresChannelReadingSetting(db).setChannelReading({
       workspaceId,
       actorUserId,
@@ -89,11 +93,7 @@ test("only an active owner sets how Slack channels are read, beside the other se
           apiKeyId: null,
         },
       },
-      setting: {
-        channel_history_days: days,
-        channel_history_posts: posts,
-        channel_search: false,
-      },
+      change,
     });
   const stored = async () =>
     (
@@ -103,39 +103,51 @@ test("only an active owner sets how Slack channels are read, beside the other se
         .where(eq(workspaces.id, workspaceId))
     )[0]?.settings;
 
-  expect(await set(await joined(workspaceId, "member"), 14, 20)).toBeNull();
-  expect(await stored()).toEqual({ slack_guest_enabled: true });
-  const admin = await joined(workspaceId, "owner");
-  const receiptId = await set(admin, 14, 20);
-  expect(await stored()).toEqual({
-    slack_guest_enabled: true,
+  const all = {
     channel_history_days: 14,
-    channel_history_posts: 20,
+    channel_history_posts: 50,
     channel_search: false,
+  };
+  expect(await set(await joined(workspaceId, "member"), all)).toBeNull();
+  expect(await stored()).toEqual({ slack_guest_enabled: true });
+  const first = await set(await joined(workspaceId, "owner"), all);
+  expect(first?.setting).toEqual(all);
+  const second = await set(await joined(workspaceId, "owner"), {
+    channel_history_posts: 20,
   });
+  const after = { ...all, channel_history_posts: 20 };
+  expect(second?.setting).toEqual(after);
+  expect(await stored()).toEqual({ slack_guest_enabled: true, ...after });
   expect(
     await db
       .select({ id: receipts.id, result: receipts.result })
       .from(receipts)
-      .where(eq(receipts.operation, "set_channel_reading")),
+      .where(eq(receipts.operation, "set_channel_reading"))
+      .orderBy(receipts.createdAt),
   ).toEqual([
     {
-      id: receiptId as string,
+      id: first?.receiptId as string,
+      // The posts were sent as they already were.
       result: {
         channel_history_days_before: 7,
         channel_history_days_after: 14,
-        channel_history_posts_before: 50,
-        channel_history_posts_after: 20,
         channel_search_before: true,
         channel_search_after: false,
+      },
+    },
+    {
+      id: second?.receiptId as string,
+      result: {
+        channel_history_posts_before: 50,
+        channel_history_posts_after: 20,
       },
     },
   ]);
 });
 
-test("only an active owner sets what channels shared with another organization may do, with the values before and after", async () => {
+test("only an active owner sets what channels shared with another organization may do, each switch on its own, with what changed before and after", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
-  const set = (actorUserId: string) =>
+  const set = (actorUserId: string, change: SharedChannelsRequest) =>
     createPostgresSharedChannelsSetting(db).setSharedChannels({
       workspaceId,
       actorUserId,
@@ -149,11 +161,7 @@ test("only an active owner sets what channels shared with another organization m
           apiKeyId: null,
         },
       },
-      setting: {
-        shared_channel_calls: true,
-        shared_channel_tools: true,
-        shared_channel_files: false,
-      },
+      change,
     });
   const stored = async () =>
     (
@@ -163,31 +171,43 @@ test("only an active owner sets what channels shared with another organization m
         .where(eq(workspaces.id, workspaceId))
     )[0]?.settings;
 
-  expect(await set(await joined(workspaceId, "member"))).toBeNull();
-  expect(await set(await joined(workspaceId, "owner", true))).toBeNull();
+  const tools = { shared_channel_tools: true };
+  expect(await set(await joined(workspaceId, "member"), tools)).toBeNull();
+  expect(await set(await joined(workspaceId, "owner", true), tools)).toBeNull();
   expect(await stored()).toEqual({ slack_guest_enabled: true });
-  const receiptId = await set(await joined(workspaceId, "owner"));
-  expect(await stored()).toEqual({
-    slack_guest_enabled: true,
-    shared_channel_calls: true,
+  const first = await set(await joined(workspaceId, "owner"), tools);
+  const second = await set(await joined(workspaceId, "owner"), {
+    shared_channel_calls: false,
+  });
+  expect(second?.setting).toEqual({
+    shared_channel_calls: false,
     shared_channel_tools: true,
     shared_channel_files: false,
+  });
+  expect(await stored()).toEqual({
+    slack_guest_enabled: true,
+    shared_channel_calls: false,
+    shared_channel_tools: true,
   });
   expect(
     await db
       .select({ id: receipts.id, result: receipts.result })
       .from(receipts)
-      .where(eq(receipts.operation, "set_shared_channels")),
+      .where(eq(receipts.operation, "set_shared_channels"))
+      .orderBy(receipts.createdAt),
   ).toEqual([
     {
-      id: receiptId as string,
+      id: first?.receiptId as string,
       result: {
-        shared_channel_calls_before: true,
-        shared_channel_calls_after: true,
         shared_channel_tools_before: false,
         shared_channel_tools_after: true,
-        shared_channel_files_before: false,
-        shared_channel_files_after: false,
+      },
+    },
+    {
+      id: second?.receiptId as string,
+      result: {
+        shared_channel_calls_before: true,
+        shared_channel_calls_after: false,
       },
     },
   ]);
