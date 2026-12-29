@@ -1,0 +1,10 @@
+### docker セッション用の既定のイメージをなくすリリース [#docker-세션-자리의-기본-이미지를-빼는-릴리스]
+
+作業が必要なのは、`worker.vm.docker.enabled: true` にして `worker.vm.docker.image` を書いていない設置だけです。docker セッションを起動できるようになるまで、chart は既定のイメージを置きません。そのまま上げると、`helm upgrade` は理由とすることを示し、クラスターを変える前に止まります。
+
+上げる前に、values で次のどちらかを行います。
+
+- **無効にする**（推奨）: `worker.vm.docker.enabled: false`。docker セッションを起動する機能はまだないため、セッションの動きは変わりません。使っていた専用の namespace は拒否ルールとともに残り、`docker` コンテナのある Pod をすべて拒否するようになります。
+- **イメージを書く**: `worker.vm.docker.image` に `docker:<版>-dind` イメージを digest で固定して書きます。そのイメージの脆弱性検査とバージョンの更新は運用者が行います。
+
+有効にしたことのない設置と、すでにイメージを書いている設置は、作業はありません。`vPREVIOUS` に戻せます。設定の詳細は [docker セッションの場所](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)にあります。

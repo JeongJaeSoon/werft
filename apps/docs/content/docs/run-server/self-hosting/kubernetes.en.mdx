@@ -409,7 +409,10 @@ worker:
     runtimeClassName: kata-qemu
     docker:
       enabled: true
+      image: registry.example.com/docker@sha256:<digest>
 ```
+
+Until docker sessions can be launched, the chart brings no default image. To turn this on, name a `docker:<version>-dind` image by digest in `worker.vm.docker.image`. Without one, the upgrade stops before it changes the cluster. Scanning that image for vulnerabilities and moving it to a new version are up to you.
 
 When on, the chart creates the following.
 
@@ -432,8 +435,8 @@ When on, the chart creates the following.
   - A Pod whose init containers are not `docker-disk` alone, or whose `docker-disk` runs another image than the worker container, another command or args than the scheduler's, wider rights than the worker container, env beyond the docker disk size or a mount other than the docker disk at `/disk`, or is a sidecar
 
   The worker namespace's policy refuses every privileged container. On an older install whose workers run in the release namespace, and while the worker namespace moves out of the release namespace to a new one, this rule holds worker-labelled Pods only, in the new namespace too.
-- **Start script ConfigMap**: the `docker` container runs the chart file `files/docker-start.sh` on the official `docker:<version>-dind` image the chart pins by digest. If the script sees a host device or no VM, it stops without starting dockerd. The chart creates the script as an immutable ConfigMap in the dedicated namespace, with a hash of its content in the name. A changed script changes the name and the refusal rules, so running docker Pods are replaced. The scheduler's Role has no ConfigMap permission.
-- **Closed networks**: in `worker.vm.docker.image`, change only the registry and keep the digest. A tool that copies the manifest as it is, such as `crane copy`, keeps the digest on the mirror. Werft scans the pinned image for vulnerabilities daily, and changes the tag and the digest together when it moves to a new version.
+- **Start script ConfigMap**: the `docker` container runs the chart file `files/docker-start.sh` on `worker.vm.docker.image`. If the script sees a host device or no VM, it stops without starting dockerd. The chart creates the script as an immutable ConfigMap in the dedicated namespace, with a hash of its content in the name. A changed script changes the name and the refusal rules, so running docker Pods are replaced. The scheduler's Role has no ConfigMap permission.
+- **Closed networks**: name a registry the nodes can reach in `worker.vm.docker.image`. A tool that copies the manifest as it is, such as `crane copy`, keeps the digest on the mirror.
 
 You need three things.
 
@@ -453,11 +456,11 @@ The chart refuses to render in these cases.
 - `networkPolicy.enabled` is false.
 - Kubernetes is older than 1.30.
 - The docker namespace's name is the release namespace's or a worker namespace's.
-- `worker.vm.docker.image` does not name an image by digest.
+- `worker.vm.docker.image` is empty or does not name an image by digest.
 - `worker.vm.docker.enabled` is not `true` or `false` (the text `"true"` is refused too).
 - The cluster can be read and has no such RuntimeClass.
 
-If you turn it off or rename its namespace, the namespace no longer used is labelled restricted and stays under the refusal rules. The namespace, the rules and their bindings stay after a further upgrade with no worker or workspace left there, and after uninstall: all three carry `helm.sh/resource-policy: keep`, so Helm does not delete them. To remove them all, delete the namespace first, then the rules. An install that cannot read the cluster, such as `helm template`, does not know the old name, so empty that namespace and delete it before turning docker off or renaming it.
+If you turn it off or rename its namespace, the namespace no longer used is labelled restricted and stays under the refusal rules. The rules there refuse every Pod with a `docker` container, whatever its image, so `worker.vm.docker.image` can be empty once docker is off. The namespace, the rules and their bindings stay after a further upgrade with no worker or workspace left there, and after uninstall: all three carry `helm.sh/resource-policy: keep`, so Helm does not delete them. To remove them all, delete the namespace first, then the rules. An install that cannot read the cluster, such as `helm template`, does not know the old name, so empty that namespace and delete it before turning docker off or renaming it.
 
 #### Isolation check for docker sessions [#docker-gate]
 
