@@ -529,6 +529,11 @@ describe("a session that attached repositories while it ran", () => {
     await commit(workspace, { "more.txt": "after the fork\n" });
     const kept = await worker.save();
     expect(kept.manifest.workspace.remoteBase).toBeUndefined();
+    // The claim names the tip by now.
+    const { worker: second } = await next(kept);
+    await commit(workspace, { "more.txt": "by the second worker\n" });
+    const still = await second.save();
+    expect(still.manifest.workspace.remoteBase).toBeUndefined();
 
     const settings = { maxBundleBytes: HISTORY / 4 };
     const { worker: limited } = await next(fork, settings);
@@ -546,6 +551,24 @@ describe("a session that attached repositories while it ran", () => {
     await rewriteRepository("app");
     const { plan } = await next(left, settings);
     expect(plan.replacedBase?.lost?.branches).toEqual(["main"]);
+  });
+
+  test("stores what it was given once the remote no longer has it", async () => {
+    const whole = await session(
+      async (worker) => {
+        await worker.attach("app");
+        await workOn("app");
+      },
+      { light: false },
+    );
+    const before = await subjects("app-work");
+    await rewriteRepository("app");
+    const { worker } = await next(forkOf(whole));
+
+    const { plan } = await next(await worker.save());
+
+    expect(plan.replacedBase).toBeUndefined();
+    expect(await subjects("app-work")).toEqual(before);
   });
 
   test.each<[string, () => Promise<Saved>]>([
