@@ -44,3 +44,19 @@ for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
 done
 helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
 ```
+
+**If you rolled back with `--wait` on an installation with `api.autoscaling` on and it failed after 10 minutes,** continue as follows. The SQL has already run, so do not repeat the backup or the SQL. With `slack.enabled: false`, leave slack out of `rollout status` here as well.
+
+- Run `helm rollback` once more. Starting api alone gets the earlier release running, but the history keeps the rollback as `failed` and the new release as `deployed`, so when you upgrade again `deployed_values` reads the values of the new release. After the second run the last line of the history is `deployed`, with the release you went back to.
+- Before the second `helm rollback`, do not wait for the runtime with `rollout status`. The 10 minutes have already passed, so it ends at once with `exceeded its progress deadline`. Look at the `READY` count.
+- We have not tried running the second `helm rollback` before the runtime is ready. Do not skip the line that waits.
+
+```bash
+kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
+kubectl -n werft get deploy werft-api werft-conversation-runtime   # repeat until READY is full (about a minute for the runtime)
+helm -n werft rollback werft <revision>                            # the same revision as the first time, without --wait
+for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
+  kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s
+done
+helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
+```

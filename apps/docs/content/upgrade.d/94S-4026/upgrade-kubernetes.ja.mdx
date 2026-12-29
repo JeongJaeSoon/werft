@@ -44,3 +44,19 @@ for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
 done
 helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
 ```
+
+**`api.autoscaling` を有効にした環境で `--wait` を付けて戻し、10 分後に失敗した場合は**、次のように続けます。SQL は完了しているため、バックアップと SQL はもう実行しません。`slack.enabled: false` の環境では、ここの `rollout status` からも slack を除きます。
+
+- `helm rollback` をもう一度実行します。api を起動するだけでも前の版は動きますが、履歴には戻しが `failed`、新しい版が `deployed` として残り、もう一度上げるときに `deployed_values` が新しい版の値を読みます。もう一度実行すると、履歴の最後が `deployed` で戻った版になります。
+- 2 回目の `helm rollback` の前に、runtime を `rollout status` で待ちません。10 分はすでに過ぎているため、`exceeded its progress deadline` ですぐに終わります。`READY` の数で確認します。
+- runtime の準備ができる前に 2 回目の `helm rollback` を実行することは試していません。待つ行を省きません。
+
+```bash
+kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
+kubectl -n werft get deploy werft-api werft-conversation-runtime   # repeat until READY is full (about a minute for the runtime)
+helm -n werft rollback werft <revision>                            # the same revision as the first time, without --wait
+for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
+  kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s
+done
+helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
+```

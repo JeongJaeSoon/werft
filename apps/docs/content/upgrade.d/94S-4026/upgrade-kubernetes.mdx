@@ -44,3 +44,19 @@ for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
 done
 helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
 ```
+
+**`api.autoscaling`을 켠 설치에서 `--wait`를 붙여 되돌려 10분 뒤 실패했으면** 아래로 이어 간다. SQL은 이미 끝났으니 백업과 SQL은 다시 하지 않는다. `slack.enabled: false`인 설치는 여기의 `rollout status`에서도 slack을 뺀다.
+
+- `helm rollback`을 한 번 더 한다. api만 띄워도 앞선 판은 돌지만, 이력에는 되돌리기가 `failed`, 새 판이 `deployed`로 남아 다시 올릴 때 `deployed_values`가 새 판의 값을 읽는다. 한 번 더 하면 이력의 마지막이 `deployed`이고 되돌아간 판이 된다.
+- 두 번째 `helm rollback` 전에는 runtime을 `rollout status`로 기다리지 않는다. 10분이 이미 지나 있어 `exceeded its progress deadline`으로 바로 끝난다. `READY` 수로 본다.
+- runtime이 준비되기 전에 두 번째 `helm rollback`을 하는 것은 해 보지 않았다. 기다리는 줄을 빼지 않는다.
+
+```bash
+kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
+kubectl -n werft get deploy werft-api werft-conversation-runtime   # repeat until READY is full (about a minute for the runtime)
+helm -n werft rollback werft <revision>                            # the same revision as the first time, without --wait
+for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
+  kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s
+done
+helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
+```
