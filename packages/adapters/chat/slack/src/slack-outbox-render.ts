@@ -210,7 +210,9 @@ export function slackOutboxText(
     // A cut can open a code fence whose close fell away, and Slack shows an
     // unclosed fence as plain text: what it held must be escaped too.
     piece = escaped(text.slice(0, cut));
-    cut -= piece.length - room;
+    // Down to none of it, where its last lines leave the body no room.
+    if (cut <= 0) return `${said.trimStart()}${after}`;
+    cut = Math.max(0, cut - (piece.length - room));
   }
   return `${piece}…${said}${after}`;
 }

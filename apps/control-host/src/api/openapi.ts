@@ -256,6 +256,7 @@ import {
   listAgentBudgetsResponseSchema,
   listAgentEgressAllowRequestsQuerySchema,
   listAgentEgressAllowRequestsResponseSchema,
+  listAgentEgressLogQuerySchema,
   listAgentGitHubRepositoriesResponseSchema,
   listAgentIdentitiesResponseSchema,
   listAgentsQuerySchema,
@@ -290,6 +291,7 @@ import {
   listEgressAllowRequestsResponseSchema,
   listEgressDenialSummariesQuerySchema,
   listEgressDenialSummariesResponseSchema,
+  listEgressLogResponseSchema,
   listEgressRequestsQuerySchema,
   listEgressRequestsResponseSchema,
   listFrozenSessionsResponseSchema,
@@ -350,6 +352,7 @@ import {
   listTurnToolCallsResponseSchema,
   listUsableAgentsQuerySchema,
   listUsableAgentsResponseSchema,
+  listWorkspaceEgressLogQuerySchema,
   listWorkspaceSlackAppsResponseSchema,
   loginMethodsResponseSchema,
   loginProviderParamsSchema,
@@ -805,6 +808,8 @@ const requestComponents = {
   ListLaunchRecordsResponse: listLaunchRecordsResponseSchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
+  ListAgentEgressLogQuery: listAgentEgressLogQuerySchema,
+  ListWorkspaceEgressLogQuery: listWorkspaceEgressLogQuerySchema,
   ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
   ListAgentEgressAllowRequestsQuery: listAgentEgressAllowRequestsQuerySchema,
   ListDmMessagesQuery: listDmMessagesQuerySchema,
@@ -1076,6 +1081,7 @@ const responseComponents = {
   ListEgressRequestsResponse: listEgressRequestsResponseSchema,
   ListSessionEgressDenialsResponse: listSessionEgressDenialsResponseSchema,
   ListEgressDenialSummariesResponse: listEgressDenialSummariesResponseSchema,
+  ListEgressLogResponse: listEgressLogResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
   ListSessionAchievementsResponse: listSessionAchievementsResponseSchema,
   RejudgeSessionResponse: rejudgeSessionResponseSchema,
@@ -2031,14 +2037,61 @@ const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   host: "api.example.com",
   port: 443,
-  first_denied_at: "2026-12-08T09:12:44.000Z",
-  last_denied_at: "2026-12-11T02:40:05.000Z",
+  first_denied_on: "2026-12-08",
+  last_denied_on: "2026-12-11",
   denied_turns: 3,
   reasons: ["method"],
   last_reason: "method",
   methods: ["POST"],
   hints: ["git_fetch"],
 };
+const EXAMPLE_EGRESS_LOG = [
+  {
+    result: "reached",
+    agent_id: EXAMPLE_AGENT_ID,
+    agent_name: "Release helper",
+    host: "github.com",
+    port: 443,
+    first_on: "2026-12-08",
+    last_on: "2026-12-11",
+    turns: 12,
+    sessions: [
+      {
+        id: EXAMPLE_SESSION_ID,
+        title: "Draft the release notes",
+        last_at: "2026-12-11T02:40:05.000Z",
+      },
+    ],
+    route: "repository",
+    route_ref: "sample-app",
+    network: "public",
+    allowed_by: [],
+    requests: 48,
+    bytes_sent: 61_440,
+    bytes_received: 5_242_880,
+  },
+  {
+    result: "denied",
+    agent_id: EXAMPLE_AGENT_ID,
+    agent_name: "Release helper",
+    host: "api.example.com",
+    port: 443,
+    first_on: "2026-12-08",
+    last_on: "2026-12-10",
+    reasons: ["method"],
+    last_reason: "method",
+    methods: ["POST"],
+    hints: [],
+    blocked: false,
+    allowed: false,
+    secret_levels: [],
+    request: null,
+    notice: null,
+    action: "allow",
+  },
+];
+const EGRESS_LOG_LINES =
+  "The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later (a turn that went on past midnight counts whole, so its line can begin on the day before), `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice` and for an agent that is archived or deleted.";
 const EXAMPLE_EGRESS_DESTINATION_ID = "3e7b1c90-4d2a-4f6e-9a58-c0d1e2f3a4b5";
 const EXAMPLE_EGRESS_DESTINATION = {
   id: EXAMPLE_EGRESS_DESTINATION_ID,
@@ -2080,8 +2133,8 @@ const EXAMPLE_EGRESS_ALLOW_REQUEST = {
       agent_id: EXAMPLE_AGENT_ID,
       requested_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
       note: "The release notes fetch needs it",
-      first_denied_at: "2026-12-08T09:12:44.000Z",
-      last_denied_at: "2026-12-11T02:40:05.000Z",
+      first_denied_on: "2026-12-08",
+      last_denied_on: "2026-12-11",
       recorded_denied_turns: 3,
       denied_methods: ["POST"],
       requested_at: "2026-12-11T03:00:00.000Z",
@@ -2097,7 +2150,7 @@ const EXAMPLE_EGRESS_ALLOW_REQUEST = {
 const EGRESS_ALLOW_REQUEST_PAGE =
   "The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
 const EGRESS_RECORDED_DENIED_TURNS =
-  "Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept.";
+  "Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_on` and `last_denied_on` (UTC dates) and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. It counts only sessions the caller may view whose refusals are still kept, and is left out when there are none. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. An agent's manager reads the dates, turns and methods only since the agent's present managing team came to it, each left out when none is kept.";
 const EXAMPLE_SKILL_REPOSITORY_ID = "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79";
 const EXAMPLE_SKILL_REPOSITORY = {
   id: EXAMPLE_SKILL_REPOSITORY_ID,
@@ -10185,7 +10238,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listWorkspaceEgressAccesses",
     tag: "Workspace settings",
     summary: "Network access: the addresses the workspace's sessions reached",
-    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_on\` and \`last_on\` (the UTC dates it was first and last reached), \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest date first, then by host and port. ${EGRESS_ACCESS_ROUTES_NOTE} Owners (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_on\` and \`last_on\` (the UTC dates it was first and last reached), \`turns\` (the turns that reached it, of the sessions the caller may view; a way out outside a turn counts none, and it is left out when they may view no session) and the \`connections\` and byte totals. The latest date first, then by host and port. ${EGRESS_ACCESS_ROUTES_NOTE} Owners (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: "ListEgressAccessesQuery",
     success: {
@@ -10275,11 +10328,47 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/workspace/egress-log",
+    operationId: "listWorkspaceEgressLog",
+    tag: "Workspace settings",
+    summary:
+      "Network access: the addresses the workspace's sessions reached and were refused",
+    description: `What the workspace's sessions reached outside and were refused, in one list, a line per agent, address and way out. ${EGRESS_LOG_LINES} \`agent_id\` keeps one agent's lines; an id that is no agent of this workspace, or a deleted one, is 404. Owners (\`egress_access.read\` and \`egress_denial.read\` on the workspace; with \`result\`, the one it asks for); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListWorkspaceEgressLogQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressLogResponse",
+      description: "A page of the workspace's access log.",
+      example: { items: EXAMPLE_EGRESS_LOG, next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-log",
+    operationId: "listAgentEgressLog",
+    tag: "Agents",
+    summary:
+      "Network access: the addresses the agent's sessions reached and were refused",
+    description: `The agent's lines, as GET /v1/workspace/egress-log lists them. ${EGRESS_LOG_LINES} ${SINCE_PRESENT_TEAM} Owners, the agent's managers and its teams' members (\`egress_access.read\` and \`egress_denial.read\` on the agent; with \`result\`, the one it asks for); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListAgentEgressLogQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressLogResponse",
+      description: "A page of the agent's access log.",
+      example: { items: EXAMPLE_EGRESS_LOG, next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
     path: "/v1/workspace/egress-denials",
     operationId: "listWorkspaceEgressDenials",
     tag: "Workspace settings",
     summary: "Network access: the destinations the egress proxy refused",
-    description: `The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: \`agent_id\` (null for sessions without an agent), \`first_denied_at\`, \`last_denied_at\` and \`denied_turns\`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so \`denied_turns\` and \`last_denied_at\` go by what was recorded). ${EGRESS_DENIAL_LINES} Owners (\`egress_denial.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    description: `The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: \`agent_id\` (null for sessions without an agent), \`first_denied_on\` and \`last_denied_on\` (the UTC dates it was first and last refused) and \`denied_turns\`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so \`denied_turns\` and \`last_denied_on\` go by what was recorded). \`denied_turns\` counts only sessions the caller may view, and is left out when they may view none. ${EGRESS_DENIAL_LINES} Owners (\`egress_denial.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: "ListEgressDenialSummariesQuery",
     success: {

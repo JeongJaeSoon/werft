@@ -179,6 +179,9 @@ export type AcceptSessionInput = {
   // The chat thread's link the session is made for. Gone, no session is made
   // (`conflict`): its reservation was given up on.
   threadLinkId?: string;
+  // The conversation turn whose spawn_task the session is made for. Ended with
+  // no session, or stopped, no session is made (`conflict`).
+  taskTurnId?: ConversationTurnId;
   // The question about a person's own account whose answer opens the session:
   // it is theirs alone, attached to the thread they were asked in, in the
   // same transaction.

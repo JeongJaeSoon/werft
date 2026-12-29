@@ -8,7 +8,10 @@ import {
 import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
-import { pickBrowserPath } from "../../scripts/verify/browser-path.mjs";
+import {
+  egoServerName,
+  pickBrowserPath,
+} from "../../scripts/verify/browser-path.mjs";
 
 /**
  * The built console (apps/web/dist, `vite build`) in a real browser against
@@ -63,6 +66,7 @@ export async function startConsole(
     process.env.WEB_E2E_BROWSER || pickBrowserPath(undefined);
   const browser = await chromium.launch({
     ...(executablePath ? { executablePath } : {}),
+    args: [egoServerName()],
     headless: true,
   });
   return {

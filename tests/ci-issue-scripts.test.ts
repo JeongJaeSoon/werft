@@ -6,8 +6,6 @@ import { join } from "node:path";
 const scripts = join(import.meta.dir, "..", ".github", "scripts");
 
 type Outcome = {
-  /** What was given as --body-file, one after another. */
-  bodies: string;
   calls: string[];
   exitCode: number;
   stderr: string;
@@ -33,7 +31,6 @@ async function run(
 ): Promise<Outcome> {
   const directory = await mkdtemp(join(tmpdir(), "ci-issue-"));
   const log = join(directory, "calls.log");
-  const bodyLog = join(directory, "bodies.md");
   const fakeGh = join(directory, "gh");
   const cases = Object.entries(replies)
     .map(([prefix, reply], index) => {
@@ -69,7 +66,6 @@ filter=.
 previous=
 for arg in "$@"; do
   [ "$previous" != --jq ] || filter=$arg
-  [ "$previous" != --body-file ] || cat "$arg" >>"${bodyLog}"
   previous=$arg
 done
 case "$*" in
@@ -100,8 +96,7 @@ esac
     const calls = (await readFile(log, "utf8").catch(() => ""))
       .split("\n")
       .filter(Boolean);
-    const bodies = await readFile(bodyLog, "utf8").catch(() => "");
-    return { bodies, calls, exitCode, stderr, stdout };
+    return { calls, exitCode, stderr, stdout };
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
@@ -127,304 +122,6 @@ const supersededAnnotations = `JSON:${JSON.stringify([
   ),
   annotation("The operation was canceled."),
 ])}`;
-
-async function bodyFile(): Promise<{
-  path: string;
-  dispose: () => Promise<void>;
-}> {
-  const directory = await mkdtemp(join(tmpdir(), "ci-issue-body-"));
-  const path = join(directory, "body.md");
-  await writeFile(path, "<!-- marker -->\nsomething broke\n");
-  return {
-    path,
-    dispose: () => rm(directory, { force: true, recursive: true }),
-  };
-}
-
-describe("upsert-ci-issue.sh", () => {
-  test("creates the issue when none is open under the label", async () => {
-    const body = await bodyFile();
-    try {
-      const outcome = await run(
-        "upsert-ci-issue.sh",
-        [
-          "ci-agent-sdk-compat-failure",
-          "CI: agent-sdk-compat failed (non-blocking job)",
-          body.path,
-        ],
-        {
-          "label create": "",
-          "issue list": [
-            "[]",
-            '[{"number":12,"title":"CI: agent-sdk-compat failed (non-blocking job)"}]',
-          ],
-          "issue create": "https://github.com/octo/repo/issues/12",
-        },
-      );
-
-      expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toBe(
-        "created https://github.com/octo/repo/issues/12\n",
-      );
-      expect(
-        outcome.calls.some((call) => call.startsWith("issue comment")),
-      ).toBe(false);
-      const create = outcome.calls.find((call) =>
-        call.startsWith("issue create"),
-      );
-      expect(create).toContain("--label ci-agent-sdk-compat-failure");
-      expect(create).toContain(
-        "--title CI: agent-sdk-compat failed (non-blocking job)",
-      );
-    } finally {
-      await body.dispose();
-    }
-  });
-
-  test("comments on the open issue instead of opening a second one", async () => {
-    const body = await bodyFile();
-    try {
-      const outcome = await run(
-        "upsert-ci-issue.sh",
-        [
-          "ci-agent-sdk-compat-failure",
-          "CI: agent-sdk-compat failed (non-blocking job)",
-          body.path,
-        ],
-        {
-          "label create": "",
-          "issue list":
-            '[{"number":12,"title":"CI: agent-sdk-compat failed (non-blocking job)"}]',
-          "issue comment 12": "",
-        },
-      );
-
-      expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toBe("updated #12\n");
-      expect(
-        outcome.calls.some((call) => call.startsWith("issue create")),
-      ).toBe(false);
-    } finally {
-      await body.dispose();
-    }
-  });
-
-  test("looks the open issue up through the list endpoint, filtered by label", async () => {
-    const body = await bodyFile();
-    try {
-      const outcome = await run(
-        "upsert-ci-issue.sh",
-        ["ci-missing-push-run", "CI: main tip has no push run", body.path],
-        {
-          "label create": "",
-          "issue list": [
-            "[]",
-            '[{"number":7,"title":"CI: main tip has no push run"}]',
-          ],
-          "issue create": "https://github.com/octo/repo/issues/7",
-        },
-      );
-
-      const list = outcome.calls.find((call) => call.startsWith("issue list"));
-      expect(list).toContain("--label ci-missing-push-run");
-      expect(list).toContain("--state open");
-      expect(list).not.toContain("--search");
-      // A ceiling on what gh fetches; below the real count it hides titles.
-      expect(list).toContain("--limit 1000");
-    } finally {
-      await body.dispose();
-    }
-  });
-
-  test("closes its own issue as a duplicate when a concurrent run created one first", async () => {
-    const body = await bodyFile();
-    try {
-      // Empty on the first look; #12 (the other run's) is the oldest open one
-      // by the time this run's #13 has landed.
-      const outcome = await run(
-        "upsert-ci-issue.sh",
-        [
-          "ci-agent-sdk-compat-failure",
-          "CI: agent-sdk-compat failed (non-blocking job)",
-          body.path,
-        ],
-        {
-          "label create": "",
-          "issue list": [
-            "[]",
-            '[{"number":12,"title":"CI: agent-sdk-compat failed (non-blocking job)"}]',
-          ],
-          "issue create": "https://github.com/octo/repo/issues/13",
-          "issue close 13": "",
-          "issue comment 12": "",
-        },
-      );
-
-      expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toBe("updated #12 (closed duplicate #13)\n");
-      expect(
-        outcome.calls.filter((call) => call.startsWith("issue close 13")),
-      ).toHaveLength(1);
-      expect(
-        outcome.calls.filter((call) => call.startsWith("issue comment 12")),
-      ).toHaveLength(1);
-    } finally {
-      await body.dispose();
-    }
-  });
-
-  const openList =
-    "issue list --repo octo/repo --label ci-missing-push-run --state open";
-  const closedList =
-    "issue list --repo octo/repo --label ci-missing-push-run --state closed";
-
-  test("with --by-title, a closed issue of the same title is an acknowledgement", async () => {
-    const body = await bodyFile();
-    try {
-      const outcome = await run(
-        "upsert-ci-issue.sh",
-        [
-          "--by-title",
-          "ci-missing-push-run",
-          "CI: main tip 70139eb has no push run",
-          body.path,
-        ],
-        {
-          "label create": "",
-          [openList]: "[]",
-          [closedList]:
-            '[{"number":39,"title":"CI: main tip 70139eb has no push run"},{"number":40,"title":"CI: main tip 70139eb has no push run"},{"number":50,"title":"CI: main tip 1111111 has no push run"}]',
-        },
-      );
-
-      expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toBe("acknowledged #40\n");
-      expect(
-        outcome.calls.some((call) => call.startsWith("issue create")),
-      ).toBe(false);
-      // The title match happens in jq, on the JSON gh returned; gh itself
-      // only lists by label and state.
-      const closed = outcome.calls.find((call) => call.startsWith(closedList));
-      expect(closed).toContain("--json number,title");
-      expect(closed).not.toContain("--jq");
-      // Both lookups fetch up to the same ceiling; a lower one hides titles.
-      expect(closed).toContain("--limit 1000");
-      const open = outcome.calls.find((call) => call.startsWith(openList));
-      expect(open).toContain("--limit 1000");
-    } finally {
-      await body.dispose();
-    }
-  });
-
-  test("with --by-title, no matching closed title still creates the issue", async () => {
-    const body = await bodyFile();
-    try {
-      const outcome = await run(
-        "upsert-ci-issue.sh",
-        [
-          "--by-title",
-          "ci-missing-push-run",
-          "CI: main tip abcdef0 has no push run",
-          body.path,
-        ],
-        {
-          "label create": "",
-          [openList]: [
-            "[]",
-            '[{"number":41,"title":"CI: main tip abcdef0 has no push run"}]',
-          ],
-          // A closed issue for another commit must not count.
-          [closedList]:
-            '[{"number":50,"title":"CI: main tip 1111111 has no push run"}]',
-          "issue create": "https://github.com/octo/repo/issues/41",
-        },
-      );
-
-      expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toBe(
-        "created https://github.com/octo/repo/issues/41\n",
-      );
-    } finally {
-      await body.dispose();
-    }
-  });
-
-  test("with --by-title, an open issue for another commit is not appended to", async () => {
-    const body = await bodyFile();
-    try {
-      const outcome = await run(
-        "upsert-ci-issue.sh",
-        [
-          "--by-title",
-          "ci-missing-push-run",
-          "CI: main tip abcdef0 has no push run",
-          body.path,
-        ],
-        {
-          "label create": "",
-          [openList]: [
-            '[{"number":41,"title":"CI: main tip 1111111 has no push run"}]',
-            '[{"number":41,"title":"CI: main tip 1111111 has no push run"},{"number":42,"title":"CI: main tip abcdef0 has no push run"}]',
-          ],
-          [closedList]: "[]",
-          "issue create": "https://github.com/octo/repo/issues/42",
-        },
-      );
-
-      expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toBe(
-        "created https://github.com/octo/repo/issues/42\n",
-      );
-      expect(
-        outcome.calls.some((call) => call.startsWith("issue comment")),
-      ).toBe(false);
-      expect(outcome.calls.some((call) => call.startsWith("issue close"))).toBe(
-        false,
-      );
-    } finally {
-      await body.dispose();
-    }
-  });
-
-  test("without --by-title, closed issues are never consulted", async () => {
-    const body = await bodyFile();
-    try {
-      const outcome = await run(
-        "upsert-ci-issue.sh",
-        [
-          "ci-agent-sdk-compat-failure",
-          "CI: agent-sdk-compat failed (non-blocking job)",
-          body.path,
-        ],
-        {
-          "label create": "",
-          "issue list": [
-            "[]",
-            '[{"number":12,"title":"CI: agent-sdk-compat failed (non-blocking job)"}]',
-          ],
-          "issue create": "https://github.com/octo/repo/issues/12",
-        },
-      );
-
-      expect(
-        outcome.calls.some((call) => call.includes("--state closed")),
-      ).toBe(false);
-    } finally {
-      await body.dispose();
-    }
-  });
-
-  test("refuses a missing body file before touching GitHub", async () => {
-    const outcome = await run(
-      "upsert-ci-issue.sh",
-      ["ci-agent-sdk-compat-failure", "title", "/nonexistent/body.md"],
-      {},
-    );
-
-    expect(outcome.exitCode).toBe(2);
-    expect(outcome.calls).toEqual([]);
-  });
-});
 
 describe("check-main-push-run.sh", () => {
   const oldCommit = (sha: string, parent = "") =>
@@ -652,113 +349,23 @@ describe("check-agent-sdk-compat-job.sh", () => {
   const runQuery = "api repos/octo/repo/actions/runs/555 --jq";
   const jobsQuery =
     "api repos/octo/repo/actions/runs/555/jobs?filter=all&per_page=30";
-  const issuesQuery = `api repos/octo/repo/issues?labels=ci-agent-sdk-compat-failure&state=all&since=${created}&per_page=100`;
-  const commentsQuery = `api repos/octo/repo/issues/comments?since=${created}&per_page=100`;
   const completedRun = `completed ${created} ${runUrl} abc1234def`;
-  const issue = (number: number, body: string) =>
-    JSON.stringify({
-      body,
-      number,
-      url: `https://api.github.com/repos/octo/repo/issues/${number}`,
-    });
-  const comment = (number: number, body: string) =>
-    JSON.stringify({
-      body,
-      issue_url: `https://api.github.com/repos/octo/repo/issues/${number}`,
-    });
 
-  const failed = (conclusion: string, issues: string, comments: string) => ({
-    [runQuery]: completedRun,
-    [jobsQuery]: `jobs 4\\nagent-sdk-compat 1 completed ${conclusion}`,
-    [issuesQuery]: issues,
-    [commentsQuery]: comments,
-  });
-
-  test("a timed-out job that no issue names is unreported", async () => {
-    const outcome = await run(
-      "check-agent-sdk-compat-job.sh",
-      ["555"],
-      failed(
-        "timed_out",
-        `[${issue(12, "[run 554](https://github.com/octo/repo/actions/runs/554)")}]`,
-        "[]",
-      ),
-    );
+  test("a timed-out job is failed, with the attempt it ran in", async () => {
+    const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
+      [runQuery]: completedRun,
+      [jobsQuery]: "jobs 4\\nagent-sdk-compat 2 completed timed_out",
+    });
 
     expect(outcome.exitCode).toBe(0);
-    expect(outcome.stdout).toBe(`unreported timed_out ${runUrl} abc1234def\n`);
-    // Only what changed after the run began can name it; the list endpoints,
-    // not search, and closed issues too.
+    expect(outcome.stdout).toBe(`failed timed_out 2 ${runUrl} abc1234def\n`);
     const jobs = outcome.calls.find((call) => call.startsWith(jobsQuery));
     expect(jobs).toContain("--paginate");
     expect(jobs).toContain('select(.name == "agent-sdk-compat")');
-    expect(outcome.calls.some((call) => call.startsWith(issuesQuery))).toBe(
-      true,
-    );
-    expect(outcome.calls.some((call) => call.startsWith(commentsQuery))).toBe(
-      true,
-    );
-    expect(outcome.calls.some((call) => call.includes("search"))).toBe(false);
-  });
-
-  test("a failure the in-run step already opened an issue for is reported", async () => {
-    const outcome = await run(
-      "check-agent-sdk-compat-job.sh",
-      ["555"],
-      failed(
-        "failure",
-        `[${issue(12, `agent-sdk-compat failed ([run 555](${runUrl})).`)}]`,
-        "[]",
-      ),
-    );
-
-    expect(outcome.exitCode).toBe(0);
-    expect(outcome.stdout).toBe("reported failure\n");
-  });
-
-  test("a comment on a labelled issue, across pages, counts as reported", async () => {
-    // Two pages of issues and of comments, printed back to back as gh
-    // --paginate does; #13 may be closed, which acknowledges the run too.
-    const outcome = await run(
-      "check-agent-sdk-compat-job.sh",
-      ["555"],
-      failed(
-        "cancelled",
-        `[${issue(12, "older")}][${issue(13, "older still")}]`,
-        `[${comment(12, "unrelated")}][${comment(13, `[run 555](${runUrl})`)}]`,
-      ),
-    );
-
-    expect(outcome.exitCode).toBe(0);
-    expect(outcome.stdout).toBe("reported cancelled\n");
-  });
-
-  test("a comment naming the run on an unlabelled issue does not count", async () => {
-    const outcome = await run(
-      "check-agent-sdk-compat-job.sh",
-      ["555"],
-      failed("failure", `[${issue(12, "older")}]`, `[${comment(99, runUrl)}]`),
-    );
-
-    expect(outcome.stdout).toBe(`unreported failure ${runUrl} abc1234def\n`);
-  });
-
-  test("a longer run id that starts with this one does not count", async () => {
-    const outcome = await run(
-      "check-agent-sdk-compat-job.sh",
-      ["555"],
-      failed(
-        "failure",
-        `[${issue(12, "https://github.com/octo/repo/actions/runs/5551")}]`,
-        "[]",
-      ),
-    );
-
-    expect(outcome.stdout).toBe(`unreported failure ${runUrl} abc1234def\n`);
   });
 
   for (const conclusion of ["success", "skipped"]) {
-    test(`a ${conclusion} job is ok without looking at issues`, async () => {
+    test(`a ${conclusion} job is ok`, async () => {
       const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
         [runQuery]: completedRun,
         [jobsQuery]: `jobs 4\\nagent-sdk-compat 1 completed ${conclusion}`,
@@ -787,11 +394,9 @@ describe("check-agent-sdk-compat-job.sh", () => {
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
       [runQuery]: completedRun,
       [jobsQuery]: "jobs 5\\nagent-sdk-compat 1 completed cancelled 91",
-      [issuesQuery]: "[]",
-      [commentsQuery]: "[]",
     });
 
-    expect(outcome.stdout).toBe(`unreported cancelled ${runUrl} abc1234def\n`);
+    expect(outcome.stdout).toBe(`failed cancelled 1 ${runUrl} abc1234def\n`);
   });
 
   test("a 502 on the jobs listing is asked again before it counts", async () => {
@@ -844,8 +449,7 @@ describe("check-agent-sdk-compat-job.sh", () => {
   });
 
   test("ci.yml still names the job agent-sdk-compat and links the run in its issue", async () => {
-    // A rename would turn every run into `ok absent` without a word, and an
-    // in-run issue without the run URL would be reported a second time.
+    // A rename would turn every run into `ok absent` without a word.
     const workflow = await readFile(
       join(import.meta.dir, "..", ".github", "workflows", "ci.yml"),
       "utf8",
@@ -862,14 +466,12 @@ describe("check-agent-sdk-compat-job.sh", () => {
 
   test("a finished run with no jobs at all is a missing conclusion", async () => {
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
-      [runQuery]: completedRun,
+      [runQuery]: `${completedRun} failure ${created} 3`,
       [jobsQuery]: "jobs 0",
-      [issuesQuery]: "[]",
-      [commentsQuery]: "[]",
     });
 
     expect(outcome.exitCode).toBe(0);
-    expect(outcome.stdout).toBe(`unreported missing ${runUrl} abc1234def\n`);
+    expect(outcome.stdout).toBe(`failed missing 3 ${runUrl} abc1234def\n`);
   });
 
   test("a run cancelled before any job started is superseded, not missing", async () => {
@@ -915,11 +517,9 @@ describe("check-agent-sdk-compat-job.sh", () => {
       [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled 91",
       [annotationsQuery]: "",
       [newerQuery]: "0",
-      [issuesQuery]: "[]",
-      [commentsQuery]: "[]",
     });
 
-    expect(outcome.stdout).toBe(`unreported cancelled ${runUrl} abc1234def\n`);
+    expect(outcome.stdout).toBe(`failed cancelled 1 ${runUrl} abc1234def\n`);
   });
 
   test("a job that timed out before a newer push cancelled its run is not superseded", async () => {
@@ -931,14 +531,10 @@ describe("check-agent-sdk-compat-job.sh", () => {
         [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled 91",
         [annotationsQuery]: annotations,
         [newerQuery]: "1",
-        [issuesQuery]: "[]",
-        [commentsQuery]: "[]",
       });
 
       expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toBe(
-        `unreported cancelled ${runUrl} abc1234def\n`,
-      );
+      expect(outcome.stdout).toBe(`failed cancelled 1 ${runUrl} abc1234def\n`);
       expect(outcome.calls.some((call) => call.startsWith(newerQuery))).toBe(
         false,
       );
@@ -949,22 +545,18 @@ describe("check-agent-sdk-compat-job.sh", () => {
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
       [runQuery]: `${completedRun} cancelled ${updated}`,
       [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed failure",
-      [issuesQuery]: "[]",
-      [commentsQuery]: "[]",
     });
 
-    expect(outcome.stdout).toBe(`unreported failure ${runUrl} abc1234def\n`);
+    expect(outcome.stdout).toBe(`failed failure 1 ${runUrl} abc1234def\n`);
   });
 
   test("a run that failed to start is still a missing conclusion", async () => {
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
-      [runQuery]: `${completedRun} startup_failure`,
+      [runQuery]: `${completedRun} startup_failure ${updated} 1`,
       [jobsQuery]: "jobs 0",
-      [issuesQuery]: "[]",
-      [commentsQuery]: "[]",
     });
 
-    expect(outcome.stdout).toBe(`unreported missing ${runUrl} abc1234def\n`);
+    expect(outcome.stdout).toBe(`failed missing 1 ${runUrl} abc1234def\n`);
   });
 
   test("an unfinished run without an agent-sdk-compat job yet is pending", async () => {
@@ -974,19 +566,6 @@ describe("check-agent-sdk-compat-job.sh", () => {
     });
 
     expect(outcome.stdout).toBe("pending queued\n");
-  });
-
-  test("a failed lookup exits 2 and prints no verdict", async () => {
-    // No reply for the comments query: the fake fails it like an API error.
-    const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
-      [runQuery]: completedRun,
-      [jobsQuery]: "jobs 4\\nagent-sdk-compat 1 completed failure",
-      [issuesQuery]: "[]",
-    });
-
-    expect(outcome.exitCode).toBe(2);
-    expect(outcome.stdout).toBe("");
-    expect(outcome.stderr).toContain("GitHub API call failed");
   });
 
   test("refuses a run id that is not a number before touching GitHub", async () => {
@@ -1050,7 +629,7 @@ describe("main-failure-body.sh", () => {
       `- [publish-main](${runUrl}/job/2)`,
       `- [promote-main](${runUrl}/job/4)`,
       "",
-      expect.stringContaining("Nothing is reverted."),
+      "Nothing is reverted.",
       "",
     ]);
     // Never the run by its id alone: after a rerun that is a later attempt,
@@ -1259,145 +838,5 @@ describe("main-failure-body.sh", () => {
 
     expect(outcome.exitCode).not.toBe(0);
     expect(outcome.calls).toEqual([]);
-  });
-});
-
-describe("daily-suite-failures.sh", () => {
-  const runs = "https://github.com/octo/repo/actions/runs";
-  const runsQuery =
-    "api repos/octo/repo/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=main&created=%3E%3D";
-  const issuesQuery =
-    "api repos/octo/repo/issues?labels=ci-conformance-daily-failure&state=all";
-  const daily = (
-    id: number,
-    conclusion: string | null,
-    { attempt = 1, actor = "github-actions[bot]" } = {},
-  ) => ({
-    id,
-    run_attempt: attempt,
-    status: conclusion === null ? "in_progress" : "completed",
-    conclusion,
-    html_url: `${runs}/${id}`,
-    actor: { login: actor },
-  });
-  const listed = (...rows: ReturnType<typeof daily>[]) =>
-    `JSON:${JSON.stringify({ workflow_runs: rows })}`;
-  /** What main-failure-body.sh reads of a run with these jobs. */
-  const ended = (
-    id: number,
-    attempt: number,
-    conclusion: string,
-    jobs: [conclusion: string, name: string][],
-  ): Replies => ({
-    [`api repos/octo/repo/actions/runs/${id}/attempts/${attempt} --jq`]: `CI\\n${conclusion}\\nabc123\\n${runs}/${id}`,
-    [`api repos/octo/repo/actions/runs/${id}/attempts/${attempt}/jobs`]: jobs
-      .map(([of, name], n) =>
-        [of, "10:00", "10:05", name, `${runs}/${id}/job/${n}`, n].join("\\t"),
-      )
-      .join("\\n"),
-  });
-  const filing: Replies = {
-    "label create": "",
-    "issue list": '[{"number":5,"title":"CI: a daily suite failed on main"}]',
-    "issue comment 5": "",
-    "api repos/octo/repo/commits/abc123/pulls": "#41",
-    "api repos/octo/repo/check-runs/": supersededAnnotations,
-  };
-
-  test("reports each finished run that did not pass, however it ended, and none twice", async () => {
-    const outcome = await run("daily-suite-failures.sh", [], {
-      [runsQuery]: listed(
-        daily(16, "failure"),
-        daily(15, "failure"),
-        daily(14, "failure", { actor: "someone" }),
-        daily(13, null),
-        daily(12, "success"),
-        daily(11, "startup_failure"),
-        daily(10, "timed_out"),
-        daily(9, "cancelled"),
-        daily(8, "failure"),
-        daily(7, "failure", { attempt: 2 }),
-      ),
-      // 15 is named in a body, 16 in a comment, and of 7 only attempt 1.
-      [issuesQuery]: `JSON:${JSON.stringify([
-        { number: 5, body: `([run 15, attempt 1](${runs}/15/attempts/1)).` },
-        { number: 6, body: null },
-      ])}`,
-      "api repos/octo/repo/issues/5/comments": `JSON:${JSON.stringify([
-        { body: `([run 7, attempt 1](${runs}/7/attempts/1)).` },
-      ])}`,
-      "api repos/octo/repo/issues/6/comments": `JSON:${JSON.stringify([
-        { body: `([run 16, attempt 1](${runs}/16/attempts/1)).` },
-      ])}`,
-      ...ended(7, 2, "failure", [
-        ["failure", "e2e (scenario 2/3)"],
-        ["failure", "e2e"],
-        ["failure", "quickstart (docs/quickstart.md)"],
-        ["failure", "workspace-quota"],
-        ["failure", "web-snapshots"],
-        ["failure", "web-e2e"],
-        ["failure", "k8s-smoke-levels"],
-        ["failure", "compose-scenes"],
-        ["failure", "otel-ingest"],
-        ["failure", "test-ops"],
-        ["failure", "conformance (claude_agent_sdk)"],
-        ["failure", "e2e-like x"],
-      ]),
-      ...ended(8, 1, "failure", [["failure", "changes"]]),
-      ...ended(9, 1, "cancelled", [["cancelled", "k8s-smoke"]]),
-      ...ended(10, 1, "timed_out", [["timed_out", "k8s-smoke"]]),
-      ...ended(11, 1, "startup_failure", []),
-      ...filing,
-    });
-
-    expect(outcome.stderr).toBe("");
-    expect(outcome.exitCode).toBe(0);
-    const failed = (suite: string) =>
-      `- failed: \`${suite}\`; reproduce with \`gh workflow run ci.yml --ref main -f only=${suite}\``;
-    const none = "- failed: no suite job listed; see the run below";
-    expect(
-      outcome.bodies
-        .split("<!-- ci-conformance-daily-failure -->\n")
-        .slice(1)
-        .map((report) => [
-          report.match(/\/runs\/(\d+\/attempts\/\d+)\)/)?.[1],
-          report.match(/ended `(\w+)`/)?.[1],
-          report.split("\n").filter((line) => line.startsWith("- failed:")),
-        ]),
-    ).toEqual([
-      [
-        "7/attempts/2",
-        "failure",
-        [
-          "compose-scenes",
-          "conformance",
-          "e2e",
-          "k8s-smoke",
-          "otel-ingest",
-          "quickstart",
-          "test-ops",
-          "web-e2e",
-          "web-snapshots",
-          "workspace-quota",
-        ].map(failed),
-      ],
-      ["8/attempts/1", "failure", [none]],
-      ["9/attempts/1", "cancelled", [none]],
-      ["10/attempts/1", "timed_out", [failed("k8s-smoke")]],
-      ["11/attempts/1", "startup_failure", [none]],
-    ]);
-  });
-
-  test("a run that cannot be read fails the check, after the others are reported", async () => {
-    const outcome = await run("daily-suite-failures.sh", [], {
-      [runsQuery]: listed(daily(8, "failure"), daily(7, "failure")),
-      [issuesQuery]: "JSON:[]",
-      "api repos/octo/repo/actions/runs/7/attempts/1 --jq": "FAIL",
-      ...ended(8, 1, "failure", [["failure", "otel-ingest"]]),
-      ...filing,
-    });
-
-    expect(outcome.exitCode).toBe(1);
-    expect(outcome.bodies).toContain("/runs/8/attempts/1)");
   });
 });

@@ -520,7 +520,7 @@ export type SurfaceOutboxBody = {
    * On a `taskLate` line: the asks it names, each with when it was written and
    * the link to its post.
    */
-  not_started?: { turn_id: string; at: string; url: string }[];
+  not_started?: { at: string; url: string }[];
   /** On a `channel_introduction`: the line the card ends with, if it owes one. */
   notice?: string;
   /**

@@ -225,6 +225,20 @@ describe("비서 설정", () => {
     }
   });
 
+  const STOPPED = {
+    stopped_at: "2026-12-29T00:00:00.000Z",
+    stopped_by: null,
+    reason: "점검",
+  };
+  test.each([
+    ["켜져 있으면", "긴급 정지", "다시 켜기", null],
+    ["멈췄으면", "다시 켜기", "긴급 정지", STOPPED],
+  ])("%s %s 버튼만 있다", async (_, shown, absent, emergency_stop) => {
+    renderAt(AT, admin({ ...ON, emergency_stop }));
+    await screen.findByRole("button", { name: shown });
+    expect(screen.queryByRole("button", { name: absent })).toBeNull();
+  });
+
   test("삭제하기 전에 모든 사람의 대화와 루틴이 끝난다고 하고, 남의 기억은 묻지 않는다", async () => {
     const { api } = renderAt(AT, admin(ON));
     const user = await setupUser();

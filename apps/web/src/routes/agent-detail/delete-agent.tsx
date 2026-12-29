@@ -17,10 +17,8 @@ import {
 import { useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { useAgentAction } from "../../components/agent-access.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { EmergencyStopRow } from "./emergency-stop.tsx";
 import {
   filesIn,
   memoryFilesQuery,
@@ -28,28 +26,17 @@ import {
 } from "./memory-files-data.ts";
 import { slackAppQuery, slackKey } from "./slack/queries.ts";
 
-export const useCanEmergencyStop = (agent: Pick<Agent, "status">): boolean =>
-  useAgentAction("agent.emergency_stop") && agent.status !== "archived";
-
-/**
- * Last in the agent's settings: its emergency stop (or turning it on again)
- * for whoever may stop it, then deleting it for whoever manages it.
- */
+/** Last on the general page, for whoever manages the agent. */
 export function AgentDangerZone({
   anchor,
   agent,
-  manages,
   assistant = false,
 }: {
   /** What the page's section links point at. */
   readonly anchor: string;
-  readonly manages: boolean;
+  readonly agent: Pick<Agent, "id" | "name" | "status" | "workspace_id">;
   /** The workspace's assistant: what goes with it is each person's own. */
   readonly assistant?: boolean;
-  readonly agent: Pick<
-    Agent,
-    "id" | "name" | "status" | "emergency_stop" | "workspace_id"
-  >;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -58,10 +45,6 @@ export function AgentDangerZone({
   const role = useRole();
   const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
-  const [stopNotice, setStopNotice] = useState<string | null>(null);
-  const zone = useRef<HTMLElement>(null);
-  const canStop = useCanEmergencyStop(agent);
-  const canResume = useAgentAction("agent.emergency_resume");
   const appRead = useQuery({
     ...slackAppQuery(client, agent.id),
     enabled: confirming,
@@ -144,39 +127,23 @@ export function AgentDangerZone({
       <OutcomeLine
         outcome={refused === null ? null : { kind: "error", text: refused }}
       />
-      <OutcomeLine
-        outcome={
-          stopNotice === null ? null : { kind: "notice", text: stopNotice }
-        }
-      />
       <DangerZone
         id={anchor}
-        ref={zone}
         tabIndex={-1}
         className="scroll-mt-4 outline-none"
         title={t("workspace.danger")}
       >
-        {canStop ? (
-          <EmergencyStopRow
-            agent={agent}
-            canResume={canResume}
-            landing={zone}
-            onDone={setStopNotice}
-          />
-        ) : null}
-        {manages ? (
-          <DangerZoneRow
-            stackOnPhone
-            title={t("agent.delete")}
-            description={t("agent.deleteHint")}
-            actionLabel={t("workspace.delete")}
-            disabled={remove.isPending}
-            onAction={() => {
-              setWithApp(false);
-              setConfirming(true);
-            }}
-          />
-        ) : null}
+        <DangerZoneRow
+          stackOnPhone
+          title={t("agent.delete")}
+          description={t("agent.deleteHint")}
+          actionLabel={t("workspace.delete")}
+          disabled={remove.isPending}
+          onAction={() => {
+            setWithApp(false);
+            setConfirming(true);
+          }}
+        />
       </DangerZone>
       <ConfirmDialog
         open={confirming}

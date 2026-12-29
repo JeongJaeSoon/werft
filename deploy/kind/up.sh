@@ -250,7 +250,6 @@ for node in $kind_nodes; do
   docker exec "$node" mkdir -p "$dir"
   printf '[host."http://%s:5000"]\n' "$REGISTRY_NAME" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
 done
-docker network connect kind "$REGISTRY_NAME" 2>/dev/null || true
 fi
 
 image_values=()
@@ -274,6 +273,11 @@ if [ -n "$building" ]; then
       exit 1
     }
   done
+fi
+# Only once the pushes above are done: Docker moves a container's published port
+# to the network it joins, and refuses connections to it for a moment.
+if [ "$CLUSTER_PROVIDER" = kind ]; then
+  docker network connect kind "$REGISTRY_NAME" 2>/dev/null || true
 fi
 if [ -z "${CHART_PACKAGE:-}" ]; then
   image_values=(

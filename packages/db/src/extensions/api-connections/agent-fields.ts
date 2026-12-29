@@ -93,6 +93,8 @@ export async function agentApiConnectionFieldsOfEach(
     .select({
       at: sql<number>`asked.at`,
       connectionId: found.connectionId,
+      // The agent whose own connection it is; null for a workspace's.
+      ownerAgentId: found.agentId,
       opensHosts: found.opensHosts,
       openedBy: found.openedBy,
       methods: found.methods,

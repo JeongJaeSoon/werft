@@ -1028,21 +1028,25 @@ describe("the rows of a purged session", () => {
       await deleted(s.sessionId);
       const { workspaceId, agentId } = await workspaceAndAgentOf(s);
       const read = createPostgresEgressDenialRead(db);
-      const before = await read.summaries({ workspaceId, limit: 10 });
+      const viewer = { userId: null, apiKeyId: null, agentIds: [agentId] };
+      const before = await read.summaries({ workspaceId, viewer, limit: 10 });
       expect(before?.items).toEqual([
         expect.objectContaining({
           agent_id: agentId,
           host: "example.invalid",
           port: 443,
-          denied_turns: 1,
         }),
       ]);
+      // No one views a deleted session, so no turn of it is counted.
+      expect(before?.items[0]).not.toHaveProperty("denied_turns");
 
       await run();
-      expect(await read.summaries({ workspaceId, limit: 10 })).toEqual(before);
-      expect(await read.summaries({ workspaceId, agentId, limit: 10 })).toEqual(
+      expect(await read.summaries({ workspaceId, viewer, limit: 10 })).toEqual(
         before,
       );
+      expect(
+        await read.summaries({ workspaceId, agentId, viewer, limit: 10 }),
+      ).toEqual(before);
     });
 
     test("stay past the workspace's audit retention once the session is purged", async () => {

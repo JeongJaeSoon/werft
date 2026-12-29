@@ -112,7 +112,7 @@ describe("the phone's header line", () => {
     await waitFor(() => expect(headerTitle(line)).toBe(title));
   });
 
-  test("루틴 한 줄의 쪽은 루틴 이름을 머리에 두고 그 에이전트의 루틴 탭으로 돌아간다", async () => {
+  test("루틴 한 줄의 쪽은 루틴 이름을 머리에 두고 그 에이전트의 루틴 목록으로 돌아간다", async () => {
     const line = routine();
     renderAt(detailAt(line.id), {
       ...agentServer().routes,

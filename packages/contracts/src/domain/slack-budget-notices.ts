@@ -7,7 +7,8 @@ import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
 import type { SlackNotice } from "./slack-notices.ts";
 
 /**
- * The agent budget's part of `SLACK_NOTICE_MESSAGES`. `agentBudgetZero*`: the
+ * The part of `SLACK_NOTICE_MESSAGES` on budgets and what a session may
+ * spend. `agentBudgetZero*`: the
  * agent has no budget at all, so it runs for no one, said to a workspace
  * owner, the agent's own manager and any other member, in the console's words
  * (`{admins}`: who can set one). `agentUnavailable` is all a guest or a channel
@@ -24,6 +25,33 @@ import type { SlackNotice } from "./slack-notices.ts";
  */
 export const AGENT_BUDGET_NOTICE_MESSAGES = {
   ko: {
+    // A budget account's refusal, never the session's own limit: whose
+    // monthly limit it is, as the ledger charged the call.
+    budgetAccountUser:
+      "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
+    budgetAccountTeam:
+      "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
+    budgetAccountAgent:
+      "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
+    // The call's model has no known price, or a call of the account (with
+    // none, the agent's) this month had a cost that could not be counted: no
+    // limit lifts that.
+    unknownPriceTokens:
+      "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델의 단가를 모르거나, 이번 달 이 예산에 비용을 셀 수 없는 호출이 있었기 때문이에요. 앞의 경우는 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요. 뒤의 경우는 다음 달 1일(UTC)에 풀려요",
+    // The account's limit refused it too: raising the limit alone does not
+    // lift it.
+    budgetAccountUserAndUnknownPrice:
+      "요청한 사람의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀려요. 단가를 모르는 모델이면 단가를 아는 모델로 바꿔 주세요",
+    budgetAccountTeamAndUnknownPrice:
+      "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 오너가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
+    budgetAccountAgentAndUnknownPrice:
+      "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 오너가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
+    // A session calls no model of unknown price, and none after an answer
+    // named one: no month ends it and no limit lifts it.
+    sessionLimitUnknownPrice:
+      "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 오너에게 문의해 주세요",
+    sessionLimitSpend:
+      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 세션 규칙에서 닿은 한도를 모두('세션 하나의 비용 최대치', '세션 하나의 토큰 최대치' 가운데 하나나 둘 다) 올리면 풀려요",
     budgetReserve:
       "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
     budgetHeld:
@@ -51,6 +79,24 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
       "이 에이전트의 이번 달 예산이 조금 남아 있지만 모델을 한 번 부르기에는 모자라 사람이 시킨 일도 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 오너가 예산을 올리면 풀려요.",
   },
   ja: {
+    budgetAccountUser:
+      "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
+    budgetAccountTeam:
+      "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
+    budgetAccountAgent:
+      "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
+    unknownPriceTokens:
+      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください。後者は来月1日（UTC）に解除されます",
+    budgetAccountUserAndUnknownPrice:
+      "依頼した人の今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除されます。単価が分からないモデルなら、単価が分かるモデルに替えてください",
+    budgetAccountTeamAndUnknownPrice:
+      "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースオーナーが上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください",
+    budgetAccountAgentAndUnknownPrice:
+      "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースオーナーが上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください",
+    sessionLimitUnknownPrice:
+      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースオーナーに問い合わせてください",
+    sessionLimitSpend:
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースオーナーが「セッションルール」で、達した上限をすべて(「1セッションの最大コスト」「1セッションの最大トークン数」のどちらか、または両方)上げると解除されます",
     budgetReserve:
       "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
     budgetHeld:
@@ -78,6 +124,24 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
       "このエージェントの今月の予算は少し残っていますが、モデルを1回呼び出すには足りないため、人が依頼した作業も停止しました。翌月1日に再開し、それより前でもワークスペースオーナーが予算を上げると再開します。",
   },
   en: {
+    budgetAccountUser:
+      "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
+    budgetAccountTeam:
+      "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
+    budgetAccountAgent:
+      "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
+    unknownPriceTokens:
+      "The cost can't be counted, so the model was not called: the requested model has no known price, or this budget had a call this month whose cost could not be counted. In the first case, switch to a model with a known price or ask a workspace owner. The second case lifts on the 1st of next month (UTC)",
+    budgetAccountUserAndUnknownPrice:
+      "The requester's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC). If the model has no known price, switch to one with a known price",
+    budgetAccountTeamAndUnknownPrice:
+      "The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
+    budgetAccountAgentAndUnknownPrice:
+      "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
+    sessionLimitUnknownPrice:
+      "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace owner",
+    sessionLimitSpend:
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Most one session may cost”, “Most tokens one session may use”, or both) under Session rules",
     budgetReserve:
       "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
     budgetHeld:
@@ -166,7 +230,7 @@ export const agentBudgetUrl = (
 ): string | undefined =>
   consoleOrigin === null
     ? undefined
-    : `${consoleOrigin}/agents/${agentId}?tab=settings`;
+    : `${consoleOrigin}/agents/${agentId}?tab=budget`;
 
 /**
  * What the person who called an agent with a budget of 0 is told; `null` is

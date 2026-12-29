@@ -140,7 +140,7 @@ export function createPackageReads(
       return null;
     }
     try {
-      const answer = await send(upstream, at, {
+      const answer = await send(grant, upstream, at, {
         method: "GET",
         target: `${upstream.pathname.replace(/\/$/, "")}${path}`,
         headers: [

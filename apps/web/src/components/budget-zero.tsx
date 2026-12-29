@@ -128,8 +128,7 @@ export function AgentBudgetLink({ agentId }: { readonly agentId: string }) {
       <Link
         to="/agents/$id"
         params={{ id: agentId }}
-        search={{ tab: "settings" }}
-        hash="set-budget"
+        search={{ tab: "budget" }}
       >
         {t(sets ? "budgetZero.change" : "budgetZero.view")}
       </Link>
@@ -161,8 +160,7 @@ export function BudgetZeroBanner({
             <Link
               to="/agents/$id"
               params={{ id: agent.id }}
-              search={{ tab: "settings" }}
-              hash="set-budget"
+              search={{ tab: "budget" }}
             >
               {t("budgetZero.set")}
             </Link>

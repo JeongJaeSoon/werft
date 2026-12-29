@@ -245,7 +245,7 @@ export async function agentSummaries(
     ).map((row) => [row.agentId, row]),
   );
 
-  // The agent's created app as its Slack tab reads it: an active bot
+  // The agent's created app as its Slack page reads it: an active bot
   // identity means installed, and a live home binding means a home.
   const slackRows = await db
     .select({

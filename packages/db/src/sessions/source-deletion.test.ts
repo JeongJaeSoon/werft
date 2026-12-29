@@ -35,6 +35,7 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
+import { countedBytes } from "../testing/storage-counter.ts";
 import { sourceDeletedTransition } from "./source-deletion.ts";
 import { WITHHELD_ERROR_MESSAGE } from "./withheld-events.ts";
 
@@ -262,11 +263,13 @@ describe("a deleted source stops the session", () => {
   test("after: the session pauses, says SOURCE_DELETED, refuses messages and resume, and closes", async () => {
     const sessionId = await create(slackMessage(A));
     const workspaceId = await workspaceOf(sessionId);
+    const held = await countedBytes(db);
     expect(
       await createPostgresSlackSourceMarkStore(db).markDeleted(
         mark(workspaceId, A),
       ),
     ).toBe("recorded");
+    expect(await countedBytes(db)).toBe(held);
 
     const after = await row(sessionId);
     // Nothing bound: paused here, and what waited to run is cancelled.
@@ -510,7 +513,10 @@ describe("a deleted source stops the session", () => {
     const sessionId = await create(slackMessage(A));
     const workspaceId = await workspaceOf(sessionId);
     const marks = createPostgresSlackSourceMarkStore(db);
+    const held = await countedBytes(db);
+    expect(held).toBeGreaterThan(0);
     await marks.markEdited(mark(workspaceId, A));
+    expect(await countedBytes(db)).toBe(held);
     await marks.markDeleted(mark(workspaceId, B));
     await marks.markDeleted(mark(await workspace(), A));
     const after = await row(sessionId);

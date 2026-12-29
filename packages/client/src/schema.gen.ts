@@ -5038,7 +5038,7 @@ export interface paths {
         };
         /**
          * Network access: the addresses the workspace's sessions reached
-         * @description The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: `agent_id` (null for sessions without an agent), `first_on` and `last_on` (the UTC dates it was first and last reached), `turns` (the turns that reached it; a way out outside a turn counts none) and the `connections` and byte totals. The latest date first, then by host and port. `route` is how it went out: `forward` for an address an owner allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Owners (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: `agent_id` (null for sessions without an agent), `first_on` and `last_on` (the UTC dates it was first and last reached), `turns` (the turns that reached it, of the sessions the caller may view; a way out outside a turn counts none, and it is left out when they may view no session) and the `connections` and byte totals. The latest date first, then by host and port. `route` is how it went out: `forward` for an address an owner allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Owners (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5161,6 +5161,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/egress-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Network access: the addresses the workspace's sessions reached and were refused
+         * @description What the workspace's sessions reached outside and were refused, in one list, a line per agent, address and way out. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later (a turn that went on past midnight counts whole, so its line can begin on the day before), `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice` and for an agent that is archived or deleted. `agent_id` keeps one agent's lines; an id that is no agent of this workspace, or a deleted one, is 404. Owners (`egress_access.read` and `egress_denial.read` on the workspace; with `result`, the one it asks for); anyone else is 403. API keys are refused. Reading changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listWorkspaceEgressLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/egress-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Network access: the addresses the agent's sessions reached and were refused
+         * @description The agent's lines, as GET /v1/workspace/egress-log lists them. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later (a turn that went on past midnight counts whole, so its line can begin on the day before), `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice` and for an agent that is archived or deleted. Of an agent that changed its managing team, anyone but the workspace's owners reads only what came since the present team has it. Owners, the agent's managers and its teams' members (`egress_access.read` and `egress_denial.read` on the agent; with `result`, the one it asks for); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listAgentEgressLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/egress-denials": {
         parameters: {
             query?: never;
@@ -5170,7 +5214,7 @@ export interface paths {
         };
         /**
          * Network access: the destinations the egress proxy refused
-         * @description The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_at`, `last_denied_at` and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_at` go by what was recorded). The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals, and `last_reason` is why the latest was refused. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). Of a request to an API connection's address: `not_connected` (no connection is on for it), `foreign_key` (a key slot held another value), `keyless` (it opens only to the given key), `key_rules` (the key is not set to go with this method or path, so allowing the address changes nothing), `look_around`, `two_connections`, `place` (guests or other organizations may take part), `no_key` and `key_unusable`; `method`, `path`, `traversal` and `blocked` are used there too. Of a session's own request to GitHub's API: `github_read_only` (a request that writes carried its token, which only reads), `github_api_only` (a GitHub Enterprise Server takes only API requests with that token), `github_unavailable` (no GitHub App token could be issued), `access_lost` (whoever asked can no longer use the session) and `budget_spent` (the agent's monthly budget is 0 or spent). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_on` and `last_denied_on` (the UTC dates it was first and last refused) and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_on` go by what was recorded). `denied_turns` counts only sessions the caller may view, and is left out when they may view none. The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals, and `last_reason` is why the latest was refused. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). Of a request to an API connection's address: `not_connected` (no connection is on for it), `foreign_key` (a key slot held another value), `keyless` (it opens only to the given key), `key_rules` (the key is not set to go with this method or path, so allowing the address changes nothing), `look_around`, `two_connections`, `place` (guests or other organizations may take part), `no_key` and `key_unusable`; `method`, `path`, `traversal` and `blocked` are used there too. Of a session's own request to GitHub's API: `github_read_only` (a request that writes carried its token, which only reads), `github_api_only` (a GitHub Enterprise Server takes only API requests with that token), `github_unavailable` (no GitHub App token could be issued), `access_lost` (whoever asked can no longer use the session) and `budget_spent` (the agent's monthly budget is 0 or spent). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5310,7 +5354,7 @@ export interface paths {
         put?: never;
         /**
          * Network access: ask to allow an address the agent was refused
-         * @description Asks the workspace's owners to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 `not_denied`. An address an allowed address of the whole workspace or of this agent already covers is 409 `already_allowed`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, `outcome` `joined`), and the agent asking again changes nothing (200, `already_requested`). `note` is one line for the owners. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. Owners and the agent's managers (`egress_request.create`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Writes a `request_egress_destination` receipt when it adds the agent's ask.
+         * @description Asks the workspace's owners to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 `not_denied`. An address an allowed address of the whole workspace or of this agent already covers is 409 `already_allowed`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, `outcome` `joined`), and the agent asking again changes nothing (200, `already_requested`). `note` is one line for the owners. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_on` and `last_denied_on` (UTC dates) and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. It counts only sessions the caller may view whose refusals are still kept, and is left out when there are none. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. An agent's manager reads the dates, turns and methods only since the agent's present managing team came to it, each left out when none is kept. Owners and the agent's managers (`egress_request.create`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Writes a `request_egress_destination` receipt when it adds the agent's ask.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5330,7 +5374,7 @@ export interface paths {
         };
         /**
          * Network access: the requests to allow an address
-         * @description Workspace owners signed in to the console as a person; anyone else, and any API key, is 403. The workspace's open requests (`state` `open`, the default) or its allowed, returned and cancelled ones (`closed`), with every agent's ask and `last_returned`, the latest earlier request for the same host:port that was returned. `open_count` is how many are open, whatever the page. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Reading changes nothing.
+         * @description Workspace owners signed in to the console as a person; anyone else, and any API key, is 403. The workspace's open requests (`state` `open`, the default) or its allowed, returned and cancelled ones (`closed`), with every agent's ask and `last_returned`, the latest earlier request for the same host:port that was returned. `open_count` is how many are open, whatever the page. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_on` and `last_denied_on` (UTC dates) and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. It counts only sessions the caller may view whose refusals are still kept, and is left out when there are none. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. An agent's manager reads the dates, turns and methods only since the agent's present managing team came to it, each left out when none is kept. The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -10822,6 +10866,36 @@ export interface components {
             cursor?: string;
             /** @default 50 */
             limit: number;
+        };
+        ListAgentEgressLogQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+            /** @enum {string} */
+            result?: "reached" | "denied";
+            /**
+             * Format: date
+             * @description Only what was reached or refused on this UTC date or later. A turn that went on past midnight counts whole, so its line can begin on the day before.
+             */
+            from?: string;
+            /** @description Only addresses, written `host:port`, that contain this text, in any case. */
+            q?: string;
+        };
+        ListWorkspaceEgressLogQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+            /** @enum {string} */
+            result?: "reached" | "denied";
+            /**
+             * Format: date
+             * @description Only what was reached or refused on this UTC date or later. A turn that went on past midnight counts whole, so its line can begin on the day before.
+             */
+            from?: string;
+            /** @description Only addresses, written `host:port`, that contain this text, in any case. */
+            q?: string;
+            /** Format: uuid */
+            agent_id?: string;
         };
         ListEgressAllowRequestsQuery: {
             cursor?: string;
@@ -16722,7 +16796,7 @@ export interface components {
                 first_on: string;
                 /** Format: date */
                 last_on: string;
-                turns: number;
+                turns?: number;
             }[];
             next_cursor: string | null;
         };
@@ -16799,17 +16873,84 @@ export interface components {
                 agent_id: string | null;
                 host: string;
                 port: number;
-                /** Format: date-time */
-                first_denied_at: string;
-                /** Format: date-time */
-                last_denied_at: string;
-                denied_turns: number;
+                /** Format: date */
+                first_denied_on: string;
+                /** Format: date */
+                last_denied_on: string;
+                denied_turns?: number;
                 reasons?: ("not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "key_rules" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable" | "github_read_only" | "github_api_only" | "github_unavailable" | "access_lost" | "budget_spent")[];
                 /** @enum {string} */
                 last_reason?: "not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "key_rules" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable" | "github_read_only" | "github_api_only" | "github_unavailable" | "access_lost" | "budget_spent";
                 methods?: string[];
                 hints?: "git_fetch"[];
             }[];
+            next_cursor: string | null;
+        };
+        ListEgressLogResponse: {
+            items: ({
+                agent_id: string | null;
+                agent_name: string | null;
+                host: string;
+                port: number;
+                /** Format: date */
+                first_on: string;
+                /** Format: date */
+                last_on: string;
+                turns?: number;
+                sessions?: {
+                    /** Format: uuid */
+                    id: string;
+                    title: string | null;
+                    /** Format: date-time */
+                    last_at: string;
+                }[];
+                /** @constant */
+                result: "reached";
+                /** @enum {string} */
+                route: "forward" | "repository" | "packages" | "public_web_read";
+                route_ref: string | null;
+                /** @enum {string} */
+                network: "public" | "private";
+                allowed_by: string[];
+                requests: number | null;
+                bytes_sent: number | null;
+                bytes_received: number | null;
+            } | {
+                agent_id: string | null;
+                agent_name: string | null;
+                host: string;
+                port: number;
+                /** Format: date */
+                first_on: string;
+                /** Format: date */
+                last_on: string;
+                turns?: number;
+                sessions?: {
+                    /** Format: uuid */
+                    id: string;
+                    title: string | null;
+                    /** Format: date-time */
+                    last_at: string;
+                }[];
+                /** @constant */
+                result: "denied";
+                reasons: ("not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "key_rules" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable" | "github_read_only" | "github_api_only" | "github_unavailable" | "access_lost" | "budget_spent")[];
+                last_reason: ("not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "key_rules" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable" | "github_read_only" | "github_api_only" | "github_unavailable" | "access_lost" | "budget_spent") | null;
+                methods: string[];
+                hints: "git_fetch"[];
+                blocked: boolean;
+                allowed: boolean;
+                secret_levels: ("workspace" | "agent")[];
+                request: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    state: "open" | "allowed" | "returned" | "cancelled";
+                    reason: string | null;
+                } | null;
+                notice: ("packages_route" | "credential_route") | null;
+                action: ("allow" | "request") | null;
+            })[];
             next_cursor: string | null;
         };
         ListSessionOutcomesResponse: {
@@ -24606,11 +24747,11 @@ export interface components {
                     photo_url?: string;
                 } | null;
                 note: string | null;
-                /** Format: date-time */
-                first_denied_at: string;
-                /** Format: date-time */
-                last_denied_at: string;
-                recorded_denied_turns: number;
+                /** Format: date */
+                first_denied_on?: string;
+                /** Format: date */
+                last_denied_on?: string;
+                recorded_denied_turns?: number;
                 denied_methods?: string[];
                 /** Format: date-time */
                 requested_at: string;
@@ -66018,6 +66159,331 @@ export interface operations {
             };
         };
     };
+    listWorkspaceEgressLog: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                result?: "reached" | "denied";
+                from?: string;
+                q?: string;
+                /** @description Counts only the sessions of this agent, on any of its settings. */
+                agent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the workspace's access log. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "result": "reached",
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "Release helper",
+                     *           "host": "github.com",
+                     *           "port": 443,
+                     *           "first_on": "2026-12-08",
+                     *           "last_on": "2026-12-11",
+                     *           "turns": 12,
+                     *           "sessions": [
+                     *             {
+                     *               "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *               "title": "Draft the release notes",
+                     *               "last_at": "2026-12-11T02:40:05.000Z"
+                     *             }
+                     *           ],
+                     *           "route": "repository",
+                     *           "route_ref": "sample-app",
+                     *           "network": "public",
+                     *           "allowed_by": [],
+                     *           "requests": 48,
+                     *           "bytes_sent": 61440,
+                     *           "bytes_received": 5242880
+                     *         },
+                     *         {
+                     *           "result": "denied",
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "Release helper",
+                     *           "host": "api.example.com",
+                     *           "port": 443,
+                     *           "first_on": "2026-12-08",
+                     *           "last_on": "2026-12-10",
+                     *           "reasons": [
+                     *             "method"
+                     *           ],
+                     *           "last_reason": "method",
+                     *           "methods": [
+                     *             "POST"
+                     *           ],
+                     *           "hints": [],
+                     *           "blocked": false,
+                     *           "allowed": false,
+                     *           "secret_levels": [],
+                     *           "request": null,
+                     *           "notice": null,
+                     *           "action": "allow"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListEgressLogResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAgentEgressLog: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                result?: "reached" | "denied";
+                from?: string;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the agent's access log. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "result": "reached",
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "Release helper",
+                     *           "host": "github.com",
+                     *           "port": 443,
+                     *           "first_on": "2026-12-08",
+                     *           "last_on": "2026-12-11",
+                     *           "turns": 12,
+                     *           "sessions": [
+                     *             {
+                     *               "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *               "title": "Draft the release notes",
+                     *               "last_at": "2026-12-11T02:40:05.000Z"
+                     *             }
+                     *           ],
+                     *           "route": "repository",
+                     *           "route_ref": "sample-app",
+                     *           "network": "public",
+                     *           "allowed_by": [],
+                     *           "requests": 48,
+                     *           "bytes_sent": 61440,
+                     *           "bytes_received": 5242880
+                     *         },
+                     *         {
+                     *           "result": "denied",
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "Release helper",
+                     *           "host": "api.example.com",
+                     *           "port": 443,
+                     *           "first_on": "2026-12-08",
+                     *           "last_on": "2026-12-10",
+                     *           "reasons": [
+                     *             "method"
+                     *           ],
+                     *           "last_reason": "method",
+                     *           "methods": [
+                     *             "POST"
+                     *           ],
+                     *           "hints": [],
+                     *           "blocked": false,
+                     *           "allowed": false,
+                     *           "secret_levels": [],
+                     *           "request": null,
+                     *           "notice": null,
+                     *           "action": "allow"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListEgressLogResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listWorkspaceEgressDenials: {
         parameters: {
             query?: {
@@ -66046,8 +66512,8 @@ export interface operations {
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *           "host": "api.example.com",
                      *           "port": 443,
-                     *           "first_denied_at": "2026-12-08T09:12:44.000Z",
-                     *           "last_denied_at": "2026-12-11T02:40:05.000Z",
+                     *           "first_denied_on": "2026-12-08",
+                     *           "last_denied_on": "2026-12-11",
                      *           "denied_turns": 3,
                      *           "reasons": [
                      *             "method"
@@ -66162,8 +66628,8 @@ export interface operations {
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *           "host": "api.example.com",
                      *           "port": 443,
-                     *           "first_denied_at": "2026-12-08T09:12:44.000Z",
-                     *           "last_denied_at": "2026-12-11T02:40:05.000Z",
+                     *           "first_denied_on": "2026-12-08",
+                     *           "last_denied_on": "2026-12-11",
                      *           "denied_turns": 3,
                      *           "reasons": [
                      *             "method"
@@ -66743,8 +67209,8 @@ export interface operations {
                      *                 "display_name": "Mina Park"
                      *               },
                      *               "note": "The release notes fetch needs it",
-                     *               "first_denied_at": "2026-12-08T09:12:44.000Z",
-                     *               "last_denied_at": "2026-12-11T02:40:05.000Z",
+                     *               "first_denied_on": "2026-12-08",
+                     *               "last_denied_on": "2026-12-11",
                      *               "recorded_denied_turns": 3,
                      *               "denied_methods": [
                      *                 "POST"
@@ -66893,8 +67359,8 @@ export interface operations {
                      *               "display_name": "Mina Park"
                      *             },
                      *             "note": "The release notes fetch needs it",
-                     *             "first_denied_at": "2026-12-08T09:12:44.000Z",
-                     *             "last_denied_at": "2026-12-11T02:40:05.000Z",
+                     *             "first_denied_on": "2026-12-08",
+                     *             "last_denied_on": "2026-12-11",
                      *             "recorded_denied_turns": 3,
                      *             "denied_methods": [
                      *               "POST"
@@ -67076,8 +67542,8 @@ export interface operations {
                      *                 "display_name": "Mina Park"
                      *               },
                      *               "note": "The release notes fetch needs it",
-                     *               "first_denied_at": "2026-12-08T09:12:44.000Z",
-                     *               "last_denied_at": "2026-12-11T02:40:05.000Z",
+                     *               "first_denied_on": "2026-12-08",
+                     *               "last_denied_on": "2026-12-11",
                      *               "recorded_denied_turns": 3,
                      *               "denied_methods": [
                      *                 "POST"
@@ -67209,8 +67675,8 @@ export interface operations {
                      *             "display_name": "Mina Park"
                      *           },
                      *           "note": "The release notes fetch needs it",
-                     *           "first_denied_at": "2026-12-08T09:12:44.000Z",
-                     *           "last_denied_at": "2026-12-11T02:40:05.000Z",
+                     *           "first_denied_on": "2026-12-08",
+                     *           "last_denied_on": "2026-12-11",
                      *           "recorded_denied_turns": 3,
                      *           "denied_methods": [
                      *             "POST"

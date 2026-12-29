@@ -11,7 +11,7 @@ import { and, asc, desc, eq, gt, isNull, type SQL, sql } from "drizzle-orm";
 import { presentTeamSince } from "../access-control/index.ts";
 import {
   agentIdOfRelease,
-  notOfAssistant,
+  releaseOfAssistant,
   unarchivedAgents,
 } from "../agents/index.ts";
 import {
@@ -32,6 +32,7 @@ import {
   workerCredentials,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { viewedTurns } from "./egress-viewed-turns.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 import { noteSessionSignals, type SignalTelling } from "./signal-windows.ts";
 
@@ -415,121 +416,179 @@ export function createPostgresEgressDenialRead(
       };
     },
 
-    summaries: (input) => summaries(db, input),
+    async summaries(input) {
+      const cursor = input.cursor
+        ? decodeEgressDenialSummaryCursor(input.cursor)
+        : null;
+      const workspaceId = input.workspaceId.toLowerCase();
+      const agentId = input.agentId?.toLowerCase();
+      if (
+        agentId !== undefined &&
+        !(await unarchivedAgents(db, workspaceId, [agentId])).has(agentId)
+      ) {
+        return null;
+      }
+      const lastOn = utcDate(sql`max(r.last_at)`);
+      const named = sql`r.host, r.port, coalesce(r.agent_id::text, '')`;
+      const rows = rowsOf<
+        FoldedRefusals & {
+          agent_id: string | null;
+          host: string;
+          port: number;
+          first_on: string;
+          last_on: string;
+        }
+      >(
+        await db.execute(sql`
+          SELECT r.agent_id, r.host, r.port,
+            ${utcDate(sql`min(r.first_at)`)} AS first_on, ${lastOn} AS last_on,
+            ${FOLDED_REFUSALS}
+          FROM (${refusalRows({ ...input, workspaceId, agentId })}) r
+          GROUP BY r.agent_id, r.host, r.port
+          ${
+            cursor === null
+              ? sql``
+              : sql`HAVING ${lastOn} < ${cursor.last_on} OR (${lastOn} = ${cursor.last_on} AND (${named}) > (${cursor.host}, ${cursor.port}::integer, ${cursor.agent}))`
+          }
+          ORDER BY ${lastOn} DESC, ${named}
+          LIMIT ${input.limit + 1}`),
+      );
+      const page = rows
+        .slice(0, input.limit)
+        .map((row) => ({ ...row, port: Number(row.port) }));
+      const last = page.at(-1);
+      const turnsOf = await viewedTurns(
+        db,
+        input.viewer,
+        page.map(({ agent_id, host, port }) => ({ agent_id, host, port })),
+        sql`
+          SELECT line.n, r.session_id, ${REFUSED_TURNS} AS turns
+          FROM line JOIN (${refusalRows({ ...input, workspaceId, agentId })}) r
+            ON r.host = line.host AND r.port = line.port
+            AND r.agent_id IS NOT DISTINCT FROM line.agent_id
+          GROUP BY line.n, r.session_id`,
+      );
+      return {
+        items: page.map((row, n) => {
+          const denied_turns = turnsOf[n];
+          return {
+            agent_id: row.agent_id,
+            host: row.host,
+            port: row.port,
+            first_denied_on: row.first_on,
+            last_denied_on: row.last_on,
+            ...(denied_turns === undefined ? {} : { denied_turns }),
+            ...foldedReasons(row),
+          };
+        }),
+        nextCursor:
+          rows.length > input.limit && last
+            ? encodeEgressDenialSummaryCursor({
+                last_on: last.last_on,
+                host: last.host,
+                port: last.port,
+                agent: last.agent_id ?? "",
+              })
+            : null,
+      };
+    },
   };
 }
 
-type SummaryRow = {
-  agent_id: string | null;
-  host: string;
-  port: number;
-  first_at: Date | string;
-  last_at: Date | string;
-  cursor_at: string;
-  denied_turns: number | string;
+export const utcDate = (at: SQL) =>
+  sql<string>`to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+
+/**
+ * A workspace's refusals as `r`: each with its session, agent, first and last
+ * time. `presentTeamOnly` leaves out those of before the agent's managing team
+ * came to it, and dates one of a turn that went on through the change from it.
+ */
+export function refusalRows(of: {
+  workspaceId: string;
+  agentId?: string | undefined;
+  presentTeamOnly?: boolean | undefined;
+  address?: { host: string; port: number } | undefined;
+}): SQL {
+  const agentId = agentIdOfRelease(sessions.agentReleaseId);
+  const since =
+    of.agentId !== undefined && of.presentTeamOnly
+      ? presentTeamSince(sql`${of.agentId}::uuid`)
+      : sql`'-infinity'`;
+  return sql`
+    SELECT ${agentId} AS agent_id, d.session_id,
+      d.host, d.port, d.attempt_id, d.turn_id,
+      greatest(coalesce(d.first_at, d.created_at), ${since}) AS first_at,
+      coalesce(d.last_at, d.created_at) AS last_at,
+      coalesce(d.connection_reason, d.reason, 'not_listed') AS reason,
+      d.method, d.hint
+    FROM ${egressDenials} d
+    JOIN ${sessions} ON ${sessions.id} = d.session_id
+    WHERE ${sessions.workspaceId} = ${of.workspaceId}::uuid
+      AND NOT ${releaseOfAssistant(sessions.agentReleaseId)}
+      AND coalesce(d.last_at, d.created_at) >= ${since}
+      ${of.agentId === undefined ? sql`` : sql`AND ${agentId} = ${of.agentId}::uuid`}
+      ${of.address === undefined ? sql`` : sql`AND d.host = ${of.address.host} AND d.port = ${of.address.port}`}`;
+}
+
+/** The turns the refusals `r` are of. */
+export const REFUSED_TURNS = sql`count(DISTINCT (r.attempt_id, r.turn_id))::int`;
+
+/** What the refusals `r` of one line are folded into. */
+export const FOLDED_REFUSALS = sql`
+  array_agg(DISTINCT r.reason) AS reasons,
+  (array_agg(r.reason ORDER BY r.last_at DESC))[1] AS last_reason,
+  array_remove(array_agg(DISTINCT r.method), NULL) AS methods,
+  array_remove(array_agg(DISTINCT r.hint), NULL) AS hints`;
+
+export type FoldedRefusals = {
   reasons: string[];
   last_reason: string;
   methods: string[];
   hints: string[];
 };
 
-const iso = (value: Date | string) => new Date(value).toISOString();
+export const foldedReasons = (row: FoldedRefusals) => ({
+  // Ordered here: the database's collation is not this order.
+  reasons: EGRESS_DENIAL_REASONS.filter((one) => row.reasons.includes(one)),
+  last_reason: EGRESS_DENIAL_REASONS.find((one) => one === row.last_reason),
+  methods: [...row.methods].sort(),
+  hints: EGRESS_DENIAL_HINTS.filter((one) => row.hints.includes(one)),
+});
 
-/**
- * A workspace's refusals folded into one line per agent, host and port,
- * read off the rows themselves (no table of their own).
- */
-async function summaries(
+/** One agent's refusals of one address, with their times; null for none. */
+export async function refusalsOfAddress(
   db: Database,
-  input: {
+  of: {
     workspaceId: string;
-    agentId?: string;
-    presentTeamOnly?: boolean;
-    address?: { host: string; port: number };
-    cursor?: string;
-    limit: number;
+    agentId: string;
+    presentTeamOnly?: boolean | undefined;
+    address: { host: string; port: number };
+    /** Only what was refused up to it; a row that went on past it counts. */
+    until?: string | undefined;
   },
 ) {
-  const workspaceId = input.workspaceId.toLowerCase();
-  const agentId = input.agentId?.toLowerCase();
-  if (
-    agentId !== undefined &&
-    !(await unarchivedAgents(db, workspaceId, [agentId])).has(agentId)
-  ) {
-    return null;
-  }
-  const cursor = input.cursor
-    ? decodeEgressDenialSummaryCursor(input.cursor)
-    : null;
-  const since =
-    agentId !== undefined && input.presentTeamOnly
-      ? presentTeamSince(sql`${agentId}::uuid`)
-      : sql`'-infinity'`;
-  const rows = rowsOf<SummaryRow>(
-    await db
-      .execute(
-        sql`
-        SELECT r.agent_id, r.host, r.port,
-          min(r.first_at) AS first_at, max(r.last_at) AS last_at,
-          max(r.last_at)::text AS cursor_at,
-          count(DISTINCT (r.attempt_id, r.turn_id))::int AS denied_turns,
-          array_agg(DISTINCT coalesce(r.connection_reason, r.reason, 'not_listed')) AS reasons,
-          (array_agg(coalesce(r.connection_reason, r.reason, 'not_listed') ORDER BY r.last_at DESC))[1] AS last_reason,
-          array_remove(array_agg(DISTINCT r.method), NULL) AS methods,
-          array_remove(array_agg(DISTINCT r.hint), NULL) AS hints
-        FROM (
-          SELECT ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id,
-            d.host, d.port, d.attempt_id, d.turn_id,
-            -- Of a turn that went on through the change, from the change.
-            greatest(coalesce(d.first_at, d.created_at), ${since}) AS first_at,
-            coalesce(d.last_at, d.created_at) AS last_at,
-            d.reason, d.connection_reason, d.method, d.hint
-          FROM ${egressDenials} d
-          JOIN ${sessions} ON ${sessions.id} = d.session_id
-          WHERE ${sessions.workspaceId} = ${workspaceId}::uuid
-            AND coalesce(d.last_at, d.created_at) >= ${since}
-          ${input.address === undefined ? sql`` : sql`AND d.host = ${input.address.host} AND d.port = ${input.address.port}`}
-        ) r
-        WHERE ${notOfAssistant(sql`r.agent_id`)}
-        ${agentId === undefined ? sql`` : sql`AND r.agent_id = ${agentId}::uuid`}
-        GROUP BY r.agent_id, r.host, r.port
-        ${
-          cursor === null
-            ? sql``
-            : sql`HAVING (max(r.last_at), coalesce(r.agent_id::text, ''), r.host, r.port) < (${cursor.last_at}::timestamptz, ${cursor.agent}, ${cursor.host}, ${cursor.port})`
-        }
-        ORDER BY max(r.last_at) DESC, coalesce(r.agent_id::text, '') DESC,
-          r.host DESC, r.port DESC
-        LIMIT ${input.limit + 1}`,
-      )
-      .catch(rethrowCursorCastError),
+  const [row] = rowsOf<
+    FoldedRefusals & {
+      turns: number | string;
+      first_at: Date | string;
+      last_at: Date | string;
+    }
+  >(
+    await db.execute(sql`
+      SELECT min(r.first_at) AS first_at, max(r.last_at) AS last_at,
+        ${REFUSED_TURNS} AS turns, ${FOLDED_REFUSALS}
+      FROM (${refusalRows(of)}) r
+      WHERE ${of.until === undefined ? sql`true` : sql`r.first_at <= ${of.until}::timestamptz`}
+      HAVING count(*) > 0`),
   );
-  const page = rows.slice(0, input.limit);
-  const last = page.at(-1);
-  return {
-    items: page.map((row) => ({
-      agent_id: row.agent_id,
-      host: row.host,
-      port: Number(row.port),
-      first_denied_at: iso(row.first_at),
-      last_denied_at: iso(row.last_at),
-      denied_turns: Number(row.denied_turns),
-      // Ordered here: the database's collation is not this order.
-      reasons: EGRESS_DENIAL_REASONS.filter((one) => row.reasons.includes(one)),
-      last_reason: EGRESS_DENIAL_REASONS.find((one) => one === row.last_reason),
-      methods: [...row.methods].sort(),
-      hints: EGRESS_DENIAL_HINTS.filter((one) => row.hints.includes(one)),
-    })),
-    nextCursor:
-      rows.length > input.limit && last
-        ? encodeEgressDenialSummaryCursor({
-            last_at: last.cursor_at,
-            agent: last.agent_id ?? "",
-            host: last.host,
-            port: Number(last.port),
-          })
-        : null,
-  };
+  return row === undefined
+    ? null
+    : {
+        ...foldedReasons(row),
+        turns: Number(row.turns),
+        firstAt: new Date(row.first_at),
+        lastAt: new Date(row.last_at),
+      };
 }
 
 // Read by tests only.

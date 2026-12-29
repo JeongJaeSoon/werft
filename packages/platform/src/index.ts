@@ -510,6 +510,7 @@ export * from "./sessions/session-purge.ts";
 export * from "./sessions/session-stop.ts";
 export * from "./sessions/egress-access-read.ts";
 export * from "./sessions/egress-denial-read.ts";
+export * from "./sessions/egress-log-read.ts";
 export * from "./sessions/launch-record-read.ts";
 export * from "./sessions/overview-service.ts";
 export * from "./sessions/timeline-service.ts";

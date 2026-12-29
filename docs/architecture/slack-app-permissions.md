@@ -41,7 +41,7 @@
 - 기능을 꺼도 이미 받은 권한은 돌려주지 않습니다. 묻는 권한보다 많이 가진 앱은 승인이 필요하지 않습니다.
 - 기능은 허락된 권한이 모두 있을 때만 켜집니다(`slackAppCan`, SQL에서는 `slackAppCanSql`). 앱 설정에 권한을 적은 것만으로는 켜지지 않습니다.
 
-콘솔의 승인 목록, 현황, 수신함, 에이전트의 Slack 탭은 모두 `missingSlackFeatures`의 답을 씁니다.
+콘솔의 승인 목록, 현황, 수신함, 에이전트의 Slack 쪽은 모두 `missingSlackFeatures`의 답을 씁니다.
 
 "Werft 비서" 앱은 비서의 앱이라 목록이 따로 있습니다(`SLACK_ASSISTANT_FEATURES`). 사람과의 DM에 드는 것뿐이고, 채널을 읽거나 채널에 들어가는 권한과 이벤트는 없습니다. 어느 목록을 쓰는지는 `slackFeaturesOf`가 정하고, 앱 설정과 승인 판단이 모두 그것을 씁니다. 비서를 켜지 않은 워크스페이스에는 이 앱이 없습니다. 앱을 만들 때 `assets/branding/assistant-512.png`를 앱의 아이콘으로 함께 올립니다. 올리지 못해도 앱은 만들어지고 로그에 남으니, 그때는 Slack의 앱 설정(**Basic Information → Display Information**)에서 같은 파일을 올립니다. "Werft 알림" 앱의 아이콘은 비서의 앱에 쓰지 않습니다.
 

@@ -61,16 +61,15 @@ jobs:
           name: litellm-price-drift
           path: report.md
 
-  # One open issue for the signal: repeats append to it. Only a run of main
-  # opens one: a pull request's red check already says it, and a run of a
-  # branch is a person who is watching it. A cancelled run says nothing about
-  # main, except a cancelled weekly run, which nobody cancels but a hung check.
+  # A green run closes the issue. Only a run of main counts: a pull request's
+  # red check already says it, and a run of a branch is a person who is
+  # watching it. A cancelled run says nothing about main, except a cancelled
+  # weekly run, which nobody cancels but a hung check.
   report:
     needs: compare
     if: >-
       always() && github.ref == 'refs/heads/main' &&
-      (needs.compare.result == 'failure' ||
-      (needs.compare.result == 'cancelled' && github.event_name == 'schedule'))
+      (needs.compare.result != 'cancelled' || github.event_name == 'schedule')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -83,8 +82,9 @@ jobs:
         continue-on-error: true
         with:
           name: litellm-price-drift
-      - name: Open or update the price drift issue
+      - name: Bring the issue up to date
         env:
+          RESULT: ${{ needs.compare.result }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           EXIT: ${{ needs.compare.outputs.exit }}
@@ -98,7 +98,7 @@ jobs:
               echo "The price drift check could not finish (exit \`${EXIT:-none}\`). The [run](${RUN_URL}) log says why: LiteLLM's data could not be fetched or is not in the shape the check reads."
             fi
             echo
-            echo "[Run ${GITHUB_RUN_ID}](${RUN_URL}) on \`${GITHUB_SHA}\`. Close this issue once the table is checked; the next difference opens a new one."
+            echo "[Run ${GITHUB_RUN_ID}](${RUN_URL}) on \`${GITHUB_SHA}\`."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh litellm-price-drift \
+          .github/scripts/upsert-ci-issue.sh "$RESULT" litellm-price-drift \
             "A price table differs from LiteLLM" body.md

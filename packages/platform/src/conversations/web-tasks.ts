@@ -116,6 +116,10 @@ export interface WebTaskStore {
   madeSession(task: PendingWebTask): Promise<string | null>;
   /** The message is in the session `route` names already. */
   handed(route: PendingWebRoute): Promise<boolean>;
+  /**
+   * False when an effect is recorded already, or when one that opens nothing
+   * finds the task's session made.
+   */
   settleTask(
     task: PendingWebTask,
     settled: SettledWebTask,
@@ -308,6 +312,8 @@ async function openWebTask(
   try {
     const created = await deps.sessions.createSession(caller, {
       idempotencyKey: webTaskKey(task.turnId),
+      // None for a turn whose end another run wrote meanwhile.
+      taskTurnId: task.turnId,
       body: {
         agent_release_id: task.releaseId,
         message,
@@ -321,6 +327,8 @@ async function openWebTask(
     sessionId = parseSessionId(created.session_id);
   } catch (error) {
     const reason = finalRefusal(error);
+    // Ended, begun or stopped by another meanwhile: the next pass reads which.
+    if (reason.code === "IDEMPOTENCY_CONFLICT") throw error;
     if (reason.code === "SOURCE_DELETED") {
       // Something said before it, not the request: the next try leaves it out.
       if (!(await deps.store.sourceDeleted(task))) throw error;

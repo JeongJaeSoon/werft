@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import type { SessionInputOrigin } from "../sessions/ports/session-unit-of-work.ts";
+import type { ChannelReadStanding } from "./channel-read-gate.ts";
 import {
   type ConversationRouteStore,
   type ConversationRouteTask,
@@ -48,13 +49,17 @@ const UNREAD = {
   talk: { told: unasked, readsItsMemory: unasked },
 };
 
-const reading = (held: TalkTold | null) => ({
+const reading = (
+  held: TalkTold | null,
+  standing: Partial<ChannelReadStanding> = {},
+) => ({
   channelReads: {
     standing: async () => ({
       open: true,
       elsewhere: false,
       channels: [],
       found: null,
+      ...standing,
     }),
   },
   talk: { told: async () => held, readsItsMemory: async () => true },
@@ -174,6 +179,8 @@ function standalone(options: {
   route?: PendingConversationRoute;
   /** What the turn held beside its message; not to be asked unless given. */
   held?: TalkTold | null;
+  /** What it read of other channels; nothing unless given. */
+  standing?: Partial<ChannelReadStanding>;
 }) {
   const steps: string[] = [];
   const settled: [string, unknown, unknown][] = [];
@@ -209,7 +216,9 @@ function standalone(options: {
           },
         },
         carriedAuthors: options.carriedAuthors ?? (async () => []),
-        ...(options.held === undefined ? UNREAD : reading(options.held)),
+        ...(options.held === undefined
+          ? UNREAD
+          : reading(options.held, options.standing)),
         codeChannels: {
           ofLink: async (linkId) => {
             steps.push(`judge:${linkId}`);
@@ -374,6 +383,39 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     // The post that asked is an earlier turn's input already.
     expect(input.origin.intake).not.toHaveProperty("topic");
   });
+
+  test.each<[string, Partial<ChannelReadStanding>]>([
+    ["another channel", { elsewhere: true, channels: ["C0OTHER"] }],
+    [
+      "a search",
+      {
+        found: {
+          history: [],
+          search: [{ id: "C0OTHER", name: "other" }],
+          found_at: "2026-12-29T00:00:00.000Z",
+        },
+      },
+    ],
+  ])(
+    "[보안] what a woken turn read of %s stays the person's own where it is handed on",
+    async (_, standing) => {
+      const handed: unknown[][] = [];
+      const h = standalone({
+        found: { kind: "standalone" },
+        append: async (...input) => {
+          handed.push(input);
+        },
+        route: {
+          ...DM_ROUTE,
+          wokenBy: { method: "follow_up", follow_up_id: crypto.randomUUID() },
+        },
+        held: { sources: sourceSetOf(null), notes: false, readIn: [] },
+        standing,
+      });
+      expect(await h.run()).toBe("routed");
+      expect(handed[0]?.[2]).toMatchObject({ staysPrivate: true });
+    },
+  );
 
   test("[보안] a woken turn that kept no telling of what it held hands nothing on", async () => {
     const h = standalone({

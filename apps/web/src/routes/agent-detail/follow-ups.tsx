@@ -38,9 +38,6 @@ import {
 } from "../../components/watches.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 
-// Fixed: Slack's answer to a press of [Turn off] links here.
-const ANCHOR = "watch";
-
 /**
  * What the agent set for itself while working, open ones first: threads to
  * look at again and pull requests it waits on. The server lists only the
@@ -49,18 +46,15 @@ const ANCHOR = "watch";
 export function FollowUpsSection({
   agentId,
   manages,
-  mounted,
 }: {
   readonly agentId: string;
   /** Holds `routine.manage` on the agent, as the server judges a turn-off. */
   readonly manages: boolean;
-  /** Read once the tab has been opened. */
-  readonly mounted: boolean;
 }) {
   const { t } = useI18n();
   const heading = useRef<HTMLHeadingElement>(null);
   const turnOff = useTurnOff(() => heading.current);
-  const pages = useWatchPages({ agent_id: agentId }, "open", mounted);
+  const pages = useWatchPages({ agent_id: agentId }, "open", true);
   const counts = pages.data?.pages[0];
   // The agent is gone or not this reader's: the turns below say so.
   if (
@@ -71,17 +65,9 @@ export function FollowUpsSection({
   }
   return (
     <Section
-      id={ANCHOR}
       className="min-w-0"
       title={t("agent.followUps.title")}
       titleProps={{ ref: heading, tabIndex: -1, className: "outline-none" }}
-      badge={
-        counts ? (
-          <Text as="span" variant="meta" className="tabular-nums">
-            {counts.open_count}
-          </Text>
-        ) : undefined
-      }
       description={t("agent.followUps.hint")}
     >
       <div className="flex min-w-0 flex-col gap-4">

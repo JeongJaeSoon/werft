@@ -345,24 +345,18 @@ describe("the status tool", () => {
     expect("repositories" in answer.github).toBe(false);
     expect("channels" in answer.slack).toBe(false);
     expect(answer.github.setup.path).toBe(`/agents/${AGENT}?tab=github`);
-    expect(answer.mcp_servers.setup.path).toBe(
-      `/agents/${AGENT}?tab=settings#set-mcp`,
-    );
-    expect(answer.skills.setup.path).toBe(
-      `/agents/${AGENT}?tab=settings#set-mcp`,
-    );
+    expect(answer.mcp_servers.setup.path).toBe(`/agents/${AGENT}?tab=mcp`);
+    expect(answer.skills.setup.path).toBe(`/agents/${AGENT}?tab=skills`);
     expect(answer.mcp_servers.setup.menu).toBe(
-      "Settings > Connections & tools > MCP servers, then Agents > this agent > Settings",
+      "Settings > Connections & tools > MCP servers, then Agents > this agent > MCP servers",
     );
     expect(answer.skills.setup.menu).toBe(
-      "Settings > Connections & tools > Skill library, then Agents > this agent > Settings",
+      "Settings > Connections & tools > Skill library, then Agents > this agent > Skills",
     );
     expect(answer.tools.setup.menu).toBe(
-      "Agents > this agent > Settings > Change history",
+      "Agents > this agent > Change history",
     );
-    expect(answer.tools.setup.path).toBe(
-      `/agents/${AGENT}?tab=settings#set-release`,
-    );
+    expect(answer.tools.setup.path).toBe(`/agents/${AGENT}?tab=history`);
     const text = JSON.stringify(answer);
     for (const name of ["acme/api", "general", "launch-plans", "board"]) {
       expect(text).not.toContain(name);

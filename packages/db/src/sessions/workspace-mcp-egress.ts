@@ -50,6 +50,7 @@ import {
   attemptReadsOnly,
   causeOfTurn,
   routineOfTurn,
+  sessionGitHubMcpOf,
 } from "../github/index.ts";
 import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -315,13 +316,15 @@ async function claimedWorkspaceMcpOf(
   );
 }
 
-/** What a claim is told of the session's workspace servers. */
+/** What a claim is told of the session's MCP servers. */
 export const claimedMcpFieldsOf = async (
   db: Database,
-  session: Parameters<typeof claimedWorkspaceMcpOf>[1],
+  session: Parameters<typeof claimedWorkspaceMcpOf>[1] &
+    Parameters<typeof sessionGitHubMcpOf>[1],
 ) => ({
   workspaceMcp: await claimedWorkspaceMcpOf(db, session),
   ...sessionMcpGoneWithoutOf(session),
+  githubMcp: await sessionGitHubMcpOf(db, session),
 });
 
 type SessionPlaceInput = {

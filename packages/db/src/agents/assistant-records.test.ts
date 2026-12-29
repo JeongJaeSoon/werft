@@ -9,6 +9,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresEgressAccessRead } from "../sessions/egress-access-reads.ts";
 import { createPostgresEgressDenialRead } from "../sessions/egress-denials.ts";
+import { createPostgresEgressLogRead } from "../sessions/egress-log-reads.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
@@ -110,19 +111,20 @@ test("the lists of addresses reached and refused name none of the assistant's", 
   const { workspaceId } = world;
   const denials = createPostgresEgressDenialRead(db);
   const accesses = createPostgresEgressAccessRead(db);
+  const log = createPostgresEgressLogRead(db);
+  const asks = (agent?: string) => ({
+    workspaceId,
+    viewer: owner,
+    limit: 10,
+    ...(agent && { agentId: agent }),
+  });
   const reads = {
-    refused: (agent?: string) =>
-      denials.summaries({
-        workspaceId,
-        limit: 10,
-        ...(agent && { agentId: agent }),
-      }),
-    reached: (agent?: string) =>
-      accesses.summaries({
-        workspaceId,
-        limit: 10,
-        ...(agent && { agentId: agent }),
-      }),
+    refused: (agent?: string) => denials.summaries(asks(agent)),
+    reached: (agent?: string) => accesses.summaries(asks(agent)),
+    "the log's refused": (agent?: string) =>
+      log.list({ ...asks(agent), result: "denied" }),
+    "the log's reached": (agent?: string) =>
+      log.list({ ...asks(agent), result: "reached" }),
   };
   for (const [name, read] of Object.entries(reads)) {
     const all = await read();

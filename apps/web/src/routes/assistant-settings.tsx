@@ -53,7 +53,6 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
-import { AgentActionsProvider } from "../components/agent-access.tsx";
 import {
   AGENT_FORM,
   ConnectionSelect,
@@ -73,7 +72,10 @@ import {
   useAgentBudget,
 } from "./agent-detail/budget.tsx";
 import { AgentDangerZone } from "./agent-detail/delete-agent.tsx";
-import { EmergencyStopBanner } from "./agent-detail/emergency-stop.tsx";
+import {
+  EmergencyStopBanner,
+  EmergencyStopButton,
+} from "./agent-detail/emergency-stop.tsx";
 import { saveFailureText } from "./agent-detail/held-settings.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
 import {
@@ -86,11 +88,8 @@ import {
 } from "./agent-detail/slack/app.tsx";
 import { UsableByRows, useAgentUsage } from "./agent-detail/usable-by.tsx";
 
-/** Only an owner sees the settings, and an owner may take each of these. */
-const OWNER_ACTIONS = [
-  "agent.emergency_stop",
-  "agent.emergency_resume",
-] as const;
+/** What a link to the budget points at. */
+const BUDGET_ANCHOR = "set-budget";
 
 /** Where an owner turns the workspace's assistant on, once, and sets it. */
 export function AssistantSettingsScreen(): ReactNode {
@@ -396,6 +395,15 @@ function Settings({ assistant }: { readonly assistant: Assistant }) {
         landing={landing}
         onDone={notify}
       />
+      {assistant.emergency_stop || assistant.status === "archived" ? null : (
+        <div className="flex justify-end">
+          <EmergencyStopButton
+            agent={assistant}
+            landing={landing}
+            onDone={notify}
+          />
+        </div>
+      )}
       {failure === null ? null : (
         <Alert variant="amber" icon={null} role="status">
           <AlertDescription>
@@ -403,10 +411,16 @@ function Settings({ assistant }: { readonly assistant: Assistant }) {
           </AlertDescription>
         </Alert>
       )}
-      <AgentBudget
-        agent={assistant}
-        about={t("assistant.settings.budgetHint")}
-      />
+      <div
+        id={BUDGET_ANCHOR}
+        tabIndex={-1}
+        className="scroll-mt-4 outline-none"
+      >
+        <AgentBudget
+          agent={assistant}
+          about={t("assistant.settings.budgetHint")}
+        />
+      </div>
       {usage ? (
         <SettingsSection
           title={t("assistant.settings.who")}
@@ -441,14 +455,11 @@ function Settings({ assistant }: { readonly assistant: Assistant }) {
       </div>
       <Spent assistant={assistant} />
       {workspaceId === undefined ? null : (
-        <AgentActionsProvider value={OWNER_ACTIONS}>
-          <AgentDangerZone
-            anchor="set-danger"
-            agent={{ ...assistant, workspace_id: workspaceId }}
-            manages
-            assistant
-          />
-        </AgentActionsProvider>
+        <AgentDangerZone
+          anchor="set-danger"
+          agent={{ ...assistant, workspace_id: workspaceId }}
+          assistant
+        />
       )}
     </div>
   );

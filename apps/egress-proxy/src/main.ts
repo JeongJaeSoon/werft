@@ -241,7 +241,10 @@ export async function main(
         }),
     };
   }
-  const credential = startCredentialProxy(options.credential);
+  const credential = startCredentialProxy({
+    ...options.credential,
+    ...(access === null ? {} : { access }),
+  });
   // Every address of this proxy, for the API to hold off a private
   // upstream: on a network the API shares, its name answers with one alone.
   const reports = startAddressReports({

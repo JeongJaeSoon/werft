@@ -73,6 +73,7 @@ const STARTS: Record<string, (at: Places) => Promise<unknown>> = {
     slackSessionInputParticipation.startRefused(db, {
       workspaceId: world.workspaceId,
       releaseId: world.releaseId,
+      task: {},
       from: {
         place: {
           team_id: HIDING_TEAM,

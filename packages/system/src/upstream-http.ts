@@ -113,6 +113,11 @@ export type UpstreamCall = {
   headers: Array<[string, string]>;
   body: UpstreamBody;
   signal: AbortSignal;
+  /** Told of the bytes the request and its answer take on the connection. */
+  traffic?: {
+    sent(bytes: number): void;
+    received(bytes: number): void;
+  };
 };
 
 /**
@@ -252,6 +257,14 @@ export function upstreamExchange(
       }
     };
 
+    const write = (chunk: Uint8Array | string): boolean => {
+      // Latin-1 throughout, so a string's length is its size.
+      call.traffic?.sent(chunk.length);
+      return typeof chunk === "string"
+        ? socket.write(chunk, "latin1")
+        : socket.write(chunk);
+    };
+
     const send = () => {
       written = true;
       const lines = [`${call.method} ${call.target} HTTP/1.1`];
@@ -278,7 +291,7 @@ export function upstreamExchange(
       else if (length > 0 || call.method === "POST" || call.method === "PUT") {
         lines.push(`content-length: ${length}`);
       }
-      socket.write(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
+      write(`${lines.join("\r\n")}\r\n\r\n`);
       if (body instanceof Uint8Array) {
         if (body.byteLength > 0) void writeBody(body);
       } else if (body !== null) {
@@ -322,7 +335,7 @@ export function upstreamExchange(
       for (let at = 0; at < bytes.byteLength; at += WRITE_SLICE_BYTES) {
         if (socket.destroyed) return;
         const slice = bytes.subarray(at, at + WRITE_SLICE_BYTES);
-        if (!socket.write(slice)) await drained();
+        if (!write(slice)) await drained();
       }
     };
 
@@ -350,12 +363,12 @@ export function upstreamExchange(
             throw new Error("request body is longer than its length");
           }
           if (socket.destroyed) return;
-          if (length === null) socket.write(`${byteLength.toString(16)}\r\n`);
-          let flowing = socket.write(next.value);
-          if (length === null) flowing = socket.write("\r\n");
+          if (length === null) write(`${byteLength.toString(16)}\r\n`);
+          let flowing = write(next.value);
+          if (length === null) flowing = write("\r\n");
           if (!flowing) await drained();
         }
-        if (length === null) socket.write("0\r\n\r\n");
+        if (length === null) write("0\r\n\r\n");
         else if (sent !== length) {
           throw new Error("request body is shorter than its length");
         }
@@ -393,6 +406,10 @@ export function upstreamExchange(
       CLOSED_BEFORE_HEAD.add(error);
       fail(error);
     };
+    const { traffic } = call;
+    if (traffic !== undefined) {
+      socket.on("data", (chunk: Buffer) => traffic.received(chunk.byteLength));
+    }
     socket.on("data", onHead);
     socket.on("error", (error) => fail(error));
     socket.on("end", () => {

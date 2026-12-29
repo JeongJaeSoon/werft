@@ -40,6 +40,7 @@ import {
   rolesInTeams,
 } from "./locked-relations.ts";
 import { lockActorAccount } from "./people-locks.ts";
+import { lockPermissionRevision } from "./permission-store.ts";
 import {
   behindPrivateChannel,
   giverSession,
@@ -59,6 +60,10 @@ import { openedToTeam } from "./session-team.ts";
 //   agent → agent_usage → agent_admins → member_teams (id order) →
 //   agent_admin_teams · agent_usage_targets · session_shares ·
 //   session_share_targets → member_team_members (id order)
+//
+// A person's input to a session takes the workspace before the session, as
+// the workspace's emergency stop does. A session's start takes, after all of
+// these, skill_repositories → skill_repository_skills of its skills.
 //
 // A routine's run has none of the first four: its routine row is taken in
 // their place, before the session.
@@ -232,6 +237,23 @@ export async function lockRequester(
     if (personal !== (requester.userId !== null)) return null;
     if (personal && key.createdByUserId !== requester.userId) return null;
     requester.keyAgentId = key.agentId;
+  }
+  return requester;
+}
+
+/**
+ * `lockRequester` for an input to a session. A person's input reads the
+ * workspace's permissions under its row, so that row is taken here, before the
+ * session's, as the workspace's emergency stop takes the two.
+ */
+export async function lockSender(
+  tx: Database,
+  principal: Principal,
+): Promise<Requester | null> {
+  const requester = await lockRequester(tx, principal, "sessions:write");
+  const workspaceId = principal.actor?.workspaceId;
+  if (requester?.userId && workspaceId) {
+    await lockPermissionRevision(tx, workspaceId, "share");
   }
   return requester;
 }

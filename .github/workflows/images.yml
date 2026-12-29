@@ -1417,12 +1417,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run install-rehearsal.yml --ref "$TAG" -f "release_tag=$TAG"
 
-  # The daily run's failed verdict as an issue: nobody watches a scheduled
-  # run, and a PR's findings are already in its own checks. A manual run
-  # reports too, so the path can be exercised on demand.
+  # The daily run's verdict in an issue, which closes once both scans pass:
+  # nobody watches a scheduled run, and a PR's findings are already in its own
+  # checks. A manual run of main reports too, so a fix can be shown on demand.
   vulnerability-report:
     needs: [build, supply-chain, docker-slot-scan]
-    if: always() && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && (needs.supply-chain.result != 'success' || needs.docker-slot-scan.result != 'success')
+    if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1444,6 +1444,8 @@ jobs:
       - env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          SUPPLY_CHAIN: ${{ needs.supply-chain.result }}
+          DOCKER_SLOT_SCAN: ${{ needs.docker-slot-scan.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
@@ -1456,7 +1458,11 @@ jobs:
               echo "| ${scan} | $(cat "vulnerabilities/${scan}.txt" 2>/dev/null || echo "no result") |"
             done
             echo
-            echo "Each finding is in the run summary and the \`supply-chain-results\` artifact (the dind image's in \`vulnerabilities-docker-slot-*\`). Update the package or base image, or record an exception with its reason and expiry in \`.github/vulnerability-exceptions.json\` (site page run-server/self-hosting/operate/images-and-supply-chain § 공급망 취약점 정책). Until then a finding other than \`docker-slot\` fails every pull request's \`supply-chain\` check too. Close this issue once handled; the next finding opens a new one."
+            echo "Each finding is in the run summary and the \`supply-chain-results\` artifact (the dind image's in \`vulnerabilities-docker-slot-*\`). Update the package or base image, or record an exception with its reason and expiry in \`.github/vulnerability-exceptions.json\` (site page run-server/self-hosting/operate/images-and-supply-chain § 공급망 취약점 정책). Until then a finding other than \`docker-slot\` fails every pull request's \`supply-chain\` check too."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-supply-chain \
-            "Supply chain: fixable high or critical vulnerabilities" body.md
+          # Sorted, `success` comes last: a pass does not close the issue the
+          # other's failure would reopen.
+          printf '%s\n' "$SUPPLY_CHAIN supply-chain" "$DOCKER_SLOT_SCAN docker-slot-scan" | sort | while read -r result check; do
+            .github/scripts/upsert-ci-issue.sh "$result" ci-supply-chain \
+              "Supply chain: fixable high or critical vulnerabilities" body.md "$check"
+          done

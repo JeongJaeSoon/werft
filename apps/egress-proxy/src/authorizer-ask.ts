@@ -1,8 +1,10 @@
+import type { AccessCounts } from "./access-report.ts";
 import { refusedOf } from "./authorizer-refusals.ts";
 import { budgetHeld } from "./budget-hold.ts";
 import { TOOL_INPUT_HEADER } from "./credential-constants.ts";
 import {
   type Authorized,
+  countedAs,
   EGRESS_FEATURES,
   parseGrant,
 } from "./credential-grant.ts";
@@ -23,8 +25,9 @@ export function createAuthorizerAsk(options: {
   token: string;
   timeoutMs: number;
   logger: ProxyLogger;
+  access?: AccessCounts | undefined;
 }) {
-  const { url, timeoutMs, logger } = options;
+  const { url, timeoutMs, logger, access } = options;
   return async (
     token: string,
     purpose: EgressPurpose,
@@ -107,6 +110,10 @@ export function createAuthorizerAsk(options: {
     if (grant === null) {
       logger.error("Egress authorizer answered something unusable", {});
       return { kind: "refused", status: 503 };
+    }
+    const counted = countedAs(granted);
+    if (counted !== null && access !== undefined) {
+      grant.count = (at) => access.open({ token, ...counted, ...at });
     }
     return { kind: "granted", grant };
   };

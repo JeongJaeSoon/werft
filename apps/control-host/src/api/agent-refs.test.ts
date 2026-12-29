@@ -56,6 +56,7 @@ const NAMED_TO_THOSE_TOLD = {
     "listSessionCleanups",
     "listWorkspaceEgressAccesses",
     "listWorkspaceEgressDenials",
+    "listWorkspaceEgressLog",
     "listWorkspaceEgressRequests",
     "listWorkspaceSlackApps",
     "previewConversationHiding",

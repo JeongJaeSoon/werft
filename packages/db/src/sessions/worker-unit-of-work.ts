@@ -1256,7 +1256,6 @@ async function bindingOf(
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     ...(await claimedMcpFieldsOf(tx, session)),
-    githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
     ...(await builtinToolsOf(tx, session)),
     platformPrompt: session.platformPrompt,
