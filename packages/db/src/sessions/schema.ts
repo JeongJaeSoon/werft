@@ -77,6 +77,7 @@ import {
   type PrependSkipReason,
 } from "./prepend-skip-reasons.ts";
 import { sessionRestoreColumns } from "./restore-columns.ts";
+import type { SaveHeld } from "./save-held.ts";
 import { beganFromColumns } from "./schema-began-from.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
@@ -174,6 +175,8 @@ export const sessions = pgTable(
     // A CheckpointBlockReason that outlives the turn that produced it
     // (durability.ts CHECKPOINT_REASONS); null once a checkpoint commits.
     checkpointPendingReason: text("checkpoint_pending_reason"),
+    // Why, as people are told (save-block-row.ts).
+    checkpointPendingCause: jsonb("checkpoint_pending_cause").$type<SaveHeld>(),
     // The attempt that reported the reason. A checkpoint clears a blocking
     // reason only when another attempt commits one: the runtime holds a
     // mirror failure for the whole run, so a checkpoint from the same attempt

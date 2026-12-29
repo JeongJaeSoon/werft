@@ -3,7 +3,7 @@ import type { SessionDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { sessionMenu } from "../test-support/session-parts.ts";
+import { sessionCommand, sessionMenu } from "../test-support/session-parts.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -391,6 +391,125 @@ describe("a session cut off after its last save", () => {
     );
     expect(head?.textContent).toContain("쉬는 중");
     expect(document.body.textContent).not.toContain("복구 필요");
+  });
+});
+
+describe("a message that waits for the work before it to be saved", () => {
+  const waiting = (
+    waits: boolean,
+    actions: SessionDetail["available_actions"],
+    kind: string | null = "program_running",
+  ) =>
+    session({
+      admission_state: "active",
+      status: "queued",
+      queued_turn_count: 1,
+      attention: null,
+      stopped_before_answer: null,
+      start_fresh_available: false,
+      available_actions: actions,
+      durability: {
+        ...session().durability,
+        ...(kind !== null && {
+          checkpoint_pending_reason: "publish_failed",
+          checkpoint_pending_cause: { kind, path: "vendor/lib" },
+        }),
+        next_turn_waits_for_save: waits,
+      },
+    } as Partial<SessionDetail>);
+  const note = () =>
+    document.querySelector<HTMLElement>("[data-slot=session-waits-for-save]")
+      ?.textContent ?? null;
+  const loses = () =>
+    [...document.querySelectorAll("[role=menuitem] > span")]
+      .map((said) => said.textContent)
+      .find((said) => said?.startsWith("저장하지 못한 작업이 있습니다."));
+
+  test.each([
+    [["message", "restart"], true],
+    [["message"], false],
+  ] as const)(
+    "says over the field that it was received and why it waits (%p)",
+    async (actions, restarts) => {
+      show(waiting(true, [...actions]));
+      await waitFor(() =>
+        expect(note()).toStartWith(
+          "보낸 말은 받아 두었습니다. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작합니다.",
+        ),
+      );
+      expect(note()?.includes("[새로 시작]")).toBe(restarts);
+      expect(note()?.includes("사라질 수 있고")).toBe(restarts);
+      expect(field()?.disabled).toBe(false);
+      // The agent takes no word on it meanwhile: none is asked for.
+      expect(document.body.textContent).not.toContain("vendor/lib");
+    },
+  );
+
+  test.each([
+    [["message", "restart"], "위쪽 메뉴(⋯)의 [새로 시작]을 누르세요", true],
+    [["message"], "멈출 수 있는 사람이 새로 시작해야", false],
+  ] as const)(
+    "promises no start where waiting does not get it saved (%p)",
+    async (actions, does, restarts) => {
+      show(waiting(true, [...actions], "submodule_unpushed"));
+      await waitFor(() =>
+        expect(note()).toContain("기다려도 저장되지 않습니다."),
+      );
+      expect(note()).not.toContain("저장되면");
+      expect(note()).toContain(does);
+      // What starting over gives up stands under its name in the menu too.
+      if (restarts) await sessionMenu();
+      expect(loses()?.includes("사라질 수 있습니다")).toBe(
+        restarts ? true : undefined,
+      );
+    },
+  );
+
+  test("says so while that save is still to be made, with nothing to start over for", async () => {
+    show(waiting(true, ["message", "restart"], null));
+    await waitFor(() =>
+      expect(note()).toBe(
+        "보낸 말은 받아 두었습니다. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작합니다.",
+      ),
+    );
+    await sessionMenu();
+    expect(loses()).toBeUndefined();
+  });
+
+  test.each([
+    ["program_running", "?discard_unsaved=true"],
+    [null, ""],
+  ])(
+    "gives up unsaved work only where the button says it may go (%p)",
+    async (kind, search) => {
+      const user = await setupUser();
+      const { api } = show(waiting(true, ["message", "restart"], kind), {
+        [`POST /v1/sessions/${ID}/restart`]: () =>
+          json(200, {
+            interrupted: false,
+            cancelled_turn_count: 1,
+            closed: false,
+          }),
+      });
+      const command = await sessionCommand("새로 시작");
+      expect(loses() !== undefined).toBe(kind !== null);
+      await user.click(command);
+      await waitFor(() =>
+        expect(
+          api.calls
+            .filter(({ method }) => method === "POST")
+            .map((call) => [call.path, call.search]),
+        ).toEqual([[`/v1/sessions/${ID}/restart`, search]]),
+      );
+    },
+  );
+
+  test("says nothing of it while none waits, and why it is not saved instead", async () => {
+    show(waiting(false, ["message", "restart"], "submodule_unpushed"));
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("vendor/lib"),
+    );
+    expect(note()).toBeNull();
   });
 });
 

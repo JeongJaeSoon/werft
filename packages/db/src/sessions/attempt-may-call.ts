@@ -20,6 +20,7 @@ export async function attemptMayCallProvider(
       holds: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
       workspaceStopped: workspaceStoppedOf(sql`${sessions.workspaceId}`),
       sourceDeletedAt: sessions.sourceDeletedAt,
+      stopAskedAt: attempts.stopAskedAt,
       lastTurn: lastHandedTurn(sessions.id, attempts.id),
     })
     .from(attempts)

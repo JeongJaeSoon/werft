@@ -11,6 +11,8 @@ import {
   drainHeldNoticeText,
   remoteBaseRefusedNoticeText,
   savesFailingNoticeText,
+  turnAfterSaveText,
+  turnWaitsForSaveText,
   unsavedWorkNoticeText,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -53,6 +55,7 @@ import {
   enqueueUnsavedWorkNotice,
   slackSessionThreadNotices,
   tellNotSaved,
+  tellSaveCause,
   tellSavesFailing,
 } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
@@ -1524,6 +1527,7 @@ describe("a session whose saves keep failing", () => {
       pointerRevision: 1,
       unsavedTurn: null,
       pushable,
+      block: null,
     });
   const notSaved = (
     sessionId: string,
@@ -1535,6 +1539,7 @@ describe("a session whose saves keep failing", () => {
       unsavedTurn: null,
       tooLarge: false,
       pushable: true,
+      block: null,
       ...more,
     });
   /** Starts sending every queued post, and gives those that may go. */
@@ -1566,7 +1571,7 @@ describe("a session whose saves keep failing", () => {
       expect(await failing(w.sessionId)).toBeNull();
       expect(await failing(w.sessionId)).toBeNull();
       const post = await sending();
-      expect(post.texts).toEqual([savesFailingNoticeText("en", true)]);
+      expect(post.texts).toEqual([savesFailingNoticeText("en", true, null)]);
       // On its way: not known to have arrived.
       expect(await failing(w.sessionId)).toBeNull();
 
@@ -1605,32 +1610,32 @@ describe("a session whose saves keep failing", () => {
     [
       "ko",
       true,
-      "작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 GitHub에 올리거나 여기에 보내 달라고 말해 주세요.",
+      "작업을 저장하지 못하고 있어요. 저장하지 못한 까닭은 확인하지 못했어요. 계속 이러면 Werft를 운영하는 분에게 알려 주세요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 GitHub에 올리거나 여기에 보내 달라고 말해 주세요.",
     ],
     [
       "ko",
       false,
-      "작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 여기에 보내 달라고 말해 주세요.",
+      "작업을 저장하지 못하고 있어요. 저장하지 못한 까닭은 확인하지 못했어요. 계속 이러면 Werft를 운영하는 분에게 알려 주세요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 여기에 보내 달라고 말해 주세요.",
     ],
     [
       "en",
       true,
-      "I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to push it to GitHub or post it here now.",
+      "I can't save this work right now. I couldn't find out why it can't be saved. If this goes on, tell the people who run Werft. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to push it to GitHub or post it here now.",
     ],
     [
       "en",
       false,
-      "I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to post it here now.",
+      "I can't save this work right now. I couldn't find out why it can't be saved. If this goes on, tell the people who run Werft. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to post it here now.",
     ],
     [
       "ja",
       true,
-      "現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐGitHubにプッシュするか、ここに投稿するよう伝えてください。",
+      "現在、作業を保存できていません。保存できなかった理由は確認できませんでした。続くようなら、Werft の運用担当者に知らせてください。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐGitHubにプッシュするか、ここに投稿するよう伝えてください。",
     ],
     [
       "ja",
       false,
-      "現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐここに投稿するよう伝えてください。",
+      "現在、作業を保存できていません。保存できなかった理由は確認できませんでした。続くようなら、Werft の運用担当者に知らせてください。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐここに投稿するよう伝えてください。",
     ],
   ] as const)(
     "says once a stretch that nothing is saved, in a muted thread too (%s, pushable: %p)",
@@ -1669,8 +1674,31 @@ describe("a session whose saves keep failing", () => {
 
     expect(await failing(w.sessionId)).toBeNull();
     expect((await sending()).texts).toEqual([
-      savesFailingNoticeText("en", true),
+      savesFailingNoticeText("en", true, null),
     ]);
+  });
+
+  test("another cause of it is told once a stretch, in a muted thread too", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator, { muted: true });
+    const tell = (path: string) =>
+      tellSaveCause(db, {
+        sessionId: w.sessionId,
+        pointerRevision: 1,
+        unsavedTurn: null,
+        block: { kind: "submodule_unpushed", path },
+      });
+    await tell("vendor/lib");
+    await tell("vendor/lib");
+    await tell("vendor/other");
+    expect((await sending()).texts).toEqual(
+      ["vendor/lib", "vendor/other"].map(
+        (path) =>
+          `아직 저장하지 못하고 있는데, 이번에는 까닭이 달라요. submodule \`${path}\`에 원격에 없는 커밋이나 stash가 있어요. submodule의 원격 저장소에 올리거나, 필요 없으면 없애 달라고 말해 주세요.`,
+      ),
+    );
   });
 
   test.each(["ko", "en", "ja"] as const)(
@@ -1685,7 +1713,7 @@ describe("a session whose saves keep failing", () => {
       const { texts } = await sending();
       expect(texts).toHaveLength(2);
       for (const text of texts) expect(text).not.toContain("GitHub");
-      expect(savesFailingNoticeText(locale, true)).toContain("GitHub");
+      expect(savesFailingNoticeText(locale, true, null)).toContain("GitHub");
     },
   );
 
@@ -1716,6 +1744,58 @@ describe("a session whose saves keep failing", () => {
     expect(await w.outbox()).toHaveLength(3);
   });
 
+  test("a turn that waits for the save is told once, in a muted thread too", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator, { muted: true });
+    const block = { kind: "submodule_unpushed", path: "vendor/lib" } as const;
+    const tell = (turnSequence: number) =>
+      slackSessionThreadNotices.tellTurnWaitsForSave(db, {
+        sessionId: w.sessionId,
+        turnSequence,
+        block,
+        files: "kept",
+      });
+    await tell(4);
+    await tell(4);
+    expect((await sending()).texts).toEqual([
+      turnWaitsForSaveText("ko", block, "kept"),
+    ]);
+    await tell(5);
+    expect(await w.outbox()).toHaveLength(2);
+  });
+
+  test.each(["ko", "en", "ja"] as const)(
+    "a turn that starts after a save under way is told so once (%s)",
+    async (locale) => {
+      const w = await world();
+      const creator = await w.person("creator", { locale });
+      await w.startSession(creator);
+      await w.thread(creator);
+      const tell = () =>
+        slackSessionThreadNotices.tellTurnAfterSave(db, {
+          sessionId: w.sessionId,
+          turnSequence: 4,
+        });
+      await tell();
+      await tell();
+      expect((await sending()).texts).toEqual([turnAfterSaveText(locale)]);
+    },
+  );
+
+  test("a muted thread is not told that a turn starts after a save under way", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator, { muted: true });
+    await slackSessionThreadNotices.tellTurnAfterSave(db, {
+      sessionId: w.sessionId,
+      turnSequence: 4,
+    });
+    expect(await w.outbox()).toEqual([]);
+  });
+
   test("once given up, the thread hears from when it goes on, once for the turn", async () => {
     const w = await world();
     const creator = await w.person("creator", { locale: "ko" });
@@ -1739,19 +1819,19 @@ describe("a session whose saves keep failing", () => {
   test.each([
     [
       "ko",
-      "이 작업에서 바꾼 것을 저장하지 못하고 있어요. 계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요. 꼭 남겨야 하는 것이 있으면 지금 여기에 보내 달라고 말해 주세요.",
+      "이 작업에서 바꾼 것을 저장하지 못하고 있어요. 저장하지 못한 까닭은 확인하지 못했어요. 계속 이러면 Werft를 운영하는 분에게 알려 주세요. 계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요. 꼭 남겨야 하는 것이 있으면 지금 여기에 보내 달라고 말해 주세요.",
       `저장이 계속 실패해서 이 작업을 멈춰 두었어요. 다시 말을 걸면 마지막으로 저장한 때(${at})부터 이어 가요. 그 뒤에 바꾼 파일, 나눈 이야기는 에이전트에게 남아 있지 않아요.`,
       "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요.",
     ],
     [
       "en",
-      "I can't save what changed in this work. I'll keep trying. If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost. If there is anything you need to keep, ask me to post it here now.",
+      "I can't save what changed in this work. I couldn't find out why it can't be saved. If this goes on, tell the people who run Werft. I'll keep trying. If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost. If there is anything you need to keep, ask me to post it here now.",
       `This work was stopped because it kept failing to save. Send a message and it goes on from the last save (${at}). The agent no longer has the files changed or the conversation held after that.`,
       "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone.",
     ],
     [
       "ja",
-      "この作業で変更した内容を保存できていません。保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。残しておきたいものがあれば、今のうちにここに投稿するよう伝えてください。",
+      "この作業で変更した内容を保存できていません。保存できなかった理由は確認できませんでした。続くようなら、Werft の運用担当者に知らせてください。保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。残しておきたいものがあれば、今のうちにここに投稿するよう伝えてください。",
       `保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（${at}）から続けます。その後に変更したファイル、やり取りした内容はエージェントに残っていません。`,
       "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。",
     ],
@@ -1807,7 +1887,7 @@ describe("a session whose saves keep failing", () => {
   ] as const)(
     "with a repository, all three still say what is on GitHub (%s)",
     (locale, failingEnd, commits, pushed) => {
-      expect(savesFailingNoticeText(locale, true)).toEndWith(failingEnd);
+      expect(savesFailingNoticeText(locale, true, null)).toEndWith(failingEnd);
       for (const leftFor of UNSAVED_LEFT_FOR) {
         const dropped = unsavedWorkNoticeText(locale, NOW, leftFor, true);
         expect(dropped).toContain(commits);

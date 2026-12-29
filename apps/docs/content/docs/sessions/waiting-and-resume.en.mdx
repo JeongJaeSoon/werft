@@ -186,7 +186,11 @@ Reference: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
 
-It starts at once, with no confirmation. In a Slack thread, mention the agent with [`!restart`](/integrations/slack-use).
+It starts at once, with no confirmation. In a Slack thread, mention the agent with [`!restart`](/integrations/slack-use). When the session's work could not be saved, what becomes of the working folder depends on where you start over.
+
+- **Session screen**: Under **Start over** in the menu it says that work not saved may be lost. The new worker starts from the working folder as it was last saved, and what was done after that may be lost. With nothing ever saved, or a save that cannot be read, it goes on with the folder that is left.
+- **Slack thread**: Files that could not be saved stay in the working folder. If the folder may go with its work slot, the reply says so.
+- **API**: The files stay. With `?discard_unsaved=true` it does what the session screen does. Tell whoever asks for it first that they may be lost.
 
 - **Stays**: The title, who can see the session, its repositories, the linked Slack thread, and the conversation on screen. A line marks where the session started over.
 - **Cleared**: What the agent remembers of the conversation, and anything you chose **Allow for session** on. A session opened as a task does not do its first request again; it starts from what the next message says.

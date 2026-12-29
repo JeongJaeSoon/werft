@@ -388,6 +388,29 @@ describe("`!restart`", () => {
     ]);
   });
 
+  test.each([
+    ["kept", "restartUnsavedKept"],
+    ["lost", "restartUnsavedLost"],
+  ] as const)(
+    "the line says of work that is not saved that its files are %s",
+    async (unsaved, message) => {
+      const { seen, done } = asked({
+        outcome: "restarted",
+        interrupted: false,
+        cancelled: 0,
+        closed: false,
+        unsaved,
+      });
+      await done;
+      expect(seen.keys).toEqual([
+        ["session", { idempotencyKey: "slack-cmd:T0TEAM:D0DM:100.000200" }],
+      ]);
+      expect(seen.thread).toMatchObject([
+        { notice: { message: "restarted" }, more: [{ message }] },
+      ]);
+    },
+  );
+
   test("a task that had not begun is told closed, not started over", async () => {
     const { seen, done } = asked(
       {

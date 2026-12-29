@@ -165,6 +165,7 @@ export const SESSION_SKELETON = {
   runtime_cli_version: "keep",
   runtime_profile_sha256: "keep",
   checkpoint_pending_reason: NULLED,
+  checkpoint_pending_cause: NULLED,
   checkpoint_pending_attempt_id: NULLED,
   checkpoint_fallback_revision: NULLED,
   checkpoint_restore_attempt_id: NULLED,

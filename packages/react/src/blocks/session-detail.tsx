@@ -99,7 +99,13 @@ import {
   sessionEndedAt,
 } from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
-import { FromSaveNote, savesGoneOnFrom } from "./session-from-save.tsx";
+import {
+  CheckpointHeld,
+  FromSaveNote,
+  restartLoses,
+  savesGoneOnFrom,
+  WaitsForSaveNote,
+} from "./session-from-save.tsx";
 import { isByAgent } from "./session-handoff-lines.ts";
 import {
   goesOn,
@@ -713,6 +719,7 @@ export function SessionDetail({
         <>
           <SessionControls
             head={{ menu, hostOnly: onlyViews }}
+            loses={restartLoses(detail) ? t("session.restartLoses") : undefined}
             session={detail}
             unavailable={unavailable}
             refusal={refusal}
@@ -953,6 +960,15 @@ export function SessionDetail({
               from={saveNoted}
               reader={unavailable?.send !== undefined}
               handedOver={handedOver}
+            />
+          ) : null}
+          {detail.durability.next_turn_waits_for_save && foot !== null ? (
+            <WaitsForSaveNote
+              session={detail}
+              restarts={
+                !onlyViews &&
+                detail.available_actions?.includes("restart") === true
+              }
             />
           ) : null}
           {/* Words not sent yet stay in the field, to be copied. */}
@@ -1381,31 +1397,6 @@ function Cost({
         </span>
       )}
     </span>
-  );
-}
-
-/**
- * A running session whose workspace the worker could not checkpoint keeps
- * its worker until a checkpoint lands (the Slack thread is told once).
- */
-function CheckpointHeld({ session }: { readonly session: SessionDetailData }) {
-  const { t } = useBlockText();
-  const reason = session.durability.checkpoint_pending_reason;
-  const text =
-    session.admission_state !== "active"
-      ? null
-      : reason === "workspace_too_large"
-        ? t("session.checkpointHeld.tooLarge")
-        : reason === "publish_failed"
-          ? t("session.checkpointHeld.failed")
-          : null;
-  return text === null ? null : (
-    <output
-      data-slot="session-checkpoint-held"
-      className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body"
-    >
-      {text}
-    </output>
   );
 }
 

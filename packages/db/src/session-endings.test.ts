@@ -288,6 +288,8 @@ type Working = World & {
   take: () => Promise<Working>;
   /** The worker ends the turn on a request that expired. */
   expire: () => Promise<void>;
+  /** The worker goes with its server, which shuts down. */
+  shutDown: () => Promise<void>;
 };
 
 /** A session of the requester whose worker is in its first turn. */
@@ -339,6 +341,13 @@ async function inTurn(
       await finalizeTurn(gateway, worker, sequence, null, status);
     },
     take: () => inTurn(w, sessionId, gateway, worker),
+    shutDown: async () => {
+      await gateway.release(worker.principal, {
+        ...worker.scope,
+        reason: "Received SIGTERM",
+        stop_kind: "drain",
+      });
+    },
     expire: async () => {
       await gateway.finalize(worker.principal, {
         ...worker.scope,
@@ -2000,6 +2009,7 @@ describe("a turn its worker ended on a request that expired", () => {
       db,
       {
         tellNotSaved: () => Promise.reject(new Error("gives nothing up")),
+        tellSaveCause: () => Promise.reject(new Error("the cause is the same")),
         tellSavesFailing,
       },
       {
@@ -2751,6 +2761,22 @@ describe("a session cut off after its last save", () => {
       await cut(s);
       expect(await stateOf(s)).toEqual(WAITS);
       expect(await wanted(s)).toBe(false);
+    });
+
+    test("a push under way as its server shuts down: no turn runs until it is known", async () => {
+      const s = await savedOnce(await world());
+      const push = await pushOf(s);
+      await says(s, "third input");
+      await s.shutDown();
+      await cut(s);
+      await lose(push);
+      expect(await pass()).toBe(0);
+      expect(await stateOf(s)).toEqual(WAITS);
+      expect(await wanted(s)).toBe(false);
+      await answer(s, push, "done");
+      await pass();
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      expect((await nextWorker(s)).restored).toBe(0);
     });
 
     test("until GitHub has the push: it goes on by itself, no one is told, and the push is not asked for again", async () => {
