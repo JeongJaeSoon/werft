@@ -117,7 +117,7 @@ export function createPostgresAuditSlackTextSetting(
           })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         const primary = before?.primaryOwnerUserId === actorUserId;
         if (!before || !roleHolds(role, "audit_slack_text.manage", primary)) {
           return null;
@@ -199,7 +199,7 @@ function saveOf<Setting extends Record<string, unknown>>(
         .select({ settings: workspaces.settings })
         .from(workspaces)
         .where(eq(workspaces.id, workspaceId))
-        .for("update");
+        .for("no key update");
       if (row === undefined) return null;
       const before = stored.parse(row.settings);
       const setting = { ...before, ...change } as Setting;
@@ -252,7 +252,7 @@ export function createPostgresPublicWebReadSetting(
           })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         if (before === undefined) return null;
         await tx
           .update(workspaces)
@@ -290,7 +290,7 @@ export function createPostgresNewAgentPackagesSetting(
           .select({ enabled: newAgentPackages })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         if (before === undefined) return null;
         await tx
           .update(workspaces)
@@ -330,7 +330,7 @@ export function createPostgresGitHubSetupSkipSetting(
           })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         if (before === undefined) return null;
         await tx
           .update(workspaces)
@@ -368,7 +368,7 @@ export function createPostgresWorkspaceNameStore(
           .select({ name: workspaces.name })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         if (before === undefined) return { outcome: "not_found" };
         if (before.name !== expectedName) return { outcome: "stale" };
         if (before.name === name) {

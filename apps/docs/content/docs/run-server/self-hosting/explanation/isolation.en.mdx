@@ -262,7 +262,7 @@ These tools cannot fetch packages this way.
 - **Gradle's `plugins.gradle.org` and the Gradle wrapper's `services.gradle.org`**: They are not among the public package registries.
 When GitHub owners are allowlisted, `packages.github` in the claim lists owner names only (no tokens), and the worker adds `replace-registry-host=always` and `@<owner>:registry=<relay>/packages/github-npm/` to `.npmrc`, plus `https://rubygems.pkg.github.com/<owner>/` mirrors to `.bundle/config` (use lowercase owners in `Gemfile` `source` because Bundler reads lowercase mirror keys; remove any repo `.npmrc` line pinning `@<owner>:registry=https://npm.pkg.github.com`). Go omits `direct` from `GOPROXY` and leaves `GONOSUMDB`, `GOPRIVATE`, and `GONOSUMCHECK` unset so every module is verified against the checksum DB.
 
-Because the proxy does not inspect lockfiles, use frozen installs in sessions (`npm ci`, `bundle install --deployment` or `BUNDLE_FROZEN=true`, `go mod download` with `-mod=readonly`). See [Build images for your registry](/run-server/self-hosting/build-images) for repo `.npmrc` precedence.
+Because the proxy does not inspect lockfiles, use frozen installs in sessions (`npm ci`, `bundle install --deployment` or `BUNDLE_FROZEN=true`, `go mod download` with `-mod=readonly`). See [Build the images yourself](/run-server/self-hosting/build-images) for repo `.npmrc` precedence.
 
 <a id="격리-계약-지문과-stale-교체" />
 ### Isolation contract fingerprint and stale replacement
@@ -394,4 +394,4 @@ A session of an agent with GitHub on, shared or private (DM, only me), gets a pl
 
 Sessions of an agent with GitHub off get no placeholder, and `api.github.com` follows the allowed address rules alone. Without a row only offline commands (`gh --version`, `gh help`) work; even if the session supplies `GH_TOKEN`, the proxy blocks CONNECT to `api.github.com:443` with `destination is not allowlisted` (`Forbidden`). A workspace owner adding `api.github.com:443` to the [allowed addresses](/agents/network-access) allows these sessions to call the GitHub API directly with their own tokens, past the platform's push policy, checks and records. Keep `api.github.com:443` off the allowed addresses if these sessions must not write to GitHub. The `gh` version is pinned via `GH_VERSION` and a source sha256 checksum in the worker Dockerfile, which builds it from source, and updated manually.
 
-To add package runtimes for tools, see [Build images for your registry](/run-server/self-hosting/build-images).
+To add package runtimes for tools, see [Build the images yourself](/run-server/self-hosting/build-images).
