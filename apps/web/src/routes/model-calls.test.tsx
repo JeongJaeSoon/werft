@@ -202,6 +202,13 @@ const asked = ({ api }: Shown, path: string) =>
     .map((one) => new URLSearchParams(one.search));
 const list = () => screen.findByRole("table", { name: "호출" });
 const graph = () => screen.findByRole("group", { name: /그래프$/ });
+/** The figures over the graph, each as one text with its unit. */
+const figureTexts = () =>
+  [...document.querySelectorAll('[data-slot="stat-value"]')].map(
+    (figure) => figure.textContent,
+  );
+const findFigure = (text: string) =>
+  waitFor(() => expect(figureTexts()).toContain(text));
 
 afterEach(() => {
   cleanup();
@@ -217,11 +224,22 @@ describe("모델 호출 탭", () => {
     expect(rows).toHaveLength(8);
     const figures = await screen.findByRole("region", { name: "모델 호출" });
     // Two of three: the one a person stopped is in neither number.
-    expect(await within(figures).findByText("66.7%")).toBeTruthy();
-    expect(within(figures).getByText("60.0%")).toBeTruthy();
-    expect(within(figures).getByText("0.9초")).toBeTruthy();
+    await findFigure("66.7%");
     expect(
-      within(figures).getByRole("button", { name: /기본 연결.*3개 중 1개/ }),
+      [...figures.querySelectorAll('[data-slot="stat-card"]')].map(
+        (card) => card.textContent,
+      ),
+    ).toEqual([
+      "성공한 호출실패 1개 보기실패 1개66.7%호출 4개",
+      "첫 응답 중앙값0.9초95%가 2.0초 안에",
+      "토큰150입력과 출력, 캐시",
+      "캐시 사용 비율60.0%캐시에서 읽은 입력",
+    ]);
+    expect(
+      within(screen.getByRole("group", { name: "연결 상태" })).getByRole(
+        "button",
+        { name: /기본 연결.*3개 중 1개/ },
+      ),
     ).toBeTruthy();
     for (const path of ["", "/summary", "/busy"]) {
       expect(asked(shown, path).map((query) => query.get("scope"))).toEqual([
@@ -233,43 +251,56 @@ describe("모델 호출 탭", () => {
     expect(asked(shown, "/duration")).toEqual([]);
   });
 
-  test("[자세히]는 세 숫자가 무엇으로 이루어졌는지 펴고, 고른 것이 이 브라우저에 남으며, 걸린 시간은 펼 때만 묻는다", async () => {
-    localStorage.clear();
+  test("숫자를 이루는 값은 그래프의 범례에서 읽고, 걸린 시간은 그 그래프를 볼 때만 묻는다", async () => {
     const shown = at();
     const user = await setupUser();
-    const parts = () =>
-      [...document.querySelectorAll("[data-slot=call-figures] dl > div")].map(
-        (part) => part.textContent,
-      );
-    const more = await screen.findByRole("button", { name: "자세히" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    expect(parts()).toEqual([]);
-    expect(asked(shown, "/duration")).toEqual([]);
-    await user.click(more);
+    await graph();
+    const keys = () =>
+      [
+        ...(document.querySelector('[data-slot="call-graph"] ul')?.children ??
+          []),
+      ].map((key) => key.textContent);
+    await user.click(screen.getByRole("button", { name: "토큰과 캐시" }));
     await waitFor(() =>
-      expect(parts()).toEqual([
-        "성공2",
-        "모델이 붐빔1",
-        "사람이 멈춤1",
+      expect(keys()).toEqual([
         "캐시 읽기60",
         "입력20",
         "캐시 쓰기20",
         "출력50",
+        "캐시 사용 비율",
+      ]),
+    );
+    expect(asked(shown, "/duration")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "첫 응답 시간" }));
+    await waitFor(() =>
+      expect(keys()).toEqual([
         "중앙값0.9초",
         "95%가 이 안에2.0초",
         "걸린 시간 중앙값1.9초",
       ]),
     );
     expect(asked(shown, "/duration")).toHaveLength(1);
+  });
 
-    cleanup();
-    at();
-    await user.click(await screen.findByRole("button", { name: "간단히" }));
-    expect(parts()).toEqual([]);
-    cleanup();
-    at();
-    expect(await screen.findByRole("button", { name: "자세히" })).toBeTruthy();
-    localStorage.clear();
+  test("[실패 보기]는 실패한 호출만 남기고, 고른 것은 숫자 위에 빼는 단추와 함께 있다", async () => {
+    const shown = at();
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: /^실패 1개 보기/ }),
+    );
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.getAll("result")).toHaveLength(4),
+    );
+    const chips = document.querySelector('[data-slot="call-chips"]');
+    const figures = await screen.findByRole("region", { name: "모델 호출" });
+    expect(
+      chips !== null &&
+        (chips.compareDocumentPosition(figures) &
+          Node.DOCUMENT_POSITION_FOLLOWING) !==
+          0,
+    ).toBe(true);
+    // Kept already, so nothing is left for it to do.
+    expect(within(figures).queryByRole("button") === null).toBe(true);
   });
 
   test("값이 하나뿐인 필터는 없고, 주소가 고른 것이면 지울 수 있게 남는다", async () => {
@@ -305,7 +336,7 @@ describe("모델 호출 탭", () => {
     });
     at("", { [`${BASE}/summary`]: () => held });
     expect(await list()).toBeTruthy();
-    expect(screen.queryByText("66.7%")).toBeNull();
+    expect(figureTexts()).not.toContain("66.7%");
     answer(json(500, { error: { code: "INTERNAL", message: "x" } }));
     expect(
       await screen.findAllByRole("button", { name: "다시 시도" }),
@@ -379,7 +410,9 @@ describe("모델 호출 탭", () => {
     };
     const shown = at("?period=7d", two);
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: /^실패 1개/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /^실패 1개 보기/ }),
+    );
     const failed = ["busy", "refused", "model_error", "interrupted"];
     await waitFor(() =>
       expect(asked(shown, "").at(-1)?.getAll("result")).toEqual(failed),
@@ -447,14 +480,14 @@ describe("모델 호출 탭", () => {
         "추적 ID로는 찾을 수 없습니다. 모델 호출 ID나 세션 ID로 찾아 주세요.",
       ),
     ).toBeTruthy();
-    await screen.findByText("66.7%");
+    await findFigure("66.7%");
     expect([...asked(shown, "/find"), ...asked(shown, "")]).toEqual([]);
     expect(asked(shown, "/summary").map((query) => query.has("q"))).toEqual([
       false,
     ]);
   });
 
-  test("목록에 보이는 짧은 번호로도 찾고, 없으면 이름에서 찾은 뒤 그 번호가 없다고 한다", async () => {
+  test("번호의 앞 여덟 자로도 찾고, 없으면 이름에서 찾은 뒤 그 번호가 없다고 한다", async () => {
     const [only] = CALLS;
     if (only === undefined) throw new Error("no call");
     const found = (items: readonly ModelCall[]) => ({
@@ -964,7 +997,7 @@ describe("모델 호출 탭", () => {
             : (usual?.(request) as Response),
       });
       const parts: Record<string, () => unknown> = {
-        "/summary": () => screen.queryByText("66.7%"),
+        "/summary": () => (figureTexts().includes("66.7%") ? true : null),
         "/connections": () =>
           screen.queryByRole("button", { name: /기본 연결.*3개 중 1개/ }),
         "": () => screen.queryByRole("table", { name: "호출" }),
@@ -983,6 +1016,7 @@ describe("모델 호출 탭", () => {
       if (late === "/summary") none.push(/^0$/);
       for (const words of none) {
         expect(screen.queryAllByText(words).length).toBe(0);
+        expect(figureTexts().filter((text) => words.test(text))).toEqual([]);
       }
     },
   );

@@ -193,4 +193,109 @@ describe("calls of unknown price on the usage breakdown", () => {
     });
     expect(record.totals.unknownPrice).toEqual({ callCount: 3, tokens: 55 });
   });
+
+  const reader = () => createPostgresUsageReader(db);
+  const none = { callCount: 0, tokens: 0 };
+
+  test.each(["hour", "day", "week"] as const)(
+    "a series by %s: only the bucket the sessions were created in holds the calls",
+    async (unit) => {
+      const { buckets } = await reader().usageSeries(
+        { kind: "installation" },
+        period,
+        unit,
+      );
+      const at = { hour: 9, day: 0, week: 0 }[unit];
+      expect(buckets.map((bucket) => bucket.unknownPrice)).toEqual(
+        buckets.map((_, index) =>
+          index === at ? { callCount: 3, tokens: 55 } : none,
+        ),
+      );
+      expect(buckets.every((bucket) => bucket.top === undefined)).toBe(true);
+    },
+  );
+
+  test("a series split by agent: a top key's calls are its own, and the rest's are what is left of the bucket", async () => {
+    const { buckets } = await reader().usageSeries(
+      { kind: "installation" },
+      period,
+      "day",
+      { by: "agent", top: 1 },
+    );
+    // The sessions carry no cost here, so the keys tie and go by id.
+    const first = agentA < agentB ? agentA : agentB;
+    const own =
+      first === agentA
+        ? { callCount: 2, tokens: 45 }
+        : { callCount: 1, tokens: 10 };
+    expect(
+      buckets.map(({ top, unknownPrice }) => [
+        top?.map((key) => [key.key, key.unknownPrice]),
+        unknownPrice,
+      ]),
+    ).toEqual([
+      [[[first, own]], { callCount: 3, tokens: 55 }],
+      [[[first, none]], none],
+    ]);
+  });
+
+  test("a series split by model names the model the calls ran on", async () => {
+    const { buckets } = await reader().usageSeries(
+      { kind: "installation" },
+      period,
+      "day",
+      { by: "model", top: 2 },
+    );
+    expect(
+      buckets[0]?.top?.map(({ key, unknownPrice }) => [key, unknownPrice]),
+    ).toEqual([
+      [priced, none],
+      [unpriced, { callCount: 3, tokens: 55 }],
+    ]);
+  });
+
+  test("the outcomes carry them in the totals and under each agent, for one agent's own too", async () => {
+    const all = await reader().usageOutcomes({ kind: "installation" }, period);
+    expect(all.unknownPrice).toEqual({ callCount: 3, tokens: 55 });
+    expect(
+      new Map(all.groups.map((group) => [group.id, group.unknownPrice])),
+    ).toEqual(
+      new Map([
+        [agentA, { callCount: 2, tokens: 45 }],
+        [agentB, { callCount: 1, tokens: 10 }],
+      ]),
+    );
+    const own = await reader().usageOutcomes(
+      { kind: "agent", ownerId: owner, agentId: agentB },
+      period,
+    );
+    expect(own.unknownPrice).toEqual({ callCount: 1, tokens: 10 });
+  });
+
+  test("the achievements carry them, and naming an agent keeps that agent's", async () => {
+    const options = {
+      period,
+      recentLimit: 1,
+      ownerId: owner,
+      viewer: { userId: randomUUID(), apiKeyId: null, agentIds: [] },
+    };
+    const all = await reader().usageAchievements(
+      { kind: "installation" },
+      options,
+    );
+    expect(all.unknownPrice).toEqual({ callCount: 3, tokens: 55 });
+    expect(
+      new Map(all.byAgent.map((row) => [row.id, row.unknownPrice.callCount])),
+    ).toEqual(
+      new Map([
+        [agentA, 2],
+        [agentB, 1],
+      ]),
+    );
+    const named = await reader().usageAchievements(
+      { kind: "installation" },
+      { ...options, agentId: agentB },
+    );
+    expect(named.unknownPrice).toEqual({ callCount: 1, tokens: 10 });
+  });
 });

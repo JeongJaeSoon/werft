@@ -72,7 +72,7 @@ import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
 import { agentCostsOf } from "./agent-costs.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
 import { readCostliestSessions } from "./costliest-sessions.ts";
-import { executeWithoutJit } from "./execute-without-jit.ts";
+import { executeWithoutJit, readSnapshot } from "./execute-without-jit.ts";
 import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
@@ -90,13 +90,23 @@ import {
   requesterOf,
   requesterSplit,
 } from "./session-figures.ts";
-import { talkCost, talkFrom, talkIncomplete } from "./talk-cost.ts";
+import {
+  talkCost,
+  talkFrom,
+  talkIncomplete,
+  talkUnpriced,
+} from "./talk-cost.ts";
 import {
   type BreakdownFiguresRow,
   breakdownByModel,
   figuresOf,
+  type UnknownPriceBucketRow,
   type UnknownPriceGroupRow,
+  unknownPriceByBucket,
   unknownPriceByKey,
+  unknownPriceOf,
+  unknownPriceOfBucket,
+  unknownPriceTalkByBucket,
 } from "./usage-breakdown.ts";
 import {
   agentKey,
@@ -437,6 +447,7 @@ type OutcomeRow = {
   pull_requests_ever: boolean;
   conversation_cost_usd: string;
   conversation_incomplete: number;
+  conversation_unpriced: number;
 };
 
 type AchievementTotalsRow = {
@@ -672,6 +683,9 @@ async function usageAchievements(
         )
         ORDER BY a.created_at DESC, a.id DESC
         LIMIT ${options.recentLimit}`);
+      const unknown = await run<UnknownPriceGroupRow>(
+        unknownPriceByKey(filter, parts, "agent", options.agentId),
+      );
       const total = totals.find((row) => row.total);
       if (!total) throw new Error("usage achievements read returned no total");
       return {
@@ -689,6 +703,7 @@ async function usageAchievements(
         judgeCostUsd: total.judge_cost_usd,
         judgeEstimatedCalls: total.estimated_calls,
         costPerAchievementUsd: total.cost_per_achievement_usd,
+        unknownPrice: unknownPriceOf(total, unknown),
         byCategory: groupRules(rules, (row) => row.category_id).map(
           ([row, counts]) => ({
             id: row.category_id,
@@ -729,6 +744,7 @@ async function usageAchievements(
             costUsd: row.cost_usd,
             achievementCount: row.counted,
             costPerAchievementUsd: row.cost_per_achievement_usd,
+            unknownPrice: unknownPriceOf(row, unknown),
           })),
         recent: recent.map(recentAchievement),
       };
@@ -1019,9 +1035,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       // Outcomes are counted per session before the join, so a session's
       // cost adds once however many pull requests it opened. They are of the
       // part it was made in, and its cost of every part.
-      const rows = await executeWithoutJit<OutcomeRow>(
-        db,
-        sql`
+      const query = sql`
         WITH s AS (
           SELECT ${sessions.id} AS id, ${agentKey(filter, sql`${agentReleases.agentId}`)} AS agent_id,
                  ${sessionPart.costUsd} AS cost_usd, ${sessionPart.providerTokens} AS provider_tokens,
@@ -1048,7 +1062,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         c AS (
           SELECT ${callAgent} AS agent_id, grouping(${callAgent}) = 1 AS total,
                  coalesce(sum(${talkCost}), 0) AS cost_usd,
-                 count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete
+                 count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete,
+                 count(*) FILTER (WHERE ${talkUnpriced}) AS unpriced
           FROM ${talkFrom}
           JOIN ct ON ct.turn_id = ${conversationCalls.conversationTurnId}
           WHERE ${conversationCalls.state} <> 'released'
@@ -1083,6 +1098,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                g.cost_of_merged_sessions_usd::text AS cost_of_merged_sessions_usd,
                coalesce(c.cost_usd, 0)::text AS conversation_cost_usd,
                coalesce(c.incomplete, 0)::int AS conversation_incomplete,
+               coalesce(c.unpriced, 0)::int AS conversation_unpriced,
                CASE WHEN g.merged_pr_count > 0
                  THEN round((g.cost_usd + coalesce(c.cost_usd, 0)) / g.merged_pr_count, 6)::text
                END AS cost_per_merged_pr_usd,
@@ -1092,8 +1108,13 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         LEFT JOIN c ON c.total = g.total
           AND (g.total OR c.agent_id = g.agent_id)
         LEFT JOIN ${agents} ON ${agents.id} = g.agent_id
-        ORDER BY g.total DESC, g.cost_usd DESC, key NULLS LAST`,
-      );
+        ORDER BY g.total DESC, g.cost_usd DESC, key NULLS LAST`;
+      const { rows, unknown } = await readSnapshot(db, async (run) => ({
+        rows: await run<OutcomeRow>(query),
+        unknown: await run<UnknownPriceGroupRow>(
+          unknownPriceByKey(filter, parts, "agent"),
+        ),
+      }));
       const figures = (row: OutcomeRow) => ({
         sessionCount: row.session_count,
         costUsd: row.cost_usd,
@@ -1109,6 +1130,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         costPerMergedPrUsd: row.cost_per_merged_pr_usd,
         conversationCostUsd: row.conversation_cost_usd,
         conversationIncompleteCallCount: row.conversation_incomplete,
+        conversationUnknownPriceCallCount: row.conversation_unpriced,
+        unknownPrice: unknownPriceOf(row, unknown),
       });
       const total = rows.find((row) => row.total);
       if (!total) throw new Error("usage outcomes read returned no total");
@@ -1240,37 +1263,42 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         talk_cost_usd: string;
         talk_incomplete: number;
       };
-      // A split reads the same snapshot and now(), so its top and rest add
-      // up to the buckets beside them.
-      const { rows, split: parts } = await db.transaction(
-        async (tx) => {
-          await tx.execute(sql`SET LOCAL jit = off`);
-          const rows = rowsOf<Row>(await tx.execute(query));
-          if (split === undefined) return { rows, split: undefined };
-          const topQuery = seriesTop({
-            split,
-            key:
-              split.by === "model"
-                ? undefined
-                : breakdownKeys(filter, split.by),
-            bucketOf: span.key,
-            slots: span.slots,
-            parts: usageParts(filter, { since, until }, split.by === "team"),
-            talk: {
-              from: talkFrom,
-              cost: talkCost,
-              where: talkInPeriod(filter, since, until),
-            },
-          });
-          return {
-            rows,
-            split: rowsOf<SeriesTopRow>(await tx.execute(topQuery)),
-          };
-        },
-        split === undefined
-          ? undefined
-          : { isolationLevel: "repeatable read", accessMode: "read only" },
+      const splitParts = usageParts(
+        filter,
+        { since, until },
+        split?.by === "team",
       );
+      const splitKey =
+        split === undefined || split.by === "model"
+          ? undefined
+          : breakdownKeys(filter, split.by);
+      const talked = talkInPeriod(filter, since, until);
+      const topQuery =
+        split &&
+        seriesTop({
+          split,
+          key: splitKey,
+          bucketOf: span.key,
+          slots: span.slots,
+          parts: splitParts,
+          talk: { from: talkFrom, cost: talkCost, where: talked },
+        });
+      // One snapshot, so a split's top and rest add up to the buckets.
+      const {
+        rows,
+        split: parts,
+        unknown,
+        unknownTalk,
+      } = await readSnapshot(db, async (run) => ({
+        rows: await run<Row>(query),
+        split: topQuery && (await run<SeriesTopRow>(topQuery)),
+        unknown: await run<UnknownPriceBucketRow>(
+          unknownPriceByBucket(filter, splitParts, split?.by, span),
+        ),
+        unknownTalk: await run<UnknownPriceBucketRow>(
+          unknownPriceTalkByBucket(talked, split?.by, splitKey, span),
+        ),
+      }));
       const [first] = rows;
       if (!first) throw new Error("usage series read returned no bucket");
       if (parts !== undefined && parts.length !== rows.length)
@@ -1289,7 +1317,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
               })),
             }),
         buckets: rows.map((row, index) => ({
-          ...seriesPart(parts, index),
+          ...seriesPart(parts, index, unknown, unknownTalk),
+          unknownPrice: unknownPriceOfBucket(unknown, index),
+          conversationUnknownPrice: unknownPriceOfBucket(unknownTalk, index),
           date: row.date,
           since: new Date(row.since),
           until: new Date(row.bucket_until),
@@ -1308,31 +1338,24 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     async usageBreakdown(filter, period, by) {
       const { since, until } = periodBounds(period);
       const parts = usageParts(filter, { since, until }, by === "team");
-      // One snapshot, so both statements read the same rows and now().
-      const { rows, unknown, split } = await db.transaction(
-        async (tx) => {
-          await tx.execute(sql`SET LOCAL jit = off`);
-          const grouped = rowsOf<BreakdownRow>(
-            await tx.execute(
-              by !== "model"
-                ? breakdownByKey(
-                    filter,
-                    by,
-                    parts,
-                    talkInPeriod(filter, since, until),
-                  )
-                : breakdownByModel(parts),
-            ),
-          );
-          return {
-            rows: grouped,
-            unknown: rowsOf<UnknownPriceGroupRow>(
-              await tx.execute(unknownPriceByKey(filter, parts, by)),
-            ),
-            split: await readRequesterTotals(tx, parts.sessions),
-          };
-        },
-        { isolationLevel: "repeatable read", accessMode: "read only" },
+      const { rows, unknown, split } = await readSnapshot(
+        db,
+        async (run, tx) => ({
+          rows: await run<BreakdownRow>(
+            by !== "model"
+              ? breakdownByKey(
+                  filter,
+                  by,
+                  parts,
+                  talkInPeriod(filter, since, until),
+                )
+              : breakdownByModel(parts),
+          ),
+          unknown: await run<UnknownPriceGroupRow>(
+            unknownPriceByKey(filter, parts, by),
+          ),
+          split: await readRequesterTotals(tx, parts.sessions),
+        }),
       );
       const total = rows.find((row) => row.total);
       if (!total) throw new Error("usage breakdown read returned no total");
@@ -1367,6 +1390,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         call_count: number;
         cost_usd: string;
         incomplete: number;
+        unpriced: number;
       }>(
         await db.execute(sql`
           SELECT now() AS read_at, ${until} AS until,
@@ -1375,7 +1399,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                  ${users.displayName} AS label,
                  count(*)::int AS call_count,
                  coalesce(sum(${talkCost}), 0)::text AS cost_usd,
-                 (count(*) FILTER (WHERE ${talkIncomplete}))::int AS incomplete
+                 (count(*) FILTER (WHERE ${talkIncomplete}))::int AS incomplete,
+                 (count(*) FILTER (WHERE ${talkUnpriced}))::int AS unpriced
           FROM ${talkFrom}
           LEFT JOIN ${users} ON ${users.id} = ${conversationCalls.requesterUserId}
           WHERE ${conversationCalls.createdAt} >= ${since}
@@ -1394,6 +1419,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         callCount: row.call_count,
         costUsd: row.cost_usd,
         incompleteCallCount: row.incomplete,
+        unknownPriceCallCount: row.unpriced,
       });
       return {
         readAt: new Date(total.read_at),

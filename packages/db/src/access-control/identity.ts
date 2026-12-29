@@ -71,7 +71,11 @@ import {
   recordPrimaryOwnerReset,
   resetVerdictOn,
 } from "./password-reset-verdict.ts";
-import { isPrimaryOwner, namePrimaryOwner } from "./people-locks.ts";
+import {
+  isPrimaryOwner,
+  lockInviteParties,
+  namePrimaryOwner,
+} from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 // Identity queries for the cookie-session path. API keys keep
@@ -1254,13 +1258,9 @@ export async function signInWithExternalIdentity(
           .orderBy(asc(invites.createdAt), asc(invites.id))
           .limit(1)
           .for("update");
-    // The expiry above was read before the lock wait.
     const inviteLive =
       invite !== undefined &&
-      (await tx.$count(
-        invites,
-        and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)),
-      )) > 0;
+      (await lockInviteParties(tx, { ...invite, email })).live;
     let admission: {
       via: "invite" | "jit";
       workspaceId: string;
@@ -1385,16 +1385,15 @@ export async function signUpWithInvite(
         )
         .for("update");
       // Ahead of the link below: a dead invite signs nobody in, linked or not.
-      if (!invite) return { outcome: "invite_gone" };
-      // The expiry above was judged before the wait for the row lock, and a
-      // lock that was only held, the row unchanged, does not judge it again.
+      if (!invite || !(await lockInviteParties(tx, invite)).live) {
+        return { outcome: "invite_gone" };
+      }
       // Asked again after every wait that ends in an answer about somebody.
       const expired = async () =>
         (await tx.$count(
           invites,
           and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)),
         )) === 0;
-      if (await expired()) return { outcome: "invite_gone" };
       const [linked] = await tx
         .select({ id: loginMethods.id })
         .from(loginMethods)

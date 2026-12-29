@@ -44,7 +44,7 @@ export interface ToolTableProps {
   readonly onOpen: (name: string) => void;
   /** What a tool does, such as "셸 명령". It is not an API field. */
   readonly describe: (name: string) => string | undefined;
-  /** The search, agent and sort above the rows. */
+  /** The search and sort above the rows. */
   readonly filter: ReactNode;
   /** `tools` is a search's matches, so none means no match. */
   readonly searched: boolean;
@@ -76,13 +76,14 @@ export function ToolTable({
   return (
     <UsageCard
       card="tools"
-      title={messages.title}
-      aside={
-        error ? null : (
-          <ItemCount count={tools?.length} countLabel={undefined} />
-        )
+      title={
+        <>
+          {messages.title}
+          {error ? null : (
+            <ItemCount count={tools?.length} countLabel={undefined} />
+          )}
+        </>
       }
-      note={messages.note}
     >
       <div className="px-4">{filter}</div>
       {error ?? (
