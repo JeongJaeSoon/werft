@@ -154,6 +154,7 @@ export {
   placeMostlySeen,
   readScope,
   requestPlace,
+  scopeOfShare,
   seenGivers,
   sessionAudienceCount,
   sessionCostSeenBy,

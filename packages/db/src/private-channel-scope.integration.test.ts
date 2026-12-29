@@ -146,7 +146,7 @@ integration(
 
       const scopes = async () => {
         const { rows } = await pool.query<{ id: string; scope: string }>(
-          `SELECT s.id, coalesce(sh.scope, 'workspace') AS scope FROM sessions s
+          `SELECT s.id, coalesce(sh.chosen_scope, sh.scope, 'workspace') AS scope FROM sessions s
          LEFT JOIN session_shares sh ON sh.session_id = s.id WHERE s.workspace_id = $1`,
           [workspaceId],
         );
@@ -228,10 +228,9 @@ integration(
         [revoked]: "private_channel",
         [stillPublic]: "private_channel",
         [narrowed]: "private",
-        [shared]: "private_channel",
+        [shared]: "people",
         [publicOne]: "workspace",
       });
-      // The named row stays; under private_channel it grants nothing.
       const { rows: targets } = await pool.query(
         "SELECT user_id FROM session_share_targets WHERE session_id = $1",
         [shared],
@@ -316,7 +315,7 @@ integration(
       );
       expect(back?.binding).toBe("now_public");
       expect((await scopes())[open]).toBe("workspace");
-      expect((await scopes())[shared]).toBe("workspace");
+      expect((await scopes())[shared]).toBe("people");
       expect((await scopes())[narrowed]).toBe("private");
       const { rows: g1Binding } = await pool.query(
         "SELECT surface_kind, status FROM surface_bindings WHERE id = $1",
@@ -348,7 +347,7 @@ integration(
       expect(raced?.keptPrivate).toContain(open);
       expect(raced?.moves.map((move) => move.sessionId)).not.toContain(open);
       expect((await scopes())[open]).toBe("private");
-      expect((await scopes())[shared]).toBe("private_channel");
+      expect((await scopes())[shared]).toBe("people");
 
       // Going public again widens only the channel's own sessions: one whose
       // parent is another channel's conversation keeps that channel.
@@ -358,18 +357,21 @@ integration(
           [workspaceId],
         )
       ).rows[0]?.id as string;
+      const lent = await session(privateBinding, "G1", {
+        scope: "private_channel",
+      });
       await pool.query(
         "UPDATE sessions SET parent_conversation_id = $2 WHERE id = $1",
-        [shared, g2Conversation],
+        [lent, g2Conversation],
       );
       const widened = await store.channelKindChanged(
         g1Place,
         async () => "public_channel",
       );
       expect(widened?.skipped).toEqual([
-        { sessionId: shared, reason: "no_channel_conversation" },
+        { sessionId: lent, reason: "no_channel_conversation" },
       ]);
-      expect((await scopes())[shared]).toBe("private_channel");
+      expect((await scopes())[lent]).toBe("private_channel");
       expect((await scopes())[revoked]).toBe("workspace");
 
       // Two conversions racing: the second waits on the channel before it

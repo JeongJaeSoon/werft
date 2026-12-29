@@ -97,6 +97,11 @@ import {
   sessionMadeAt,
 } from "./session-team.ts";
 
+/** The scope the share row `share` names: the people or team chosen, if kept. */
+export function scopeOfShare(share: SQL): SQL {
+  return sql`coalesce(${share}.chosen_scope, ${share}.scope)`;
+}
+
 /**
  * The share scope of `session` (a sessions row or alias), of a share row
  * `among` those that count; no row is the workspace default. The one way to
@@ -105,7 +110,7 @@ import {
  * alone, and says on its own row what it is here (`handedScope`).
  */
 export function readScope(session: SQL, among: SQL = sql``): SQL {
-  return sql`coalesce(${session}.handed_share_scope, (SELECT osh.scope FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
+  return sql`coalesce(${session}.handed_share_scope, (SELECT ${scopeOfShare(sql`osh`)} FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
 }
 
 /**
@@ -164,8 +169,8 @@ function sharedWith(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   if (userId === null) return [];
   return [
-    sql`EXISTS (SELECT 1 FROM session_shares sh JOIN session_share_targets st ON st.session_id = sh.session_id WHERE sh.session_id = ${sessions.id} AND sh.scope = 'people' AND st.user_id = ${userId})`,
-    sql`EXISTS (SELECT 1 FROM session_shares sh JOIN session_share_targets st ON st.session_id = sh.session_id JOIN member_teams mt ON mt.id = st.team_id AND mt.archived_at IS NULL JOIN member_team_members mm ON mm.team_id = mt.id AND mm.removed_at IS NULL WHERE sh.session_id = ${sessions.id} AND sh.scope = 'team' AND mm.user_id = ${userId})`,
+    sql`(${shareScope} = 'people' AND EXISTS (SELECT 1 FROM session_share_targets st WHERE st.session_id = ${sessions.id} AND st.user_id = ${userId}))`,
+    sql`(${shareScope} = 'team' AND EXISTS (SELECT 1 FROM session_share_targets st JOIN member_teams mt ON mt.id = st.team_id AND mt.archived_at IS NULL JOIN member_team_members mm ON mm.team_id = mt.id AND mm.removed_at IS NULL WHERE st.session_id = ${sessions.id} AND mm.user_id = ${userId}))`,
   ];
 }
 
@@ -589,7 +594,8 @@ async function readShare(
   const changed = row.revision !== null && row.revision > 0;
   const scope = (changed ? row.scope : "workspace") as SessionShareScope;
   const audience =
-    scope === "private_channel"
+    scope === "private_channel" ||
+    (row.behindDoor && (scope === "people" || scope === "team"))
       ? "channel_members"
       : row.behindDoor
         ? undefined
@@ -669,11 +675,23 @@ async function setShare(
     if (session.preview && input.scope !== "private") {
       return { outcome: "preview_fixed" };
     }
+    // A change of the channel's kind holds the session too, so this stands.
     const [fixed] = await tx
-      .select({ scope: sessionShares.scope })
-      .from(sessionShares)
-      .where(eq(sessionShares.sessionId, sessionId));
-    if (fixed?.scope === "private_channel") return { outcome: "channel_fixed" };
+      .select({
+        scope: sql<SessionShareScope>`${shareScope}`,
+        behindDoor: sql<boolean>`${behindPrivateChannel}`,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    const chosen = fixed?.scope === "people" || fixed?.scope === "team";
+    // Only a session someone chose viewers of changes while its channel is
+    // private, and it follows the channel again once that is public.
+    if (
+      fixed?.scope === "private_channel" ||
+      (chosen && fixed.behindDoor && input.scope === "workspace")
+    ) {
+      return { outcome: "channel_fixed" };
+    }
     // What only its owner saw may hold what their own accounts read; the
     // team carries on in a new session instead.
     if (fixed?.scope === "private" && input.scope !== "private") {
@@ -750,10 +768,15 @@ async function setShare(
       return { outcome: "unchanged", share: current };
     }
     const now = new Date();
+    const kept =
+      fixed?.behindDoor && (input.scope === "people" || input.scope === "team")
+        ? input.scope
+        : null;
     await tx
       .update(sessionShares)
       .set({
-        scope: input.scope,
+        scope: kept === null ? input.scope : "private",
+        chosenScope: kept,
         revision: current.revision + 1,
         updatedBy: input.updatedBy,
         updatedAt: sql`clock_timestamp()`,

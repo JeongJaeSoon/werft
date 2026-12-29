@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SessionShareScope } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
+import { scopeOfShare } from "../access-control/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -19,8 +20,8 @@ export type SessionScopeRow = {
 
 /**
  * The session, aliased `s`, `guard` picks narrowed to `private_channel`:
- * from any scope but a private one. A missing guard narrows none. Once
- * narrowed, open streams are woken with `sessionId`, spelled as the caller
+ * from any scope but a private one, save that the people or team chosen are
+ * kept. A missing guard narrows none. Once narrowed, open streams are woken with `sessionId`, spelled as the caller
  * names the session.
  */
 export async function narrowSessionToChannel(
@@ -40,12 +41,54 @@ export async function narrowSessionToChannel(
       SET scope = EXCLUDED.scope, updated_by = NULL,
         updated_at = EXCLUDED.updated_at,
         revision = session_shares.revision + 1
-      WHERE session_shares.scope NOT IN ('private', 'private_channel')
+      WHERE session_shares.scope = 'workspace'
     RETURNING session_id`),
   );
   // Open streams re-read on this wakeup and end if they no longer see it.
   if (narrowed.length > 0) {
     await notifyAfterCommit(tx, "session_events", sessionId);
+  }
+  await keepChosenShares(tx, guard, "private_channel", null);
+}
+
+/**
+ * The people or team chosen for the sessions, aliased `s`, that `guard` picks
+ * stay chosen as their channel becomes `kind`: a share moves to `chosen_scope`
+ * while the channel is private and back once it is public, so `readScope`
+ * says the same throughout. An empty parent is filled with
+ * `parentConversationId` first, so the channel's door holds the session. The
+ * open streams of each one written are woken: who passes the door changed.
+ */
+export async function keepChosenShares(
+  tx: Database,
+  guard: Condition,
+  kind: "public_channel" | "private_channel",
+  parentConversationId: string | null,
+): Promise<void> {
+  if (parentConversationId !== null) {
+    await tx.execute(sql`
+      UPDATE sessions s SET parent_conversation_id = ${parentConversationId}::uuid
+      WHERE s.parent_conversation_id IS NULL AND ${held(guard)}`);
+  }
+  const written = rowsOf<{ session_id: string }>(
+    await tx.execute(
+      kind === "private_channel"
+        ? sql`
+          UPDATE session_shares sh SET chosen_scope = sh.scope, scope = 'private'
+          FROM sessions s
+          WHERE s.id = sh.session_id AND sh.scope IN ('people', 'team')
+            AND ${held(guard)}
+          RETURNING sh.session_id`
+        : sql`
+          UPDATE session_shares sh SET scope = sh.chosen_scope, chosen_scope = NULL
+          FROM sessions s
+          WHERE s.id = sh.session_id AND sh.chosen_scope IS NOT NULL
+            AND ${held(guard)}
+          RETURNING sh.session_id`,
+    ),
+  );
+  for (const { session_id } of written) {
+    await notifyAfterCommit(tx, "session_events", session_id);
   }
 }
 
@@ -81,7 +124,8 @@ export async function sessionScopes(
   }>(
     await db.execute(sql`
       SELECT s.id AS session_id, s.owner_id, s.workspace_id,
-        coalesce(sh.scope, 'workspace') AS scope, s.parent_conversation_id
+        coalesce(${scopeOfShare(sql`sh`)}, 'workspace') AS scope,
+        s.parent_conversation_id
       FROM sessions s
       LEFT JOIN session_shares sh ON sh.session_id = s.id
       WHERE ${held(guard)}

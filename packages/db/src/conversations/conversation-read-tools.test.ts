@@ -1609,6 +1609,7 @@ describe("the read tools' store on PostgreSQL", () => {
       workspace: randomUUID(),
       untold: randomUUID(),
       mine: randomUUID(),
+      chosen: randomUUID(),
       ended: randomUUID(),
     };
     for (const id of Object.values(ids)) {
@@ -1626,12 +1627,18 @@ describe("the read tools' store on PostgreSQL", () => {
       .update(sessions)
       .set({ admissionState: "closed" })
       .where(eq(sessions.id, ids.ended));
-    await db.insert(sessionShares).values({
-      sessionId: ids.mine,
-      ownerId: ws,
-      workspaceId: ws,
-      scope: "private",
-    });
+    for (const [sessionId, chosenScope] of [
+      [ids.mine, null],
+      [ids.chosen, "people"],
+    ] as const) {
+      await db.insert(sessionShares).values({
+        sessionId,
+        ownerId: ws,
+        workspaceId: ws,
+        scope: "private",
+        chosenScope,
+      });
+    }
     const listed = async (
       viewer: Parameters<ReturnType<typeof store>["openTasks"]>[0]["viewer"],
     ) =>

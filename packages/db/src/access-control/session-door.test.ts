@@ -201,7 +201,11 @@ beforeAll(async () => {
         sessionId: id,
         ownerId: ws,
         workspaceId: ws,
-        scope,
+        // As a private channel's share is kept: every read below has to say
+        // the same of it.
+        ...(origin === "private" && (scope === "people" || scope === "team")
+          ? { scope: "private", chosenScope: scope }
+          : { scope }),
         revision: 1,
       });
       if (scope === "people" || scope === "team") {

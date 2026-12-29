@@ -194,6 +194,7 @@ export {
   SESSIONS_RESOURCE,
 } from "./postgres-unit-of-work.ts";
 export {
+  keepChosenShares,
   lockSessionsOf,
   moveSessionShare,
   narrowSessionToChannel,
