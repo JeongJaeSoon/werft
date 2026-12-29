@@ -295,6 +295,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   mcp_token_revocations:
     "subject account_email oauth token nonce ciphertext wrapped_key key_ref",
   member_teams: "name managing_slack_channel_id",
+  memberships: "disabled_via blocked_via",
   password_resets: "token_hash",
   provider_connections:
     "id definition credential_source replaces_auth models model_families carried_auth billing_overrides",
