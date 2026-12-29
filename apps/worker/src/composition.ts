@@ -214,6 +214,8 @@ export function createWorkerHost(
                 egressTraceId: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
                   checkout.replace({ descriptor, signal }),
+                attach: (repository, signal) =>
+                  checkout.attachRepository(repository, signal),
               },
             }
           : {}),

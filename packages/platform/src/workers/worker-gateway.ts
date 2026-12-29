@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type {
-  AdditionalWorkspaceRepository,
   AllowCheckRequest,
   AllowCheckResponse,
   AppendEventsRequest,
@@ -177,6 +176,7 @@ import {
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { approvalConfigOf, claimGrantsOf } from "./claim-grants.ts";
 import { claimLeaseOnWire } from "./claim-lease-wire.ts";
+import { additionalWorkspaceRepositories } from "./claim-repositories.ts";
 import {
   type ClaimSessionDeps,
   claimSessionFields,
@@ -879,9 +879,7 @@ export function createWorkerGateway(
       revision: ref.revision,
       manifestRef: ref.manifest_ref,
       manifestSha256: ref.manifest_sha256,
-      ...(ref.manifest_version === undefined
-        ? {}
-        : { manifestVersion: ref.manifest_version }),
+      ...(ref.manifest_version && { manifestVersion: ref.manifest_version }),
       versionsHeld: verdict.versionsHeld === true,
       ...(verdict.transcriptBytes === undefined
         ? {}
@@ -890,6 +888,9 @@ export function createWorkerGateway(
       ...(verdict.remoteBaseCommit === undefined
         ? {}
         : { remoteBaseCommit: verdict.remoteBaseCommit }),
+      ...(verdict.remoteBaseAttached && {
+        remoteBaseAttached: verdict.remoteBaseAttached,
+      }),
       answersThrough: answers_through,
     };
   }
@@ -1180,44 +1181,6 @@ export function createWorkerGateway(
       await deps.githubPackages.store.allowlist(workspaceId),
     );
     return owners.npm.length + owners.rubygems.length === 0 ? null : owners;
-  }
-
-  // The repositories besides its own the session's release lets it work on,
-  // reached with the attempt's
-  // repository token on the route named for each. The list is not pinned at
-  // the claim: the gate reads the release and catalog again on every fetch.
-  // Each one's commit is, for a worker that parses it: the session's pin.
-  // One whose pin a worker could not fetch again is left out, whatever the
-  // worker parses, rather than fetched at the branch tip unasked.
-  async function additionalWorkspaceRepositories(
-    sessionId: string,
-    token: string,
-    pinned: boolean,
-  ): Promise<AdditionalWorkspaceRepository[]> {
-    const ids = (await deps.github?.additionalRepositories?.(sessionId)) ?? [];
-    const pins =
-      pinned && ids.length > 0
-        ? await deps.repositoryPins?.list(sessionId)
-        : undefined;
-    const lost =
-      ids.length > 0
-        ? await deps.repositoryPins?.restoreFailures(sessionId)
-        : undefined;
-    return ids.flatMap((id) => {
-      const entry = own(catalog.repositories, id);
-      const commit = pins?.get(id);
-      return entry === undefined || lost?.has(id) === true
-        ? []
-        : [
-            {
-              id,
-              url: entry.url,
-              branch: entry.branch,
-              access: { kind: "egress_token" as const, token },
-              ...(commit === undefined ? {} : { commit }),
-            },
-          ];
-    });
   }
 
   const { marked, heldPublic } = createUpstreamMarking(deps);
@@ -1712,6 +1675,7 @@ export function createWorkerGateway(
         case "renamed_extension_plugins_unsupported":
         case "workspace_restore_unsupported":
         case "remote_base_restore_unsupported":
+        case "attached_base_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
@@ -1803,6 +1767,7 @@ export function createWorkerGateway(
           });
           const issued = await issuedBundlesOf(binding.sessionId);
           const additional = await additionalWorkspaceRepositories(
+            deps,
             binding.sessionId,
             repositoryToken,
             request.capabilities?.repository_pins === true,

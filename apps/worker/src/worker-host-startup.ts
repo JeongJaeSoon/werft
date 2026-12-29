@@ -37,7 +37,7 @@ import {
   type Stop,
   type WorkerHostOptions,
 } from "./worker-host-types.ts";
-import { AttachLimitError } from "./workspace.ts";
+import { type AttachedRepositories, AttachLimitError } from "./workspace.ts";
 import {
   absentServersInputLine,
   firstInputLine,
@@ -465,6 +465,7 @@ export class WorkerStartup {
       this.deps.untilStopped(
         attach.call(this.deps.options.workspace, {
           descriptor: claim.workspace,
+          placed: plan?.placedRepositories,
           signal: this.deps.preparation.signal,
         }),
       );
@@ -486,7 +487,7 @@ export class WorkerStartup {
       failed: attached.failed,
     });
     const pinned = await this.deps.untilStopped(
-      this.pinRepositories(claim, attached.commits, attached.failed),
+      this.pinRepositories(claim, attached, plan.placedRepositories),
     );
     if (pinned === undefined || this.deps.stopping !== undefined) return;
     return plan;
@@ -519,17 +520,21 @@ export class WorkerStartup {
    * whatever reason, is reported too: the session stops handing it out, it
    * leaves this attempt's list and routes, and no order of this attempt takes
    * that commit again.
+   *
+   * One the restore placed is reported as fetched too: the session may have
+   * marked it as lost before, which the claim does not say.
    */
   private async pinRepositories(
     claim: BootstrapClaimResponse,
-    commits: ReadonlyMap<string, string>,
-    failed: readonly string[],
+    { commits, failed }: Pick<AttachedRepositories, "commits" | "failed">,
+    placed: readonly string[] = [],
   ): Promise<true> {
     const report = this.deps.options.gateway.repositoryPins;
     const listed = claim.workspace.additional_repositories ?? [];
     const unpinned = listed.flatMap((repository) => {
       const commit = commits.get(repository.id);
-      return repository.commit === undefined && commit !== undefined
+      return commit !== undefined &&
+        (repository.commit === undefined || placed.includes(repository.id))
         ? [{ repository_id: repository.id, commit }]
         : [];
     });
@@ -586,7 +591,8 @@ export class WorkerStartup {
     const attach = this.deps.options.workspace.attachRepository;
     for (const repository of listed) {
       const commit = kept.get(repository.id);
-      if (commit === undefined) continue;
+      // The restore left one it placed where the session's work builds on it.
+      if (commit === undefined || placed.includes(repository.id)) continue;
       repository.commit = commit;
       if (commit === commits.get(repository.id) || attach === undefined) {
         continue;
@@ -674,7 +680,7 @@ export class WorkerStartup {
       staged: replaced.staged.length,
       commits: replaced.commits.length,
       branches: replaced.branches.length,
-      stashes: replaced.stashes,
+      stashes: replaced.stashes.length,
       ...(replaced.lost === undefined ? {} : { lost: replaced.lost }),
     };
     const ready = (paths: typeof unrestored, left: typeof stash) =>

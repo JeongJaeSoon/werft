@@ -139,7 +139,9 @@ export const sessionRepositoryAttachments = pgTable(
 // once and never moved: every later fetch of that repository in the session,
 // a resume's included, takes this commit rather than the branch tip. Once a
 // worker cannot fetch it again (`restore_failed_at`), the repository is not
-// handed out until the agent attaches it anew, which drops this row.
+// handed out until the agent attaches it anew, which drops this row, unless
+// the session's checkpoint needs it: a worker then asks for it again, and what
+// it fetched takes the row over.
 export const sessionRepositoryPins = pgTable(
   "session_repository_pins",
   {

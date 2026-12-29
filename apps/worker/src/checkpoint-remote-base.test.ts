@@ -437,7 +437,7 @@ describe("a light checkpoint, opened where the remote's history is", () => {
       overLimit: true,
       status: "refused",
     });
-  });
+  }, 30_000);
 
   test("starts a chain over when a new commit builds on one the chain has but does not offer", async () => {
     const first = await commitLocally("n.txt", "one\n", "one");

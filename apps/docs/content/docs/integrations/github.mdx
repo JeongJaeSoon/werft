@@ -258,7 +258,7 @@ GitHub 설정이 있는 에이전트 세션은 기본으로 저장소 없이 시
 - 사람이 말한 브랜치가 있는지는 저장소를 붙인 뒤 GitHub에서 확인해 답한다(`requested_branch`). 없으면 같은 이름으로 새로 만들지 않고 없다고 답한다.
 - 저장소 크기와 걸리는 시간에 정해진 한도는 없다. `5`분 동안 나아가지 않으면 `fetch_timeout`으로, 세션의 디스크에 남은 자리가 모자라면 `fetch_too_large`로 실패한다. 받아 오는 동안에는 `pending`(`final: false`)을 반환하며 `wait_seconds`(0~7초)로 완료를 기다릴 수 있다.
 - 모든 부착은 `attach_repository` [receipt](/approvals/request#receipts)를 남긴다. 연결 오류(502·503)는 그대로 재시도할 수 있고, `repository_not_allowed`는 설정을 바꿔야 한다. `allowed_in_newer_settings`는 에이전트의 바뀐 설정이 이미 그 저장소를 허용한다는 뜻이다. 세션은 다음 턴부터 바뀐 설정을 쓰므로 다음 메시지를 보낸 뒤 붙일 수 있다. 미리보기 세션과 바뀐 설정을 적용하지 못한 세션만 새 세션이 필요하다.
-- 다른 worker에서 세션이 복원(restore)되면 처음 받았던 commit으로 다시 붙인다. 원격에서 해당 commit이 사라졌으면 `repository_restore_failed` 이벤트가 남고 `failed`(`restore_failed`) 상태가 된다.
+- 다른 worker에서 세션이 복원(restore)되면 처음 받았던 commit으로 다시 붙인다. 원격에서 해당 commit이 사라졌으면, 그 저장소에서 브랜치를 만들어 일한 세션은 [지금 브랜치 위로 옮긴다](/sessions/lifecycle). 그 저장소에서 일하지 않은 세션에는 `repository_restore_failed` 이벤트가 남고 `failed`(`restore_failed`) 상태가 된다.
 
 ## 제안 전 준비가 읽는 저장소
 
