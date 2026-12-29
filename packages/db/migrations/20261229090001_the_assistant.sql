@@ -111,14 +111,6 @@ BEGIN
     "changed_at" = excluded."changed_at", "record" = NULL,
     "connections_reviewed_at" = NULL, "repositories_reviewed_at" = NULL,
     "routines_reviewed_at" = NULL, "keys_reviewed_at" = NULL;
-  IF EXISTS (
-    SELECT 1 FROM "public"."member_teams"
-    WHERE "id" = OLD."managing_team_id" AND "holds_unassigned"
-  ) THEN
-    UPDATE "public"."agent_team_periods" SET "team_id" = NEW."managing_team_id"
-    WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
-    RETURN NULL;
-  END IF;
   UPDATE "public"."agent_team_periods" SET "ended_at" = changed_at
   WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
   INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
