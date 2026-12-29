@@ -40,7 +40,7 @@ export function updateViewOf(row: RepositoryUpdateRow): RepositoryUpdateView {
     repository_id: row.repositoryId,
     name: row.name,
     state,
-    packages: packages as RepositoryUpdateView["packages"],
+    packages,
     session: session && {
       session_id: session.sessionId,
       title: session.title,
