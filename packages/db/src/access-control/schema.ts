@@ -41,6 +41,7 @@ import { agents, sessions, slackInstallations } from "../schema.ts";
 import {
   bytea,
   oneDimensional,
+  retireColumns,
   SESSION_SCOPES_SQL,
   sqlList,
 } from "../schema-shared.ts";
@@ -459,6 +460,8 @@ export const loginSettings = pgTable(
     ),
   ],
 );
+// The release before still reads both after a rollback.
+retireColumns(loginSettings, "operatorKeyMaxDays", "orgAdminKeyMaxDays");
 
 /**
  * Sign-in attempts counted per fixed window and shared by every API replica:

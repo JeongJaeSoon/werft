@@ -184,13 +184,10 @@ describe("credential lifetime routes", () => {
   test("PATCH hands the service the kinds named and answers every kind with the receipt", async () => {
     for (const change of [
       { web_session_max_days: 30 },
-      { personal_key_max_days: null, operator_key_max_days: 1 },
       {
         web_session_max_days: 365,
-        personal_key_max_days: 365,
+        personal_key_max_days: 1,
         agent_key_max_days: null,
-        operator_key_max_days: null,
-        workspace_key_max_days: 1,
       },
     ]) {
       const asked: unknown[] = [];
@@ -216,13 +213,12 @@ describe("credential lifetime routes", () => {
 
   for (const invalid of [
     {},
-    // The key that calls the admin API on no person's behalf always ends.
-    { workspace_key_max_days: null },
     { web_session_max_days: 0 },
     { agent_key_max_days: 366 },
     { personal_key_max_days: 1.5 },
-    { operator_key_max_days: "90" },
-    { web_session_max_days: 30, extra: 1 },
+    { personal_key_max_days: "90" },
+    { web_session_max_days: 30, operator_key_max_days: 30 },
+    { workspace_key_max_days: 30 },
   ]) {
     test(`PATCH refuses ${JSON.stringify(invalid)} before the service`, async () => {
       let called = false;
@@ -268,7 +264,6 @@ describe("applying the lifetimes to keys with no expiry", () => {
     const preview = {
       personal: { count: 3, last_used_at: "2026-12-15T08:30:00.000Z" },
       agent: null,
-      operator_without_expiry: 2,
     };
     const callers: unknown[] = [];
     const response = await request(

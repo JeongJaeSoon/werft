@@ -270,8 +270,6 @@ export const loginProvidersKo = {
   "credentialLifetimes.kind.web_session_max_days": "로그인",
   "credentialLifetimes.kind.personal_key_max_days": "개인 API 키",
   "credentialLifetimes.kind.agent_key_max_days": "에이전트 키",
-  "credentialLifetimes.kind.workspace_key_max_days":
-    "조직 API 키(아직 발급 안 됨)",
   "credentialLifetimes.days": "{days}일",
   "credentialLifetimes.noMaximum": "제한 없음",
   "credentialLifetimes.noMaximumWarning.session":
@@ -286,8 +284,6 @@ export const loginProvidersKo = {
     "새로 만드는 키부터 적용됩니다. 이미 있는 키의 만료는 바뀌지 않습니다.",
   "credentialLifetimes.field.days": "가장 긴 유효 기간(일)",
   "credentialLifetimes.field.daysHint": "{min}일에서 {max}일까지입니다.",
-  "credentialLifetimes.field.alwaysEnds":
-    "조직 API 키는 제한 없음을 고를 수 없습니다.",
   "credentialLifetimes.saved": "{kind} 유효 기간을 저장했습니다.",
   "credentialLifetimes.apply.title": "이미 있는 키에도 적용",
   "credentialLifetimes.apply.description":
@@ -578,8 +574,6 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.kind.web_session_max_days": "Sign-ins",
   "credentialLifetimes.kind.personal_key_max_days": "Personal API key",
   "credentialLifetimes.kind.agent_key_max_days": "Agent key",
-  "credentialLifetimes.kind.workspace_key_max_days":
-    "Organization API key (not issued yet)",
   "credentialLifetimes.days": "{days} days",
   "credentialLifetimes.noMaximum": "No maximum",
   "credentialLifetimes.noMaximumWarning.session":
@@ -594,8 +588,6 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "Applies to keys issued from now on. Keys that exist keep their expiry.",
   "credentialLifetimes.field.days": "Maximum lifetime (days)",
   "credentialLifetimes.field.daysHint": "From {min} to {max} days.",
-  "credentialLifetimes.field.alwaysEnds":
-    "The organization API key cannot have no maximum.",
   "credentialLifetimes.saved": "Saved the maximum lifetime of {kind}.",
   "credentialLifetimes.apply.title": "Apply to existing keys",
   "credentialLifetimes.apply.description":
@@ -893,7 +885,6 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.kind.web_session_max_days": "ログイン",
   "credentialLifetimes.kind.personal_key_max_days": "個人 API キー",
   "credentialLifetimes.kind.agent_key_max_days": "エージェントキー",
-  "credentialLifetimes.kind.workspace_key_max_days": "組織 API キー（未発行）",
   "credentialLifetimes.days": "{days} 日",
   "credentialLifetimes.noMaximum": "最大有効期間なし",
   "credentialLifetimes.noMaximumWarning.session":
@@ -908,8 +899,6 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "これから発行するキーから効きます。すでにあるキーの期限は変わりません。",
   "credentialLifetimes.field.days": "最大有効期間（日）",
   "credentialLifetimes.field.daysHint": "{min} 日から {max} 日までです。",
-  "credentialLifetimes.field.alwaysEnds":
-    "組織 API キーは最大有効期間なしを選べません。",
   "credentialLifetimes.saved": "{kind}の最大有効期間を保存しました。",
   "credentialLifetimes.apply.title": "既存のキーにも適用",
   "credentialLifetimes.apply.description":

@@ -5233,7 +5233,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getCredentialLifetimes",
     tag: "Installation settings",
     summary: "How long a sign-in and each kind of API key may live at most",
-    description: `${SETTINGS_MANAGERS} Days by kind, for the whole installation: a sign-in (\`web_session_max_days\`), a member's personal key, an agent's key, and the organization admin key, which is not issued yet. \`operator_key_max_days\` is still read and written, but no operator key is issued any more, so it bounds nothing. \`null\` is no maximum: that kind behaves as it did before this setting existed. An installation starts at 90 days for a sign-in and for the organization admin key, and 365 for the other keys.`,
+    description: `${SETTINGS_MANAGERS} Days by kind, for the whole installation: a sign-in (\`web_session_max_days\`), a member's personal key and an agent's key. \`null\` is no maximum. An installation starts at 90 days for a sign-in and 365 for each kind of key.`,
     auth: "session",
     success: {
       status: 200,
@@ -5249,7 +5249,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateCredentialLifetimes",
     tag: "Installation settings",
     summary: "Change how long a sign-in or a kind of API key may live",
-    description: `${SETTINGS_MANAGERS} Names the kinds to change; the rest stay. Each takes 1 to 365 days, or \`null\` for no maximum; \`workspace_key_max_days\` takes no \`null\`. A sign-in is judged from when it was made, against the value as it stands: lowering \`web_session_max_days\` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks, until an owner applies the lifetimes to the keys with none (POST /v1/credential-lifetimes/existing-keys/apply). One transaction and one \`set_credential_lifetimes\` receipt holding every kind's days \`before\` and \`after\`; saving the values already stored writes one too.`,
+    description: `${SETTINGS_MANAGERS} Names the kinds to change; the rest stay. Each takes 1 to 365 days, or \`null\` for no maximum. A sign-in is judged from when it was made, against the value as it stands: lowering \`web_session_max_days\` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks, until an owner applies the lifetimes to the keys with none (POST /v1/credential-lifetimes/existing-keys/apply). One transaction and one \`set_credential_lifetimes\` receipt holding every kind's days \`before\` and \`after\`; saving the values already stored writes one too.`,
     auth: "session",
     body: "UpdateCredentialLifetimesRequest",
     requestExample: { web_session_max_days: 30, agent_key_max_days: null },
@@ -5275,7 +5275,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "previewCredentialLifetimeApply",
     tag: "Installation settings",
     summary: "The keys with no expiry that applying the lifetimes would move",
-    description: `${SETTINGS_MANAGERS} Counts the live keys of the owner's workspace that have no expiry, by kind, with the latest recorded use among them: what POST /v1/credential-lifetimes/existing-keys/apply would give an expiry now. A kind whose maximum is \`null\` is \`null\`, as apply leaves its keys alone. \`operator_without_expiry\` counts live operator keys with no expiry across the installation; operator keys are revoked and none is issued any more, so it answers 0 after the upgrade. It changes nothing.`,
+    description: `${SETTINGS_MANAGERS} Counts the live keys of the owner's workspace that have no expiry, by kind, with the latest recorded use among them: what POST /v1/credential-lifetimes/existing-keys/apply would give an expiry now. A kind whose maximum is \`null\` is \`null\`, as apply leaves its keys alone. It changes nothing.`,
     auth: "session",
     success: {
       status: 200,
@@ -5284,7 +5284,6 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         personal: { count: 3, last_used_at: "2026-12-15T08:30:00.000Z" },
         agent: { count: 1, last_used_at: null },
-        operator_without_expiry: 2,
       },
     },
     errors: [401, 403, 503],

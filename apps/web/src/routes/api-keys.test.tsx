@@ -1075,8 +1075,6 @@ describe("최대 수명과 key 목록", () => {
       web_session_max_days: 90,
       personal_key_max_days: 365,
       agent_key_max_days: 365,
-      operator_key_max_days: 365,
-      workspace_key_max_days: 90,
     },
   };
   const personal = (overrides: Partial<ApiKeyView>) =>

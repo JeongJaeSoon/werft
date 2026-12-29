@@ -246,7 +246,6 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 | 로그인(cookie) | `web_session_max_days` | 90 | 1~365, 또는 `null`(제한 없음) |
 | 개인 key | `personal_key_max_days` | 365 | 1~365, 또는 `null` |
 | 에이전트 key | `agent_key_max_days` | 365 | 1~365, 또는 `null` |
-| 조직 관리 key(아직 발급하지 않음) | `workspace_key_max_days` | 90 | 1~365. `null`은 거절한다 |
 
 - **로그인.** 14일 동안 쓰지 않으면 끝나는 것은 그대로다. 여기에 더해, 얼마나 쓰든 로그인한 때부터 센 최대 수명에 이르면 끝난다. 그 사람은 다시 로그인하고, 그동안 에이전트 세션은 서버에서 계속 돈다. 최대 수명은 요청마다 읽으므로 값을 낮추면 바로 듣고, 이미 그보다 오래된 로그인은 다음 요청에서 다시 로그인한다.
 - **key.** 최대 수명은 key를 발급할 때 찍는다. 만료 없이 발급한 key는 90일을, 최대 수명이 더 짧으면 그 값을 받고, 최대 수명보다 긴 만료는 거절한다(`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). 이미 있는 key는 최대 수명을 바꿔도 달라지지 않는다. 만료가 있든 없든 같다.

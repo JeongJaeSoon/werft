@@ -1634,7 +1634,7 @@ export interface paths {
         };
         /**
          * How long a sign-in and each kind of API key may live at most
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Days by kind, for the whole installation: a sign-in (`web_session_max_days`), a member's personal key, an agent's key, and the organization admin key, which is not issued yet. `operator_key_max_days` is still read and written, but no operator key is issued any more, so it bounds nothing. `null` is no maximum: that kind behaves as it did before this setting existed. An installation starts at 90 days for a sign-in and for the organization admin key, and 365 for the other keys.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Days by kind, for the whole installation: a sign-in (`web_session_max_days`), a member's personal key and an agent's key. `null` is no maximum. An installation starts at 90 days for a sign-in and 365 for each kind of key.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -1646,7 +1646,7 @@ export interface paths {
         head?: never;
         /**
          * Change how long a sign-in or a kind of API key may live
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Names the kinds to change; the rest stay. Each takes 1 to 365 days, or `null` for no maximum; `workspace_key_max_days` takes no `null`. A sign-in is judged from when it was made, against the value as it stands: lowering `web_session_max_days` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks, until an owner applies the lifetimes to the keys with none (POST /v1/credential-lifetimes/existing-keys/apply). One transaction and one `set_credential_lifetimes` receipt holding every kind's days `before` and `after`; saving the values already stored writes one too.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Names the kinds to change; the rest stay. Each takes 1 to 365 days, or `null` for no maximum. A sign-in is judged from when it was made, against the value as it stands: lowering `web_session_max_days` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks, until an owner applies the lifetimes to the keys with none (POST /v1/credential-lifetimes/existing-keys/apply). One transaction and one `set_credential_lifetimes` receipt holding every kind's days `before` and `after`; saving the values already stored writes one too.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1662,7 +1662,7 @@ export interface paths {
         };
         /**
          * The keys with no expiry that applying the lifetimes would move
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Counts the live keys of the owner's workspace that have no expiry, by kind, with the latest recorded use among them: what POST /v1/credential-lifetimes/existing-keys/apply would give an expiry now. A kind whose maximum is `null` is `null`, as apply leaves its keys alone. `operator_without_expiry` counts live operator keys with no expiry across the installation; operator keys are revoked and none is issued any more, so it answers 0 after the upgrade. It changes nothing.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Counts the live keys of the owner's workspace that have no expiry, by kind, with the latest recorded use among them: what POST /v1/credential-lifetimes/existing-keys/apply would give an expiry now. A kind whose maximum is `null` is `null`, as apply leaves its keys alone. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -11561,8 +11561,6 @@ export interface components {
             web_session_max_days?: number | null;
             personal_key_max_days?: number | null;
             agent_key_max_days?: number | null;
-            operator_key_max_days?: number | null;
-            workspace_key_max_days?: number;
         };
         UpdateSlackSettingsRequest: {
             events_public_url: string | null;
@@ -11583,7 +11581,6 @@ export interface components {
             session_token_limit?: number;
             /** @enum {string} */
             workspace_enforce?: "warn" | "fail" | "off";
-            max_turn_seconds?: number;
             provider_max_retries?: number;
             worker_idle_sec?: number;
             session_archive_after_days?: 0 | number;
@@ -11608,20 +11605,13 @@ export interface components {
             queue_slot_hold_sec?: number;
             warm_seats?: number;
             queue_long_turn_sec?: number;
-            queue_long_session_sec?: number;
             turn_yield_enabled?: boolean;
-            turn_yield_after_sec?: number;
-            conversation_cells?: number;
             task_proposal_open_sec?: number;
             task_proposals_closed_per_pass?: number;
             packages_redirect_hosts?: string[];
             event_replay_batch_bytes?: number;
-            /** @enum {string} */
-            trace_content_mode?: "full" | "metadata";
-            trace_content_bytes?: number;
             trace_ingest_request_bytes?: number;
             trace_ingest_bytes_per_minute?: number;
-            trace_bytes_per_trace?: number;
             slack_input_hold_sec?: number;
             slack_task_reply_wait_sec?: number;
             packages_min_release_age_days?: number;
@@ -17198,8 +17188,6 @@ export interface components {
                 web_session_max_days: number | null;
                 personal_key_max_days: number | null;
                 agent_key_max_days: number | null;
-                operator_key_max_days: number | null;
-                workspace_key_max_days: number;
             };
         };
         UpdateCredentialLifetimesResponse: {
@@ -17207,8 +17195,6 @@ export interface components {
                 web_session_max_days: number | null;
                 personal_key_max_days: number | null;
                 agent_key_max_days: number | null;
-                operator_key_max_days: number | null;
-                workspace_key_max_days: number;
             };
             /** Format: uuid */
             receipt_id: string;
@@ -17222,7 +17208,6 @@ export interface components {
                 count: number;
                 last_used_at: string | null;
             } | null;
-            operator_without_expiry: number;
         };
         ApplyCredentialLifetimesResponse: {
             personal: number;
@@ -18195,12 +18180,6 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            max_turn_seconds: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
             provider_max_retries: {
                 value: number;
                 default: number;
@@ -18345,27 +18324,9 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            queue_long_session_sec: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
             turn_yield_enabled: {
                 value: boolean;
                 default: boolean;
-                saved: boolean;
-                blocked: boolean;
-            };
-            turn_yield_after_sec: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            conversation_cells: {
-                value: number;
-                default: number;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -18393,20 +18354,6 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            trace_content_mode: {
-                /** @enum {string} */
-                value: "full" | "metadata";
-                /** @enum {string} */
-                default: "full" | "metadata";
-                saved: boolean;
-                blocked: boolean;
-            };
-            trace_content_bytes: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
             trace_ingest_request_bytes: {
                 value: number;
                 default: number;
@@ -18414,12 +18361,6 @@ export interface components {
                 blocked: boolean;
             };
             trace_ingest_bytes_per_minute: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            trace_bytes_per_trace: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -18541,12 +18482,6 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            max_turn_seconds: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
             provider_max_retries: {
                 value: number;
                 default: number;
@@ -18691,27 +18626,9 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            queue_long_session_sec: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
             turn_yield_enabled: {
                 value: boolean;
                 default: boolean;
-                saved: boolean;
-                blocked: boolean;
-            };
-            turn_yield_after_sec: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            conversation_cells: {
-                value: number;
-                default: number;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -18739,20 +18656,6 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            trace_content_mode: {
-                /** @enum {string} */
-                value: "full" | "metadata";
-                /** @enum {string} */
-                default: "full" | "metadata";
-                saved: boolean;
-                blocked: boolean;
-            };
-            trace_content_bytes: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
             trace_ingest_request_bytes: {
                 value: number;
                 default: number;
@@ -18760,12 +18663,6 @@ export interface components {
                 blocked: boolean;
             };
             trace_ingest_bytes_per_minute: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            trace_bytes_per_trace: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -41225,9 +41122,7 @@ export interface operations {
                      *       "lifetimes": {
                      *         "web_session_max_days": 90,
                      *         "personal_key_max_days": 365,
-                     *         "agent_key_max_days": 365,
-                     *         "operator_key_max_days": 365,
-                     *         "workspace_key_max_days": 90
+                     *         "agent_key_max_days": 365
                      *       }
                      *     }
                      */
@@ -41317,9 +41212,7 @@ export interface operations {
                      *       "lifetimes": {
                      *         "web_session_max_days": 30,
                      *         "personal_key_max_days": 365,
-                     *         "agent_key_max_days": null,
-                     *         "operator_key_max_days": 365,
-                     *         "workspace_key_max_days": 90
+                     *         "agent_key_max_days": null
                      *       },
                      *       "receipt_id": "0d6f0f6e-3a7b-4c1d-9e2f-5a6b7c8d9e0f"
                      *     }
@@ -41431,8 +41324,7 @@ export interface operations {
                      *       "agent": {
                      *         "count": 1,
                      *         "last_used_at": null
-                     *       },
-                     *       "operator_without_expiry": 2
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["CredentialLifetimeApplyPreview"];
@@ -43301,12 +43193,6 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "max_turn_seconds": {
-                     *         "value": 3600,
-                     *         "default": 3600,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "provider_max_retries": {
                      *         "value": 2,
                      *         "default": 2,
@@ -43451,27 +43337,9 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "queue_long_session_sec": {
-                     *         "value": 1800,
-                     *         "default": 1800,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "turn_yield_enabled": {
                      *         "value": true,
                      *         "default": true,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "turn_yield_after_sec": {
-                     *         "value": 1800,
-                     *         "default": 1800,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "conversation_cells": {
-                     *         "value": 8,
-                     *         "default": 8,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -43499,18 +43367,6 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "trace_content_mode": {
-                     *         "value": "full",
-                     *         "default": "full",
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "trace_content_bytes": {
-                     *         "value": 32768,
-                     *         "default": 32768,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "trace_ingest_request_bytes": {
                      *         "value": 4194304,
                      *         "default": 4194304,
@@ -43520,12 +43376,6 @@ export interface operations {
                      *       "trace_ingest_bytes_per_minute": {
                      *         "value": 33554432,
                      *         "default": 33554432,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "trace_bytes_per_trace": {
-                     *         "value": 20971520,
-                     *         "default": 20971520,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -43696,12 +43546,6 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "max_turn_seconds": {
-                     *         "value": 3600,
-                     *         "default": 3600,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "provider_max_retries": {
                      *         "value": 2,
                      *         "default": 2,
@@ -43846,27 +43690,9 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "queue_long_session_sec": {
-                     *         "value": 1800,
-                     *         "default": 1800,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "turn_yield_enabled": {
                      *         "value": true,
                      *         "default": true,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "turn_yield_after_sec": {
-                     *         "value": 1800,
-                     *         "default": 1800,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "conversation_cells": {
-                     *         "value": 8,
-                     *         "default": 8,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -43894,18 +43720,6 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "trace_content_mode": {
-                     *         "value": "full",
-                     *         "default": "full",
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "trace_content_bytes": {
-                     *         "value": 32768,
-                     *         "default": 32768,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "trace_ingest_request_bytes": {
                      *         "value": 4194304,
                      *         "default": 4194304,
@@ -43915,12 +43729,6 @@ export interface operations {
                      *       "trace_ingest_bytes_per_minute": {
                      *         "value": 33554432,
                      *         "default": 33554432,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "trace_bytes_per_trace": {
-                     *         "value": 20971520,
-                     *         "default": 20971520,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

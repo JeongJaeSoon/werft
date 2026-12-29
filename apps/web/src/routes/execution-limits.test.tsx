@@ -47,14 +47,6 @@ const NAMES = Object.keys(LIMITS) as LimitName[];
 
 /** In the contract, but with no row here. */
 const NOT_ON_PAGE: InstallationConfigKey[] = [
-  // Taken and read by nothing.
-  "max_turn_seconds",
-  "queue_long_session_sec",
-  "turn_yield_after_sec",
-  "conversation_cells",
-  "trace_content_mode",
-  "trace_content_bytes",
-  "trace_bytes_per_trace",
   // Saved through the API alone.
   "pending_request_park_after_sec",
   "parked_request_ttl_sec",

@@ -5005,23 +5005,6 @@
                 "type": "null"
               }
             ]
-          },
-          "operator_key_max_days": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 365
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "workspace_key_max_days": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
           }
         },
         "additionalProperties": false
@@ -5134,11 +5117,6 @@
               "fail",
               "off"
             ]
-          },
-          "max_turn_seconds": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 604800
           },
           "provider_max_retries": {
             "type": "integer",
@@ -5266,23 +5244,8 @@
             "minimum": 1,
             "maximum": 604800
           },
-          "queue_long_session_sec": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 86400
-          },
           "turn_yield_enabled": {
             "type": "boolean"
-          },
-          "turn_yield_after_sec": {
-            "type": "integer",
-            "minimum": 60,
-            "maximum": 604800
-          },
-          "conversation_cells": {
-            "type": "integer",
-            "minimum": 2,
-            "maximum": 1024
           },
           "task_proposal_open_sec": {
             "type": "integer",
@@ -5307,29 +5270,12 @@
             "minimum": 1,
             "maximum": 16777216
           },
-          "trace_content_mode": {
-            "type": "string",
-            "enum": [
-              "full",
-              "metadata"
-            ]
-          },
-          "trace_content_bytes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1048576
-          },
           "trace_ingest_request_bytes": {
             "type": "integer",
             "minimum": 1,
             "maximum": 67108864
           },
           "trace_ingest_bytes_per_minute": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1073741824
-          },
-          "trace_bytes_per_trace": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1073741824
@@ -30937,31 +30883,12 @@
                     "type": "null"
                   }
                 ]
-              },
-              "operator_key_max_days": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 365
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "workspace_key_max_days": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 365
               }
             },
             "required": [
               "web_session_max_days",
               "personal_key_max_days",
-              "agent_key_max_days",
-              "operator_key_max_days",
-              "workspace_key_max_days"
+              "agent_key_max_days"
             ],
             "additionalProperties": false
           }
@@ -31012,31 +30939,12 @@
                     "type": "null"
                   }
                 ]
-              },
-              "operator_key_max_days": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 365
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "workspace_key_max_days": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 365
               }
             },
             "required": [
               "web_session_max_days",
               "personal_key_max_days",
-              "agent_key_max_days",
-              "operator_key_max_days",
-              "workspace_key_max_days"
+              "agent_key_max_days"
             ],
             "additionalProperties": false
           },
@@ -31122,17 +31030,11 @@
                 "type": "null"
               }
             ]
-          },
-          "operator_without_expiry": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
           }
         },
         "required": [
           "personal",
-          "agent",
-          "operator_without_expiry"
+          "agent"
         ],
         "additionalProperties": false
       },
@@ -35922,34 +35824,6 @@
             ],
             "additionalProperties": false
           },
-          "max_turn_seconds": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 604800
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 604800
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "provider_max_retries": {
             "type": "object",
             "properties": {
@@ -36634,34 +36508,6 @@
             ],
             "additionalProperties": false
           },
-          "queue_long_session_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 86400
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 86400
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "turn_yield_enabled": {
             "type": "object",
             "properties": {
@@ -36670,62 +36516,6 @@
               },
               "default": {
                 "type": "boolean"
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "turn_yield_after_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 60,
-                "maximum": 604800
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 60,
-                "maximum": 604800
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "conversation_cells": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 2,
-                "maximum": 1024
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 2,
-                "maximum": 1024
               },
               "saved": {
                 "type": "boolean"
@@ -36860,66 +36650,6 @@
             ],
             "additionalProperties": false
           },
-          "trace_content_mode": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "string",
-                "enum": [
-                  "full",
-                  "metadata"
-                ]
-              },
-              "default": {
-                "type": "string",
-                "enum": [
-                  "full",
-                  "metadata"
-                ]
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "trace_content_bytes": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1048576
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1048576
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "trace_ingest_request_bytes": {
             "type": "object",
             "properties": {
@@ -36949,34 +36679,6 @@
             "additionalProperties": false
           },
           "trace_ingest_bytes_per_minute": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1073741824
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1073741824
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "trace_bytes_per_trace": {
             "type": "object",
             "properties": {
               "value": {
@@ -37514,7 +37216,6 @@
           "session_cost_limit_usd",
           "session_token_limit",
           "workspace_enforce",
-          "max_turn_seconds",
           "provider_max_retries",
           "worker_idle_sec",
           "session_archive_after_days",
@@ -37539,19 +37240,13 @@
           "queue_slot_hold_sec",
           "warm_seats",
           "queue_long_turn_sec",
-          "queue_long_session_sec",
           "turn_yield_enabled",
-          "turn_yield_after_sec",
-          "conversation_cells",
           "task_proposal_open_sec",
           "task_proposals_closed_per_pass",
           "packages_redirect_hosts",
           "event_replay_batch_bytes",
-          "trace_content_mode",
-          "trace_content_bytes",
           "trace_ingest_request_bytes",
           "trace_ingest_bytes_per_minute",
-          "trace_bytes_per_trace",
           "slack_input_hold_sec",
           "slack_task_reply_wait_sec",
           "packages_min_release_age_days",
@@ -37695,34 +37390,6 @@
                   "fail",
                   "off"
                 ]
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "max_turn_seconds": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 604800
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 604800
               },
               "saved": {
                 "type": "boolean"
@@ -38423,34 +38090,6 @@
             ],
             "additionalProperties": false
           },
-          "queue_long_session_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 86400
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 86400
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "turn_yield_enabled": {
             "type": "object",
             "properties": {
@@ -38459,62 +38098,6 @@
               },
               "default": {
                 "type": "boolean"
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "turn_yield_after_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 60,
-                "maximum": 604800
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 60,
-                "maximum": 604800
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "conversation_cells": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 2,
-                "maximum": 1024
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 2,
-                "maximum": 1024
               },
               "saved": {
                 "type": "boolean"
@@ -38649,66 +38232,6 @@
             ],
             "additionalProperties": false
           },
-          "trace_content_mode": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "string",
-                "enum": [
-                  "full",
-                  "metadata"
-                ]
-              },
-              "default": {
-                "type": "string",
-                "enum": [
-                  "full",
-                  "metadata"
-                ]
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "trace_content_bytes": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1048576
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1048576
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "trace_ingest_request_bytes": {
             "type": "object",
             "properties": {
@@ -38738,34 +38261,6 @@
             "additionalProperties": false
           },
           "trace_ingest_bytes_per_minute": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1073741824
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1073741824
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "trace_bytes_per_trace": {
             "type": "object",
             "properties": {
               "value": {
@@ -39308,7 +38803,6 @@
           "session_cost_limit_usd",
           "session_token_limit",
           "workspace_enforce",
-          "max_turn_seconds",
           "provider_max_retries",
           "worker_idle_sec",
           "session_archive_after_days",
@@ -39333,19 +38827,13 @@
           "queue_slot_hold_sec",
           "warm_seats",
           "queue_long_turn_sec",
-          "queue_long_session_sec",
           "turn_yield_enabled",
-          "turn_yield_after_sec",
-          "conversation_cells",
           "task_proposal_open_sec",
           "task_proposals_closed_per_pass",
           "packages_redirect_hosts",
           "event_replay_batch_bytes",
-          "trace_content_mode",
-          "trace_content_bytes",
           "trace_ingest_request_bytes",
           "trace_ingest_bytes_per_minute",
-          "trace_bytes_per_trace",
           "slack_input_hold_sec",
           "slack_task_reply_wait_sec",
           "packages_min_release_age_days",
@@ -118520,7 +118008,7 @@
           "Installation settings"
         ],
         "summary": "How long a sign-in and each kind of API key may live at most",
-        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Days by kind, for the whole installation: a sign-in (`web_session_max_days`), a member's personal key, an agent's key, and the organization admin key, which is not issued yet. `operator_key_max_days` is still read and written, but no operator key is issued any more, so it bounds nothing. `null` is no maximum: that kind behaves as it did before this setting existed. An installation starts at 90 days for a sign-in and for the organization admin key, and 365 for the other keys.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Days by kind, for the whole installation: a sign-in (`web_session_max_days`), a member's personal key and an agent's key. `null` is no maximum. An installation starts at 90 days for a sign-in and 365 for each kind of key.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -118541,9 +118029,7 @@
                   "lifetimes": {
                     "web_session_max_days": 90,
                     "personal_key_max_days": 365,
-                    "agent_key_max_days": 365,
-                    "operator_key_max_days": 365,
-                    "workspace_key_max_days": 90
+                    "agent_key_max_days": 365
                   }
                 },
                 "schema": {
@@ -118671,7 +118157,7 @@
           "Installation settings"
         ],
         "summary": "Change how long a sign-in or a kind of API key may live",
-        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Names the kinds to change; the rest stay. Each takes 1 to 365 days, or `null` for no maximum; `workspace_key_max_days` takes no `null`. A sign-in is judged from when it was made, against the value as it stands: lowering `web_session_max_days` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks, until an owner applies the lifetimes to the keys with none (POST /v1/credential-lifetimes/existing-keys/apply). One transaction and one `set_credential_lifetimes` receipt holding every kind's days `before` and `after`; saving the values already stored writes one too.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Names the kinds to change; the rest stay. Each takes 1 to 365 days, or `null` for no maximum. A sign-in is judged from when it was made, against the value as it stands: lowering `web_session_max_days` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks, until an owner applies the lifetimes to the keys with none (POST /v1/credential-lifetimes/existing-keys/apply). One transaction and one `set_credential_lifetimes` receipt holding every kind's days `before` and `after`; saving the values already stored writes one too.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -118719,9 +118205,7 @@
                   "lifetimes": {
                     "web_session_max_days": 30,
                     "personal_key_max_days": 365,
-                    "agent_key_max_days": null,
-                    "operator_key_max_days": 365,
-                    "workspace_key_max_days": 90
+                    "agent_key_max_days": null
                   },
                   "receipt_id": "0d6f0f6e-3a7b-4c1d-9e2f-5a6b7c8d9e0f"
                 },
@@ -118922,7 +118406,7 @@
           "Installation settings"
         ],
         "summary": "The keys with no expiry that applying the lifetimes would move",
-        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Counts the live keys of the owner's workspace that have no expiry, by kind, with the latest recorded use among them: what POST /v1/credential-lifetimes/existing-keys/apply would give an expiry now. A kind whose maximum is `null` is `null`, as apply leaves its keys alone. `operator_without_expiry` counts live operator keys with no expiry across the installation; operator keys are revoked and none is issued any more, so it answers 0 after the upgrade. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Counts the live keys of the owner's workspace that have no expiry, by kind, with the latest recorded use among them: what POST /v1/credential-lifetimes/existing-keys/apply would give an expiry now. A kind whose maximum is `null` is `null`, as apply leaves its keys alone. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -118947,8 +118431,7 @@
                   "agent": {
                     "count": 1,
                     "last_used_at": null
-                  },
-                  "operator_without_expiry": 2
+                  }
                 },
                 "schema": {
                   "$ref": "#/components/schemas/CredentialLifetimeApplyPreview"
@@ -122581,12 +122064,6 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "max_turn_seconds": {
-                    "value": 3600,
-                    "default": 3600,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "provider_max_retries": {
                     "value": 2,
                     "default": 2,
@@ -122731,27 +122208,9 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "queue_long_session_sec": {
-                    "value": 1800,
-                    "default": 1800,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "turn_yield_enabled": {
                     "value": true,
                     "default": true,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "turn_yield_after_sec": {
-                    "value": 1800,
-                    "default": 1800,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "conversation_cells": {
-                    "value": 8,
-                    "default": 8,
                     "saved": false,
                     "blocked": false
                   },
@@ -122779,18 +122238,6 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "trace_content_mode": {
-                    "value": "full",
-                    "default": "full",
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "trace_content_bytes": {
-                    "value": 32768,
-                    "default": 32768,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "trace_ingest_request_bytes": {
                     "value": 4194304,
                     "default": 4194304,
@@ -122800,12 +122247,6 @@
                   "trace_ingest_bytes_per_minute": {
                     "value": 33554432,
                     "default": 33554432,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "trace_bytes_per_trace": {
-                    "value": 20971520,
-                    "default": 20971520,
                     "saved": false,
                     "blocked": false
                   },
@@ -123062,12 +122503,6 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "max_turn_seconds": {
-                    "value": 3600,
-                    "default": 3600,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "provider_max_retries": {
                     "value": 2,
                     "default": 2,
@@ -123212,27 +122647,9 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "queue_long_session_sec": {
-                    "value": 1800,
-                    "default": 1800,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "turn_yield_enabled": {
                     "value": true,
                     "default": true,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "turn_yield_after_sec": {
-                    "value": 1800,
-                    "default": 1800,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "conversation_cells": {
-                    "value": 8,
-                    "default": 8,
                     "saved": false,
                     "blocked": false
                   },
@@ -123260,18 +122677,6 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "trace_content_mode": {
-                    "value": "full",
-                    "default": "full",
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "trace_content_bytes": {
-                    "value": 32768,
-                    "default": 32768,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "trace_ingest_request_bytes": {
                     "value": 4194304,
                     "default": 4194304,
@@ -123281,12 +122686,6 @@
                   "trace_ingest_bytes_per_minute": {
                     "value": 33554432,
                     "default": 33554432,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "trace_bytes_per_trace": {
-                    "value": 20971520,
-                    "default": 20971520,
                     "saved": false,
                     "blocked": false
                   },

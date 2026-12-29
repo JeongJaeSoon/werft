@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { settingsDocumentSchema } from "@werft-ai/contracts";
 import { z } from "zod";
 import { type ApiRouter, createApiApp, parseJsonBody } from "./app.ts";
 import { buildOpenApiDocument } from "./openapi.ts";
@@ -50,15 +49,10 @@ describe("a name from before the roles were renamed", () => {
   for (const [body, says] of [
     [{ role: "admin" }, "`owner`"],
     [{ role: "lead" }, "`manager`"],
-    [{ org_admin_key_max_days: 30 }, "`workspace_key_max_days`"],
     [{ emergency_admin_user_id: ID }, "only the primary owner"],
     [{ emergency_admin_user_id: null }, "only the primary owner"],
     [{ keep: { admin_user_ids: [] } }, "`keep.manager_user_ids`"],
     [{ keep: { admin_team_ids: [] } }, "`keep.additional_team_ids`"],
-    [
-      { version: 2, settings: { org_admin_key_max_days: 30 } },
-      "`settings.workspace_key_max_days`",
-    ],
   ] as const) {
     test(`a body with ${JSON.stringify(body)} is refused with the name it has now`, async () => {
       expect(await refusal(await send("POST", "/v1/sessions", body))).toEqual([
@@ -69,15 +63,6 @@ describe("a name from before the roles were renamed", () => {
       ]);
     });
   }
-
-  test("a settings file keeps the old name past its own schema, so the table is what refuses it", () => {
-    expect(
-      settingsDocumentSchema.safeParse({
-        version: 2,
-        settings: { org_admin_key_max_days: 30 },
-      }).success,
-    ).toBe(true);
-  });
 
   for (const [query, says] of [
     ["ownerless=true", "`without_manager`"],

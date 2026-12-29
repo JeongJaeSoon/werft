@@ -40,13 +40,10 @@ const LIFETIMES: CredentialLifetimes = {
   web_session_max_days: 30,
   personal_key_max_days: 365,
   agent_key_max_days: null,
-  operator_key_max_days: 90,
-  workspace_key_max_days: 90,
 };
 const NOTHING_TO_APPLY: CredentialLifetimeApplyPreview = {
   personal: { count: 0, last_used_at: null },
   agent: null,
-  operator_without_expiry: 0,
 };
 
 const routes = (answer: LoginSettingsResponse) => ({
@@ -452,7 +449,6 @@ describe("로그인·API 키 유효 기간", () => {
   const waiting: CredentialLifetimeApplyPreview = {
     personal: { count: 2, last_used_at: "2026-12-01T09:00:00.000Z" },
     agent: { count: 1, last_used_at: null },
-    operator_without_expiry: 4,
   };
 
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
@@ -467,7 +463,7 @@ describe("로그인·API 키 유효 기간", () => {
     }
   });
 
-  test("네 종류를 일수로 보이고, 제한 없음은 알약으로 보인다", async () => {
+  test("세 종류를 일수로 보이고, 제한 없음은 알약으로 보인다", async () => {
     renderAt(LIST_PAGE, routes(read()));
     const texts = await Promise.all(
       (
@@ -475,7 +471,6 @@ describe("로그인·API 키 유효 기간", () => {
           "web_session_max_days",
           "personal_key_max_days",
           "agent_key_max_days",
-          "workspace_key_max_days",
         ] as const
       ).map(async (kind) => (await lifetimeRow(kind)).textContent),
     );
@@ -483,10 +478,8 @@ describe("로그인·API 키 유효 기간", () => {
       "로그인30일변경",
       "개인 API 키365일변경",
       "에이전트 키제한 없음변경",
-      "조직 API 키(아직 발급 안 됨)90일변경",
     ]);
-    // No operator key is issued any more, so its maximum is no row.
-    expect(document.querySelectorAll("[data-lifetime]")).toHaveLength(4);
+    expect(document.querySelectorAll("[data-lifetime]")).toHaveLength(3);
     const pill = (await lifetimeRow("agent_key_max_days")).querySelector(
       "[data-no-maximum]",
     );
@@ -552,21 +545,6 @@ describe("로그인·API 키 유효 기간", () => {
       { personal_key_max_days: 120 },
       { web_session_max_days: null },
     ]);
-  });
-
-  test("조직 API 키에는 제한 없음을 고를 수 없다", async () => {
-    renderAt(LIST_PAGE, routes(read()));
-    const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", {
-        name: "조직 API 키(아직 발급 안 됨) 유효 기간 변경",
-      }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByRole("checkbox")).toBe(null);
-    expect(dialog.textContent).toContain(
-      "조직 API 키는 제한 없음을 고를 수 없습니다.",
-    );
   });
 
   test("이미 있는 키 적용은 수와 마지막 사용을 먼저 보이고, 확인한 뒤에만 한 번 보낸다", async () => {
