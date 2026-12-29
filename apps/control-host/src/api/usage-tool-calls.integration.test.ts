@@ -182,7 +182,7 @@ async function calls(
 }
 
 integration(
-  "an admin's list leaves out a private session's call, still counted per day, until it is shared with the workspace; a member sees their own and gets 403 for the installation",
+  "an owner's list leaves out a private session's call, still counted per day, until it is shared with the workspace; a member sees their own and gets 403 for the installation",
   async () => {
     const hidden = await sessionWithCall(
       "member",
@@ -192,14 +192,14 @@ integration(
     );
     const open = await sessionWithCall(
       "admin",
-      "admin's work",
+      "owner's work",
       new Date(T0.getTime() + 1000),
     );
     const sessionsOf = (body: UsageToolCallsResponse) =>
       body.calls.map((call) => [call.session_id, call.title]);
 
     const installation = await calls("admin", "installation");
-    expect(sessionsOf(installation)).toEqual([[open, "admin's work"]]);
+    expect(sessionsOf(installation)).toEqual([[open, "owner's work"]]);
     expect(JSON.stringify(installation)).not.toContain(hidden);
     expect(JSON.stringify(installation)).not.toContain("member's private work");
     expect(installation.per_day).toEqual([{ date: "2026-10-20", calls: 2 }]);
@@ -210,14 +210,14 @@ integration(
       .where(eq(sessionShares.sessionId, hidden));
     expect(sessionsOf(await calls("admin", "installation"))).toEqual([
       [hidden, "member's private work"],
-      [open, "admin's work"],
+      [open, "owner's work"],
     ]);
 
     expect(sessionsOf(await calls("member", "me"))).toEqual([
       [hidden, "member's private work"],
     ]);
     expect(sessionsOf(await calls("admin", "me"))).toEqual([
-      [open, "admin's work"],
+      [open, "owner's work"],
     ]);
 
     for (const role of ["member"] as const) {

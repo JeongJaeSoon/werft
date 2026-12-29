@@ -24,7 +24,7 @@ import { createPostgresTeamStore } from "./member-teams.ts";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const PAGE = { limit: 50 };
 
-integration("teams and teams as agent admins on PostgreSQL", () => {
+integration("teams and teams as agent managers on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
@@ -68,7 +68,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
       userId: idOf(who),
     });
 
-  test("owners and admins create, rename and delete teams; names are unique while live", async () => {
+  test("owners create, rename and delete teams; names are unique while live", async () => {
     const workspaceId = await workspace();
     const owner = await person(db, workspaceId, "admin");
     const admin = await person(db, workspaceId, "admin");

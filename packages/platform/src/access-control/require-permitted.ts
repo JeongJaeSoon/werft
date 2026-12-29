@@ -15,11 +15,11 @@ import {
   SessionServiceError,
 } from "./service-errors.ts";
 
-// No admin contact: whoever may not use a private agent is not told who to ask.
+// No owner contact: whoever may not use a private agent is not told who to ask.
 export function agentPrivateError(): SessionServiceError {
   return new SessionServiceError(
     "FORBIDDEN",
-    "This agent is private; it is open only to the teams its administrators chose",
+    "This agent is private; it is open only to the teams its managers chose",
     undefined,
     { reason_code: "agent_private" },
   );
@@ -111,7 +111,7 @@ export async function requirePermittedOnceConfirmed<T>(
 /**
  * Whether the caller, whom `action` lets read an agent's records, reads only
  * those of the time its present managing team has had it: everyone but whoever
- * reads every agent's, the workspace's admins.
+ * reads every agent's, the workspace's owners.
  */
 export const readsPresentTeamOnly = async (
   authorization: AuthorizationPolicy,
@@ -285,7 +285,7 @@ function refuse(
   if (decision?.reason_code === "conversation_hidden") {
     throw new SessionServiceError(
       "NOT_FOUND",
-      "An admin hid this conversation",
+      "An owner hid this conversation",
       undefined,
       { reason_code: "conversation_hidden" },
     );
@@ -320,7 +320,7 @@ function refuse(
   if (decision?.reason_code === RESTRICTED_BY_ADMIN_REASON) {
     throw new SessionServiceError(
       "FORBIDDEN",
-      "A workspace admin restricted this action for this principal",
+      "A workspace owner restricted this action for this principal",
       undefined,
       { reason_code: RESTRICTED_BY_ADMIN_REASON },
     );

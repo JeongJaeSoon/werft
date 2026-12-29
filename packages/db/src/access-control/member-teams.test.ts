@@ -144,7 +144,7 @@ describe("a team's member_count", () => {
   });
 });
 
-describe("a team's leads in the list", () => {
+describe("a team's managers in the list", () => {
   async function workspace() {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;

@@ -123,9 +123,9 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       same_failure:
         "같은 실패가 세 번 이어져 {pr} 일을 멈췄어요. 이 스레드에 글을 쓰면 {until}까지 이어서 해요.",
       budget:
-        "이번 달 에이전트 예산이 부족해 {pr} 일을 멈췄어요. 예산이 다시 열리면 {until}까지 이어서 해요. 워크스페이스 어드민에게 월 예산을 올려 달라고 해 주세요.",
+        "이번 달 에이전트 예산이 부족해 {pr} 일을 멈췄어요. 예산이 다시 열리면 {until}까지 이어서 해요. 워크스페이스 오너에게 월 예산을 올려 달라고 해 주세요.",
       session_limit:
-        "세션 한도에 닿아 {pr} 일을 멈췄어요. 세션 한도가 오르면 {until}까지 이어서 해요. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
+        "세션 한도에 닿아 {pr} 일을 멈췄어요. 세션 한도가 오르면 {until}까지 이어서 해요. 워크스페이스 오너에게 세션 한도를 올려 달라고 해 주세요.",
       work_stopped:
         "작업이 멈춰 있어 {pr} 일을 이어서 하지 못했어요. 작업이 다시 이어지면 {until}까지 이어서 해요.",
       emergency_stopped:
@@ -133,11 +133,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     refused: {
       budget:
-        "이번 달 에이전트 예산이 모자라 {pr} 일을 이어 가지 못해 멈췄어요. 워크스페이스 어드민이 월 예산을 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
+        "이번 달 에이전트 예산이 모자라 {pr} 일을 이어 가지 못해 멈췄어요. 워크스페이스 오너가 월 예산을 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
       session_limit:
         "세션 한도에 닿아 {pr} 일을 이어 가지 못해 멈췄어요. 세션 한도를 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
       unknown_price:
-        "모델의 단가를 알 수 없어 {pr} 일을 이어 가지 못해 멈췄어요. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
+        "모델의 단가를 알 수 없어 {pr} 일을 이어 가지 못해 멈췄어요. 워크스페이스 오너에게 알려 주세요. 고친 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
       limits:
         "예산이나 한도에 닿아 {pr} 일을 이어 가지 못해 멈췄어요. 예산이나 한도를 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
       mixed:
@@ -166,13 +166,13 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       not_opened:
         "{until}까지 PR이 열리지 않아 그만 기다려요. 더 기다리려면 말해 주세요.",
       budget:
-        "{held}부터 예산이 없어 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 월 예산을 올려 달라고 한 뒤 말해 주세요.",
+        "{held}부터 예산이 없어 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 워크스페이스 오너에게 월 예산을 올려 달라고 한 뒤 말해 주세요.",
       session_limit:
-        "{held}부터 세션 한도에 닿아 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 세션 한도를 올려 달라고 한 뒤 말해 주세요.",
+        "{held}부터 세션 한도에 닿아 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 워크스페이스 오너에게 세션 한도를 올려 달라고 한 뒤 말해 주세요.",
       unfinished:
         "{until} 끝나는 날이 지나 {pr} 일을 이어서 하지 않아요. 이어 가려면 말해 주세요.",
       connection:
-        "모델 연결에 문제가 있어 {pr} 일을 이어서 하지 못했고, {until} 끝나는 날이 지나 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 알린 뒤 말해 주세요.",
+        "모델 연결에 문제가 있어 {pr} 일을 이어서 하지 못했고, {until} 끝나는 날이 지나 그만 기다려요. 이어 가려면 워크스페이스 오너에게 알린 뒤 말해 주세요.",
     },
     askerGone:
       "요청한 사람이 이 에이전트나 세션을 더 쓸 수 없어 {pr} 일을 이어서 하지 않아요.",
@@ -214,9 +214,9 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       same_failure:
         "同じ失敗が3回続いたため、{pr} の対応を止めました。このスレッドに書き込むと、{until} まで続けます。",
       budget:
-        "今月のエージェント予算が足りないため、{pr} の対応を止めました。予算が使えるようになれば、{until} まで続けます。ワークスペースの管理者に月間予算を上げてもらってください。",
+        "今月のエージェント予算が足りないため、{pr} の対応を止めました。予算が使えるようになれば、{until} まで続けます。ワークスペースオーナーに月間予算を上げてもらってください。",
       session_limit:
-        "セッションの上限に達したため、{pr} の対応を止めました。セッションの上限が上がれば、{until} まで続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
+        "セッションの上限に達したため、{pr} の対応を止めました。セッションの上限が上がれば、{until} まで続けます。ワークスペースオーナーにセッションの上限を上げてもらってください。",
       work_stopped:
         "タスクが止まっているため、{pr} の対応を続けられませんでした。タスクが再開すれば、{until} まで続けます。",
       emergency_stopped:
@@ -224,11 +224,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     refused: {
       budget:
-        "今月のエージェント予算が足りず、{pr} の対応を続けられなかったため止めました。ワークスペースの管理者が月間予算を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
+        "今月のエージェント予算が足りず、{pr} の対応を続けられなかったため止めました。ワークスペースオーナーが月間予算を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
       session_limit:
         "セッションの上限に達し、{pr} の対応を続けられなかったため止めました。セッションの上限を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
       unknown_price:
-        "モデルの単価がわからず、{pr} の対応を続けられなかったため止めました。ワークスペースの管理者に知らせてください。直したあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
+        "モデルの単価がわからず、{pr} の対応を続けられなかったため止めました。ワークスペースオーナーに知らせてください。直したあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
       limits:
         "予算または上限に達し、{pr} の対応を続けられなかったため止めました。予算または上限を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
       mixed:
@@ -258,13 +258,13 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       not_opened:
         "{until} までに PR が作成されなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
       budget:
-        "{held} から予算がなく止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、ワークスペースの管理者に月間予算を上げてもらってから知らせてください。",
+        "{held} から予算がなく止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、ワークスペースオーナーに月間予算を上げてもらってから知らせてください。",
       session_limit:
-        "{held} からセッションの上限に達して止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、ワークスペースの管理者にセッションの上限を上げてもらってから知らせてください。",
+        "{held} からセッションの上限に達して止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、ワークスペースオーナーにセッションの上限を上げてもらってから知らせてください。",
       unfinished:
         "{until} の期限を過ぎたため、{pr} の対応を続けません。続ける場合は知らせてください。",
       connection:
-        "モデル接続に問題があり {pr} の対応を続けられないまま {until} の期限を過ぎたため、待つのをやめます。続ける場合は、ワークスペース管理者に知らせてから声をかけてください。",
+        "モデル接続に問題があり {pr} の対応を続けられないまま {until} の期限を過ぎたため、待つのをやめます。続ける場合は、ワークスペースオーナーに知らせてから声をかけてください。",
     },
     askerGone:
       "依頼した人がこのエージェントまたはセッションを使えなくなったため、{pr} の対応を続けません。",
@@ -310,9 +310,9 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       same_failure:
         "The same failure came three times in a row, so work on {pr} has stopped. Write in this thread and it carries on, until {until}.",
       budget:
-        "The agent's budget for this month ran short, so work on {pr} has stopped. It carries on if the budget opens again before {until}. Ask a workspace admin to raise its monthly budget.",
+        "The agent's budget for this month ran short, so work on {pr} has stopped. It carries on if the budget opens again before {until}. Ask a workspace owner to raise its monthly budget.",
       session_limit:
-        "The session reached its limit, so work on {pr} has stopped. It carries on if the limit is raised before {until}. Ask a workspace admin to raise the session limit.",
+        "The session reached its limit, so work on {pr} has stopped. It carries on if the limit is raised before {until}. Ask a workspace owner to raise the session limit.",
       work_stopped:
         "The task is stopped, so work on {pr} could not carry on. It does once the task goes on again, until {until}.",
       emergency_stopped:
@@ -320,11 +320,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     refused: {
       budget:
-        "The agent's budget for this month ran short, so work on {pr} could not carry on and has stopped. Once a workspace admin raises its monthly budget, call me again in this thread and it carries on, until {until}.",
+        "The agent's budget for this month ran short, so work on {pr} could not carry on and has stopped. Once a workspace owner raises its monthly budget, call me again in this thread and it carries on, until {until}.",
       session_limit:
         "The session's limit was reached, so work on {pr} could not carry on and has stopped. Once the session's limit is raised, call me again in this thread and it carries on, until {until}.",
       unknown_price:
-        "The model's price is not known, so work on {pr} could not carry on and has stopped. Let a workspace admin know. Once that is fixed, call me again in this thread and it carries on, until {until}.",
+        "The model's price is not known, so work on {pr} could not carry on and has stopped. Let a workspace owner know. Once that is fixed, call me again in this thread and it carries on, until {until}.",
       limits:
         "A budget or limit was reached, so work on {pr} could not carry on and has stopped. Once the budget or limit is raised, call me again in this thread and it carries on, until {until}.",
       mixed:
@@ -354,20 +354,20 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       not_opened:
         "The pull request was not opened by {until}, so I've stopped waiting. Tell me if I should wait longer.",
       budget:
-        "Work had been stopped since {held} for lack of budget, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask a workspace admin to raise its monthly budget, then tell me to carry on.",
+        "Work had been stopped since {held} for lack of budget, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask a workspace owner to raise its monthly budget, then tell me to carry on.",
       session_limit:
-        "Work had been stopped since {held} as the session reached its limit, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask a workspace admin to raise the session limit, then tell me to carry on.",
+        "Work had been stopped since {held} as the session reached its limit, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask a workspace owner to raise the session limit, then tell me to carry on.",
       unfinished:
         "The end date, {until}, has passed, so work on {pr} won't carry on. Tell me to carry on if you still need it.",
       connection:
-        "Work on {pr} could not carry on because of a problem with the model connection, and the end date, {until}, has passed, so I've stopped waiting. If you still need it, let a workspace admin know, then tell me to carry on.",
+        "Work on {pr} could not carry on because of a problem with the model connection, and the end date, {until}, has passed, so I've stopped waiting. If you still need it, let a workspace owner know, then tell me to carry on.",
     },
     askerGone:
       "The person who asked can no longer use this agent or session, so work on {pr} won't carry on.",
     channelShared:
       "This channel is now shared with another organization, so I've stopped waiting here. Ask again in a channel only your organization uses.",
     repositoryGone:
-      "I can no longer read the repository, so I've stopped waiting on {pr}. Ask an agent admin to check the repository settings.",
+      "I can no longer read the repository, so I've stopped waiting on {pr}. Ask an agent manager to check the repository settings.",
     needsPerson: {
       checks: "CI has finished on {pr}. Write here and I'll carry on.",
       review: "{pr} got a review. Write here and I'll carry on.",
@@ -385,7 +385,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "Turned off. The agent no longer waits for this, but finishes the work it is on",
       already_ended: "This wait has already ended",
       refused:
-        "Only the person who asked can turn this off here. The agent's admins can in the web console",
+        "Only the person who asked can turn this off here. The agent's managers can in the web console",
       unlinked:
         "Only people with a linked Slack account can turn this off. Link yours in the web console",
       unavailable:

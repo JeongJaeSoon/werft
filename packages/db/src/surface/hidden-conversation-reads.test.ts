@@ -55,7 +55,7 @@ import { createPostgresScheduledWork } from "./scheduled-work.ts";
 import { createPostgresShadowDayResultStore } from "./shadow-day-results.ts";
 
 // Two threads of one channel with the same things in both: each read shows
-// both until an admin hides one, and the other alone after.
+// both until an owner hides one, and the other alone after.
 const HIDDEN_TS = "1700000001.000100";
 const KEPT_TS = "1700000002.000100";
 const DAY = 86_400_000;
@@ -209,7 +209,7 @@ const READS: Record<string, () => Promise<unknown>> = {
       { q: shared, limit: 10 },
       viewer,
     ),
-  "the sessions an admin may end, whoever sees them": () =>
+  "the sessions an owner may end, whoever sees them": () =>
     createPostgresSessionShareStore(db).listForAdmin(world.workspaceId, 10),
   "the sessions the cleanup is to delete": cleanupList,
   "the costliest sessions": () =>
@@ -283,11 +283,11 @@ const READS: Record<string, () => Promise<unknown>> = {
   "the tasks proposed to a person": () =>
     createPostgresTaskProposalStore(db).openPage({
       ...seen,
-      // One inside the agent, as an admin is.
+      // One inside the agent, as an owner is.
       userId: idOf(world.admin),
       limit: 10,
     }),
-  "the judgments an agent's admin looks over": () =>
+  "the judgments an agent's manager looks over": () =>
     createPostgresJudgmentReviewStore(db).recent({
       ...seen,
       since: new Date(Date.now() - DAY),
@@ -344,7 +344,7 @@ const showing = async (marks: readonly string[], read: string) => {
   return marks.some((mark) => shown.includes(mark));
 };
 
-describe("a thread an admin hid", () => {
+describe("a thread an owner hid", () => {
   const before = new Map<string, boolean>();
 
   beforeAll(async () => {

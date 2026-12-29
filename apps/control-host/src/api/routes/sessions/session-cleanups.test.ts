@@ -84,7 +84,7 @@ describe("GET /v1/admin/session-cleanups", () => {
     expect(asked).toEqual([{ state: "deferred", limit: 10 }]);
   });
 
-  test("refuses a list it does not have, and a caller who is no admin", async () => {
+  test("refuses a list it does not have, and a caller who is no owner", async () => {
     const api = app({ list: async () => PAGE });
     for (const query of ["", "?state=purged", "?state=deleted&limit=0"]) {
       const response = await api.request(`/v1/admin/session-cleanups${query}`, {
@@ -127,7 +127,7 @@ describe("POST /v1/admin/session-cleanups/{session_id}/restore", () => {
     });
   });
 
-  test("refuses an id that is no session's, a caller who is no admin, and a session it does not have", async () => {
+  test("refuses an id that is no session's, a caller who is no owner, and a session it does not have", async () => {
     expect((await restore(app({}), "not-a-session")).status).toBe(404);
     expect((await restore(app({ restore: refused("FORBIDDEN") }))).status).toBe(
       403,

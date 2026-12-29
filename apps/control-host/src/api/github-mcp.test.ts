@@ -1026,7 +1026,7 @@ describe("the built-in github MCP server on stored rows", () => {
       const { token, allow, userId } = await asking();
       await allow(randomUUID(), { keptBy: userId, tool: REVIEW });
       expect(outcome(await review(token, randomUUID()))).toBe("internal_error");
-      // The giver leaves the workspace; another admin stays.
+      // The giver leaves the workspace; another owner stays.
       const [left] = await db
         .select({ workspaceId: schema.memberships.workspaceId })
         .from(schema.memberships)
@@ -1073,7 +1073,7 @@ describe("the built-in github MCP server on stored rows", () => {
       );
     });
 
-    test("an allow of this very call runs nothing once an admin denies the turn's requester submits", async () => {
+    test("an allow of this very call runs nothing once an owner denies the turn's requester submits", async () => {
       const { token, allow, userId } = await asking();
       const id = randomUUID();
       await allow(id);
@@ -1164,8 +1164,8 @@ describe("the built-in github MCP server on stored rows", () => {
       ],
       [
         // Approving is no assignable permission to deny; the approver table
-        // names admins.
-        "is no longer an admin",
+        // names owners.
+        "is no longer an owner",
         async (_workspaceId, giver) => {
           await db
             .update(schema.memberships)
@@ -2134,7 +2134,7 @@ describe("the built-in github MCP server in a session a routine opened", () => {
     });
   });
 
-  test("the agent's own turn after a routine's turn is asked where only the agent's admins answer", async () => {
+  test("the agent's own turn after a routine's turn is asked where only the agent's managers answer", async () => {
     const world = await seeded();
     await routineOpened(world);
     const [own] = await db
@@ -2746,13 +2746,13 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
       .update(schema.sessions)
       .set({ githubPolicySource: "agent" })
       .where(eq(schema.sessions.id, seed.claim.session_id));
-    // The workspace keeps an admin when the session's starter is deactivated.
+    // The workspace keeps an owner when the session's starter is deactivated.
     const otherAdmin = randomUUID();
     await db.insert(schema.users).values({
       id: otherAdmin,
       email: `${otherAdmin}@example.invalid`,
       passwordHash: "argon2id$placeholder",
-      displayName: "other admin",
+      displayName: "other owner",
     });
     await db.insert(schema.memberships).values({
       workspaceId: member.workspaceId,

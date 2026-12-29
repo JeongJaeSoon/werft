@@ -49,7 +49,7 @@ function person(role: WorkspaceRole) {
   );
 }
 
-// A key holding every scope, made by an admin: still no role of its own.
+// A key holding every scope, made by an owner: still no role of its own.
 const adminsKey = callerFor(
   {
     kind: "api_key",
@@ -104,8 +104,8 @@ const failure = (promise: Promise<unknown>) =>
     }),
   );
 
-describe("a workspace admin's execution revocation", () => {
-  test("is a signed-in admin's, on a session of the admin's own workspace", async () => {
+describe("a workspace owner's execution revocation", () => {
+  test("is a signed-in owner's, on a session of the owner's own workspace", async () => {
     const { revocations, asked } = service(REVOKED);
     const revoked = await revocations.revoke(
       person("admin"),
@@ -182,7 +182,7 @@ describe("a workspace admin's execution revocation", () => {
     ).toEqual([]);
   });
 
-  test("refuses a member and an admin's API key before the store", async () => {
+  test("refuses a member and an owner's API key before the store", async () => {
     for (const caller of [person("member"), adminsKey]) {
       const { revocations, asked } = service(REVOKED);
       expect(
@@ -231,7 +231,7 @@ describe("a workspace admin's execution revocation", () => {
   });
 });
 
-describe("a workspace admin's restore of a revoked execution", () => {
+describe("a workspace owner's restore of a revoked execution", () => {
   test("lifts it, and says when there was nothing to lift", async () => {
     for (const outcome of ["restored", "not_revoked"] as const) {
       const { revocations } = service(REVOKED, { outcome });

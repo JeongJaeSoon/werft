@@ -460,7 +460,7 @@ describe("what the overnight digest reads", () => {
     expect(await store().namesOf(world, [])).toEqual(new Map());
   });
 
-  test("a proposal read from a thread an admin hid since is not counted", async () => {
+  test("a proposal read from a thread an owner hid since is not counted", async () => {
     const { runId } = await run(await routine());
     for (const ts of ["70.000100", "70.000200"]) {
       const proposalId = randomUUID() as TaskProposalId;

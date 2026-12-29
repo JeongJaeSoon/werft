@@ -53,7 +53,7 @@ const adminKey = callerFor(
 
 function setup(remoteOptions: FakeRemoteOptions = {}) {
   const remote = fakeRemote(remoteOptions);
-  const memory = memoryWorkspaceMcpStore({ [ADMIN]: "Admin" });
+  const memory = memoryWorkspaceMcpStore({ [ADMIN]: "Owner" });
   const warnings: { message: string; fields: unknown }[] = [];
   const service = createWorkspaceMcpService({
     authorization: createAuthorizationPolicy(),

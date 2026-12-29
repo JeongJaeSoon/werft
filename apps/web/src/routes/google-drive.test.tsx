@@ -397,7 +397,7 @@ describe("Google Drive의 워크스페이스 계정", () => {
       ]),
     );
     expect((await page()).textContent).toContain(
-      "어드민이 다시 연결할 때까지 이 계정을 쓰던 채널에서 Drive를 쓰지 못합니다.",
+      "오너가 다시 연결할 때까지 이 계정을 쓰던 채널에서 Drive를 쓰지 못합니다.",
     );
   });
 });
@@ -473,7 +473,7 @@ describe("에이전트의 Google Drive 계정", () => {
         "다시 연결 필요",
         EMAIL,
         "Google 계정의 연결이 끊겼습니다",
-        "에이전트 관리자나 어드민이 다시 연결할 때까지",
+        "에이전트 관리자나 오너가 다시 연결할 때까지",
       ],
     ] as const) {
       renderAt(
@@ -490,7 +490,7 @@ describe("에이전트의 Google Drive 계정", () => {
     renderAt(TAB, {
       ...agent(() => [line({ state: "active", auth_kind: "oauth" })]),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      // In no team of the agent's, so not one of its admins.
+      // In no team of the agent's, so not one of its managers.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     const said = (await opened()).textContent;
@@ -540,7 +540,7 @@ describe("에이전트의 Google Drive 계정", () => {
     await press(await opened(), "에이전트 계정 연결");
     const how = await dialog("에이전트 계정 연결");
     const google = within(how).getByRole("button", { name: "Google로 로그인" });
-    expect(google.closest("li")?.textContent).toContain("어드민이");
+    expect(google.closest("li")?.textContent).toContain("오너가");
     await (await setupUser()).click(google);
     expect(screen.getByRole("dialog")).toBe(how);
     expect([writes(api.calls), left]).toEqual([[], []]);

@@ -85,6 +85,6 @@ export const tellsKeptRun = (row: SQL): SQL =>
     keptFromChannel(sql.raw("s"), sql.raw("r"), sql`${row}.channel_id`),
   );
 
-/** Whether `row` tells of a run an admin hid. */
+/** Whether `row` tells of a run an owner hid. */
 export const tellsHiddenRun = (row: SQL): SQL =>
   tellsOfRun(row, sessionHiddenByAdmin(sql`s.id`));

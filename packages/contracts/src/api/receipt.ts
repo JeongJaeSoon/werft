@@ -39,22 +39,22 @@ export const RECEIPT_OPERATION_VALUES = [
   // owner's receipt list so the owner sees why the session stopped.
   "revoke_execution",
   // Account recovery: a one-time link issued and the password set
-  // from it, and an admin added or restored from a setup link when no live
-  // admin remained.
+  // from it, and an owner added or restored from a setup link when no live
+  // owner remained.
   "issue_password_reset",
   "reset_password",
   "recover_admin",
-  // The first admin and workspace made from a setup link: the workspace's
+  // The first owner and workspace made from a setup link: the workspace's
   // first receipt, naming the link.
   "bootstrap_admin",
-  // The same two, written before owner and admin became one role. Kept so
+  // The same two, written before owner became one role. Kept so
   // those rows still read; nothing writes them any more.
   "recover_owner",
   "bootstrap_owner",
   // Who the workspace's primary owner is, when no bootstrap or recovery
   // receipt says it. The upgrade that added the role writes one.
   "set_primary_owner",
-  // The primary owner handing the role to another admin.
+  // The primary owner handing the role to another owner.
   "transfer_primary_owner",
   // An account's password sign-in locked by its failed guesses: once per
   // window, on each workspace the account is a live member of.
@@ -108,7 +108,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_access_settings",
   "add_agent_admin",
   "remove_agent_admin",
-  // An admin named, by a workspace admin, for an agent no one administered.
+  // An owner named, by a workspace owner, for an agent no one administered.
   "assign_ownerless_agent_admin",
   // Binding a credential name to an agent and taking it off.
   "bind_credential",
@@ -145,10 +145,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // A Slack app deleted through the API: what it closed in Werft and how
   // the Slack side's cleanup went, never a token.
   "delete_slack_app",
-  // An admin's try at the Slack side of a delete that stopped, and what it
+  // An owner's try at the Slack side of a delete that stopped, and what it
   // came to.
   "recheck_slack_app_delete",
-  // An admin's making a Slack app again in place of one whose creation was
+  // An owner's making a Slack app again in place of one whose creation was
   // cut short, and how it ended.
   "recreate_slack_app",
   // The workspace's own Slack app installed to send notices, or that ended;
@@ -197,7 +197,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_connection_model_billing",
   "disable_connection",
   "enable_connection",
-  // An admin ended the stop a provider's refusal of the key put on the
+  // An owner ended the stop a provider's refusal of the key put on the
   // agents' own calls.
   "retry_connection",
   "disable_mcp_server",
@@ -215,7 +215,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // after.
   "set_agent_workspace_mcp_tools",
   // A catalog repository pinned to a GitHub App connection by a pick or an
-  // admin.
+  // owner.
   "set_repository_github_app",
   "review_pull_request",
   "dispatch_workflow",
@@ -260,7 +260,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // Whether a workspace's new agents start with the public package registries
   // on, changed; the result holds the value before and after.
   "set_new_agent_packages",
-  // The GitHub step of the workspace's first steps left out for every admin,
+  // The GitHub step of the workspace's first steps left out for every owner,
   // or put back; the result holds the value before and after.
   "set_github_setup_skipped",
   // How a workspace's agents read Slack channels, changed; the result holds
@@ -310,7 +310,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "attach_extension",
   "detach_extension",
   "archive_extension",
-  // A skill's current version moved one step back, by one workspace manager.
+  // A skill's current version moved one step back, by one workspace owner.
   "revert_extension",
   // A Git skill's sync paused or turned back on, or its auto-approve
   // requested, consented to or turned off.
@@ -344,7 +344,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "unlink_login_method",
   // A person changing their own display name; the name before and after.
   "rename_self",
-  // Who may sign in with a password, and the emergency admin. User ids and
+  // Who may sign in with a password, and the primary owner. User ids and
   // counts only.
   "set_password_login",
   "set_emergency_admin",
@@ -352,7 +352,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // whole installation: every kind's days before and after.
   "set_credential_lifetimes",
   // Keys of a workspace that had no expiry given one 30 days out by an
-  // admin: how many of each kind, and that expiry.
+  // owner: how many of each kind, and that expiry.
   "apply_credential_lifetimes",
   // The Slack events address for the whole installation: the address saved
   // and the one before it.
@@ -368,7 +368,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // changed. Never the key or any part of it.
   "connect_monitoring",
   "disconnect_monitoring",
-  // A conversation runtime's bearer taken back by an admin: the token's id
+  // A conversation runtime's bearer taken back by an owner: the token's id
   // and seat and the turns it held. Never its text or its hash.
   "revoke_conversation_runtime_token",
   // A token taken back and now forgotten: its id and seat.
@@ -390,7 +390,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "delete_api_connection",
   "connect_workspace_mcp_server",
   "disconnect_workspace_mcp_server",
-  // A workspace MCP server's tool default and an admin's word by tool, before
+  // A workspace MCP server's tool default and an owner's word by tool, before
   // and after.
   "set_workspace_mcp_tools",
   // Whether an agent created from now on starts with a workspace MCP server
@@ -408,11 +408,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // the person acknowledged an internal-network address.
   "allow_egress_destination",
   "remove_egress_destination",
-  // An agent's admin asked to allow a host:port the agent was refused: the
+  // An agent's manager asked to allow a host:port the agent was refused: the
   // request, the agent, whether it opened the request or joined the open
   // one, and the recorded refusals it was asked on.
   "request_egress_destination",
-  // An owner or admin allowed (with the scope and the allowed addresses'
+  // An owner allowed (with the scope and the allowed addresses'
   // ids) or returned (with the reason) a request; `all_open` when returned
   // with every other open request at once.
   "decide_egress_request",
@@ -425,13 +425,13 @@ export const RECEIPT_OPERATION_VALUES = [
   // or one took over from another: their ids and fingerprints, nothing else.
   "create_egress_ca",
   "rotate_egress_ca",
-  // An admin's delete of one channel conversation's records (engagements,
+  // An owner's delete of one channel conversation's records (engagements,
   // channel summary, buffer), from the operator CLI: counts only.
   "delete_conversation_records",
   // The bots an agent answers in Slack changed; the receipt names the agent,
   // the bot ids added and removed, and the list's size before and after.
   "set_slack_allowed_bots",
-  // A workspace owner's or admin's approval of the Slack notice for one
+  // A workspace owner's or owner's approval of the Slack notice for one
   // agent's app, and its revoke: the Slack team, the notice version and the
   // approval rows, never the notice's text.
   "approve_slack_notice",
@@ -443,7 +443,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // The real usage of a call charged by estimate came late: what it was
   // charged, what the report says and the difference put on its account.
   "adjust_unknown_budget",
-  // An agent's conversation switch changed: by a workspace admin in
+  // An agent's conversation switch changed: by a workspace owner in
   // the console, the operator CLI, or lowered to `off` when its notice
   // approval was revoked or stopped counting.
   "set_conversation_rollout",
@@ -453,12 +453,12 @@ export const RECEIPT_OPERATION_VALUES = [
   // An emergency stop of an agent in one Slack channel: the binding, the
   // stopper's reason and how many sessions, turns and posts it stopped.
   "emergency_stop_surface_binding",
-  // An emergency stop of the whole agent by one of its admins, and its end:
+  // An emergency stop of the whole agent by one of its managers, and its end:
   // the reason, how many sessions, turns and posts it stopped, and on the
   // end the stop it ended.
   "emergency_stop_agent",
   "reenable_agent",
-  // An emergency stop of the whole workspace by one of its admins, and its
+  // An emergency stop of the whole workspace by one of its owners, and its
   // end: the reason, how many sessions, turns and posts it stopped, and on
   // the end the receipt of the stop it ended.
   "emergency_stop_workspace",
@@ -494,7 +494,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // kept whole until its purge time. The period, the times, how its notice
   // went and the admission state it was hidden in; no title or text.
   "delete_inactive_session",
-  // That session brought back by an admin, as it was before: when it was
+  // That session brought back by an owner, as it was before: when it was
   // deleted and when restored.
   "restore_inactive_session",
   // A deleted session purged once its restore days ran out, with no actor:
@@ -504,8 +504,8 @@ export const RECEIPT_OPERATION_VALUES = [
   // days ran out with a push request or a recovery decision still open: the
   // reason, the times and the admission state it stayed in; no title or text.
   "defer_inactive_session",
-  // A conversation an admin hid or brought back, and a person's request to
-  // hide one that an admin turned down: ids, times and the chosen reason,
+  // A conversation an owner hid or brought back, and a person's request to
+  // hide one that an owner turned down: ids, times and the chosen reason,
   // never its title or a word of it.
   "hide_conversation",
   "restore_conversation",

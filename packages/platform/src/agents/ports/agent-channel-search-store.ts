@@ -12,7 +12,7 @@ export interface AgentChannelSearchStore {
     agentId: string,
   ): Promise<AgentChannelSearch | null>;
   /**
-   * Under the agent row's lock, with the acting person still an admin of the
+   * Under the agent row's lock, with the acting person still an owner of the
    * workspace. `workspace_off`: turned on while the workspace has it off. A
    * change writes its `set_agent_channel_search` receipt in the same
    * transaction.

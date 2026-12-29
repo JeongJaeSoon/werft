@@ -100,7 +100,7 @@ const creating = (app: SurfaceAppRecord, uncertain: boolean) =>
   new SessionServiceError(
     "SLACK_APP_CREATING",
     uncertain
-      ? "An earlier creation of this agent's Slack app got no answer. A workspace admin deletes the app in Slack's app management page (api.slack.com/apps) if it is there, then asks again with replace_uncertain"
+      ? "An earlier creation of this agent's Slack app got no answer. A workspace owner deletes the app in Slack's app management page (api.slack.com/apps) if it is there, then asks again with replace_uncertain"
       : "This agent's Slack app is being created",
     undefined,
     { slack_app_id: app.id, uncertain },
@@ -582,7 +582,7 @@ export function createSlackAppService(deps: {
       request: CreateSlackAppRequest,
     ): Promise<CreateSlackAppResponse> {
       await permitAgent(caller, agentId);
-      // Slack may still hold the app given up on, which only an admin can see
+      // Slack may still hold the app given up on, which only an owner can see
       // to: making it again takes more than making it.
       if (request.replace_uncertain) {
         await permitWorkspace(caller, caller.ownerId);
@@ -809,7 +809,7 @@ export function createSlackAppService(deps: {
       };
     },
 
-    /** An admin's try at the Slack side of a delete that stopped. */
+    /** An owner's try at the Slack side of a delete that stopped. */
     async recheckDeletedApp(
       caller: Caller,
       workspaceId: string,

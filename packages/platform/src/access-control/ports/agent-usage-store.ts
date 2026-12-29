@@ -17,16 +17,16 @@ export interface AgentAuthority {
     workspaceId: string,
     resource: { kind: AuthorizationResource["kind"]; id: string },
   ): Promise<string | null>;
-  /** An admin row of their own, or a live team they are a live member of. */
+  /** A manager row of their own, or a live team they are a live member of. */
   isAdmin(
     workspaceId: string,
     agentId: string,
     userId: string,
   ): Promise<boolean>;
   /**
-   * A live member who is a workspace manager, administers the agent, or is a
+   * A live member who is a workspace owner, administers the agent, or is a
    * live member of its live managing team ("inside"). Without it nobody is
-   * inside but managers and the agent's admins.
+   * inside but managers and the agent's managers.
    */
   isInside?(
     workspaceId: string,

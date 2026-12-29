@@ -145,7 +145,7 @@ export type DeleteAppResult =
   | { outcome: "settled" | "creating"; app: SurfaceAppRecord }
   | { outcome: "not_found" | "actor_inactive" | "outranked" };
 
-/** `settled`: no cleanup of the app waits for an admin. */
+/** `settled`: no cleanup of the app waits for an owner. */
 export type RecheckCleanupResult =
   | { outcome: "begun"; app: SurfaceAppRecord; tried: SurfaceAppCleanupTry }
   | { outcome: "settled"; app: SurfaceAppRecord }
@@ -344,7 +344,7 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
    */
   listMade(workspaceId: string): Promise<MadeSurfaceApp[]>;
   /**
-   * Apps Werft closed that wait for an admin to take them out of Slack, and
+   * Apps Werft closed that wait for an owner to take them out of Slack, and
    * those whose delete an earlier release left unfinished (`deleting`).
    */
   listLeftInSlack(workspaceId: string): Promise<MadeSurfaceApp[]>;
@@ -363,7 +363,7 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
     actor: SurfaceAppActor;
   }): Promise<DeleteAppResult>;
   /**
-   * An admin's own try at a cleanup that waits for one, with a
+   * An owner's own try at a cleanup that waits for one, with a
    * `recheck_slack_app_delete` receipt its outcome is written to.
    */
   recheckCleanup(input: {

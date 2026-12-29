@@ -277,7 +277,7 @@ export const INSTALLATION_CONFIG = installationSettings({
   },
   /**
    * Days a session goes unused before it is gone: told seven days before,
-   * hidden then, and purged seven days after unless an admin restores it.
+   * hidden then, and purged seven days after unless an owner restores it.
    * 0 tells and hides none; sessions already hidden are still purged.
    */
   session_cleanup_after_days: {

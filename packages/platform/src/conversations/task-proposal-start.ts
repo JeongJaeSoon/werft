@@ -306,7 +306,7 @@ export type ProposalPressPlace = Pick<
 > & {
   shadowListening?: boolean | undefined;
   agentDeleted?: boolean | undefined;
-  /** An admin emergency-stopped the agent in the channel. */
+  /** An owner emergency-stopped the agent in the channel. */
   emergencyStopped: boolean;
 };
 

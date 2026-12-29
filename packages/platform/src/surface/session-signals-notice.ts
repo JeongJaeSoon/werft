@@ -6,7 +6,7 @@ import {
 
 const DM_KEY_PREFIX = "session-signals:";
 
-/** One direct message to each admin of the agent per window of a session. */
+/** One direct message to each manager of the agent per window of a session. */
 export function sessionSignalsDmKey(
   sessionId: string,
   userId: string,

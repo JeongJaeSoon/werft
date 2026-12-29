@@ -16,7 +16,7 @@ import type {
   ExecutionRevocationInput,
 } from "./ports/execution-revocation-admin.ts";
 
-/** A workspace admin's emergency stop of one session, and its lifting. */
+/** A workspace owner's emergency stop of one session, and its lifting. */
 export function createExecutionRevocationAdminService(deps: {
   authorization: AuthorizationPolicy;
   store: ExecutionRevocationAdminStore;

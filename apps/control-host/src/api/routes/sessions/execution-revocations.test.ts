@@ -85,7 +85,7 @@ describe("POST /v1/admin/sessions/{id}/execution-revocation", () => {
     expect(asked).toEqual([[SESSION, "secret_exposed"]]);
   });
 
-  test("refuses no reason, no admin, a session it does not have, and one it cannot stop", async () => {
+  test("refuses no reason, no owner, a session it does not have, and one it cannot stop", async () => {
     expect((await post(app({}), "execution-revocation", {})).status).toBe(400);
     expect(
       (await post(app({}), "execution-revocation", OVERSIZED)).status,
@@ -143,7 +143,7 @@ describe("POST /v1/admin/sessions/{id}/execution-restore", () => {
     ).toEqual({ session_id: SESSION, state: "not_revoked" });
   });
 
-  test("refuses no reason, no admin, a session it does not have, and an execution not yet gone", async () => {
+  test("refuses no reason, no owner, a session it does not have, and an execution not yet gone", async () => {
     expect((await post(app({}), "execution-restore", {})).status).toBe(400);
     expect((await post(app({}), "execution-restore", OVERSIZED)).status).toBe(
       413,

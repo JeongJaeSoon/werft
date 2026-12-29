@@ -666,7 +666,7 @@ describe("sessions list", () => {
     });
     await screen.findByRole("link", { name: opener("세션 10") });
     // A member's counts are of the sessions they can see: the line about the
-    // whole workspace is the admin's.
+    // whole workspace is the owner's.
     expect(screen.queryByText(/^수는 워크스페이스의/)).toBeNull();
     expect(listedTitles()).toHaveLength(10);
     expect(
@@ -700,7 +700,7 @@ describe("sessions list", () => {
       "件数はワークスペースのすべてのセッション、一覧はあなたが見られるセッションです。",
     ],
   ] as const)(
-    "%s: admin sessions page by the window with the total, and a tab names how many sessions the reader cannot see",
+    "%s: owner sessions page by the window with the total, and a tab names how many sessions the reader cannot see",
     async (locale, many, one, range, intro) => {
       const hidden = { ...sessionCounts(1).counts, idle: 4, cut_off: 2 };
       const user = await setupUser();
@@ -1201,7 +1201,7 @@ describe("sessions list", () => {
       "Started",
       "Duration",
       "Cost",
-      "Admin stop",
+      "Owner stop",
     ]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
       "Sessions",
@@ -1303,7 +1303,7 @@ describe("sessions list", () => {
       "시작",
       "걸린 시간",
       "비용",
-      "어드민 종료",
+      "오너 종료",
     ]);
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
@@ -2588,7 +2588,7 @@ describe("session detail", () => {
       },
     };
     const account =
-      "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.";
+      "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 오너가 한도를 올리면 풀립니다.";
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
@@ -2605,42 +2605,42 @@ describe("session detail", () => {
     [
       "agent",
       "ko",
-      "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
+      "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 오너가 한도를 올리면 풀립니다.",
     ],
     [
       "agent",
       "en",
-      "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+      "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit.",
     ],
     [
       "agent",
       "ja",
-      "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+      "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください。",
     ],
     [
       "team",
       "ko",
-      "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
+      "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 오너가 한도를 올리면 풀립니다.",
     ],
     [
       "team",
       "en",
-      "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+      "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit.",
     ],
     [
       "team",
       "ja",
-      "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+      "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください。",
     ],
     [
       "user",
       "en",
-      "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+      "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit.",
     ],
     [
       "user",
       "ja",
-      "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+      "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください。",
     ],
   ] as const) {
     test(`a ${budget_owner} budget account's refusal names that account (${locale})`, async () => {
@@ -2715,15 +2715,15 @@ describe("session detail", () => {
     for (const [locale, words] of [
       [
         "ko",
-        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
+        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 오너가 한도를 올리면 풀립니다.",
       ],
       [
         "en",
-        "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (Asia/Seoul), or sooner when a workspace admin raises the limit.",
+        "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (Asia/Seoul), or sooner when a workspace owner raises the limit.",
       ],
       [
         "ja",
-        "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+        "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください。",
       ],
     ] as const) {
       renderAt(`/sessions/${SESSION_ID}`, routesIn("Asia/Seoul"), locale);
@@ -2733,14 +2733,14 @@ describe("session detail", () => {
     renderAt(`/sessions/${SESSION_ID}`, routesIn("UTC"));
     expect(
       await screen.findByText(
-        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
+        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 오너가 한도를 올리면 풀립니다.",
       ),
     ).toBeTruthy();
     cleanup();
     renderAt(`/sessions/${SESSION_ID}`, routesIn("Asia/Seoul", "agent"));
     expect(
       await screen.findByText(
-        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
+        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 오너가 한도를 올리면 풀립니다.",
       ),
     ).toBeTruthy();
   });
@@ -2762,15 +2762,15 @@ describe("session detail", () => {
     for (const [locale, words] of [
       [
         "ko",
-        "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
+        "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(UTC)에 풀리며, 그 전에는 워크스페이스 오너가 한도를 올리면 풀립니다.",
       ],
       [
         "en",
-        "The requester's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace admin raises the limit.",
+        "The requester's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace owner raises the limit.",
       ],
       [
         "ja",
-        "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+        "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください。",
       ],
     ] as const) {
       renderAt(`/sessions/${SESSION_ID}`, routes, locale);
@@ -2796,15 +2796,15 @@ describe("session detail", () => {
     for (const [locale, words] of [
       [
         "ko",
-        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
+        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 오너가 한도를 올리면 풀립니다.",
       ],
       [
         "en",
-        "The agent's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (Asia/Seoul), or sooner when a workspace admin raises the limit.",
+        "The agent's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (Asia/Seoul), or sooner when a workspace owner raises the limit.",
       ],
       [
         "ja",
-        "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+        "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください。",
       ],
     ] as const) {
       renderAt(`/sessions/${SESSION_ID}`, routes, locale);
@@ -2815,7 +2815,7 @@ describe("session detail", () => {
 
   test("a refusal only the call's reserve made tells the amounts it was given, with a link to the agent's budget; with none it tells a member whom to ask", async () => {
     const memberWords = (when = "다음 달 1일(UTC)") =>
-      `이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. ${when}에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀립니다.`;
+      `이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. ${when}에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀립니다.`;
     const AMOUNTS = {
       budget_short: true,
       budget_reserve_cost_usd: "2.867200",
@@ -2828,11 +2828,11 @@ describe("session detail", () => {
         "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
         "예산 바꾸기",
       ],
-      // The agent's own admin reads the budget and may not set it.
+      // The agent's own manager reads the budget and may not set it.
       [
         memberMe(),
         AMOUNTS,
-        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
         "예산 보기",
       ],
       [memberMe(), { budget_short: true }, memberWords(), null],
@@ -2924,11 +2924,11 @@ describe("session detail", () => {
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",
-      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 시스템 설정 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
+      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 설정 > 시스템 설정 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
     ],
     [
       "spend",
-      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 어드민이 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
+      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 오너가 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
     ],
   ] as const) {
     test(`a call the session's ${session_limit} refusal stopped at its open says why, and what lifts it`, async () => {
@@ -5317,7 +5317,7 @@ describe("session runtime", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^허용: / }));
     expect(
       await screen.findByText(
-        "이 승인은 구성원만 할 수 있습니다. 구성원에게 부탁하세요.",
+        "이 승인은 멤버만 할 수 있습니다. 멤버에게 부탁하세요.",
         { exact: false },
       ),
     ).toBeTruthy();
@@ -6442,7 +6442,7 @@ describe("session runtime", () => {
     expect(answers()).toEqual([]);
     expect(
       screen.getByText(
-        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
     expect(
@@ -6475,7 +6475,7 @@ describe("session runtime", () => {
         }),
     });
     const why =
-      "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.";
+      "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.";
     const row = () => screen.findByRole("article", { name: "Bash 도구 사용" });
     expect(answers(await row())).toEqual([
       "거절: Bash 도구 사용",
@@ -7072,7 +7072,7 @@ describe("세션 상세 레이아웃", () => {
     });
     expect(
       await screen.findByText(
-        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
   });
@@ -7666,7 +7666,7 @@ describe("세션 공유 범위", () => {
     // A server before `audience` says no more than audience_limited.
     [
       share({ audience_limited: true }),
-      "담당 팀이 보기(담당 팀, 에이전트 관리자, 어드민)",
+      "담당 팀이 보기(담당 팀, 에이전트 관리자, 오너)",
     ],
     [
       share({ audience_limited: true, audience: "agent_users" }),
@@ -8865,7 +8865,7 @@ describe("session steps", () => {
       await services.queryClient.invalidateQueries();
     });
     const given = await within(await blockedNote()).findByText(
-      "다음 단계를 시작하지 못합니다. 저장 지점에서 복원하지 못했습니다. 어드민의 복구 결정을 기다립니다.",
+      "다음 단계를 시작하지 못합니다. 저장 지점에서 복원하지 못했습니다. 오너의 복구 결정을 기다립니다.",
     );
     expect(given.className).toContain("text-destructive");
     expect(screen.queryByText(reopening) === null).toBe(true);

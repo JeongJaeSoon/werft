@@ -54,7 +54,7 @@ describe("an agent's overnight digest setting", () => {
         settings: {},
       })),
     );
-    // A second admin, so the first can be demoted: a workspace keeps one.
+    // A second owner, so the first can be demoted: a workspace keeps one.
     const keeperId = crypto.randomUUID();
     for (const id of [adminId, keeperId]) {
       await db
@@ -150,7 +150,7 @@ describe("an agent's overnight digest setting", () => {
     expect(await store().read(workspaceId, agentId)).toEqual(OFF);
   });
 
-  test("[보안] an admin who is one no more changes nothing", async () => {
+  test("[보안] an owner who is one no more changes nothing", async () => {
     await db
       .update(memberships)
       .set({ role: "member" })

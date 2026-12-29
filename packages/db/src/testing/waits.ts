@@ -46,7 +46,7 @@ export async function waitWorld(db: Database): Promise<WaitWorld> {
   const workspaceId = randomUUID() as WorkspaceId;
   const releaseId = await makeFixtureRelease(db, { workspaceId });
   const agentId = (await releaseAgent(db, releaseId)).agentId as AgentId;
-  // Another admin stays when a test has the asker leave.
+  // Another owner stays when a test has the asker leave.
   await person(db, workspaceId, "admin");
   const caller = await person(db, workspaceId, "admin");
   if (caller.actor === undefined) throw new Error("the asker has no actor");
@@ -71,7 +71,7 @@ export async function waitSession(
   return sessionId;
 }
 
-/** null leaves the agent with no budget row, as one no admin set one for. */
+/** null leaves the agent with no budget row, as one no owner set one for. */
 export async function setWaitBudget(
   db: Database,
   world: Pick<WaitWorld, "workspaceId" | "agentId">,
@@ -113,7 +113,7 @@ export async function spendBudget(
 /** What every session is held to where a test says nothing else. */
 export const WAIT_SESSION_BUDGET: SessionBudget = { costUsd: 50, tokens: null };
 
-/** An admin saves the installation's session limit, as the console does. */
+/** An owner saves the installation's session limit, as the console does. */
 export const saveSessionLimit = (
   db: Database,
   world: Pick<WaitWorld, "workspaceId" | "asker">,

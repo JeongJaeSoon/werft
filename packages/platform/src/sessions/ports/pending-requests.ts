@@ -46,7 +46,7 @@ export const REQUEST_CANCELLED_BY_WORKSPACE_STOP =
   "workspace_emergency_stopped" as const;
 /** The same for the deletion of its agent. */
 export const REQUEST_CANCELLED_BY_AGENT_DELETION = TURN_AGENT_DELETED_REASON;
-/** The same for an admin hiding its conversation. */
+/** The same for an owner hiding its conversation. */
 export const REQUEST_CANCELLED_BY_HIDING = TURN_CONVERSATION_HIDDEN_REASON;
 /**
  * The same for a change of its agent's managing team, whose sessions go on:

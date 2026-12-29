@@ -259,7 +259,7 @@ export function createWaitCancel({
  * agent read all its waits; anyone else those they asked for. A named
  * session's are read by whoever reads the session, also without the agent
  * being theirs to see. A line of a DM is its person's alone, and one of a
- * private channel its members': to anyone else, admins included, no row, count
+ * private channel its members': to anyone else, owners included, no row, count
  * or page tells of it. Turning one off is for those with `routine.manage` on
  * the agent and for the person who asked.
  */

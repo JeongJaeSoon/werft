@@ -157,7 +157,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-この値がなくても設置とログインはできます。ただし、Slack アプリ作成、Slack・GitHub アカウント連携、GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証は開始できません。Slack イベント URL もこの値から計算するため、イベントをコンソールアドレスで受けるなら https origin を入れます。別の公開入口で受けるなら、管理者が **設定 > 連携・ツール > アプリ連携 > Slack** の「Slack の通知を受け取るアドレス」にその https アドレスを保存します。設置後に変えるには、同じ `VERSION` で手順 4 のコマンドを再実行します。
+この値がなくても設置とログインはできます。ただし、Slack アプリ作成、Slack・GitHub アカウント連携、GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証は開始できません。Slack イベント URL もこの値から計算するため、イベントをコンソールアドレスで受けるなら https origin を入れます。別の公開入口で受けるなら、オーナーが **設定 > 連携・ツール > アプリ連携 > Slack** の「Slack の通知を受け取るアドレス」にその https アドレスを保存します。設置後に変えるには、同じ `VERSION` で手順 4 のコマンドを再実行します。
 
 #### 可用性の設定（任意） [#가용성-설정선택]
 
@@ -586,7 +586,7 @@ Job やその Pod が削除されてログを読めない場合は、手順 4 �
 
 ## 次に読む [#다음에-읽을-곳]
 
-[アクセス経路](/run-server/self-hosting/access) → [最初の管理者と key](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン更新は [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
+[アクセス経路](/run-server/self-hosting/access) → [最初のオーナーと key](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン更新は [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
 
 ## 以前の URL 案内 [#이전-주소-안내]
 
@@ -626,7 +626,7 @@ Job やその Pod が削除されてログを読めない場合は、手順 4 �
 <a id="6-最初の-owner-と-api-key" />
 <a id="6-첫-owner와-api-key" />
 
-[最初の管理者と利用者 key の発行](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
+[最初のオーナーと利用者 key の発行](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
 
 <a id="try-it-on-kind-first" />
 <a id="まず-kind-で試す" />

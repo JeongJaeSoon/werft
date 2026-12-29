@@ -75,7 +75,7 @@ export const ADMINISTERED_LIST_LIMIT = 200;
 
 interface AdminListProps {
   readonly agentId: string;
-  /** Marks the admin team that is also the managing team. */
+  /** Marks the additional team that is also the managing team. */
   readonly managingTeamId: string;
   /** Said as a toast; only a refusal is placed on the page. */
   readonly notify: Notify;
@@ -128,7 +128,7 @@ function AdminList({
   const role = useRole();
   const admins = useQuery(agentAdminsQuery(client, agentId));
   const reason = usePermissionReason("agent.admin.manage", admins);
-  // Asked only of roles that can list them, so an agent's own admin does
+  // Asked only of roles that can list them, so an agent's own manager does
   // not leave a refused decision on every visit.
   const listsMembers = useHasPermission("member.manage");
   const listsTeams = useHasPermission("team.manage");
@@ -143,7 +143,7 @@ function AdminList({
     ...teamPagesQuery(client, q),
     enabled: listsTeams && picking,
   });
-  // An agent admin who cannot list the workspace still names a person, as
+  // An agent manager who cannot list the workspace still names a person, as
   // the API lets them: from the teams they belong to, whose members they may
   // read.
   const readsMates = !listsMembers && picking;
@@ -160,7 +160,7 @@ function AdminList({
     name: string;
   } | null>(null);
   const me = useMe();
-  // Admins manage every agent whatever this list says.
+  // Owners manage every agent whatever this list says.
   const everywhere = useHasPermission("agent.admin.manage");
   const losesAccess =
     !everywhere && removing?.kind === "users" && removing.id === me?.user?.id;
@@ -192,7 +192,7 @@ function AdminList({
       );
       notify(t(add ? "agentAdmins.added" : "agentAdmins.removed", { name }));
       // Naming or dropping the caller (or their team) changes what they
-      // administer; the list's summaries name the admins, and the agent's
+      // administer; the list's summaries name the owners, and the agent's
       // own row says whether anyone administers it.
       await Promise.all([
         queryClient.invalidateQueries({
@@ -209,7 +209,7 @@ function AdminList({
         kind: "error",
         text: refusalText(t, error, "agent.admin.manage", role),
       });
-      // Another admin left meanwhile: show the list as it stands now.
+      // Another owner left meanwhile: show the list as it stands now.
       if (isApiError(error, "LAST_AGENT_ADMIN")) {
         void queryClient.invalidateQueries({
           queryKey: queryKeysOf(client).agentAdmins(agentId),
@@ -292,7 +292,7 @@ function AdminList({
       description: t("agentAdmins.team"),
     })),
   ];
-  // Listing the workspace's people is for admins; an agent's own admin picks
+  // Listing the workspace's people is for owners; an agent's own manager picks
   // from their teams' members and is told so.
   const personReason = !listsMembers
     ? mateError
@@ -329,7 +329,7 @@ function AdminList({
     !teams.hasNextPage &&
     people.length === 0 &&
     groups.length === 0;
-  // Every teammate an agent's own admin may name is read at once and searched
+  // Every teammate an agent's own manager may name is read at once and searched
   // here, so a search term does not change whether any are left.
   const noMatesLeft =
     readsMates &&
@@ -348,7 +348,7 @@ function AdminList({
             : undefined
       : undefined;
   // Said under the picker: the whole reason when neither half can be read,
-  // else the part that failed or ran out, else what an agent admin who cannot
+  // else the part that failed or ran out, else what an agent manager who cannot
   // list the workspace may pick.
   const hint =
     addReason ??
@@ -571,7 +571,7 @@ function AdminList({
 }
 
 /**
- * The agents the viewer was named admin of. Admins hold the right
+ * The agents the viewer was named owner of. Owners hold the right
  * on every agent, so a list of some would mislead them and they get nothing.
  */
 export function AdministeredAgents() {

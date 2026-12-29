@@ -560,7 +560,7 @@ integration("invite store on PostgreSQL", () => {
 
   test("an actor whose account is disabled mid-write is refused", async () => {
     const ws = await workspace();
-    // Keeps the workspace with a live admin once each actor is disabled.
+    // Keeps the workspace with a live owner once each actor is disabled.
     await member(ws, "admin");
     const writes = [
       (owner: string) =>
@@ -1049,7 +1049,7 @@ integration("invite store on PostgreSQL", () => {
   });
 });
 
-// Admin recovery counts live admins across the install, so it gets a database
+// Admin recovery counts live owners across the install, so it gets a database
 // of its own.
 integration("invites across admin recovery on PostgreSQL", () => {
   let database: TempDatabase;
@@ -1067,7 +1067,7 @@ integration("invites across admin recovery on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  test("recovering an admin revokes every invite issued before it", async () => {
+  test("recovering an owner revokes every invite issued before it", async () => {
     const store = createPostgresInviteStore(db);
     const ws = randomUUID();
     await db.insert(workspaces).values({ id: ws, slug: "recover", name: "r" });
@@ -1079,7 +1079,7 @@ integration("invites across admin recovery on PostgreSQL", () => {
       displayName: "Lost",
     });
     // Disabled from the start: the database refuses to take the last live
-    // admin away, so a lost admin can only be written as one.
+    // owner away, so a lost owner can only be written as one.
     await db.insert(memberships).values({
       workspaceId: ws,
       userId: lost,
@@ -1130,7 +1130,7 @@ integration("invites across admin recovery on PostgreSQL", () => {
   });
 });
 
-integration("admin recovery racing an admin invite on PostgreSQL", () => {
+integration("admin recovery racing an owner invite on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
@@ -1146,7 +1146,7 @@ integration("admin recovery racing an admin invite on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  test("recovery stops when an accept it waited on created a live admin", async () => {
+  test("recovery stops when an accept it waited on created a live owner", async () => {
     const ws = randomUUID();
     await db.insert(workspaces).values({ id: ws, slug: "race", name: "r" });
     const lost = randomUUID();

@@ -112,7 +112,7 @@ test("deleting an agent alone cuts its Slack app off and leaves the app in Slack
   ).toEqual([{ state: "created" }]);
 });
 
-test("the app of a deleted agent is listed as one, and an admin deletes it with a receipt", async () => {
+test("the app of a deleted agent is listed as one, and an owner deletes it with a receipt", async () => {
   const listed = async () =>
     (await store().listMade(workspaceId)).map(({ app, agent }) => [
       app.id,

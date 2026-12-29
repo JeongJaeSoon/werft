@@ -415,7 +415,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       const otherWorkspaceId = await workspace();
       const agentId = await agent(workspaceId, false);
       const owner = await person(workspaceId, "admin");
-      // Keeps the workspace with a live admin once `owner` is demoted.
+      // Keeps the workspace with a live owner once `owner` is demoted.
       await person(workspaceId, "admin");
       const actor = {
         principal: owner.principal,
@@ -993,7 +993,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       });
     });
 
-    test("the actor's right is read again: a member is outranked, the agent's admin is not", async () => {
+    test("the actor's right is read again: a member is outranked, the agent's manager is not", async () => {
       const workspaceId = await workspace();
       const agentId = await agent(workspaceId);
       const member = await person(workspaceId, "member");

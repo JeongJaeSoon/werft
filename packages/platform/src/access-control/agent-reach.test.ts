@@ -187,7 +187,7 @@ describe("decideReach", () => {
     expect(letters(question)).toBe(expected);
   });
 
-  // Before publication everyone but its admins reads as outside.
+  // Before publication everyone but its owners reads as outside.
   test("someone outside is allowed nothing anywhere", () => {
     const places = ["public_channel", "private_channel", "dm", "web"] as const;
     const acts = [
@@ -226,7 +226,7 @@ describe("decideReach", () => {
 });
 
 // The facts `usageOf` reads of an unpublished agent: scope private, no usage
-// team, no managing member, a managing admin only where the role makes one.
+// team, no managing member, a managing owner only where the role makes one.
 describe("relationOf", () => {
   const none: UsageFacts = {
     scope: "private",
@@ -242,10 +242,10 @@ describe("relationOf", () => {
 
   test.each<[string, Partial<UsageFacts>, AgentRelation]>([
     ["the agent's key", { agentKey: true }, "inside"],
-    ["a workspace manager", { workspaceManager: true }, "inside"],
-    ["a direct admin", { directAdmin: true }, "inside"],
-    ["a member of a lent admin team", { adminTeams: ["t"] }, "inside"],
-    ["an admin in the managing team", { managingAdmin: "t" }, "inside"],
+    ["a workspace owner", { workspaceManager: true }, "inside"],
+    ["a direct owner", { directAdmin: true }, "inside"],
+    ["a member of a lent additional team", { adminTeams: ["t"] }, "inside"],
+    ["an owner in the managing team", { managingAdmin: "t" }, "inside"],
     ["a member of the managing team", { managingMember: "t" }, "inside"],
     ["a member of a usage team", { usageTeams: ["t"] }, "usage"],
     ["anyone, the agent open", { scope: "workspace" }, "usage"],

@@ -110,7 +110,7 @@ export function agentServer({
   emergencyStop = null,
   awaitingBudget = () => null,
 }: {
-  /** The admins to ask while the agent's monthly budget is 0. */
+  /** The owners to ask while the agent's monthly budget is 0. */
   awaitingBudget?: () => AgentDetail["agent"]["awaiting_budget"];
   /** Set: no one administers the agent; null when no pass has marked it yet. */
   ownerlessSince?: string | null;

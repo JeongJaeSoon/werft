@@ -17,7 +17,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 
-/** A token as the admin routes show it. */
+/** A token as the owner routes show it. */
 function conversationRuntimeTokenView(
   token: ConversationRuntimeTokenRecord,
   heldTurns: number,
@@ -60,7 +60,7 @@ export async function conversationRuntimeTokenViews(deps: {
   });
 }
 
-/** The admins' view of the conversation runtimes' tokens, revoking one and forgetting one. */
+/** The owners' view of the conversation runtimes' tokens, revoking one and forgetting one. */
 export function createConversationRuntimeTokensAdmin(deps: {
   authorization: AuthorizationPolicy;
   tokens: Pick<ConversationRuntimeTokenStore, "list" | "remove">;

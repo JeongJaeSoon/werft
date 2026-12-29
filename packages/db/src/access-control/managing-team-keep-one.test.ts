@@ -78,7 +78,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     return { ws, owner };
   }
 
-  // An agent of `teamId` whose only admin row is the owner's.
+  // An agent of `teamId` whose only manager row is the owner's.
   async function agentOf(
     w: { ws: string; owner: Caller },
     teamId: string,
@@ -183,7 +183,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     ).toBe(false);
   });
 
-  test("the admin list names who manages through each team: active members only, and of the holding team its lead", async () => {
+  test("the manager list names who manages through each team: active members only, and of the holding team its lead", async () => {
     const w = await world();
     const named = async (name: string) => {
       const who = await person(db, w.ws, "member");
@@ -395,13 +395,13 @@ describe("an agent's managing team keeps an active member, who administers it", 
     });
   });
 
-  test("the approver table names every managing-team member; once a disable leaves none, a request only agent admins answer has no approver", async () => {
+  test("the approver table names every managing-team member; once a disable leaves none, a request only agent managers answer has no approver", async () => {
     const w = await world();
     const member = await person(db, w.ws, "member");
     const outsider = await person(db, w.ws, "member");
     const team = await newTeam(db, w.owner);
     await joinTeam(db, w.owner, team, member);
-    // No personal admin row: the managing team alone administers it.
+    // No personal manager row: the managing team alone administers it.
     const id = randomUUID();
     const agentId = await fixtureAgent(db, {
       id,
@@ -438,7 +438,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     expect(await anyApprover(scheduled, await candidates(), undefined)).toBe(
       false,
     );
-    // Where the table names the workspace's admins, they still answer.
+    // Where the table names the workspace's owners, they still answer.
     expect(
       await anyApprover(
         { ...scheduled, place: "console" },
@@ -447,7 +447,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
       ),
     ).toBe(true);
 
-    // A holding team's member is in the table as no admin.
+    // A holding team's member is in the table as no manager.
     const held = await holdingTeam(w.ws);
     await joinTeam(db, w.owner, held, outsider);
     const heldAgent = await agentOf(w, held);

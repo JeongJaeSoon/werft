@@ -121,7 +121,7 @@ const ko: RoutineDigestMessages = {
     `밤사이 루틴 ${routines}개 중 ${running}개 실행 중`,
   needsCheck: (routines, check) =>
     `밤사이 루틴 ${routines}개 중 ${check}개 확인 필요`,
-  someone: "구성원",
+  someone: "멤버",
   state: {
     not_done: "승인 필요",
     failed: "실패",
@@ -139,12 +139,12 @@ const ko: RoutineDigestMessages = {
     budget_refused: "에이전트 예산이 모자랐습니다",
     budget_zero: "에이전트에 월 예산이 없어 건너뛰었습니다",
     provider_refused:
-      "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
+      "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 오너에게 알려 주세요.",
     membership_unconfirmed: "채널에 누가 있는지 확인하지 못했습니다",
     guest_instructions:
-      "게스트가 만든 루틴이라 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+      "게스트가 만든 루틴이라 멈췄습니다. 멤버가 확인하고 저장하면 다시 돕니다.",
     writer_unconfirmed:
-      "만든 사람이 구성원인지 확인할 수 없어 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+      "만든 사람이 멤버인지 확인할 수 없어 멈췄습니다. 멤버가 확인하고 저장하면 다시 돕니다.",
     channel_shared: "다른 조직에 공유했거나 초대 중인 채널이었습니다",
     sharing_unconfirmed: "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
     source_unreadable: "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
@@ -240,7 +240,7 @@ const en: RoutineDigestMessages = {
     budget_refused: "The agent's budget ran short",
     budget_zero: "Skipped because the agent has no monthly budget",
     provider_refused:
-      "Skipped because of a problem with the model connection. Please let a workspace admin know.",
+      "Skipped because of a problem with the model connection. Please let a workspace owner know.",
     membership_unconfirmed: "Could not check who is in the channel",
     guest_instructions:
       "Stopped because a guest made this routine. It runs again once a member checks and saves it.",
@@ -342,7 +342,7 @@ const ja: RoutineDigestMessages = {
     budget_refused: "エージェントの予算が足りませんでした",
     budget_zero: "エージェントに月間予算がないためスキップしました",
     provider_refused:
-      "モデル接続に問題があるためスキップしました。ワークスペース管理者に知らせてください。",
+      "モデル接続に問題があるためスキップしました。ワークスペースオーナーに知らせてください。",
     membership_unconfirmed: "チャンネルに誰がいるか確認できませんでした",
     guest_instructions:
       "ゲストが作ったルーティンのため停止しました。メンバーが確認して保存すると、再び動きます。",

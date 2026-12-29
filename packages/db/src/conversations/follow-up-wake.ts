@@ -189,7 +189,7 @@ const forgetKeptNotes = (tx: Database, which: SQL) =>
     UPDATE conversation_follow_ups f SET note = NULL
     WHERE f.state = 'dropped' AND f.note IS NOT NULL AND ${which}`);
 
-/** Cancels the open follow-ups of the topics an admin hides. */
+/** Cancels the open follow-ups of the topics an owner hides. */
 export async function cancelFollowUpsOfTopics(
   tx: Database,
   topicIds: SQL,
@@ -421,7 +421,7 @@ export async function lockWokenPlace(
       WHERE id = ${seen.agent_id}::uuid
         AND workspace_id = ${workspaceId}::uuid`),
   );
-  // Held as an admin's change of one waits: the live one, and one a stop
+  // Held as an owner's change of one waits: the live one, and one a stop
   // still holds.
   const bindings = rowsOf<Binding>(
     await tx.execute(sql`

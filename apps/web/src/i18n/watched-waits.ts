@@ -17,10 +17,10 @@ export const watchedWaitsKo = {
   "waits.next.time.waking":
     "다시 볼 때가 되어 에이전트가 보고 있습니다. 더 볼 것이 없으면 여기서 끝납니다.",
   "waits.next.time.connection":
-    "다시 볼 때가 됐지만 모델 연결에 문제가 있어 보지 못하고 있습니다. {date}까지 연결이 다시 되면 저절로 봅니다. 워크스페이스 어드민에게 알려 주세요.",
+    "다시 볼 때가 됐지만 모델 연결에 문제가 있어 보지 못하고 있습니다. {date}까지 연결이 다시 되면 저절로 봅니다. 워크스페이스 오너에게 알려 주세요.",
   "waits.next.time.done": "그때 다시 봤고, 더 볼 것이 없습니다.",
   "waits.next.time.needs_person":
-    "다시 볼 때가 됐고, 요청한 사람에게 알렸습니다. 이 세션에는 게스트이거나 확인되지 않은 사람이 참여해 에이전트가 스스로 이어 가지 않습니다. 구성원이 글을 쓰면 이어서 합니다.",
+    "다시 볼 때가 됐고, 요청한 사람에게 알렸습니다. 이 세션에는 게스트이거나 확인되지 않은 사람이 참여해 에이전트가 스스로 이어 가지 않습니다. 멤버가 글을 쓰면 이어서 합니다.",
   "waits.next.time.expired":
     "{due}에 다시 보기로 했지만 하루가 지나도록 보지 못해 끝냈고, 요청한 사람에게 알렸습니다. 지금 보게 하려면 세션이나 스레드에서 에이전트에게 말하세요.",
   "waits.unknown": "알 수 없음",
@@ -46,7 +46,7 @@ export const watchedWaitsKo = {
   "waits.end.channel_shared": "채널을 다른 조직과 함께 쓰게 됨",
   "waits.end.repository_gone": "저장소를 읽을 수 없음",
   "waits.end.asker_gone": "요청한 사람의 권한이 없어짐",
-  "waits.end.needs_person": "구성원이 글을 쓰면 이어 감",
+  "waits.end.needs_person": "멤버가 글을 쓰면 이어 감",
   "waits.end.restarted": "세션을 새로 시작함",
   "waits.next.restarted":
     "세션을 새로 시작해 끝났습니다. 그 세션의 '여기서 새로 시작함' 줄에서 다시 걸 수 있습니다.",
@@ -56,13 +56,13 @@ export const watchedWaitsKo = {
   "waits.cause.limits": "예산이나 한도에 닿아 이어 가지 못함",
   "waits.cause.mixed": "이어 가지 못함",
   "waits.next.needs_person":
-    "기다리던 일이 끝났고, 요청한 사람에게 알렸습니다. 이 세션에는 게스트이거나 확인되지 않은 사람이 참여해 에이전트가 스스로 이어 가지 않습니다. 구성원이 글을 쓰면 이어서 합니다.",
+    "기다리던 일이 끝났고, 요청한 사람에게 알렸습니다. 이 세션에는 게스트이거나 확인되지 않은 사람이 참여해 에이전트가 스스로 이어 가지 않습니다. 멤버가 글을 쓰면 이어서 합니다.",
   "waits.next.refused.budget":
     "이번 달 에이전트 예산이 모자라 이어 가지 못해 멈췄습니다. 월 예산을 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.next.refused.session_limit":
     "세션 한도에 닿아 이어 가지 못해 멈췄습니다. 세션 한도를 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.next.refused.unknown_price":
-    "모델의 단가를 알 수 없어 이어 가지 못해 멈췄습니다. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+    "모델의 단가를 알 수 없어 이어 가지 못해 멈췄습니다. 워크스페이스 오너에게 알려 주세요. 고친 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.next.refused.limits":
     "예산이나 한도에 닿아 이어 가지 못해 멈췄습니다. 예산이나 한도를 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.next.refused.mixed":
@@ -93,18 +93,18 @@ export const watchedWaitsKo = {
   "waits.failed.unknown": "까닭을 알 수 없음",
   "waits.drop.not_repository_writer": "쓰기 권한이 없는 사람",
   "waits.drop.not_a_person": "사람이 쓴 것이 아님",
-  "waits.drop.not_a_member": "구성원이 쓴 것이 아님",
+  "waits.drop.not_a_member": "멤버가 쓴 것이 아님",
   "waits.drop.already_a_turn": "이미 다른 턴이 맡음",
   "waits.drop.target_ended": "기다리기가 먼저 끝남",
   "waits.drop.expired": "기한이 지남",
   "waits.drop.superseded": "그 뒤에 새로 바뀜",
   "waits.drop.asker_gone": "요청한 사람의 권한이 없어짐",
-  "waits.drop.needs_person": "구성원의 글을 기다림",
+  "waits.drop.needs_person": "멤버의 글을 기다림",
   "waits.openConversation": "대화 보기",
   "waits.next.waiting":
     "{date}까지 소식이 없으면 그만 기다리고 요청한 사람에게 알립니다.",
   "waits.next.connection":
-    "소식은 왔지만 모델 연결에 문제가 있어 이어 가지 못하고 있습니다. {date}까지 연결이 다시 되면 저절로 이어서 합니다. 워크스페이스 어드민에게 알려 주세요.",
+    "소식은 왔지만 모델 연결에 문제가 있어 이어 가지 못하고 있습니다. {date}까지 연결이 다시 되면 저절로 이어서 합니다. 워크스페이스 오너에게 알려 주세요.",
   "waits.next.waking":
     "들어온 소식으로 에이전트가 이어서 일하고 있습니다. 더 기다릴 것이 없으면 여기서 끝납니다.",
   "waits.next.same_failure":
@@ -112,7 +112,7 @@ export const watchedWaitsKo = {
   "waits.next.budget":
     "이번 달 예산의 80%를 써서 에이전트가 스스로 하는 일이 멈췄습니다. {date}까지 예산이 다시 열리면 저절로 이어서 합니다. 바로 이어 가려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.session_limit":
-    "세션 한도에 닿아 이어 가지 못하고 있습니다. {date}까지 세션 한도가 오르면 저절로 이어서 합니다. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
+    "세션 한도에 닿아 이어 가지 못하고 있습니다. {date}까지 세션 한도가 오르면 저절로 이어서 합니다. 워크스페이스 오너에게 세션 한도를 올려 달라고 해 주세요.",
   "waits.next.work_stopped":
     "세션이 사람의 답을 기다리거나 멈춰 있어 이어 가지 못했습니다. {date}까지 세션이 다시 움직이면 저절로 이어서 합니다.",
   "waits.next.emergency_stopped":
@@ -176,7 +176,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.time.waking":
     "It was time, and the agent is looking again now. If there is nothing more to look at, this ends here.",
   "waits.next.time.connection":
-    "It is time to look again, but a problem with the model connection keeps the agent from it. If the connection works again by {date}, it looks by itself. Please let a workspace admin know.",
+    "It is time to look again, but a problem with the model connection keeps the agent from it. If the connection works again by {date}, it looks by itself. Please let a workspace owner know.",
   "waits.next.time.done":
     "The agent looked again then, and there is nothing more to look at.",
   "waits.next.time.needs_person":
@@ -222,7 +222,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.refused.session_limit":
     "The session's limit was reached, so it could not go on and stopped. Raise the session's limit, then call the agent again in the thread.",
   "waits.next.refused.unknown_price":
-    "The model's price is not known, so it could not go on and stopped. Let a workspace admin know. Once that is fixed, call the agent again in the thread.",
+    "The model's price is not known, so it could not go on and stopped. Let a workspace owner know. Once that is fixed, call the agent again in the thread.",
   "waits.next.refused.limits":
     "A budget or limit was reached, so it could not go on and stopped. Raise the budget or limit, then call the agent again in the thread.",
   "waits.next.refused.mixed":
@@ -265,7 +265,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.waiting":
     "If nothing comes by {date}, it stops waiting and tells the person who asked.",
   "waits.next.connection":
-    "Something came in, but a problem with the model connection keeps the agent from going on. If the connection works again by {date}, it goes on by itself. Please let a workspace admin know.",
+    "Something came in, but a problem with the model connection keeps the agent from going on. If the connection works again by {date}, it goes on by itself. Please let a workspace owner know.",
   "waits.next.waking":
     "The agent is going on with what came in. If there is nothing more to wait for, this ends here.",
   "waits.next.same_failure":
@@ -273,7 +273,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.budget":
     "80% of this month's budget is used, so the agent's own work is paused. If the budget opens again by {date}, it goes on by itself. To go on now, tell the agent in the thread.",
   "waits.next.session_limit":
-    "Its session reached its limit, so it cannot go on. If the session limit is raised by {date}, it goes on by itself. Ask a workspace admin to raise the session limit.",
+    "Its session reached its limit, so it cannot go on. If the session limit is raised by {date}, it goes on by itself. Ask a workspace owner to raise the session limit.",
   "waits.next.work_stopped":
     "Its session is stopped or waiting for a person's answer, so it could not go on. If the session moves again by {date}, it goes on by itself.",
   "waits.next.emergency_stopped":
@@ -339,7 +339,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.time.waking":
     "見直しの時刻になり、エージェントが確認しています。ほかに見るものがなければ、ここで終わります。",
   "waits.next.time.connection":
-    "見直しの時刻になりましたが、モデル接続に問題があるため確認できません。{date}までに接続が復旧すれば自動で確認します。ワークスペース管理者に知らせてください。",
+    "見直しの時刻になりましたが、モデル接続に問題があるため確認できません。{date}までに接続が復旧すれば自動で確認します。ワークスペースオーナーに知らせてください。",
   "waits.next.time.done":
     "その時刻に見直しを行い、ほかに見るものはありません。",
   "waits.next.time.needs_person":
@@ -385,7 +385,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.refused.session_limit":
     "セッションの上限に達し、続けられなかったため止まりました。セッションの上限を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
   "waits.next.refused.unknown_price":
-    "モデルの単価がわからず、続けられなかったため止まりました。ワークスペースの管理者に知らせてください。直したあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+    "モデルの単価がわからず、続けられなかったため止まりました。ワークスペースオーナーに知らせてください。直したあと、スレッドでエージェントをもう一度呼び出すと続けます。",
   "waits.next.refused.limits":
     "予算または上限に達し、続けられなかったため止まりました。予算または上限を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
   "waits.next.refused.mixed":
@@ -427,7 +427,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.waiting":
     "{date}までに何も届かなければ待つのをやめ、依頼した人に知らせます。",
   "waits.next.connection":
-    "待っていたものは届きましたが、モデル接続に問題があるため続けられません。{date}までに接続が復旧すれば自動で続けます。ワークスペース管理者に知らせてください。",
+    "待っていたものは届きましたが、モデル接続に問題があるため続けられません。{date}までに接続が復旧すれば自動で続けます。ワークスペースオーナーに知らせてください。",
   "waits.next.waking":
     "届いた内容をもとにエージェントが作業を続けています。ほかに待つものがなければ、ここで終わります。",
   "waits.next.same_failure":
@@ -435,7 +435,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.budget":
     "今月の予算の80%を使ったため、エージェントの自発的な作業が停止しています。{date}までに予算が再び使えるようになれば自動で続けます。すぐに続けるには、スレッドでエージェントに伝えてください。",
   "waits.next.session_limit":
-    "セッションの上限に達したため、続けられずにいます。{date}までにセッションの上限が上がれば自動で続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
+    "セッションの上限に達したため、続けられずにいます。{date}までにセッションの上限が上がれば自動で続けます。ワークスペースオーナーにセッションの上限を上げてもらってください。",
   "waits.next.work_stopped":
     "セッションが停止しているか人の回答を待っているため、続けられませんでした。{date}までにセッションが再び動けば自動で続けます。",
   "waits.next.emergency_stopped":

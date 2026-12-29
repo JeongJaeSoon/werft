@@ -422,7 +422,7 @@ describe("[보안] importing a settings file", () => {
       "audit_export_enabled",
       true,
       "object_store_disabled",
-      "이 설치에 파일 저장소가 없어 가져오지 않았습니다. 설치 관리자가 저장소를 연결한 뒤 설정에서 켜세요.",
+      "이 설치에 파일 저장소가 없어 가져오지 않았습니다. 서버 운영자가 저장소를 연결한 뒤 설정에서 켜세요.",
     ],
     [
       "budget_time_zone",

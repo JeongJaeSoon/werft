@@ -235,7 +235,7 @@ describe("the Request URL state after a manifest update, every case (94S-2931)",
   });
 });
 
-test("the read tells an agent admin whether the config token can create an app", async () => {
+test("the read tells an agent manager whether the config token can create an app", async () => {
   const { service, tokenStore } = await setup();
   const agentAdmin = user("member", { id: AGENT_ADMIN });
   expect((await service.getAgentApp(agentAdmin, AGENT)).config_token).toBe(
@@ -653,7 +653,7 @@ describe("manifest check at a start of the API", () => {
     expect((await sync())?.error).toBeNull();
   });
 
-  test("an app whose bot scopes differ is left for an admin's install", async () => {
+  test("an app whose bot scopes differ is left for an owner's install", async () => {
     const { service, slack, appId, calls } = await subscribedApp();
     dropEvent(slack, appId);
     manifestOf(slack, appId).oauth_config.scopes.bot = ["chat:write"];
@@ -1179,7 +1179,7 @@ async function setup(
 }
 
 describe("Slack app service", () => {
-  test("an agent admin creates the app and gets the authorize URL", async () => {
+  test("an agent manager creates the app and gets the authorize URL", async () => {
     const { service, slack, secrets } = await setup();
     const out = await service.createAgentApp(
       user("member", { id: AGENT_ADMIN }),
@@ -1307,7 +1307,7 @@ describe("Slack app service", () => {
     ],
   ];
   test.each(cuts)(
-    "a creation cut short %s reads as uncertain once it cannot still be under way, and only an admin makes it again",
+    "a creation cut short %s reads as uncertain once it cannot still be under way, and only an owner makes it again",
     async (_name, cut) => {
       const it = await setup();
       await cut(it);
@@ -1398,7 +1398,7 @@ describe("Slack app service", () => {
     expect([...slack.state.apps.keys()]).toEqual(["A0FAKE1"]);
   });
 
-  test("an app the cleanup could not take out of Slack is listed for the admins until they check it again", async () => {
+  test("an app the cleanup could not take out of Slack is listed for the owners until they check it again", async () => {
     const { service, slack } = await setup();
     const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
@@ -1434,7 +1434,7 @@ describe("Slack app service", () => {
     expect((await recheck()).slack_cleanup).toBeNull();
   });
 
-  test("an admin's check finishes a delete an earlier release left cut short", async () => {
+  test("an owner's check finishes a delete an earlier release left cut short", async () => {
     const { service, slack, apps } = await setup();
     const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
@@ -1464,7 +1464,7 @@ describe("Slack app service", () => {
     expect(await listed()).toEqual([0, 0]);
   });
 
-  test("an admin's check believes another user's token that the app is out of Slack", async () => {
+  test("an owner's check believes another user's token that the app is out of Slack", async () => {
     const { service, slack, tokenStore } = await setup();
     const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
@@ -1568,7 +1568,7 @@ describe("Slack app service", () => {
     expect(creates()).toBe(0);
   });
 
-  test("a member who is not the agent's admin, and any API caller, are refused", async () => {
+  test("a member who is not the agent's manager, and any API caller, are refused", async () => {
     const { service, creates } = await setup();
     expect(
       (
@@ -1709,7 +1709,7 @@ describe("Slack app service", () => {
     ]);
   });
 
-  test("admins list the apps the console made, from the console only", async () => {
+  test("owners list the apps the console made, from the console only", async () => {
     const { service } = await setup();
     expect(await service.listMadeApps(user("admin"), WORKSPACE)).toEqual({
       items: [],
@@ -1972,7 +1972,7 @@ describe("Slack app service", () => {
     expect(
       slack.state.calls.filter((c) => c.method === "apps.manifest.delete"),
     ).toHaveLength(1);
-    // Listed until an admin has seen to it.
+    // Listed until an owner has seen to it.
     expect([...apps.cleanups.values()]).toMatchObject([{ nextAt: null }]);
     expect(
       (

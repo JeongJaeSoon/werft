@@ -71,7 +71,7 @@ const turnOutcome = sql`CASE t.status WHEN 'completed' THEN 'succeeded' WHEN 'in
  * The sessions an event may come from: the reader sees the session as the
  * session list shows it, it is no preview, and it was not asked for in a
  * private channel or a DM, and the cleanup of unused sessions did not hide it.
- * Those are left out for every reader, a member of the channel and an admin
+ * Those are left out for every reader, a member of the channel and an owner
  * too: the home timeline shows none of them.
  */
 function sessionsShown(

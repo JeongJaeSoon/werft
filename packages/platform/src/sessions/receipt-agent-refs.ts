@@ -79,7 +79,7 @@ export function onAnothersKey(
     unknown
   >;
   if (typeof agentId === "string") return false;
-  // An admin's revoke names the owner; every other act on one is its owner's.
+  // An owner's revoke names the owner; every other act on one is its owner's.
   return userId === null || (owner ?? actor?.actor_user_id) !== userId;
 }
 

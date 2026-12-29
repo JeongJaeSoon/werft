@@ -193,7 +193,7 @@ beforeAll(async () => {
       .where(eq(schema.agents.id, agent[which]));
   }
   await db.insert(schema.agentAdmins).values(
-    // Nobody waits on an admin who left.
+    // Nobody waits on an owner who left.
     [person.keeper, person.left].map((userId) => ({
       workspaceId: ws,
       agentId: agent.mine,
@@ -201,7 +201,7 @@ beforeAll(async () => {
     })),
   );
   // Of the team that holds unassigned agents only the leads administer, so
-  // the asker is inside `other` and no admin of it.
+  // the asker is inside `other` and no owner of it.
   const teamId = randomUUID();
   await db.insert(schema.memberTeams).values({
     id: teamId,
@@ -514,7 +514,7 @@ describe("the overview", () => {
 
   test.each([
     ["owner", "a workspace owner"],
-    ["keeper", "an agent's admin"],
+    ["keeper", "an agent's manager"],
     ["asker", "a member who administers nothing"],
   ] as const)(
     "%s: every figure is as long as the list it opens",

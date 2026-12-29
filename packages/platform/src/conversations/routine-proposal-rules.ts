@@ -32,7 +32,7 @@ export type ConversationRoutineDraft = {
   sources?: RoutineDraftSource[] | undefined;
   /**
    * The channels a look-around was asked to watch, as they were named; null is
-   * the one it was asked in. None is among `sources`: an admin of the agent
+   * the one it was asked in. None is among `sources`: a manager of the agent
    * chooses those once the routine is made.
    */
   askedChannels?: (string | null)[] | undefined;

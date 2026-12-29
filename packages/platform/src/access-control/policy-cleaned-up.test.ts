@@ -42,7 +42,7 @@ function policy(cleanedUp: Date | null) {
       reread: async (s) => ({
         status: "ok",
         principal: s.principal,
-        // The admin here is the primary owner, who may audit read.
+        // The owner here is the primary owner, who may audit read.
         ...(s.principal.id === admin.actor?.userId
           ? { primaryOwner: true }
           : {}),
@@ -50,7 +50,7 @@ function policy(cleanedUp: Date | null) {
     },
     agents: { agentOf: async () => AGENT, isAdmin: async () => false },
     sessions: {
-      // A private session of its creator: the admin reads it only with a reason.
+      // A private session of its creator: the owner reads it only with a reason.
       visibleTo: async (_owner, _id, viewer) =>
         viewer.userId === creator.actor?.userId,
       originOf: async () => ({
@@ -87,7 +87,7 @@ function ask(caller: Caller, action: (typeof SESSION_ACTIONS)[number]) {
 }
 
 describe("a session the cleanup of unused sessions hid", () => {
-  test("the same policy allows the creator's read and the admin's audit read while it is not hidden", async () => {
+  test("the same policy allows the creator's read and the owner's audit read while it is not hidden", async () => {
     const shown = policy(null);
     expect((await shown.authorize(ask(creator, "session.read"))).outcome).toBe(
       "allow",
@@ -97,7 +97,7 @@ describe("a session the cleanup of unused sessions hid", () => {
     ).toBe("allow");
   });
 
-  test("refuses every action on it but an admin's emergency stop, and gives its date only to one who could see it", async () => {
+  test("refuses every action on it but an owner's emergency stop, and gives its date only to one who could see it", async () => {
     const hidden = policy(CLEANED_AT);
     expect(SESSION_ACTIONS).toContain("session.audit_read");
     for (const action of SESSION_ACTIONS) {
@@ -147,7 +147,7 @@ describe("a session the cleanup of unused sessions hid", () => {
     expect(JSON.stringify(plain)).not.toContain("2026-11-08");
   });
 
-  test("leaves its restore to an admin, on the workspace", async () => {
+  test("leaves its restore to an owner, on the workspace", async () => {
     const hidden = policy(CLEANED_AT);
     const restore = (caller: Caller) =>
       hidden.authorize({

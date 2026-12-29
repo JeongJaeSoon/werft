@@ -27,20 +27,21 @@ const WORDS: Record<UserLocale, Words> = {
       `${person} 님이 이 채널에서 배운 기억 ${count}개를 “${folder}” 폴더로 옮겼습니다.`,
     back: (person, count, folder) =>
       `${person} 님이 “${folder}” 폴더로 옮겼던 기억 ${count}개를 되돌렸습니다.`,
-    forAll: "이제 구성원 모두에게 답할 때 씁니다.",
-    forTeam: "이제 팀원과 에이전트 관리자에게만 답할 때 씁니다.",
+    forAll: "이제 멤버 모두에게 답할 때 씁니다.",
+    forTeam: "이제 팀의 사람과 에이전트 관리자에게만 답할 때 씁니다.",
   },
   en: {
     movedPlain:
-      "An admin moved some of the memory learned in this channel somewhere else.",
-    backPlain: "An admin moved the memory back.",
+      "A manager moved some of the memory learned in this channel somewhere else.",
+    backPlain: "A manager moved the memory back.",
     everyone: "Everyone",
     moved: (person, count, folder) =>
       `${person} moved ${count} ${count === 1 ? "file" : "files"} learned in this channel to the “${folder}” folder.`,
     back: (person, count, folder) =>
       `${person} moved ${count} ${count === 1 ? "file" : "files"} back from the “${folder}” folder.`,
     forAll: "It is now used when answering: All members.",
-    forTeam: "It is now used only when answering: Team and agent admins.",
+    forTeam:
+      "It is now used only when answering: People in the team, and agent managers.",
   },
   ja: {
     movedPlain:
@@ -53,7 +54,7 @@ const WORDS: Record<UserLocale, Words> = {
       `${person}さんが、「${folder}」フォルダへ移したメモリー${count}件を元に戻しました。`,
     forAll: "これからは次の人への回答に使います: メンバー全員。",
     forTeam:
-      "これからは次の人への回答にだけ使います: チームとエージェント管理者。",
+      "これからは次の人への回答にだけ使います: チームの人とエージェント管理者。",
   },
 };
 

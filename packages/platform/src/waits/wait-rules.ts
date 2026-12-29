@@ -326,7 +326,7 @@ export function wokenConversationTurn(turn: {
 /**
  * When a wait held for the budget is looked at again: when the next budget
  * month starts, or at its end date if that comes first. Nothing looks at it
- * in between; an admin raising the limit brings it forward.
+ * in between; an owner raising the limit brings it forward.
  */
 export function budgetHeldNextCheckAt(input: {
   nextBudgetMonthAt: Date;

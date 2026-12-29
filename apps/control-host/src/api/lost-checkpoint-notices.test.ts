@@ -64,7 +64,7 @@ const refused = (run: Promise<unknown>) =>
       error instanceof SessionServiceError ? error.code : String(error),
   );
 
-test("owners and admins read the open notices, each with its session count", async () => {
+test("owners read the open notices, each with its session count", async () => {
   const forgottenAt = new Date("2026-11-24T09:12:44.000Z");
   const { admin } = setup([{ id: NOTICE, forgottenAt, sessions: 3 }]);
   for (const role of ["admin"] as const) {
@@ -93,7 +93,7 @@ test("closing records who closed and answers what is still open", async () => {
   const forgottenAt = new Date("2026-11-24T09:30:00.000Z");
   const { admin, closed } = setup([
     { id: NOTICE, forgottenAt: new Date(), sessions: 2 },
-    // A start after the administrator read the list: not among the ids.
+    // A start after the owner read the list: not among the ids.
     { id: LATER, forgottenAt, sessions: 1 },
   ]);
   const closer = person("admin");

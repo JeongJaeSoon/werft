@@ -51,7 +51,7 @@ const REFUSED: Record<FollowUpSetRefusal | "tool_call_limit", string> = {
   audience_unconfirmed:
     "who can see this channel could not be checked just now. Say so, and that they can ask again in a moment.",
   budget_refused:
-    "what you do by yourself stops at 80% of your monthly budget, and that point is reached or no budget is set. Say so, and that an admin can raise it in the Werft console.",
+    "what you do by yourself stops at 80% of your monthly budget, and that point is reached or no budget is set. Say so, and that an owner can raise it in the Werft console.",
   waits_for_person:
     "you came back here several times with no answer from a person, so the next one waits until a person turns it on. Do not say that you will come back.",
   thread_quiet:
@@ -59,7 +59,7 @@ const REFUSED: Record<FollowUpSetRefusal | "tool_call_limit", string> = {
   cancelled_by_person:
     "a person turned off the one that started this turn. Finish what you can now, and set no other unless a person asks.",
   set_by_another:
-    "someone else asked for the reminder set in this thread, so it was neither changed nor taken back. Say that one is set here already, that they can ask you in a new thread for one of their own, and that the people who manage you or an admin can turn this one off. Only if they want this one stopped, use scheduled_work: it judges whether they may.",
+    "someone else asked for the reminder set in this thread, so it was neither changed nor taken back. Say that one is set here already, that they can ask you in a new thread for one of their own, and that the people who manage you or an owner can turn this one off. Only if they want this one stopped, use scheduled_work: it judges whether they may.",
   too_far: "it is too far ahead.",
   too_soon:
     "a turn that a reminder started sets the next one an hour from now or later. If one more look is still needed, set it again with `after_minutes` 60 or more. When they asked for something again and again, such as every ten minutes, set no next one: draft a routine with propose_routine if you have it, else say in your reply that they can mention you to have you draft one.",

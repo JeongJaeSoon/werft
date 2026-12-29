@@ -27,7 +27,7 @@ import {
   TEAM_NOT_FOUND,
 } from "./service-errors.ts";
 
-// What each refusal a store of an agent's admins or managing team answers
+// What each refusal a store of an agent's managers or managing team answers
 // becomes, whichever write answered it.
 const REFUSALS = {
   not_found: NOT_FOUND,
@@ -52,7 +52,7 @@ const REFUSALS = {
   subject_changing: () =>
     new SessionServiceError(
       "REVISION_CONFLICT",
-      "The team's members kept changing while it was being named; try again",
+      "The people in the team kept changing while it was being named; try again",
     ),
 };
 type Refusal = keyof typeof REFUSALS;
@@ -69,8 +69,8 @@ export function accepted<R extends { outcome: string }>(
   return result as Exclude<R, { outcome: Refusal }>;
 }
 
-// Who administers an agent: people and teams, named by a workspace admin or
-// one of the agent's admins (`agent.admin.manage`).
+// Who administers an agent: people and teams, named by a workspace owner or
+// one of the agent's managers (`agent.admin.manage`).
 
 function adminsView(admins: AgentAdmins): AgentAdminsView {
   return {
@@ -141,8 +141,8 @@ export function createAgentAdminService(deps: {
     add: boolean,
   ): Promise<AgentAdminChangeResponse> {
     await onAgent(caller, agentId);
-    // An admin team makes every member of it an admin, so lending one needs
-    // the people who manage teams, not just this agent's admin. Removing a
+    // An additional team makes every member of it an owner, so lending one needs
+    // the people who manage teams, not just this agent's manager. Removing a
     // team, and either direction for people, stays with agent.admin.manage.
     const lendsTeam = add && kind === "teams";
     if (lendsTeam) {
@@ -192,7 +192,7 @@ export function createAgentAdminService(deps: {
     },
 
     /**
-     * The agents no one administers, read now: an owner's or admin's list
+     * The agents no one administers, read now: an owner's or owner's list
      * to name someone from. Never an API key.
      */
     async listOwnerlessAgents(
@@ -204,7 +204,7 @@ export function createAgentAdminService(deps: {
     },
 
     /**
-     * Names a person or a team admin of an agent no one administers. Refused
+     * Names a person or a team manager of an agent no one administers. Refused
      * for a disabled person, a deleted team, or a team the naming found no
      * active member in (one who joins meanwhile may be missed).
      */

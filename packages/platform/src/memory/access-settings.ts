@@ -31,7 +31,7 @@ const ABOVE_CEILING = (ceiling: MemoryAccess) =>
 
 /**
  * An agent's memory setting, saved by whoever manages the agent, and the
- * workspace's ceiling over every agent's, saved by its admins. Both are read
+ * workspace's ceiling over every agent's, saved by its owners. Both are read
  * and saved by a person, never with an API key. Lowering the ceiling leaves
  * each agent's setting as it was: a turn takes the lower of the two, so
  * raising the ceiling again gives the agents their settings back.

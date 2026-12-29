@@ -512,7 +512,7 @@ describe("a look-around run's turn", () => {
       ).toStartWith("Proposed.");
     });
 
-    test("is refused in the same words once an admin hid its thread", async () => {
+    test("is refused in the same words once an owner hid its thread", async () => {
       const { attemptId, teamId } = await watching();
       await insertHiddenConversation(db, {
         id: crypto.randomUUID(),
@@ -772,7 +772,7 @@ describe("a proposal of the agent's about the same thing, open in the channel", 
     ).toEqual(opened);
   });
 
-  test("[보안] is not told of once an admin hid its thread, or one a look-around read it from", async () => {
+  test("[보안] is not told of once an owner hid its thread, or one a look-around read it from", async () => {
     const hide = (
       topicId: string,
       thread: Parameters<typeof insertHiddenConversation>[1]["thread"],

@@ -4006,7 +4006,7 @@ describe("authorizeEgress", () => {
       status: 403,
       code: "FORBIDDEN",
       message:
-        "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again",
+        "An owner emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again",
       retryable: false,
       reasonCode: "workspace_stopped",
     };

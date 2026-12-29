@@ -217,7 +217,7 @@ describe("a private channel request, judged by the approver table", () => {
       },
     ],
   };
-  // The requester left the channel; one admin of the workspace remains.
+  // The requester left the channel; one owner of the workspace remains.
   const viaTable = (answer: AnswerMembership, asked = place) => {
     const of = (userId: string): AnswerMembership =>
       userId === ADMIN ? answer : "not_member";
@@ -250,7 +250,7 @@ describe("a private channel request, judged by the approver table", () => {
     );
   };
 
-  test("an admin with no Slack link is refused at once as NO_APPROVER", async () => {
+  test("an owner with no Slack link is refused at once as NO_APPROVER", async () => {
     const { instance, registered } = viaTable("unknowable");
     const refused = await instance
       .registerPending(principal, request)
@@ -261,7 +261,7 @@ describe("a private channel request, judged by the approver table", () => {
     ]);
   });
 
-  test("a routine's work is refused though an admin could answer, and told how to go on", async () => {
+  test("a routine's work is refused though an owner could answer, and told how to go on", async () => {
     const { instance, registered } = viaTable("member", {
       ...place,
       unattended: true,
@@ -279,7 +279,7 @@ describe("a private channel request, judged by the approver table", () => {
     ]);
   });
 
-  test("an admin in the channel, or one Slack cannot tell about now, waits", async () => {
+  test("an owner in the channel, or one Slack cannot tell about now, waits", async () => {
     for (const answer of ["member", "unconfirmed"] as const) {
       const { instance, registered } = viaTable(answer);
       const response = await instance.registerPending(principal, request);

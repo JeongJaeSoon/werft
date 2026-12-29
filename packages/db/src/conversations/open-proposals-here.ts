@@ -70,7 +70,7 @@ export async function threadProposalWords(
 
 /**
  * Whether the agent has a proposal open in the channel about the same thing,
- * whichever routine or thread made it. One an admin hid, or in another
+ * whichever routine or thread made it. One an owner hid, or in another
  * channel, is not counted: whoever is told of this may not see it. Held to
  * the end of the transaction against another proposal of the agent there.
  */

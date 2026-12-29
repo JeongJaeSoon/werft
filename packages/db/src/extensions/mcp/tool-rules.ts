@@ -231,7 +231,7 @@ export function importedToolWords(
   };
 }
 
-/** The tools agent admins blocked for the agent, by server id. */
+/** The tools agent managers blocked for the agent, by server id. */
 export async function agentBlockedToolsOf(
   db: Database,
   agentId: string,

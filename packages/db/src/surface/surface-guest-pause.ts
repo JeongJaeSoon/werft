@@ -158,9 +158,9 @@ async function enqueueChannelLine(
 }
 
 /**
- * A direct message from the channel's app to each admin of the agent whose
+ * A direct message from the channel's app to each manager of the agent whose
  * Slack account in the channel's workspace is linked, once per person, pause
- * and `what`. The workspace's managers are not told, and with no such admin
+ * and `what`. The workspace's managers are not told, and with no such owner
  * no one is: the channel's line and the console say it.
  */
 const enqueueAdminDms = (

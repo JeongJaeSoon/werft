@@ -424,7 +424,7 @@ describe("a routine's draft card", () => {
       "en",
       "This channel",
       "Another channel",
-      "  ↳ Not watched yet. Once it is started, an admin of the agent has to pick it with [Channels to watch] on this routine's page in the console",
+      "  ↳ Not watched yet. Once it is started, a manager of the agent has to pick it with [Channels to watch] on this routine's page in the console",
       "  ↳ A private channel can't be picked as a place to look at",
       "None of these places can be read now. If you start it like this, it will find nothing",
     ],

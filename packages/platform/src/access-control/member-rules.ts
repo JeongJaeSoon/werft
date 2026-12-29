@@ -11,9 +11,9 @@ import { roleHolds } from "./permission-policy.ts";
  * The stores call it on the rows they locked, and the member list calls it on
  * the rows it read, so what a row offers is what a write accepts.
  *
- * No count of the workspace's admins goes in. With yourself refused and every
- * change made by a live admin, the actor of any change to an admin is another
- * live admin, so the target is never the last one. Only two admins demoting or
+ * No count of the workspace's owners goes in. With yourself refused and every
+ * change made by a live owner, the actor of any change to an owner is another
+ * live owner, so the target is never the last one. Only two owners demoting or
  * disabling each other at once get there, and the write sees that under its
  * row locks (`last_admin`); a constraint trigger refuses the same at commit.
  */
@@ -44,14 +44,14 @@ export function passwordResetIssueDenial(
  * is `issuerRole` (null: none) may reset a live member of it. Issuing and
  * spending both ask it on the rows they read, so a link dies when either side
  * changes into what the issuer could no longer reset. The target's own role
- * there does not count: an admin resets anyone in the workspace, admins too.
+ * there does not count: an owner resets anyone in the workspace, owners too.
  */
 export function passwordResetVerdict(
   issuerRole: WorkspaceRole | null,
   target: {
-    /** A live admin of another workspace: accounts are global, this power is not. */
+    /** A live owner of another workspace: accounts are global, this power is not. */
     adminElsewhere: boolean;
-    /** Of any workspace. A link would let an admin sign in as them. */
+    /** Of any workspace. A link would let an owner sign in as them. */
     primaryOwner: boolean;
   },
 ): "issuer" | "target" | "primary_owner" | null {
@@ -92,7 +92,7 @@ export function memberVerdict(
       if (target.accountDisabled) return refused("account_disabled");
       if (target.membershipDisabled) return refused("member_disabled");
       if (target.role === action.role) return refused("unchanged");
-      // They are an admin, so another role is a demotion.
+      // They are an owner, so another role is a demotion.
       return target.primaryOwner ? refused("primary_owner") : ALLOWED;
     case "disable":
       if (target.membershipDisabled) return refused("unchanged");

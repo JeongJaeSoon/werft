@@ -47,7 +47,7 @@ import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 import { createPostgresSurfaceGuestPauseStore } from "./surface-guest-pause.ts";
 
 // Whether a channel's MCP calls may use the agent's own account: off unless
-// one of the agent's admins turns it on, there or in every public channel,
+// one of the agent's managers turns it on, there or in every public channel,
 // never where another organization shares the channel, and paused once a guest
 // is in it.
 
@@ -88,7 +88,7 @@ async function person(workspaceId: string, role: WorkspaceRole) {
   return Object.assign(caller, { userId });
 }
 
-/** An agent linked to its own Slack app, and one of its admins. */
+/** An agent linked to its own Slack app, and one of its owners. */
 async function world() {
   const workspaceId = randomUUID();
   await db
@@ -229,7 +229,7 @@ describe("a channel's agent account switch", () => {
     ).toBe(false);
   });
 
-  test("an agent's admin turns it on and off; a save that does not name it keeps it, and each receipt says which", async () => {
+  test("an agent's manager turns it on and off; a save that does not name it keeps it, and each receipt says which", async () => {
     const { agentId, admin } = await world();
     const on = await set(admin, agentId, "C0OPS", true);
     if (on.outcome !== "set") throw new Error(on.outcome);
@@ -252,7 +252,7 @@ describe("a channel's agent account switch", () => {
     expect(said).toEqual([true, true, false]);
   });
 
-  test("someone inside the agent who is not its admin, and a member who only shares the channel, are refused", async () => {
+  test("someone inside the agent who is not its owner, and a member who only shares the channel, are refused", async () => {
     const { workspaceId, agentId, admin } = await world();
     const bound = await set(admin, agentId, "C0OPS");
     if (bound.outcome !== "set") throw new Error(bound.outcome);
@@ -287,7 +287,7 @@ describe("a channel's agent account switch", () => {
     });
   });
 
-  test("a guest's pause outlasts every save but an admin's turn-on, which alone ends it", async () => {
+  test("a guest's pause outlasts every save but an owner's turn-on, which alone ends it", async () => {
     const { workspaceId, agentId, admin, installationId } = await world();
     const on = await set(admin, agentId, "C0GUEST", true);
     if (on.outcome !== "set") throw new Error(on.outcome);
@@ -449,7 +449,7 @@ describe("the agent's account in every public channel", () => {
           .where(eq(agents.id, agentId))
       )[0]?.on;
 
-    test("it and every channel's switch start off, whatever each was, until an admin turns them on", async () => {
+    test("it and every channel's switch start off, whatever each was, until an owner turns them on", async () => {
       const at = await world();
       const { agentId, admin } = at;
       await everyPublicChannel(admin, agentId, true);
@@ -489,7 +489,7 @@ describe("the agent's account in every public channel", () => {
       }
     });
 
-    test("an agent linked for the first time keeps what an admin set before", async () => {
+    test("an agent linked for the first time keeps what an owner set before", async () => {
       const at = await world();
       const other = randomUUID();
       await fixtureAgent(db, {
@@ -531,8 +531,8 @@ describe("the agent's account in every public channel", () => {
 });
 
 /**
- * The world with the agent's app row, and Slack accounts linked to its admin
- * and to people who are told nothing: a workspace admin and a member.
+ * The world with the agent's app row, and Slack accounts linked to its owner
+ * and to people who are told nothing: a workspace owner and a member.
  */
 async function toldWorld() {
   const at = await world();
@@ -593,7 +593,7 @@ const en = SLACK_NOTICE_MESSAGES.en;
 describe("a guest's pause of a channel's agent account", () => {
   const pauses = () => createPostgresSurfaceGuestPauseStore(db);
 
-  test("pauses an account that is on once, with a receipt, the channel's line and one direct message to each admin", async () => {
+  test("pauses an account that is on once, with a receipt, the channel's line and one direct message to each owner", async () => {
     const { agentId, admin, installationId, slackIds } = await toldWorld();
     const on = await set(admin, agentId, "C0GUEST", true);
     if (on.outcome !== "set") throw new Error(on.outcome);
@@ -680,7 +680,7 @@ describe("a guest's pause of a channel's agent account", () => {
     expect(await told()).toEqual([]);
   });
 
-  test("guests leaving tell each admin once a pause and keep it; an admin's turn-on ends it, and the next guest pauses and tells again", async () => {
+  test("guests leaving tell each owner once a pause and keep it; an owner's turn-on ends it, and the next guest pauses and tells again", async () => {
     const { agentId, admin, installationId, slackIds } = await toldWorld();
     const on = await set(admin, agentId, "C0GUEST", true);
     if (on.outcome !== "set") throw new Error(on.outcome);
@@ -717,7 +717,7 @@ describe("a guest's pause of a channel's agent account", () => {
     ).toHaveLength(slackIds.size);
   });
 
-  test("[보안] while the agent is emergency-stopped the pause, which its settings show, is told to no admin, and guests leaving, which nothing else says, is", async () => {
+  test("[보안] while the agent is emergency-stopped the pause, which its settings show, is told to no owner, and guests leaving, which nothing else says, is", async () => {
     const { workspaceId, agentId, owner, admin, installationId } =
       await toldWorld();
     await set(admin, agentId, "C0GUEST", true);
@@ -740,7 +740,7 @@ describe("a guest's pause of a channel's agent account", () => {
     );
   });
 
-  test("[보안] a share turns the channel's own switches off under an emergency stop of the agent too, and tells its admins only with none", async () => {
+  test("[보안] a share turns the channel's own switches off under an emergency stop of the agent too, and tells its owners only with none", async () => {
     for (const stopped of [false, true]) {
       const { workspaceId, agentId, owner, admin, slackIds } =
         await toldWorld();
@@ -788,7 +788,7 @@ describe("a guest's pause of a channel's agent account", () => {
     }
   });
 
-  test("a line to an admin goes only while that person is one", async () => {
+  test("a line to an owner goes only while that person is one", async () => {
     const { agentId, admin, installationId, slackIds } = await toldWorld();
     await set(admin, agentId, "C0GUEST", true);
     await pauses().pause({ installationId, channelId: "C0GUEST" });

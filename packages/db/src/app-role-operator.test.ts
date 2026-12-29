@@ -394,7 +394,7 @@ describe("what a hand gave werft_app that the run's REVOKEs cannot take back", (
         (await row(db, "SELECT current_database()::text AS name")).name,
       );
       const here = (text: string) => text.replaceAll("$DATABASE", name);
-      // Made as the administrator, as a hand on a managed database makes it.
+      // Made as the owner, as a hand on a managed database makes it.
       await asAdmin(db, setup === "" ? "SELECT 1" : setup);
       await asAdmin(db, here(give));
       const error = await run(db);

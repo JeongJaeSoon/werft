@@ -1,11 +1,11 @@
-/** An admin's emergency stop of one session, and its lifting. */
+/** An owner's emergency stop of one session, and its lifting. */
 export const sessionEmergencyStopKo = {
   "session.estop.action": "긴급 정지",
   "session.estop.title": "이 세션 긴급 정지: {name}",
   "session.estop.what":
     "하던 일을 바로 끝내고 이 세션의 비밀 값을 회수합니다. 바깥에 이미 한 일은 남습니다.",
   "session.estop.until":
-    "어드민이 풀 때까지 글을 받지 않고, 기다리던 글과 승인, 질문은 취소합니다.",
+    "오너가 풀 때까지 글을 받지 않고, 기다리던 글과 승인, 질문은 취소합니다.",
   "session.estop.submitting": "멈추는 중",
   "session.estop.reason.secret_exposed": "비밀 값이나 개인정보가 나옴",
   "session.estop.reason.unwanted_work": "하면 안 되는 일을 하고 있음",
@@ -16,12 +16,11 @@ export const sessionEmergencyStopKo = {
   "session.estop.kept":
     "이유는 감사 기록에 남고, 이 세션을 볼 수 있는 사람에게 보입니다.",
   "session.estop.liftKept": "이유는 감사 기록에 남습니다.",
-  "session.estop.notice":
-    "어드민이 이 세션을 긴급 정지했습니다. 이유: {reason}",
+  "session.estop.notice": "오너가 이 세션을 긴급 정지했습니다. 이유: {reason}",
   "session.estop.noticeOther": "이 세션은 긴급 정지되었습니다. 이유: {reason}",
   "session.estop.noticeBare": "이 세션은 긴급 정지되었습니다.",
   "session.estop.meta": "긴급 정지 · {at}",
-  "session.estop.off": "어드민이 풀 때까지 글을 보낼 수 없습니다.",
+  "session.estop.off": "오너가 풀 때까지 글을 보낼 수 없습니다.",
   "session.estop.settling":
     "하던 일이 끝나는 중입니다. 끝난 것이 확인되면 풀 수 있습니다.",
   "session.estop.lift": "풀기",
@@ -62,7 +61,7 @@ export const sessionEmergencyStopEn: Record<
   "session.estop.what":
     "The work ends at once and this session's secrets are taken back. What was already done outside stays.",
   "session.estop.until":
-    "It takes no messages until an admin lifts the stop. Waiting messages, approvals and questions are cancelled.",
+    "It takes no messages until an owner lifts the stop. Waiting messages, approvals and questions are cancelled.",
   "session.estop.submitting": "Stopping",
   "session.estop.reason.secret_exposed": "Secrets or personal data came out",
   "session.estop.reason.unwanted_work": "It is doing something it should not",
@@ -74,13 +73,13 @@ export const sessionEmergencyStopEn: Record<
     "The reason is kept in the audit log and shown to people who can see this session.",
   "session.estop.liftKept": "The reason is kept in the audit log.",
   "session.estop.notice":
-    "An admin emergency-stopped this session. Reason: {reason}",
+    "An owner emergency-stopped this session. Reason: {reason}",
   "session.estop.noticeOther":
     "This session was emergency-stopped. Reason: {reason}",
   "session.estop.noticeBare": "This session was emergency-stopped.",
   "session.estop.meta": "Emergency stop · {at}",
   "session.estop.off":
-    "You cannot send messages until an admin lifts the emergency stop.",
+    "You cannot send messages until an owner lifts the emergency stop.",
   "session.estop.settling":
     "The work is still ending. The emergency stop can be lifted once that is confirmed.",
   "session.estop.lift": "Lift stop",
@@ -123,7 +122,7 @@ export const sessionEmergencyStopJa: Record<
   "session.estop.what":
     "進行中の作業をすぐに終了し、このセッションのシークレットを回収します。外部で済んだことは残ります。",
   "session.estop.until":
-    "管理者が解除するまでメッセージを受け付けず、待っているメッセージ、承認、質問は取り消します。",
+    "オーナーが解除するまでメッセージを受け付けず、待っているメッセージ、承認、質問は取り消します。",
   "session.estop.submitting": "停止中",
   "session.estop.reason.secret_exposed": "シークレットや個人情報が出た",
   "session.estop.reason.unwanted_work": "してはいけない作業をしている",
@@ -135,12 +134,12 @@ export const sessionEmergencyStopJa: Record<
     "理由は監査ログに残り、このセッションを閲覧できる人に表示されます。",
   "session.estop.liftKept": "理由は監査ログに残ります。",
   "session.estop.notice":
-    "管理者がこのセッションを緊急停止しました。理由: {reason}",
+    "オーナーがこのセッションを緊急停止しました。理由: {reason}",
   "session.estop.noticeOther":
     "このセッションは緊急停止されました。理由: {reason}",
   "session.estop.noticeBare": "このセッションは緊急停止されました。",
   "session.estop.meta": "緊急停止 · {at}",
-  "session.estop.off": "管理者が解除するまでメッセージを送信できません。",
+  "session.estop.off": "オーナーが解除するまでメッセージを送信できません。",
   "session.estop.settling":
     "作業を終了しています。終了を確認できたら解除できます。",
   "session.estop.lift": "解除",

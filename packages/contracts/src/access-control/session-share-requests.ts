@@ -13,7 +13,7 @@ import { AUDIT_READ_CATEGORY_VALUES } from "./authorization.ts";
 import type { SESSION_SHARE_SCOPE_VALUES } from "./session-shares.ts";
 import { teamIdSchema } from "./teams.ts";
 
-// What sharing, audit reads and an admin's hold on a session are asked with.
+// What sharing, audit reads and an owner's hold on a session are asked with.
 // Apart from the answers, which the core package's `./schemas` entry carries.
 
 /**
@@ -97,7 +97,7 @@ const auditReasonText = (max: number) =>
     .optional();
 
 /**
- * An admin reading a session outside its share. It needs all three parts of
+ * An owner reading a session outside its share. It needs all three parts of
  * the reason, which are kept with the decision; the read changes nothing.
  */
 export const auditReadRequestSchema = z
@@ -167,7 +167,7 @@ export const adminClosePullRequestsRequestSchema = z
   .strict();
 
 /**
- * Why an admin emergency-stops one session, and why the stop is lifted, as
+ * Why an owner emergency-stops one session, and why the stop is lifted, as
  * chosen: each is kept as its value and read in the reader's language. No
  * value is in both lists, so an audit row says which of the two it was.
  */

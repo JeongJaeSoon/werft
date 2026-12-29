@@ -410,7 +410,7 @@ describe("an account that cannot be told", () => {
     ["member", "ok"],
   ] as const;
 
-  test("holds a member to the guest setting, and never an admin", async () => {
+  test("holds a member to the guest setting, and never an owner", async () => {
     for (const [kind, refused] of table) {
       const member = world({ kind });
       expect(await member.start()).toBe(refused);
@@ -433,7 +433,7 @@ describe("an account that cannot be told", () => {
     ]);
   });
 
-  test("an admin known to be a guest is held as one, and is told no account failed", async () => {
+  test("an owner known to be a guest is held as one, and is told no account failed", async () => {
     const admin = world({ role: "admin" });
     expect(await admin.start()).toBe("guest_disabled");
     expect(await admin.policy.slackAccountOf?.(admin.subject())).toBeNull();
@@ -441,7 +441,7 @@ describe("an account that cannot be told", () => {
 });
 
 describe("an account of another organization", () => {
-  test("holds a member to the guest setting, in a guest's words, and never an admin", async () => {
+  test("holds a member to the guest setting, in a guest's words, and never an owner", async () => {
     const kind = "external";
     for (const enabled of [false, true]) {
       const member = world({ kind, enabled });
@@ -593,7 +593,7 @@ describe("an approval, by whose work the session is", () => {
     }
   });
 
-  // Whatever else is told of them, `unconfirmed` leaves an admin free.
+  // Whatever else is told of them, `unconfirmed` leaves an owner free.
   const outside = [
     { external: true, kind: "member" },
     { external: true, kind: "unconfirmed" },

@@ -51,7 +51,7 @@ export const REVOKE_REASON_MAX = 1000;
 const refused = (error: ApiError) =>
   error.status === 403 || error.status === 404;
 
-/** One member's personal keys, for an admin to revoke one of. */
+/** One member's personal keys, for an owner to revoke one of. */
 export function MemberKeysScreen() {
   const { t } = useI18n();
   return (

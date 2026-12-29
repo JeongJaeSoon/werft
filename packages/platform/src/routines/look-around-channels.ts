@@ -20,7 +20,7 @@ export const watchedChannels = (
 ): WatchedChannelSource[] =>
   (sources ?? []).filter((source) => source.kind === "channel");
 
-/** Whether a look-around has no place to look at: an admin is yet to choose. */
+/** Whether a look-around has no place to look at: an owner is yet to choose. */
 export const watchesNothing = ({
   sources,
 }: {

@@ -103,21 +103,21 @@ describe("탭의 구역 목차", () => {
     "설치",
     "에이전트가 쓰는 저장소",
     "에이전트가 쓸 수 있는 기능",
-    "구성원 GitHub 계정 연결",
+    "멤버 GitHub 계정 연결",
     "GitHub 알림을 받는 주소",
     "위험 구역",
   ];
   test.each([
-    ["Slack, 어드민, 토큰 있음", SLACK, admin, slack(true), SLACK_ALL],
+    ["Slack, 오너, 토큰 있음", SLACK, admin, slack(true), SLACK_ALL],
     [
-      "Slack, 어드민, 아직 아무것도 없음",
+      "Slack, 오너, 아직 아무것도 없음",
       SLACK,
       admin,
       slack(false),
       ["Slack", "Slack 앱을 만드는 토큰", "Slack 알림을 받는 주소"],
     ],
     [
-      "Slack, 구성원",
+      "Slack, 멤버",
       SLACK,
       member,
       {},
@@ -128,9 +128,9 @@ describe("탭의 구역 목차", () => {
         "Slack",
       ],
     ],
-    ["GitHub, 어드민, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
+    ["GitHub, 오너, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
     [
-      "GitHub, 어드민, App 없음",
+      "GitHub, 오너, App 없음",
       GITHUB,
       admin,
       github(false),
@@ -208,7 +208,7 @@ describe("설정 사이드바의 연동 항목", () => {
     },
   );
 
-  test("어드민에게도 항목이 있다", async () => {
+  test("오너에게도 항목이 있다", async () => {
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
     });
@@ -219,7 +219,7 @@ describe("설정 사이드바의 연동 항목", () => {
     ).toBe(SLACK);
   });
 
-  test("구성원이 주소로 열면 페이지는 열리지만 메뉴 항목은 없다", async () => {
+  test("멤버가 주소로 열면 페이지는 열리지만 메뉴 항목은 없다", async () => {
     renderAt(SLACK, { "GET /v1/auth/me": () => json(200, memberMe()) });
     expect(
       await screen.findByRole("heading", { level: 1, name: "앱 연동" }),
@@ -227,7 +227,7 @@ describe("설정 사이드바의 연동 항목", () => {
     expect(
       (await sidebar()).queryByRole("link", { name: "앱 연동" }),
     ).toBeNull();
-    // The GitHub page is the admins' alone, so its tab is not offered.
+    // The GitHub page is the owners' alone, so its tab is not offered.
     expect(
       (await tabs()).getAllByRole("link").map((link) => link.textContent),
     ).toEqual(["Slack"]);

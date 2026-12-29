@@ -74,9 +74,9 @@ const GOLDEN = {
   },
   en: {
     noApprover:
-      "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
+      "No one can approve this request, so it was not carried out. Please assign a manager to this agent.",
     noApproverChannel:
-      "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
+      "No one in this channel can approve this request, so it was not carried out. Ask an agent manager to join this channel and connect their Slack account.",
   },
   ja: {
     noApprover:

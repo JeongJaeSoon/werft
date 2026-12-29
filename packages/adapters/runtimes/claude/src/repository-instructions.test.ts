@@ -162,7 +162,7 @@ describe("systemPromptAppend", () => {
     for (const rule of [
       "make the change in the workspace all the same, without asking first",
       "only in this session's workspace, which no person can open or push from",
-      "an admin of the agent can turn GitHub on in the agent's settings",
+      "a manager of the agent can turn GitHub on in the agent's settings",
     ]) {
       expect(CHANGE_STAYS_HERE).toContain(rule);
     }

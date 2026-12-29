@@ -63,7 +63,7 @@ import {
 import { issueTurnPermit } from "../testing/turn-permit.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "./workspace-emergency-stop.ts";
 
-// An emergency stop of a whole workspace by one of its admins: every open
+// An emergency stop of a whole workspace by one of its owners: every open
 // session of it stops in one transaction, and while the stop holds it starts
 // no session, takes no input and gets no answer from the egress authorizer.
 
@@ -110,7 +110,7 @@ afterEach(async () => {
 
 const store = () => createPostgresWorkspaceEmergencyStopStore(db);
 
-/** A workspace with an agent's release, an admin, and a member inside the agent. */
+/** A workspace with an agent's release, an owner, and a member inside the agent. */
 async function workspace() {
   const workspaceId = randomUUID();
   const releaseId = await makeFixtureRelease(db, { workspaceId });
@@ -405,7 +405,7 @@ async function channelOf(
   return { permit, operatorTurn, written };
 }
 
-describe("an admin stops the whole workspace", () => {
+describe("an owner stops the whole workspace", () => {
   test("every open session of it, whatever its agent, is paused and its running turn cut, the switch on, in one receipt", async () => {
     const w = await workspace();
     const first = await runningSession(w, { releaseId: w.releaseId });
@@ -656,7 +656,7 @@ describe("an admin stops the whole workspace", () => {
 });
 
 describe("who may stop it and turn it on", () => {
-  test("a member is refused both, and so is an admin of another workspace; nothing changes and no receipt is written", async () => {
+  test("a member is refused both, and so is an owner of another workspace; nothing changes and no receipt is written", async () => {
     const w = await workspace();
     const elsewhere = await workspace();
     const running = await runningSession(w, { releaseId: w.releaseId });

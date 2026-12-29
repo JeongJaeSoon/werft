@@ -13,7 +13,7 @@ import { agentAdminsInSlack } from "./agent-admin-dms.ts";
 
 /**
  * The direct message that sessions of the agent ran at the standard level
- * because the installation has no highest one, to each admin of the agent
+ * because the installation has no highest one, to each manager of the agent
  * (`agentAdminsInSlack`), once per person for as long as the agent has not
  * launched at the highest level in between (`isolationLoweredDmKey`). In the
  * caller's transaction; returns the rows it wrote.

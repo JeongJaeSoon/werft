@@ -755,7 +755,7 @@ describe("the fleet reads the sessions the list shows", () => {
   });
 
   // Last: its sessions would change the figures the tests above read.
-  test("a session's cost is told to who started it, its agent's people and an admin, in every read alike; anyone else sees the session without it", async () => {
+  test("a session's cost is told to who started it, its agent's people and an owner, in every read alike; anyone else sees the session without it", async () => {
     await db.insert(sessionShares).values({
       sessionId: ids.other,
       ownerId: ws,

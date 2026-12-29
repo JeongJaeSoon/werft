@@ -386,7 +386,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     ]);
   });
 
-  test("one about a post in a thread an admin hid is not posted, listed or started from its card until the thread is restored", async () => {
+  test("one about a post in a thread an owner hid is not posted, listed or started from its card until the thread is restored", async () => {
     await channelConversation();
     const at = { teamId: "T1", channelId: "C0OTHER", threadTs: "1.000100" };
     const about = async (offer: string) => {

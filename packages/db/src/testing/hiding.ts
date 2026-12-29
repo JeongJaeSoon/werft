@@ -1,4 +1,4 @@
-// Test fixtures only: conversations an admin hides, with what was opened from
+// Test fixtures only: conversations an owner hides, with what was opened from
 // them, written through the stores where one makes the row.
 import { randomUUID } from "node:crypto";
 import type { ConversationId } from "@werft-ai/contracts";
@@ -232,7 +232,7 @@ export const viewerIn = (
   privateChannels: [],
 });
 
-/** One act of an admin of the world: the primary owner's reaches all. */
+/** One act of an owner of the world: the primary owner's reaches all. */
 export const actIn = (
   world: HidingWorld,
   caller: Caller,

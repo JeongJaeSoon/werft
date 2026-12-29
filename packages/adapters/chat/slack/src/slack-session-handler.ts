@@ -1701,7 +1701,7 @@ export function createSlackSessionHandler(
         approvedAt,
         agent,
       });
-      // One with a delete mark Slack still gives (an admin's delete) is left
+      // One with a delete mark Slack still gives (an owner's delete) is left
       // out here: the turn's transaction would refuse it each time.
       const deleted = new Set(
         await deletedAmong(written.map((post) => post.ts)),

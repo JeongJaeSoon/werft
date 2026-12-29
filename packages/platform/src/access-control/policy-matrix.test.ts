@@ -32,8 +32,8 @@ const PEOPLE_ONLY = "ooooo..";
 const EVERYONE = "ooooooo";
 const NOBODY = ".......";
 
-// o allowed, . refused, in the order of COLUMNS: primary owner, admin, the
-// agent's admin, its team, a member outside it, its key, the primary owner's
+// o allowed, . refused, in the order of COLUMNS: primary owner, owner, the
+// agent's manager, its team, a member outside it, its key, the primary owner's
 // personal key. One row per action, so a change of who may do what is a
 // change of its row here.
 const MATRIX: Record<AuthorizationAction, [Target, string]> = {
@@ -114,7 +114,7 @@ async function cells(
   const [resource] = MATRIX[action];
   const got = await Promise.all(
     COLUMNS.map((column) =>
-      // Frozen, or the admin's pull request close has no one to let in.
+      // Frozen, or the owner's pull request close has no one to let in.
       reason(column, action, resource, {
         sources,
         sessions: { frozen: async () => true },
@@ -209,7 +209,7 @@ describe("the permission matrix", () => {
     }
   });
 
-  test("an agent's admin or team holds nothing on what no agent owns", async () => {
+  test("an agent's manager or team holds nothing on what no agent owns", async () => {
     const agents = {
       agentOf: async () => null,
       isAdmin: async () => true,
@@ -232,7 +232,7 @@ describe("the permission matrix", () => {
         ),
       );
       expect(got.map((r) => (r === "ok" ? "o" : ".")).join("")).toBe(MANAGERS);
-      // The same admin is told of no such session by anything that opens it.
+      // The same owner is told of no such session by anything that opens it.
       expect(
         await reason("admin", "session.read", onSession, { sessions }),
       ).toBe("not_found");

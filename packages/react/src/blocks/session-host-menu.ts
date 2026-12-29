@@ -11,6 +11,6 @@ export interface SessionHostMenu {
   /** Among the session's commands, ahead of the one that ends it. */
   readonly beforeEnd?: SessionMenuItems | undefined;
   readonly items?: SessionMenuItems | undefined;
-  /** An admin's, under a line of their own. */
+  /** An owner's, under a line of their own. */
   readonly adminItems?: SessionMenuItems | undefined;
 }

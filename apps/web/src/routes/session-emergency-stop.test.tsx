@@ -59,7 +59,7 @@ const composer = () =>
   screen.getByRole("textbox", { name: "다음 지시" }) as HTMLTextAreaElement;
 
 describe("세션 하나의 긴급 정지", () => {
-  test("어드민이 메뉴에서 이유를 골라 멈추고, 띠의 [풀기]로 푼다", async () => {
+  test("오너가 메뉴에서 이유를 골라 멈추고, 띠의 [풀기]로 푼다", async () => {
     let now = base;
     const { api } = open(() => now, {
       [`POST ${STOP}`]: () => {
@@ -95,11 +95,11 @@ describe("세션 하나의 긴급 정지", () => {
 
     const said = await theBand();
     expect(said.textContent).toContain(
-      "어드민이 이 세션을 긴급 정지했습니다. 이유: 비밀 값이나 개인정보가 나옴",
+      "오너가 이 세션을 긴급 정지했습니다. 이유: 비밀 값이나 개인정보가 나옴",
     );
     expect(composer().disabled).toBe(true);
     expect(
-      screen.getByText("어드민이 풀 때까지 글을 보낼 수 없습니다."),
+      screen.getByText("오너가 풀 때까지 글을 보낼 수 없습니다."),
     ).toBeTruthy();
     expect(await commands()).not.toContain("긴급 정지");
     await user.keyboard("{Escape}");
@@ -137,7 +137,7 @@ describe("세션 하나의 긴급 정지", () => {
     );
   });
 
-  test("구성원에게는 긴급 정지도 [풀기]도 없고, 까닭은 보인다", async () => {
+  test("멤버에게는 긴급 정지도 [풀기]도 없고, 까닭은 보인다", async () => {
     let now = base;
     const { services } = open(() => now, {}, memberMe());
     expect(await commands()).toEqual(["새로 시작", "세션 종료"]);
@@ -175,7 +175,7 @@ describe("세션 하나의 긴급 정지", () => {
     ["operator", "전에 서버에서 멈춘 세션입니다."],
     [null, "누가 멈췄는지 기록이 없습니다."],
   ] as const)(
-    "어드민이 멈춘 것이 아니면(%p) 띠는 어드민이라 하지 않고, 푸는 창이 그렇게 말한다",
+    "오너가 멈춘 것이 아니면(%p) 띠는 오너라 하지 않고, 푸는 창이 그렇게 말한다",
     async (by, line) => {
       open(() => ({
         ...base,
@@ -287,7 +287,7 @@ describe("세션 ID로 긴급 정지하거나 풀기", () => {
     await dialog.findByText("세션 ID를 넣어 주세요.");
   });
 
-  test("구성원에게는 단추가 없다", async () => {
+  test("멤버에게는 단추가 없다", async () => {
     list({}, memberMe());
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByRole("button", { name: NAME }) === null).toBe(true);

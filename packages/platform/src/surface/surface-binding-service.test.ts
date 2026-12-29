@@ -611,7 +611,7 @@ describe("a Slack binding's channel kind is Slack's answer (94S-177)", () => {
   });
 });
 
-describe("a private channel waits for one of the agent's admins", () => {
+describe("a private channel waits for one of the agent's managers", () => {
   test("a refused home on a channel that waits is a 400, and the save is not retried as one", async () => {
     const { bindings } = service(async () => "private_channel", {
       set: async () => ({ outcome: "pending_home" }),

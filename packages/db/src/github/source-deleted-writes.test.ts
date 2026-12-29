@@ -32,7 +32,7 @@ test.each([
   ["stopped", { admissionState: "stopped" }],
   ["pausing", { admissionState: "pausing" }],
   ["paused", { admissionState: "paused" }],
-  ["stopped by an admin", { adminStop: { at: "now", reason: "stop" } }],
+  ["stopped by an owner", { adminStop: { at: "now", reason: "stop" } }],
   [
     "revoked",
     { executionRevokedAt: new Date(), executionRevokedReason: "stop" },

@@ -240,7 +240,7 @@ export async function settleWake(
 }
 
 /**
- * An admin hides the conversation of these turns, a query of ids, which ended
+ * An owner hides the conversation of these turns, a query of ids, which ended
  * them and what was handed on there: none is brought back, however soon it is
  * restored. The end of the turn does not say so by itself, as a runtime that
  * stops ends one the same way.

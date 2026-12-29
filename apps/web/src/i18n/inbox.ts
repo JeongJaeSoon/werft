@@ -25,7 +25,7 @@ export const inboxKo = {
   "inbox.stopped.budget":
     "이번 달 에이전트 예산이 모자라 {what} 일을 멈췄습니다. 예산이 다시 열리면 이어서 합니다.",
   "inbox.stopped.session_limit":
-    "세션 한도에 닿아 {what} 일을 멈췄습니다. 세션 한도가 오르면 이어서 합니다. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
+    "세션 한도에 닿아 {what} 일을 멈췄습니다. 세션 한도가 오르면 이어서 합니다. 워크스페이스 오너에게 세션 한도를 올려 달라고 해 주세요.",
   "inbox.stopped.expired":
     "끝나는 날이 지나 {what} 일을 이어서 하지 않습니다. 이어 가려면 세션에 글을 쓰세요.",
   "inbox.stopped.asker_gone":
@@ -37,7 +37,7 @@ export const inboxKo = {
   "inbox.stopped.refused_session_limit":
     "세션 한도에 닿아 {what} 일을 이어 가지 못해 멈췄습니다. 세션 한도를 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_unknown_price":
-    "모델의 단가를 알 수 없어 {what} 일을 이어 가지 못해 멈췄습니다. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 세션에 글을 쓰면 이어서 합니다.",
+    "모델의 단가를 알 수 없어 {what} 일을 이어 가지 못해 멈췄습니다. 워크스페이스 오너에게 알려 주세요. 고친 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_limits":
     "예산이나 한도에 닿아 {what} 일을 이어 가지 못해 멈췄습니다. 예산이나 한도를 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_mixed":
@@ -121,7 +121,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.budget":
     "Work on {what} stopped because the agent's budget for this month ran short. It carries on once the budget opens again.",
   "inbox.stopped.session_limit":
-    "Work on {what} stopped because the session reached its limit. It carries on once the limit is raised. Ask a workspace admin to raise the session limit.",
+    "Work on {what} stopped because the session reached its limit. It carries on once the limit is raised. Ask a workspace owner to raise the session limit.",
   "inbox.stopped.expired":
     "The end date passed, so work on {what} won't carry on. Write in the session if you still need it.",
   "inbox.stopped.asker_gone":
@@ -133,7 +133,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.refused_session_limit":
     "The session's limit was reached, so work on {what} could not carry on and stopped. Once the session's limit is raised, write in the session and it carries on.",
   "inbox.stopped.refused_unknown_price":
-    "The model's price is not known, so work on {what} could not carry on and stopped. Let a workspace admin know. Once that is fixed, write in the session and it carries on.",
+    "The model's price is not known, so work on {what} could not carry on and stopped. Let a workspace owner know. Once that is fixed, write in the session and it carries on.",
   "inbox.stopped.refused_limits":
     "A budget or limit was reached, so work on {what} could not carry on and stopped. Once the budget or limit is raised, write in the session and it carries on.",
   "inbox.stopped.refused_mixed":
@@ -160,14 +160,14 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.ending.toldSince": "told {wait} ago",
   "inbox.setup.title": "Agent '{agent}' needs Slack setup",
   "inbox.setup.inviteTitle": "Invite agent '{agent}' Slack app to its channel",
-  "inbox.setup.role": "My role: agent admin",
+  "inbox.setup.role": "My role: agent manager",
   "inbox.setup.open": "Set up in the Slack tab",
   "inbox.setup.openTeam": "Set up on the managing team page",
   "inbox.setup.team": "Managing team",
   "inbox.setup.about": "About this to-do",
   "inbox.setup.agent": "Agent",
   "inbox.setup.role.label": "My role",
-  "inbox.setup.role.value": "Agent admin",
+  "inbox.setup.role.value": "Agent manager",
   "inbox.setup.state": "Status now",
   "inbox.docker.title":
     "A repository of agent '{agent}' asks for Docker: {repository}",
@@ -217,7 +217,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.budget":
     "今月のエージェント予算が足りないため、{what} の対応を止めました。予算が使えるようになれば続けます。",
   "inbox.stopped.session_limit":
-    "セッションの上限に達したため、{what} の対応を止めました。セッションの上限が上がれば続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
+    "セッションの上限に達したため、{what} の対応を止めました。セッションの上限が上がれば続けます。ワークスペースオーナーにセッションの上限を上げてもらってください。",
   "inbox.stopped.expired":
     "期限を過ぎたため、{what} の対応を続けません。続ける場合はセッションに書き込んでください。",
   "inbox.stopped.asker_gone":
@@ -229,7 +229,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.refused_session_limit":
     "セッションの上限に達し、{what} の対応を続けられなかったため止めました。セッションの上限を上げたあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_unknown_price":
-    "モデルの単価がわからず、{what} の対応を続けられなかったため止めました。ワークスペースの管理者に知らせてください。直したあと、セッションに書き込むと続けます。",
+    "モデルの単価がわからず、{what} の対応を続けられなかったため止めました。ワークスペースオーナーに知らせてください。直したあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_limits":
     "予算または上限に達し、{what} の対応を続けられなかったため止めました。予算または上限を上げたあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_mixed":

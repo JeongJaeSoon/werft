@@ -722,7 +722,7 @@ export async function endChannelStop(
 
 /**
  * The channel's one line that its agent was stopped, once per stop, in the
- * language of the agent's active release, else of the admin who stopped it.
+ * language of the agent's active release, else of the owner who stopped it.
  */
 export async function enqueueEmergencyStopNotice(
   tx: Database,

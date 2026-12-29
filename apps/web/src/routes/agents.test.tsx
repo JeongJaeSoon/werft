@@ -317,12 +317,12 @@ describe("agentRefusal", () => {
     );
   });
 
-  test("어드민이 막은 일은 모자란 역할이 아니라 그 제한을 세 언어로 말한다", () => {
+  test("오너가 막은 일은 모자란 역할이 아니라 그 제한을 세 언어로 말한다", () => {
     const restricted = { reason_code: "restricted_by_admin" };
     for (const [locale, said] of [
-      ["ko", "어드민이 이 일을 할 권한을 제한했습니다"],
-      ["en", "A workspace admin restricted"],
-      ["ja", "管理者がこの操作の権限を制限しています"],
+      ["ko", "오너가 이 일을 할 권한을 제한했습니다"],
+      ["en", "A workspace owner restricted"],
+      ["ja", "オーナーがこの操作の権限を制限しています"],
     ] as const) {
       expect(refusal(locale, "FORBIDDEN", "", restricted)).toContain(said);
       expect(refusal(locale, "FORBIDDEN", "", { reason_code: "role" })).toBe(
@@ -987,7 +987,7 @@ describe("에이전트 목록", () => {
     ).toBe("failed");
   });
 
-  test("구성원은 전체 목록 대신 안내를 보고, 새 에이전트는 만들 수 있다", async () => {
+  test("멤버는 전체 목록 대신 안내를 보고, 새 에이전트는 만들 수 있다", async () => {
     const { history } = renderAt("/agents", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/agents": () =>
@@ -995,7 +995,7 @@ describe("에이전트 목록", () => {
       "GET /v1/administered-agents": () => json(200, { items: [] }),
     });
     expect(
-      await screen.findByText(/전체 에이전트 목록은 어드민만 봅니다/),
+      await screen.findByText(/전체 에이전트 목록은 오너만 봅니다/),
     ).toBeDefined();
     // Whoever may create is offered it once, at the head of the list.
     const [button, ...others] = screen.getAllByRole("button", {
@@ -1015,12 +1015,12 @@ describe("에이전트 목록", () => {
     [
       "역할에",
       {},
-      "에이전트 만들기 권한이 있어야 할 수 있습니다. 지금 역할: 구성원.",
+      "에이전트 만들기 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.",
     ],
     [
-      "어드민이 막아",
+      "오너가 막아",
       { restricted: ["agent.create" as const] },
-      "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",
+      "워크스페이스 오너가 이 일을 할 권한을 제한했습니다. 필요하면 오너에게 문의하세요.",
     ],
   ])(
     "%s agent.create가 없으면 새 에이전트 버튼을 끈 채 말로 된 이유를 적는다",
@@ -1064,7 +1064,7 @@ describe("에이전트 목록", () => {
       "en",
     );
     expect(
-      await screen.findByText(/Only admins can see the full agent list/),
+      await screen.findByText(/Only owners can see the full agent list/),
     ).toBeDefined();
     expect(document.body.textContent).not.toContain("agent.manage");
     expect(document.body.textContent).not.toContain("does not hold");
@@ -1960,7 +1960,7 @@ describe("Slack 조치 링크", () => {
   });
 });
 
-describe("목록을 볼 수 없는 구성원", () => {
+describe("목록을 볼 수 없는 멤버", () => {
   const member = {
     "GET /v1/auth/me": () => json(200, memberMe()),
     "GET /v1/agents": () =>
@@ -1982,7 +1982,7 @@ describe("목록을 볼 수 없는 구성원", () => {
         .getAttribute("href"),
     ).toBe(DETAIL);
     expect(
-      screen.getByText(/전체 에이전트 목록은 어드민만 봅니다/),
+      screen.getByText(/전체 에이전트 목록은 오너만 봅니다/),
     ).toBeDefined();
   });
 
@@ -2001,7 +2001,7 @@ describe("찾을 수 없는 에이전트", () => {
   test.each([
     ["없는 id(404)", me(), 404, "NOT_FOUND", "Agent not found"],
     [
-      "볼 수 없는 구성원(403)",
+      "볼 수 없는 멤버(403)",
       memberMe(),
       403,
       "FORBIDDEN",
@@ -2123,7 +2123,7 @@ describe("새 에이전트", () => {
     ).toBe(false);
     expect(
       screen.getByText(
-        "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 어드민만 이 에이전트를 봅니다.",
+        "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 오너만 이 에이전트를 봅니다.",
       ),
     ).toBeDefined();
     // Channels open once the agent is published.
@@ -2163,7 +2163,7 @@ describe("새 에이전트", () => {
     const confirm = await screen.findByRole("dialog");
     expect(
       within(confirm).getByText(
-        "게시하면 담당 팀 재무 구성원이 이 에이전트를 쓸 수 있습니다.",
+        "게시하면 담당 팀 재무의 사람이 이 에이전트를 쓸 수 있습니다.",
       ),
     ).toBeDefined();
     await user.click(await publishIn(within(confirm)));
@@ -2177,7 +2177,7 @@ describe("새 에이전트", () => {
     );
     expect(
       await screen.findByText(
-        "결제 담당 에이전트를 게시했습니다. 이제 담당 팀 재무 구성원이 이 에이전트를 씁니다.",
+        "결제 담당 에이전트를 게시했습니다. 이제 담당 팀 재무의 사람이 이 에이전트를 씁니다.",
       ),
     ).toBeDefined();
     expect(
@@ -2461,14 +2461,14 @@ describe("새 에이전트", () => {
       ...last,
       id: "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
       version_no: last.version_no + 1,
-      card: { ...last.card, agents_md: "다른 어드민이 고친 지침" },
+      card: { ...last.card, agents_md: "다른 오너가 고친 지침" },
     });
     act(() => history.back());
     await atStep("하는 일");
     expect(field().value).toBe("문의를 분류한다.");
     await user.selectOptions(screen.getByLabelText("답변 언어"), "en");
     await again();
-    expect(sent().at(-1)?.agents_md).toBe("다른 어드민이 고친 지침");
+    expect(sent().at(-1)?.agents_md).toBe("다른 오너가 고친 지침");
   });
 
   test("요청에 담을 수 없게 긴 지침은 얼마나 줄일지 말하고 저장을 막는다", async () => {
@@ -2492,7 +2492,7 @@ describe("새 에이전트", () => {
     ).toMatch(/바이트를 넘어 저장할 수 없습니다. [\d,]+바이트를 줄이세요/);
   });
 
-  test("어드민은 만들 때 월 예산을 정하고, 저장한 초안의 예산만 고치면 예산만 바꿔 보낸다", async () => {
+  test("오너는 만들 때 월 예산을 정하고, 저장한 초안의 예산만 고치면 예산만 바꿔 보낸다", async () => {
     const server = agentServer();
     const { api, history } = renderAt("/agents/new", {
       ...meOk,
@@ -2540,7 +2540,7 @@ describe("새 에이전트", () => {
     ).toEqual([{ cost_usd: 70 }]);
   });
 
-  test("어드민이 아니면 예산 칸 없이 0으로 시작한다고 알리고 예산을 보내지 않으며, 만든 뒤 누가 정하는지 보인다", async () => {
+  test("오너가 아니면 예산 칸 없이 0으로 시작한다고 알리고 예산을 보내지 않으며, 만든 뒤 누가 정하는지 보인다", async () => {
     const { api } = renderAt("/agents/new", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...agentServer({
@@ -2551,7 +2551,7 @@ describe("새 에이전트", () => {
     await toJobStep(user);
     expect(screen.queryByLabelText("월 예산 (USD)") === null).toBe(true);
     screen.getByText(
-      "예산은 워크스페이스 어드민만 정합니다. 만든 뒤 어드민이 예산을 정해야 움직입니다.",
+      "예산은 워크스페이스 오너만 정합니다. 만든 뒤 오너가 예산을 정해야 움직입니다.",
     );
     await fillJob(user);
     await atStep("시험");
@@ -2559,7 +2559,7 @@ describe("새 에이전트", () => {
     await waitFor(() =>
       expect(
         document.querySelector("[data-status=budget-zero]")?.textContent,
-      ).toContain("워크스페이스 어드민(정서윤)이 예산을 정하면"),
+      ).toContain("워크스페이스 오너(정서윤)가 예산을 정하면"),
     );
     // A preview calls the model too.
     expect(screen.queryByLabelText("보낼 메시지") === null).toBe(true);
@@ -3033,7 +3033,7 @@ describe("게시 전 에이전트", () => {
     await toJobStep(user);
     await fillJob(user);
     await atStep("시험");
-    // Another admin saved, as settings of their own, what this screen saves.
+    // Another owner saved, as settings of their own, what this screen saves.
     const first = server.versions[0] as (typeof server.versions)[number];
     server.versions.push({
       ...first,
@@ -3225,7 +3225,7 @@ describe("게시 전 에이전트", () => {
     ).toBeDefined();
   });
 
-  test("에이전트를 관리하지 않는 구성원은 기본 구역의 값만 읽고, 쓰지 못한 설정에도 누를 단추가 없다", async () => {
+  test("에이전트를 관리하지 않는 멤버는 기본 구역의 값만 읽고, 쓰지 못한 설정에도 누를 단추가 없다", async () => {
     const server = agentServer();
     await saveSettings(server);
     await saveOnly(server, { ...CARD, language: "en" });
@@ -3652,7 +3652,7 @@ describe("게시 전 에이전트", () => {
     await user.click(await publishIn(within(confirm)));
     expect(
       await screen.findByText(
-        "게시했습니다. 이제 담당 팀 재무 구성원이 이 에이전트를 씁니다.",
+        "게시했습니다. 이제 담당 팀 재무의 사람이 이 에이전트를 씁니다.",
       ),
     ).toBeDefined();
     expect(posted(api, `/v1/agents/${AGENT_ID}/activate`)).toEqual({
@@ -3665,7 +3665,7 @@ describe("게시 전 에이전트", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("에이전트를 맡지 않은 구성원에게는 변경 기록에 되돌리기가 없다", async () => {
+  test("에이전트를 맡지 않은 멤버에게는 변경 기록에 되돌리기가 없다", async () => {
     const server = agentServer();
     await savedTwice(server);
     renderAt(HISTORY_TAB, {
@@ -4106,7 +4106,7 @@ describe("에이전트 상세", () => {
       ...meOk,
       ...server.routes,
       [`PATCH /v1/agents/${AGENT_ID}`]: () =>
-        apiError(403, "FORBIDDEN", "not an admin"),
+        apiError(403, "FORBIDDEN", "not an owner"),
     });
     const user = await setupUser();
     const change = await screen.findByRole("button", { name: "이름 변경" });
@@ -4819,7 +4819,7 @@ describe("릴리스 되돌리기", () => {
       [ACTIVATE]: async (request) => {
         const was = (await detailOf()).agent;
         await activate(request);
-        // Another admin re-activates the old settings before the page re-reads.
+        // Another owner re-activates the old settings before the page re-reads.
         await activate(
           new Request("https://console.test/", {
             method: "POST",

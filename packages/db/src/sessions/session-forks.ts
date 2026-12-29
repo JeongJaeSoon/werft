@@ -306,7 +306,7 @@ export function createPostgresSessionForks(
 
 /**
  * Ends the forks of the sessions that no session was opened from yet: an
- * admin hid the sessions, whose rows the caller holds.
+ * owner hid the sessions, whose rows the caller holds.
  */
 export async function failForksOf(
   tx: Database,

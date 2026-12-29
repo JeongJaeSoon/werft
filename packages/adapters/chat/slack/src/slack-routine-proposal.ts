@@ -317,7 +317,7 @@ const COPY: Readonly<
       thisChannel: "This channel",
       otherChannel: "Another channel",
       channelNotYet:
-        "Not watched yet. Once it is started, an admin of the agent has to pick it with [Channels to watch] on this routine's page in the console",
+        "Not watched yet. Once it is started, a manager of the agent has to pick it with [Channels to watch] on this routine's page in the console",
       channelPrivate: "A private channel can't be picked as a place to look at",
     },
   },

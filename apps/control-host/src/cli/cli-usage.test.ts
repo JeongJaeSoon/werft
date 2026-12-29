@@ -14,7 +14,7 @@ const USAGE = {
        bun run apps/control-host/src/cli/login-recovery.ts enable-password
        bun run apps/control-host/src/cli/login-recovery.ts disable-provider (--id <provider_id> | --all)
        bun run apps/control-host/src/cli/login-recovery.ts reset-password --email <owner's address>
-  status           the providers, whether passwords are open to everyone, and the emergency admin
+  status           the providers, whether passwords are open to everyone, and the primary owner
   enable-password  opens password sign-in to everyone again
   disable-provider turns the provider(s) off and ends the sessions made through them; if passwords
                    were closed and no provider is left on, opens them in the same transaction

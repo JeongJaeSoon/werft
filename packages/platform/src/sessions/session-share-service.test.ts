@@ -90,7 +90,7 @@ describe("setShare: a private session is not widened", () => {
 });
 
 describe("listAuditTargets: the primary owner's alone", () => {
-  test("another admin, a member and an API key are refused and recorded before anything is read", async () => {
+  test("another owner, a member and an API key are refused and recorded before anything is read", async () => {
     const workspace = crypto.randomUUID();
     const primary = crypto.randomUUID();
     const person = crypto.randomUUID();

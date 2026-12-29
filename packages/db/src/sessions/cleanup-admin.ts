@@ -23,7 +23,7 @@ import { lockSessionForControl } from "./control-locks.ts";
 import { insertPrincipalReceipt } from "./receipt-writes.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
-/** The receipt of a deleted session an admin brought back. */
+/** The receipt of a deleted session an owner brought back. */
 export const RESTORE_INACTIVE_SESSION = "restore_inactive_session";
 
 /** What the list needs from the folder that knows titles. */
@@ -32,11 +32,11 @@ export type SessionCleanupAdminParts = Pick<
   "servedTitle"
 >;
 
-// Put back by the cleanup and not told again since; one an admin restored
+// Put back by the cleanup and not told again since; one an owner restored
 // has no deferred_at.
 const DEFERRED = sql`(c.state = 'restored' AND c.deferred_at IS NOT NULL)`;
 
-// The workspace's, but for a session an admin hid with its conversation: that
+// The workspace's, but for a session an owner hid with its conversation: that
 // one is kept, purged and brought back with the conversation.
 const cleanedUpOf = (workspaceId: string) =>
   sql`c.workspace_id = ${workspaceId}::uuid AND NOT ${sessionHiddenByAdmin(sql`c.session_id`)}`;

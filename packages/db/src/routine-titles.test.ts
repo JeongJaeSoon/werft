@@ -373,7 +373,7 @@ const READS: Record<string, (viewer: SessionViewer) => Promise<unknown>> = {
       cursor: undefined,
       limit: 10,
     }),
-  "the conversation an admin is to hide": (viewer) =>
+  "the conversation an owner is to hide": (viewer) =>
     each(({ id }) =>
       createPostgresConversationHiding(db, "disabled").preview({
         workspaceId: ws,

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import * as ts from "typescript";
 
-// The workspace roles are admin and member. A role named "owner" written back
+// The workspace roles are owner and member. A role named "owner" written back
 // into product code, or into a new migration, is refused here; what is listed
 // below uses the word for something else.
 
@@ -22,10 +22,10 @@ const ALLOWED_SOURCES: Record<string, string> = {
   "packages/db/src/sessions/turn-projections.ts":
     "a JSON key of a turn's budget projection (who the budget is charged to)",
   "scripts/verify/web-user.mjs":
-    "the verify persona named owner, signed in as the first admin",
+    "the verify persona named owner, signed in as the first owner",
   "scripts/verify/lib.sh": "the cookie file of the verify persona named owner",
   "scripts/verify/stop-resume.mjs":
-    "the verify persona named owner, signed in as the first admin",
+    "the verify persona named owner, signed in as the first owner",
 };
 
 const SOURCE_ROOTS = ["apps", "packages", "scripts"];

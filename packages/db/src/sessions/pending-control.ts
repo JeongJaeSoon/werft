@@ -372,7 +372,7 @@ export function createPostgresWorkerPendingStore(
             refused: blocked ? 1 : 0,
           });
         if (input.noApprover?.unattended === true) {
-          // Not counted as a signal: that would tell the agent's admins.
+          // Not counted as a signal: that would tell the agent's managers.
           await noteUnattendedRefusal(tx, {
             sessionId: fence.sessionId,
             attemptId: fence.attemptId,

@@ -239,7 +239,7 @@ describe("slackRoutineDigest", () => {
     );
     const all = JSON.stringify(blocks);
     expect(all).not.toMatch(/<@|<!|&lt;@/);
-    expect(all).toContain("@Kim, @구성원, @here 확인했습니다.");
+    expect(all).toContain("@Kim, @멤버, @here 확인했습니다.");
     expect(all).toContain("@Kim 초대, @channel 알림");
     expect(
       slackPlainWords("<https://a.example|문서>, <#C1|dev>", names, "x"),

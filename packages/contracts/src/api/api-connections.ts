@@ -238,7 +238,7 @@ export const listAgentApiConnectionsResponseSchema = z.strictObject({
           /**
            * Whether this agent's requests with the connection's key can go to
            * the address as the settings stand now. False: no key is saved, an
-           * administrator of the workspace has to allow it first, a block
+           * owner of the workspace has to allow it first, a block
            * covers it, Werft's own credentials go there (`unused`), or the
            * agent's own connection replaces this one.
            */

@@ -37,7 +37,7 @@ If the session itself has to stop, terminate it too. If the person knows the val
 
 In the console this is [one session's emergency stop](/sessions/lifecycle#session-emergency-stop). All of the session's worker tokens are revoked in the same request, and the execution is forced down. Queued input is cancelled. The session does not start again until the revocation is lifted. The owner's account and personal API keys, and other sessions, are untouched. A cut-off turn may still need a recovery decision after the execution is gone.
 
-When the investigation is over, lift it with **Lift stop** in the console or `execution-restore`. It is refused until the execution has been seen gone. Lifting it does not run the session: the owner resumes it, or an admin sends a recovery decision.
+When the investigation is over, lift it with **Lift stop** in the console or `execution-restore`. It is refused until the execution has been seen gone. Lifting it does not run the session: the owner resumes it, or an owner sends a recovery decision.
 
 ### What the four have in common [#common]
 

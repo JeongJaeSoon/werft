@@ -19,7 +19,7 @@ import { egressHostOf } from "./egress-destinations-service.ts";
 import type { EgressCaStore, EgressCaView } from "./ports/egress-ca.ts";
 
 // The installation's certificate authority for inspected HTTPS. Owners and
-// admins read it and rotate it from a signed-in console session; the egress
+// owners read it and rotate it from a signed-in console session; the egress
 // proxy asks for leaves. Only public certificates pass through here: the
 // store signs, and hands out no key.
 
@@ -42,7 +42,7 @@ export function createEgressCaService(deps: {
 }) {
   const { authorization, store } = deps;
 
-  /** The signed-in owner or admin; an API key is refused whatever its scopes. */
+  /** The signed-in owner; an API key is refused whatever its scopes. */
   async function manager(caller: Caller): Promise<string> {
     await requirePermitted(
       authorization,

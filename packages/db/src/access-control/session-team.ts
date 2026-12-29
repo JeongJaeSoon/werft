@@ -52,7 +52,7 @@ const teamAt = (at: SQL, where: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${agentReleases} tr JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`tr.agent_id`, at)} JOIN ${memberTeams} tt ON tt.id = tp.team_id WHERE tr.id = sessions.agent_release_id AND ${where})`;
 
 /**
- * The team the session was opened to is not deleted. Every workspace admin is
+ * The team the session was opened to is not deleted. Every workspace owner is
  * inside it then (`personInsideTeamAt`), and nobody is once it is.
  */
 export const openedToLiveTeam: SQL = teamAt(
@@ -99,7 +99,7 @@ export function openToWorkspace(ofThousands = false): SQL {
 /**
  * Whether `userId` is inside the team of the period `tp`: of the present one,
  * whoever is inside the agent now; of one that ended, its people and the
- * workspace's admins, not the agent's.
+ * workspace's owners, not the agent's.
  */
 const insidePeriod = (
   db: Database,

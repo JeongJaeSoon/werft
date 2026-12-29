@@ -17,7 +17,7 @@ import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 import { released } from "./slack-shared.ts";
 
 /**
- * A session that joins a thread an admin hid (made as it was hidden, linked
+ * A session that joins a thread an owner hid (made as it was hidden, linked
  * after) is hidden with it, and stopped as the hide stopped the others. The
  * caller holds the thread (`lockedThreadHiding`) and the session.
  */
@@ -42,7 +42,7 @@ export async function hideJoiningSession(
 const HIDDEN_THREAD_LINE_KEY = "thread_notice:hidden_thread:";
 
 /**
- * Whether outbox row `row` is of work an admin hid: its session's, one to a
+ * Whether outbox row `row` is of work an owner hid: its session's, one to a
  * hidden thread, one that says such work ended, a look-around's telling of a
  * post there, or what tells of its run.
  */
@@ -68,7 +68,7 @@ export const postOfHidden = (row: SQL): SQL => sql`(
       ELSE false END))`;
 
 /**
- * Ends claimed row `id`, which the caller holds, when an admin hid its work
+ * Ends claimed row `id`, which the caller holds, when an owner hid its work
  * since it was written: it never goes out. Whether it did.
  */
 export async function endHiddenPost(

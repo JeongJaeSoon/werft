@@ -241,7 +241,7 @@ async function streamed(
   return text;
 }
 
-// No API key reads a budget, an admin's own neither: it is told no amount.
+// No API key reads a budget, an owner's own neither: it is told no amount.
 const readers = Object.entries(WHO).flatMap(([who, { sees }]) => [
   [who, sees] as const,
   [`${who}'s key`, false] as const,

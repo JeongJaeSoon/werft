@@ -296,7 +296,7 @@ export function createExtensionBundleService(deps: {
         );
         const same = named.find((row) => row.digest === bundle.digest);
         const baseline = checkBaseline(named, same?.id ?? null);
-        // One a manager rejected or archived stays out, and one
+        // One an owner rejected or archived stays out, and one
         // `repositoryVersionUsable` hands out already passed: neither is
         // judged again. Any other is judged like new content, to wait
         // for a manager on this pass.

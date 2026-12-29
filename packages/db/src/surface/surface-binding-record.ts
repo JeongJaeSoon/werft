@@ -128,7 +128,7 @@ export function isLiveConflict(error: unknown): boolean {
 
 /**
  * Whether a channel's agent account is on, as SQL over `surface_bindings`: as
- * an admin set the channel, or, on a public channel no one set, as the agent's
+ * an owner set the channel, or, on a public channel no one set, as the agent's
  * "every public channel" says. Never where Slack last said another
  * organization shares the channel. A guest's pause is apart from this.
  */

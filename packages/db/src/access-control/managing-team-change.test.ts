@@ -124,7 +124,7 @@ async function world(): Promise<World> {
   const newcomer = await person(db, asking.workspaceId, "member");
   const to = await newTeam(db, admin);
   await joinTeam(db, admin, to, newcomer);
-  // The fixture's own admin team, in no test's way.
+  // The fixture's own additional team, in no test's way.
   await db.delete(agentAdminTeams).where(eq(agentAdminTeams.agentId, agentId));
   return {
     ...asking,
@@ -1031,8 +1031,8 @@ describe("what the change is shown to do, before it", () => {
         (await move(w, {}, { by, teamId })).outcome,
       ];
     };
-    // An admin of the agent who is not in the team, and someone who is no
-    // admin of it but is in the team.
+    // A manager of the agent who is not in the team, and someone who is no
+    // owner of it but is in the team.
     const inside = await toldPerson(db, w, "member", "member");
     expect(await outcomes(inside)).toEqual([
       "team_not_allowed",

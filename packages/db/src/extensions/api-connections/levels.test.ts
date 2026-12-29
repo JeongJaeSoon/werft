@@ -92,7 +92,7 @@ describe("a workspace's and an agent's API connections", () => {
   let db: Database;
   let world: Awaited<ReturnType<typeof claimedAgent>>;
 
-  /** A running session, its agent, another agent and the workspace's admin. */
+  /** A running session, its agent, another agent and the workspace's owner. */
   async function claimedAgent() {
     const gateway = testWorkerGateway(db as never, CATALOG);
     const worker = await claimedSession(

@@ -216,7 +216,7 @@ const INLINE = {
 } as const;
 
 /**
- * What hiding adds to the ⋯ menu of a session's head: an admin hides the
+ * What hiding adds to the ⋯ menu of a session's head: an owner hides the
  * conversation, and whoever began it asks for that.
  */
 export function useSessionHideMenu(sessionId: string): SessionHostMenu & {
@@ -290,7 +290,7 @@ export function SessionHideRequest({
   );
 }
 
-/** In place of a session an admin hid, for whoever could see it. */
+/** In place of a session an owner hid, for whoever could see it. */
 export function HiddenSession({
   sessionId,
   notFound,
@@ -389,7 +389,7 @@ export function TopicHideRequest({ topicId }: { readonly topicId: string }) {
   );
 }
 
-/** Where a topic an admin hid was in a DM. */
+/** Where a topic an owner hid was in a DM. */
 export function HiddenTopicText({
   hidden_at,
   requested_at,

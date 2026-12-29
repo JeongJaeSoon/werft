@@ -1,4 +1,4 @@
-/** Why an admin hides a conversation, as one is chosen. */
+/** Why an owner hides a conversation, as one is chosen. */
 export const CONVERSATION_HIDE_REASON_VALUES = [
   "sensitive",
   "mistake",

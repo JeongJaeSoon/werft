@@ -551,7 +551,7 @@ export async function dropOpenEvent(
 
 /**
  * Takes back every open wait of the sessions and topics, as a person does:
- * an admin hid them, and bringing them back starts none again.
+ * an owner hid them, and bringing them back starts none again.
  */
 export async function cancelWaitsOf(
   tx: Database,

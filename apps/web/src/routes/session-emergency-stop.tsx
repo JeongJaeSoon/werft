@@ -228,7 +228,7 @@ function noticeText(t: Translate, stop: Revocation): string {
 }
 
 /**
- * One session's emergency stop: an admin's item to make it, and what the
+ * One session's emergency stop: an owner's item to make it, and what the
  * session's page says and withholds while it holds.
  */
 export function useSessionEmergencyStop(session: SessionDetail | undefined): {
@@ -361,7 +361,7 @@ export function useSessionEmergencyStop(session: SessionDetail | undefined): {
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
- * An admin's way to a session by its whole id, one they cannot see too: a
+ * An owner's way to a session by its whole id, one they cannot see too: a
  * session they can see opens on its own page, and any other is stopped or
  * lifted here without a word of what it is.
  */

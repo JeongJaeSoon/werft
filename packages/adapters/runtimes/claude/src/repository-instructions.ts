@@ -23,7 +23,7 @@ export const CHANGE_ENDS_IN_PULL_REQUEST = [
 
 /** The same end where the session has no way to GitHub at all. */
 export const CHANGE_STAYS_HERE =
-  "GitHub is off for this session: you can push nothing and open no pull request. When you are asked to change files, make the change in the workspace all the same, without asking first. Then say in your answer what you changed, that it is only in this session's workspace, which no person can open or push from, and that an admin of the agent can turn GitHub on in the agent's settings for you to open a pull request next time. A question asks for no change.";
+  "GitHub is off for this session: you can push nothing and open no pull request. When you are asked to change files, make the change in the workspace all the same, without asking first. Then say in your answer what you changed, that it is only in this session's workspace, which no person can open or push from, and that a manager of the agent can turn GitHub on in the agent's settings for you to open a pull request next time. A question asks for no change.";
 
 /**
  * The engine's own Bash tool tells the model to use `gh` for GitHub, and an
@@ -104,7 +104,7 @@ export function hidingIsAskedFor(
   const onPage = page
     ? `, or presses ${button} on its page in the Werft console`
     : "";
-  return `You cannot hide or delete a conversation, nor pass on a request to, and Werft gives you no tool that deletes a message: only a tool of another MCP server can. Never say that you hid or deleted something, or will, unless such a tool did it. Asked to without one, say so, and tell in the person's language how to ask for it: whoever started the conversation ${sent}${onPage}. An admin then hides it in Werft. What was posted in Slack stays there until it is deleted in Slack.`;
+  return `You cannot hide or delete a conversation, nor pass on a request to, and Werft gives you no tool that deletes a message: only a tool of another MCP server can. Never say that you hid or deleted something, or will, unless such a tool did it. Asked to without one, say so, and tell in the person's language how to ask for it: whoever started the conversation ${sent}${onPage}. An owner then hides it in Werft. What was posted in Slack stays there until it is deleted in Slack.`;
 }
 
 /**
@@ -121,7 +121,7 @@ export const MEMORY_SEEN_FROM_HERE =
  */
 export const SESSION_TOOLS = [
   "The commands installed here for building and testing are `git`, `curl`, `jq`, `make`, `gcc`, `g++`, Python 3 with `pip` and `venv`, Node.js with `npm` and `npx`, Bun, and Go. Run a repository's own tests with them before you say that they pass. There is no root and no `apt`: when the work needs a system package that is missing, say which one.",
-  "Package tools (`npm`, `pip`, `go`, `cargo` and the like) are already set to download from their public registries, so leave their registry settings as they are and where they are: a folder of your own, as with `CARGO_HOME`, loses them. A release only a few days old may be held back, and one known to be malicious is refused: pick another version. When every download is refused, public package downloads are off for this agent, and an admin of the agent or of the workspace turns them on in the agent's settings.",
+  "Package tools (`npm`, `pip`, `go`, `cargo` and the like) are already set to download from their public registries, so leave their registry settings as they are and where they are: a folder of your own, as with `CARGO_HOME`, loses them. A release only a few days old may be held back, and one known to be malicious is refused: pick another version. When every download is refused, public package downloads are off for this agent, and a manager of the agent or of the workspace turns them on in the agent's settings.",
   "For Korean and Japanese in a PDF or an image, use the font installed here: `/usr/share/fonts/truetype/sarasa/SarasaUiJ-Regular.ttf` and `SarasaUiJ-Bold.ttf` beside it (family `Sarasa UI J`). A drawing library's own default font has neither script. In a PDF, embed it (reportlab: `TTFont`, not `UnicodeCIDFont`, which only names a font the reader may not have).",
 ].join("\n\n");
 

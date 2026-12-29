@@ -20,7 +20,7 @@ export function hiddenWorkLineKey(
   return `${SESSION_CLEANUP_NOTICE_KEY_PREFIX}${place.installationId}:${place.surfaceRef}:session_hidden:${place.sessionId}:${noticeId}`;
 }
 
-/** The line: deleted, and the last moment an admin may restore it. */
+/** The line: deleted, and the last moment an owner may restore it. */
 export function hiddenWorkNotice(
   hidden: Pick<HiddenWork, "task" | "purgeAfter">,
 ): SlackNotice {
@@ -31,7 +31,7 @@ export function hiddenWorkNotice(
 }
 
 /**
- * The once-key of the line a thread an admin hid is told: once a hiding, by
+ * The once-key of the line a thread an owner hid is told: once a hiding, by
  * whichever of its agents hears a post first, and once in each code channel
  * its work was moved to, whatever thread there it is asked in. The outbox lets
  * a row of this key alone go to a hidden thread (packages/db
@@ -68,7 +68,7 @@ type ThreadPost = {
 };
 
 /**
- * A post in a hidden thread, told of it: true when it is one. Where an admin
+ * A post in a hidden thread, told of it: true when it is one. Where an owner
  * hid it, a person is asked to write in a new thread, without why, and a bot
  * hears nothing; the cleanup's is `tellHiddenWork`.
  */

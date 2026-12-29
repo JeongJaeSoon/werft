@@ -149,7 +149,7 @@ export async function enqueueSharedChannelNotices(
 }
 
 /**
- * Tells the agent's admins what a share stopped in the channel: its routines,
+ * Tells the agent's managers what a share stopped in the channel: its routines,
  * and the connected tools and files they had turned on there.
  */
 export async function enqueueSharedChannelAdminNotices(

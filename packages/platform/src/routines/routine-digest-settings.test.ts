@@ -29,7 +29,7 @@ const user = (id: string, role: WorkspaceRole) =>
 const admin = user(ADMIN, "admin");
 const agentAdmin = user(AGENT_ADMIN, "member");
 const member = user(READER, "member");
-// A key an admin made, holding every scope an admin has.
+// A key an owner made, holding every scope an owner has.
 const adminKey = callerFor(
   {
     kind: "api_key",
