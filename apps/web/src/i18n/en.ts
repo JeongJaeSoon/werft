@@ -363,7 +363,7 @@ export const slackEn = {
   "slack.judgments.reason.rate_limited":
     "Over the hourly cap of an earlier version",
   "slack.judgments.reason.input_too_large": "Input too large",
-  "slack.judgments.reason.no_active_release": "No current settings",
+  "slack.judgments.reason.no_active_settings": "No current settings",
   "slack.judgments.reason.model_unavailable": "Model unavailable",
   "slack.judgments.reason.timed_out": "Timed out",
   "slack.judgments.reason.unreachable": "Model unreachable",

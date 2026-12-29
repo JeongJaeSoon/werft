@@ -17,7 +17,6 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   session_cost_limit_usd: [0, -5, Number.POSITIVE_INFINITY, "abc", 1_000_001],
   session_token_limit: [-1, 1.5, "lots", past],
   workspace_enforce: ["strict", ""],
-  max_turn_seconds: [0, 1.5, 7 * 24 * 60 * 60 + 1, "3600"],
   provider_max_retries: [-1, 1.5, 11, "2"],
   worker_idle_sec: [59, 7201, 90.5, "1800", null],
   session_archive_after_days: [1, 29, 45.5, 3651, -30, "180"],
@@ -47,10 +46,7 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   queue_slot_hold_sec: [-1, 1.5, 86_401, "120"],
   warm_seats: [-1, 1.5, 101, "2", null],
   queue_long_turn_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "300"],
-  queue_long_session_sec: [0, 1.5, 86_401, "1800"],
   turn_yield_enabled: ["true", 1, 0, null],
-  turn_yield_after_sec: [59, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
-  conversation_cells: [1, 8.5, 1025, "8"],
   task_proposal_open_sec: [59, 1.5, 30 * 24 * 60 * 60 + 1, "86400"],
   task_proposals_closed_per_pass: [0, 1.5, 10_001, "50"],
   // The proxy's own parser refused each: no port, a port past 65535, a
@@ -66,11 +62,8 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   ],
   // The env parsers took any positive integer; the top ends are new.
   event_replay_batch_bytes: [0, 1.5, 16 * 1024 * 1024 + 1, "1048576", null],
-  trace_content_mode: ["partial", "", "FULL", null],
-  trace_content_bytes: [0, -1, 1.5, 1024 * 1024 + 1, "32768"],
   trace_ingest_request_bytes: [0, 1.5, 64 * 1024 * 1024 + 1, "4194304"],
   trace_ingest_bytes_per_minute: [0, 1.5, 1024 ** 3 + 1, "33554432"],
-  trace_bytes_per_trace: [0, 1.5, 1024 ** 3 + 1, "20971520"],
   // The slack role's parser had no top end; the API's took 0 to 3650.
   slack_input_hold_sec: [0, -1, 1.5, 86_401, "3600", null],
   slack_task_reply_wait_sec: [-1, 0.5, 3601, "30", null],
@@ -96,7 +89,6 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   session_cost_limit_usd: [0.5, 1_000_000],
   session_token_limit: [0, 500_000],
   workspace_enforce: ["warn", "fail", "off"],
-  max_turn_seconds: [1, 7 * 24 * 60 * 60],
   provider_max_retries: [0, 10],
   worker_idle_sec: [60, 1800, 7200],
   session_archive_after_days: [0, 30, 3650],
@@ -125,10 +117,7 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   queue_slot_hold_sec: [0, 300, 86_400],
   warm_seats: [0, 2, 100],
   queue_long_turn_sec: [1, 300, 7 * 24 * 60 * 60],
-  queue_long_session_sec: [1, 1800, 86_400],
   turn_yield_enabled: [true, false],
-  turn_yield_after_sec: [60, 1800, 7 * 24 * 60 * 60],
-  conversation_cells: [2, 8, 1024],
   task_proposal_open_sec: [60, 86_400, 30 * 24 * 60 * 60],
   task_proposals_closed_per_pass: [1, 50, 10_000],
   packages_redirect_hosts: [
@@ -136,11 +125,8 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
     ["objects.githubusercontent.com:443", "[fd00::5]:9000", "10.0.0.5:9000"],
   ],
   event_replay_batch_bytes: [1, 1024 * 1024, 16 * 1024 * 1024],
-  trace_content_mode: ["full", "metadata"],
-  trace_content_bytes: [1, 32_768, 1024 * 1024],
   trace_ingest_request_bytes: [1, 4 * 1024 * 1024, 64 * 1024 * 1024],
   trace_ingest_bytes_per_minute: [1, 32 * 1024 * 1024, 1024 ** 3],
-  trace_bytes_per_trace: [1, 20 * 1024 * 1024, 1024 ** 3],
   slack_input_hold_sec: [1, 3600, 86_400],
   slack_task_reply_wait_sec: [0, 30, 3600],
   packages_min_release_age_days: [0, 7, 3650],
@@ -214,8 +200,15 @@ test("a change naming the removed queued-input or buffer key is refused, with an
   ).toBe(true);
 });
 
-test("a change naming the removed long-share or timed-park key is refused, with any value", () => {
+test("a change naming a removed key is refused, with a value it used to take", () => {
   for (const change of [
+    { max_turn_seconds: 3600 },
+    { queue_long_session_sec: 1800 },
+    { turn_yield_after_sec: 1800 },
+    { conversation_cells: 8 },
+    { trace_content_mode: "metadata" },
+    { trace_content_bytes: 32_768 },
+    { trace_bytes_per_trace: 1024, pending_request_ttl_sec: 3600 },
     { queue_long_share_percent: 70 },
     { queue_long_share_percent: 1 },
     { timed_park_enabled: true },
@@ -239,7 +232,6 @@ test("each key that was once an env variable names it", () => {
     ["session_cost_limit_usd", "SESSION_COST_LIMIT_USD"],
     ["session_token_limit", "SESSION_TOKEN_LIMIT"],
     ["workspace_enforce", "WORKSPACE_ENFORCE"],
-    ["max_turn_seconds", "MAX_TURN_SECONDS"],
     ["provider_max_retries", "PROVIDER_MAX_RETRIES"],
     ["worker_idle_sec", "WORKER_IDLE_TIMEOUT_SEC"],
     ["session_archive_after_days", "SESSION_ARCHIVE_AFTER_DAYS"],
@@ -251,14 +243,6 @@ test("each key that was once an env variable names it", () => {
     ["workspace_gc_min_age_sec", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
     ["slack_close_links", "SLACK_ROLE_CLOSE_LINKS"],
     ["packages_redirect_hosts", "EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],
-    ["event_replay_batch_bytes", "SSE_REPLAY_MAX_BYTES"],
-    ["trace_content_mode", "TRACE_CONTENT_MODE"],
-    ["trace_content_bytes", "TRACE_CONTENT_MAX_BYTES"],
-    ["trace_ingest_request_bytes", "TRACE_INGEST_MAX_REQUEST_BYTES"],
-    ["trace_ingest_bytes_per_minute", "TRACE_INGEST_MAX_BYTES_PER_MIN"],
-    ["trace_bytes_per_trace", "TRACE_MAX_BYTES_PER_TRACE"],
-    ["slack_input_hold_sec", "SLACK_ROLE_INPUT_HOLD_SEC"],
-    ["slack_task_reply_wait_sec", "SLACK_ROLE_TASK_REPLY_WAIT_SEC"],
     ["packages_min_release_age_days", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
   ]);
 });

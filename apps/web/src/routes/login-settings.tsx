@@ -30,7 +30,6 @@ import {
   SettingRow,
   SettingsSection,
   Skeleton,
-  Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
@@ -297,7 +296,6 @@ const LIFETIME_KINDS = [
   "web_session_max_days",
   "personal_key_max_days",
   "agent_key_max_days",
-  "workspace_key_max_days",
 ] as const;
 type LifetimeKind = (typeof LIFETIME_KINDS)[number];
 
@@ -305,11 +303,7 @@ const KIND_NAME = {
   web_session_max_days: "credentialLifetimes.kind.web_session_max_days",
   personal_key_max_days: "credentialLifetimes.kind.personal_key_max_days",
   agent_key_max_days: "credentialLifetimes.kind.agent_key_max_days",
-  workspace_key_max_days: "credentialLifetimes.kind.workspace_key_max_days",
 } as const satisfies Record<LifetimeKind, MessageKey>;
-
-/** The key that calls the admin API on no person's behalf always ends. */
-const ALWAYS_ENDS: LifetimeKind = "workspace_key_max_days";
 
 /**
  * How long a sign-in and each kind of API key may live at most, and the
@@ -596,23 +590,17 @@ export function CredentialLifetimeSettings() {
             </FieldDescription>
           </Field>
         )}
-        {kind === ALWAYS_ENDS ? (
-          <Text variant="meta">
-            {t("credentialLifetimes.field.alwaysEnds")}
-          </Text>
-        ) : (
-          <Field orientation="horizontal">
-            <Checkbox
-              id={noMaximumId}
-              checked={noMaximum}
-              onCheckedChange={(on) => setNoMaximum(on === true)}
-            />
-            <FieldLabel htmlFor={noMaximumId} className="font-normal">
-              {t("credentialLifetimes.noMaximum")}
-            </FieldLabel>
-          </Field>
-        )}
-        {noMaximum && kind !== ALWAYS_ENDS ? (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={noMaximumId}
+            checked={noMaximum}
+            onCheckedChange={(on) => setNoMaximum(on === true)}
+          />
+          <FieldLabel htmlFor={noMaximumId} className="font-normal">
+            {t("credentialLifetimes.noMaximum")}
+          </FieldLabel>
+        </Field>
+        {noMaximum ? (
           <Alert variant="amber">
             <AlertDescription>
               {t(

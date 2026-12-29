@@ -18,7 +18,7 @@ export const REASON_LABEL = {
   concurrency_limited: "slack.judgments.reason.concurrency_limited",
   rate_limited: "slack.judgments.reason.rate_limited",
   input_too_large: "slack.judgments.reason.input_too_large",
-  no_active_release: "slack.judgments.reason.no_active_release",
+  no_active_settings: "slack.judgments.reason.no_active_settings",
   model_unavailable: "slack.judgments.reason.model_unavailable",
   timed_out: "slack.judgments.reason.timed_out",
   unreachable: "slack.judgments.reason.unreachable",

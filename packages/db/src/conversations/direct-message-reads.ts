@@ -34,6 +34,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
+import { readReason } from "../schema-shared.ts";
 import {
   filesOfInputs,
   fromSessions,
@@ -299,7 +300,7 @@ type WebInputRow = {
   slack_channel_id: string | null;
   slack_ts: string | null;
   slack_mirror: ConversationInputSlackMirror;
-  not_started_reason: Exclude<DmNotStartedReason, "can_start"> | null;
+  not_started_reason: string | null;
 };
 
 type TopicTurnRow = TurnRow & {
@@ -557,7 +558,9 @@ export async function placedMessages(
         not_started:
           turns.length > 0 || web.not_started_reason === null
             ? null
-            : { reason: web.not_started_reason },
+            : {
+                reason: readReason<DmNotStartedReason>(web.not_started_reason),
+              },
         turns: turns.map((row) => turnOf(row, answers, reads)),
       },
     });

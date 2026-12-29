@@ -66,7 +66,7 @@ const MOVE_REFUSED: Readonly<Record<string, MessageKey>> = {
   message_unreadable: "dm.talk.move.unreadable",
   dm_off: "dm.talk.move.off",
   agent_budget_zero: "dm.talk.move.budgetZero",
-  no_active_release: "dm.talk.move.noSettings",
+  no_active_settings: "dm.talk.move.noSettings",
 };
 
 /** The threads of the reader's own talk with the agent, as its column lists them. */

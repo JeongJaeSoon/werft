@@ -65,6 +65,8 @@ const CASES: Record<Command, readonly Case[]> = {
     [["--nope"], 1, unknownOption("--nope")],
     [["restore", "--reason"], 1, missingValue("--reason")],
     [["nope"], 1, null],
+    // Removed, and must not read as done.
+    [["revoke", "s"], 1, null],
   ],
   "login-recovery": [
     [[], 2, null],
@@ -122,78 +124,6 @@ describe("a command's refusal of its arguments, as an operator sees it", () => {
       );
     }, 60_000);
   }
-
-  // A chart, a Compose file or a script of an earlier release may still call
-  // one: it must fail, and name what to do instead.
-  test.each<[string, string[], string[], number, string]>([
-    [
-      "admin close-session",
-      MAIN_ADMIN,
-      ["close-session", "s"],
-      2,
-      "/terminate",
-    ],
-    ["grants revoke", [cli("grants")], ["revoke", "s"], 1, "revocation"],
-    ["agents-without-budget", [cli("agents-without-budget")], [], 2, "budgets"],
-    ["budget-unknown", [cli("budget-unknown")], ["list"], 2, "a day after"],
-    [
-      "conversation-records",
-      [cli("conversation-records")],
-      ["delete", "--conversation", "c"],
-      2,
-      "Nothing was deleted",
-    ],
-    [
-      "conversation-runtime-tokens",
-      [cli("conversation-runtime-tokens")],
-      ["list"],
-      2,
-      "/v1/conversation-runtime-tokens",
-    ],
-    ["conversation-turn", [cli("conversation-turn")], [], 2, "Slack"],
-    [
-      "private-channel-sessions",
-      [cli("private-channel-sessions")],
-      ["apply"],
-      2,
-      "on its own",
-    ],
-    [
-      "slack-app",
-      [cli("slack-app")],
-      ["create", "--kind", "link", "--replace-uncertain"],
-      2,
-      "> Slack > Werft app",
-    ],
-    [
-      "slack-inbound-payloads",
-      [cli("slack-inbound-payloads")],
-      [],
-      2,
-      "nothing to run instead",
-    ],
-    ["slack-install", [cli("slack-install")], ["register"], 2, "Slack page"],
-    [
-      "slack-interaction-sign",
-      [cli("slack-interaction-sign")],
-      [],
-      2,
-      "press the button in Slack",
-    ],
-    ["slack-notice", [cli("slack-notice")], ["show"], 2, "notice/rollout"],
-  ])(
-    "the removed %s fails and says what to do instead",
-    async (_name, entry, argv, exit, instead) => {
-      const seen = await run(entry, argv);
-      expect({ exit: seen.exit, stdout: seen.stdout }).toEqual({
-        exit,
-        stdout: "",
-      });
-      expect(seen.stderr).toStartWith("This server command was removed. ");
-      expect(seen.stderr).toContain(instead);
-    },
-    60_000,
-  );
 
   // Thrown, so the runtime prints its source line and stack around it: only
   // the exit code and the message line hold still.

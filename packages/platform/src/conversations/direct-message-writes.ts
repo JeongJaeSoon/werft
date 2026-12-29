@@ -77,8 +77,9 @@ function notStarted(
           : "agent_paused";
       case "rollout_off":
         return "rollout_not_on";
-      case "dm_off":
       case "no_active_release":
+        return "no_active_settings";
+      case "dm_off":
       case "connection_unavailable":
       case "too_long":
         return turn.outcome;

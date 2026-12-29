@@ -104,7 +104,6 @@ export const agentSettingsColumns = {
   settingsRepositories: agentGitHubSettings.repositories,
   settingsFeatures: agentGitHubSettings.features,
   settingsActionsAllow: agentGitHubSettings.actionsAllow,
-  settingsStartRepositoryId: agentGitHubSettings.startRepositoryId,
   settingsPushAttached: agentGitHubSettings.pushAttached,
   settingsRevision: agentGitHubSettings.revision,
   settingsUpdatedBy: agentGitHubSettings.updatedBy,
@@ -126,7 +125,6 @@ export function agentGitHubSettingsRowOf(row: {
   settingsRepositories: unknown;
   settingsFeatures: unknown;
   settingsActionsAllow: unknown;
-  settingsStartRepositoryId: string | null;
   settingsPushAttached: string | null;
   settingsRevision: number | null;
   settingsUpdatedBy: string | null;
@@ -136,7 +134,6 @@ export function agentGitHubSettingsRowOf(row: {
     repositories: row.settingsRepositories,
     features: row.settingsFeatures,
     actionsAllow: row.settingsActionsAllow,
-    startRepositoryId: row.settingsStartRepositoryId,
     pushAttached: row.settingsPushAttached,
     revision: row.settingsRevision,
     updatedBy: row.settingsUpdatedBy,
@@ -333,7 +330,6 @@ export async function agentGitHubSettingsOf(
       repositories: agentGitHubSettings.repositories,
       features: agentGitHubSettings.features,
       actionsAllow: agentGitHubSettings.actionsAllow,
-      startRepositoryId: agentGitHubSettings.startRepositoryId,
       pushAttached: agentGitHubSettings.pushAttached,
       revision: agentGitHubSettings.revision,
       updatedBy: agentGitHubSettings.updatedBy,

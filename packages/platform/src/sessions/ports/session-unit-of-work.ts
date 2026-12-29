@@ -182,7 +182,7 @@ export type AcceptSessionInput = {
   accountAskId?: string;
   // The pinned agent is paused or archived, or the release never approved:
   // only a replay of an earlier acceptance goes through.
-  notRunnableReason?: "agent_inactive" | "release_unapproved";
+  notRunnableReason?: "agent_inactive" | "settings_unapproved";
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
@@ -268,7 +268,7 @@ export type AcceptSessionResult =
        */
       reason:
         | "agent_inactive"
-        | "release_unapproved"
+        | "settings_unapproved"
         | "workspace_stopped"
         | "agent_budget_zero";
     }

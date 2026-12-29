@@ -92,6 +92,7 @@ import {
   surfaceBindings,
   workspaces,
 } from "../schema.ts";
+import { storedReason } from "../schema-shared.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
@@ -100,6 +101,7 @@ import { type AgentLaterWork, stopForDeletion } from "./agent-deletion.ts";
 import {
   agentOf,
   audienceTeams,
+  draftOf,
   emergencyStopperName,
   managingTeamName,
 } from "./agent-row.ts";
@@ -109,7 +111,11 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
-import { agentReleaseColumns, type ReleaseRow } from "./live-columns.ts";
+import {
+  agentColumns,
+  agentReleaseColumns,
+  type ReleaseRow,
+} from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
@@ -280,7 +286,7 @@ async function detailOf(
 ): Promise<AgentRecord | null> {
   const [row] = await db
     .select({
-      agent: agents,
+      agent: agentColumns,
       teamName: managingTeamName,
       audienceTeams,
       stopperName: emergencyStopperName,
@@ -327,14 +333,7 @@ async function detailOf(
       "unreadable" in release ? [release.unreadable] : [],
     ),
     behavior_revision: agent.behaviorRevision,
-    draft:
-      agent.draftVersionId === null || agent.draftConnectionId === null
-        ? null
-        : {
-            version_id: agent.draftVersionId,
-            connection_id: agent.draftConnectionId,
-            failure: agent.draftFailure,
-          },
+    draft: draftOf(agent),
   };
 }
 
@@ -501,7 +500,7 @@ export function createPostgresAgentStore(
       const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
       const rows = await db
         .select({
-          agent: agents,
+          agent: agentColumns,
           teamName: managingTeamName,
           audienceTeams,
           stopperName: emergencyStopperName,
@@ -589,7 +588,7 @@ export function createPostgresAgentStore(
       if (who.keyAgentId !== null && keyAgentId === null) return [];
       const rows = await db
         .select({
-          agent: agents,
+          agent: agentColumns,
           teamName: managingTeamName,
           audienceTeams,
           stopperName: emergencyStopperName,
@@ -1207,7 +1206,7 @@ export function createPostgresAgentStore(
     async recordDraftFailure(input) {
       const failed = await db
         .update(agents)
-        .set({ draftFailure: input.failure, updatedAt: DB_NOW })
+        .set({ draftFailure: storedReason(input.failure), updatedAt: DB_NOW })
         .where(
           and(
             eq(agents.id, input.agentId),
@@ -1318,11 +1317,11 @@ export function createPostgresAgentStore(
         }
         if (!inserted) return { outcome: "exists", release: stored };
         const receiptId = await writeReceipt(tx, input.principal, {
-          operation: "create_agent_release",
+          operation: "save_agent_settings",
           workspaceId: input.workspaceId,
           agentId: release.agent_id,
           result: {
-            release_id: release.id,
+            settings_id: release.id,
             reason: input.reason ?? null,
             ...(await githubChange(
               tx,
@@ -1467,8 +1466,8 @@ export function createPostgresAgentStore(
           workspaceId: input.workspaceId,
           agentId: agent.id,
           result: {
-            release_id: input.releaseId,
-            previous_release_id: agent.activeReleaseId,
+            settings_id: input.releaseId,
+            previous_settings_id: agent.activeReleaseId,
             activation_revision: swapped.revision,
             reason: input.reason ?? null,
             ...(await githubChange(tx, input.releaseId, agent.activeReleaseId)),

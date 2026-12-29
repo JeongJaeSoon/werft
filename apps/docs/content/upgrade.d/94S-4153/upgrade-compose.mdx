@@ -1,0 +1,41 @@
+#### 쓰지 않는 이름과 설정을 API에서 지우는 릴리스
+
+앞선 판에서 이미 없앤 기능의 이름, 필드, 설정을 API에서 지운다. **Werft API를 직접 부르는 프로그램이 있으면 올리기 전에 아래 표를 보고 고친다.** 콘솔과 Slack만 쓰면 할 일이 없다. `api`와 `web`을 따로 올리는 설치는 `api`를 먼저 올리고, 올린 뒤 열어 둔 콘솔을 새로 고친다.
+
+이름이 바뀐 것이다.
+
+| 어디 | 옛 이름 | 새 이름 |
+| --- | --- | --- |
+| Slack 대화 스위치의 주소 | `/v1/agents/{id}/slack/notice`, `/v1/agents/{id}/slack/notice/rollout` | `/v1/agents/{id}/slack/conversation`, `/v1/agents/{id}/slack/conversation/rollout` |
+| 오류 코드 | `RELEASE_SPEC_UNAVAILABLE` | `AGENT_SETTINGS_UNAVAILABLE` |
+| 오류의 `details.reason_code` | `release_unreadable`, `release_unapproved`, `release_repository_outside` | `settings_unreadable`, `settings_unapproved`, `settings_repository_outside` |
+| 오류의 `details` | `release_id` | `settings_id` |
+| 저장한 설정을 적용하지 못한 까닭(`draft.failure` 등) | `release_refused`, `release_unreadable` | `settings_refused`, `settings_unreadable` |
+| Slack 앱의 `warnings` | `no_active_release`, `release_unavailable` | `no_active_settings`, `settings_unavailable` |
+| Slack 판정과 웹 DM의 까닭 | `no_active_release` | `no_active_settings` |
+| Slack 지침 비교의 까닭 | `no_release` | `no_active_settings` |
+| 에이전트 설정을 저장한 영수증의 `operation` | `create_agent_release` | `save_agent_settings` |
+| 저장과 적용 영수증의 `result` | `release_id`, `previous_release_id` | `settings_id`, `previous_settings_id` |
+| 저장소를 붙이지 못한 까닭 | `allowed_in_newer_release` | `allowed_in_newer_settings` |
+| 세션 이벤트의 `subtype` | `agent_release_changed` | `agent_settings_changed` |
+
+Slack 대화 스위치의 옛 주소는 이 릴리스까지 새 주소와 같은 답을 하고, 다음에 가운데 숫자가 오르는 릴리스에서 사라진다. 나머지 옛 이름은 이 릴리스에서 바로 사라진다.
+
+지운 것이다. 응답에서는 필드가 빠지고, 요청에 넣으면 `400`이다.
+
+| 어디 | 지운 필드나 주소 |
+| --- | --- |
+| 세션의 `agent` | `settings_version_no` |
+| 에이전트 | `auto_model_migration`, `model_migration_failure` |
+| 모델 연결 | `model_successors`, `model_families` |
+| 에이전트의 GitHub 설정 | `start_repository_id` |
+| 자격 증명 수명 | `operator_key_max_days`, `org_admin_key_max_days`, 적용 미리보기의 `operator_without_expiry` |
+| 설치 설정 | `max_turn_seconds`, `queue_long_session_sec`, `turn_yield_after_sec`, `conversation_cells`, `trace_content_mode`, `trace_content_bytes`, `trace_bytes_per_trace` |
+| 워크스페이스의 GitHub 설정 | `pull_request`, `pull_request_revision` |
+| 없앤 주소(이제 `404`) | `/v1/agents/{id}/github/pull-request`, `/v1/workspaces/{id}/github-settings/pull-request` |
+
+- 이미 저장한 값은 지우지 않는다. 값이 남아 있어도 그대로 올라가고, 새 판은 그 값을 읽지 않는다.
+- 감사 기록과 영수증은 고치지 않는다. 옛 이름으로 남은 기록은 콘솔, API, 내보내기에서 그대로 읽힌다. 설정을 저장한 기록을 모두 찾으려면 `create_agent_release`와 `save_agent_settings`를 각각 고른다.
+- 무시해도 안전한 옛 환경 변수(`MAX_TURN_SECONDS`, `TRACE_CONTENT_MODE` 등)가 남아 있어도 migrate는 더는 경고하지 않는다. 보안, 데이터, 비용이 달라지는 값(`SESSION_COST_LIMIT_USD`, `STORAGE_LIMIT_BYTES` 등)은 전처럼 무시했다고 migrate의 로그에 적는다. 두 쪽 모두 앞선 판부터 읽지 않는 값이니 지운다.
+- 앞선 릴리스에서 이미 없앤 서버 명령은 대신할 방법을 알려 주던 안내도 사라지고, 부르면 없는 명령으로 실패한다. 스크립트에 남아 있으면 뺀다: `agents-without-budget.ts`, `budget-unknown.ts`, `conversation-records.ts`, `conversation-runtime-tokens.ts`, `conversation-turn.ts`, `private-channel-sessions.ts`, `slack-app.ts`, `slack-inbound-payloads.ts`, `slack-install.ts`, `slack-interaction-sign.ts`, `slack-notice.ts`, `admin.ts close-session`, `grants.ts revoke`.
+- `vPREVIOUS`로 되돌릴 수 있다. 되돌린 뒤에는 이 릴리스에서 설정을 저장한 기록이 에이전트의 GitHub 활동 목록에 보이지 않는다. 감사 기록에는 남는다.

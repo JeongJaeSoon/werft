@@ -299,7 +299,7 @@ DB をバックアップから復元した設置は、先に[復元後にする�
 
 セッションを続ける基準は volume ではなく object store の checkpoint です。volume を失ったセッションを resume すると、scheduler が空の volume を作り、最後にコミットした checkpoint（`checkpoint_revision`・`durability.last_checkpointed_turn_id`）から復元します。
 
-- **失われるもの**: 最後の checkpoint より後の作業、`.gitignore`・`.git/info/exclude` に該当する untracked ファイル（ビルド成果物、依存関係など）、作業ディレクトリ外の状態（tmpfs HOME）。残したいファイルは ignore されないパス（例: `out/`）に置きます。
+- **失われるもの**: 最後の checkpoint より後の作業、`.gitignore`・`.git/info/exclude` に該当する untracked ファイル（ビルド成果物、依存関係など）、untracked のシンボリックリンク、作業ディレクトリ外の状態（tmpfs HOME）。残したいファイルは ignore されないパス（例: `out/`）に置きます。
 - **抜けたパスの通知**: ignore で抜けたパスは `ignored.json`（名前は `20` 件まで、残りは件数）をもとに、スレッド、コンソール、エージェントの次の入力へ知らせます（`AGENTS.md`・`CLAUDE.md` を除く）。
 
 ## 閉じたセッションの workspace からファイルを取り出す [#닫힌-세션의-workspace에서-파일-꺼내기]

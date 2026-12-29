@@ -140,7 +140,7 @@ function workOf(
   const detail = {
     ...workSessionDetail(workSession(one.session?.title ?? "", status)),
     id,
-    agent: { id: AGENT.id, name: AGENT.name, settings_version_no: 1 },
+    agent: { id: AGENT.id, name: AGENT.name },
     pending_request_count: asks.length,
     ...over,
   };

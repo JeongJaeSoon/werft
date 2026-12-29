@@ -97,7 +97,7 @@ export const DM_NOT_STARTED_REASON_VALUES = [
   "agent_paused",
   "dm_off",
   "rollout_not_on",
-  "no_active_release",
+  "no_active_settings",
   "connection_unavailable",
   "too_long",
   "can_start",

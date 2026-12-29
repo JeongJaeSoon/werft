@@ -50,7 +50,6 @@ import {
 import { consoleOriginFrom } from "../api/slack-config.ts";
 import { withJobDatabase } from "../job-database.ts";
 import { readArgs, withUsage } from "./cli-args.ts";
-import { removedCommand } from "./removed-command.ts";
 
 export const ADMIN_USAGE = `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
        bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>`;
@@ -309,14 +308,6 @@ export async function runAdmin(
   env: NodeJS.ProcessEnv = process.env,
   withDatabase: typeof withJobDatabase = withJobDatabase,
 ): Promise<number> {
-  if (argv[0] === "close-session") {
-    printError(
-      removedCommand(
-        "The session goes on. A workspace owner ends it with Owner stop in the console's session list, or POST /v1/workspace/sessions/{session_id}/terminate. One the owner cannot see is stopped with POST /v1/workspace/sessions/{session_id}/execution-revocation.",
-      ),
-    );
-    return 2;
-  }
   if (argv[0] === "set-primary-owner") {
     return runSetPrimaryOwner(argv, env, withDatabase);
   }

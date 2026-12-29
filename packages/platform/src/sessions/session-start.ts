@@ -270,7 +270,7 @@ export function sessionStart(
         ? await deps.releases.notRunnableReason(actor.ownerId, release)
         : null;
       const notRunnableReason =
-        preview && judged === "release_unapproved" ? null : judged;
+        preview && judged === "settings_unapproved" ? null : judged;
       const hidden = await requirePermitted(
         authorization,
         actor,

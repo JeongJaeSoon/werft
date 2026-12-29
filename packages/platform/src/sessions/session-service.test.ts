@@ -377,20 +377,20 @@ const ROWS: Row[] = [
       "AGENT_NOT_RUNNABLE",
       "This agent is paused or archived and starts no new session",
       409,
-      { reason_code: "agent_inactive", agent_id: AGENT, release_id: "rel-1" },
+      { reason_code: "agent_inactive", agent_id: AGENT, settings_id: "rel-1" },
     ),
   ],
   [
     "create",
-    { outcome: "not_runnable", reason: "release_unapproved" },
+    { outcome: "not_runnable", reason: "settings_unapproved" },
     error(
       "AGENT_NOT_RUNNABLE",
       "This agent is not published yet; publish it before starting a session",
       409,
       {
-        reason_code: "release_unapproved",
+        reason_code: "settings_unapproved",
         agent_id: AGENT,
-        release_id: "rel-1",
+        settings_id: "rel-1",
       },
     ),
   ],
@@ -400,7 +400,7 @@ const ROWS: Row[] = [
     error("AGENT_NOT_RUNNABLE", WORKSPACE_STOPPED_WORDS, 409, {
       reason_code: "workspace_stopped",
       agent_id: AGENT,
-      release_id: "rel-1",
+      settings_id: "rel-1",
     }),
   ],
   ["create", { outcome: "source_deleted" }, SOURCE_DELETED],

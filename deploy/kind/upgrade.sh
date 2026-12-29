@@ -1081,24 +1081,12 @@ step upgrade
 snapshot_pods before-upgrade
 [ "$(marker api)" = unset ] || fail "the marker is on the api before the upgrade"
 # Values an installation of an earlier chart may carry: a codexSandbox block,
-# gone with the Codex engine. provider installer is refused before anything
-# changes, the fix named in the message; done as it says (provider: disabled),
-# the upgrade below goes through with the rest of that block left in.
+# which this chart does not read. The upgrade goes through with it left in.
 jq '. + {codexSandbox: {enabled: true, provider: "installer", installer: {kubeletDir: "/var/lib/kubelet", nodeSelector: {}, tolerations: []}}}' \
-  "$work/release-values.json" >"$work/codex-installer-values.json"
-if helm upgrade "$RELEASE" "$root/deploy/helm/werft" --namespace "$NAMESPACE" \
-  -f "$work/codex-installer-values.json" --wait --timeout 10m >"$work/codex-refused.log" 2>&1; then
-  fail "an upgrade with codexSandbox.provider installer went through"
-fi
-cat "$work/codex-refused.log"
-grep -qF 'codexSandbox.provider installer is removed with the Codex engine: delete codexSandbox from the values, or set codexSandbox.provider: disabled, then upgrade' "$work/codex-refused.log" ||
-  fail "the upgrade with codexSandbox.provider installer was not refused with the fix"
-[ "$(helm status "$RELEASE" --namespace "$NAMESPACE" -o json | jq .version)" = "$base" ] ||
-  fail "the refused upgrade left a revision"
-jq '.codexSandbox.provider = "disabled"' "$work/codex-installer-values.json" >"$work/codex-disabled-values.json"
+  "$work/release-values.json" >"$work/codex-values.json"
 # shellcheck disable=SC2086
 helm upgrade "$RELEASE" "$root/deploy/helm/werft" --namespace "$NAMESPACE" \
-  -f "$work/codex-disabled-values.json" \
+  -f "$work/codex-values.json" \
   --set api.extraEnv.WERFT_UPGRADE_TEST=1 \
   --set scheduler.extraEnv.WERFT_UPGRADE_TEST=1 \
   --set reconciler.extraEnv.WERFT_UPGRADE_TEST=1 \

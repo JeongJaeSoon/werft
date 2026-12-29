@@ -94,7 +94,7 @@ import {
   turns,
   workspaces,
 } from "../schema.ts";
-import { bytea, sqlList } from "../schema-shared.ts";
+import { bytea, sqlList, storedReason } from "../schema-shared.ts";
 
 // The conversation layer's scope objects. A channel holds one context every
 // agent in it shares; an agent holds one main conversation per channel and
@@ -948,7 +948,7 @@ export const conversationInputs = pgTable(
     ),
     check(
       "conversation_inputs_not_started_reason_check",
-      sql`${table.notStartedReason} IS NULL OR (${table.clientMessageId} IS NOT NULL AND ${table.notStartedReason} IN (${sql.raw(sqlList(DM_NOT_STARTED_REASON_VALUES.filter((reason) => reason !== "can_start")))}))`,
+      sql`${table.notStartedReason} IS NULL OR (${table.clientMessageId} IS NOT NULL AND ${table.notStartedReason} IN (${sql.raw(sqlList(DM_NOT_STARTED_REASON_VALUES.filter((reason) => reason !== "can_start").map(storedReason)))}))`,
     ),
     foreignKey({
       name: "conversation_inputs_conversation_turn_fk",

@@ -101,6 +101,7 @@ import {
   bytea,
   retireColumns,
   sqlList,
+  storedReason,
   textArrayLiteral,
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -1013,7 +1014,7 @@ export const conversationJudgments = pgTable(
       "conversation_judgments_verdict_check",
       sql`CASE ${table.outcome}
         WHEN 'judged' THEN ${table.decision} IN (${sql.raw(sqlList(M1_DECISION_VALUES))}) AND (${table.reason} IN (${sql.raw(sqlList(M1_MODEL_REASON_VALUES))}) OR (${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_TARGET_REASON_VALUES))})))
-        WHEN 'not_called' THEN ${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_NOT_CALLED_REASON_VALUES))})
+        WHEN 'not_called' THEN ${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_NOT_CALLED_REASON_VALUES.map(storedReason)))})
         WHEN 'failed' THEN ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_FAILED_REASON_VALUES))}) AND (${table.decision} = 'quiet' OR (${table.decision} = 'speak' AND ${table.reason} = 'malformed' AND ${table.grade} IN ('m1', 'm1_engaged')))
         WHEN 'voided' THEN ${table.decision} IS NULL AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_VOIDED_REASON_VALUES))})
         ELSE ${table.outcome} IS NULL AND ${table.decision} IS NULL AND ${table.reason} IS NULL

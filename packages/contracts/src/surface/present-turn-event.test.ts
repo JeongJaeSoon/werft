@@ -966,7 +966,7 @@ describe("presentTurnEvent", () => {
   test("a session pinned to its agent's new release says its settings changed, without the release ids", () => {
     const moved = {
       type: "system",
-      subtype: "agent_release_changed",
+      subtype: "agent_settings_changed",
       from: "sha256:earlier",
       to: "sha256:active",
     };
@@ -998,9 +998,9 @@ describe("presentTurnEvent", () => {
     expect(
       presentTurnEvent({
         event: "system",
-        data: { type: "system", subtype: "agent_release_changed" },
+        data: { type: "system", subtype: "agent_settings_changed" },
       }),
-    ).toMatchObject({ summary: [{ text: "agent_release_changed" }] });
+    ).toMatchObject({ summary: [{ text: "agent_settings_changed" }] });
   });
 
   test("a launch moved off a retracted worker image names both images", () => {

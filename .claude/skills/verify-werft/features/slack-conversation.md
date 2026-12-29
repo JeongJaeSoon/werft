@@ -87,8 +87,8 @@ ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$MAIN\",\"mode\":
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$SPK\",\"mode\":\"on\",\"listen\":\"free\",\"m1_judgments_per_hour\":60}" | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$OFFC\",\"mode\":\"on\",\"listen\":\"off\"}" | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" '{"channel_id":null,"mode":"on"}' | tail -1     # DM binding
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"on"}' | head -1
+ap_web POST "/v1/agents/$AID/slack/conversation/rollout" '{"rollout":"shadow"}' | head -1
+ap_web POST "/v1/agents/$AID/slack/conversation/rollout" '{"rollout":"on"}' | head -1
 ap_web PUT "/v1/agents/$AID/slack/proactive" '{"enabled":true}' | head -1
 a0_sql "select result->>'before' b, result->>'after' a, result->>'by' by from receipts where operation='set_conversation_rollout' order by created_at"
 for i in $(seq 1 30); do [ "$(a0_val "select count(*) from slack_outbox where kind in ('welcome','channel_notice') and status='sent'")" = 3 ] && break; sleep 1; done
@@ -291,7 +291,7 @@ a0_event "$AID" mention "$MAIN" $((S + 28)) "" 'GATE-SPEC {"id":"z1-10b","steps"
 a0_settle; sleep 5
 a0_sql "select p.slack_thread_ts, t.state, q.state as queue_state from conversation_turns t join conversation_topics p on p.id=t.topic_id left join conversation_turn_queue q on q.turn_id=t.id where p.slack_thread_ts in ('$(z1_ts $((S + 27)))','$(z1_ts $((S + 28)))')"
 ap_as owner
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1
+ap_web POST "/v1/agents/$AID/slack/conversation/rollout" '{"rollout":"shadow"}' | head -1
 sleep 15
 a0_sql "select result->>'before' b, result->>'after' a, result->>'reason' reason, result->>'cancelled_turns' cancelled, result->>'buffered_dropped' dropped, result->>'untold_threads' untold from receipts where operation='set_conversation_rollout' and result->>'after'='shadow' order by created_at desc limit 1"
 a0_sql "select q.state, q.outcome from conversation_turn_queue q join conversation_turns t on t.id=q.turn_id join conversation_topics p on p.id=t.topic_id where p.slack_thread_ts in ('$(z1_ts $((S + 27)))','$(z1_ts $((S + 28)))')"

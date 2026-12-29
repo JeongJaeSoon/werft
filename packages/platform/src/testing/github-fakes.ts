@@ -8,7 +8,6 @@ export function releasePolicy(
   return {
     source: "release",
     settings,
-    startRepositoryId: null,
     agentSettingsRevision: null,
     currentRepositories: null,
     startActionsAllow: null,
@@ -21,7 +20,6 @@ export function releasePolicy(
 export function agentPolicy(
   settings: EffectiveGitHubPolicy["settings"],
   options: {
-    startRepositoryId?: string | null;
     revision?: number;
     pushAttached?: EffectiveGitHubPolicy["pushAttached"];
   } = {},
@@ -29,7 +27,6 @@ export function agentPolicy(
   return {
     source: "agent",
     settings,
-    startRepositoryId: options.startRepositoryId ?? null,
     agentSettingsRevision: options.revision ?? 1,
     currentRepositories: null,
     startActionsAllow: null,

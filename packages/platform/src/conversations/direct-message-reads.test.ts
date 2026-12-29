@@ -864,7 +864,7 @@ describe("a web message no turn answered", () => {
       [{ rollout: "shadow", release: null }, "rollout_not_on"],
       [{ rollout: "off" }, "rollout_not_on"],
       [{ rollout: null }, "agent_deleted"],
-      [{ release: null }, "no_active_release"],
+      [{ release: null }, "no_active_settings"],
       [{ release: { connection: "gone" } }, "connection_unavailable"],
       [
         { release: { connection: CONNECTION, model: 7 } },
@@ -916,7 +916,7 @@ describe("a web message no turn answered", () => {
       [{ status: "paused" }, "agent_paused"],
       [{ dmEnabled: false }, "dm_off"],
       [{ rollout: "shadow" }, "rollout_not_on"],
-      [{ release: null }, "no_active_release"],
+      [{ release: null }, "no_active_settings"],
       [{ release: { connection: "gone" } }, "connection_unavailable"],
     ];
     for (const [state, reason] of cases) {

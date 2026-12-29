@@ -6,7 +6,6 @@ import { printError } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { readArgs, withUsage, writtenReason } from "./cli-args.ts";
 import { runParsedDatabaseCommand } from "./database-command.ts";
-import { removedCommand } from "./removed-command.ts";
 
 // Lifts a revocation an operator made with this command's earlier `revoke`,
 // or one from before who revoked was kept: the API refuses an owner's restore
@@ -18,13 +17,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type GrantsCommand = { sessionId: string; reason: string };
 
 export function parseGrantsCommand(argv: string[]): GrantsCommand {
-  if (argv[0] === "revoke") {
-    throw new Error(
-      removedCommand(
-        "The session goes on. A workspace owner stops it with POST /v1/workspace/sessions/{session_id}/execution-revocation.",
-      ),
-    );
-  }
   const parsed = readArgs(
     argv,
     { reason: { type: "string" } },

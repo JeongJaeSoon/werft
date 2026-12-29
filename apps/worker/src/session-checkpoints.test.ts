@@ -2959,6 +2959,48 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     expect(existsSync(join(workspace, "node_modules"))).toBe(false);
   });
 
+  // The publisher reads untracked files back by descriptor, which needs procfs.
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "brings the other files back without the untracked links, and names those",
+    async () => {
+      await writeFile(join(scratch, "outside.txt"), "outside\n");
+      await writeFile(join(workspace, "plain.txt"), "kept\n");
+      await symlink("plain.txt", join(workspace, "inside-link"));
+      await symlink(
+        join(scratch, "outside.txt"),
+        join(workspace, "outside-link"),
+      );
+      const from = await published();
+      expect(from.manifest.workspace.untracked.map(({ path }) => path)).toEqual(
+        ["plain.txt"],
+      );
+      await replaceWorkspaceWithLeftovers();
+      const h = restoring(from);
+
+      const plan = await h.port.restorePlan(
+        await claimOf(h.gateway),
+        neverStopped(),
+      );
+
+      if (plan.mode !== "resume") throw new Error("expected a resume plan");
+      expect(await readFile(join(workspace, "plain.txt"), "utf8")).toBe(
+        "kept\n",
+      );
+      for (const link of ["inside-link", "outside-link"]) {
+        await expect(lstat(join(workspace, link))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      }
+      expect(plan.unrestored).toEqual({
+        count: 2,
+        paths: ["inside-link", "outside-link"],
+      });
+      expect(await readFile(join(scratch, "outside.txt"), "utf8")).toBe(
+        "outside\n",
+      );
+    },
+  );
+
   test("tells the stash entries the capture left out, read from beside the manifest", async () => {
     const from = await published({ stash: true });
     const stored = await from.objects.get(

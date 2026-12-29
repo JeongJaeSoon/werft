@@ -322,7 +322,7 @@ export function createDmMoves(deps: {
             "AGENT_NOT_RUNNABLE",
             "This agent has no settings in use",
             undefined,
-            { reason_code: "no_active_release" },
+            { reason_code: "no_active_settings" },
           );
         }
         const ask = { ...dm, topicId: standing.topicId, turnId };
