@@ -104,7 +104,10 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "repository_docker_no_recipient",
   "isolation_lowered",
   "worker_image_replaced",
+  // Stored as `agent_release_changed`, which a running server of an earlier
+  // release looks for; readers get `agent_settings_changed`.
   "agent_release_changed",
+  "agent_settings_changed",
   // No longer written; stored sessions still hold it.
   "model_migrated",
   "catalog_mcp_skipped",

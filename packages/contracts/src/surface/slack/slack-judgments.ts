@@ -176,7 +176,7 @@ export const getSlackInstructionsHeadResponseSchema = z.discriminatedUnion(
       .object({
         state: z.literal("unread"),
         reason: z.enum([
-          "no_release",
+          "no_active_settings",
           "no_commit",
           "not_on_github",
           "branch_missing",

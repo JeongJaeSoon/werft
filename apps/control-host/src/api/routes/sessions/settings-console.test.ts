@@ -179,7 +179,6 @@ describe("GET /v1/installation/settings/{kind}", () => {
               billing: "none",
               auth_kind: "api_key",
               models: ["claude-sonnet-5"],
-              model_families: null,
               credential: { source: "stored", last4: null },
               created_at: "2026-11-04T03:00:00.000Z",
               disabled_at: null,

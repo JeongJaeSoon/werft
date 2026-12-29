@@ -7,10 +7,7 @@ import {
   putGitHubUserLinkAppResponseSchema,
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
-import {
-  type GitHubSettingsService,
-  refuseRetiredPullRequestSettings,
-} from "@werft-ai/platform";
+import type { GitHubSettingsService } from "@werft-ai/platform";
 import type { Context } from "hono";
 import {
   type ApiEnvironment,
@@ -45,11 +42,6 @@ export function registerGitHubSettingsRoutes(
     );
     return jsonWithSchema(context, githubSettingsResponseSchema, settings);
   });
-
-  // Retired; 410 until the route is removed.
-  apiRoute(router, "putGitHubPullRequestSettings", async (context) =>
-    refuseRetiredPullRequestSettings(context.get("caller")),
-  );
 
   apiRoute(router, "putGitHubOAuthClientSecret", async (context) => {
     const stored = await service.putOAuthClientSecret(

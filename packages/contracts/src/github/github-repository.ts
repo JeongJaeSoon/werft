@@ -260,8 +260,7 @@ export const githubRepositoryWriteResponseSchema = z
 
 export const AGENT_GITHUB_REPOSITORIES_UNAVAILABLE_VALUES = [
   ...GITHUB_REPOSITORIES_UNAVAILABLE_VALUES,
-  "no_active_release",
-  // The active release's ceiling lists its repositories: pick among
+  // The workspace's ceiling lists its repositories: pick among
   // `options.repositories` of GET /v1/agents/{id}/github instead.
   "ceiling_listed",
 ] as const;

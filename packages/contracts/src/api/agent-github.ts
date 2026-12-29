@@ -63,11 +63,6 @@ export const agentGitHubResponseSchema = z.object({
     )
     .optional(),
   /**
-   * Always null. Kept so a console from before, which sends it back on a
-   * save, still loads; it goes with the column.
-   */
-  start_repository_id: z.string().nullable(),
-  /**
    * Whether a push to an attached repository needs a person: the row's
    * value, `allow` for a row saved before the column and while the agent has
    * no row (nobody chose to be asked).
@@ -134,11 +129,6 @@ export const putAgentGitHubSettingsRequestSchema = z
     /** `settings_revision` as read; null when the agent had no row. */
     expected_revision: z.number().int().nullable(),
     settings: agentGitHubSettingsInputSchema,
-    /**
-     * Read by nothing. The console sends null so an API from before, which
-     * requires the field, still saves; it goes with the column.
-     */
-    start_repository_id: z.string().min(1).max(128).nullable().optional(),
     /**
      * Left out: a first save takes the active release's value (`allow`
      * without one), a later one keeps the row's value. A caller from before

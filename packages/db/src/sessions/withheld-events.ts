@@ -117,9 +117,22 @@ export function eventShown(
   payload: SessionEventPayload,
   { withheld, titleDeleted }: { withheld: boolean; titleDeleted: boolean },
 ): SessionEventPayload {
-  const told = startFailureEventShown(payload);
+  const told = settingsChangeShown(startFailureEventShown(payload));
   if (withheld) return withheldEventPayload(told);
   return titleDeleted ? withoutTitle(told) : told;
+}
+
+/** A change of the agent's settings under the name readers know it by. */
+function settingsChangeShown(
+  payload: SessionEventPayload,
+): SessionEventPayload {
+  return payload.event === "system" &&
+    payload.data.subtype === "agent_release_changed"
+    ? {
+        event: "system",
+        data: { ...payload.data, subtype: "agent_settings_changed" },
+      }
+    : payload;
 }
 
 /** A status event without the title a withheld one would show. */

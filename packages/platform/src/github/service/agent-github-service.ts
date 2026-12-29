@@ -431,7 +431,6 @@ export function createAgentGitHubService(deps: {
         github,
         settings_revision: agentRow?.revision ?? null,
         selected_repositories: selected,
-        start_repository_id: null,
         // As the gate reads it for a new session: no row, or one from before
         // the column, allows; the retired `ask` or approval switch, or a value
         // this image cannot read, shows as `deny`.

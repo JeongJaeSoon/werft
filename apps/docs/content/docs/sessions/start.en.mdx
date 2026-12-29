@@ -55,7 +55,7 @@ Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 | `title` | No | Session title (derived from the first `message` if omitted) |
 | `preview` | No | Set `true` to start a pre-publish preview session (web login only) |
 
-Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.settings_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 RELEASE_SPEC_UNAVAILABLE`.
+Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.settings_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 AGENT_SETTINGS_UNAVAILABLE`.
 
 ## Start without a repository [#without-repository]
 
@@ -224,7 +224,7 @@ Errors arrive in the shape below. Retry with the same `Idempotency-Key` and body
 | 403 `GITHUB_REFUSED` | `repository_id` outside agent's allowed list or workspace ceiling (`reason_code: repository_not_allowed`) |
 | 404 | Unknown or unpublished agent, or caller lacks access to the agent |
 | 409 `IDEMPOTENCY_CONFLICT` | Same `Idempotency-Key` sent with a different body |
-| 409 `RELEASE_SPEC_UNAVAILABLE` | Connection the agent uses is disabled or model removed from connection |
+| 409 `AGENT_SETTINGS_UNAVAILABLE` | Connection the agent uses is disabled or model removed from connection |
 | 413 | Message exceeds 32,768 bytes (`STORAGE_LIMIT_EXCEEDED` if the storage space is exceeded) |
 | 422 `UNSUPPORTED_CAPABILITY` | Repository not in catalog, model not offered by connection, or runtime missing from worker image |
 

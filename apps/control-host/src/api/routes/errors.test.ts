@@ -62,7 +62,7 @@ describe("a start on a release this build cannot read", () => {
     expect(error).toBeInstanceOf(ApiHttpError);
     expect(error).toMatchObject({
       status: 409,
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       retryable: false,
       retryAfterSeconds: undefined,
     });
@@ -91,7 +91,6 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   CREDENTIAL_UNBOUND: 409,
   CURSOR_EXPIRED: 400,
   DECISION_MODEL_REQUIRED: 409,
-  ENDPOINT_RETIRED: 410,
   FORBIDDEN: 403,
   GITHUB_APP_CONFLICT: 409,
   GITHUB_LINK_NOT_CONFIGURED: 409,
@@ -127,7 +126,7 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   PUSH_SOURCE_MISSING: 409,
   RATE_LIMITED: 429,
   RECOVERY_REQUIRED: 409,
-  RELEASE_SPEC_UNAVAILABLE: 409,
+  AGENT_SETTINGS_UNAVAILABLE: 409,
   REQUEST_EXPIRED: 409,
   REQUEST_STALE: 409,
   REVISION_CONFLICT: 409,
@@ -231,7 +230,7 @@ const bodyOf = (
 
 describe("the answer to each service error code, pinned byte for byte", () => {
   test("the table names every code once", () => {
-    expect(Object.keys(STATUS_TODAY)).toHaveLength(95);
+    expect(Object.keys(STATUS_TODAY)).toHaveLength(94);
   });
 
   test.each(Object.entries(STATUS_TODAY))(

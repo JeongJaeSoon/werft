@@ -54,7 +54,7 @@ const number = (
 
 /**
  * Every setting on the page by the name its messages go under. `env` is the
- * variable it was read from before; none for a key born in the console.
+ * variable it was read from before, where migrate still names it as ignored.
  */
 export const LIMITS = {
   wait: {
@@ -168,12 +168,10 @@ export const LIMITS = {
   },
   inputHold: {
     key: "slack_input_hold_sec",
-    env: "SLACK_ROLE_INPUT_HOLD_SEC",
     rule: number("seconds", 1, DAY),
   },
   replyWait: {
     key: "slack_task_reply_wait_sec",
-    env: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
     rule: number("seconds", 0, 3600),
   },
   channelKind: {
@@ -191,17 +189,14 @@ export const LIMITS = {
   },
   replayBytes: {
     key: "event_replay_batch_bytes",
-    env: "SSE_REPLAY_MAX_BYTES",
     rule: number("bytes", 1, 16 * MB),
   },
   ingestRequestBytes: {
     key: "trace_ingest_request_bytes",
-    env: "TRACE_INGEST_MAX_REQUEST_BYTES",
     rule: number("bytes", 1, 64 * MB),
   },
   ingestMinuteBytes: {
     key: "trace_ingest_bytes_per_minute",
-    env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
     rule: number("bytes", 1, 1024 * MB),
   },
 } as const satisfies Record<

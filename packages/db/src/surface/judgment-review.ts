@@ -22,6 +22,7 @@ import {
   judgmentChannelTallies,
   surfaceBindings,
 } from "../schema.ts";
+import { readReason, storedReason } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 type ProposalColumns = {
@@ -31,13 +32,13 @@ type ProposalColumns = {
   unanswered: boolean;
 };
 
-// A voided record has no result to show: its decision went with the message it
-// read.
-const resultReason = (
-  reason: JudgmentRecordReason | null,
-): reason is JudgmentReason =>
-  reason !== null &&
-  (JUDGMENT_REASON_VALUES as readonly string[]).includes(reason);
+// Null for a voided record, which has no result to show: its decision went with
+// the message it read.
+function resultReason(stored: string | null): JudgmentReason | null {
+  if (stored === null) return null;
+  const reason = readReason<JudgmentRecordReason>(stored);
+  return JUDGMENT_REASON_VALUES.find((value) => value === reason) ?? null;
+}
 
 // The channel of conversation `c`, and the hourly cap of its newest live
 // binding to the agent, the one the cap itself reads.
@@ -97,7 +98,7 @@ export function createPostgresJudgmentReviewStore(
     async tallies(input) {
       const counted = rowsOf<
         Omit<JudgmentTallyRow, "reason" | "decision"> & {
-          reason: JudgmentRecordReason | null;
+          reason: string | null;
           decision: JudgmentTallyRow["decision"] | null;
         }
       >(
@@ -110,12 +111,13 @@ export function createPostgresJudgmentReviewStore(
             GROUP BY conversation_id, reason, decision
           ) j JOIN conversations c ON c.id = j.conversation_id`),
       );
-      return counted.flatMap(({ reason, decision, ...row }) =>
+      return counted.flatMap(({ reason: stored, decision, ...row }) => {
+        const reason = resultReason(stored);
         // A judged record always has both (conversation_judgments_verdict_check).
-        resultReason(reason) && decision !== null
+        return reason !== null && decision !== null
           ? [{ ...row, reason, decision, count: Number(row.count) }]
-          : [],
-      );
+          : [];
+      });
     },
 
     async recent(input) {
@@ -157,7 +159,7 @@ export function createPostgresJudgmentReviewStore(
             judged(input),
             input.reason === undefined
               ? undefined
-              : eq(conversationJudgments.reason, input.reason),
+              : sql`${conversationJudgments.reason} = ${storedReason(input.reason)}`,
             input.answer === undefined
               ? undefined
               : eq(conversationJudgments.answer, input.answer),
@@ -170,11 +172,12 @@ export function createPostgresJudgmentReviewStore(
         .limit(input.limit);
       const items: JudgmentReviewItem[] = [];
       for (const row of rows) {
+        const reason = resultReason(row.reason);
         if (
           row.outcome === null ||
           row.outcome === "voided" ||
           row.decision === null ||
-          !resultReason(row.reason) ||
+          reason === null ||
           row.judgedAt === null
         ) {
           continue;
@@ -187,7 +190,7 @@ export function createPostgresJudgmentReviewStore(
           ts: row.ts,
           outcome: row.outcome,
           decision: row.decision,
-          reason: row.reason,
+          reason,
           answer: row.answer,
           answeredWithLater: row.answeredWithLater,
           proposal: row.proposal && {

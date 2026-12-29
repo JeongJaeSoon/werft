@@ -130,10 +130,18 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     // The agent's own settings: the target is the agent.
     create_agent: ON_AGENT,
     update_agent: ON_AGENT,
+    save_agent_settings: { ...ON_AGENT, releases: ["settings_id"] },
     create_agent_release: { ...ON_AGENT, releases: ["release_id"] },
+    // `release_id` and `previous_release_id` on receipts from before the
+    // rename.
     activate_agent: {
       ...ON_AGENT,
-      releases: ["release_id", "previous_release_id"],
+      releases: [
+        "settings_id",
+        "previous_settings_id",
+        "release_id",
+        "previous_release_id",
+      ],
     },
     delete_agent: ON_AGENT,
     set_agent_managing_team: ON_AGENT,

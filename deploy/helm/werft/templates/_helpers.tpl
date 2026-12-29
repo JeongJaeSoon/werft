@@ -50,34 +50,6 @@ kubernetes backend refuses a bare tag, and so does this chart for every image.
 {{- include "ap.imageRef" (dict "root" .root "label" (printf "images.%s" .name) "image" (index .root.Values.images .name)) -}}
 {{- end -}}
 
-{{/*
-Fails on codexSandbox values that still ask for the Codex seccomp profile: the
-chart installs it no more, and a silent render would drop the installer
-without a word. provider: disabled, the earlier default, and the rest of that
-block are taken, so values copied from an earlier chart still render. The keys
-an earlier chart already refused are checked first: beside them only deleting
-the whole block helps, so each message's advice is enough on its own.
-*/}}
-{{- define "ap.removedCodexSandboxValues" -}}
-{{- $sandbox := .Values.codexSandbox -}}
-{{- $gone := "is removed with the Codex engine: delete codexSandbox from the values, then upgrade" -}}
-{{- $fix := "is removed with the Codex engine: delete codexSandbox from the values, or set codexSandbox.provider: disabled, then upgrade" -}}
-{{- if $sandbox -}}
-{{- if not (kindIs "map" $sandbox) -}}
-{{- fail (printf "codexSandbox %s" $gone) -}}
-{{- end -}}
-{{- if hasKey $sandbox "localhostProfile" -}}
-{{- fail (printf "codexSandbox.localhostProfile %s" $gone) -}}
-{{- end -}}
-{{- if and (kindIs "map" $sandbox.installer) (hasKey $sandbox.installer "enabled") -}}
-{{- fail (printf "codexSandbox.installer.enabled %s" $gone) -}}
-{{- end -}}
-{{- if and (hasKey $sandbox "provider") (ne (toString $sandbox.provider) "disabled") -}}
-{{- fail (printf "codexSandbox.provider %s %s" (toString $sandbox.provider) $fix) -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-
 {{- define "ap.imageRef" -}}
 {{- $image := .image -}}
 {{- $repository := required (printf "%s.repository is required" .label) $image.repository -}}
@@ -591,11 +563,12 @@ docker sessions' namespace while docker is on.
 
 {{/*
 The settings the console keeps (INSTALLATION_CONFIG in packages/contracts),
-by the env names earlier releases read. No role reads them now: the migrate
-Job only names one still set as ignored.
+by the env names earlier releases read, where ignoring one would change
+security, data or cost. No role reads them now: the migrate Job only names
+one still set as ignored.
 */}}
 {{- define "ap.carriedSettingNames" -}}
-PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS SSE_REPLAY_MAX_BYTES TRACE_CONTENT_MODE TRACE_CONTENT_MAX_BYTES TRACE_INGEST_MAX_REQUEST_BYTES TRACE_INGEST_MAX_BYTES_PER_MIN TRACE_MAX_BYTES_PER_TRACE SLACK_ROLE_INPUT_HOLD_SEC SLACK_ROLE_TASK_REPLY_WAIT_SEC PACKAGES_MIN_RELEASE_AGE_DAYS
+PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS PACKAGES_MIN_RELEASE_AGE_DAYS
 {{- end -}}
 
 {{/* config.limits as a role reads them: the carried settings left out. */}}
@@ -611,13 +584,12 @@ PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN
 
 {{/*
 The carried settings where earlier releases took them from, in the order
-the reading role's env let win: for the worker limits and the workspace
+the reading role's env let win: for the provider retries and the workspace
 TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the
 workspace GC age the same and then worker.workspace.gcMinAgeSec, for the
 worker idle time the same and then worker.idleTimeoutSeconds, for the
-Slack link closing and reply wait the slack role's (slack.extraEnv, then
-config.limits), for the Slack input hold the same and then
-slack.inputHoldSec, for the reconciler dry run reconciler.extraEnv alone,
+Slack link closing the slack role's (slack.extraEnv, then
+config.limits), for the reconciler dry run reconciler.extraEnv alone,
 for the rest the api's (api.extraEnv, then config.limits, then
 api.workspaceEnforce), and for the archive settings
 sessionArchive.afterDays and dryRun alone, and the checkpoint GC dry run
@@ -640,12 +612,7 @@ it takes a 0 for unset and lets a later source win.
 {{- if and (hasKey $worker "idleTimeoutSeconds") (not (kindIs "invalid" $worker.idleTimeoutSeconds)) }}
 {{- $idleSources = append $idleSources (dict "WORKER_IDLE_TIMEOUT_SEC" $worker.idleTimeoutSeconds) -}}
 {{- end }}
-{{- $slackValues := .Values.slack | default dict -}}
-{{- $slackSources := list ($slackValues.extraEnv | default dict) (.Values.config.limits | default dict) -}}
-{{- $inputHoldSources := $slackSources -}}
-{{- if and (hasKey $slackValues "inputHoldSec") (not (kindIs "invalid" $slackValues.inputHoldSec)) }}
-{{- $inputHoldSources = append $inputHoldSources (dict "SLACK_ROLE_INPUT_HOLD_SEC" $slackValues.inputHoldSec) -}}
-{{- end }}
+{{- $slackSources := list ((.Values.slack | default dict).extraEnv | default dict) (.Values.config.limits | default dict) -}}
 {{- $reconcilerSources := list ((.Values.reconciler | default dict).extraEnv | default dict) -}}
 {{- $checkpointGc := dict -}}
 {{- $checkpointGcValues := .Values.checkpointGc | default dict -}}
@@ -667,7 +634,7 @@ it takes a 0 for unset and lets a later source win.
 {{- $sources = $gcAgeSources }}
 {{- else if eq $name "WORKER_IDLE_TIMEOUT_SEC" }}
 {{- $sources = $idleSources }}
-{{- else if or $ttl (has $name (list "MAX_TURN_SECONDS" "PROVIDER_MAX_RETRIES")) }}
+{{- else if or $ttl (eq $name "PROVIDER_MAX_RETRIES") }}
 {{- $sources = $schedulerSources }}
 {{- else if hasPrefix "SESSION_ARCHIVE_" $name }}
 {{- $sources = list $archive }}
@@ -675,9 +642,7 @@ it takes a 0 for unset and lets a later source win.
 {{- $sources = list $checkpointGc }}
 {{- else if eq $name "RECONCILER_DRY_RUN" }}
 {{- $sources = $reconcilerSources }}
-{{- else if eq $name "SLACK_ROLE_INPUT_HOLD_SEC" }}
-{{- $sources = $inputHoldSources }}
-{{- else if has $name (list "SLACK_ROLE_CLOSE_LINKS" "SLACK_ROLE_TASK_REPLY_WAIT_SEC") }}
+{{- else if eq $name "SLACK_ROLE_CLOSE_LINKS" }}
 {{- $sources = $slackSources }}
 {{- end }}
 {{- $found := false }}
@@ -768,10 +733,10 @@ the api offer a level no worker runs under.
 {{- end -}}
 
 {{/*
-Fails on the values that handed the api model and MCP keys by environment or
-Secrets Manager, or a bootstrap token: the api reads them nowhere now, and a
-silent render would leave a connection without its key, or an operator
-waiting on a token that no longer opens anything.
+Fails on the values that handed the api model and MCP keys by environment, or
+a bootstrap token: the api reads them nowhere now, and a silent render would
+leave a connection without its key, or an operator waiting on a token that no
+longer opens anything.
 */}}
 {{- define "ap.removedCredentialValues" -}}
 {{- if hasKey .Values.secrets "catalogEnv" -}}
@@ -779,9 +744,6 @@ waiting on a token that no longer opens anything.
 {{- end -}}
 {{- if hasKey .Values.secrets "bootstrapToken" -}}
 {{- fail "secrets.bootstrapToken is removed: the first owner comes from a one-time link the admin bootstrap-owner command writes to a file in the api pod (bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>); delete secrets.bootstrapToken, and BOOTSTRAP_TOKEN from the Secret" -}}
-{{- end -}}
-{{- if hasKey .Values.config.aws "secretsManagerEndpointUrl" -}}
-{{- fail "config.aws.secretsManagerEndpointUrl is removed: the api reads no credential from Secrets Manager; delete it" -}}
 {{- end -}}
 {{- end -}}
 
@@ -833,7 +795,6 @@ image by them, so all three render this one definition and cannot disagree.
 {{- else -}}
 {{- $current := .Values.images.worker.runtime -}}
 {{- $previous := .Values.images.workerPrevious -}}
-{{- include "ap.noCodexSingleImages" . -}}
 {{- if and $previous.digest (not $previous.runtime) -}}
 {{- fail "images.workerPrevious.runtime is required with images.workerPrevious.digest: set the runtime images.yml recorded for it" -}}
 {{- end -}}
@@ -860,25 +821,6 @@ image by them, so all three render this one definition and cannot disagree.
 {{- end -}}
 
 {{/*
-Fails on every Codex runtime of images.worker and images.workerPrevious at
-once, each with its own fix: the checks after it stop at the first.
-*/}}
-{{- define "ap.noCodexSingleImages" -}}
-{{- $current := .Values.images.worker.runtime -}}
-{{- $previous := .Values.images.workerPrevious -}}
-{{- $codex := list -}}
-{{- if and (kindIs "map" $current) (eq (toString $current.engine) "codex") -}}
-{{- $codex = append $codex "images.worker.runtime.engine is codex, which no control host installs any more: set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
-{{- end -}}
-{{- if and (kindIs "map" $previous.runtime) (eq (toString $previous.runtime.engine) "codex") -}}
-{{- $codex = append $codex "images.workerPrevious.runtime.engine is codex, which no control host installs any more: set images.workerPrevious to a Claude image, repository, digest and runtime together, or empty it (digest: \"\", runtime: null); where an earlier values file set images.workerPrevious.runtime, pass images.workerPrevious.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
-{{- end -}}
-{{- if $codex -}}
-{{- fail (join ". " $codex) -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 images.workers as the WORKER_IMAGES JSON, newest first. Order, release times
 and how many images of one engine are checked where the list is read: every
 reader fails to start, and the upgrade check before it, on a list the
@@ -889,7 +831,6 @@ scheduler would refuse.
 {{- if not (kindIs "slice" $workers) -}}
 {{- fail "images.workers must be a list of {repository, digest, runtime, releasedAt, retracted?}" -}}
 {{- end -}}
-{{- include "ap.noCodexWorkers" $workers -}}
 {{- with .Values.images -}}
 {{- if or .worker.digest .worker.runtime .workerPrevious.digest .workerPrevious.runtime -}}
 {{- fail "images.workers replaces images.worker and images.workerPrevious: leave their digest and runtime empty, or set images.workers: [] to deploy images.worker alone (a packaged chart lists its images in images.workers)" -}}
@@ -956,22 +897,6 @@ scheduler would refuse.
 {{- toJson $entries -}}
 {{- end -}}
 
-{{/*
-Fails on every Codex entry of images.workers at once, retracted or not: one
-fix for all of them, where the entry checks would stop at the first.
-*/}}
-{{- define "ap.noCodexWorkers" -}}
-{{- $codex := list -}}
-{{- range $index, $entry := . -}}
-{{- if and (kindIs "map" $entry) (kindIs "map" $entry.runtime) (eq (toString $entry.runtime.engine) "codex") -}}
-{{- $codex = append $codex (printf "images.workers[%d]" $index) -}}
-{{- end -}}
-{{- end -}}
-{{- if $codex -}}
-{{- fail (printf "images.workers lists Codex images, which no control host installs any more (%s): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files/release-images.json" (join ", " $codex)) -}}
-{{- end -}}
-{{- end -}}
-
 {{/* The same rules as parseImageRuntime, which every reader starts with. */}}
 {{- define "ap.checkRuntime" -}}
 {{- $name := .name -}}
@@ -984,9 +909,6 @@ fix for all of them, where the entry checks would stop at the first.
 {{- if not (and (kindIs "string" $value) $value) -}}
 {{- fail (printf "%s.%s must be a non-empty string: set the runtime images.yml recorded" $name $key) -}}
 {{- end -}}
-{{- end -}}
-{{- if eq (toString (index $runtime "engine")) "codex" -}}
-{{- fail (printf "%s.engine is codex, which no control host installs any more" $name) -}}
 {{- end -}}
 {{- /* The engines with a checkpoint codec (the codecs package registers each). */ -}}
 {{- $engines := list "claude" -}}
@@ -1061,7 +983,6 @@ is not retracted, and nothing when there is none.
 */}}
 {{- define "ap.conversationRuntimeImage" -}}
 {{- if .Values.images.workers -}}
-{{- include "ap.noCodexWorkers" .Values.images.workers -}}
 {{- $image := "" -}}
 {{- range $index, $entry := .Values.images.workers -}}
 {{- if and (not $image) (kindIs "map" $entry) (kindIs "map" $entry.runtime) (eq $entry.runtime.engine "claude") (not (eq $entry.retracted true)) -}}
@@ -1070,7 +991,6 @@ is not retracted, and nothing when there is none.
 {{- end -}}
 {{- $image -}}
 {{- else -}}
-{{- include "ap.noCodexSingleImages" . -}}
 {{- $runtime := .Values.images.worker.runtime -}}
 {{- if or (not $runtime) (eq (toString $runtime.engine) "claude") -}}
 {{- include "ap.image" (dict "root" . "name" "worker") -}}

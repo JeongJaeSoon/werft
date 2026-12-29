@@ -74,7 +74,6 @@ export type ApiKeyKind = "personal" | "agent" | "operator";
 const lifetimeColumn = {
   personal: loginSettings.personalKeyMaxDays,
   agent: loginSettings.agentKeyMaxDays,
-  operator: loginSettings.operatorKeyMaxDays,
 };
 
 /**
@@ -85,7 +84,7 @@ const lifetimeColumn = {
  */
 export async function apiKeyLifetime(
   db: Database,
-  kind: ApiKeyKind,
+  kind: keyof typeof lifetimeColumn,
 ): Promise<{ maxDays: number | null; now: Date }> {
   const [row] = await db
     .select({ maxDays: lifetimeColumn[kind], epochMs: DB_NOW_EPOCH_MS })
