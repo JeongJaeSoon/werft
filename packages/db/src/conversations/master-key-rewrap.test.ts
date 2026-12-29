@@ -174,6 +174,7 @@ describe("sealing the database again under a new master key", () => {
       tables: {
         egress_cas: { rewrapped: 1, alreadyNew: 0, skipped: 0 },
         secret_values: { rewrapped: 3, alreadyNew: 0, skipped: 0 },
+        mcp_token_revocations: { rewrapped: 0, alreadyNew: 0, skipped: 0 },
         conversation_turn_queue: { rewrapped: 1, alreadyNew: 0, skipped: 0 },
       },
       skippedTurnIds: [],
@@ -220,6 +221,7 @@ describe("sealing the database again under a new master key", () => {
     expect(again.tables).toEqual({
       egress_cas: { rewrapped: 0, alreadyNew: 1, skipped: 0 },
       secret_values: { rewrapped: 0, alreadyNew: 3, skipped: 0 },
+      mcp_token_revocations: { rewrapped: 0, alreadyNew: 0, skipped: 0 },
       conversation_turn_queue: { rewrapped: 0, alreadyNew: 1, skipped: 0 },
     });
     expect(again.stopped).toBeNull();

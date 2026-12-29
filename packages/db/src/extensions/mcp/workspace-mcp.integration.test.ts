@@ -33,6 +33,7 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "../../schema.ts";
+import { createPostgresMcpTokenRevocationStore } from "../../secrets/token-revocations.ts";
 import { memberManageAllow } from "../../testing/member-manage-allow.ts";
 import { createPostgresWorkspaceMcpStore } from "./workspace-mcp.ts";
 
@@ -168,15 +169,13 @@ integration("workspace MCP servers on PostgreSQL", () => {
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   let store: WorkspaceMcpStore;
+  const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "workspace_mcp_it" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    store = createPostgresWorkspaceMcpStore(
-      db,
-      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-    );
+    store = createPostgresWorkspaceMcpStore(db, key);
   }, 60_000);
 
   afterAll(async () => {
@@ -1584,7 +1583,10 @@ integration("workspace MCP servers on PostgreSQL", () => {
       serverId: server.id,
     });
     if (result.outcome !== "disconnected") throw new Error(result.outcome);
-    expect(result.revocation).toEqual({
+    const booked = await createPostgresMcpTokenRevocationStore(db, key).claim(
+      result.revocationId ?? "",
+    );
+    expect(booked?.revocation).toEqual({
       oauth: {
         ...PIN,
         client: {

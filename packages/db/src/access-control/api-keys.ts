@@ -48,6 +48,7 @@ import { notDeleted } from "../soft-delete.ts";
 import { apiKeyLifetime } from "./api-key-records.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { lockedHoldsAgent } from "./locked-relations.ts";
+import { signInBlocked } from "./member-blocks.ts";
 import { liveMembership, lockedRole } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
@@ -326,7 +327,13 @@ export function createPostgresWorkspaceKeyStore(
           input.workspaceId,
           input.createdByUserId,
         );
-        if (role === null) return { outcome: "actor_inactive" };
+        if (
+          role === null ||
+          (input.kind === "personal" &&
+            (await signInBlocked(tx, input.createdByUserId)))
+        ) {
+          return { outcome: "actor_inactive" };
+        }
         const [creator] = await tx
           .select({ displayName: users.displayName })
           .from(users)

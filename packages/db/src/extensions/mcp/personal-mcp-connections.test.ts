@@ -23,6 +23,7 @@ import { createPostgresMemberStore } from "../../index.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import { receipts, workspaces } from "../../schema.ts";
+import { createPostgresMcpTokenRevocationStore } from "../../secrets/token-revocations.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import { fixtureTeam } from "../../testing/fixture-team.ts";
 import { allowFor } from "../../testing/member-manage-allow.ts";
@@ -64,6 +65,7 @@ describe("a person's own MCP connections", () => {
     const service = createWorkspaceMcpService({
       authorization: createAuthorizationPolicy(),
       store,
+      tokenRevocations: createPostgresMcpTokenRevocationStore(db, key),
       secretStoreOn: true,
       remote: { http: remote.http, allowsUrl: remote.allowsUrl },
       serverUrlProblem: () => null,

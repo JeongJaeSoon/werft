@@ -205,7 +205,8 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   INVITE_USED: "The invite was already accepted and cannot be used again.",
   INVITE_EXPIRED:
     "The invite was revoked, replaced by a newer one, or has expired. Ask for a new invite.",
-  LAST_OWNER: "The change would leave the workspace with no live owner.",
+  LAST_OWNER:
+    "The change would leave the workspace with no owner who can sign in.",
   LAST_AGENT_MANAGER:
     "The change would leave an agent with no manager: a managing team that nobody active is in or manages. `details.agent_ids`, when present, names the agents. Add a member or a manager to the team first.",
   LAST_TEAM_MANAGER:

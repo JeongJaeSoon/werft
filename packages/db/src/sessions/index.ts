@@ -69,6 +69,7 @@ export { cutRequestTrace } from "./cut-turn-trace.ts";
 export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
 export {
   type DepartedTurnsSurface,
+  holdDepartedSessions,
   stopRequesterTurns,
 } from "./departed-turns.ts";
 export {
