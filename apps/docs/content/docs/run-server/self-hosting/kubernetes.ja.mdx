@@ -460,7 +460,7 @@ chart は次の場合にレンダリングを拒否します。
 - `worker.vm.docker.enabled` が `true` でも `false` でもない（文字列の `"true"` も拒否）。
 - クラスターを読めるのに、その RuntimeClass がない。
 
-無効にするか namespace の名前を変えると、使わなくなった namespace は restricted のラベルに下がり、拒否ルールの下に残ります。このルールはイメージに関係なく `docker` コンテナのある Pod をすべて拒否するので、無効にした後は `worker.vm.docker.image` を空にできます。そこに worker と workspace が残らなくなった後にもう一度アップグレードしても、uninstall の後も、namespace、拒否ルール、binding は残ります。三つとも `helm.sh/resource-policy: keep` が付いているため、Helm は削除しません。すべて消すには、先に namespace を消してからルールを消します。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。
+無効にするか namespace の名前を変えると、使わなくなった namespace は restricted のラベルに下がり、拒否ルールの下に残ります。このルールはイメージに関係なく `docker` コンテナのある Pod をすべて拒否するので、無効にした後は `worker.vm.docker.image` を空にできます。そこに worker と workspace が残らなくなった後にもう一度アップグレードしても、uninstall の後も、namespace、拒否ルール、binding は残ります。三つとも `helm.sh/resource-policy: keep` が付いているため、Helm は削除しません。すべて消すには、先に namespace を消してからルールを消します。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。その間はツールの自動復旧を止め、変えた chart を適用した後に再開します。
 
 #### docker セッションの分離の確認 [#docker-gate]
 
