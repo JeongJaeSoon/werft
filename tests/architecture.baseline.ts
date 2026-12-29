@@ -736,15 +736,4 @@ export const pathFixed: readonly string[] = [
   "apps/control-host/src/cli/session-purge.ts",
   "apps/control-host/src/cli/settings.ts",
   "apps/control-host/src/cli/upgrade-check.ts",
-  // paths of removed commands, which an older chart or script may still run
-  "apps/control-host/src/cli/agents-without-budget.ts",
-  "apps/control-host/src/cli/conversation-records.ts",
-  "apps/control-host/src/cli/conversation-runtime-tokens.ts",
-  "apps/control-host/src/cli/conversation-turn.ts",
-  "apps/control-host/src/cli/private-channel-sessions.ts",
-  "apps/control-host/src/cli/slack-app.ts",
-  "apps/control-host/src/cli/slack-inbound-payloads.ts",
-  "apps/control-host/src/cli/slack-install.ts",
-  "apps/control-host/src/cli/slack-interaction-sign.ts",
-  "apps/control-host/src/cli/slack-notice.ts",
 ];
