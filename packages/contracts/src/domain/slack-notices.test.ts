@@ -63,15 +63,15 @@ describe("slackNoticeFor", () => {
       expect.arrayContaining([
         [
           "ko",
-          "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 다시 켜진 뒤에 다시 말해 주세요",
+          "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 긴급 정지가 풀린 뒤에 다시 말해 주세요",
         ],
         [
           "ja",
-          "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、再開後にもう一度話しかけてください",
+          "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、緊急停止が解除された後にもう一度話しかけてください",
         ],
         [
           "en",
-          "This agent is stopped right now. Contact the agent's manager, and write again once it is back on",
+          "This agent is stopped right now. Contact the agent's manager, and write again once the emergency stop is lifted",
         ],
       ]),
     );

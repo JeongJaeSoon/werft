@@ -1,3 +1,7 @@
+-- The ALTERs and the foreign key would queue writers behind them while they
+-- wait on another session's lock, so that wait ends and the migration is run
+-- again.
+SET lock_timeout = '30s';--> statement-breakpoint
 CREATE TABLE "agent_routine_digests" (
 	"agent_id" uuid PRIMARY KEY NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -11,4 +15,5 @@ CREATE TABLE "agent_routine_digests" (
 --> statement-breakpoint
 ALTER TABLE "routine_runs" ADD COLUMN "continued_by_user_id" uuid;--> statement-breakpoint
 ALTER TABLE "routine_runs" ADD COLUMN "continued_at" timestamp with time zone;--> statement-breakpoint
-ALTER TABLE "agent_routine_digests" ADD CONSTRAINT "agent_routine_digests_agent_fk" FOREIGN KEY ("workspace_id","agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "agent_routine_digests" ADD CONSTRAINT "agent_routine_digests_agent_fk" FOREIGN KEY ("workspace_id","agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+RESET lock_timeout;

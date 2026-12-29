@@ -1,6 +1,6 @@
 #### Release whose look-arounds can have their places chosen later [#볼-곳을-나중에-고르는-둘러보기-릴리스]
 
-A look-around routine made in Slack by naming only a channel starts with no place to look at, and looks from the first run after an admin of the agent picks a channel. There is nothing to do when you upgrade.
+A look-around routine made in Slack by naming only a channel starts with no place to look at, and looks from the first run after a workspace owner or an agent manager picks a channel. There is nothing to do when you upgrade.
 
 - It widens one check (CHECK) on `routines` and one on `task_proposals`. Existing rows are not changed.
 - You can roll back to `vPREVIOUS`. Before you do, pause each look-around routine whose places read "Nothing chosen yet", or pick channels for it. If you leave one on, the earlier release records each of its runs as failed because a place could not be read, and pauses the routine after three in a row. It calls no model.
