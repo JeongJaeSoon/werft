@@ -88,8 +88,16 @@ describe("a write held, then refused, moves nothing and says why beside its butt
     readonly path: string;
     /** Opens what holds the button, and gives it. */
     readonly button: (page: Page) => Promise<Locator> | Locator;
+    /** Of a list to choose from: the choice made, in place of a press. */
+    readonly pick?: string;
   };
   const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
+  const fromLog = async (page: Page) => {
+    await page
+      .getByRole("button", { name: /paste\.example\.com.*허용/ })
+      .click();
+    return page.getByRole("dialog").locator("button[type=submit]");
+  };
   const SCENES: Record<string, Scene> = {
     "a switch far down a long settings screen": {
       path: "/settings/workspace/integrations/github",
@@ -111,6 +119,49 @@ describe("a write held, then refused, moves nothing and says why beside its butt
       path: SESSION,
       button: (page) => page.getByRole("button", { name: "일시 정지" }),
     },
+    "an agent's emergency stop": {
+      path: `/agents/${AGENT}`,
+      button: async (page) => {
+        await page.getByRole("button", { name: "긴급 정지" }).click();
+        const window = page.getByRole("dialog");
+        await window.getByRole("textbox").fill("환불 안내를 멈춥니다");
+        return window.getByRole("button", { name: "긴급 정지" });
+      },
+    },
+    "an agent's name": {
+      path: `/agents/${AGENT}?tab=general`,
+      button: async (page) => {
+        await page.getByRole("button", { name: "이름 변경" }).click();
+        const window = page.getByRole("dialog");
+        await window.getByRole("textbox").fill("환불 도우미");
+        return window.getByRole("button", { name: "저장" });
+      },
+    },
+    "a switch on an agent's general page": {
+      path: `/agents/${AGENT}?tab=general`,
+      button: (page) => page.getByRole("switch", { name: "개인 대화" }),
+    },
+    "an agent's language": {
+      path: `/agents/${AGENT}?tab=instructions`,
+      button: (page) => page.getByRole("combobox", { name: "답변 언어" }),
+      pick: "en",
+    },
+    "a switch in a table of services": {
+      path: `/agents/${AGENT}?tab=mcp`,
+      button: (page) => page.getByRole("switch", { name: "helpdesk 켜기" }),
+    },
+    "an address allowed from an agent's log": {
+      path: `/agents/${AGENT}?tab=network#con-log`,
+      button: fromLog,
+    },
+    "an address allowed from everyone's log": {
+      path: "/settings/workspace/network-access?tab=blocked",
+      button: fromLog,
+    },
+    "an agent's web search": {
+      path: `/agents/${AGENT}?tab=network#con-web`,
+      button: (page) => page.getByRole("switch", { name: /웹 검색/ }),
+    },
     "a form in a window": {
       path: "/members/teams",
       button: async (page) => {
@@ -122,7 +173,7 @@ describe("a write held, then refused, moves nothing and says why beside its butt
     },
   };
 
-  for (const [name, { path, button }] of Object.entries(SCENES))
+  for (const [name, { path, button, pick }] of Object.entries(SCENES))
     for (const width of [1440, 390])
       test(`${name} at ${width}`, async () => {
         const page = await open(linked, path, width);
@@ -135,12 +186,18 @@ describe("a write held, then refused, moves nothing and says why beside its butt
           // After a session has gone to its newest line by itself.
           await pressed.scrollIntoViewIfNeeded();
           const chosen = async () =>
-            (await pressed.getAttribute("aria-checked")) ??
-            (await pressed.getAttribute("aria-pressed"));
+            pick === undefined
+              ? ((await pressed.getAttribute("aria-checked")) ??
+                (await pressed.getAttribute("aria-pressed")))
+              : pressed.inputValue();
           const before = await chosen();
           const moved = await watch(page);
           const write = holdWrite(page);
-          await pressed.click();
+          if (pick === undefined) await pressed.click();
+          else {
+            await pressed.focus();
+            await pressed.selectOption(pick);
+          }
           const route = await await write;
           await page.waitForTimeout(AT_WORK);
           expect(await moved()).toEqual([]);
@@ -236,23 +293,32 @@ describe("what is wrong with one field is said over that field, and moves nothin
   }, 30_000);
 });
 
-test("a button is as wide once it has copied", async () => {
-  const page = await open(linked, `/agents/${AGENT}?tab=settings`, 1440);
-  try {
-    await page
-      .context()
-      .grantPermissions(["clipboard-read", "clipboard-write"]);
-    const copy = page.locator("[data-slot=copy-button]").first();
-    await copy.waitFor();
-    await page.evaluate(() => document.fonts.ready);
-    const before = await copy.boundingBox();
-    await copy.click();
-    await page.locator("[data-slot=copy-button][data-copied]").waitFor();
-    expect(await copy.boundingBox()).toEqual(before);
-  } finally {
-    await page.context().close();
-  }
-}, 30_000);
+for (const [name, path] of [
+  ["in a row of settings", `/agents/${AGENT}?tab=general`],
+  [
+    "whose words change",
+    "/operations/model-calls?call=00000000-0000-4000-8000-001700000006",
+  ],
+] as const)
+  for (const width of [1440, 390])
+    test(`a button ${name} is as wide once it has copied, at ${width}`, async () => {
+      const page = await open(linked, path, width);
+      try {
+        await page
+          .context()
+          .grantPermissions(["clipboard-read", "clipboard-write"]);
+        const copy = page.getByRole("button", { name: /복사$/ }).last();
+        await copy.waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        await copy.scrollIntoViewIfNeeded();
+        const moved = await watch(page);
+        await copy.click();
+        await page.locator("[data-slot=copy-button][data-copied]").waitFor();
+        expect(await moved()).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
 
 test("a window opened leaves the page behind where it was, with scrollbars that take room", async () => {
   const site = await startConsole({

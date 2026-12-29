@@ -246,7 +246,9 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
                   size="sm"
                   label={t("agent.basic.copySlug")}
                   description={t("agents.slug")}
-                  copiedLabel={t("agent.card.copied")}
+                  // Room kept for the longer words would cost the hint a line
+                  // on a phone.
+                  copiedMessage={t("agent.card.copied")}
                   iconClassName="size-3.5"
                   onResult={(ok) => setCopyFailed(!ok)}
                 />

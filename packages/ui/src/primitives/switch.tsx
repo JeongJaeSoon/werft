@@ -45,13 +45,15 @@ export function Switch({
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className="group pointer-events-none flex size-4 items-center justify-center rounded-full bg-card transition-transform duration-[var(--werft-motion-fast)] data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0 motion-reduce:transition-none"
+        className="group pointer-events-none relative flex size-4 items-center justify-center rounded-full bg-card transition-transform duration-[var(--werft-motion-fast)] data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0 motion-reduce:transition-none"
       >
         {busy && (
           <span
             data-slot="switch-spinner"
             aria-hidden="true"
-            className="size-2.5 animate-spin rounded-full border-[1.5px] border-input border-r-transparent group-data-[state=checked]:border-control-checked group-data-[state=checked]:border-r-transparent motion-reduce:animate-none"
+            // Out of the flow: in it, it is the line's baseline, and the
+            // switch drops 2px in a table's cell.
+            className="absolute inset-0 m-auto size-2.5 animate-spin rounded-full border-[1.5px] border-input border-r-transparent group-data-[state=checked]:border-control-checked group-data-[state=checked]:border-r-transparent motion-reduce:animate-none"
           />
         )}
       </SwitchPrimitive.Thumb>
