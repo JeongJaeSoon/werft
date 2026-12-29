@@ -164346,7 +164346,7 @@
           "Workspace settings"
         ],
         "summary": "Masking rules: the workspace's own",
-        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. What the workspace has masked beside the keys and tokens Werft always masks. `repository` is the company's `werft` repository on GitHub with the rules of its `.werft/masking.toml` in use, null while there is none; its `state` is `ok`, `invalid` (the file at the branch's tip cannot be used, for `issues`, and the rules read before it stay in use), `absent` (no such file) or `unreachable` (GitHub answered that it is not there or that the App may not see it, and what was read before stays in use). `revision` moves with every change of either source. `items` are the rules added in the console; one whose name the repository's file has too is `overridden`, and the file's is used.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope.",
+        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. What the workspace has masked beside the keys and tokens Werft always masks. `repository` is the company's `werft` repository on GitHub with the rules of its `.werft/masking.toml` in use, null while there is none; its `state` is `ok`, `invalid` (the file at the branch's tip cannot be used, for `issues`, and the rules read before it stay in use), `absent` (no such file) or `unreachable` (GitHub answered that it is not there or that the App may not see it, and what was read before stays in use). `revision` moves with every change of either source. `items` are the rules added in the console; one whose name the repository's file has too is `overridden`, and the file's is used.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -164522,7 +164522,7 @@
           "Workspace settings"
         ],
         "summary": "Masking rules: add one",
-        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. The rule applies from the next text. `regex` is read as the masking reads it: one it cannot use, or that would hold texts up, is 400 with `details.reason_code` `regex_invalid` and `details.issues`, and one that cannot be used together with the workspace's other rules is 400 `rules_unusable`. With `blocks_push` a push, an uploaded file or a skill holding such a value is refused; without it the value is masked only where people read. Writes a `create_masking_rule` receipt, which names the rule and not its `regex`.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. The rule applies from the next text. `regex` is read as the masking reads it: one it cannot use, or that would hold texts up, is 400 with `details.reason_code` `regex_invalid` and `details.issues`, and one that cannot be used together with the workspace's other rules is 400 `rules_unusable`. With `blocks_push` a push, a skill or the download of a file an agent made is refused while it holds such a value; without it the value is masked only where people read. Writes a `create_masking_rule` receipt, which names the rule and not its `regex`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -164851,7 +164851,7 @@
           "Workspace settings"
         ],
         "summary": "Masking rules: what a rule would mask",
-        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. Tries a rule on the answers and progress notes of the last seven days, of the sessions the caller may see and as they are stored, with what was masked then still masked. `texts` were looked at and `matched` of them match; other sessions are neither counted nor mentioned. `complete` is false when there was no time for all seven days: then every text after `since` was looked at. `hits` are the newest texts that match, cut around the first place; with `blocks_push` only how a value begins is shown. Nothing is stored or logged, the `example` and the answer included.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. Tries a rule on the answers and progress notes of the last seven days, of the sessions the caller may see and as they are stored, with what was masked then still masked. `texts` were looked at and `matched` of them match; other sessions are neither counted nor mentioned. `complete` is false when there was no time for all seven days: then every text after `since` was looked at. `hits` are the newest texts that match, cut around the first place; with `blocks_push` only how a value begins is shown. Nothing is stored or logged, the `example` and the answer included.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -165154,7 +165154,7 @@
           "Workspace settings"
         ],
         "summary": "Masking rules: change one",
-        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. Replaces the whole rule, judged as a new one is, and applies from the next text. Writes an `update_masking_rule` receipt; the same rule again writes none and answers `receipt_id` null.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. Replaces the whole rule, judged as a new one is, and applies from the next text. Writes an `update_masking_rule` receipt; the same rule again writes none and answers `receipt_id` null.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -165607,7 +165607,7 @@
           "Workspace settings"
         ],
         "summary": "Masking rules: delete one",
-        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. From the next text the values are shown again. Writes a `delete_masking_rule` receipt.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. From the next text the values are shown again. Writes a `delete_masking_rule` receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -165965,7 +165965,7 @@
           "Workspace settings"
         ],
         "summary": "Masking rules: delete those of a repository that can't be seen",
-        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. Ends the use of the rules read before from a company repository that is `unreachable` now. GitHub is asked once more first: a repository that can be seen again keeps its rules and has its file read. From the next text the rules are not used, and a rule added in the console under the same name is used again. Once the repository can be seen again, so are the rules in its file. Writes a `delete_masking_rule_file` receipt, which names the repository, the commit and the rules.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403. Ends the use of the rules read before from a company repository that is `unreachable` now. GitHub is asked once more first: a repository that can be seen again keeps its rules and has its file read. From the next text the rules are not used, and a rule added in the console under the same name is used again. Once the repository can be seen again, so are the rules in its file. Writes a `delete_masking_rule_file` receipt, which names the repository, the commit and the rules.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []

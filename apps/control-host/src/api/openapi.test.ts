@@ -89,18 +89,12 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 const SCREEN_PENDING_AUTH =
   "console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
-  "delete /v1/workspace/masking-repository",
-  "delete /v1/workspace/masking-rules/{id}",
-  "get /v1/workspace/masking-rules",
   "get /v1/workspace/sessions",
   "get /v1/agents/{id}/caller-limits",
-  "post /v1/workspace/masking-rules",
-  "post /v1/workspace/masking-rules/preview",
   "post /v1/workspace/sessions/{id}/execution-restore",
   "post /v1/workspace/sessions/{id}/execution-revocation",
   "post /v1/workspace/sessions/{id}/recovery-decisions",
   "put /v1/agents/{id}/caller-limits",
-  "put /v1/workspace/masking-rules/{id}",
   "put /v1/workspace/mcp-servers/{id}/default-install",
   "put /v1/workspace/skills/{name}/default-install",
   "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",

@@ -12,7 +12,9 @@ export type OpenRule = "add" | (string & {}) | null;
 
 /** A link to one of these forms, or back to the list. */
 export type RuleLink = (
-  props: ComponentProps<"a"> & { readonly rule: OpenRule },
+  props: Omit<ComponentProps<"a">, "href" | "target"> & {
+    readonly rule: OpenRule;
+  },
 ) => JSX.Element;
 
 /** A rule to try, with the value it is meant to mask where one is given. */

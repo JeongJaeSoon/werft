@@ -656,6 +656,54 @@ describe("[보안] the workspace's secrets", () => {
   }
 });
 
+describe("[보안] the workspace's masking rules", () => {
+  const RULES = "/v1/workspace/masking-rules";
+  const rule = {
+    id: crypto.randomUUID(),
+    name: "사번",
+    regex: "HB[0-9]{5}",
+    blocks_push: false,
+    revision: 3,
+    overridden: false,
+    updated_by: null,
+    updated_at: "2026-12-27T03:00:00.000Z",
+  };
+  const withRules = {
+    ...routes([]),
+    [`GET ${RULES}`]: () =>
+      json(200, { revision: 7, items: [rule], repository: null }),
+  };
+
+  test("a tab of the owners' page, each form at an address of its own", async () => {
+    const { history } = renderAt(PAGE, withRules);
+    const user = await setupUser();
+    await user.click(await screen.findByRole("tab", { name: "가림 규칙" }));
+    // Adding a secret is the first tab's.
+    expect(screen.queryByRole("button", { name: "비밀 값 추가" })).toBeNull();
+    await user.click(await screen.findByRole("link", { name: "사번" }));
+    expect(history.location.search).toBe(`?tab=rules&rule=${rule.id}`);
+    await screen.findByRole("heading", { name: "규칙 고치기" });
+    history.back();
+    await user.click(await screen.findByRole("link", { name: "규칙 추가" }));
+    await screen.findByRole("heading", { name: "규칙 추가" });
+    await user.click(await screen.findByRole("link", { name: "취소" }));
+    await screen.findByRole("link", { name: "사번" });
+    expect(history.location.search).toBe("?tab=rules");
+    await user.click(screen.getByRole("tab", { name: "비밀 값" }));
+    expect(history.location.search).toBe("");
+  });
+
+  test("a member who opens the address is refused, and no rule is asked for", async () => {
+    const { api } = renderAt(`${PAGE}?tab=rules&rule=${rule.id}`, {
+      ...withRules,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    await screen.findByRole("heading", { name: "비밀 값" });
+    expect(document.body.textContent).not.toContain("가림 규칙");
+    expect(api.calls.map(({ path }) => path)).not.toContain(RULES);
+  });
+});
+
 describe("[보안] the requests that used the workspace's secrets", () => {
   const LOG = `${PAGE}?tab=requests`;
   const seen = requestLine();
