@@ -42,10 +42,10 @@ export function createSlackStartChannels(deps: {
   apps: Pick<SurfaceAppLookup, "findForAgent">;
   secrets: Pick<SecretStore, "get">;
   slack: Pick<SlackBotApi, "channelNamed" | "listChannels">;
-  members: Pick<ChannelMemberCheckable, "cachedMembership">;
+  members: Pick<ChannelMemberCheckable, "cachedMembership" | "forOneRead">;
   logger: Pick<SlackInboxLogger, "warn">;
   now?: () => number;
-}): Pick<SessionStartChannels, "named"> & SearchedStartChannels {
+}): Pick<SessionStartChannels, "named" | "forOneRead"> & SearchedStartChannels {
   const now = deps.now ?? Date.now;
   const kept = new Map<string, { at: number; read: Read }>();
   const reading = new Map<string, Promise<Read>>();
@@ -227,6 +227,7 @@ export function createSlackStartChannels(deps: {
   async function told(
     question: StartChannelQuestion,
     read: Read,
+    members: Pick<ChannelMemberCheckable, "cachedMembership">,
   ): Promise<{ answer: StartChannelAnswer; sure: boolean }> {
     if (read === "unknown") return { answer: UNCONFIRMED, sure: false };
     if (!read.isPrivate) {
@@ -235,7 +236,7 @@ export function createSlackStartChannels(deps: {
     const withheld = { name: null, is_private: true };
     if (question.viewerUserId === null) return { answer: withheld, sure: true };
     // A store that cannot answer hides the name; the read goes on.
-    const membership = await deps.members
+    const membership = await members
       .cachedMembership({
         workspaceId: question.workspaceId,
         agentId: question.agentId,
@@ -248,14 +249,22 @@ export function createSlackStartChannels(deps: {
       : { answer: withheld, sure: membership === "not_member" };
   }
 
-  return {
+  const membersForOneRead = () => deps.members.forOneRead?.() ?? deps.members;
+  const namedBy = (
+    members: Pick<ChannelMemberCheckable, "cachedMembership">,
+  ): Pick<SessionStartChannels, "named"> => ({
     async named(question) {
       // A DM has no channel name; its id starts with D.
       if (question.channelId.startsWith("D")) return null;
       const { workspaceId, agentId, channelId } = question;
       const read = await lookup(workspaceId, agentId, channelId);
-      return (await told(question, read)).answer;
+      return (await told(question, read, members)).answer;
     },
+  });
+
+  return {
+    ...namedBy(deps.members),
+    forOneRead: () => namedBy(membersForOneRead()),
 
     async namedInSearch(viewer, places) {
       const byAgent = new Map<string, Set<string>>();
@@ -274,12 +283,14 @@ export function createSlackStartChannels(deps: {
           ),
         ),
       );
+      const members = membersForOneRead();
       return Promise.all(
         places.map(async (place) => {
           const read = reads.get(place.agentId)?.get(place.channelId);
           const { answer, sure } = await told(
             { ...viewer, ...place },
             read ?? "unknown",
+            members,
           );
           return sure ? answer : UNCONFIRMED;
         }),
