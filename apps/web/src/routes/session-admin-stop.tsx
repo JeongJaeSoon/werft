@@ -28,20 +28,20 @@ import { SessionStopBand } from "./session-stop-band.tsx";
 const REASON_MAX = 1000;
 
 /**
- * An admin's stop at the end of a session's row: for whoever may list every
- * session of the workspace, on a session still open that no admin stopped.
+ * An owner's stop at the end of a session's row: for whoever may list every
+ * session of the workspace, on a session still open that no owner stopped.
  */
 export function AdminStopButton({
   session,
 }: {
   readonly session: SessionSummary;
 }) {
-  const listsAll = useHasPermission("session.admin_list");
+  const listsAll = useHasPermission("session.workspace_list");
   const controls = useCan("sessions:control");
   const permitted = listsAll && controls;
   const open =
     !ENDED_ADMISSION_STATES.includes(session.admission_state) &&
-    !session.admin_termination;
+    !session.termination;
   if (!permitted || !open) return null;
   return <AdminStopDialog session={session} />;
 }
@@ -160,8 +160,8 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
 }
 
 /**
- * A session an admin stopped: what its requester reads, then that it was an
- * admin's stop and when. Not who: the admin's name is not the session's
+ * A session an owner stopped: what its requester reads, then that it was an
+ * owner's stop and when. Not who: the owner's name is not the session's
  * viewers' to see. The way on is a new session with the same agent.
  */
 export function AdminStopNotice({
@@ -170,7 +170,7 @@ export function AdminStopNotice({
   readonly session: SessionSummary;
 }) {
   const { t, locale } = useI18n();
-  const stop = session.admin_termination;
+  const stop = session.termination;
   if (!stop) return null;
   return (
     <SessionStopBand
@@ -197,7 +197,7 @@ function NewSessionFrom({ detail }: { readonly detail: AgentDetail }) {
   return (
     <NewSessionButton
       start={useNewSessionStart(detail)}
-      audienceLimited={detail.agent.audience_limited}
+      audience={detail.agent}
       inBand={true}
     />
   );

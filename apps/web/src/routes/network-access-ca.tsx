@@ -85,7 +85,7 @@ export function InspectedHttps() {
           role,
         ),
       reread: (api) => [scopedKey(api, "egress-ca")],
-      // A refusal is news too: another admin's rotation is already waiting.
+      // A refusal is news too: another owner's rotation is already waiting.
       after: "settled",
     },
     {

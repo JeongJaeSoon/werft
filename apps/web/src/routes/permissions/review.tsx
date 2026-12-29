@@ -31,9 +31,9 @@ import {
   TargetName,
   targetFacts,
 } from "./names.tsx";
+import { FreedNote, freed, holdersOf, reachOf, TeamNote } from "./reach.tsx";
 
 const SECTIONS = [
-  ["groups", "permissions.groups"],
   ["roles", "permissions.roles"],
   ["assignments", "permissions.assignments"],
 ] as const;
@@ -105,22 +105,9 @@ function ChangeCard({
   };
   if (before && after && "name" in before && "name" in after)
     add(t("permissions.name"), before.name, after.name);
-  for (const field of ["roles", "groups"] as const) {
-    const said = (value: Entry | undefined, policy: PermissionPolicy) =>
-      value && field in value
-        ? entryNames(
-            t,
-            field,
-            (value as Partial<Record<typeof field, string[]>>)[field] ?? [],
-            policy,
-          )
-        : "—";
-    add(
-      t(field === "roles" ? "permissions.roles" : "permissions.groups"),
-      said(before, data.policy),
-      said(after, next),
-    );
-  }
+  const roles = (value: Entry | undefined, policy: PermissionPolicy) =>
+    value && "roles" in value ? entryNames(t, value.roles, policy) : "—";
+  add(t("permissions.roles"), roles(before, data.policy), roles(after, next));
   const effect = (value: Entry | undefined, action: AuthorizationAction) =>
     value
       ? t(
@@ -135,12 +122,16 @@ function ChangeCard({
     if (said.some((rule) => rule.action === action))
       add(actionName(t, action), effect(before, action), effect(after, action));
   const facts = "target" in entry ? targetFacts(t, data, entry.target) : null;
-  const peers = section === "roles" ? "roles" : "groups";
   const name =
     "target" in entry
       ? (facts?.name ?? id)
-      : entryName(t, peers, entry, (after ? next : data.policy)[peers]);
+      : entryName(t, entry, (after ? next : data.policy).roles);
   const label = `${name}, ${t(CHANGE[change])}`;
+  // Everyone a role's change touches: those who have it, before or after.
+  const reach = reachOf(data, [
+    ...holdersOf(data.policy, id),
+    ...holdersOf(next, id),
+  ]);
   return (
     <section
       aria-label={label}
@@ -168,6 +159,16 @@ function ChangeCard({
           <bdi className="font-medium [overflow-wrap:anywhere]">{name}</bdi>
         )}
       </div>
+      {"target" in entry ? (
+        after && facts?.active ? (
+          <TeamNote data={data} target={entry.target} />
+        ) : null
+      ) : (
+        <Text variant="sub">{t("permissions.reach", reach)}</Text>
+      )}
+      <FreedNote
+        actions={freed(before?.permissions ?? [], after?.permissions ?? [])}
+      />
       {rows.length === 0 ? (
         <Text variant="sub">{t("permissions.noRule")}</Text>
       ) : (

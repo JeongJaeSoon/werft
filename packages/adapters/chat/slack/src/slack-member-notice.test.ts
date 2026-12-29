@@ -53,27 +53,27 @@ const UNLINKED: MemberNotice = {
 };
 const ADDED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "role_change" },
+  facts: { owner_name: "민호", by_name: "지수", via: "role_change" },
 };
 const INVITED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "invite" },
+  facts: { owner_name: "민호", by_name: "지수", via: "invite" },
 };
 const OWN_INVITE: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "own_invite" },
+  facts: { owner_name: "민호", by_name: "지수", via: "own_invite" },
 };
 const RECOVERED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: null, via: "operator" },
+  facts: { owner_name: "민호", by_name: null, via: "operator" },
 };
 const YOU_ADDED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "you_by_role_change" },
+  facts: { owner_name: "민호", by_name: "지수", via: "you_by_role_change" },
 };
 const YOU_RECOVERED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: null, via: "you_by_operator" },
+  facts: { owner_name: "민호", by_name: null, via: "you_by_operator" },
 };
 
 const message = (
@@ -95,32 +95,32 @@ describe("what a notice says", () => {
     [
       KEY,
       "ko",
-      "API 키가 폐기되었습니다\n어드민이 회원님의 API 키(“deploy script”)를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
+      "API 키가 폐기되었습니다\n오너가 회원님의 API 키(“deploy script”)를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
     ],
     [
       KEY,
       "en",
-      "Your API key was revoked\nAn admin revoked your API key “deploy script”. Programs that used it can no longer reach Werft. The reason is in the console.",
+      "Your API key was revoked\nAn owner revoked your API key “deploy script”. Programs that used it can no longer reach Werft. The reason is in the console.",
     ],
     [
       KEY,
       "ja",
-      "API キーが失効しました\n管理者があなたの API キー「deploy script」を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
+      "API キーが失効しました\nオーナーがあなたの API キー「deploy script」を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
     ],
     [
       { ...KEY, facts: { key_name: null } },
       "ko",
-      "API 키가 폐기되었습니다\n어드민이 회원님의 API 키를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
+      "API 키가 폐기되었습니다\n오너가 회원님의 API 키를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
     ],
     [
       { ...KEY, facts: { key_name: null } },
       "en",
-      "Your API key was revoked\nAn admin revoked your API key. Programs that used it can no longer reach Werft. The reason is in the console.",
+      "Your API key was revoked\nAn owner revoked your API key. Programs that used it can no longer reach Werft. The reason is in the console.",
     ],
     [
       { ...KEY, facts: { key_name: null } },
       "ja",
-      "API キーが失効しました\n管理者があなたの API キーを失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
+      "API キーが失効しました\nオーナーがあなたの API キーを失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
     ],
     [
       { kind: "slack_apps_to_approve", facts: { count: 3 } },
@@ -165,7 +165,7 @@ describe("what a notice says", () => {
     [
       GIVEN,
       "en",
-      "You transferred the primary owner role\nYour account transferred the primary owner role of Acme to Kim. If this wasn't you, tell a workspace admin right away.",
+      "You transferred the primary owner role\nYour account transferred the primary owner role of Acme to Kim. If this wasn't you, tell a workspace owner right away.",
     ],
     [
       { ...RECEIVED, facts: { from_name: null } },
@@ -175,7 +175,7 @@ describe("what a notice says", () => {
     [
       { ...GIVEN, facts: { to_name: "Kim", by: "operator" } },
       "ja",
-      "プライマリーオーナーが変わりました\nサーバーの運用者が、AcmeのプライマリーオーナーをあなたからKim さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。",
+      "プライマリーオーナーが変わりました\nサーバーの運用者が、AcmeのプライマリーオーナーをあなたからKim さんに変更しました。心当たりがない場合は、ワークスペースオーナーに確認してください。",
     ],
     [
       HIDDEN,
@@ -185,10 +185,10 @@ describe("what a notice says", () => {
     [
       {
         kind: "conversation_hide_done",
-        facts: { ...HAD, restored_by: "admin" },
+        facts: { ...HAD, restored_by: "owner" },
       },
       "ko",
-      "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 어드민이 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 어드민에게 세션 ID를 알려 주세요.",
+      "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 오너가 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
     ],
     [
       {
@@ -196,26 +196,26 @@ describe("what a notice says", () => {
         facts: { ...HAD, place: "web", restored_by: "primary_owner" },
       },
       "en",
-      "An admin hid one of your conversations\nAn admin hid a session with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If you need it back, give the primary owner the session ID.",
+      "An owner hid one of your conversations\nAn owner hid a session with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If you need it back, give the primary owner the session ID.",
     ],
     [
       { kind: "conversation_hide_refused", facts: { ...HAD, place: "dm" } },
       "ja",
-      "依頼された会話は非表示になりません\n依頼された会話について、管理者は非表示にしないことにしました（문서 との DM、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
+      "依頼された会話は非表示になりません\n依頼された会話について、オーナーは非表示にしないことにしました（문서 との DM、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
     ],
     ...(
       [
         [
           "ko",
-          "부탁하신 대화를 숨기지 않기로 했습니다\n부탁하신 대화를 어드민이 숨기지 않기로 했습니다(에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 대화는 지금처럼 보고 이어서 쓸 수 있습니다. 필요하면 다시 부탁할 수 있습니다.",
+          "부탁하신 대화를 숨기지 않기로 했습니다\n부탁하신 대화를 오너가 숨기지 않기로 했습니다(에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 대화는 지금처럼 보고 이어서 쓸 수 있습니다. 필요하면 다시 부탁할 수 있습니다.",
         ],
         [
           "en",
-          "The conversation you asked about stays visible\nAn admin decided not to hide the conversation you asked about (thread with an agent, session ID 0a1b2c3d). You can see it and go on with it as before. You can ask again if you need to.",
+          "The conversation you asked about stays visible\nAn owner decided not to hide the conversation you asked about (thread with an agent, session ID 0a1b2c3d). You can see it and go on with it as before. You can ask again if you need to.",
         ],
         [
           "ja",
-          "依頼された会話は非表示になりません\n依頼された会話について、管理者は非表示にしないことにしました（エージェントとのスレッド、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
+          "依頼された会話は非表示になりません\n依頼された会話について、オーナーは非表示にしないことにしました（エージェントとのスレッド、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
         ],
       ] as const
     ).map(([locale, text]) => [
@@ -247,122 +247,122 @@ describe("what a notice says", () => {
     [
       LINKED,
       "ko",
-      "로그인 수단이 연결되었습니다\n회원님 계정에 새 로그인 수단(Google)이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.",
+      "로그인 수단이 연결되었습니다\n회원님 계정에 새 로그인 수단(Google)이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 오너에게 알리세요.",
     ],
     [
       LINKED,
       "en",
-      "A sign-in method was connected\nA new sign-in method (Google) was connected to your account. If this wasn't you, disconnect it now and tell a workspace admin.",
+      "A sign-in method was connected\nA new sign-in method (Google) was connected to your account. If this wasn't you, disconnect it now and tell a workspace owner.",
     ],
     [
       LINKED,
       "ja",
-      "ログイン方法が連携されました\nあなたのアカウントに新しいログイン方法（Google）が連携されました。心当たりがない場合は、すぐに連携を解除し、ワークスペース管理者に知らせてください。",
+      "ログイン方法が連携されました\nあなたのアカウントに新しいログイン方法（Google）が連携されました。心当たりがない場合は、すぐに連携を解除し、ワークスペースオーナーに知らせてください。",
     ],
     [
       UNLINKED,
       "ko",
-      "로그인 수단의 연결이 해제되었습니다\n회원님 계정에서 로그인 수단(비밀번호)의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.",
+      "로그인 수단의 연결이 해제되었습니다\n회원님 계정에서 로그인 수단(비밀번호)의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 오너에게 알리세요.",
     ],
     [
       UNLINKED,
       "en",
-      "A sign-in method was disconnected\nA sign-in method (password) was disconnected from your account. It can no longer be used to sign in. If this wasn't you, tell a workspace admin right away.",
+      "A sign-in method was disconnected\nA sign-in method (password) was disconnected from your account. It can no longer be used to sign in. If this wasn't you, tell a workspace owner right away.",
     ],
     [
       UNLINKED,
       "ja",
-      "ログイン方法の連携が解除されました\nあなたのアカウントからログイン方法（パスワード）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。",
+      "ログイン方法の連携が解除されました\nあなたのアカウントからログイン方法（パスワード）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペースオーナーに知らせてください。",
     ],
     [
       ADDED,
       "ko",
-      "새 어드민이 생겼습니다\n지수 님이 민호 님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.",
+      "새 오너가 생겼습니다\n지수 님이 민호 님을 오너로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 오너에게 물어보세요.",
     ],
     [
       ADDED,
       "en",
-      "There is a new admin\n지수 made 민호 an admin. If you didn't expect this, ask 지수 or another admin.",
+      "There is a new owner\n지수 made 민호 an owner. If you didn't expect this, ask 지수 or another owner.",
     ],
     [
       ADDED,
       "ja",
-      "新しい管理者が追加されました\n지수 さんが민호 さんを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。",
+      "新しいオーナーが追加されました\n지수 さんが민호 さんをオーナーに変更しました。心当たりがない場合は、変更した人か別のオーナーに確認してください。",
     ],
     [
       INVITED,
       "ko",
-      "새 어드민이 생겼습니다\n지수 님이 어드민으로 초대한 민호 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 어드민에게 물어보세요.",
+      "새 오너가 생겼습니다\n지수 님이 오너로 초대한 민호 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 오너에게 물어보세요.",
     ],
     [
       INVITED,
       "en",
-      "There is a new admin\n민호 joined as an admin, invited by 지수. If you didn't expect this, ask who invited them or another admin.",
+      "There is a new owner\n민호 joined as an owner, invited by 지수. If you didn't expect this, ask who invited them or another owner.",
     ],
     [
       INVITED,
       "ja",
-      "新しい管理者が追加されました\n지수 さんが管理者として招待した민호 さんが参加しました。心当たりがない場合は、招待した人か別の管理者に確認してください。",
+      "新しいオーナーが追加されました\n지수 さんがオーナーとして招待した민호 さんが参加しました。心当たりがない場合は、招待した人か別のオーナーに確認してください。",
     ],
     [
       OWN_INVITE,
       "ko",
-      "새 어드민이 생겼습니다\n회원님이 어드민으로 초대한 민호 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 어드민에게 알리세요.",
+      "새 오너가 생겼습니다\n회원님이 오너로 초대한 민호 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 오너에게 알리세요.",
     ],
     [
       OWN_INVITE,
       "en",
-      "There is a new admin\n민호 joined as an admin, invited by you. If you didn't send this invite, tell another admin right away.",
+      "There is a new owner\n민호 joined as an owner, invited by you. If you didn't send this invite, tell another owner right away.",
     ],
     [
       OWN_INVITE,
       "ja",
-      "新しい管理者が追加されました\nあなたが管理者として招待した민호 さんが参加しました。招待した覚えがない場合は、すぐに別の管理者に知らせてください。",
+      "新しいオーナーが追加されました\nあなたがオーナーとして招待した민호 さんが参加しました。招待した覚えがない場合は、すぐに別のオーナーに知らせてください。",
     ],
     [
       RECOVERED,
       "ko",
-      "새 어드민이 생겼습니다\n서버 운영자가 민호 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
+      "새 오너가 생겼습니다\n서버 운영자가 민호 님을 오너로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
     ],
     [
       RECOVERED,
       "en",
-      "There is a new admin\nThe server's operator made 민호 an admin. If you didn't expect this, ask the operator.",
+      "There is a new owner\nThe server's operator made 민호 an owner. If you didn't expect this, ask the operator.",
     ],
     [
       RECOVERED,
       "ja",
-      "新しい管理者が追加されました\nサーバーの運用者が민호 さんを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
+      "新しいオーナーが追加されました\nサーバーの運用者が민호 さんをオーナーに設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
     ],
     [
       YOU_ADDED,
       "ko",
-      "어드민이 되었습니다\n지수 님이 회원님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.",
+      "오너가 되었습니다\n지수 님이 회원님을 오너로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 오너에게 물어보세요.",
     ],
     [
       YOU_ADDED,
       "en",
-      "You are now an admin\n지수 made you an admin. If you didn't expect this, ask 지수 or another admin.",
+      "You are now an owner\n지수 made you an owner. If you didn't expect this, ask 지수 or another owner.",
     ],
     [
       YOU_ADDED,
       "ja",
-      "管理者になりました\n지수 さんがあなたを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。",
+      "オーナーになりました\n지수 さんがあなたをオーナーに変更しました。心当たりがない場合は、変更した人か別のオーナーに確認してください。",
     ],
     [
       YOU_RECOVERED,
       "ko",
-      "어드민이 되었습니다\n서버 운영자가 회원님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
+      "오너가 되었습니다\n서버 운영자가 회원님을 오너로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
     ],
     [
       YOU_RECOVERED,
       "en",
-      "You are now an admin\nThe server's operator made you an admin. If you didn't expect this, ask the operator.",
+      "You are now an owner\nThe server's operator made you an owner. If you didn't expect this, ask the operator.",
     ],
     [
       YOU_RECOVERED,
       "ja",
-      "管理者になりました\nサーバーの運用者があなたを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
+      "オーナーになりました\nサーバーの運用者があなたをオーナーに設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
     ],
   ] as [MemberNotice, "ko" | "en" | "ja", string][])(
     "%o in %s",
@@ -370,6 +370,18 @@ describe("what a notice says", () => {
       expect(message(notice, locale).text).toBe(text);
     },
   );
+
+  test("one queued before the roles were renamed still says whom to ask", () => {
+    const queued = (restored_by: string) =>
+      message(
+        {
+          kind: "conversation_hidden_yours",
+          facts: { ...HAD, restored_by },
+        } as MemberNotice,
+        "en",
+      ).text;
+    expect(queued("admin")).toBe(queued("owner"));
+  });
 
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
@@ -581,12 +593,12 @@ describe("a request to hide a conversation, once settled", () => {
     [
       "ko",
       "hidden",
-      "Kim 님이 부탁한 대화를 어드민이 숨겼습니다. 하실 일은 없습니다.",
+      "Kim 님이 부탁한 대화를 오너가 숨겼습니다. 하실 일은 없습니다.",
     ],
     [
       "ko",
       "refused",
-      "Kim 님이 부탁한 대화를 어드민이 숨기지 않기로 했습니다. 하실 일은 없습니다.",
+      "Kim 님이 부탁한 대화를 오너가 숨기지 않기로 했습니다. 하실 일은 없습니다.",
     ],
     [
       "ko",
@@ -597,12 +609,12 @@ describe("a request to hide a conversation, once settled", () => {
     [
       "en",
       "hidden",
-      "An admin hid the conversation Kim asked about. There is nothing to do.",
+      "An owner hid the conversation Kim asked about. There is nothing to do.",
     ],
     [
       "en",
       "refused",
-      "An admin decided not to hide the conversation Kim asked about. There is nothing to do.",
+      "An owner decided not to hide the conversation Kim asked about. There is nothing to do.",
     ],
     [
       "en",
@@ -613,12 +625,12 @@ describe("a request to hide a conversation, once settled", () => {
     [
       "ja",
       "hidden",
-      "Kim さんが依頼した会話を管理者が非表示にしました。必要な操作はありません。",
+      "Kim さんが依頼した会話をオーナーが非表示にしました。必要な操作はありません。",
     ],
     [
       "ja",
       "refused",
-      "Kim さんが依頼した会話について、管理者は非表示にしないことにしました。必要な操作はありません。",
+      "Kim さんが依頼した会話について、オーナーは非表示にしないことにしました。必要な操作はありません。",
     ],
     [
       "ja",

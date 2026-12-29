@@ -46,7 +46,7 @@ describe("에이전트의 패키지 받기 스위치", () => {
     );
   });
 
-  test("어드민이 새 에이전트의 기본값을 켜 두었으면 켜짐이라고 보인다", async () => {
+  test("오너가 새 에이전트의 기본값을 켜 두었으면 켜짐이라고 보인다", async () => {
     const signedIn = me();
     if (signedIn.workspace)
       signedIn.workspace.settings.new_agent_packages = true;

@@ -54,7 +54,7 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "getAgent",
   "issuePasswordReset",
   "linkAgentIdentity",
-  "listAdministeredAgents",
+  "listAssignedAgents",
   "listAgentIdentities",
   "listApiKeys",
   "listMemberApiKeys",
@@ -87,13 +87,13 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 
 // Cookie-only operations no console screen calls yet.
 const SCREEN_PENDING_AUTH =
-  "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
+  "console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
-  "get /v1/admin/sessions",
+  "get /v1/workspace/sessions",
   "get /v1/agents/{id}/caller-limits",
-  "post /v1/admin/sessions/{id}/execution-restore",
-  "post /v1/admin/sessions/{id}/execution-revocation",
-  "post /v1/admin/sessions/{id}/recovery-decisions",
+  "post /v1/workspace/sessions/{id}/execution-restore",
+  "post /v1/workspace/sessions/{id}/execution-revocation",
+  "post /v1/workspace/sessions/{id}/recovery-decisions",
   "put /v1/agents/{id}/caller-limits",
   "put /v1/workspace/mcp-servers/{id}/default-install",
   "put /v1/workspace/skills/{name}/default-install",
@@ -336,7 +336,7 @@ describe("OpenAPI document", () => {
           "Achievements",
         ],
       },
-      { name: "Administration", tags: ["Admin", "Recovery"] },
+      { name: "Administration", tags: ["Owner", "Recovery"] },
       {
         name: "Operations",
         tags: ["Installation settings", "Health", "Limits & receipts"],
@@ -354,19 +354,19 @@ describe("OpenAPI document", () => {
       operation(method, path).tags?.[0];
     expect(tagOf("get", "/v1/connections")).toBe("Agents");
     for (const [method, path] of [
-      ["get", "/v1/admin/sessions"],
-      ["post", "/v1/admin/sessions/{id}/terminate"],
-      ["post", "/v1/admin/sessions/{id}/recovery-decisions"],
-      ["post", "/v1/admin/sessions/{id}/execution-revocation"],
-      ["post", "/v1/admin/sessions/{id}/execution-restore"],
-      ["get", "/v1/admin/session-cleanups"],
-      ["post", "/v1/admin/session-cleanups/{session_id}/restore"],
+      ["get", "/v1/workspace/sessions"],
+      ["post", "/v1/workspace/sessions/{id}/terminate"],
+      ["post", "/v1/workspace/sessions/{id}/recovery-decisions"],
+      ["post", "/v1/workspace/sessions/{id}/execution-revocation"],
+      ["post", "/v1/workspace/sessions/{id}/execution-restore"],
+      ["get", "/v1/workspace/session-cleanups"],
+      ["post", "/v1/workspace/session-cleanups/{session_id}/restore"],
       ["post", "/v1/sessions/{id}/audit-read"],
       ["post", "/v1/sessions/{id}/turns/{turn_id}/audit-tool-calls"],
-      ["get", "/v1/admin/frozen-sessions"],
-      ["post", "/v1/admin/sessions/{id}/pull-requests/close"],
+      ["get", "/v1/workspace/frozen-sessions"],
+      ["post", "/v1/workspace/sessions/{id}/pull-requests/close"],
     ] as const) {
-      expect(tagOf(method, path), `${method} ${path}`).toBe("Admin");
+      expect(tagOf(method, path), `${method} ${path}`).toBe("Owner");
     }
     expect(
       tagOf("post", "/v1/workspaces/{id}/members/{userId}/password-reset"),
@@ -466,25 +466,25 @@ describe("OpenAPI document", () => {
         "/healthz",
         "/readyz",
         "/v1",
-        "/v1/admin/audit-targets",
-        "/v1/admin/conversation-hide-requests",
-        "/v1/admin/conversation-hide-requests/{id}/refuse",
-        "/v1/admin/conversation-hiding-preview",
-        "/v1/admin/frozen-sessions",
-        "/v1/admin/hidden-conversations",
-        "/v1/admin/hidden-conversations/{id}",
-        "/v1/admin/hidden-conversations/{id}/deletion",
-        "/v1/admin/hidden-conversations/{id}/restore",
+        "/v1/workspace/audit-targets",
+        "/v1/workspace/conversation-hide-requests",
+        "/v1/workspace/conversation-hide-requests/{id}/refuse",
+        "/v1/workspace/conversation-hiding-preview",
+        "/v1/workspace/frozen-sessions",
+        "/v1/workspace/hidden-conversations",
+        "/v1/workspace/hidden-conversations/{id}",
+        "/v1/workspace/hidden-conversations/{id}/deletion",
+        "/v1/workspace/hidden-conversations/{id}/restore",
         "/v1/conversations/{conversation_id}/audit-read",
         "/v1/workspaces/{id}/audit-slack-text",
-        "/v1/admin/session-cleanups",
-        "/v1/admin/session-cleanups/{session_id}/restore",
-        "/v1/admin/sessions",
-        "/v1/admin/sessions/{id}/execution-restore",
-        "/v1/admin/sessions/{id}/execution-revocation",
-        "/v1/admin/sessions/{id}/pull-requests/close",
-        "/v1/admin/sessions/{id}/recovery-decisions",
-        "/v1/admin/sessions/{id}/terminate",
+        "/v1/workspace/session-cleanups",
+        "/v1/workspace/session-cleanups/{session_id}/restore",
+        "/v1/workspace/sessions",
+        "/v1/workspace/sessions/{id}/execution-restore",
+        "/v1/workspace/sessions/{id}/execution-revocation",
+        "/v1/workspace/sessions/{id}/pull-requests/close",
+        "/v1/workspace/sessions/{id}/recovery-decisions",
+        "/v1/workspace/sessions/{id}/terminate",
         "/v1/openapi.json",
         "/v1/pending-requests",
         "/v1/console/stream",
@@ -620,7 +620,6 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/web-fetch-preflight",
         "/v1/workspaces/{id}/web-search",
         "/v1/workspaces/{id}/public-web-read",
-        "/v1/workspaces/{id}/personal-mcp-review",
         "/v1/workspaces/{id}/slack/app-approvals",
         "/v1/workspaces/{id}/slack/apps",
         "/v1/workspaces/{id}/github-app",
@@ -694,6 +693,9 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools/refresh",
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect",
+        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/folders",
+        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/impact",
+        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/service-account",
         "/v1/agents/{id}/github/pull-request",
         "/v1/agents/{id}/github/activity",
         "/v1/agents/{id}/slack-channels",
@@ -745,18 +747,22 @@ describe("OpenAPI document", () => {
         "/v1/slack/interactions/{agent_id}",
         "/v1/api-keys",
         "/v1/api-keys/{id}",
-        "/v1/agents/{id}/admins",
-        "/v1/agents/{id}/admins/{kind}/{subject_id}",
-        "/v1/administered-agents",
+        "/v1/agents/{id}/additional-teams",
+        "/v1/agents/{id}/additional-teams/{team_id}",
+        "/v1/agents/{id}/manager-candidates",
+        "/v1/agents/{id}/managers",
+        "/v1/agents/{id}/managers/{user_id}",
+        "/v1/assigned-agents",
         "/v1/agent-budget-alerts",
         "/v1/repository-docker-notices",
-        "/v1/ownerless-agents",
-        "/v1/ownerless-agents/{id}/admins",
+        "/v1/agents-without-manager",
+        "/v1/agents-without-manager/{id}/assignment",
         "/v1/usable-agents",
         "/v1/teams",
         "/v1/my-teams",
         "/v1/teams/{team_id}",
         "/v1/teams/{team_id}/managing-slack-channel",
+        "/v1/teams/{team_id}/member-candidates",
         "/v1/teams/{team_id}/members",
         "/v1/teams/{team_id}/members/{user_id}",
         "/v1/teams/{team_id}/slack-channels",
@@ -819,6 +825,10 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools",
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/mcp-servers/{id}/default-install",
+        "/v1/workspace/mcp-servers/{id}/folders",
+        "/v1/workspace/mcp-servers/{id}/icon",
+        "/v1/workspace/mcp-servers/{id}/impact",
+        "/v1/workspace/mcp-servers/{id}/service-account",
         "/v1/workspace/api-connections",
         "/v1/workspace/api-connections/{id}",
         "/v1/workspace/api-connections/{id}/key",
@@ -997,7 +1007,7 @@ describe("OpenAPI document", () => {
     expect(bootstrap?.responses["409"]).toEqual(
       expect.objectContaining({
         description: expect.stringMatching(
-          /^- `BOOTSTRAP_DONE`: An admin already exists/,
+          /^- `BOOTSTRAP_DONE`: An owner already exists/,
         ),
       }),
     );
@@ -1059,7 +1069,7 @@ describe("OpenAPI document", () => {
 
   test("a cookie-only operation's scope is one the member role's session holds", () => {
     // The 403 text omits the scope of a cookie-only operation on that premise.
-    // Admin holds every scope, so only a narrower role can fail this.
+    // Owner holds every scope, so only a narrower role can fail this.
     const memberScopes: readonly string[] = scopesForRole("member");
     for (const route of ROUTES) {
       const scope = operation(route.method, route.path)["x-scope"];

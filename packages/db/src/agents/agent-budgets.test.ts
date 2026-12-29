@@ -48,7 +48,7 @@ async function workspace() {
   const workspaceId = randomUUID();
   const slug = `ws-${workspaceId.slice(0, 8)}`;
   await db.insert(workspaces).values({ id: workspaceId, slug, name: slug });
-  return { workspaceId, admin: await person(db, workspaceId, "admin") };
+  return { workspaceId, admin: await person(db, workspaceId, "owner") };
 }
 
 async function team(workspaceId: string, name: string) {

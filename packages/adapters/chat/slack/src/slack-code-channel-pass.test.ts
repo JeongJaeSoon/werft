@@ -373,7 +373,7 @@ describe("opening what was asked for", () => {
   });
 });
 
-test("work an admin hid as its channel opened is left where it is, the channel too", async () => {
+test("work an owner hid as its channel opened is left where it is, the channel too", async () => {
   moves = "hidden";
   toOpen = [opening()];
   await run();

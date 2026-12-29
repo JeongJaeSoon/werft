@@ -155,7 +155,7 @@ async function world(options: { configToken?: boolean } = {}) {
   }
   async function person(
     workspaceId: string,
-    role: "admin" | "member",
+    role: "owner" | "member",
     linked = true,
   ): Promise<Person> {
     const id = randomUUID();
@@ -199,7 +199,7 @@ async function world(options: { configToken?: boolean } = {}) {
   }
 
   const workspaceId = await newWorkspace();
-  const admin = await person(workspaceId, "admin");
+  const admin = await person(workspaceId, "owner");
   const member = await person(workspaceId, "member");
   const caller = (of: Person, workspace = workspaceId) =>
     callerFor(
@@ -207,8 +207,8 @@ async function world(options: { configToken?: boolean } = {}) {
         kind: "user",
         id: of.id,
         workspace_id: workspace,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),
@@ -319,7 +319,7 @@ async function world(options: { configToken?: boolean } = {}) {
       expect(removed.status).toBe(200);
       return appId;
     },
-    /** From now on `of` is no longer an admin here. */
+    /** From now on `of` is no longer an owner here. */
     demote: (of: Person) =>
       db
         .update(memberships)
@@ -330,9 +330,9 @@ async function world(options: { configToken?: boolean } = {}) {
             eq(memberships.userId, of.id),
           ),
         ),
-    /** Another admin, who is the primary owner. */
+    /** Another owner, who is the primary owner. */
     async primaryOwner(linked = true) {
-      const owner = await person(workspaceId, "admin", linked);
+      const owner = await person(workspaceId, "owner", linked);
       await db
         .update(workspaces)
         .set({ primaryOwnerUserId: owner.id })
@@ -412,7 +412,7 @@ describe("installing it", () => {
       last_notice: null,
       reaches_you: true,
     });
-    expect(state.install?.installed_by).toStartWith("admin ");
+    expect(state.install?.installed_by).toStartWith("owner ");
 
     const [app, ...others] = [...w.slack.apps.values()];
     expect(others).toEqual([]);
@@ -613,9 +613,9 @@ describe("installing it", () => {
 });
 
 describe("who may", () => {
-  test("an admin signed in to that workspace's console, and nobody else", async () => {
+  test("an owner signed in to that workspace's console, and nobody else", async () => {
     await using w = await world();
-    const stranger = await w.person(await w.newWorkspace(), "admin");
+    const stranger = await w.person(await w.newWorkspace(), "owner");
     const calls: [string, string, unknown?][] = [
       ["GET", w.base],
       ["POST", `${w.base}/install`, {}],
@@ -652,10 +652,10 @@ describe("who may", () => {
     );
   });
 
-  test("an install by someone no longer an admin as it ends keeps nothing", async () => {
+  test("an install by someone no longer an owner as it ends keeps nothing", async () => {
     await using w = await world();
-    // A workspace keeps an admin.
-    await w.person(w.workspaceId, "admin");
+    // A workspace keeps an owner.
+    await w.person(w.workspaceId, "owner");
     const back = await w.approve();
     w.slack.holds.set("auth.test", () => w.demote(w.admin));
     const response = await w.complete(back);
@@ -679,10 +679,10 @@ describe("who may", () => {
     expect(await w.receiptsOf("install_slack_system_app")).toEqual([]);
   });
 
-  test("a disconnect by someone no longer an admin as it is written changes nothing", async () => {
+  test("a disconnect by someone no longer an owner as it is written changes nothing", async () => {
     await using w = await world();
     await w.install();
-    const other = await w.person(w.workspaceId, "admin");
+    const other = await w.person(w.workspaceId, "owner");
     await w.demote(other);
     expect(
       await createPostgresSlackSystemAppStore(db, key).disconnect({
@@ -712,7 +712,7 @@ describe("what comes back from Slack", () => {
       await reasonOf(await w.complete({ state: "made-up", code: "anything" })),
     ).toEqual(invalid("not_found"));
 
-    const other = await w.person(w.workspaceId, "admin");
+    const other = await w.person(w.workspaceId, "owner");
     const taken = await w.approve();
     expect(await reasonOf(await w.complete(taken, other))).toEqual(
       invalid("actor"),
@@ -793,7 +793,7 @@ describe("what comes back from Slack", () => {
     await notInstalled(w);
   });
 
-  test("the admin declines", async () => {
+  test("the owner declines", async () => {
     await using w = await world();
     const { state } = await w.approve();
     const response = await w.complete({ state, error: "access_denied" });
@@ -936,7 +936,7 @@ describe("the app's last notice", () => {
   };
 
   test.each(["disconnect", "delete"] as const)(
-    "on a %s by another admin goes to the primary owner alone, before the token is given back",
+    "on a %s by another owner goes to the primary owner alone, before the token is given back",
     async (how) => {
       await using w = await world();
       const owner = await w.primaryOwner();
@@ -989,7 +989,7 @@ describe("the app's last notice", () => {
 describe("the test notice", () => {
   test("goes to who pressed it and to nobody else", async () => {
     await using w = await world();
-    const other = await w.person(w.workspaceId, "admin");
+    const other = await w.person(w.workspaceId, "owner");
     await w.install();
     const response = await w.send("POST", `${w.base}/test-notice`);
     expect(await response.json()).toEqual({ status: "queued" });
@@ -1023,7 +1023,7 @@ describe("the test notice", () => {
     };
     expect(await reason(w.admin)).toBe("not_connected");
     await w.install();
-    const unlinked = await w.person(w.workspaceId, "admin", false);
+    const unlinked = await w.person(w.workspaceId, "owner", false);
     expect(await reason(unlinked)).toBe("not_linked");
     expect((await w.get(unlinked)).reaches_you).toBe(false);
     await w.pass();

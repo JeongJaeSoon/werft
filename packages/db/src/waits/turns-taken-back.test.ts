@@ -62,7 +62,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await waitWorld(db);
-  const joined = await person(db, world.workspaceId, "admin");
+  const joined = await person(db, world.workspaceId, "owner");
   if (joined.actor === undefined) throw new Error("they have no actor");
   // Signed in on the web, as the asker is.
   const webSessionId = randomUUID() as WebSessionId;
@@ -471,7 +471,7 @@ describe("a turn stopped by someone who may stop no more than it", () => {
     ["whoever stopped it", () => stopper],
     ["whoever asked for the turn", () => asked],
     ["whoever began the session", () => world.asker],
-    ["an admin", () => leaver],
+    ["an owner", () => leaver],
   ])("its wait goes on after the next words of %s", async (_, who) => {
     await theirsIsHeld();
     await says(who(), 3);
@@ -481,7 +481,7 @@ describe("a turn stopped by someone who may stop no more than it", () => {
   test.each([
     ["whoever stopped it", () => stopper],
     ["whoever asked for the turn", () => asked],
-    ["an admin", () => leaver],
+    ["an owner", () => leaver],
   ])(
     "a post of %s that another's turn took in is their word",
     async (_, who) => {

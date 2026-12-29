@@ -50,7 +50,7 @@ const channelColumns = sql`
       AND sb.external_surface_id = c.channel_id
     ORDER BY sb.created_at DESC LIMIT 1) AS "m1JudgmentsPerHour"`;
 
-/** M1's judged records for the agent's admins: codes, ids and Slack ts. */
+/** M1's judged records for the agent's managers: codes, ids and Slack ts. */
 export function createPostgresJudgmentReviewStore(
   db: Database,
 ): JudgmentReviewStore {

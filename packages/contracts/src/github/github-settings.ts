@@ -274,8 +274,14 @@ export function githubPermissionsFor(
         feature: "review",
         permissions: { contents: "read", pull_requests: "write" },
       };
-    case "outcome_refresh":
     case "pull_request_read":
+      // The base branch's rules are read with the contents.
+      return {
+        role: "author",
+        feature: null,
+        permissions: { contents: "read", pull_requests: "read" },
+      };
+    case "outcome_refresh":
       return {
         role: "author",
         feature: null,
@@ -395,7 +401,7 @@ export const GITHUB_INSTALLATION_STATUS_VALUES = [
   "unknown",
 ] as const;
 
-/** What only admins read of an installation. */
+/** What only owners read of an installation. */
 export const githubInstallationDetailSchema = z
   .object({
     connection_id: z.string().min(1),

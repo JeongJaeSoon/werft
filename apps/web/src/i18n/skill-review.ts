@@ -1,7 +1,7 @@
 export const skillReviewKo = {
   "skills.repoSkill.title": "스킬 저장소",
   "skills.repoSkill.description":
-    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 저장소 확인에서 자동 검사를 통과한 새 버전은 어드민이 승인해야 현재 버전이 됩니다. 켜고 끄기와 지금 확인, 승인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
+    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 저장소 확인에서 자동 검사를 통과한 새 버전은 오너가 승인해야 현재 버전이 됩니다. 켜고 끄기와 지금 확인, 승인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
   "skills.repoSkill.repository": "저장소",
   "skills.repoSkill.path": "디렉터리",
   "skills.repoSkill.open": "저장소 화면 열기",
@@ -98,7 +98,7 @@ export const skillReviewKo = {
   "skills.reviewPage.rejectDescription":
     "거절한 버전은 에이전트에 지정할 수 없습니다. 이미 지정된 버전이면 세션 시작을 막습니다.",
   "skills.refused.self_review":
-    "직접 등록한 버전은 다른 어드민이 승인하거나 거절합니다.",
+    "직접 등록한 버전은 다른 오너가 승인하거나 거절합니다.",
   "skills.refused.version_archived": "보관된 버전입니다.",
   "skills.refused.name_taken": "다른 출처로 이미 등록한 이름입니다.",
   "skills.refused.source_mismatch":
@@ -107,6 +107,8 @@ export const skillReviewKo = {
     "경로로 등록했다가 지운 GitHub 스킬의 이름입니다. 다른 이름으로 올리세요.",
   "skills.refused.skill_invalid": "스킬 내용이 검사를 지나지 못했습니다.",
   "skills.refused.moreIssues": "외 {count}개",
+  "skills.refused.placeholder":
+    "비밀 값이면 그 줄에서 빼고, 자리표시라면 <your-token>처럼 적으세요.",
   "skills.refused.ref_not_found": "저장소에서 그 ref를 찾지 못했습니다.",
   "skills.refused.github_unreachable": "GitHub에 닿지 못했습니다.",
   "skills.refused.gate_unavailable":
@@ -121,7 +123,7 @@ export const skillReviewKo = {
 export const skillReviewEn = {
   "skills.repoSkill.title": "Skill repository",
   "skills.repoSkill.description":
-    "This skill is a directory of a registered GitHub skill repository. A new version that passed the automatic check when the repository was checked becomes the current version once a manager approves it. Switch it on or off, check it and approve it on the repository page; to reject the current version, open it in the version history.",
+    "This skill is a directory of a registered GitHub skill repository. A new version that passed the automatic check when the repository was checked becomes the current version once an owner approves it. Switch it on or off, check it and approve it on the repository page; to reject the current version, open it in the version history.",
   "skills.repoSkill.repository": "Repository",
   "skills.repoSkill.path": "Directory",
   "skills.repoSkill.open": "Open the repository page",
@@ -218,7 +220,7 @@ export const skillReviewEn = {
   "skills.reviewPage.rejectDescription":
     "A rejected version cannot be attached. If it is attached already, it stops sessions from starting.",
   "skills.refused.self_review":
-    "Another admin approves or rejects a version you registered.",
+    "Another owner approves or rejects a version you registered.",
   "skills.refused.version_archived": "This version is archived.",
   "skills.refused.name_taken":
     "This name is already registered from another source.",
@@ -228,6 +230,8 @@ export const skillReviewEn = {
     "This name belonged to a GitHub skill registered by path, which was removed. Upload under another name.",
   "skills.refused.skill_invalid": "The skill did not pass the checks.",
   "skills.refused.moreIssues": "and {count} more",
+  "skills.refused.placeholder":
+    "Take a secret out of that line; write a placeholder as <your-token>.",
   "skills.refused.ref_not_found": "The ref was not found in the repository.",
   "skills.refused.github_unreachable": "GitHub could not be reached.",
   "skills.refused.gate_unavailable":
@@ -243,7 +247,7 @@ export const skillReviewEn = {
 export const skillReviewJa = {
   "skills.repoSkill.title": "スキルリポジトリ",
   "skills.repoSkill.description":
-    "このスキルは登録した GitHub スキルリポジトリの 1 つのディレクトリです。リポジトリの確認で自動検査を通過した新しいバージョンは、管理者が承認すると現在のバージョンになります。オン・オフと今すぐ確認、承認はリポジトリの画面で行い、現在のバージョンを却下するにはバージョン履歴からそのバージョンを開きます。",
+    "このスキルは登録した GitHub スキルリポジトリの 1 つのディレクトリです。リポジトリの確認で自動検査を通過した新しいバージョンは、オーナーが承認すると現在のバージョンになります。オン・オフと今すぐ確認、承認はリポジトリの画面で行い、現在のバージョンを却下するにはバージョン履歴からそのバージョンを開きます。",
   "skills.repoSkill.repository": "リポジトリ",
   "skills.repoSkill.path": "ディレクトリ",
   "skills.repoSkill.open": "リポジトリの画面を開く",
@@ -340,7 +344,7 @@ export const skillReviewJa = {
   "skills.reviewPage.rejectDescription":
     "却下したバージョンはエージェントに指定できません。すでに指定されている場合は、セッションの開始を止めます。",
   "skills.refused.self_review":
-    "自分で登録したバージョンは別の管理者が承認または却下します。",
+    "自分で登録したバージョンは別のオーナーが承認または却下します。",
   "skills.refused.version_archived": "アーカイブ済みのバージョンです。",
   "skills.refused.name_taken": "別の出所ですでに登録した名前です。",
   "skills.refused.source_mismatch":
@@ -349,6 +353,8 @@ export const skillReviewJa = {
     "パスで登録して削除した GitHub スキルの名前です。別の名前でアップロードしてください。",
   "skills.refused.skill_invalid": "スキルの内容が検査を通りませんでした。",
   "skills.refused.moreIssues": "ほか {count} 件",
+  "skills.refused.placeholder":
+    "シークレットならその行から取り除き、見本の値なら <your-token> のように書いてください。",
   "skills.refused.ref_not_found":
     "リポジトリにその ref が見つかりませんでした。",
   "skills.refused.github_unreachable": "GitHub に届きませんでした。",

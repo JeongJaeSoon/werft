@@ -16,6 +16,12 @@ export type AccountNeedStore = {
    * channel.
    */
   servers(call: AccountNeedCall): Promise<string[]>;
-  /** False when `server` is none of `servers`; again in a turn adds nothing. */
-  note(call: AccountNeedCall & { server: string }): Promise<boolean>;
+  /**
+   * False when `server` is none of `servers`; again in a turn adds nothing.
+   * With no other part answered (`answeredRest`), the thread is told whom the
+   * work waits for in place of the turn's words.
+   */
+  note(
+    call: AccountNeedCall & { server: string; answeredRest: boolean },
+  ): Promise<boolean>;
 };

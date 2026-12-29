@@ -22,6 +22,12 @@ import type { CloseCard } from "./slack-close-card.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
+import {
+  cardActionKind,
+  permissionAnswerOf,
+  permissionResultOf,
+  type SlackPermissionAnswer,
+} from "./slack-permission-press.ts";
 import type { PressApp, Pressed, PressHost } from "./slack-press-host.ts";
 import {
   slackAlreadySaid,
@@ -39,7 +45,7 @@ import type { SlackPromptResult } from "./slack-settled-result.ts";
 export type Allowed = { caller: Caller; pressed: Pressed };
 
 type Answer =
-  | { kind: "permission"; decision: "allow" | "deny"; remember?: "session" }
+  | SlackPermissionAnswer
   | { kind: "question"; answers: QuestionAnswer[] };
 
 /** What the interaction service lends the presses on an owner's card. */
@@ -79,34 +85,16 @@ export type OwnerCardHelpers = PressHost & {
   cardGuard(pressed: Pressed): SlackTextGuard;
 };
 
-// The buttons of a card its requester alone sees (enqueueSlackOwnerPrompts),
-// and the answer each gives a permission.
-const DECISIONS: Readonly<
-  Record<string, "allow" | "allow_session" | "deny" | undefined>
-> = {
-  [SLACK_INTERACTION_ACTIONS.permissionAllow]: "allow",
-  [SLACK_INTERACTION_ACTIONS.permissionAllowSession]: "allow_session",
-  [SLACK_INTERACTION_ACTIONS.permissionDeny]: "deny",
-  [SLACK_INTERACTION_ACTIONS.threadPostAllow]: "allow",
-  [SLACK_INTERACTION_ACTIONS.threadPostDeny]: "deny",
-};
-
-// Option buttons share a block, where Slack wants each id once.
-const cardActionKind = (actionId: string) =>
-  actionId.startsWith(`${SLACK_INTERACTION_ACTIONS.questionOption}:`)
-    ? SLACK_INTERACTION_ACTIONS.questionOption
-    : actionId;
-
 const isQuestion = (kind: string) =>
   kind === SLACK_INTERACTION_ACTIONS.questionOption ||
   kind === SLACK_INTERACTION_ACTIONS.questionOpen;
 
 const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-export const isOwnerCardAction = (actionId: string) => {
-  const kind = cardActionKind(actionId);
-  return isQuestion(kind) || DECISIONS[kind] !== undefined;
-};
+/** A button of a card its requester alone sees (enqueueSlackOwnerPrompts). */
+export const isOwnerCardAction = (actionId: string) =>
+  isQuestion(cardActionKind(actionId)) ||
+  permissionAnswerOf(actionId, {}) !== null;
 
 /** The presses on a card a session attached to a thread showed its requester alone. */
 export function createOwnerCardPresses(h: OwnerCardHelpers) {
@@ -260,30 +248,15 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
         );
         return closed(admitted, responseUrl, value, result, "answered", null);
       }
-      const decision = DECISIONS[kind];
-      if (decision === undefined) return "ignored";
-      const result = await answer(
-        admitted,
-        value,
-        {
-          kind: "permission",
-          decision: decision === "deny" ? "deny" : "allow",
-          ...(decision === "allow_session"
-            ? { remember: "session" as const }
-            : {}),
-        },
-        noRedraw,
-      );
+      const permission = permissionAnswerOf(kind, value);
+      if (permission === null) return "ignored";
+      const result = await answer(admitted, value, permission, noRedraw);
       return closed(
         admitted,
         responseUrl,
         value,
         result,
-        decision === "deny"
-          ? "denied"
-          : decision === "allow"
-            ? "allowed"
-            : "allowedSession",
+        permissionResultOf(permission),
         kind === SLACK_INTERACTION_ACTIONS.threadPostAllow ||
           kind === SLACK_INTERACTION_ACTIONS.threadPostDeny
           ? admitted.threadTs

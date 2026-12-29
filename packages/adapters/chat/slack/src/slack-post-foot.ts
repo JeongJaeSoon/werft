@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  type SlackSaid,
   type SlackWerftWord,
   slackMessageUrl,
   slackOwnAccountText,
@@ -29,15 +30,16 @@ const WAIT_WORDS: Readonly<
   review: ["reviewWait", "reviewWaitOf"],
 };
 
-// Everyone in the thread reads it: whom the work needs an account of, and of
-// which server only once they declined, never whether they have one.
+// Everyone in the thread reads it: whom the work waits for, never what for or
+// what they chose.
 const askedLine = (asked: SurfacePostFoot["asked"], locale: UserLocale) =>
   asked === null
     ? ""
-    : slackOwnAccountText(locale, asked.declined ? "stopped" : "asked", {
-        name: mention(asked.slackUserId),
-        server: asked.servers.map(escapeMrkdwn).join(", "),
-      });
+    : slackOwnAccountText(
+        locale,
+        asked.state === "stopped" ? "stopped" : "waiting",
+        { name: mention(asked.slackUserId) },
+      );
 
 export type SlackPostFootReader = (
   post: { id: string; channelId: string; locale: UserLocale | undefined },
@@ -46,6 +48,10 @@ export type SlackPostFootReader = (
   rendered: SurfacePostFoot["rendered"];
   /** Null when there is nothing to say under it. */
   foot: FootLine | null;
+  /** What Werft says in place of the post's own words. */
+  instead?: SlackSaid;
+  /** The post was to stand until its answer came, which it did. */
+  gone?: true;
 } | null>;
 
 export function createSlackPostFoot(deps: {
@@ -56,6 +62,20 @@ export function createSlackPostFoot(deps: {
   return async ({ id, channelId, locale = DEFAULT_USER_LOCALE }, botToken) => {
     const said = (await deps.posts.postFoot?.(id)) ?? null;
     if (said === null) return null;
+    if (said.asked?.alone) {
+      return {
+        rendered: said.rendered,
+        foot: null,
+        instead: {
+          tells:
+            said.asked.state === "stopped"
+              ? "account.stopped"
+              : "account.asked",
+          text: askedLine(said.asked, locale),
+        },
+        ...(said.asked.state === "done" ? { gone: true } : {}),
+      };
+    }
     const { waits, questionTs, progressTs } = said;
     const [word, ts] =
       waits?.for === "question" && questionTs !== null

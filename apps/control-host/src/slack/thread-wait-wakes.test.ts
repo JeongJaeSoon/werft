@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationRuntimeId,
   type ConversationTurnLeaseId,
+  type SessionId,
   SLACK_NOTICE_MESSAGES,
   scopesForRole,
   USER_LOCALE_VALUES,
@@ -26,7 +27,11 @@ import {
 } from "@werft-ai/db/testing/follow-ups";
 import { teamPerson } from "@werft-ai/db/testing/people";
 import { resumedSession, sendInput } from "@werft-ai/db/testing/sessions";
-import { checksSeen } from "@werft-ai/db/testing/waits";
+import {
+  armedWait,
+  checksSeen,
+  type WaitWorld,
+} from "@werft-ai/db/testing/waits";
 import {
   callerFor,
   createConversationWaitTool,
@@ -164,7 +169,7 @@ const pass = () =>
     },
   })({ limit: 10, deadline: Date.now() + 30_000 });
 
-/** Leaves whoever asks in the channel `repository` alone, as an admin's save writes it. */
+/** Leaves whoever asks in the channel `repository` alone, as an owner's save writes it. */
 async function limitTo(repository: string) {
   const { agentId, workspaceId } = w.world;
   await w.db
@@ -373,7 +378,6 @@ describe("a wait armed in a thread", () => {
         limit: { costUsd },
         principal: w.admin,
         receiptId: randomUUID(),
-        agentAdmins: false,
       });
     await setBudget(0);
     await reads();
@@ -416,6 +420,49 @@ describe("a wait armed in a thread", () => {
     expect(off?.wait.endReason).toBe("cancelled_by_person");
     return off;
   }
+
+  test("is none for the reviews its thread's task goes on with already, and one for another pull request's", async () => {
+    const { thread } = await waitingThread();
+    await reads();
+    await pass();
+    await w.runNext(SPAWN);
+    await w.endings();
+    await pass();
+    const { rows } = await w.client.query<{ id: SessionId }>(
+      "SELECT id FROM sessions",
+    );
+    const sessionId = rows[0]?.id as SessionId;
+    const following = await armedWait(
+      w.db,
+      { ...w.world, sessionId, asker: w.admin } as unknown as WaitWorld,
+      {
+        target: {
+          kind: "pr_review",
+          repositoryId: REPOSITORY,
+          pullRequestNumber: 412,
+        },
+        note: null,
+        followsReviews: true,
+      },
+    );
+    const review = { ...ARGS, for: "pr_review" } as const;
+    expect((await askedToWait(thread, review)).answer).toEqual({
+      outcome: "refused",
+      reason: "task_follows_reviews",
+    });
+    const other = { ...review, pull_request_number: 413 };
+    expect((await askedToWait(thread, other)).answer).toMatchObject({
+      outcome: "waiting",
+    });
+    await w.client.query(
+      `UPDATE agent_waits SET state = 'ended', end_reason = 'cancelled_by_person',
+         ended_at = now() WHERE id = $1`,
+      [following],
+    );
+    expect((await askedToWait(thread, review)).answer).toMatchObject({
+      outcome: "waiting",
+    });
+  });
 
   test("turned off while its turn is in line, that turn never runs and nothing is said", async () => {
     const { thread } = await waitingThread();

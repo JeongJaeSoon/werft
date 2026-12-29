@@ -108,7 +108,7 @@ describe("who reads an agent's usage", () => {
   const FIGURES = { agent: [true, true, true, true], people: false };
   const NOTHING = { agent: [false, false, false, false], people: false };
 
-  test("its admins and the teams that managed it, and each person's share only the workspace's admins", async () => {
+  test("its owners and the teams that managed it, and each person's share only the workspace's owners", async () => {
     const workspaceId = randomUUID();
     await db.insert(workspaces).values({
       id: workspaceId,
@@ -116,7 +116,7 @@ describe("who reads an agent's usage", () => {
       name: "ws",
     });
     const member = () => person(db, workspaceId, "member");
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const teamOf = async (who: Caller) => {
       const team = await newTeam(db, admin);
       await joinTeam(db, admin, team, who);
@@ -204,7 +204,7 @@ describe("who reads an agent's usage", () => {
       return release?.agentId as string;
     };
     const [agentId, otherAgentId] = [await agentOf(mine), await agentOf(other)];
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const keeper = await person(db, workspaceId, "member");
     const asker = await person(db, workspaceId, "member");
     await db

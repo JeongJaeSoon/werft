@@ -16,9 +16,11 @@ export const sessionControlKo = {
   "session.refused.note.writer_unnamed":
     "누가 쓴 글인지 알 수 없어 이어서 할 수 없습니다. 필요한 내용을 새로 보내세요.",
   "session.refused.note.member_approval_only":
-    "이 승인은 구성원만 할 수 있습니다. 구성원에게 부탁하세요.",
+    "이 승인은 멤버만 할 수 있습니다. 멤버에게 부탁하세요.",
   "session.refused.note.code_channel_only":
     "승인하거나 답하려면 이 작업의 코드 채널에도 들어가 있어야 합니다. 아직이면 그 채널에 있는 사람에게 초대를 부탁하세요. 이미 들어가 있으면 잠시 뒤 다시 해 보세요.",
+  "session.refused.note.lasting_choice":
+    "늘 허용은 연결한 계정을 관리하는 사람만 할 수 있습니다. 이번 한 번만 허용하거나 거절할 수는 있습니다.",
   "session.control": "세션 제어",
   "session.control.interrupt": "지금 하는 일 멈추기",
   "session.control.pause": "일시 정지",
@@ -48,6 +50,8 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
     "Only a member can give this approval. Ask a member to approve it.",
   "session.refused.note.code_channel_only":
     "To approve or answer, you also need to be in this work's code channel. If you aren't, ask someone in it to invite you. If you already are, try again in a moment.",
+  "session.refused.note.lasting_choice":
+    "Only whoever manages the connected account can always allow. You can still allow this once or deny it.",
   "session.control": "Session control",
   "session.control.interrupt": "Stop this work",
   "session.control.pause": "Pause",
@@ -78,6 +82,8 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
     "この承認はメンバーだけができます。メンバーに依頼してください。",
   "session.refused.note.code_channel_only":
     "承認や回答をするには、この作業のコードチャンネルにも参加している必要があります。まだの場合は、チャンネルにいる人に招待を依頼してください。すでに参加している場合は、少し待ってからもう一度お試しください。",
+  "session.refused.note.lasting_choice":
+    "「常に許可」は、連携したアカウントを管理する人だけができます。今回だけの許可と拒否はできます。",
   "session.control": "セッション操作",
   "session.control.interrupt": "今の作業を止める",
   "session.control.pause": "一時停止",

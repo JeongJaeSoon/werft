@@ -480,7 +480,7 @@ describe("a conversation call's reservation", () => {
   test("an agent with no budget is refused its own call and a person's alike, and a team's budget is not it", async () => {
     const { agentId, teamId } = await agentOf();
     await oldTeamBudget(teamId);
-    // Its budget row gone is what an agent no admin set one for has.
+    // Its budget row gone is what an agent no owner set one for has.
     await db.delete(budgetLimits).where(eq(budgetLimits.subjectId, agentId));
     for (const root of [
       { kind: "none" } as const,

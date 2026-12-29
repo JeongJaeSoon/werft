@@ -58,8 +58,8 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | --- | --- | --- | --- | --- | --- | --- |
 | API 키 | `apiKey` | `werft_<43자>`. 읽기만: `csp_<43자>` | api → 사용자의 프로그램 | `Authorization: Bearer` | 해시만. 비우면 90일. 최대는 개인과 에이전트 키 365일(없앨 수 있음), 조직 API 키 90일(없앨 수 없음). 옛 모양의 키도 만료나 폐기 전까지 되고 만료가 없는 것도 있어, 옛 모양을 지우지 않음 | 가림. 만들 때 한 번 보임 |
 | 웹 로그인 token | `webLoginToken` | `aps_<43자>` | api → 브라우저 | 쿠키 `__Host-werft_session` | 해시만. 14일이고 쓰면 한 시간에 한 번 늘어남. 로그인부터 기본 90일까지 | 가림. 브라우저 안 |
-| 비밀번호 재설정 token | `passwordResetToken` | `apr_<43자>` | api → 재설정하는 사람 | 재설정 링크, 만든 API의 답, 복구 명령의 출력. 쓸 때는 요청 본문 | 해시만. 60분, 한 번 | 가림. 만든 어드민과 받은 사람 |
-| 초대 token | `inviteToken` | `apv_<43자>` | api → 초대받은 사람 | 초대 링크 | 해시만. 7일, 한 번 | 가림. 만든 어드민과 받은 사람 |
+| 비밀번호 재설정 token | `passwordResetToken` | `apr_<43자>` | api → 재설정하는 사람 | 재설정 링크, 만든 API의 답, 복구 명령의 출력. 쓸 때는 요청 본문 | 해시만. 60분, 한 번 | 가림. 만든 오너와 받은 사람 |
+| 초대 token | `inviteToken` | `apv_<43자>` | api → 초대받은 사람 | 초대 링크 | 해시만. 7일, 한 번 | 가림. 만든 오너와 받은 사람 |
 | 첫 설정 token | `setupToken` | `apb_<43자>` | 설치 명령 → 첫 관리자 | 첫 설정 링크 | 해시만. 24시간, 한 번 | 가림. 설치한 사람 |
 | 로그인 확인값 셋 (OIDC state, nonce, verifier) | `oidcCheck` | `<43자>` | api → 로그인 서비스 → api | state와 nonce는 로그인 주소, verifier는 코드를 바꿀 때. 셋 다 암호화한 쿠키 | DB에 저장하지 않음. 10분 | 가림. state와 nonce는 주소창에 잠깐 |
 | 앱 연결 확인값 (Slack, GitHub, MCP의 state와 verifier) | `connectCheck` | `<43자>` | api → 각 서비스 → api | 돌아오는 주소 | state는 해시, verifier는 암호화. 10분, GitHub 앱은 60분 | 가림. 주소창에 잠깐 |

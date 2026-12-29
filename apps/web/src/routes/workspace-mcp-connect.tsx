@@ -224,7 +224,7 @@ export function ConnectImported({
   );
 }
 
-/** Asks whether the server at a private `url` is one the admin runs. */
+/** Asks whether the server at a private `url` is one the owner runs. */
 export function PrivateAddressDialog({
   url,
   busy,

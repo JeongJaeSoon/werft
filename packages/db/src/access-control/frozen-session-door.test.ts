@@ -43,7 +43,7 @@ import { createPostgresMemberStore } from "./members.ts";
 import { createPostgresSessionShareStore } from "./session-shares.ts";
 import { lockSessionWriter } from "./session-writer.ts";
 
-// The admin's two acts on a frozen session. Each step before the one under
+// The owner's two acts on a frozen session. Each step before the one under
 // test is the product's own: the member is disabled, the session ended and the
 // pull request closed by their services. Written by hand: what a worker and git
 // would have left (a new session, its push) and the cleanup's hiding, which
@@ -104,7 +104,7 @@ beforeAll(async () => {
     .update(schema.agents)
     .set({ managingTeamId: teamId, activeReleaseId: releaseId })
     .where(eq(schema.agents.id, agentId));
-  await newMember(admin, "admin");
+  await newMember(admin, "owner");
   await newMember(member);
   const installationId = randomUUID();
   await db.insert(schema.slackInstallations).values({
@@ -173,7 +173,7 @@ async function session(
 }
 
 function callerOf(userId: string) {
-  const role: WorkspaceRole = userId === admin ? "admin" : "member";
+  const role: WorkspaceRole = userId === admin ? "owner" : "member";
   const principal: Principal = {
     kind: "user",
     id: userId,
@@ -257,7 +257,7 @@ async function reasonOf(
   return decision.reason_code;
 }
 
-const CLOSE = "session.admin_close_pull_requests";
+const CLOSE = "session.close_pull_requests";
 
 const answerOf = (call: Promise<unknown>) =>
   call.then(
@@ -299,7 +299,7 @@ const revisionOf = async (sessionId: string) => {
   return row?.revision ?? 0;
 };
 
-/** The session service's end: an admin's with a reason, else the person's own. */
+/** The session service's end: an owner's with a reason, else the person's own. */
 async function terminate(sessionId: string, who: string = admin) {
   const body = { expected_revision: await revisionOf(sessionId) };
   return answerOf(
@@ -511,15 +511,15 @@ describe("from a private channel to the last pull request", () => {
   );
 });
 
-describe("frozen sessions and the admin's acts", () => {
-  test("the admin's two acts, and no other", async () => {
+describe("frozen sessions and the owner's acts", () => {
+  test("the owner's two acts, and no other", async () => {
     const frozen = await frozenSession({ inChannel: true });
     expect(await reasonOf(frozen, "session.control", { adminEnd: true })).toBe(
       "ok",
     );
     expect(await reasonOf(frozen, CLOSE)).toBe("ok");
     // Pause, interrupt, resume and close of the session ask session.control
-    // without the admin's mark.
+    // without the owner's mark.
     for (const action of [
       "session.control",
       "session.read",
@@ -657,7 +657,7 @@ const outcomeOf = async (sessionId: string) =>
       .where(eq(schema.sessionOutcomes.sessionId, sessionId))
   )[0];
 
-describe("what an admin's close leaves for the refresher", () => {
+describe("what an owner's close leaves for the refresher", () => {
   test("a merged pull request is still read, and judged once", async () => {
     await insertDecisionModel(db);
     const frozen = await frozenSession();

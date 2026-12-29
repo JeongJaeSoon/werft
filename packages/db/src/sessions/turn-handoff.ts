@@ -53,6 +53,11 @@ export type HandoffSources = InputSources &
       turn: { sessionId: string; sequence: number },
       held: { attemptId: string; through: number },
     ) => Promise<string | null>;
+    /** Which language to answer the turn in, where that needs saying. */
+    askedLanguage: (
+      tx: Database,
+      turn: typeof turns.$inferSelect,
+    ) => Promise<string | null>;
   };
 
 /**
@@ -213,6 +218,8 @@ export async function prepareTurnHandoff(
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;
   }
+  const askedIn = await sources.askedLanguage(tx, turn);
+  if (askedIn !== null) delivered.message += `\n\n${askedIn}`;
   const judgedNow = await memoryNow(
     tx,
     {

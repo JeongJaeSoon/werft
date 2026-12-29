@@ -42,7 +42,7 @@ const CHANNEL = "C0ROLLOUT";
 
 let client: PGlite;
 let db: Database;
-let ws: { id: string; admin: string; member: string };
+let ws: { id: string; owner: string; member: string };
 let agentId: string;
 let installationId: string;
 let conversationId: string;
@@ -72,7 +72,7 @@ beforeEach(async () => {
   );
   ws = {
     id,
-    admin: await user(id, "admin"),
+    owner: await user(id, "owner"),
     member: await user(id, "member"),
   };
   await newAgent("A0ROLLOUT");
@@ -130,7 +130,7 @@ afterEach(async () => {
 
 const place = () => ({ workspaceId: ws.id, agentId });
 
-const set = (rollout: "off" | "shadow" | "on", userId: string = ws.admin) =>
+const set = (rollout: "off" | "shadow" | "on", userId: string = ws.owner) =>
   setConversationRollout(db, { ...place(), rollout, by: { userId } });
 
 /** Puts the switch as SQL does: no order, no receipt. */
@@ -222,7 +222,7 @@ test("the agents that answer are the workspace's own whose switch is on", async 
 describe("the conversation switch", () => {
   const VALUES = ["off", "shadow", "on"] as const;
   type Value = (typeof VALUES)[number];
-  const CALLERS = ["admin", "member"] as const;
+  const CALLERS = ["owner", "member"] as const;
   type Caller = (typeof CALLERS)[number];
 
   /** The tables of the document, written out apart from the code. */
@@ -341,8 +341,8 @@ describe("the conversation switch", () => {
                         untold_threads: lowers ? 1 : 0,
                       },
                       actor: {
-                        principal: { kind: "user", id: ws.admin },
-                        actor_user_id: ws.admin,
+                        principal: { kind: "user", id: ws.owner },
+                        actor_user_id: ws.owner,
                         agent_id: null,
                       },
                     },
@@ -437,7 +437,7 @@ describe("the conversation switch", () => {
         workspaceId: ws.id,
         agentId: randomUUID(),
         rollout: "off",
-        by: { userId: ws.admin },
+        by: { userId: ws.owner },
       }),
     ).toEqual({ outcome: "not_found" });
   }, 15_000);
@@ -964,7 +964,7 @@ describe("the conversation gate", () => {
     expect(await gate()).toEqual({ open: true, rollout: "on" });
     await client.query(
       "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
-      [agentId, ws.admin],
+      [agentId, ws.owner],
     );
     expect(await gate()).toEqual({ open: false, reason: "agent_not_found" });
   });
@@ -1017,7 +1017,7 @@ describe("the agent's one-to-one conversations", () => {
       apiKeyId: null,
     },
   });
-  const setDm = (enabled: boolean, userId = ws.admin) =>
+  const setDm = (enabled: boolean, userId = ws.owner) =>
     setAgentDmEnabled(db, {
       workspaceId: ws.id,
       agentId,
@@ -1108,7 +1108,7 @@ describe("the agent's one-to-one conversations", () => {
     const seen: string[] = [];
     for (const before of [true, false])
       for (const asked of [true, false])
-        for (const who of ["admin", "member"] as const) {
+        for (const who of ["owner", "member"] as const) {
           await client.query(
             "UPDATE agents SET dm_enabled = $2 WHERE id = $1",
             [agentId, before],
@@ -1131,13 +1131,13 @@ describe("the agent's one-to-one conversations", () => {
           );
         }
     expect(seen).toEqual([
-      "on → on by admin: saved, on, receipts +0, turn queued",
+      "on → on by owner: saved, on, receipts +0, turn queued",
       "on → on by member: outranked, on, receipts +0, turn queued",
-      "on → off by admin: saved, off, receipts +1, turn ended",
+      "on → off by owner: saved, off, receipts +1, turn ended",
       "on → off by member: outranked, on, receipts +0, turn queued",
-      "off → on by admin: saved, on, receipts +1, turn queued",
+      "off → on by owner: saved, on, receipts +1, turn queued",
       "off → on by member: outranked, off, receipts +0, turn queued",
-      "off → off by admin: saved, off, receipts +0, turn queued",
+      "off → off by owner: saved, off, receipts +0, turn queued",
       "off → off by member: outranked, off, receipts +0, turn queued",
     ]);
   });
@@ -1335,7 +1335,7 @@ describe("the agent's one-to-one conversations", () => {
     const at = await dmThread("400.000000");
     const queued = await slackTurn("queued", "slack", at);
     const saved = await createPostgresSurfaceBindingStore(db).set({
-      principal: principalOf(ws.admin),
+      principal: principalOf(ws.owner),
       workspaceId: ws.id,
       agentId,
       channelId: null,

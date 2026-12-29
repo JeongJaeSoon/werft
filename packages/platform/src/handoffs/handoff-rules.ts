@@ -155,7 +155,7 @@ export const HANDOFF_WAKE_FAILURES = 3;
 export const HANDOFF_WAKE_AGAIN_FOR_MS = 60 * 60_000;
 
 /**
- * What an ended turn's wake becomes. `stopped`: a person or an admin ended
+ * What an ended turn's wake becomes. `stopped`: a person or an owner ended
  * it, and it is not brought back. One not run counts as no failure, and waits
  * a while before the next, as null says.
  */

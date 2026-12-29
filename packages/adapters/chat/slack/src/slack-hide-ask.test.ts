@@ -39,7 +39,7 @@ const HIDDEN: HidingTold = {
   hidden: {
     hiddenAt: new Date(0),
     requestedAt: null,
-    restoredBy: "admin",
+    restoredBy: "owner",
     deletion: null,
     inSlack: true,
   },
@@ -347,8 +347,8 @@ describe("[Cancel request]", () => {
   test.each([
     ["one that waits", "withdrawn", "hideWithdrawn"],
     ["one cancelled before", "cancelled", "hideWithdrawnBefore"],
-    ["one an admin hid for", "hidden", "hideDoneBefore"],
-    ["one an admin refused", "refused", "hideRefusedBefore"],
+    ["one an owner hid for", "hidden", "hideDoneBefore"],
+    ["one an owner refused", "refused", "hideRefusedBefore"],
     ["one that is not theirs", null, "hideWithdrawFailed"],
   ] as const)(
     "pressed for %s says so, of the presser's own request",

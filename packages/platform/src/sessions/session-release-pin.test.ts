@@ -170,8 +170,8 @@ function setup(
             ? AGENT
             : noAgentAuthority.agentOf(workspaceId, resource),
       }),
-      isInside: async () => true,
-      isAdmin: async () => options.agentAdmin ?? false,
+      relationTo: async () =>
+        (options.agentAdmin ?? false) ? "manager" : "team_viewer",
     },
     ...(options.origin !== undefined && {
       sessions: {
@@ -1134,7 +1134,7 @@ describe("a session pinned to an agent release", () => {
       budget_owner: "agent",
     });
     // Only the call's reserve took the account over its line: said so, with no
-    // amount to a member (session-budget-amounts.test.ts reads the admins').
+    // amount to a member (session-budget-amounts.test.ts reads the owners').
     expect(
       await attentionOf({
         budget_account_refused: {
@@ -1373,7 +1373,7 @@ describe("a session pinned to an agent release", () => {
     expect(created.session_id).toBe("019a0000-0000-7000-8000-00000000e0a1");
   });
 
-  test("a preview by the agent's admin runs a release never approved, alone", async () => {
+  test("a preview by the agent's manager runs a release never approved, alone", async () => {
     const { service, caller, accepted } = setup({
       approvedAt: null,
       activeRelease: null,
@@ -1389,7 +1389,7 @@ describe("a session pinned to an agent release", () => {
     expect(accepted[0]?.shareScope).toBe("private");
   });
 
-  test("a preview from inside the agent but not its admin is 403 role, before the acceptance", async () => {
+  test("a preview from inside the agent but not its owner is 403 role, before the acceptance", async () => {
     const { service, caller, accepted } = setup({ approvedAt: null });
     const error = await service
       .createSession(caller, {

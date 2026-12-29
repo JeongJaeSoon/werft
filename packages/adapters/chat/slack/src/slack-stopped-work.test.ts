@@ -392,9 +392,9 @@ describe("the line of work paused for heavy token use", () => {
         slackNoticeText(locale, { message: "workPausedOverBudget" }),
       ),
     ).toEqual([
-      "어드민이 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 어드민에게 한도를 올려 달라고 해 주세요.",
-      "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
-      "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
+      "오너가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 오너에게 한도를 올려 달라고 해 주세요.",
+      "This work has reached the limit an owner set, so it can't continue. Ask an owner to raise the limit.",
+      "オーナーが設定したこの作業の上限に達したため、続けられません。オーナーに上限を上げるよう依頼してください。",
     ]);
   });
 

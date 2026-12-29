@@ -38,15 +38,15 @@ export const githubFailuresKo: Messages = {
   "session.githubFailure.files": "막은 파일: {files}",
   ...keyed({
     workflows_off:
-      'workflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 합니다. 워크스페이스 어드민에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
+      'workflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 합니다. 워크스페이스 오너에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
     workflows_ceiling_off:
-      'workflow 파일을 push하려면 워크스페이스 GitHub 상한에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 합니다. 이 상한은 워크스페이스 어드민만 바꿀 수 있으니 그분들에게 요청하세요.',
+      'workflow 파일을 push하려면 워크스페이스 GitHub 상한에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 합니다. 이 상한은 워크스페이스 오너만 바꿀 수 있으니 그분들에게 요청하세요.',
     workflows_both_off:
-      'workflow 파일을 push하려면 워크스페이스 GitHub 상한과 에이전트 GitHub 설정에서 "workflow 파일 수정과 CI 결과 보기"를 둘 다 켜야 합니다. 워크스페이스 어드민에게 상한부터 켜 달라고 요청하세요.',
+      'workflow 파일을 push하려면 워크스페이스 GitHub 상한과 에이전트 GitHub 설정에서 "workflow 파일 수정과 CI 결과 보기"를 둘 다 켜야 합니다. 워크스페이스 오너에게 상한부터 켜 달라고 요청하세요.',
     workflows_permission_missing:
-      "workflow 파일을 push하려면 GitHub App에 Workflows 권한이 필요합니다. 워크스페이스 어드민에게 요청하세요.",
+      "workflow 파일을 push하려면 GitHub App에 Workflows 권한이 필요합니다. 워크스페이스 오너에게 요청하세요.",
     workflows_refused:
-      "workflow 파일을 push하려면 Workflows 권한이 필요합니다. 워크스페이스 어드민에게 에이전트 GitHub 설정과 GitHub App 권한을 확인해 달라고 요청하세요.",
+      "workflow 파일을 push하려면 Workflows 권한이 필요합니다. 워크스페이스 오너에게 에이전트 GitHub 설정과 GitHub App 권한을 확인해 달라고 요청하세요.",
     default_branch:
       "기본 브랜치에는 바로 push하지 않습니다. 에이전트에게 작업 브랜치로 push하고 PR을 열어 달라고 요청하세요.",
     non_fast_forward:
@@ -60,7 +60,7 @@ export const githubFailuresKo: Messages = {
     internal_registry_address:
       "lock 파일에 이 설치 안에서만 쓰는 패키지 주소가 들어 있습니다. 에이전트에게 공개 주소로 되돌린 뒤 다시 push해 달라고 요청하세요.",
     secret_found:
-      "commit에 비밀 값으로 보이는 것이나 에이전트가 읽을 수 없는 파일이 들어 있어 push하지 않았습니다. 에이전트에게 commit에서 빼고 다시 push해 달라고 요청하세요. 이름 때문에 막은 파일은 저장소에 이미 있던 것을 옮기거나 권한만 바꿨어도 막습니다. 필요하면 사람이 직접 push할 수 있습니다.",
+      "commit에 비밀 값으로 보이는 것이나 에이전트가 읽을 수 없는 파일이 들어 있어 push하지 않았습니다. 에이전트에게 commit에서 빼고 다시 push해 달라고 요청하세요. 자리표시라면 <your-token>처럼 적어 달라고 하세요. 이름 때문에 막은 파일은 저장소에 이미 있던 것을 옮기거나 권한만 바꿨어도 막습니다. 필요하면 사람이 직접 push할 수 있습니다.",
     secret_check_unfinished:
       "commit에 비밀 값이 있는지 확인을 끝내지 못해 push하지 않았습니다. 에이전트에게 다시 push해 달라고 요청하세요.",
     unrelated_history:
@@ -72,7 +72,7 @@ export const githubFailuresKo: Messages = {
     github_disabled:
       "에이전트 설정에서 GitHub가 꺼져 있습니다. 에이전트 관리자에게 켜 달라고 요청하세요.",
     over_workspace_ceiling:
-      "워크스페이스 GitHub 상한이 허용하지 않습니다. 워크스페이스 어드민에게 상한을 확인해 달라고 요청하세요.",
+      "워크스페이스 GitHub 상한이 허용하지 않습니다. 워크스페이스 오너에게 상한을 확인해 달라고 요청하세요.",
     superseded_by_turn:
       "답을 기다리는 사이 다른 요청이 들어와, 변경이 섞이지 않게 취소했습니다. 아직 필요하면 다시 요청하세요.",
     session_closed:
@@ -99,11 +99,11 @@ export const githubFailuresKo: Messages = {
     settings_changed:
       "요청한 뒤 저장소 설정이 바뀌었습니다. 에이전트에게 다시 해 달라고 요청하세요.",
     no_connection:
-      "이 저장소에 쓸 수 있는 GitHub 연결이 없습니다. 워크스페이스 어드민에게 연결을 확인해 달라고 요청하세요.",
+      "이 저장소에 쓸 수 있는 GitHub 연결이 없습니다. 워크스페이스 오너에게 연결을 확인해 달라고 요청하세요.",
     not_confirmed:
       "끝났는지 확인하지 못했습니다. GitHub에서 확인하고, 없으면 다시 요청하세요.",
     unknown:
-      "진행하다 실패했고 원인은 확인하지 못했습니다. 에이전트에게 다시 해 달라고 요청하고, 계속 실패하면 워크스페이스 어드민에게 알리세요.",
+      "진행하다 실패했고 원인은 확인하지 못했습니다. 에이전트에게 다시 해 달라고 요청하고, 계속 실패하면 워크스페이스 오너에게 알리세요.",
   }),
 };
 

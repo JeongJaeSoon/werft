@@ -4,7 +4,11 @@ import {
   permissionClassifierSchema,
   rememberRuleSchema,
 } from "@werft-ai/contracts";
-import type { AskedRequest } from "@werft-ai/platform";
+import {
+  type AskedRequest,
+  mcpConfirmOf,
+  mcpConfirmViewOf,
+} from "@werft-ai/platform";
 import { toolSummaryContext } from "../action/index.ts";
 import type { Database } from "../queries.ts";
 
@@ -48,6 +52,7 @@ export async function surfacePromptOf(
       : null;
   }
   const input = stored.input ?? null;
+  const confirm = mcpConfirmOf(stored);
   return {
     kind: "permission",
     requestId,
@@ -60,6 +65,7 @@ export async function surfacePromptOf(
     }),
     ...rememberOfferOf(stored.remember_offer),
     ...classifierOf(stored.classifier),
+    ...(confirm === undefined ? {} : { confirm: mcpConfirmViewOf(confirm) }),
     expiresAt: expiresAt.toISOString(),
   };
 }

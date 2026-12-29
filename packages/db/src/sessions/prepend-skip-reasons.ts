@@ -1,6 +1,6 @@
 /**
  * Why a cut-off turn's input was left out of the turn after it: the turn is
- * its continuation ([Continue]), whose input it already is; Slack or an admin
+ * its continuation ([Continue]), whose input it already is; Slack or an owner
  * deleted its message; the web input it came from can no longer be read
  * where it is kept; or an emergency stop of its channel cut it off, so only
  * a person's [Continue] goes on from it. `retry`: the turn is the platform's

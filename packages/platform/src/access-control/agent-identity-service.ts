@@ -21,8 +21,8 @@ import {
 } from "./service-errors.ts";
 
 // Linking an agent to its Slack app is part of installing that app for the
-// agent: `binding.manage` on the agent, which a workspace admin and that agent's
-// admins hold.
+// agent: `binding.manage` on the agent, which a workspace owner and that agent's
+// owners hold.
 const ACTION = "binding.manage";
 
 // What each refusal an agent identity store answers becomes, whichever write

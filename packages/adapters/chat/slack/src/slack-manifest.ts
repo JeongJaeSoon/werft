@@ -268,7 +268,7 @@ export function slackAppRedirectUrl(
 }
 
 /**
- * Where a workspace admin approves installing the app. The OAuth `state`
+ * Where a workspace owner approves installing the app. The OAuth `state`
  * that binds the answer to its requester is added by the install flow.
  */
 export function slackAuthorizeUrl(input: {
@@ -298,7 +298,7 @@ export const LINK_APP_COPY = {
 
 /**
  * The workspace's own app: people link their accounts through it, and once an
- * admin installs it, it sends them notices. It writes and reads nothing, so
+ * owner installs it, it sends them notices. It writes and reads nothing, so
  * it has no events and its message box in Slack is closed. The workspace's
  * name is cut to fit Slack's limit; the bot's name, which takes no other
  * letters, has the workspace's address instead.
@@ -350,7 +350,7 @@ export function slackLinkRedirectUrl(consoleOrigin: string): string {
 }
 
 /**
- * The console page Slack returns to once an admin approved installing the
+ * The console page Slack returns to once an owner approved installing the
  * workspace's own app, on the origin its accounts link at.
  */
 export function slackSystemInstallRedirectUrl(linkRedirectUrl: string): string {
@@ -360,7 +360,7 @@ export function slackSystemInstallRedirectUrl(linkRedirectUrl: string): string {
   ).toString();
 }
 
-/** Where a workspace admin approves installing the workspace's own app. */
+/** Where a workspace owner approves installing the workspace's own app. */
 export function slackSystemAuthorizeUrl(input: {
   clientId: string;
   redirectUrl: string;

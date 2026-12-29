@@ -23,7 +23,7 @@ tools:
 
 # docker가 필요한가. 안 적으면 false.
 # true이면 세션이 microVM(보안 수준 "최고") 안에서 docker와 함께 뜬다.
-# 설치 운영자가 docker를 켜 두지 않았거나 에이전트 관리자가 막았으면 docker 없이 뜨고 알린다.
+# 서버 운영자가 docker를 켜 두지 않았거나 에이전트 관리자가 막았으면 docker 없이 뜨고 알린다.
 docker: false
 
 # 세션 안 프로그램(npm test, 스크립트)이 읽는 환경 변수. 비밀이 아닌 값만 적는다.

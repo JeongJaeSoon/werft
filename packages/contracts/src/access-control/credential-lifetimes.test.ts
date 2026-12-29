@@ -59,14 +59,14 @@ describe("the expiry a key gets when it is issued", () => {
   });
 });
 
-describe("the lifetimes an admin may save", () => {
+describe("the lifetimes an owner may save", () => {
   test("the defaults are a sign-in's 90 days, a key's 365 and the organization admin key's 90", () => {
     expect(CREDENTIAL_LIFETIME_DEFAULT_DAYS).toEqual({
       web_session_max_days: 90,
       personal_key_max_days: 365,
       agent_key_max_days: 365,
       operator_key_max_days: 365,
-      org_admin_key_max_days: 90,
+      workspace_key_max_days: 90,
     });
     expect(
       credentialLifetimesSchema.parse(CREDENTIAL_LIFETIME_DEFAULT_DAYS),
@@ -84,12 +84,12 @@ describe("the lifetimes an admin may save", () => {
     ]) {
       expect(save({ [kind]: null }), kind).toBe(true);
     }
-    expect(save({ org_admin_key_max_days: null })).toBe(false);
-    expect(save({ org_admin_key_max_days: 365 })).toBe(true);
+    expect(save({ workspace_key_max_days: null })).toBe(false);
+    expect(save({ workspace_key_max_days: 365 })).toBe(true);
     expect(
       credentialLifetimesSchema.safeParse({
         ...CREDENTIAL_LIFETIME_DEFAULT_DAYS,
-        org_admin_key_max_days: null,
+        workspace_key_max_days: null,
       }).success,
     ).toBe(false);
   });

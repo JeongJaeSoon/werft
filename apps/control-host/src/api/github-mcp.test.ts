@@ -168,10 +168,13 @@ const unusedServices = {
   githubWork: {
     dispatch: unused,
     hasBranch: unused,
+    mergeStatus: unused,
+    readCiLog: unused,
     rerun: unused,
     review: unused,
   },
   attachments: { list: unused, attach: unused },
+  followReviews: async () => {},
 };
 
 let client: PGlite;
@@ -218,7 +221,6 @@ beforeEach(async () => {
       logger: { warn() {} },
       channels: {
         sharing: { sharingOf: async () => null },
-        guests: { guestsIn: async () => "unknown" },
       },
     },
   );
@@ -310,7 +312,7 @@ async function seeded(
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId, role: "admin" });
+    .values({ workspaceId, userId, role: "owner" });
   const agentId = randomUUID();
   await fixtureAgent(db, {
     id: agentId,
@@ -517,6 +519,8 @@ describe("the built-in github MCP server on stored rows", () => {
       "mcp__github__comment_pull_request",
       "mcp__github__close_other_pull_request",
       "mcp__github__merge_pull_request",
+      "mcp__github__read_merge_status",
+      "mcp__github__read_ci_log",
       "mcp__github__check_github_switches",
       "mcp__github__list_repositories",
       "mcp__github__attach_repository",
@@ -661,6 +665,7 @@ describe("the built-in github MCP server on stored rows", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "read_merge_status",
       "check_github_switches",
       "list_repositories",
       "attach_repository",
@@ -790,7 +795,7 @@ describe("the built-in github MCP server on stored rows", () => {
             kind: "user",
             id: giver,
             workspace_id: owner?.ownerId,
-            role: "admin",
+            role: "owner",
             scopes: [...SESSION_SCOPE_VALUES],
           },
           actor_user_id: giver,
@@ -1019,7 +1024,7 @@ describe("the built-in github MCP server on stored rows", () => {
       const { token, allow, userId } = await asking();
       await allow(randomUUID(), { keptBy: userId, tool: REVIEW });
       expect(outcome(await review(token, randomUUID()))).toBe("internal_error");
-      // The giver leaves the workspace; another admin stays.
+      // The giver leaves the workspace; another owner stays.
       const [left] = await db
         .select({ workspaceId: schema.memberships.workspaceId })
         .from(schema.memberships)
@@ -1034,7 +1039,7 @@ describe("the built-in github MCP server on stored rows", () => {
       await db.insert(schema.memberships).values({
         workspaceId: left?.workspaceId ?? "",
         userId: stays,
-        role: "admin",
+        role: "owner",
       });
       await db
         .delete(schema.memberships)
@@ -1066,7 +1071,7 @@ describe("the built-in github MCP server on stored rows", () => {
       );
     });
 
-    test("an allow of this very call runs nothing once an admin denies the turn's requester submits", async () => {
+    test("an allow of this very call runs nothing once an owner denies the turn's requester submits", async () => {
       const { token, allow, userId } = await asking();
       const id = randomUUID();
       await allow(id);
@@ -1085,7 +1090,6 @@ describe("the built-in github MCP server on stored rows", () => {
             {
               target: { kind: "user", id: userId },
               roles: [],
-              groups: [],
               permissions: [{ action: "session.submit", effect: "deny" }],
             },
           ],
@@ -1157,8 +1161,8 @@ describe("the built-in github MCP server on stored rows", () => {
       ],
       [
         // Approving is no assignable permission to deny; the approver table
-        // names admins.
-        "is no longer an admin",
+        // names owners.
+        "is no longer an owner",
         async (_workspaceId, giver) => {
           await db
             .update(schema.memberships)
@@ -1182,7 +1186,7 @@ describe("the built-in github MCP server on stored rows", () => {
       });
       await db
         .insert(schema.memberships)
-        .values({ workspaceId, userId: giver, role: "admin" });
+        .values({ workspaceId, userId: giver, role: "owner" });
       return { workspaceId, giver };
     };
     for (const [what, change] of gone) {
@@ -2127,7 +2131,7 @@ describe("the built-in github MCP server in a session a routine opened", () => {
     });
   });
 
-  test("the agent's own turn after a routine's turn is asked where only the agent's admins answer", async () => {
+  test("the agent's own turn after a routine's turn is asked where only the agent's managers answer", async () => {
     const world = await seeded();
     await routineOpened(world);
     const [own] = await db
@@ -2739,18 +2743,18 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
       .update(schema.sessions)
       .set({ githubPolicySource: "agent" })
       .where(eq(schema.sessions.id, seed.claim.session_id));
-    // The workspace keeps an admin when the session's starter is deactivated.
+    // The workspace keeps an owner when the session's starter is deactivated.
     const otherAdmin = randomUUID();
     await db.insert(schema.users).values({
       id: otherAdmin,
       email: `${otherAdmin}@example.invalid`,
       passwordHash: "argon2id$placeholder",
-      displayName: "other admin",
+      displayName: "other owner",
     });
     await db.insert(schema.memberships).values({
       workspaceId: member.workspaceId,
       userId: otherAdmin,
-      role: "admin",
+      role: "owner",
     });
     const [app] = Object.values(catalog.repositories);
     if (app === undefined) throw new Error("no repository");
@@ -3033,7 +3037,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
       expect(reasonOf(unasked.body)).toBe("approval_missing");
       expect(w.asked()).toEqual({ api: [], tokens: [] });
 
-      const approver = await person(db as never, w.workspaceId, "admin");
+      const approver = await person(db as never, w.workspaceId, "owner");
       const { requestId, answered } = await askedAndAllowed(w, args, approver);
       expect(answered).toBe("ok");
       // An allow is for the pull request the person was shown.
@@ -3091,7 +3095,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
       const w = await world();
       await asksAPerson(w.claim.session_id);
       const { pull, args } = await others(w, "app");
-      const approver = await person(db as never, w.workspaceId, "admin");
+      const approver = await person(db as never, w.workspaceId, "owner");
       const { requestId, answered } = await askedAndAllowed(
         w,
         args,

@@ -245,7 +245,7 @@ describe("mcpCallOf", () => {
     });
   });
 
-  test("refuses a batch, a lookalike key and anything that is not one message", () => {
+  test("refuses a batch, a request with an unknown name and anything that is not one message", () => {
     for (const body of [
       '[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x"}}]',
       '{"method":"tools/list","Method":"tools/call"}',
@@ -260,6 +260,82 @@ describe("mcpCallOf", () => {
       expect(of(body)).toBeNull();
     }
     expect(mcpCallOf(new Uint8Array([0x7b, 0xff, 0x7d]))).toBeNull();
+  });
+
+  test("hands on the answer a call carries, and refuses one it cannot read", () => {
+    const answering = (inputResponses: unknown) =>
+      of(
+        JSON.stringify({
+          method: "tools/call",
+          params: { name: "trash", arguments: { id: "f1" }, inputResponses },
+        }),
+      );
+    const accept = { action: "accept", content: { choice: "ALLOW_ONCE" } };
+    expect(answering({ confirm: accept })?.confirm).toMatchObject({
+      key: "confirm",
+      field: "choice",
+      choice: "ALLOW_ONCE",
+      state_sha256: null,
+    });
+    expect(answering({ confirm: { action: "decline" } })).not.toHaveProperty(
+      "confirm",
+    );
+    expect(answering({ a: accept, b: accept })).toBeNull();
+  });
+
+  test("refuses a response that accepts what the server asked, which names no call", () => {
+    const response = (over: Record<string, unknown>) =>
+      of(JSON.stringify({ jsonrpc: "2.0", id: 1, ...over }));
+    expect(
+      response({ result: { action: "accept", content: { a: "b" } } }),
+    ).toBeNull();
+    expect(response({ Result: { action: "accept" } })).toBeNull();
+    expect(response({ result: { Action: "accept" } })).toBeNull();
+    for (const action of ["Accept", " accept", "ACCEPT", 1, null]) {
+      expect([action, response({ result: { action } })]).toEqual([
+        action,
+        null,
+      ]);
+    }
+    expect(response({ result: { action: "decline" } })).not.toBeNull();
+    expect(response({ result: { action: "cancel" } })).not.toBeNull();
+    expect(response({ result: { roots: [] } })).not.toBeNull();
+    expect(
+      response({ error: { code: -32601, message: "no such method" } }),
+    ).not.toBeNull();
+  });
+
+  test("sends nothing that holds a name it does not know, and no request that is a response too", () => {
+    const params = { name: "trash", arguments: { id: "f1" } };
+    const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params };
+    const answer = { action: "accept", content: { choice: "ALLOW_ONCE" } };
+    const known = { ...params, _meta: {}, requestState: "s", task: {} };
+    expect(
+      of(
+        JSON.stringify({
+          ...call,
+          params: { ...known, inputResponses: { confirm: answer } },
+        }),
+      )?.confirm,
+    ).toMatchObject({ choice: "ALLOW_ONCE" });
+    for (const message of [
+      { ...call, other: 1 },
+      { ...call, result: {} },
+      { ...call, error: { code: 1, message: "" } },
+      { ...call, params: { ...params, other: 1 } },
+      {
+        ...call,
+        params: { ...params, inputResponses: { a: { ...answer, other: 1 } } },
+      },
+      { jsonrpc: "2.0", id: 1, method: "tools/list", result: {} },
+      { jsonrpc: "2.0", id: 1, result: {}, params },
+      { jsonrpc: "2.0", id: 1, result: { other: 1 } },
+      { jsonrpc: "2.0", id: 1, result: [answer] },
+      { jsonrpc: "2.0", id: 1, result: {}, error: {} },
+      { jsonrpc: "2.0", id: 1 },
+    ]) {
+      expect([message, of(JSON.stringify(message))]).toEqual([message, null]);
+    }
   });
 });
 
@@ -837,7 +913,7 @@ describe("the registered-private mark", () => {
         `${address} is ${kind}, not private`,
       );
     }
-    // A private IPv4 address inside IPv6 is not the address the admin saw.
+    // A private IPv4 address inside IPv6 is not the address the owner saw.
     for (const address of [
       "::ffff:10.0.0.5",
       "::ffff:a00:5",
@@ -4170,14 +4246,14 @@ describe("startCredentialProxy", () => {
     const old = await ask("npm/left-pad");
     expect(await old.json()).toEqual({
       error:
-        "packages_off: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings",
+        "packages_off: the public package registries are off for this session's agent; a manager of the agent turns them on in its settings",
     });
     details = { agent_id: "not an id", cause: "toString" };
     const odd = await ask("gosum/lookup/golang.org/x/net@v0.1.0");
     expect(odd.status).toBe(403);
     expect(await odd.json()).toEqual({
       error:
-        "packages_off: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings",
+        "packages_off: the public package registries are off for this session's agent; a manager of the agent turns them on in its settings",
     });
 
     expect(up.seen).toEqual([]);
@@ -6643,6 +6719,49 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toHaveLength(2);
     });
 
+    test("asks with the answer a call carries, and sends the call only when it is granted", async () => {
+      const up = upstream(() =>
+        Response.json({ jsonrpc: "2.0", id: 1, result: {} }),
+      );
+      const auth = authorizer(
+        granting(`http://upstream.test:${up.port}/mcp`, []),
+      );
+      const server = proxy(auth.url, up.port);
+      const answered = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "trash",
+          arguments: { id: "f1" },
+          inputResponses: {
+            confirm: {
+              action: "accept",
+              content: { approval_choice: "ALLOW_ONCE" },
+            },
+          },
+        },
+      });
+      expect((await call(server.port, answered)).status).toBe(200);
+      expect(auth.asked).toMatchObject([
+        {
+          rpc: { method: "tools/call", tool: "trash" },
+          confirm: {
+            key: "confirm",
+            field: "approval_choice",
+            choice: "ALLOW_ONCE",
+            state_sha256: null,
+            call_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+          },
+        },
+      ]);
+
+      const refusing = authorizer(() => new Response("", { status: 403 }));
+      const closed = proxy(refusing.url, up.port);
+      expect((await call(closed.port, answered)).status).not.toBe(200);
+      expect(up.seen).toHaveLength(1);
+    });
+
     test("the built-in server is reached on the authorizer's listener, outside the allowlist", async () => {
       const GRANT = "signed-grant-for-one-exchange";
       const seen: Array<{ path: string; authorization: string | null }> = [];
@@ -8985,11 +9104,11 @@ describe("startCredentialProxy", () => {
         ],
         [
           "workspace_account_needs_reauth",
-          `the workspace's account on this MCP server has to be connected again by a workspace admin; ${again}`,
+          `the workspace's account on this MCP server has to be connected again by a workspace owner; ${again}`,
         ],
         [
           "agent_account_needs_reauth",
-          `the agent's account on this MCP server has to be connected again by an admin of the agent; ${again}`,
+          `the agent's account on this MCP server has to be connected again by a manager of the agent; ${again}`,
         ],
         [
           "workspace_server_unavailable",

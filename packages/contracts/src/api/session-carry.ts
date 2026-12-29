@@ -2,7 +2,7 @@ import { z } from "zod";
 import { sessionIdSchema, timestampSchema } from "../shared/index.ts";
 
 export const SESSION_CARRY_REFUSALS = [
-  "admin_terminated",
+  "terminated",
   "execution_revoked",
   "source_deleted",
   "awaiting_takeover",

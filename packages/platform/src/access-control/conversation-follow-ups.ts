@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type AgentId,
+  apiName,
   type SessionId,
   slackMessageUrl,
   type UserId,
@@ -71,7 +72,7 @@ function itemOf(row: FollowUpListed): FollowUpItem {
   return {
     id: row.id,
     state: row.state,
-    end_reason: row.endReason,
+    end_reason: row.endReason && apiName(row.endReason),
     due_at: iso(row.dueAt),
     created_at: iso(row.createdAt),
     ended_at: row.endedAt === null ? null : iso(row.endedAt),
@@ -98,9 +99,9 @@ function itemOf(row: FollowUpListed): FollowUpItem {
 
 /**
  * The follow-ups an agent's turns set, from the console. Whoever sees the
- * agent, its admins alike, reads and counts those in the conversations
+ * agent, its managers alike, reads and counts those in the conversations
  * conversation.view gives them. Cancelling is for those with
- * `routine.manage` on the agent and for the person who asked; one the list
+ * `routine.pause` on the agent and for the person who asked; one the list
  * would not show them is 404 to them. Who asked need not see the agent, which
  * is its managing team's: theirs is theirs while they may see where it is,
  * which one it would not wake for may not.
@@ -251,7 +252,7 @@ export function createConversationFollowUpService(deps: {
         id: row.conversationId,
       }).catch(asNotFound);
       if (!asker) {
-        await requirePermitted(authorization, caller, "routine.manage", {
+        await requirePermitted(authorization, caller, "routine.pause", {
           kind: "agent",
           id: agentId,
         });

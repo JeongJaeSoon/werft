@@ -50,7 +50,7 @@ afterAll(() => client.close());
 
 beforeEach(async () => {
   owner = await newWorkspaceAdmin(db);
-  other = await person(db, owner.ownerId, "admin");
+  other = await person(db, owner.ownerId, "owner");
   gateway = testWorkerGateway(db, sampleAppSessionCatalog());
 });
 

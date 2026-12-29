@@ -42,7 +42,7 @@ import { createPostgresUsageReader } from "./usage/usage-reader.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
 const OTHER = testCaller("00000000-0000-4000-8000-00000000000b");
-// Renaming is a person's act: each is an admin of the workspace the key of
+// Renaming is a person's act: each is an owner of the workspace the key of
 // the same name is the owner scope of.
 let OWNER_PERSON: ReturnType<typeof callerFor>;
 let OTHER_PERSON: ReturnType<typeof callerFor>;
@@ -71,9 +71,9 @@ async function workspaceAdmin(workspaceId: string) {
     passwordHash: "argon2id$placeholder",
     displayName: "member",
   });
-  await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+  await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
   return callerFor(
-    userPrincipal(userId, workspaceId, "admin"),
+    userPrincipal(userId, workspaceId, "owner"),
     { kind: "web" },
     crypto.randomUUID(),
   );

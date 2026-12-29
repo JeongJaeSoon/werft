@@ -2,12 +2,12 @@ import { OVERVIEW_AGENTS, type OverviewResponse } from "@werft-ai/contracts";
 import type { OverviewReader, OverviewStore } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
-  administers,
-  administersAsLiveMember,
+  hasAgentRelation,
   insideAgent,
   liveMember,
   namedPeople,
   seenGivers,
+  staffsAgent,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
@@ -61,7 +61,7 @@ export function createOverviewStoreWith(
       reader.workspaceId,
       {
         ...filter,
-        ...(reader.everyAgent ? {} : { relation: "administered" as const }),
+        ...(reader.everyAgent ? {} : { relation: "assigned" as const }),
       },
       reader.viewer,
       "givers_first",
@@ -103,7 +103,7 @@ export function createOverviewStoreWith(
   /** The reader's agents, with when each last worked where they may see it. */
   async function agentsOf(tx: Database, reader: OverviewReader) {
     const { workspaceId, userId } = reader;
-    const theirs = (reader.everyAgent ? insideAgent : administersAsLiveMember)(
+    const theirs = (reader.everyAgent ? insideAgent : staffsAgent)(
       db,
       workspaceId,
       userId,
@@ -209,7 +209,7 @@ export function createOverviewStoreWith(
             sql`, `,
           )})
           AND ${liveMember(db, workspaceId, userId)}
-          AND ${administers(db, workspaceId, userId, agentId)}`),
+          AND ${hasAgentRelation(db, workspaceId, userId, agentId, "manager")}`),
     );
   }
 

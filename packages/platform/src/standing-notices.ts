@@ -8,7 +8,7 @@ import type { RoutineRunOutcome, SlackStandingName } from "@werft-ai/contracts";
 export type StandingFact =
   /** Its session is closed or hidden: nothing is left to go on. */
   | "session_over"
-  /** Its session is hidden, which an admin may take back. */
+  /** Its session is hidden, which an owner may take back. */
   | "session_hidden"
   /** Its session does not wrap up any more: all of it ended, or it is open. */
   | "wrapped_up"
@@ -252,7 +252,7 @@ export const standingRule = (name: SlackStandingName): Rule =>
   STANDING_RULES[name];
 
 /** Whether the notice still holds, and what became of its thing if not. */
-export function standingOf(
+export function noticeStandingOf(
   name: SlackStandingName,
   holds: (fact: StandingFact) => boolean,
 ): Standing {

@@ -84,7 +84,7 @@ afterAll(() => client.close());
 
 beforeEach(async () => {
   const { actor, ...admin } = await newWorkspaceAdmin(db);
-  if (!actor) throw new Error("no admin");
+  if (!actor) throw new Error("no owner");
   const webSessionId = webSessionIdSchema.parse(randomUUID());
   owner = { ...admin, actor: { ...actor, webSessionId } };
   gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {

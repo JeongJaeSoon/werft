@@ -134,6 +134,7 @@ integration("session share scopes on PostgreSQL", () => {
       await db.insert(memberTeamMembers).values({
         id: randomUUID(),
         workspaceId,
+        role: "manager",
         teamId,
         userId: idOf(member),
       });
@@ -195,7 +196,7 @@ integration("session share scopes on PostgreSQL", () => {
       await person(ws),
       await person(ws),
       await person(ws),
-      await person(ws, "admin"),
+      await person(ws, "owner"),
     ];
     const id = await session(ws, { userId: idOf(a) });
 
@@ -274,10 +275,10 @@ integration("session share scopes on PostgreSQL", () => {
     });
   });
 
-  test("a private session is not widened, a key's by the workspace's admin neither", async () => {
+  test("a private session is not widened, a key's by the workspace's owner neither", async () => {
     const ws = await workspace();
     const [a, b] = [await person(ws), await person(ws)];
-    const owner = await person(ws, "admin");
+    const owner = await person(ws, "owner");
     const mine = await session(ws, { userId: idOf(a) });
     const keys = await unstartedPrivate(ws, await agentKey(ws));
     await share(a, mine, "private");

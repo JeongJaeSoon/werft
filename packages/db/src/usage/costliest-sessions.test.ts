@@ -56,7 +56,7 @@ beforeAll(async () => {
   await db
     .insert(memberTeams)
     .values({ id: teamId, workspaceId: ws, name: "Search" });
-  const manager = await person(db, ws, "admin");
+  const manager = await person(db, ws, "owner");
   const teammate = await person(db, ws, "member");
   await joinTeam(db, manager, teamId, manager);
   await joinTeam(db, manager, teamId, teammate);
@@ -176,7 +176,7 @@ test("each reader is listed only what they may open and price, and the limit giv
   expect(await titles(colleague, { limit: 1 })).toEqual([
     "shared with everyone",
   ]);
-  // An admin reads every cost, and still opens only what is open to them.
+  // An owner reads every cost, and still opens only what is open to them.
   expect(await titles(admin)).toEqual(["shared with everyone"]);
 });
 
@@ -313,7 +313,7 @@ test("[보안] a session of a DM or a private channel is listed only to who sees
     (await read(userId, { privateChannels }))
       .map((row) => row.title)
       .filter((title) => title?.startsWith("in the "));
-  // Both could read the cost: the admin all of them, the colleague the team's.
+  // Both could read the cost: the owner all of them, the colleague the team's.
   for (const reader of [admin, colleague]) {
     expect(await seen(reader)).toEqual([]);
     expect(await seen(reader, [room])).toEqual(["in the private channel"]);

@@ -41,6 +41,12 @@
 # when every live checkpoint's latest check by one of the retained images is ok;
 # the migration that deletes the profile tables calls it with their content ids.
 #
+# --read <file> keeps in <file>, empty the first time, which versions were read
+# whole and found held, and which checkpoints and plans passed on them. A later
+# run handed the same file asks only what is new or what the store no longer
+# lists as it did (scripts/lib/read-objects.ts). `upgrade` checks once with the
+# writers up and once with them stopped, and only the second costs downtime.
+#
 # Exit 0 when every row passes, 5 when any fails. A database with no
 # checkpoints passes with a warning: there was nothing to disagree.
 #
@@ -50,6 +56,7 @@
 # Usage: scripts/verify-restore.sh --project <project> [--bucket claude-sessions]
 #                                  [--object-store localstack|env]
 #                                  [--image <worker image> [--record | --restorable-runtimes <file>]]
+#                                  [--read <file>]
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/backup-lib.sh"
@@ -59,9 +66,10 @@ BUCKET=claude-sessions
 IMAGE=""
 RECORD=""
 RESTORABLE=""
+READ=""
 
 usage() {
-  sed -n '2,52p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,59p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -73,6 +81,7 @@ while [ $# -gt 0 ]; do
     --image) [ -n "${2:-}" ] || usage; IMAGE="$2"; shift 2 ;;
     --record) RECORD=1; shift ;;
     --restorable-runtimes) [ -n "${2:-}" ] || usage; RESTORABLE="$2"; shift 2 ;;
+    --read) [ -n "${2:-}" ] || usage; READ="$2"; shift 2 ;;
     -h|--help) usage ;;
     *) log "unknown argument: $1"; usage ;;
   esac
@@ -83,6 +92,7 @@ require_tools docker jq git bun
 [ -z "$RESTORABLE" ] || [ -n "$IMAGE" ] || die "--restorable-runtimes needs --image: the builds are the ones that image resumes"
 [ -z "$RESTORABLE" ] || [ -z "$RECORD" ] || die "--restorable-runtimes is for the upgrade gate's plans; --record keeps each image's verdict on its own build"
 [ -z "$RESTORABLE" ] || [ -r "$RESTORABLE" ] || die "--restorable-runtimes file $RESTORABLE not found"
+[ -z "$READ" ] || [ -w "$READ" ] || die "--read file $READ not found"
 PLANS_ARGS=()
 if [ -n "$IMAGE" ]; then
   log "verify: plans asked for image $IMAGE with the database's settings"
@@ -93,48 +103,16 @@ fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+if [ -z "$READ" ]; then
+  READ="$WORK/read"
+  : > "$READ"
+fi
 
 FAILED=0
-PASSED=0
-ROWS=0
 
 fail() {
   FAILED=$((FAILED + 1))
   printf 'FAIL %s\n' "$*"
-}
-
-# One pinned object: named by version, that version exists, hashes to what
-# the manifest says and, when the manifest states a size, is that many bytes,
-# and is held.
-check_ref() {
-  local label="$1" key="$2" version="$3" expected="$4" out="$5" bytes="${6:-}"
-  if [ -z "$version" ]; then
-    fail "$label: $key is not pinned by version; the restore did not re-pin it"
-    return 1
-  fi
-  # Presence is the read's exit status: a zero-byte object (an empty untracked
-  # file, bytes: 0) is a valid artifact and still gets hashed. It prints the
-  # version's legal hold, ON or OFF.
-  local hold
-  if ! hold="$(object_store "$PROJECT" "$BUCKET" read "$key" "$version" "$out")"; then
-    fail "$label: object missing $key (version $version)"
-    return 1
-  fi
-  local actual
-  actual="$(sha256_file "$out")"
-  if [ "$actual" != "$expected" ]; then
-    fail "$label: sha256 $actual != $expected ($key)"
-    return 1
-  fi
-  if [ -n "$bytes" ] && [ "$(wc -c < "$out" | tr -d ' ')" != "$bytes" ]; then
-    fail "$label: $(wc -c < "$out" | tr -d ' ') bytes, manifest says $bytes ($key)"
-    return 1
-  fi
-  if [ "$hold" != ON ]; then
-    fail "$label: $key (version $version) has legal hold '${hold:-none}', not ON"
-    return 1
-  fi
-  return 0
 }
 
 # Every session pointer first (left join, so a pointer whose checkpoints row
@@ -177,81 +155,26 @@ SKIPPED="$(psql_in "$PROJECT" -Atc "SELECT count(*) FROM sessions s WHERE $UNRES
 # Read the rows up front: a query that fails inside a process substitution
 # would look like an empty database and let the run exit 0.
 ROWS_TEXT="$(psql_in "$PROJECT" -Atc "$QUERY")" || die "could not read checkpoints from project '$PROJECT'"
-while IFS='|' read -r session revision ref expected manifest_version held is_pointer; do
-  [ -n "$session" ] || continue
-  ROWS=$((ROWS + 1))
-  tag="$session@$revision"
-  [ "$is_pointer" = 1 ] && tag="$tag pointer"
-  manifest="$WORK/manifest-$ROWS.json"
-  ok=1
-  if [ -z "$ref" ]; then
-    fail "$tag: sessions.checkpoint_revision names a revision with no checkpoints row"
-    continue
+ROWS="$(printf '%s' "$ROWS_TEXT" | grep -c . || true)"
+printf '%s\n' "$ROWS_TEXT" > "$WORK/rows"
+
+# The FAIL lines of a step count, and a step that stopped partway fails
+# whatever it printed before. An exit of <own verdict> with a FAIL line is the
+# step's answer, already counted.
+count_step() {
+  local what="$1" output="$2" status="$3" verdict="${4:-0}" fails
+  [ -z "$output" ] || printf '%s\n' "$output"
+  fails="$(printf '%s\n' "$output" | grep -c '^FAIL' || true)"
+  FAILED=$((FAILED + fails))
+  if [ "$status" -ne 0 ] && { [ "$status" -ne "$verdict" ] || [ "$fails" -eq 0 ]; }; then
+    fail "$what exited $status before finishing"
   fi
-  check_ref "$tag manifest" "$ref" "$manifest_version" "$expected" "$manifest" || ok=0
-  # Only a re-pin that hashed and held every version may say so; a row that
-  # does not makes the locked API re-hash on every restore.
-  if [ "$held" != t ]; then
-    fail "$tag: versions_held is false; the restore did not re-pin this row"
-    ok=0
-  fi
-  if [ "$ok" = 1 ]; then
-    # The production codec decides what a manifest is: schema, digest
-    # formats and each transcript revision's part-list digest.
-    if ! decode_error="$(bun run "$REPO_ROOT/scripts/lib/decode-manifest.ts" "$manifest" 2>&1)"; then
-      fail "$tag manifest: codec rejected it: ${decode_error}"
-      ok=0
-    # The product restore path refuses a manifest sealed for another session or
-    # revision even when every byte checks out, so the verifier must too.
-    elif ! jq -e --arg s "$session" --argjson r "$revision" '.sessionId == $s and .revision == $r' "$manifest" >/dev/null 2>&1; then
-      fail "$tag manifest: sealed for $(jq -r '"\(.sessionId)@\(.revision)"' "$manifest"), not this row"
-      ok=0
-    fi
-  fi
-  if [ "$ok" = 1 ]; then
-    # Transcript parts of the root and every subagent, then the bundle.
-    # NUL-delimited: an object key may itself contain whitespace. Listed to a
-    # file first: a jq that failed halfway inside a process substitution
-    # would just end the loop early, and the row would pass unchecked.
-    refs="$WORK/refs-$ROWS"
-    if ! jq -j '(([.transcripts.root] + (.transcripts.subagents | to_entries | map(.value))) | .[].parts[]), .workspace.untracked[], (.outputs // [])[] | select(has("omitted") | not) | "\(.key)\u0000\(.version // "")\u0000\(.sha256)\u0000\(.bytes)\u0000"' "$manifest" > "$refs"; then
-      fail "$tag manifest: could not list its objects"
-      ok=0
-    fi
-    while IFS= read -r -d '' key && IFS= read -r -d '' version && IFS= read -r -d '' sha && IFS= read -r -d '' bytes; do
-      check_ref "$tag part" "$key" "$version" "$sha" "$WORK/part" "$bytes" || ok=0
-    done < "$refs"
-    # The chain oldest first, as a restore fetches it: an incremental bundle
-    # verifies only on top of the ones before it.
-    chain_ok=1
-    chain="$WORK/chain-$ROWS"
-    if ! jq -j '((.workspace.baseBundles // []) + [.workspace.bundle])[] | "\(.key)\u0000\(.version // "")\u0000\(.sha256)\u0000\(.bytes)\u0000"' "$manifest" > "$chain"; then
-      fail "$tag manifest: could not list its bundles"
-      chain_ok=0
-    fi
-    bundles=()
-    while IFS= read -r -d '' key && IFS= read -r -d '' version && IFS= read -r -d '' sha && IFS= read -r -d '' bytes; do
-      bundle="$WORK/bundle-$ROWS-${#bundles[@]}"
-      check_ref "$tag bundle" "$key" "$version" "$sha" "$bundle" "$bytes" || chain_ok=0
-      bundles+=("$bundle")
-    done < "$chain"
-    if [ "$chain_ok" = 1 ]; then
-      repository="$WORK/verify-$ROWS.git"
-      git init --quiet --bare "$repository"
-      if ! refused="$(unbundle_checkpoint "$repository" "$manifest" "${bundles[@]}")"; then
-        fail "$tag bundle: $refused ($(jq -r '.workspace.bundle.key' "$manifest"))"
-        chain_ok=0
-      fi
-      rm -rf "$repository"
-    fi
-    [ "${#bundles[@]}" -eq 0 ] || rm -f "${bundles[@]}"
-    [ "$chain_ok" = 1 ] || ok=0
-  fi
-  if [ "$ok" = 1 ]; then
-    PASSED=$((PASSED + 1))
-    printf 'PASS %s (%s)\n' "$tag" "$expected"
-  fi
-done <<< "$ROWS_TEXT"
+}
+
+ROWS_STATUS=0
+ROWS_OUTPUT="$(with_object_store "$PROJECT" "$BUCKET" bun_script "$REPO_ROOT/scripts/lib/verify-rows.ts" "$WORK/rows" "$READ")" || ROWS_STATUS=$?
+count_step "checkpoint check" "$ROWS_OUTPUT" "$ROWS_STATUS"
+PASSED="$(printf '%s\n' "$ROWS_OUTPUT" | grep -c '^PASS' || true)"
 
 # The restored store must still refuse to replace an object: a scratch key is
 # written once, then again with If-None-Match, which has to fail with 412.
@@ -265,15 +188,8 @@ fi
 # at startup, then a restore plan for every pointer, each plan's versions
 # read back and found held (scripts/lib/checkpoint-pins-cli.ts).
 PLAN_STATUS=0
-PLAN_OUTPUT="$(checkpoint_pins "$PROJECT" "$BUCKET" plans ${PLANS_ARGS[@]+"${PLANS_ARGS[@]}"})" || PLAN_STATUS=$?
-[ -z "$PLAN_OUTPUT" ] || printf '%s\n' "$PLAN_OUTPUT"
-PLAN_FAILS="$(printf '%s\n' "$PLAN_OUTPUT" | grep -c '^FAIL' || true)"
-FAILED=$((FAILED + PLAN_FAILS))
-# 5 is the check's own verdict, already counted line by line; anything else
-# nonzero means it stopped partway, whatever it printed before.
-if [ "$PLAN_STATUS" -ne 0 ] && { [ "$PLAN_STATUS" -ne "$EXIT_VERIFY_FAILED" ] || [ "$PLAN_FAILS" -eq 0 ]; }; then
-  fail "restore plan check exited $PLAN_STATUS before finishing"
-fi
+PLAN_OUTPUT="$(checkpoint_pins "$PROJECT" "$BUCKET" plans ${PLANS_ARGS[@]+"${PLANS_ARGS[@]}"} --read "$READ")" || PLAN_STATUS=$?
+count_step "restore plan check" "$PLAN_OUTPUT" "$PLAN_STATUS" "$EXIT_VERIFY_FAILED"
 
 [ -n "$IMAGE" ] || echo "SKIP restore plans against the worker image that will resume them — pass --image"
 # Both need a running stack, not just the restored stores; the e2e runs them.

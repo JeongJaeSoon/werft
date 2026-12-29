@@ -1,5 +1,5 @@
 import type { AgentAuthority, AgentUsageReader } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -11,11 +11,7 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { usageOf as usageDecisionOf } from "../usage/index.ts";
-import {
-  agentsAdministeredBy,
-  agentUsable,
-  insideAgent,
-} from "./administers.ts";
+import { agentRelationOf, agentUsable, teamRelationOf } from "./relations.ts";
 
 export function createDatabaseAgentAuthority(
   db: Database,
@@ -109,22 +105,40 @@ export function createDatabaseAgentAuthority(
       return row?.agentId ?? null;
     },
 
-    async isAdmin(workspaceId, agentId, userId) {
+    async relationTo(workspaceId, agentId, userId) {
       if (![workspaceId, agentId, userId].every((v) => UUID.test(v))) {
-        return false;
+        return null;
       }
-      const admin = await agentsAdministeredBy(
-        db,
-        workspaceId,
-        userId.toLowerCase(),
-        [agentId.toLowerCase()],
-      );
-      return admin.size > 0;
+      const [row] = await db
+        .select({
+          relation: agentRelationOf(
+            db,
+            workspaceId,
+            userId.toLowerCase(),
+            agents.id,
+          ),
+        })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.workspaceId, workspaceId),
+            eq(agents.id, agentId.toLowerCase()),
+          ),
+        )
+        .limit(1);
+      return row?.relation ?? null;
+    },
+
+    async relationToTeam(workspaceId, teamId, userId) {
+      if (![workspaceId, teamId, userId].every((v) => UUID.test(v))) {
+        return null;
+      }
+      return teamRelationOf(db, workspaceId, teamId, userId);
     },
 
     async usageOf(workspaceId, agentId, who) {
       if (![workspaceId, agentId].every((v) => UUID.test(v))) {
-        return { allowed: false, relation: "outside" };
+        return { allowed: false, relation: null };
       }
       return usageDecisionOf(db, {
         workspaceId,
@@ -146,24 +160,6 @@ export function createDatabaseAgentAuthority(
           ),
         );
       return rows.map((row) => row.id);
-    },
-
-    async isInside(workspaceId, agentId, userId) {
-      if (![workspaceId, agentId, userId].every((v) => UUID.test(v))) {
-        return false;
-      }
-      const [row] = await db
-        .select({ one: sql`1` })
-        .from(agents)
-        .where(
-          and(
-            eq(agents.workspaceId, workspaceId),
-            eq(agents.id, agentId.toLowerCase()),
-            insideAgent(db, workspaceId, userId.toLowerCase(), agents.id),
-          ),
-        )
-        .limit(1);
-      return row !== undefined;
     },
   };
 }

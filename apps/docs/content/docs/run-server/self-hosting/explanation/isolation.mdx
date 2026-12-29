@@ -75,7 +75,7 @@ Linux worker는 Claude 엔진에 시작용 라이브러리를 붙여 엔진을 n
 
 ### 에이전트의 실행 격리 수준
 
-에이전트마다 worker가 도는 울타리의 세기를 `reduced`, `standard`, `highest` 중에서 정한다. 새 에이전트도 이미 있던 에이전트도 기본은 `standard`다. `PATCH /v1/agents/{id}`의 `security_level`로 바꾸고(에이전트 관리자와 워크스페이스 어드민만, 에이전트 키는 거절), 변경 이력에 들어가는 설정이 아니므로 `active_settings_id`와 `activation_revision`은 그대로다. 에이전트를 읽으면 늘 이 값이 실리고, 에이전트 키가 자기 에이전트를 읽을 때도 보인다. 바꾼 값은 `update_agent` receipt에 `security_level`과 `security_level_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. scheduler는 세션의 worker를 띄우기 전에 이 값을 읽어 정하므로, 바꾼 값은 그 세션의 다음 worker부터 닿는다. 이미 도는 worker는 끝날 때까지 그대로다.
+에이전트마다 worker가 도는 울타리의 세기를 `reduced`, `standard`, `highest` 중에서 정한다. 새 에이전트도 이미 있던 에이전트도 기본은 `standard`다. `PATCH /v1/agents/{id}`의 `security_level`로 바꾸고(에이전트 관리자와 워크스페이스 오너만, 에이전트 키는 거절), 변경 이력에 들어가는 설정이 아니므로 `active_settings_id`와 `activation_revision`은 그대로다. 에이전트를 읽으면 늘 이 값이 실리고, 에이전트 키가 자기 에이전트를 읽을 때도 보인다. 바꾼 값은 `update_agent` receipt에 `security_level`과 `security_level_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. scheduler는 세션의 worker를 띄우기 전에 이 값을 읽어 정하므로, 바꾼 값은 그 세션의 다음 worker부터 닿는다. 이미 도는 worker는 끝날 때까지 그대로다.
 거절하는 요청은 둘뿐이다. 설치에 런타임이 준비되지 않은 `highest`로 바꾸는 요청은 `400`과 `details.reason_code` `isolation_level_unavailable`로, 설치가 정한 가장 낮은 수준(아래 "실행 격리 수준과 worker runtime")보다 낮은 수준으로 바꾸는 요청은 `400`과 `details.reason_code` `isolation_level_below_lowest`로 먼저 거절한다. 가장 낮은 수준을 정하지 않은 설치에서는 `reduced`와 `standard`를 늘 고를 수 있다.
 
 Kubernetes 설치에서 `highest`는 `worker.vm.runtimeClassName`을 채운 설치에만 있고(api가 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`로 읽는다), `standard`의 런타임은 `worker.runtimeClassName`이다(api가 `EXECUTION_K8S_WORKER_RUNTIME_CLASS`로 읽는다). 표준 런타임이 준비되지 않은 설치, 곧 Kubernetes에서 `worker.runtimeClassName`이 빈 설치와 Docker Compose 설치에서도 `standard`를 골라 둘 수 있고, worker는 노드나 Docker 데몬의 기본 런타임으로 뜬다. Docker Compose 설치에는 RuntimeClass가 없으므로 둘 다 준비되지 않은 것으로 본다. Kubernetes(Helm chart) 설치에서는 이 값을 직접 넣을 수 없다. `api.extraEnv`, `scheduler.extraEnv`, `config.limits` 어디에든 `EXECUTION_BACKEND`, `EXECUTION_K8S_WORKER_RUNTIME_CLASS`, `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`를 적으면 chart가 렌더를 거절한다. 수준은 `worker.runtimeClassName`과 `worker.vm.runtimeClassName`으로 정한다.
@@ -88,11 +88,11 @@ Kubernetes 설치에서 `highest`는 `worker.vm.runtimeClassName`을 채운 설�
 
 worker가 세션을 맡을 때마다 그 worker가 어떻게 떴는지 한 줄이 남는다. 적는 것은 띄운 때, 실제로 돈 실행 격리 수준, 수준을 정한 쪽, 에이전트가 요청한 수준과 다르면 그 까닭, worker 이미지의 digest, 작업 폴더가 온 곳(저장한 checkpoint에서 복원, 새로 clone, 저장소 없음), 실린 스킬의 이름과 digest, 연결한 MCP 서버의 이름이다. MCP 서버의 주소와 토큰은 적지 않는다. 이 줄은 고치거나 지울 수 없고 세션을 정리해도 남는다.
 
-워크스페이스 어드민과 그 에이전트의 관리자는 세션을 읽을 수 있으면 `GET /v1/sessions/{id}/launch-records`로, 웹에서는 세션 화면의 상세 탭에서 최신 것부터 본다. 지금 worker가 도는 수준은 세션을 볼 수 있는 사람 모두에게 `GET /v1/sessions/{id}`의 `isolation_level`과 세션 화면의 한 줄로 보인다. API와 화면은 수준의 이름만 말한다. 실제 RuntimeClass 이름은 운영자가 감사 기록 내보내기에서 `launch_plans` 줄의 `runtime_class_name`으로 읽는다.
+워크스페이스 오너와 그 에이전트의 관리자는 세션을 읽을 수 있으면 `GET /v1/sessions/{id}/launch-records`로, 웹에서는 세션 화면의 상세 탭에서 최신 것부터 본다. 지금 worker가 도는 수준은 세션을 볼 수 있는 사람 모두에게 `GET /v1/sessions/{id}`의 `isolation_level`과 세션 화면의 한 줄로 보인다. API와 화면은 수준의 이름만 말한다. 실제 RuntimeClass 이름은 운영자가 감사 기록 내보내기에서 `launch_plans` 줄의 `runtime_class_name`으로 읽는다.
 
 ### 에이전트의 Docker 정책
 
-에이전트마다 `docker_policy`가 있고 값은 `repository`와 `blocked` 둘이다. 기본은 `repository`이며 이미 있던 에이전트도 모두 `repository`다. `repository`는 에이전트에 붙은 저장소의 파일이 Docker를 켜면 켜진다는 뜻이고, `blocked`는 에이전트 관리자나 워크스페이스 어드민이 일부러 막았다는 뜻으로 저장소의 파일보다 늘 앞선다. 이 값으로 Docker를 켤 수는 없다. `PATCH /v1/agents/{id}`의 `docker_policy`로 바꾸고(에이전트 관리자와 워크스페이스 어드민만, API 키는 거절), 변경 이력에 들어가는 설정이 아니므로 `active_settings_id`와 `activation_revision`은 그대로다. 바꾼 값은 `update_agent` receipt에 `docker_policy`와 `docker_policy_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. `repository`와 `blocked` 밖의 값은 `400`이다. 이 값을 worker를 띄울 때 읽는 일은 아직 없으므로 지금은 어떤 값이어도 동작이 바뀌지 않는다.
+에이전트마다 `docker_policy`가 있고 값은 `repository`와 `blocked` 둘이다. 기본은 `repository`이며 이미 있던 에이전트도 모두 `repository`다. `repository`는 에이전트에 붙은 저장소의 파일이 Docker를 켜면 켜진다는 뜻이고, `blocked`는 에이전트 관리자나 워크스페이스 오너가 일부러 막았다는 뜻으로 저장소의 파일보다 늘 앞선다. 이 값으로 Docker를 켤 수는 없다. `PATCH /v1/agents/{id}`의 `docker_policy`로 바꾸고(에이전트 관리자와 워크스페이스 오너만, API 키는 거절), 변경 이력에 들어가는 설정이 아니므로 `active_settings_id`와 `activation_revision`은 그대로다. 바꾼 값은 `update_agent` receipt에 `docker_policy`와 `docker_policy_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. `repository`와 `blocked` 밖의 값은 `400`이다. 이 값을 worker를 띄울 때 읽는 일은 아직 없으므로 지금은 어떤 값이어도 동작이 바뀌지 않는다.
 ### 단일 서버 설치의 한계
 
 Compose의 Werft 서버 컨테이너(`api`, `scheduler`, `reconciler`, `slack`과 일회용 `migrate`, `maintenance`)는 Kubernetes chart의 Pod와 같은 제한으로 돈다. 루트 파일 시스템은 읽기 전용이고, capability를 모두 버리며, 권한을 새로 얻을 수 없다. 쓸 수 있는 곳은 크기가 정해진 메모리 `/tmp`뿐이다.
@@ -101,12 +101,12 @@ Compose로 띄운 단일 서버 설치에서 scheduler는 root로 돌며 호스�
 
 ## Docker 네트워크와 credential 경계
 
-scheduler는 execution마다 전용 bridge 네트워크 `werft-net-<installationId>-<executionId>-g<generation>`을 만든다. 이 네트워크는 `internal: true`, `EnableIPv6: false`, `com.docker.network.bridge.gateway_mode_ipv4=isolated`로 생성되어 외부 경로와 host IPAM gateway 주소가 모두 없다. 따라서 worker는 host 프로세스, LAN, instance metadata(`169.254.169.254`), 다른 compose 서비스, 다른 worker에 직접 닿지 못하며, 네트워크 구성원은 worker 자신과 egress proxy 둘뿐이다.
+scheduler는 execution마다 전용 bridge 네트워크 `werft-net-<installationId>-<executionId>-g<generation>`을 만든다. 이 네트워크는 `internal: true`, `EnableIPv6: false`, `com.docker.network.bridge.gateway_mode_ipv4=isolated`로 생성되어 외부 경로와 host IPAM gateway 주소가 모두 없다. 따라서 worker는 host 프로세스, LAN, instance metadata(`169.254.169.254`), 다른 compose 서비스, 다른 worker에 직접 닿지 못하며, 네트워크 멤버는 worker 자신과 egress proxy 둘뿐이다.
 
 scheduler는 `werft.egress-proxy=<installationId>` label이 붙은 실행 중 컨테이너 정확히 하나를 그 설치의 proxy로 식별하고, 각 worker 네트워크에 `EXECUTION_EGRESS_PROXY_URL`의 호스트 이름을 alias로 붙여 연결한다(IP literal과 `localhost` 거부, worker에 `host.docker.internal:host-gateway` 없음, gateway 요청도 proxy 경유).
 
 - **Docker 28(API 1.48) 필수**: `gateway_mode_ipv4=isolated`는 Docker 28(API 1.48) 이상에서만 지원된다. scheduler는 기동 preflight(`verifyNetworkIsolation`)에서 API 버전이 1.48 미만이면 `GatewayModeUnsupportedError`로 기동을 거부한다.
-- **launch 시 fail-closed 검증**: proxy가 없거나 둘 이상이면 pass lock을 잡고 네트워크 reconcile만 수행한 뒤 non-zero로 종료한다. 기존 네트워크 재사용 시에는 bridge·internal·IPv6 꺼짐·소유 label, `gateway_mode_ipv4=isolated` 및 IPAM gateway 부재, worker·proxy 외 구성원 부재를 모두 검증해 하나라도 어긋나면 `NetworkIsolationError`로 launch를 거부한다. 기존 컨테이너 adopt 시에도 자기 네트워크 ID 하나에만 붙어 있는지 확인하며, proxy attach는 컨테이너가 보고한 attach·alias 상태로 판정한다.
+- **launch 시 fail-closed 검증**: proxy가 없거나 둘 이상이면 pass lock을 잡고 네트워크 reconcile만 수행한 뒤 non-zero로 종료한다. 기존 네트워크 재사용 시에는 bridge·internal·IPv6 꺼짐·소유 label, `gateway_mode_ipv4=isolated` 및 IPAM gateway 부재, worker·proxy 외 멤버 부재를 모두 검증해 하나라도 어긋나면 `NetworkIsolationError`로 launch를 거부한다. 기존 컨테이너 adopt 시에도 자기 네트워크 ID 하나에만 붙어 있는지 확인하며, proxy attach는 컨테이너가 보고한 attach·alias 상태로 판정한다.
 - **제거된 레거시 네트워크 변수**: `EXECUTION_DOCKER_NETWORK`와 `EXECUTION_DOCKER_NETWORK_ALLOWLIST`가 남아 있으면 기동을 거부한다.
 - **남은 신뢰 경계**: proxy는 모든 worker 네트워크에 붙는 신뢰 구성요소이므로 사설 허용 주소에 worker로 해석되는 이름을 넣지 않는다.
 
@@ -209,7 +209,7 @@ credential route에서 자리를 기다리는 요청은 엔진이 `60`초 안에
 
 - **사람이 읽는 글**: 답, 진행 글, 도구 호출과 결과, 승인 카드에서는 키와 비밀 값만 가리고 나머지 글은 그대로 둔다.
   - 가린 자리에는 `[가린 키: AWS]`처럼 종류를 적는다. 종류를 모르면 `[가린 값]`이라고 적는다. 글의 언어를 따라 영어나 일본어로도 적는다.
-  - `password`, `access_token`, `api-key`처럼 비밀을 뜻하는 이름이 붙은 값도 가린다. `max_tokens`, `token_count`처럼 비밀이 아닌 이름의 값과 파일 경로는 그대로 보인다.
+  - `password`, `access_token`, `api-key`처럼 비밀을 뜻하는 이름이 붙은 값도 가린다. `API keys`처럼 여럿이거나 `Password (staging)`처럼 설명이 붙은 이름, 목록 표시 뒤에 적은 값도 같고, 이런 이름 뒤의 UUID는 모두 가린다. `max_tokens`, `token_count`처럼 비밀이 아닌 이름의 값과 파일 경로는 그대로 보인다.
   - 규칙이 모르는 꼴의 값은 찾지 못해 그대로 보인다.
   - worker가 가진 비밀(launch nonce, session credential, egress token)은 그 값으로 찾는다. base64나 URL 인코딩으로 적힌 것도 찾는다.
   - 비밀 값이 있는지 확인하지 못한 글은 내보내지 않는다. 세션의 글은 확인하지 못했다는 문장으로 바꾸고, Slack 글은 보내지 않고 다시 시도하고, 승인이 필요한 호출은 사람에게 묻지도 실행하지도 않는다.
@@ -217,7 +217,7 @@ credential route에서 자리를 기다리는 요청은 엔진이 `60`초 안에
 
 ### GitHub Packages(사설 npm·gem)
 
-조직의 사설 npm·gem은 `github-npm`(`https://npm.pkg.github.com`)과 `github-rubygems`(`https://rubygems.pkg.github.com`) route로 받는다. authorizer가 워크스페이스 어드민이 등록한 bot classic PAT를 `Authorization: Bearer`로 붙이므로 PAT는 worker에 전달되지 않는다. 설정 절차는 [사설 패키지 registry 허용](/run-server/self-hosting/build-images#사설-패키지-registry-허용)을 따른다.
+조직의 사설 npm·gem은 `github-npm`(`https://npm.pkg.github.com`)과 `github-rubygems`(`https://rubygems.pkg.github.com`) route로 받는다. authorizer가 워크스페이스 오너가 등록한 bot classic PAT를 `Authorization: Bearer`로 붙이므로 PAT는 worker에 전달되지 않는다. 설정 절차는 [사설 패키지 registry 허용](/run-server/self-hosting/build-images#사설-패키지-registry-허용)을 따른다.
 
 authorizer는 경로 기준으로 허용 여부를 판정하며, 미허용 패키지·미인식 경로·만료/부재 token은 `403`과 실패 `fetch_github_package` receipt(`reason_code`)를 남긴다(성공 요청도 `succeeded` receipt 기록, receipt 쓰기 실패 시 요청 실패). npm 11이 `replace-registry-host=always`로 `npm` route에 보내는 `/download/@owner/<name>/<version>/<digest>` 요청도 GitHub 요청으로 판정한다.
 
@@ -363,6 +363,6 @@ GitHub를 켠 에이전트의 세션은 공유 세션이든 개인 세션(DM, �
 
 동작마다 보이는 이름과 기록은 [GitHub 연동](/integrations/github#session-github)에 있다.
 
-GitHub를 끈 에이전트의 세션에는 자리표시 값이 없고 `api.github.com`은 허용 주소 규칙만 따른다. 허용 주소에 없으면 `gh --version`·`gh help`처럼 오프라인 명령만 동작하고, 세션이 `GH_TOKEN`을 넣어도 proxy가 `api.github.com:443` CONNECT를 `destination is not allowlisted`(`Forbidden`)로 차단한다. 워크스페이스 어드민이 [허용 주소](/agents/network-access)에 `api.github.com:443`을 추가하면 이런 세션은 자체 token으로 GitHub API를 직접 호출할 수 있으며, 이 호출은 플랫폼의 push 정책과 검사, 기록을 거치지 않는다. 이런 세션이 GitHub에 쓰지 못하게 하려면 `api.github.com:443`을 허용 주소에 넣지 않는다. `gh`는 worker Dockerfile이 소스에서 빌드하며, 버전은 `GH_VERSION`과 소스 sha256으로 고정되어 수동으로 갱신한다.
+GitHub를 끈 에이전트의 세션에는 자리표시 값이 없고 `api.github.com`은 허용 주소 규칙만 따른다. 허용 주소에 없으면 `gh --version`·`gh help`처럼 오프라인 명령만 동작하고, 세션이 `GH_TOKEN`을 넣어도 proxy가 `api.github.com:443` CONNECT를 `destination is not allowlisted`(`Forbidden`)로 차단한다. 워크스페이스 오너가 [허용 주소](/agents/network-access)에 `api.github.com:443`을 추가하면 이런 세션은 자체 token으로 GitHub API를 직접 호출할 수 있으며, 이 호출은 플랫폼의 push 정책과 검사, 기록을 거치지 않는다. 이런 세션이 GitHub에 쓰지 못하게 하려면 `api.github.com:443`을 허용 주소에 넣지 않는다. `gh`는 worker Dockerfile이 소스에서 빌드하며, 버전은 `GH_VERSION`과 소스 sha256으로 고정되어 수동으로 갱신한다.
 
 도구가 사용할 패키지 runtime 추가는 [사용자 이미지 빌드](/run-server/self-hosting/build-images)를 따른다.

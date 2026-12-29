@@ -87,11 +87,11 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     );
     userId = randomUUID();
     await client.query(
-      "INSERT INTO users (id, email, display_name) VALUES ($1, 'usage-admin@example.com', 'Admin')",
+      "INSERT INTO users (id, email, display_name) VALUES ($1, 'usage-admin@example.com', 'Owner')",
       [userId],
     );
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [workspaceId, userId],
     );
     await client.query(

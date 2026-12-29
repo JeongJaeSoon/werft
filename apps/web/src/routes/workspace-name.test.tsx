@@ -10,7 +10,7 @@ const PAGE = "/settings/workspace";
 const RENAME = `PATCH /v1/workspaces/${WORKSPACE_ID}`;
 
 const named = (name: string): AuthMeResponse => {
-  const body = me(undefined, "admin");
+  const body = me(undefined, "owner");
   return {
     ...body,
     workspace: body.workspace && { ...body.workspace, name },

@@ -26,7 +26,7 @@ import {
 } from "drizzle-orm";
 import {
   callerHoldsRight,
-  lockedAdministers,
+  holdsRight,
   lockedRole,
 } from "../access-control/index.ts";
 import { writeDmEnabled } from "../agents/index.ts";
@@ -1398,10 +1398,9 @@ async function channelNotFound(
   });
 }
 
-// Only the agent's admins decide, in person, read again under lock: a
-// workspace admin who does not administer the agent is refused like
-// anyone else, so the check `callerHoldsRight` makes (role or agent admin)
-// is not used, and a key is refused even when its creator is an admin.
+// `binding.approve` decides, in person, read again under lock: a workspace
+// owner who does not manage the agent is refused like anyone else, and so is a
+// key, even when its creator manages the agent.
 async function resolve(
   db: Database,
   input: ResolveSurfaceBindingInput,
@@ -1427,7 +1426,8 @@ async function resolve(
       .limit(1)
       .for("key share");
     if (!agent || agent.status === "archived") return { outcome: "not_found" };
-    if (!(await lockedAdministers(tx, workspaceId, agentId, userId))) {
+    const approval = { role, action: "binding.approve", agentId } as const;
+    if (!(await holdsRight(tx, workspaceId, userId, approval))) {
       return { outcome: "outranked" };
     }
     const [found] = await tx

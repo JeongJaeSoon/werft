@@ -42,7 +42,7 @@ export async function stoppableThread(db: Database) {
     .where(eq(sessionLinks.id, linkId));
   if (!at) throw new Error("no thread");
   const { bindingId, ...place } = at;
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   const by = { principal: admin, workspaceId, reason: "a drill" };
   const ofBinding = (id: string) => ({
     ...by,

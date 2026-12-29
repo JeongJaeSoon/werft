@@ -335,7 +335,7 @@ type TopicHead = {
 const microsOf = (at: SQL) =>
   sql`floor(extract(epoch FROM ${at}) * 1000000)::bigint`;
 
-// The conversation's topics `tp`, but not one an admin hid.
+// The conversation's topics `tp`, but not one an owner hid.
 const shownTopic = (input: {
   workspaceId: string;
   conversationId: ConversationId;
@@ -596,7 +596,7 @@ async function withBodies(
   });
 }
 
-/** The conversation's topics an admin hid, oldest first. */
+/** The conversation's topics an owner hid, oldest first. */
 async function hiddenTopics(
   db: Database,
   input: { workspaceId: string; conversationId: ConversationId },

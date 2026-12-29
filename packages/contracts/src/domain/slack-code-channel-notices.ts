@@ -35,7 +35,7 @@ const ko = {
   // To someone who writes in the channel of work that is over, alone.
   codeChannelOver:
     "이 채널에서 하던 작업은 끝났어요. 더 맡기려면 원래 스레드에서 저를 불러 주세요.",
-  // Once, in a channel whose conversation an admin hid. It says neither why nor
+  // Once, in a channel whose conversation an owner hid. It says neither why nor
   // which channel the work came from.
   codeChannelHidden:
     "이 채널에서는 더 답하지 않아요. 다른 채널의 새 스레드에서 저를 멘션해 주세요",

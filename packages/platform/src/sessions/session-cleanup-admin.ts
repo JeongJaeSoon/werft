@@ -38,7 +38,7 @@ function cleanupView(row: SessionCleanupRow) {
   };
 }
 
-/** An admin's view of the cleanup of unused sessions, and the restore of one it hid. */
+/** An owner's view of the cleanup of unused sessions, and the restore of one it hid. */
 export function createSessionCleanupAdminService(deps: {
   authorization: AuthorizationPolicy;
   store: SessionCleanupAdminStore;
@@ -59,7 +59,7 @@ export function createSessionCleanupAdminService(deps: {
       await requirePermitted(
         authorization,
         caller,
-        "session.admin_list",
+        "session.workspace_list",
         workspaceOf(caller),
       );
       const page = await store.list({
@@ -90,7 +90,7 @@ export function createSessionCleanupAdminService(deps: {
       if (caller.subject.principal?.kind !== "user" || !userId) {
         throw new SessionServiceError(
           "FORBIDDEN",
-          "Only a signed-in admin restores a session",
+          "Only a signed-in owner restores a session",
           undefined,
           { reason_code: "role" },
         );

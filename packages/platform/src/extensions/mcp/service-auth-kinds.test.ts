@@ -36,7 +36,7 @@ function user(id: string, role: WorkspaceRole): Caller {
     crypto.randomUUID(),
   );
 }
-const admin = user(ADMIN, "admin");
+const admin = user(ADMIN, "owner");
 const member = user(MEMBER, "member");
 const adminKey = callerFor(
   {
@@ -44,7 +44,7 @@ const adminKey = callerFor(
     id: crypto.randomUUID(),
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   },
   { kind: "api" },
   crypto.randomUUID(),
@@ -53,7 +53,7 @@ const adminKey = callerFor(
 
 function setup(remoteOptions: FakeRemoteOptions = {}) {
   const remote = fakeRemote(remoteOptions);
-  const memory = memoryWorkspaceMcpStore({ [ADMIN]: "Admin" });
+  const memory = memoryWorkspaceMcpStore({ [ADMIN]: "Owner" });
   const warnings: { message: string; fields: unknown }[] = [];
   const service = createWorkspaceMcpService({
     authorization: createAuthorizationPolicy(),

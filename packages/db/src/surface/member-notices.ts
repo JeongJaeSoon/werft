@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
+  relationHolds,
   SLACK_FEATURES,
   type SlackFeatureCatalog,
   type UserLocale,
@@ -402,7 +403,6 @@ export function createPostgresMemberNoticeStore(
                   };
               locale: UserLocale | null;
               connected: boolean;
-              admin: boolean;
             }
           >(
             await tx.execute(sql`
@@ -421,10 +421,6 @@ export function createPostgresMemberNoticeStore(
                      CASE WHEN n.kind = ${HIDE_ASK} THEN (
                        SELECT r.state <> 'waiting' FROM conversation_hide_requests r
                        WHERE ${askedBy}) END AS over,
-                     EXISTS (
-                       SELECT 1 FROM memberships m
-                       WHERE m.workspace_id = n.workspace_id
-                         AND m.user_id = n.user_id AND m.role = 'admin') AS admin,
                      ${memberNoticeRecipient}
               FROM slack_member_notices n
               JOIN workspaces w ON w.id = n.workspace_id
@@ -449,8 +445,9 @@ export function createPostgresMemberNoticeStore(
           }
           const skip =
             unreachable(row) ??
-            // For who is an admin as it is sent, not as it was queued.
-            (row.notice.kind === "admin_added" && !row.admin
+            // For who is an owner as it is sent, not as it was queued.
+            (row.notice.kind === "admin_added" &&
+            !relationHolds("workspace", row.role, "owner")
               ? "not_an_admin"
               : null) ??
             (row.linked_id === row.slack_user_id ? null : "account_changed");
@@ -546,6 +543,7 @@ export function createPostgresMemberNoticeStore(
           Omit<MemberNoticeOver, "locale" | "attempts" | "settled"> & {
             locale: UserLocale | null;
             told: boolean;
+            role: WorkspaceRole | null;
             state: HideAskSettled["state"];
             requester_name: string;
           }
@@ -556,10 +554,10 @@ export function createPostgresMemberNoticeStore(
                    n.standing_channel_id AS "channelId", n.slack_ts AS "slackTs",
                    u.locale, r.state, asker.display_name AS requester_name,
                    (to_.member AND to_.linked_id = n.slack_user_id
-                     AND EXISTS (SELECT 1 FROM memberships m
-                       WHERE m.workspace_id = n.workspace_id
-                         AND m.user_id = n.user_id AND m.role = 'admin'))
-                     IS TRUE AS told
+) IS TRUE AS told,
+                   (SELECT m.role FROM memberships m
+                    WHERE m.workspace_id = n.workspace_id
+                      AND m.user_id = n.user_id) AS role
             FROM conversation_hide_requests r
             JOIN slack_member_notices n ON n.workspace_id = r.workspace_id
               AND n.kind = ${HIDE_ASK} AND ${askedBy}
@@ -587,12 +585,15 @@ export function createPostgresMemberNoticeStore(
           .where(eq(slackMemberNotices.id, row.id))
           .returning({ attempts: slackMemberNotices.attempts });
         if (!taken) throw new Error(`member notice ${row.id} vanished`);
-        const { told, state, requester_name, locale, ...over } = row;
+        const { told, role, state, requester_name, locale, ...over } = row;
         return {
           ...over,
           locale: locale ?? DEFAULT_USER_LOCALE,
           attempts: taken.attempts,
-          settled: told ? { state, requester_name } : null,
+          settled:
+            told && relationHolds("workspace", role, "owner")
+              ? { state, requester_name }
+              : null,
         };
       }),
 

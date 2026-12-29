@@ -289,7 +289,7 @@ describe("the Werft app in the Slack settings", () => {
     }
   }, 15_000);
 
-  test("an admin who linked no account is told why, and where to link one", async () => {
+  test("an owner who linked no account is told why, and where to link one", async () => {
     open({ ...CONNECTED, reaches_you: false });
     const app = await section();
     const button = await app.findByRole("button", { name: "나에게 시험 알림" });
@@ -332,24 +332,16 @@ describe("the Werft app in the Slack settings", () => {
           return [what?.firstChild, ...rest].map((part) => part?.textContent);
         }),
     ).toEqual([
-      [
-        "어드민이 개인 API 키를 폐기함",
-        "키 주인",
-        "콘솔 위 알림 띠, 내 API 키",
-      ],
+      ["오너가 개인 API 키를 폐기함", "키 주인", "콘솔 위 알림 띠, 내 API 키"],
       ["프라이머리 오너가 됨", "넘겨받은 사람", "콘솔 위 알림 띠"],
       ["프라이머리 오너를 넘김", "넘긴 사람", "콘솔 위 알림 띠, 감사 기록"],
       [
-        "다른 어드민이 Werft 앱을 해제하거나 삭제함",
+        "다른 오너가 Werft 앱을 해제하거나 삭제함",
         "프라이머리 오너",
         "콘솔 위 알림 띠, 감사 기록",
       ],
-      ["어드민이 대화를 숨김", "프라이머리 오너", "세션 > 숨긴 대화"],
-      [
-        "말하던 대화를 어드민이 숨김",
-        "그 대화에서 말한 사람",
-        "그 대화의 주소",
-      ],
+      ["오너가 대화를 숨김", "프라이머리 오너", "세션 > 숨긴 대화"],
+      ["말하던 대화를 오너가 숨김", "그 대화에서 말한 사람", "그 대화의 주소"],
       ["숨겨 달라고 부탁한 대화를 숨김", "부탁한 사람", "그 대화의 주소"],
       [
         "숨겨 달라고 부탁한 대화를 숨기지 않음",
@@ -358,12 +350,12 @@ describe("the Werft app in the Slack settings", () => {
       ],
       [
         "대화 숨기기 부탁이 옴",
-        "부탁한 사람이 아닌 어드민 모두",
+        "부탁한 사람이 아닌 오너 모두",
         "세션 > 숨긴 대화",
       ],
       [
         "새 버전에서 승인할 Slack 앱이 생김",
-        "그 앱을 승인할 수 있는 사람(어드민, 에이전트 관리자)",
+        "그 앱을 승인할 수 있는 사람(오너, 에이전트 관리자)",
         "에이전트 > Slack 앱 승인",
       ],
     ]);

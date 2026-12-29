@@ -305,7 +305,7 @@ const TAKEN_DOWN = NAMES.filter((name) => {
  * Whether sent row `o`'s post is owed a redraw by how its thing stands. One
  * whose end may be taken back is owed another once that changes, and one that
  * would be taken down stays up until then. A direct message to an agent's
- * admin is changed only while its reader is still one.
+ * manager is changed only while its reader is still one.
  */
 export const standsOtherwise = (db: Database) => {
   const { o } = ROWS;

@@ -6,14 +6,14 @@ const reader = (holds: (id: string) => boolean): IdentityReader => ({
       status: "ok",
       principal,
       ...(principal.kind === "user" &&
-        principal.role === "admin" &&
+        principal.role === "owner" &&
         holds(principal.id) && { primaryOwner: true as const }),
     };
   },
 });
 
-/** Every signed-in admin reads as their workspace's primary owner. */
+/** Every signed-in owner reads as their workspace's primary owner. */
 export const adminIsPrimaryOwner = reader(() => true);
 
-/** Only this admin reads as the primary owner: any other admin does not. */
+/** Only this owner reads as the primary owner: any other owner does not. */
 export const primaryOwnerIs = (userId: string) => reader((id) => id === userId);

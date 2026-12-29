@@ -13,7 +13,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { administers } from "../access-control/index.ts";
+import { hasAgentRelation } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, memberships, users } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -36,7 +36,7 @@ const pauseUser = alias(users, "pause_user");
 
 /**
  * Whom a routine's pause calls, by Slack user id: the one who made it and
- * every admin of its agent, its managing team's members among them, once
+ * every manager of its agent, its managing team's members among them, once
  * each. Only live members of the workspace with a Slack account linked, and
  * active, in the routine's Slack team; anyone else is left out.
  */
@@ -76,11 +76,12 @@ export async function routinePauseMentions(
           routine.createdByUserId === null
             ? undefined
             : eq(pauseMember.userId, routine.createdByUserId),
-          administers(
+          hasAgentRelation(
             db,
             routine.workspaceId,
             pauseMember.userId,
             routine.agentId,
+            "manager",
           ),
         ),
       ),

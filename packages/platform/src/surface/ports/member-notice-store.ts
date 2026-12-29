@@ -12,7 +12,7 @@ import type { NewAdminFacts } from "../../access-control/ports/identity-store.ts
  * secret, a key's prefix, or a reason somebody typed.
  */
 export type MemberNotice =
-  /** An admin revoked the person's own API key, which may have no name. */
+  /** An owner revoked the person's own API key, which may have no name. */
   | { kind: "api_key_revoked"; facts: { key_name: string | null } }
   /** Null `from_name`: the server's operator named them, not a person. */
   | { kind: "primary_owner_received"; facts: { from_name: string | null } }
@@ -27,7 +27,7 @@ export type MemberNotice =
    */
   | { kind: "login_method_linked"; facts: { method: string | null } }
   | { kind: "login_method_unlinked"; facts: { method: string | null } }
-  /** To every admin but the one who changed the role, or joined by an invite. */
+  /** To every owner but the one who changed the role, or joined by an invite. */
   | { kind: "admin_added"; facts: NewAdminFacts }
   /** Another person took the app out: its last notice, to the primary owner. */
   | { kind: "app_disconnected"; facts: { by_name: string } }
@@ -42,16 +42,16 @@ export type MemberNotice =
       };
     }
   /**
-   * To who spoke in a conversation an admin hid, `done` if they had asked
+   * To who spoke in a conversation an owner hid, `done` if they had asked
    * for it; `restored_by` is who can bring it back.
    */
   | {
       kind: "conversation_hidden_yours" | "conversation_hide_done";
-      facts: NoticedConversation & { restored_by: "admin" | "primary_owner" };
+      facts: NoticedConversation & { restored_by: "owner" | "primary_owner" };
     }
   /** To who asked for one to be hidden, which stays as it was. */
   | { kind: "conversation_hide_refused"; facts: NoticedConversation }
-  /** To the admins; nothing in it tells which conversation. */
+  /** To the owners; nothing in it tells which conversation. */
   | {
       kind: "conversation_hide_asked";
       facts: { requester_name: string; reason: ConversationHideReason | null };
@@ -63,7 +63,7 @@ export type MemberNotice =
    * permissions. `count`: theirs to approve, counted as it is sent.
    */
   | { kind: "slack_apps_to_approve"; facts: { count: number } }
-  /** An admin's own trial, from the settings screen. */
+  /** An owner's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
 
 /** A conversation by nothing that was said in it, its title included. */
@@ -129,7 +129,7 @@ export const MEMBER_NOTICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** Why a notice was not sent, or not known to be. */
 export type MemberNoticeSkip =
   | "not_a_member"
-  /** A new admin's, to a person who is no admin any more. */
+  /** A new owner's, to a person who is no owner any more. */
   | "not_an_admin"
   | "not_linked"
   | "account_changed"
@@ -195,7 +195,7 @@ export type MemberNoticeStore = {
     result: MemberNoticeSettle,
   ): Promise<void>;
   /**
-   * Takes the next message sent to an admin that asks for what is settled by
+   * Takes the next message sent to an owner that asks for what is settled by
    * now, or null. One whose pass dies is taken again: an edit may be repeated.
    */
   claimOver(): Promise<MemberNoticeOver | null>;

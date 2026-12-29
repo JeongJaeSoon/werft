@@ -92,7 +92,7 @@ describe("a workspace's and an agent's API connections", () => {
   let db: Database;
   let world: Awaited<ReturnType<typeof claimedAgent>>;
 
-  /** A running session, its agent, another agent and the workspace's admin. */
+  /** A running session, its agent, another agent and the workspace's owner. */
   async function claimedAgent() {
     const gateway = testWorkerGateway(db as never, CATALOG);
     const worker = await claimedSession(
@@ -136,7 +136,7 @@ describe("a workspace's and an agent's API connections", () => {
       workspaceId,
       agentId: parseAgentId(agent.id),
       other: parseAgentId(other),
-      admin: parseUserId(idOf(await person(db, workspaceId, "admin"))),
+      admin: parseUserId(idOf(await person(db, workspaceId, "owner"))),
       sessionId: worker.sessionId,
       attemptId: worker.scope.attempt_id,
       reportHash: report.hash,
@@ -1333,7 +1333,7 @@ describe("a workspace's and an agent's API connections", () => {
 
   test("[보안] a connection to an address Werft's own credentials go to is refused, and nothing is kept", async () => {
     await serverRepository();
-    const admin = await person(db, world.workspaceId, "admin");
+    const admin = await person(db, world.workspaceId, "owner");
     const register = async (
       host: string,
       routes: CredentialRoutes,

@@ -5,6 +5,7 @@ import type {
   WorkspaceMcpConnectionLayer,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import type { Photo } from "../../access-control/ports/profile-store.ts";
 import type { InstallationHostsCause } from "./installation-hosts.ts";
 
 /** Whose connection to a server: the workspace's, one agent's or one person's. */
@@ -234,6 +235,17 @@ export type WorkspaceMcpHeldToolList = Omit<
   readAt: string;
 };
 
+/** The account a connection is known by at the server. */
+export type WorkspaceMcpAccount = {
+  email: string;
+  /** Renewed with the account's own key, by no person's sign-in. */
+  service: boolean;
+};
+/** The same as stored, with the connection it was read with. */
+export type WorkspaceMcpHeldAccount = WorkspaceMcpAccount & {
+  generation: number;
+};
+
 export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
 export type WorkspaceMcpConnectionRecord = {
@@ -256,6 +268,8 @@ export type WorkspaceMcpConnectionRecord = {
    * list is the server's, and while it has not been read since connecting.
    */
   toolList: WorkspaceMcpHeldToolList | null;
+  /** Null where the server was not asked, or did not say. */
+  account: WorkspaceMcpAccount | null;
 };
 
 export type WorkspaceMcpServerRecord = {
@@ -300,7 +314,7 @@ export type WorkspaceMcpServerRecord = {
   /** From the list last read; null when sessions can read it. */
   toolsUnlistable: WorkspaceMcpUnlistableTool | null;
   /**
-   * What a tool no admin chose for gets: `read_only` (the read tools only)
+   * What a tool no owner chose for gets: `read_only` (the read tools only)
    * or `allow_all`; a value a later release stored reads as itself.
    */
   toolDefault: string;
@@ -309,7 +323,7 @@ export type WorkspaceMcpServerRecord = {
    * empty when a release that kept no marks read that list.
    */
   toolsReadOnly: string[];
-  /** An admin's `allow` or `block` by tool name. */
+  /** An owner's `allow` or `block` by tool name. */
   toolChoices: Record<string, string>;
   /** Whether an agent created from now on starts with the server on. */
   defaultInstall: boolean;
@@ -319,6 +333,8 @@ export type WorkspaceMcpServerRecord = {
   /** Last four characters of a static token; null when none is stored. */
   bearerLast4: string | null;
   hasClientSecret: boolean;
+  /** Which icon of the server's own is stored; null when none is. */
+  iconVersion: string | null;
 };
 
 /** Tokens as received, already checked. */
@@ -367,6 +383,16 @@ export type WorkspaceMcpRefreshInput = {
   refreshToken: string | null;
   accessToken: string | null;
   clientSecret: string | null;
+  /** Set where the connection is a service account's. */
+  serviceAccountKey: ServiceAccountKey | null;
+};
+
+/** What a service account signs its own token requests with. */
+export type ServiceAccountKey = {
+  email: string;
+  keyId: string;
+  /** PKCS #8 PEM. */
+  privateKey: string;
 };
 
 /** What a refresh decided, stored in the same transaction. */
@@ -516,7 +542,7 @@ export interface WorkspaceMcpServerStore {
     | { outcome: "not_found" | "actor_inactive" | "already_checked" }
   >;
   /**
-   * Replaces the server's default and every admin word for a listed tool, as
+   * Replaces the server's default and every owner word for a listed tool, as
    * `savedToolWords` says, with a receipt of both before and after and of the
    * allows it dropped; `receiptId` is null when nothing changed. `expected` is what the caller last read: `stale`, and nothing
    * changed, when they are others by now.
@@ -626,7 +652,7 @@ export interface WorkspaceMcpOAuthStore {
   /**
    * Writes the pending flow (and a client DCR just registered), unless the
    * server's client is no longer `expectedClientId`, the one the sign-in
-   * was built for: another admin's registration or a hand-made client
+   * was built for: another owner's registration or a hand-made client
    * landed meanwhile (`client_changed`).
    */
   beginFlow(
@@ -672,6 +698,8 @@ export interface WorkspaceMcpOAuthStore {
         serverId: string;
         flowId: string;
         tokens: WorkspaceMcpTokens;
+        /** The account the server said the tokens are of, where it was asked. */
+        email?: string | null;
         now: Date;
         /** An `unchecked` server's, read with these tokens: ends its check. */
         checked?: {
@@ -724,6 +752,61 @@ export interface WorkspaceMcpCredentialStore {
   ): Promise<WorkspaceMcpServerRecord | null>;
 }
 
+export interface WorkspaceMcpServiceAccountStore {
+  /**
+   * Connects `subject` with a service account's key and the first token it
+   * was given, in place of whatever the subject signed in with. Never a
+   * person's: `layer_off` for one.
+   */
+  setServiceAccount(
+    input: ManagerCheck &
+      WorkspaceMcpSubjectInput & {
+        workspaceId: string;
+        serverId: string;
+        key: ServiceAccountKey;
+        tokens: WorkspaceMcpTokens;
+      },
+  ): Promise<
+    | {
+        outcome: "saved";
+        record: WorkspaceMcpServerRecord;
+        /** What a sign-in it replaced held, to revoke after commit. */
+        revocation: WorkspaceMcpRevocation | null;
+      }
+    | { outcome: "not_found" | "actor_inactive" | "not_oauth" | "layer_off" }
+  >;
+}
+
+export interface WorkspaceMcpIconStore {
+  /** Keeps the server's own icon; null when it no longer names a good one. */
+  saveIcon(
+    workspaceId: string,
+    serverId: string,
+    icon: Photo | null,
+  ): Promise<void>;
+  readIcon(
+    workspaceId: string,
+    serverId: string,
+  ): Promise<(Photo & { version: string }) | null>;
+}
+
+/** What stops working when a connection ends. */
+export type WorkspaceMcpImpact = {
+  agents: number;
+  channels: number;
+  routines: number;
+};
+
+/** Read from the agents' channels and routines, so not by the servers' store. */
+export interface WorkspaceMcpImpactStore {
+  /** Null when the workspace has no such server. */
+  impactOf(
+    workspaceId: string,
+    serverId: string,
+    subject: Exclude<WorkspaceMcpSubject, { kind: "user" }>,
+  ): Promise<WorkspaceMcpImpact | null>;
+}
+
 export interface WorkspaceMcpNetworkStore {
   /** Every server with no network yet, in every workspace. */
   unjudged(): Promise<
@@ -742,6 +825,8 @@ export interface WorkspaceMcpNetworkStore {
 export type WorkspaceMcpStore = WorkspaceMcpServerStore &
   WorkspaceMcpOAuthStore &
   WorkspaceMcpCredentialStore &
+  WorkspaceMcpServiceAccountStore &
+  WorkspaceMcpIconStore &
   WorkspaceMcpNetworkStore;
 
 export {

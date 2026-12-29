@@ -22,7 +22,7 @@ import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import type { MessageKey } from "../i18n/ko.ts";
 import { FormError } from "./auth-page.tsx";
 
-// Another admin may close it, and a restart may add to it.
+// Another owner may close it, and a restart may add to it.
 const NOTICES_REFETCH_MS = 60_000;
 
 /**
@@ -51,7 +51,7 @@ const dateAndTime = (locale: string, at: string) =>
 /** What a page that fills the screen's height subtracts (tokens.css). */
 const NOTICE_HEIGHT = "--werft-shell-notice-h";
 
-/** What the server tells the people who run the installation (admins) of it. */
+/** What the server tells the people who run the installation (owners) of it. */
 export function useInstallationStatusRead() {
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
@@ -228,7 +228,7 @@ function LoginMethodChanges(props: {
   });
 }
 
-/** An admin added: alone, and as one of several. */
+/** An owner added: alone, and as one of several. */
 const ADDED_SAID = {
   role_change: [
     "shell.adminsAdded.role_change",
@@ -250,9 +250,9 @@ const ADDED_SAID = {
   ],
 } as const;
 
-/** The same of the admins added, each with who added them. */
+/** The same of the owners added, each with who added them. */
 function AdminsAdded(props: {
-  added: NonNullable<NonNullable<AuthMeResponse["user"]>["admins_added"]>;
+  added: NonNullable<NonNullable<AuthMeResponse["user"]>["owners_added"]>;
   when: (at: string) => string;
 }) {
   const { t, locale } = useI18n();
@@ -261,15 +261,15 @@ function AdminsAdded(props: {
   if (earlier.length === 0) {
     return t(ADDED_SAID[latest.via][0], {
       when: props.when(latest.at),
-      name: latest.admin_name,
+      name: latest.owner_name,
       by: latest.by_name ?? "",
     });
   }
   return t("shell.adminsAdded.many", {
     count: props.added.length,
     admins: new Intl.ListFormat(locale).format(
-      props.added.map(({ via, admin_name, by_name }) =>
-        t(ADDED_SAID[via][1], { name: admin_name, by: by_name ?? "" }),
+      props.added.map(({ via, owner_name, by_name }) =>
+        t(ADDED_SAID[via][1], { name: owner_name, by: by_name ?? "" }),
       ),
     ),
   });
@@ -374,7 +374,7 @@ function SlackChannelMembersNotice({
 /**
  * Standing notes above every console page. Checkpoints a test installation
  * gave up when it was switched back on are for the people who run it
- * (admins), and stay until one of them closes the note, which closes it for
+ * (owners), and stay until one of them closes the note, which closes it for
  * all of them.
  */
 export function InstallationNotices() {
@@ -422,6 +422,10 @@ export function InstallationNotices() {
     "werft.primaryOwnerNoticeClosed",
     user?.primary_owner_since,
   );
+  const closeTeamManagers = useDatedNotice(
+    "werft.teamManagersNoticeClosed",
+    user?.team_managers_made_at,
+  );
   const deletions = user?.booked_deletions;
   const released = user?.deletions_released;
   const closeReleased = useLoginNotice(
@@ -448,7 +452,7 @@ export function InstallationNotices() {
     "werft.loginMethodsNoticeClosed",
     changes[0]?.at,
   );
-  const added = user?.admins_added ?? [];
+  const added = user?.owners_added ?? [];
   const closeAdded = useLoginNotice(
     "werft.adminsAddedNoticeClosed",
     added[0]?.at,
@@ -474,6 +478,7 @@ export function InstallationNotices() {
     closeChanges !== undefined ||
     closeAdded !== undefined ||
     closeOwnerNotice !== undefined ||
+    closeTeamManagers !== undefined ||
     closeKeysNotice !== undefined ||
     slackAccount !== undefined ||
     closeNotLinked !== undefined ||
@@ -528,6 +533,20 @@ export function InstallationNotices() {
           <Link asChild underline="always">
             <RouterLink to="/account" hash="login-methods">
               {t("shell.loginMethods.open")}
+            </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
+      {closeTeamManagers ? (
+        <PersonalNotice
+          slot="team-managers-made"
+          close={closeTeamManagers}
+          closeLabel={t("shell.teamManagersMade.close")}
+        >
+          {t("shell.teamManagersMade")}{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/members/teams">
+              {t("shell.teamManagersMade.open")}
             </RouterLink>
           </Link>
         </PersonalNotice>

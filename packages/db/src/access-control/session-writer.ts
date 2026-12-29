@@ -66,7 +66,7 @@ export async function lockSessionWriter(
       const { role, userId } = requester;
       if (
         (role !== null && !scopesForRole(role).includes(scope)) ||
-        (justified && !roleHolds(role, "session.admin_list")) ||
+        (justified && !roleHolds(role, "session.workspace_list")) ||
         !(await keyReaches(tx, requester, session.agentReleaseId)) ||
         !(await lockWritePermission(tx, session.workspaceId, userId, action))
       ) {
@@ -140,7 +140,7 @@ export async function lockSessionWriting(
   return viewed.size > 0 ? "view_only" : "ok";
 }
 
-// Shut to a reason, except that the admin's end passes it on a frozen
+// Shut to a reason, except that the owner's end passes it on a frozen
 // session, as the policy does.
 async function behindDoor(
   tx: Database,

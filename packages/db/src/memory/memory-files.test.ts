@@ -103,8 +103,8 @@ describe("the memory files in an agent's folders", () => {
   async function scene() {
     const s = await oldMemoryScene(client, db);
     const store = files();
-    const inside = await person(db, s.workspaceId, "admin");
-    const outside = await person(db, s.workspaceId, "admin");
+    const inside = await person(db, s.workspaceId, "owner");
+    const outside = await person(db, s.workspaceId, "owner");
     const plain = await person(db, s.workspaceId, "member");
     const first = await s.channel("C0FIRST", {
       kind: "channel",
@@ -161,7 +161,7 @@ describe("the memory files in an agent's folders", () => {
     const readers: Record<string, MemoryFileReader> = {
       inside: s.as(s.inside, true, s.first, s.shared),
       outside: s.as(s.outside),
-      // One of the managing team who manages the agent and is no admin.
+      // One of the managing team who manages the agent and is no owner.
       lead: s.as(lead),
       // The same, managing nothing, in the channel.
       mate: s.as(lead, false, s.first),
@@ -547,7 +547,7 @@ describe("a memory file a person changed while sessions have it", () => {
       workspaceId,
       query: (text, params) => client.query(text, params as unknown[]),
     });
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const reader = readerOf(
       admin,
       { workspaceId, agentId: agent.agentId },

@@ -196,7 +196,8 @@ export type WorkerHostOptions = {
   secrets?: readonly string[];
   /**
    * The codec of the runtime kind a session runs, when its adapter has one;
-   * the stall clock reads its neutral fields to tell a tool's progress beat.
+   * the stall clock reads its neutral fields to tell a tool's progress beat,
+   * the event publisher to find the text of an answer too large to send whole.
    */
   eventCodecFor?: (kind: string) => EventCodec | undefined;
   /** Overrides APPROVAL_CHECKPOINT_MS; for tests. */

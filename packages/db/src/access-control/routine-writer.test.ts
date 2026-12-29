@@ -122,7 +122,7 @@ const leaves = async (id: string) => {
     .where(eq(schema.linkedAccounts.userId, id));
 };
 
-/** The setting as an admin's switch stores it; undefined takes it away. */
+/** The setting as an owner's switch stores it; undefined takes it away. */
 const guests = (enabled: boolean | undefined) =>
   db.update(schema.workspaces).set({
     settings:
@@ -366,7 +366,7 @@ describe("whether a routine waits for its instructions to be saved", () => {
   test("whatever the writer's role, until another member saves them as they are", async () => {
     await db
       .update(schema.memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(eq(schema.memberships.userId, MAKER));
     await told(SAVER, "member");
     await told(MAKER, "external");

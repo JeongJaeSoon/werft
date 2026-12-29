@@ -6,10 +6,10 @@ import {
 
 describe("password reset issue policy truth table", () => {
   test.each([
-    ["admin", "target", null],
-    ["admin", "actor", "self_protected"],
-    ["member", "target", "admin_required"],
-    ["member", "actor", "admin_required"],
+    ["owner", "target", null],
+    ["owner", "actor", "self_protected"],
+    ["member", "target", "owner_required"],
+    ["member", "actor", "owner_required"],
   ] as const)("%s → %s", (role, targetUserId, expected) => {
     expect(
       passwordResetIssueDenial({ userId: "actor", role }, targetUserId),
@@ -20,13 +20,13 @@ describe("password reset issue policy truth table", () => {
 // Asked when a link is issued and again when it is used, on the rows as they
 // are then: the issuer's live role in the link's workspace, and whether the
 // target administers another workspace. The target's role in the link's
-// workspace is not asked: a member made an admin since is still an admin's to
+// workspace is not asked: a member made an owner since is still an owner's to
 // reset.
 describe("password reset link verdict truth table", () => {
   test.each([
-    ["admin", false, false, null],
-    ["admin", true, false, "target"],
-    ["admin", false, true, "primary_owner"],
+    ["owner", false, false, null],
+    ["owner", true, false, "target"],
+    ["owner", false, true, "primary_owner"],
     // The issuer demoted, or no longer a live member of the workspace.
     ["member", false, false, "issuer"],
     [null, false, false, "issuer"],

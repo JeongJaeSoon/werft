@@ -5,7 +5,7 @@ const WORDS: Record<OriginRefusal, string> = {
   session_source_deleted:
     "A Slack message this session drew on was deleted; it takes no messages and cannot be resumed, only closed",
   emergency_stopped:
-    "An admin emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again",
+    "An owner emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again",
 };
 
 /** Slack's words for the refusals its part in a session's acceptance makes. */

@@ -16,7 +16,7 @@ import {
 import { timestampSchema } from "../../shared/index.ts";
 import { isChannelThread } from "./slack-code-channels.ts";
 
-// What an agent's admins see of M1's shadow judgments in its Slack channels:
+// What an agent's managers see of M1's shadow judgments in its Slack channels:
 // counts, codes, and where each judged message is, never its text.
 
 /** The days the counts and the list cover, up to the request. */

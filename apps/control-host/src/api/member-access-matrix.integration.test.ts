@@ -34,28 +34,28 @@ const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 
 const LOGIN_SECRET = "matrix-login-secret-94s800";
 
-type Role = "admin" | "member";
-type Target = Role | "self" | "last live admin";
+type Role = "owner" | "member";
+type Target = Role | "self" | "last live owner";
 type Expected = { status: 200 } | { status: 403 | 409; code: string };
 
 const OK: Expected = { status: 200 };
 const FORBIDDEN: Expected = { status: 403, code: "FORBIDDEN" };
 const SELF_PROTECTED: Expected = { status: 403, code: "SELF_PROTECTED" };
 
-// A live admin as the caller leaves at least one live admin besides any
-// other target, so for an admin the last live admin is always themselves.
+// A live owner as the caller leaves at least one live owner besides any
+// other target, so for an owner the last live owner is always themselves.
 const MATRIX: Record<Role, Record<Target, Expected>> = {
-  admin: {
-    admin: OK,
+  owner: {
+    owner: OK,
     member: OK,
     self: SELF_PROTECTED,
-    "last live admin": SELF_PROTECTED,
+    "last live owner": SELF_PROTECTED,
   },
   member: {
-    admin: FORBIDDEN,
+    owner: FORBIDDEN,
     member: FORBIDDEN,
     self: FORBIDDEN,
-    "last live admin": FORBIDDEN,
+    "last live owner": FORBIDDEN,
   },
 };
 
@@ -207,20 +207,20 @@ integration("who may disable a member or suspend an account", () => {
             ? "200"
             : `${expected.status} ${expected.code}`;
         test(`${operation}: ${caller} → ${target} answers ${verdict}`, async () => {
-          // The last live admin's workspace keeps a second, disabled admin:
-          // only live admins count.
-          const lastAdmin = target === "last live admin";
+          // The last live owner's workspace keeps a second, disabled owner:
+          // only live owners count.
+          const lastAdmin = target === "last live owner";
           const { workspaceId, people } = await workspaceWith(
             lastAdmin
               ? [
-                  { role: "admin" },
-                  { role: "admin", disabled: true },
-                  ...(caller === "admin" ? [] : [{ role: caller }]),
+                  { role: "owner" },
+                  { role: "owner", disabled: true },
+                  ...(caller === "owner" ? [] : [{ role: caller }]),
                 ]
               : [
                   { role: caller },
-                  { role: "admin" },
-                  { role: "admin" },
+                  { role: "owner" },
+                  { role: "owner" },
                   {
                     role: "member",
                   },
@@ -267,10 +267,10 @@ integration("who may disable a member or suspend an account", () => {
     }
   }
 
-  test("an admin enables a disabled admin", async () => {
+  test("an owner enables a disabled owner", async () => {
     const { workspaceId, people } = await workspaceWith([
-      { role: "admin" },
-      { role: "admin", disabled: true },
+      { role: "owner" },
+      { role: "owner", disabled: true },
     ]);
     const [admin, disabled] = people;
     if (!admin || !disabled) throw new Error("no such person");
@@ -281,10 +281,10 @@ integration("who may disable a member or suspend an account", () => {
     expect((await accessOf(workspaceId, disabled.id)).membership).toBeNull();
   });
 
-  test("an admin suspends and lifts the account of an admin whose membership is disabled", async () => {
+  test("an owner suspends and lifts the account of an owner whose membership is disabled", async () => {
     const { workspaceId, people } = await workspaceWith([
-      { role: "admin" },
-      { role: "admin", disabled: true },
+      { role: "owner" },
+      { role: "owner", disabled: true },
     ]);
     const [admin, disabled] = people;
     if (!admin || !disabled) throw new Error("no such person");
@@ -299,15 +299,15 @@ integration("who may disable a member or suspend an account", () => {
     expect((await accessOf(workspaceId, disabled.id)).account).toBeNull();
   });
 
-  test("an account that is a disabled admin in a workspace the caller is not in cannot be suspended or lifted", async () => {
-    const first = await workspaceWith([{ role: "admin" }, { role: "member" }]);
-    const second = await workspaceWith([{ role: "admin" }]);
+  test("an account that is a disabled owner in a workspace the caller is not in cannot be suspended or lifted", async () => {
+    const first = await workspaceWith([{ role: "owner" }, { role: "member" }]);
+    const second = await workspaceWith([{ role: "owner" }]);
     const [caller, target] = first.people;
     if (!caller || !target) throw new Error("no such person");
     await db.insert(memberships).values({
       workspaceId: second.workspaceId,
       userId: target.id,
-      role: "admin",
+      role: "owner",
       disabledAt: sql`clock_timestamp()`,
     });
     const cookie = await cookieOf(caller.email);
@@ -329,8 +329,8 @@ integration("who may disable a member or suspend an account", () => {
   });
 
   test("an account whose only other membership is a disabled member one is suspended", async () => {
-    const first = await workspaceWith([{ role: "admin" }, { role: "member" }]);
-    const second = await workspaceWith([{ role: "admin" }]);
+    const first = await workspaceWith([{ role: "owner" }, { role: "member" }]);
+    const second = await workspaceWith([{ role: "owner" }]);
     const [caller, target] = first.people;
     if (!caller || !target) throw new Error("no such person");
     await db.insert(memberships).values({

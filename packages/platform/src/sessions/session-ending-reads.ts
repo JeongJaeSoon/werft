@@ -1,5 +1,6 @@
 import {
   ANSWERABLE_PENDING_REQUESTS_MAX,
+  apiName,
   type EndingNoticeItem,
 } from "@werft-ai/contracts";
 import {
@@ -196,7 +197,7 @@ export function createEndingNoticeService({
         session_id: row.sessionId,
         session: row.session,
         agent_name: row.agentName,
-        asked_as: row.as,
+        asked_as: apiName(row.as),
         cause: row.cause,
         ended_at: row.endedAt.toISOString(),
         work_kinds: row.workKinds,

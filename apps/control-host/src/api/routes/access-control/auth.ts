@@ -52,7 +52,6 @@ import {
   type LinkProof,
   type LoginMethodStore,
   type LoginSettingsStore,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   type PermissionReader,
   PRIMARY_OWNER,
@@ -60,6 +59,7 @@ import {
   passwordLoginAccepted,
   passwordResetIssueDenial,
   permissionEffect,
+  RELATION_ACTIONS,
   type ResolvedWebSession,
   requirePermitted,
   SessionServiceError,
@@ -223,8 +223,8 @@ export function permissionsOf(
   primaryOwner: boolean,
   sources: readonly PermissionSource[] = [],
 ): AuthorizationAction[] {
-  return (Object.keys(MANAGEMENT_ROLES) as AuthorizationAction[]).filter(
-    (action) => holdsWorkspacePermission(role, action, sources, primaryOwner),
+  return [...RELATION_ACTIONS].filter((action) =>
+    holdsWorkspacePermission(role, action, sources, primaryOwner),
   );
 }
 
@@ -293,8 +293,8 @@ export function registerPublicAuthRoutes(
     await passwords.admitTokenRequest(passwords.clientOf(context));
     const raw = await parseJsonBody(context, setupTokenOnlySchema);
     const token = typeof raw.setup_token === "string" ? raw.setup_token : null;
-    // A live link exists only while no live admin does, so a caller without
-    // one cannot tell an install with a live admin from one without.
+    // A live link exists only while no live owner does, so a caller without
+    // one cannot tell an install with a live owner from one without.
     const tokenHash = token === null ? null : hashWebSessionToken(token);
     if (
       tokenHash === null ||
@@ -336,7 +336,7 @@ export function registerPublicAuthRoutes(
     }
     const { user, workspace, recovered } = done;
     deps.logger?.info(
-      recovered ? "Bootstrap recovered an admin" : "Bootstrap completed",
+      recovered ? "Bootstrap recovered an owner" : "Bootstrap completed",
       { user_id: user.id, workspace_id: workspace.id },
     );
     return jsonWithSchema(
@@ -345,7 +345,7 @@ export function registerPublicAuthRoutes(
       {
         user_id: user.id,
         workspace: workspaceView(workspace),
-        role: "admin",
+        role: "owner",
       },
       201,
     );
@@ -376,7 +376,7 @@ export function registerPublicAuthRoutes(
       deps.logger?.info("Password reset refused: link withdrawn");
       throw new SessionServiceError(
         "FORBIDDEN",
-        "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an admin who may still issue one, or from the operator's recovery command.",
+        "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an owner who may still issue one, or from the operator's recovery command.",
         undefined,
         { reason_code: "reset_link_withdrawn" },
       );
@@ -860,12 +860,13 @@ export function registerPublicAuthRoutes(
     context: Context,
     answer: Answer & {
       action: ReauthAction;
+      passwordHash?: string | undefined;
       confirmationId: string;
       timed: boolean;
     },
     session: ResolvedWebSession,
   ) => {
-    const { identity, action, confirmationId, timed } = answer;
+    const { identity, action, passwordHash, confirmationId, timed } = answer;
     const requestId = context.get("requestId");
     const caller = callerOf(session, requestId);
     // Asked again: the power may have gone while they signed in.
@@ -896,6 +897,7 @@ export function registerPublicAuthRoutes(
       who: session,
       caller,
       action,
+      passwordHash,
       proof,
       requestId,
     });
@@ -1206,12 +1208,12 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         { reason_code: "last_login_method" },
       );
     }
-    if (result.outcome === "emergency_admin") {
+    if (result.outcome === "emergency_login") {
       throw new SessionServiceError(
         "REVISION_CONFLICT",
-        "The emergency admin keeps their password; name another admin first",
+        "While password sign-in is closed, you are the one who can still sign in with a password; open password sign-in first",
         undefined,
-        { reason_code: "emergency_admin" },
+        { reason_code: "emergency_login" },
       );
     }
     deps.logger?.info("Login method unlinked", {
@@ -1278,7 +1280,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     if (principal.kind !== "user" || !session) {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Password reset links are issued from an admin's session",
+        "Password reset links are issued from an owner's session",
       );
     }
     if (principal.workspace_id !== params.id) {
@@ -1288,16 +1290,16 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       { userId: principal.id, role: principal.role },
       params.userId,
     );
-    if (denial === "admin_required") {
+    if (denial === "owner_required") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can issue a password reset link",
+        "Only an owner can issue a password reset link",
       );
     }
     if (denial === "self_protected") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "An admin cannot issue a password reset link for themselves",
+        "An owner cannot issue a password reset link for themselves",
       );
     }
     const body = await parseJsonBody(context, issuePasswordResetRequestSchema);
@@ -1402,11 +1404,11 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const restricted = [...ASSIGNABLE_ACTIONS].filter(
         (action) => permissionEffect(action, sources) === "deny",
       );
-      const { given, ...notices } = await readPersonalNotices(
-        deps,
-        session,
+      const permissions = permissionsOf(principal.role, primaryOwner, sources);
+      const { given, ...notices } = await readPersonalNotices(deps, session, {
         primaryOwner,
-      );
+        teams: permissions.includes("team.manage"),
+      });
       const { subject } = context.get("caller");
       // The same: the reads it explains are each refused on their own.
       const slackAccount = await deps.authorization
@@ -1444,7 +1446,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           login_session_id: session.sessionId as WebSessionId,
         },
         workspace: workspaceView(workspace),
-        ...(principal.role === "admin" && {
+        ...(principal.role === "owner" && {
           workspace_primary_owner:
             workspace.primaryOwnerUserId && workspace.primaryOwnerName
               ? {
@@ -1454,7 +1456,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
               : null,
         }),
         scopes,
-        permissions: permissionsOf(principal.role, primaryOwner, sources),
+        permissions,
         ...(restricted.length > 0 ? { restricted } : {}),
         session_defaults: {
           share_scope: session.newSessionShareScope ?? "workspace",

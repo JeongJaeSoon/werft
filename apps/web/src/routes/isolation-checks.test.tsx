@@ -51,7 +51,7 @@ function open(
   renderAt(
     "/settings/workspace/limits",
     {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       "GET /v1/installation-config": () => json(200, config),
     },
     locale,

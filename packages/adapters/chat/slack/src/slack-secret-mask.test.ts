@@ -6,7 +6,7 @@ import type {
   SurfaceOutboxKind,
   SurfacePromptCard,
 } from "@werft-ai/platform";
-import { SecretFilterError } from "@werft-ai/system";
+import { maskForReader, REDACTED, SecretFilterError } from "@werft-ai/system";
 import {
   fakeSecret,
   unsaid,
@@ -100,10 +100,11 @@ describe("what the outbox posts", () => {
       const { calls } = await deliver(
         rowOf("reply", {
           locale,
-          text: `token ${pat} and password=${password}`,
+          text: `token ${pat} and password=${password}, ${REDACTED}`,
         }),
       );
       const said = JSON.stringify(calls);
+      expect(said).not.toContain(REDACTED);
       expect(said.includes(pat)).toBe(false);
       expect(said.includes(password)).toBe(false);
       expect(said).toContain(key);
@@ -169,6 +170,40 @@ describe("what the outbox posts", () => {
     for (const kind of ["instruction", "input_mirror"] as const) {
       expect(slackMaskedRow(rowOf(kind, body)).body).toBe(body);
     }
+  });
+
+  test("what a person approves or starts goes out as its card shows it", () => {
+    const pat = fakeSecret("github-pat");
+    const written = `token ${pat} and ${REDACTED}`;
+    const shown = maskForReader(written, "en");
+    expect(shown).toContain(REDACTED);
+    const body = { locale: "en" as const, text: written };
+    const schedule = { kind: "daily" as const, time: "09:00" };
+    const post = slackMaskedRow(rowOf("thread_post", body));
+    expect(post.body.text).toBe(shown);
+    const own = { ...body, members_only: true as const };
+    expect(slackMaskedRow(rowOf("thread_post", own)).body.text).toBe(
+      "token [Hidden key: GitHub] and [Hidden value]",
+    );
+    const proposal = { ...body, proposal_id: crypto.randomUUID() } as never;
+    expect(slackMaskedBody(proposal).text).toBe(shown);
+    const sent = slackMaskedRow(rowOf("task_proposal", proposal));
+    expect(sent.body.text).toBe(shown);
+    const offered = slackMaskedBody({
+      ...body,
+      routine_proposal: {
+        name: "n",
+        instructions: written,
+        schedule,
+        time_zone: "Asia/Seoul",
+      },
+      proposals: [{ goal: written }],
+    } as never);
+    expect(offered).toMatchObject({
+      text: "token [Hidden key: GitHub] and [Hidden value]",
+      routine_proposal: { instructions: shown },
+      proposals: [{ goal: shown }],
+    });
   });
 
   test("a text that could not be checked is not posted, and the row is not begun", async () => {

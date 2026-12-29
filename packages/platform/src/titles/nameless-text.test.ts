@@ -124,18 +124,15 @@ test.each([
 ])(
   "a title's text is read in time that grows with its length: %j",
   (unit) => {
-    const took = (length: number) => {
-      const text = `${A} x${unit.repeat(Math.ceil(length / unit.length))}x`;
-      return Math.min(
-        ...[1, 2, 3].map(() => {
-          const from = performance.now();
-          deriveSessionTitle(text);
-          return performance.now() - from;
-        }),
-      );
-    };
-    took(1_000);
-    expect(took(32_000)).toBeLessThan(8 * took(8_000) + 10);
+    // Linear takes tens of milliseconds here; reading each clause again from
+    // every place in it took over 300 for a quarter of this length.
+    const text = `${A} x${unit.repeat(Math.ceil(32_000 / unit.length))}x`;
+    const took = [1, 2, 3].map(() => {
+      const from = performance.now();
+      deriveSessionTitle(text);
+      return performance.now() - from;
+    });
+    expect(Math.min(...took)).toBeLessThan(500);
   },
   60_000,
 );

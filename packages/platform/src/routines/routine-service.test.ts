@@ -3,6 +3,7 @@ import {
   type AgentGitHubSettingsRow,
   type AuthorizationDecision,
   type AuthorizationRequest,
+  apiName,
   type CreateRoutineRequest,
   createRoutineRequestSchema,
   type EditRoutineRequest,
@@ -460,6 +461,7 @@ const startIn = (bindingId: string, who: string) =>
   `session.submit change of surface_binding ${bindingId} ${who}`;
 const readAgent = (who: string) => `agent.read agent ${AGENT} ${who}`;
 const manageAgent = (who: string) => `routine.manage agent ${AGENT} ${who}`;
+const pauseAgent = (who: string) => `routine.pause agent ${AGENT} ${who}`;
 // The policy holds routine.resume for the same people as routine.manage.
 const resumeAgent = (who: string) => `routine.resume agent ${AGENT} ${who}`;
 
@@ -1143,7 +1145,7 @@ describe("the channels a look-around routine watches", () => {
       ],
     });
 
-  test("[보안] only those with routine.manage set them: its maker, a reader and one who may start work there are refused, and no channel is asked about", async () => {
+  test("[보안] only those with routine.manage, and its maker of the agent's teams, set them: any other maker, a reader and one who may start work there are refused, and no channel is asked about", async () => {
     const made = watching();
     const { service, watchAsks, channelSets } = world(
       [
@@ -1173,6 +1175,34 @@ describe("the channels a look-around routine watches", () => {
       offered.push(seen.allowed?.set_channels);
     }
     expect(offered).toEqual([true, false]);
+  });
+
+  test("its maker of the agent's teams sets them while they see the agent; another of those teams does not", async () => {
+    const made = watching();
+    const answers = async (rules: string[], who: string) => {
+      const { service } = world(rules, [made]);
+      const { routine: seen } = await service.get(person(who), made.id, {
+        limit: 20,
+      });
+      return [
+        seen.allowed?.set_channels,
+        await outcome(
+          service.setChannels(person(who), made.id, { channel_ids: ["C9"] }),
+        ),
+      ];
+    };
+    expect(await answers([pauseAgent(MAKER), readAgent(MAKER)], MAKER)).toEqual(
+      [true, "ok"],
+    );
+    const { service: unseen } = world([pauseAgent(MAKER)], [made]);
+    expect(
+      await outcome(
+        unseen.setChannels(person(MAKER), made.id, { channel_ids: ["C9"] }),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(
+      await answers([pauseAgent(READER), readAgent(READER)], READER),
+    ).toEqual([false, "FORBIDDEN role"]);
   });
 
   test("a channel not taken is told of with its reason and not saved; the others are, and one watched already is not judged again", async () => {
@@ -1259,6 +1289,7 @@ describe("a routine in a private channel", () => {
   const places = ["C4", "C5", "C6"] as const;
   const manager = [
     manageAgent(MANAGER),
+    pauseAgent(MANAGER),
     resumeAgent(MANAGER),
     readAgent(MANAGER),
   ];
@@ -1381,7 +1412,7 @@ describe("stopping, turning on again and deleting", () => {
   test("a stop is for whoever may start work in its channel, who manages it, or who made it", async () => {
     const made = routine();
     const { service, moves } = world(
-      [startIn(BINDING, READER), manageAgent(MANAGER), readAgent(OUTSIDER)],
+      [startIn(BINDING, READER), pauseAgent(MANAGER), readAgent(OUTSIDER)],
       [made],
     );
     expect([
@@ -1476,11 +1507,18 @@ describe("stopping, turning on again and deleting", () => {
         startIn(BINDING, MAKER),
         startIn(BINDING, READER),
         readAgent(READER),
+        pauseAgent(READER),
         manageAgent(MANAGER),
         resumeAgent(MANAGER),
       ],
       [made],
     );
+    const seen = await service.get(person(READER), made.id, { limit: 20 });
+    expect(seen.routine.allowed).toMatchObject({
+      pause: true,
+      resume: false,
+      delete: false,
+    });
     expect([
       await outcome(service.resume(person(READER), made.id)),
       await outcome(service.remove(person(READER), made.id)),
@@ -2068,7 +2106,7 @@ describe("editing a routine and running it now", () => {
       const { service, judged, ways } = world(manager, [made]);
       judged.block = block;
       expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe(
-        `AGENT_NOT_RUNNABLE ${block}`,
+        `AGENT_NOT_RUNNABLE ${apiName(block)}`,
       );
       expect(ways).toEqual([{ block }]);
     },
@@ -2127,6 +2165,7 @@ describe("what the list and the detail say the caller may do", () => {
     startIn(BINDING, READER),
     startIn(BINDING, MAKER),
     manageAgent(MANAGER),
+    pauseAgent(MANAGER),
     resumeAgent(MANAGER),
     readAgent(MAKER),
     readAgent(MANAGER),
@@ -2321,6 +2360,7 @@ describe("what the list and the detail say the caller may do", () => {
         [
           readAgent(who),
           manageAgent(MANAGER),
+          pauseAgent(MANAGER),
           resumeAgent(MANAGER),
           ...allowed,
         ],

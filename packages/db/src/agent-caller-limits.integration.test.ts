@@ -272,7 +272,7 @@ integration("agent caller limits on PostgreSQL", () => {
     expect(await receiptsOf(agentId)).toHaveLength(1);
   });
 
-  test("a member outside the managing team is refused; an agent's admin adds a rule only for a team they are in, and may remove any", async () => {
+  test("a member outside the managing team is refused; an agent's manager adds a rule only for a team they are in, and may remove any", async () => {
     const { workspaceId, agentId, owner, lead, managing, other } = await cast();
     const plain = await person(db, workspaceId, "member");
     expect(

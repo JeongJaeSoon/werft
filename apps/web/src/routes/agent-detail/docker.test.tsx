@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RepositoryConfigStatus } from "@werft-ai/contracts";
-import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
@@ -29,7 +29,7 @@ function routes({
   legacy?: boolean;
   configs?: RepositoryConfigStatus[];
 } = {}) {
-  const server = agentServer();
+  const server = agentServer(member ? { actions: [] } : {});
   const patches: unknown[] = [];
   let policy = legacy ? undefined : "repository";
   return {
@@ -87,7 +87,7 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
       name: "막기",
     }),
   );
-  await screen.findByText("꺼짐 (에이전트 관리자나 어드민이 막음)");
+  await screen.findByText("꺼짐 (에이전트 관리자나 오너가 막음)");
   expect(block.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(follow.hasAttribute("disabled")).toBe(false));
   await user.click(follow);

@@ -5,6 +5,7 @@ import type {
   AttemptRequesterRefusal,
   AttemptRequesters,
 } from "../attempt-requesters.ts";
+import type { GivenMcpConfirm } from "../mcp-egress/mcp-confirm.ts";
 import type {
   McpCallRefusalRecord,
   McpRefusalCap,
@@ -21,7 +22,7 @@ export type WorkspaceMcpRefusalReason =
   // The server is gone from the workspace, renamed or moved to another URL
   // since the session started, or the agent turned it off.
   | "workspace_server_unavailable"
-  // An admin has to connect the server again.
+  // An owner has to connect the server again.
   | "oauth_needs_reauth"
   // The server holds no credential to send, or it could not be refreshed.
   | "credential_unavailable"
@@ -40,7 +41,7 @@ export type WorkspaceMcpRefusalReason =
 export type WorkspaceMcpConnectionOwner = "workspace" | "agent" | "user";
 
 /**
- * A channel a session's answers land in, and the switch its agent's admins
+ * A channel a session's answers land in, and the switch its agent's managers
  * have there: `paused` is on, and stopped since a guest was seen in it.
  */
 export type WorkspaceMcpAudienceChannel = {
@@ -267,6 +268,21 @@ export interface WorkspaceMcpEgressStore {
    * connection moved.
    */
   recordCall(record: WorkspaceMcpCallRecord): Promise<WorkspaceMcpCallOutcome>;
+}
+
+/** What people answered when a workspace server asked them about a call. */
+export interface McpConfirmStore {
+  /**
+   * The allows for the call, asked by the attempt's running turn and used by
+   * no call yet, newest first.
+   */
+  given(input: {
+    sessionId: string;
+    attemptId: string;
+    callSha256: string;
+  }): Promise<GivenMcpConfirm[]>;
+  /** Uses the allow up; false when another call did before. */
+  spend(input: { sessionId: string; requestId: string }): Promise<boolean>;
 }
 
 export type WorkspaceMcpCallOutcome = "recorded" | "fenced" | "reconnected";

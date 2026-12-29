@@ -15,7 +15,7 @@ import { sqlList } from "../schema-shared.ts";
 import { sessions } from "./schema.ts";
 
 /**
- * A session an admin hid with a conversation, once for each conversation it
+ * A session an owner hid with a conversation, once for each conversation it
  * was hidden with: it is shown again when no row is left. Hidden, nothing of
  * it changes and the cleanup of unused sessions leaves it alone.
  * hidden_id is the conversation's row, which the layer above keeps, so it has

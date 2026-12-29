@@ -7,6 +7,10 @@ import {
 import { workspaceMcpLeftOutReasonSchema } from "../agents/session-extensions.ts";
 import { usingAgentSchema } from "../agents/using-agent.ts";
 import {
+  mcpConnectionAccountSchema,
+  mcpServerIconSchema,
+} from "../extensions/index.ts";
+import {
   personSchema,
   receiptIdSchema,
   timestampSchema,
@@ -167,7 +171,7 @@ const scopeSchema = z
   });
 
 /**
- * What a server lets through of a tool no admin chose for: `read_only` lets
+ * What a server lets through of a tool no owner chose for: `read_only` lets
  * only the tools the server marks `readOnlyHint: true`, `allow_all` every
  * one. A server registered from this release starts `read_only`; one
  * registered before keeps `allow_all`.
@@ -180,7 +184,7 @@ export const workspaceMcpToolChoiceSchema = z.enum(["allow", "block"]);
 
 const toolNameSchema = z.string().min(1).max(128);
 
-/** An admin's word by tool name; a tool left out follows `tool_default`. */
+/** An owner's word by tool name; a tool left out follows `tool_default`. */
 const toolChoicesSchema = z.record(
   toolNameSchema,
   workspaceMcpToolChoiceSchema,
@@ -192,7 +196,7 @@ export const workspaceMcpToolSchema = z
     description: z.string().max(WORKSPACE_MCP_TOOL_DESCRIPTION_MAX).nullable(),
     /** The server marked it `readOnlyHint: true` when the list was last read. */
     read_only: z.boolean(),
-    /** An admin's word for it; null follows the server's `tool_default`. */
+    /** An owner's word for it; null follows the server's `tool_default`. */
     choice: workspaceMcpToolChoiceSchema.nullable(),
     /** Agents may call it, unless an agent manager blocks it for one. */
     allowed: z.boolean(),
@@ -226,6 +230,7 @@ export const workspaceMcpServerSchema = z
     id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
     url: z.string(),
+    icon: mcpServerIconSchema.optional(),
     /** How the workspace's own connection signs in. */
     auth_kind: workspaceMcpServerAuthKindSchema,
     /**
@@ -271,6 +276,7 @@ export const workspaceMcpServerSchema = z
         connected_at: timestampSchema.nullable(),
         granted_scope: z.string().nullable(),
         access_expires_at: timestampSchema.nullable(),
+        account: mcpConnectionAccountSchema.optional(),
       })
       .strict(),
     tool_default: workspaceMcpToolDefaultSchema,
@@ -513,6 +519,7 @@ export const personalMcpConnectionSchema = z
   .object({
     server_id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
+    icon: mcpServerIconSchema.optional(),
     /** The kinds of sign-in the server takes; the person picks one. */
     accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema),
     connection: z
@@ -524,8 +531,15 @@ export const personalMcpConnectionSchema = z
         connected_at: timestampSchema.nullable(),
         granted_scope: z.string().nullable(),
         access_expires_at: timestampSchema.nullable(),
+        account: mcpConnectionAccountSchema.optional(),
       })
       .strict(),
+    /**
+     * False for a server that signs in with OAuth and has no client yet, so
+     * no one can sign in until an owner sets one. Absent from a release
+     * before it.
+     */
+    sign_in_ready: z.boolean().optional(),
     /** Last four characters of the caller's static token, if that is how. */
     bearer_last4: z.string().nullable(),
     /**
@@ -564,7 +578,7 @@ export type DisconnectPersonalMcpConnectionResponse = z.infer<
 
 const LAST_READ = "as last read. Nothing changes when it is another by now.";
 
-/** Replaces the server's default and every admin word for its tools. */
+/** Replaces the server's default and every owner word for its tools. */
 export const putWorkspaceMcpToolsRequestSchema = z
   .object({
     tool_default: workspaceMcpToolDefaultSchema,
@@ -573,7 +587,7 @@ export const putWorkspaceMcpToolsRequestSchema = z
       description: `The server's \`tool_default\` ${LAST_READ}`,
     }),
     expected_tool_choices: toolChoicesSchema.meta({
-      description: `The admins' words by tool name ${LAST_READ}`,
+      description: `The owners' words by tool name ${LAST_READ}`,
     }),
   })
   .strict();
@@ -694,6 +708,9 @@ export const agentMcpConnectionSchema = z
     reauth_reason: workspaceMcpReauthReasonSchema.nullable(),
     connected_by: personSchema.nullable(),
     connected_at: timestampSchema.nullable(),
+    account: mcpConnectionAccountSchema.optional(),
+    /** As a person's, of the agent's own sign-in. */
+    sign_in_ready: z.boolean().optional(),
     /** As a person's `tool_count`, of the agent's own connection. */
     tool_count: z.number().int().nonnegative().nullable().optional(),
   })
@@ -705,10 +722,11 @@ export const agentWorkspaceMcpServerSchema = z
   .object({
     server_id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
+    icon: mcpServerIconSchema.optional(),
     /** The agent's sessions may call it: a new one at once, a running one from its next turn. */
     on: z.boolean(),
     /**
-     * Imported and not yet connected by a workspace manager: no session gets
+     * Imported and not yet connected by a workspace owner: no session gets
      * it, and the agent cannot connect it. Absent once it has.
      */
     unchecked: z.boolean().optional(),

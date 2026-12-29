@@ -5,6 +5,7 @@ import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-read
 import { draftBlock } from "./conversation-tasks.ts";
 import {
   CARD_DONE_WHEN,
+  EARLIER_CHANGES_LINE,
   NO_PROPOSAL_NOTES,
   PROPOSED_TASK_LINE,
   proposedHead,
@@ -126,6 +127,18 @@ describe("the person's words of a turn's message", () => {
       }
     },
   );
+
+  test("what an earlier release's start said of its changes is no one's words either", () => {
+    const start = proposedHead(
+      draft,
+      { changes: true, repository: true, language: "ko" },
+      EARLIER_CHANGES_LINE,
+    );
+    expect(opened(`${start}${said("go")}`, proposal())).toEqual({
+      personMessage: "go",
+      brief,
+    });
+  });
 
   test("a start with no notes is the one an earlier release wrote", () => {
     expect(proposedHead(draft, NO_PROPOSAL_NOTES)).toBe(head);

@@ -92,9 +92,11 @@ beforeEach(async () => {
       email: `${role}@example.com`,
       displayName: role,
     });
-    await db
-      .insert(memberships)
-      .values({ workspaceId: ws, userId: people[role], role });
+    await db.insert(memberships).values({
+      workspaceId: ws,
+      userId: people[role],
+      role: role === "admin" ? "owner" : "member",
+    });
   }
   const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
   store = createPostgresMonitoringStore(db, () => key);
@@ -167,7 +169,7 @@ function api(options: { secretStoreOn?: boolean; at?: string } = {}) {
     registerRoutes: (router) => registerMonitoringRoutes(router, service),
   });
   const headersOf = {
-    admin: { Cookie: web.cookieFor("admin", { userId: people.admin }) },
+    admin: { Cookie: web.cookieFor("owner", { userId: people.admin }) },
     member: { Cookie: web.cookieFor("member", { userId: people.member }) },
     key: { Authorization: `Bearer ${web.key.plaintext}` },
   };

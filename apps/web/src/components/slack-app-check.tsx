@@ -9,7 +9,7 @@ const SLACK_APP_LIST = "https://api.slack.com/apps";
 /**
  * A Slack app Werft cannot tell the state of: what a person looks for in
  * Slack, then the button that goes on once they have. Without an action the
- * reader is someone who can only wait for an admin.
+ * reader is someone who can only wait for an owner.
  */
 export function SlackAppCheck({
   name,

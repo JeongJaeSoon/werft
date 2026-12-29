@@ -133,9 +133,11 @@ services:
       # scripts on a socket-only server and then restarts it, and a socket
       # check reads that temporary server as ready — migrate then connects
       # into the restart and dies with ECONNREFUSED.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # No shell, and time to answer: on a host whose disk is stalled, a check
+      # cut off at its timeout leaves a process that keeps the next from starting.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${POSTGRES_USER:-postgres}", "-d", "${POSTGRES_DB:-sessions}"]
       interval: 5s
-      timeout: 3s
+      timeout: 10s
       retries: 12
       start_period: 5s
 
@@ -741,7 +743,7 @@ services:
   #
   # The checkpoint object store, as the api reads it: a pass copies the
   # checkpoint of a session being forked to the new session's place and holds
-  # the copies. While an admin has the audit export on, a pass also writes and
+  # the copies. While an owner has the audit export on, a pass also writes and
   # holds its objects under audit-log/. It never deletes a version
   # or lifts a hold, which is the maintenance job's checkpoint GC alone. Its
   # endpoint and credentials are the layer's, as for api.

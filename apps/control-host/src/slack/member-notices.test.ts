@@ -65,7 +65,7 @@ test("a transfer reaches both people, and a revoke the key's owner, once each", 
   expect(texts).toHaveLength(2);
   expect(texts.join("\n")).toContain("박하린 님이 한빛랩의 프라이머리 오너를");
   const revoked = texts.find((text) => text.includes("API 키")) ?? "";
-  expect(revoked).toContain("어드민이 회원님의 API 키(“배포 스크립트”)");
+  expect(revoked).toContain("오너가 회원님의 API 키(“배포 스크립트”)");
   expect(revoked).not.toContain("박하린");
   expect(revoked).not.toContain("글로 적은 까닭");
 });
@@ -85,14 +85,14 @@ test("a way to sign in connected to an account reaches its person alone", async 
   expect(w.told(w.from)).toEqual([]);
 });
 
-test("a new admin is told to the admins, but not to the one who made them", async () => {
+test("a new owner is told to the owners, but not to the one who made them", async () => {
   const w = await world(db);
   expect((await w.makeAdmin(memberManageAllow)).outcome).toBe("changed");
   await step(db);
   await step(db);
   expect(w.told(w.to).map((message) => message.text)).toEqual([
     expect.stringContaining(
-      "어드민이 되었습니다\n박하린 님이 회원님을 어드민으로 바꿨습니다",
+      "오너가 되었습니다\n박하린 님이 회원님을 오너로 바꿨습니다",
     ),
   ]);
   expect(w.told(w.from)).toEqual([]);
@@ -174,7 +174,7 @@ test("a token Slack no longer takes disconnects the app and sends nothing more",
   expect([...w.told(w.from), ...w.told(w.to)]).toEqual([]);
 });
 
-test("a request to hide a conversation is told to each admin, and says what became of it where it was told", async () => {
+test("a request to hide a conversation is told to each owner, and says what became of it where it was told", async () => {
   const w = await world(db);
   const requestId = randomUUID();
   await db.execute(sql`
@@ -204,7 +204,7 @@ test("a request to hide a conversation is told to each admin, and says what beca
   expect(here()).toEqual([
     expect.objectContaining({
       channelId: w.from.slackUserId.replace("U", "D"),
-      text: expect.stringContaining("어드민이 숨겼습니다"),
+      text: expect.stringContaining("오너가 숨겼습니다"),
     }),
   ]);
   expect(JSON.stringify(here())).not.toContain("/sessions/hidden");

@@ -263,7 +263,7 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
             stopJoiningSession(tx, joining, slackSessionStopParticipation),
           );
         }
-        // An admin hid the thread as this session was being made: it is
+        // An owner hid the thread as this session was being made: it is
         // hidden with it, and stopped as the rest were.
         if (hiddenId !== null)
           await hideJoiningSession(tx, sessionId.toLowerCase(), hiddenId);

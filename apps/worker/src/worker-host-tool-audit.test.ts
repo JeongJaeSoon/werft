@@ -209,7 +209,10 @@ describe("tool decisions through the worker host", () => {
       const { gateway, launched, run, worker } = setup(
         takesRules ? { session_allow_rules: true } : {},
       );
-      const RULE = { tool_name: "shell", rule_content: "run:*" };
+      const ruleOf = (word: string) => ({
+        tool_name: "shell",
+        rule_content: `run ${word}:*`,
+      });
       const hashOf = (id: string) =>
         approvalInputHash("shell", { command: `run ${id}` });
       gateway.grants = [
@@ -218,7 +221,7 @@ describe("tool decisions through the worker host", () => {
           turn_id: "1",
           tool: "shell",
           input_hash: hashOf("c1"),
-          remember_offer: [RULE],
+          remember_offer: [ruleOf(SECRET)],
         },
       ];
       const ask = (id: string) =>
@@ -234,7 +237,9 @@ describe("tool decisions through the worker host", () => {
               askedAt: performance.now(),
               kind: "permission",
               display: {},
-              rememberOffer: [{ toolName: "shell", ruleContent: "run:*" }],
+              rememberOffer: [
+                { toolName: "shell", ruleContent: `run ${SECRET}:*` },
+              ],
             },
           },
         );
@@ -275,7 +280,9 @@ describe("tool decisions through the worker host", () => {
         pending_request_id: "req_parked",
         approval_input_hash: hashOf("c2"),
       });
-      expect(second?.approval_rules).toEqual(takesRules ? [RULE] : undefined);
+      expect(second?.approval_rules).toEqual(
+        takesRules ? [ruleOf("[Hidden value]")] : undefined,
+      );
     },
   );
 

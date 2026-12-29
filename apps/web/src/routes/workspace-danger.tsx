@@ -54,7 +54,7 @@ import {
 } from "./owner-transfer.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
-/** What an admin can do to the whole workspace at once. */
+/** What an owner can do to the whole workspace at once. */
 export function WorkspaceDanger() {
   const { t } = useI18n();
   const zone = useRef<HTMLElement>(null);
@@ -313,8 +313,7 @@ function TransferRow({
   });
   const refusal = (error: ApiError) => {
     if (error.code === "FORBIDDEN") return t("workspace.transfer.wrong");
-    if (error.code === "REVISION_CONFLICT")
-      return t("workspace.transfer.notEligible");
+    if (error.code === "REVISION_CONFLICT") return t(transferRefusalKey(error));
     return refusalText(t, error, "workspace.manage", role);
   };
   const error = transfer.error
@@ -414,7 +413,7 @@ function TransferRow({
   );
 }
 
-/** One active admin other than the caller, found by name or email. */
+/** One active owner other than the caller, found by name or email. */
 function AdminPicker({
   picked,
   onPick,
@@ -436,7 +435,7 @@ function AdminPicker({
       .flatMap((page) => page.items)
       .filter(
         (member) =>
-          member.role === "admin" &&
+          member.role === "owner" &&
           member.disabled_at === null &&
           member.user_id !== self,
       ) ?? [];

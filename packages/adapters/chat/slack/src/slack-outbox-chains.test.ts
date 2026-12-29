@@ -3,11 +3,13 @@ import type { SurfaceAiLabel, SurfaceOutboxClaim } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
+import { slackCutLine, withCutLine } from "./slack-cut-line.ts";
 import { slackGuardSource } from "./slack-guard-source.ts";
 import {
   closeSlackOutboxChains,
   dropOutOfScopeSlackRefs,
   SLACK_GUARD_CLOSES_MAX,
+  SLACK_TEXT_MAX,
   slackOutboxGuard,
   stripSlackGroupMentions,
 } from "./slack-outbox-render.ts";
@@ -628,6 +630,9 @@ async function delivered(
 }
 
 describe("the guard reads a row's text cut to 160,000 characters", () => {
+  const cut = `…\n\n${slackCutLine({})}`;
+  const room = SLACK_TEXT_MAX - cut.length;
+
   test("the cut is at 160,000 characters, never inside a surrogate pair", () => {
     expect(slackGuardSource("x".repeat(159_999))).toHaveLength(159_999);
     expect(slackGuardSource("x".repeat(160_000))).toHaveLength(160_000);
@@ -655,19 +660,19 @@ describe("the guard reads a row's text cut to 160,000 characters", () => {
     "%s across the text's end goes as before",
     async (_name, mention, gap, tail) => {
       const post = await delivered(
-        "x".repeat(39_990) + mention + "y".repeat(130_000),
+        "x".repeat(room - 9) + mention + "y".repeat(130_000),
       );
       expect(post?.text).toBe(
-        `${"x".repeat(39_990) + gap + "y".repeat(tail)}…`,
+        `${"x".repeat(room - 9) + gap + "y".repeat(tail)}${cut}`,
       );
     },
   );
 
   test.each([159_999, 160_000, 160_001])(
-    "a text of %p characters goes as its first 40,000",
+    "a text of %p characters goes as its first 40,000, with the line that says so",
     async (length) => {
       const post = await delivered("x".repeat(length));
-      expect(post?.text).toBe(`${"x".repeat(39_999)}…`);
+      expect(post?.text).toBe(`${"x".repeat(room)}${cut}`);
     },
   );
 
@@ -676,7 +681,7 @@ describe("the guard reads a row's text cut to 160,000 characters", () => {
     const post = await delivered(
       `${"x".repeat(159_997)}<!here>${"y".repeat(100)}`,
     );
-    expect(post?.text).toBe(`${"x".repeat(39_999)}…`);
+    expect(post?.text).toBe(`${"x".repeat(room)}${cut}`);
   });
 
   test("a table answer past 160,000 characters goes as its text, not a table, with the line once", async () => {
@@ -684,17 +689,40 @@ describe("the guard reads a row's text cut to 160,000 characters", () => {
       "| a | b |\n|---|---|\n| 1 | 2 |\n\n" +
       `${"yyyy ".repeat(400).trimEnd()}\n`.repeat(85);
     const post = await delivered(text, { requestedBy: "Ada" });
-    // As main's guard, reading all of it, sent it.
     expect(post?.blocks?.map((block) => block.type)).toEqual([
       ...Array<string>(20).fill("section"),
       "context",
     ]);
+    const line = "\n\nAI agent · Werft";
+    const whole = `*1* — b: 2\n\n${`${"yyyy ".repeat(400).trimEnd()}\n`.repeat(20)}`;
     expect(post?.text).toBe(
-      "*1* — b: 2\n\n" +
-        `${"yyyy ".repeat(400).trimEnd()}\n`.repeat(19) +
-        "yyyy ".repeat(393) +
-        "yyyy…\n\nAI agent · Werft",
+      `${whole.slice(0, room - line.length)}${cut}${line}`,
     );
+  });
+
+  // Rendered, its cells lose their padding: what is left of it fits a post.
+  const padded = (rows: number) =>
+    `| ${"name".padEnd(64)}| ${"value".padEnd(65)}|\n|---|---|\n${`| ${"x".padEnd(64)}| ${"1".padEnd(65)}|\n`.repeat(rows)}`;
+
+  test.each([
+    ["one table", padded(1_300)],
+    ["tables that fit blocks", `${padded(70)}\ntext\n\n`.repeat(20)],
+  ])("a text cut here that fits a post says so: %s", async (_name, text) => {
+    expect(text.length).toBeGreaterThan(160_000);
+    const post = await delivered(`${text}\nTHE END`);
+    const line = slackCutLine({});
+    for (const shown of [post?.text, JSON.stringify(post?.blocks ?? line)]) {
+      expect(shown).not.toContain("THE END");
+      expect(shown?.split(line)).toHaveLength(2);
+    }
+  });
+
+  test("a cut text says so ahead of the last lines it keeps", async () => {
+    const tail = "Last lines.";
+    const text = `${padded(1_300)}\n\n${tail}`;
+    expect(
+      withCutLine(slackGuardSource(text, tail), "It is cut.", tail),
+    ).toEndWith("\n\nIt is cut.\n\nLast lines.");
   });
 
   test("the guard reads no more than the cut", async () => {

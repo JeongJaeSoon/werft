@@ -97,7 +97,7 @@ function OneHidden({
     queryKey: [...hiddenConversationsKey(client), "one", id],
     queryFn: async () =>
       (await unwrap(
-        client.GET("/v1/admin/hidden-conversations/{id}", {
+        client.GET("/v1/workspace/hidden-conversations/{id}", {
           params: { path: { id } },
         }),
       )) as HiddenConversationView,
@@ -468,7 +468,7 @@ function Deletion({ row, conversation, names }: Shown) {
     gcTime: 0,
     mutationFn: (body) =>
       unwrap(
-        client.POST("/v1/admin/hidden-conversations/{id}/deletion", {
+        client.POST("/v1/workspace/hidden-conversations/{id}/deletion", {
           params: { path: { id: row.id } },
           body: { ...body, session_count: sessions.length },
         }),

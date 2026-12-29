@@ -276,9 +276,9 @@ export const sessions = pgTable(
     agentReleaseId: text("agent_release_id").references(
       (): AnyPgColumn => agentReleases.id,
     ),
-    // Started by an agent's admin to try a release before publishing it:
+    // Started by an agent's manager to try a release before publishing it:
     // shared with no one, and every input and answer is judged again against
-    // the agent's admins. Fixed at create.
+    // the agent's managers. Fixed at create.
     preview: boolean().notNull().default(false),
     closedToGuests: boolean("closed_to_guests").notNull().default(false),
     // The Slack channels whose posts it was told of, by id alone, on a session

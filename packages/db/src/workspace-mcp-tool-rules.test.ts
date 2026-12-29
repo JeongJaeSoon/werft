@@ -55,8 +55,8 @@ const owner = () =>
       kind: "user",
       id: admin,
       workspace_id: workspaceId,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     randomUUID(),
@@ -153,7 +153,7 @@ beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client) as unknown as Database;
   await client.query(
-    "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'argon2id$placeholder', 'admin')",
+    "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'argon2id$placeholder', 'owner')",
     [admin, `${admin}@example.invalid`],
   );
   release = await makeFixtureRelease(db, { workspaceId });
@@ -165,7 +165,7 @@ beforeAll(async () => {
       )
     ).rows[0]?.agent_id ?? "";
   await client.query(
-    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
     [workspaceId, admin],
   );
   // As a server from before the tool rules reads.
@@ -267,7 +267,7 @@ test("a tool list read again without its read-only marks counts every tool as on
   expect((await start()).fresh).toEqual(["mcp__fresh__find"]);
 });
 
-test("an admin's word wins over the default, a tool added later takes the server's default, and the receipt holds before and after", async () => {
+test("an owner's word wins over the default, a tool added later takes the server's default, and the receipt holds before and after", async () => {
   const saved = await servers().setToolRules({
     ...asAdmin(),
     workspaceId,
@@ -436,7 +436,7 @@ test("deleting a server or an agent takes the agent's tool blocks with it", asyn
     [other, workspaceId, fresh, admin],
   );
   expect(await blocks()).toEqual([{ agent_id: other, server_id: fresh }]);
-  // The fixture's admin team row holds the agent; the blocks must not.
+  // The fixture's additional team row holds the agent; the blocks must not.
   await client.query("DELETE FROM agent_admin_teams WHERE agent_id = $1", [
     other,
   ]);

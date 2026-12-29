@@ -187,7 +187,7 @@ const SKIP_WORDS = {
   server_down: "the server was down",
   failed: "the run could not start",
   agent_stopped: "the agent was stopped",
-  no_agent_admin: "the agent had no admin",
+  no_agent_admin: "the agent had no manager",
   place_unreachable: "the channel could not be reached",
   membership_unconfirmed: "Slack could not say who was in the channel",
   guest_instructions: "a guest wrote its instructions",

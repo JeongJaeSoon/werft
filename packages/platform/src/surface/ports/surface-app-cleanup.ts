@@ -27,7 +27,7 @@ export type SurfaceAppCleanupOutcome = {
   deleteRefused: boolean;
   /**
    * `done`: Slack has neither, and the cleanup is forgotten. `admin`:
-   * nothing more is tried until an admin asks. Else the wait before the next
+   * nothing more is tried until an owner asks. Else the wait before the next
    * try.
    */
   next: "done" | "admin" | { inMs: number };

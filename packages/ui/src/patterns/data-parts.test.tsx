@@ -101,7 +101,7 @@ describe("Section", () => {
   test("설명과 동작을 머리에 둔다", () => {
     const screen = render(
       <Section
-        title="구성원"
+        title="멤버"
         description="3명"
         actions={<button type="button">초대</button>}
       />,

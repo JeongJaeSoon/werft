@@ -50,7 +50,7 @@ const USERS = {
   left: "019a0000-0000-7000-8000-0000000000c2",
   // In another private channel of the agent, not this one.
   elsewhere: "019a0000-0000-7000-8000-0000000000c3",
-  // The workspace's admin, not in the channel.
+  // The workspace's owner, not in the channel.
   admin: "019a0000-0000-7000-8000-0000000000c4",
   // Slack cannot say about them now.
   unsure: "019a0000-0000-7000-8000-0000000000c5",
@@ -60,7 +60,7 @@ const ROLES: Record<Person, WorkspaceRole> = {
   member: "member",
   left: "member",
   elsewhere: "member",
-  admin: "admin",
+  admin: "owner",
   unsure: "member",
 };
 const IN_CHANNEL: Record<string, readonly string[]> = {
@@ -202,7 +202,7 @@ describe("binding.reenable: turning a stopped private channel on as its member",
     ]);
   });
 
-  test("who left the channel, a member of another channel and a workspace admin outside it are refused as no members", async () => {
+  test("who left the channel, a member of another channel and a workspace owner outside it are refused as no members", async () => {
     for (const who of ["left", "elsewhere", "admin"] as const) {
       expect((await reasonFor(person(who), BINDINGS.private)).reason).toBe(
         "not_channel_member",

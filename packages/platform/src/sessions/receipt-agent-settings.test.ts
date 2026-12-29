@@ -16,7 +16,7 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
 const SESSION = "019a0000-0000-7000-8000-00000000e0a1";
 const PEOPLE = {
-  W: ["admin", "019a0000-0000-7000-8000-0000000000c1"],
+  W: ["owner", "019a0000-0000-7000-8000-0000000000c1"],
   L: ["member", "019a0000-0000-7000-8000-0000000000c2"],
   T: ["member", "019a0000-0000-7000-8000-0000000000c3"],
   O: ["member", "019a0000-0000-7000-8000-0000000000c4"],
@@ -95,9 +95,12 @@ function service(
           : resource.kind === "session" && resource.id === SESSION
             ? AGENT
             : null,
-      isAdmin: async (_ws, _agent, userId) => userId === PEOPLE.L[1],
-      isInside: async (_ws, _agent, userId) =>
-        userId === PEOPLE.L[1] || userId === PEOPLE.T[1],
+      relationTo: async (_ws, _agent, userId) =>
+        userId === PEOPLE.L[1]
+          ? "manager"
+          : userId === PEOPLE.L[1] || userId === PEOPLE.T[1]
+            ? "team_viewer"
+            : null,
     },
     sessions: {
       visibleTo: async () => sessionVisible,
@@ -177,7 +180,7 @@ test("a receipt on an agent's settings is read by those inside it", async () => 
   expect(await readers(onBinding)).toEqual(inside);
 });
 
-test("an admin's personal key finds no receipt on an agent's settings", async () => {
+test("an owner's personal key finds no receipt on an agent's settings", async () => {
   const caller = callerFor(
     {
       kind: "api_key",
@@ -248,7 +251,7 @@ test.each(["delete_agent", "delete_memory_again"] as const)(
         ),
         onAgent.id,
       );
-    expect((await read(PRIMARY_OWNER, "admin", 7)).result).toEqual({
+    expect((await read(PRIMARY_OWNER, "owner", 7)).result).toEqual({
       deleted: "as before",
       memory_files: 7,
     });

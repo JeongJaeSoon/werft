@@ -169,6 +169,7 @@ export const SLACK_NOTICE_KINDS = {
   noRequestRight: own("not_done"),
   noApproveRight: own("not_done"),
   memberApprovalOnly: own("not_done"),
+  lastingChoice: own("not_done"),
   restrictedByAdmin: own("not_done"),
   callerLimitedRepository: own("not_done"),
   callerLimitedCredential: own("not_done"),
@@ -554,7 +555,7 @@ export const SLACK_NOTICE_KINDS = {
   dockerBlockNoRight: own("not_done"),
   dockerBlockUnavailable: own("not_done"),
 
-  // To an admin, a publisher or a requester in a direct message.
+  // To an owner, a publisher or a requester in a direct message.
   "published.team": log("note"),
   "published.person": dm("log", "done"),
   "ending.failing": dm("turn", "your_turn"),

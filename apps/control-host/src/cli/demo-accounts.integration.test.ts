@@ -64,7 +64,7 @@ integration("seedDemoAccounts on PostgreSQL", () => {
     ]);
     expect(await roles()).toEqual([
       "demo-member@example.test:member",
-      "demo-owner@example.test:admin",
+      "demo-owner@example.test:owner",
     ]);
     for (const account of DEMO_ACCOUNTS) {
       const [row] = await db
@@ -80,7 +80,7 @@ integration("seedDemoAccounts on PostgreSQL", () => {
       await db
         .select({ requestId: schema.receipts.requestId })
         .from(schema.receipts)
-        .where(eq(schema.receipts.operation, "bootstrap_admin")),
+        .where(eq(schema.receipts.operation, "bootstrap_owner")),
     ).toEqual([{ requestId: null }]);
 
     const before = await db.select().from(users);
@@ -92,13 +92,13 @@ integration("seedDemoAccounts on PostgreSQL", () => {
     expect(await db.select().from(schema.workspaces)).toHaveLength(1);
   });
 
-  test("an installation with its own admin gets the demo accounts invited into its workspace", async () => {
+  test("an installation with its own manager gets the demo accounts invited into its workspace", async () => {
     await otherAdmin();
     await seedDemoAccounts(db);
     expect(await roles()).toEqual([
       "demo-member@example.test:member",
-      "demo-owner@example.test:admin",
-      "someone@example.test:admin",
+      "demo-owner@example.test:owner",
+      "someone@example.test:owner",
     ]);
     expect(await db.select().from(schema.workspaces)).toHaveLength(1);
   });
@@ -120,7 +120,7 @@ integration("seedDemoAccounts on PostgreSQL", () => {
   });
 
   test("seeding beside a bootstrap waits for it and refuses instead of recovering", async () => {
-    // Holds bootstrap's lock while a user appears with no live admin:
+    // Holds bootstrap's lock while a user appears with no live owner:
     // the state recovery would act on.
     const holder = await pool.connect();
     try {
@@ -137,7 +137,7 @@ integration("seedDemoAccounts on PostgreSQL", () => {
       );
       await holder.query("COMMIT");
       await expect(seeding).rejects.toThrow(
-        "the installation has users but no live admin",
+        "the installation has users but no live owner",
       );
     } finally {
       holder.release();
@@ -146,8 +146,8 @@ integration("seedDemoAccounts on PostgreSQL", () => {
     expect(await db.select().from(schema.workspaces)).toHaveLength(0);
   });
 
-  test("users without a live admin are refused instead of recovered", async () => {
-    // Suspending a workspace's last live admin is refused, so its only admin
+  test("users without a live owner are refused instead of recovered", async () => {
+    // Suspending a workspace's last live owner is refused, so its only owner
     // is added already suspended.
     const workspaceId = randomUUID();
     const userId = randomUUID();
@@ -161,10 +161,10 @@ integration("seedDemoAccounts on PostgreSQL", () => {
       displayName: "Someone",
       disabledAt: new Date(),
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     await expect(seedDemoAccounts(db)).rejects.toThrow(
-      "the installation has users but no live admin",
+      "the installation has users but no live owner",
     );
-    expect(await roles()).toEqual(["someone@example.test:admin"]);
+    expect(await roles()).toEqual(["someone@example.test:owner"]);
   });
 });

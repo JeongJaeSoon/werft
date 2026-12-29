@@ -146,7 +146,7 @@ integration("skill repositories against fake GitHub", () => {
     await database.drop();
   }, 60_000);
 
-  /** A workspace with an admin and its author App on the fake. */
+  /** A workspace with an owner and its author App on the fake. */
   async function workspace() {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;
@@ -172,14 +172,14 @@ integration("skill repositories against fake GitHub", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "admin",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     const caller = callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),

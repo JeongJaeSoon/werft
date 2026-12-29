@@ -62,6 +62,7 @@ import {
   GIT_LFS_X_NET,
   NODE_VERSION,
   REMOVED_AFTER_INSTALL,
+  SARASA_VERSION,
   WORKER_GO,
 } from "../scripts/third-party-notices.ts";
 import {
@@ -542,7 +543,7 @@ describe("app Dockerfiles", () => {
       "-X github.com/cli/cli/v2/internal/build.Version=${GH_VERSION}",
     );
     expect(source).not.toMatch(/ADD --checksum[^\n]*\n[^\n]*github\.com/);
-    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(3);
+    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(5);
     expect(source.match(/^COPY --from=gh .*$/gm)).toEqual([
       "COPY --from=gh /tmp/gh/bin/gh /usr/local/bin/gh",
       "COPY --from=gh /tmp/gh/LICENSE /usr/local/share/doc/gh/LICENSE",
@@ -585,6 +586,24 @@ describe("app Dockerfiles", () => {
     expect(read(".github/scripts/image-smoke.sh")).toContain(
       '/image-tools.sh" "$image"',
     );
+  });
+
+  // The image tools smoke makes a PDF and an image with them.
+  test("the worker carries the Korean and Japanese fonts with their license, where a session is told they are", () => {
+    const source = basePins.worker.source;
+    expect(source).toContain(`ARG SARASA_VERSION=${SARASA_VERSION}\n`);
+    const shipped = shippedStage(source);
+    const folder = "/usr/share/fonts/truetype/sarasa/";
+    expect(shipped).toMatch(
+      new RegExp(
+        `^COPY --from=fonts \\S+/SarasaUiJ-Regular\\.ttf \\S+/SarasaUiJ-Bold\\.ttf ${folder}$`,
+        "m",
+      ),
+    );
+    expect(shipped).toContain(" /usr/local/share/doc/sarasa/LICENSE\n");
+    expect(
+      read("packages/adapters/runtimes/claude/src/repository-instructions.ts"),
+    ).toContain(`${folder}SarasaUiJ-Regular.ttf`);
   });
 
   test("every image is checked for the secret filter, its licenses and no fake secrets", () => {

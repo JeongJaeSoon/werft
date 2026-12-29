@@ -90,7 +90,7 @@ describe("[Stop] on a progress message", () => {
       "workViewOnly",
     ],
     [
-      "someone an admin restricted",
+      "someone an owner restricted",
       { outcome: "restricted" },
       "refused:restricted",
       "restrictedByAdmin",

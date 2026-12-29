@@ -125,7 +125,7 @@ export const MEMORY_WRITE_POLICY_VALUES = ["deny", "allow_explicit"] as const;
 export const memoryWritePolicySchema = z.enum(MEMORY_WRITE_POLICY_VALUES);
 
 /**
- * `pending_approval`: a private channel none of the agent's admins
+ * `pending_approval`: a private channel none of the agent's managers
  * (`binding.approve`) has let the agent use yet. Input reads only `ready`, so it takes nothing.
  * `left`: a private channel the bot was removed from or left. Inactive: no
  * input is taken and nothing is sent there. The mode and ceiling are kept,
@@ -172,7 +172,7 @@ export const surfaceMembershipSchema = z
 
 /**
  * What a Slack installation can ever do: read, ask, steer and approve.
- * Recovery, sharing, audit reads, the admin list and deletion are web
+ * Recovery, sharing, audit reads, the owner list and deletion are web
  * actions, so no channel setting can hand them to Slack.
  */
 export const SLACK_SURFACE_ACTION_VALUES = [
@@ -264,8 +264,8 @@ export const surfaceBindingSchema = z
     home: z.boolean(),
     memory_write_policy: memoryWritePolicySchema,
     /**
-     * Whether the channel's MCP calls may use the agent's own account: as an
-     * admin of the agent set the channel, or, on a public channel no one set,
+     * Whether the channel's MCP calls may use the agent's own account: as a
+     * manager of the agent set the channel, or, on a public channel no one set,
      * as the agent's `agent_account_public_channels` says. Always false while
      * another organization shares the channel. Absent from an older server.
      */
@@ -278,7 +278,7 @@ export const surfaceBindingSchema = z
     agent_account_guest_paused_at: timestampSchema.nullable().optional(),
     status: surfaceBindingStatusSchema,
     /**
-     * When one of the agent's admins last approved the channel; null for a binding
+     * When one of the agent's managers last approved the channel; null for a binding
      * never held for approval. Input sent before it is not answered.
      */
     approved_at: timestampSchema.nullable().optional(),

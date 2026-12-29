@@ -176,7 +176,7 @@ beforeAll(async () => {
     await db.insert(schema.memberships).values({
       workspaceId: ws,
       userId: id,
-      role: who === "owner" ? "admin" : "member",
+      role: who === "owner" ? "owner" : "member",
       disabledAt: who === "left" ? new Date() : null,
     });
   }
@@ -193,15 +193,15 @@ beforeAll(async () => {
       .where(eq(schema.agents.id, agent[which]));
   }
   await db.insert(schema.agentAdmins).values(
-    // Nobody waits on an admin who left.
+    // Nobody waits on an owner who left.
     [person.keeper, person.left].map((userId) => ({
       workspaceId: ws,
       agentId: agent.mine,
       userId,
     })),
   );
-  // Of the team that holds unassigned agents only the leads administer, so
-  // the asker is inside `other` and no admin of it.
+  // Of the team that holds unassigned agents only the managers staff, so
+  // the asker is inside `other` and none of its staff.
   const teamId = randomUUID();
   await db.insert(schema.memberTeams).values({
     id: teamId,
@@ -449,7 +449,7 @@ const readerOf = (who: Who, presentIn: string[] = []): OverviewReader => ({
 const store = () => createPostgresOverviewStore(db);
 const queryOf = (reader: OverviewReader, filter: CountSessionsQuery) => ({
   ...filter,
-  ...(reader.everyAgent ? {} : { relation: "administered" as const }),
+  ...(reader.everyAgent ? {} : { relation: "assigned" as const }),
 });
 const listOf = async (reader: OverviewReader, filter: CountSessionsQuery) =>
   (
@@ -514,8 +514,8 @@ describe("the overview", () => {
 
   test.each([
     ["owner", "a workspace owner"],
-    ["keeper", "an agent's admin"],
-    ["asker", "a member who administers nothing"],
+    ["keeper", "an agent's manager"],
+    ["asker", "a member who staffs nothing"],
   ] as const)(
     "%s: every figure is as long as the list it opens",
     async (who) => {
@@ -635,7 +635,7 @@ describe("the overview", () => {
     ]);
   });
 
-  test("someone inside an agent without administering it is told nothing of it", async () => {
+  test("someone inside an agent without staffing it is told nothing of it", async () => {
     expect(await store().read(readerOf("asker"), since)).toMatchObject({
       day: { finished: 0, failed: 0, replies: 0, running: 0, queued: 0 },
       agents: [],

@@ -28,6 +28,7 @@ import {
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   OUTSIDERS_PRESENT_CODE,
   OUTSIDERS_UNCONFIRMED_CODE,
+  POST_UNREVIEWED_CODE,
   SURFACE_OUTBOX_KIND_TABLE,
   SURFACE_ROW_ERROR_CODE,
   type SurfaceChannelLifecycle,
@@ -417,13 +418,17 @@ export async function drainSlackOutbox(
       ? input
       : { ...input, row: { ...input.row, body } };
   };
-  // What a look-around says of other channels, and a post no person approved,
-  // goes only where, as of this try, nobody is a guest or of another
-  // organization; null lets it go.
+  // What a look-around says of other channels goes only where, as of this try,
+  // nobody is a guest or of another organization; null lets it go. A post of a
+  // person's own session that they never approved, which an earlier release
+  // queued, goes nowhere.
   const outsidersHeld = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
     if (!input.row.body.members_only) return null;
+    if (input.row.kind === "thread_post") {
+      return { kind: "failed", code: POST_UNREVIEWED_CODE };
+    }
     const outsiders = (await deps.outsidersIn?.(input.row)) ?? "unknown";
     if (outsiders === "absent") return null;
     return outsiders === "present"

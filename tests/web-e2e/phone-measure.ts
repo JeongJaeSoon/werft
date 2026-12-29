@@ -23,9 +23,9 @@ const MIN_TARGET = 43;
 /** A row's room above and below its words: what two sizes of type differ by. */
 const UNEVEN = 3;
 
-/** The only words under 13px: a tab's count, and the letters of a face. */
+/** The only words under 13px: a tab's count, and the letters of a face or of a service with no icon. */
 const SMALL_ON_PURPOSE =
-  "[data-slot=phone-tab-bar] [data-slot=item-count], [data-slot=avatar], [data-slot=avatar-fallback]";
+  "[data-slot=phone-tab-bar] [data-slot=item-count], [data-slot=avatar], [data-slot=avatar-fallback], [data-slot=service-mark]";
 
 export async function phoneFaults(
   page: Page,

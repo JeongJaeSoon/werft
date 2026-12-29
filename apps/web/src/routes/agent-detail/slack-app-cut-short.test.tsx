@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentAdminReads } from "../../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -55,7 +56,7 @@ const read = (app: AppRead["slack_app"]): AppRead => ({
   config_token: "active",
 });
 
-/** The Slack tab while Slack holds `app()`, read by an admin unless told. */
+/** The Slack tab while Slack holds `app()`, read by an owner unless told. */
 function open(
   app: () => AppRead["slack_app"],
   routes: Parameters<typeof renderAt>[1] = {},
@@ -82,7 +83,7 @@ function open(
 const section = () => screen.findByRole("region", { name: "Slack 앱" });
 
 describe("만들다가 끊긴 에이전트의 Slack 앱", () => {
-  test("어드민은 Slack에서 확인할 앱 이름과 버튼 둘을 보고, 다시 만들면 설치로 이어진다", async () => {
+  test("오너는 Slack에서 확인할 앱 이름과 버튼 둘을 보고, 다시 만들면 설치로 이어진다", async () => {
     const user = await setupUser();
     const { api, left } = open(() => cutShort, {
       [`POST ${PATH}/slack/app`]: () =>
@@ -121,26 +122,25 @@ describe("만들다가 끊긴 에이전트의 Slack 앱", () => {
     ).toEqual({ replace_uncertain: true });
   });
 
-  test("어드민이 아닌 에이전트 관리자에게는 누가 다시 만드는지만 알린다", async () => {
+  test("오너가 아닌 에이전트 관리자에게는 누가 다시 만드는지만 알린다", async () => {
     open(() => cutShort, {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [
-            {
-              user_id: USER_ID,
-              email: "owner@example.com",
-              display_name: "Owner",
-              created_by: USER_ID,
-              created_at: AT,
-            },
-          ],
-          teams: [],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [
+          {
+            user_id: USER_ID,
+            email: "owner@example.com",
+            display_name: "Owner",
+            created_by: USER_ID,
+            created_at: AT,
+          },
+        ],
+        teams: [],
+      })),
     });
     const app = await section();
     await within(app).findByText(
-      "만들다가 끊겼습니다. 어드민이 콘솔에서 다시 만듭니다.",
+      "만들다가 끊겼습니다. 오너가 콘솔에서 다시 만듭니다.",
     );
     expect(within(app).queryAllByRole("button")).toEqual([]);
     expect(within(app).queryAllByRole("link")).toEqual([]);

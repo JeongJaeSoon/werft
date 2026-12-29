@@ -39,6 +39,7 @@ import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
 import { githubDeliveriesJa } from "./github-deliveries.ts";
 import { githubUserLinkJa } from "./github-user-link.ts";
+import { googleDriveJa } from "./google-drive.ts";
 import { hiddenConversationsJa } from "./hidden-conversations.ts";
 import { homeJa } from "./home.ts";
 import { inboxJa } from "./inbox.ts";
@@ -86,17 +87,17 @@ import { workspaceSlackSystemJa } from "./workspace-slack-system.ts";
 
 export const slackJa = {
   "slack.error.config":
-    "ワークスペースの Slack アプリ作成設定が必要です。管理者に設定を依頼してください。",
+    "ワークスペースの Slack アプリ作成設定が必要です。オーナーに設定を依頼してください。",
   "slack.error.refused":
-    "Slack がリクエストを拒否しました(コード: {code})。コードを管理者に伝えてください。",
+    "Slack がリクエストを拒否しました(コード: {code})。コードをオーナーに伝えてください。",
   "slack.error.noAnswer":
     "Slack から応答がなく、インストールを完了できませんでした。Slack タブからインストールをやり直してください。",
   "slack.error.unknown":
-    "リクエストを処理できませんでした。再試行しても変わらない可能性があります(コード: {code})。コードを管理者に伝えてください。",
+    "リクエストを処理できませんでした。再試行しても変わらない可能性があります(コード: {code})。コードをオーナーに伝えてください。",
   "slack.error.consoleOrigin":
-    "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。管理者に設定を依頼してください。",
+    "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。オーナーに設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースオーナーが 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
   "slack.error.creating":
     "アプリを作成中です。しばらくしてから更新すると結果が表示されます。",
   "slack.error.notInstalled":
@@ -183,7 +184,7 @@ export const slackJa = {
   "slack.configToken.needs_reentry":
     "ワークスペースに保存されたトークンを使用できないため、アプリを作成できません。",
   "slack.configToken.settings": "アプリ連携 > Slack でトークンを登録",
-  "slack.configToken.askAdmin": "管理者にトークンの登録を依頼してください。",
+  "slack.configToken.askAdmin": "オーナーにトークンの登録を依頼してください。",
   "slack.install": "Slack アプリをインストール",
   "slack.reinstall": "再インストール",
   "slack.working": "準備中…",
@@ -292,7 +293,7 @@ export const slackJa = {
   "slack.judgments.knobs":
     "判断が多すぎる・少なすぎるときは、「先に提案する」の設定かエージェントへの指示で調整します。判断のコストはこのエージェントの月間予算から出ます。",
   "slack.judgments.forbidden":
-    "判断の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
+    "判断の記録は、ワークスペースオーナーとこのエージェントの管理者だけが見られます。",
   "slack.judgments.loading": "判断の記録を読み込んでいます",
   "slack.judgments.empty": "表示できる判断の記録はありません",
   "slack.judgments.emptyHint":
@@ -433,7 +434,7 @@ export const slackJa = {
   "slack.emergencyStop.byUnknown": "{at} に停止しました。理由: {reason}",
   "slack.emergencyStop.title": "{channel} で緊急停止",
   "slack.emergencyStop.description":
-    "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルにはエージェント管理者か管理者がエージェントを止めたことを知らせます。個別にオフにしていた接続は、停止を解除してもオフのままです。",
+    "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルにはエージェント管理者かオーナーがエージェントを止めたことを知らせます。個別にオフにしていた接続は、停止を解除してもオフのままです。",
   "slack.emergencyStop.reason": "理由",
   "slack.emergencyStop.reasonHint": "監査ログに残ります。",
   "slack.emergencyStop.reasonRequired": "理由を入力してください。",
@@ -549,6 +550,7 @@ export const ja: Record<MessageKey, string> = {
   ...githubJa,
   ...githubDeliveriesJa,
   ...githubUserLinkJa,
+  ...googleDriveJa,
   ...agentGitHubJa,
   ...agentInstructionsJa,
   ...agentAccessJa,

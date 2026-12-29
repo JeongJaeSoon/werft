@@ -25,7 +25,7 @@ const adminId = crypto.randomUUID();
 let agentId: string;
 let otherAgentId: string;
 
-const principal = (role: WorkspaceRole = "admin") =>
+const principal = (role: WorkspaceRole = "owner") =>
   callerFor(
     {
       kind: "user",
@@ -58,7 +58,7 @@ const receiptsOf = async (operation: string) =>
       .where(eq(receipts.operation, operation))
   ).map((row) => row.result);
 
-/** The admin leaves the workspace's managers: a member now. */
+/** The owner leaves the workspace's managers: a member now. */
 const demote = () =>
   db
     .update(memberships)
@@ -79,15 +79,15 @@ beforeEach(async () => {
     },
     { id: other, slug: "other", name: "other", settings: {} },
   ]);
-  // A second admin, so the first can be demoted: a workspace keeps one.
+  // A second owner, so the first can be demoted: a workspace keeps one.
   const keeperId = crypto.randomUUID();
   await db.insert(users).values([
     { id: adminId, email: "admin@example.com", displayName: "admin" },
     { id: keeperId, email: "keeper@example.com", displayName: "keeper" },
   ]);
   await db.insert(memberships).values([
-    { workspaceId: ws, userId: adminId, role: "admin" },
-    { workspaceId: ws, userId: keeperId, role: "admin" },
+    { workspaceId: ws, userId: adminId, role: "owner" },
+    { workspaceId: ws, userId: keeperId, role: "owner" },
   ]);
   agentId = await newAgent(ws);
   otherAgentId = await newAgent(other);
@@ -133,7 +133,7 @@ describe("one agent's web search switch", () => {
     expect((await store.read(ws, agentId))?.web_search_off).toBe(true);
   });
 
-  test("[보안] an admin who left the managers saves nothing", async () => {
+  test("[보안] an owner who left the managers saves nothing", async () => {
     const store = createPostgresAgentWebSearchStore(db);
     await demote();
     expect(
@@ -222,7 +222,7 @@ describe("the workspace's web search switch and domain list", () => {
     ]);
   });
 
-  test("[보안] an admin who left the managers saves nothing", async () => {
+  test("[보안] an owner who left the managers saves nothing", async () => {
     const store = createPostgresWebSearchSetting(db);
     await demote();
     expect(

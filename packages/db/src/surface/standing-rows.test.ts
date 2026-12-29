@@ -494,7 +494,7 @@ const SCENES: [string, Scene][] = [
     },
   ],
   [
-    "the same pause told to an admin, paused anew since",
+    "the same pause told to a manager, paused anew since",
     {
       tells: "agentAccountGuestsLeftAdmin",
       key: () =>

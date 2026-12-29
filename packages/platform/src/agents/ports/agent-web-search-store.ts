@@ -10,7 +10,7 @@ export interface AgentWebSearchStore {
   /** Null for an agent that is not the workspace's, or is deleted. */
   read(workspaceId: string, agentId: string): Promise<AgentWebSearch | null>;
   /**
-   * Under the agent row's lock, with the acting person still an admin of the
+   * Under the agent row's lock, with the acting person still an owner of the
    * workspace. A change writes its `set_agent_web_search` receipt in the same
    * transaction.
    */

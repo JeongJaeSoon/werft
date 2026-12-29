@@ -97,7 +97,7 @@ function harness(
     displayName: "Ada",
     locale: null,
     workspaceId: OWNER,
-    role: "admin",
+    role: "owner",
     expiresAt: new Date(Date.now() + 60_000),
   };
   const app = createApiApp({

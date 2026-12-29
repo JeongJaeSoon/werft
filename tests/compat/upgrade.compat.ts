@@ -14,7 +14,9 @@ import { Api, e2eStack } from "../e2e/client.ts";
  *
  *   1  the old release: A's turn 1 completes and is checkpointed
  *   2  the new schema under the old control-host: A's turn 2 completes and
- *      is checkpointed, then A is paused and its worker goes away
+ *      is checkpointed, then A is paused and its worker goes away. With
+ *      COMPAT_STOPS_FIRST the schema is still the old one: run.sh stops the
+ *      old servers after this and only then migrates
  *   3  the new proxy: a new session P completes turn 1 on the old worker
  *   4  the new control-host with the old worker image: new sessions B (text)
  *      and T (a command) complete turn 1 on the old worker, and A resumes on
@@ -213,7 +215,7 @@ describe(`upgrade stage ${stage} on ${engine.runtimeKind}`, () => {
 
   if (stage === "2") {
     test(
-      "the old control-host on the new schema completes turn 2, then pauses session A",
+      `the old control-host on the ${process.env.COMPAT_STOPS_FIRST ? "old" : "new"} schema completes turn 2, then pauses session A`,
       async () => {
         const state = readState();
         const script = scriptId("compat-2");

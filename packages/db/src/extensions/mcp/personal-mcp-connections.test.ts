@@ -79,7 +79,7 @@ describe("a person's own MCP connections", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const member = await person(db, ws, "member");
     // An agent open to the workspace, which has every server on.
     const { agentId } = await releaseAgent(
@@ -153,6 +153,7 @@ describe("a person's own MCP connections", () => {
       "connection",
       "name",
       "server_id",
+      "sign_in_ready",
       "tool_count",
     ]);
     expect((await context.service.listPersonal(member)).items).toEqual([saved]);
@@ -255,7 +256,7 @@ describe("a person's own MCP connections", () => {
     ).toMatchObject({ reason: "oauth_state_invalid" });
   });
 
-  test("disconnecting is one's own: an admin's disconnect leaves a member's connection", async () => {
+  test("disconnecting is one's own: an owner's disconnect leaves a member's connection", async () => {
     const { ws, admin, member } = await world();
     const context = setup();
     const server = await context.service.create(admin, {
@@ -455,7 +456,7 @@ describe("a person's own MCP connections", () => {
     ).not.toContain(own);
   });
 
-  test("a server no agent the person may use has on is no server to them, an admin among them; one they connected before is theirs only to disconnect", async () => {
+  test("a server no agent the person may use has on is no server to them, an owner among them; one they connected before is theirs only to disconnect", async () => {
     const { ws, admin, member, agentId } = await world();
     const context = setup();
     const { service } = context;
@@ -466,7 +467,7 @@ describe("a person's own MCP connections", () => {
       accepted_auth_kinds: ["oauth", "bearer"],
     });
     await signIn(context, member, server.id);
-    // A draft only its admins reach: a member's use is not counted by it.
+    // A draft only its owners reach: a member's use is not counted by it.
     const draft = await fixtureAgent(db, {
       id: randomUUID(),
       workspaceId: ws,
@@ -511,7 +512,7 @@ describe("a person's own MCP connections", () => {
     expect(cut.connection.connection.state).toBe("none");
     expect((await service.listPersonal(member)).items).toEqual([]);
 
-    // The draft has it on, and an admin may use every agent.
+    // The draft has it on, and an owner may use every agent.
     expect((await service.listPersonal(admin)).items).toHaveLength(1);
     await turnOff(ws, draft, server.id);
     expect((await service.listPersonal(admin)).items).toEqual([]);

@@ -35,7 +35,7 @@ describe("slackNoticeFor", () => {
     ["unlinked", "session.submit", "connect", true],
     ["stale_link", "session.submit", "connect", true],
     ["role", "session.submit", "noRequestRight", false],
-    ["restricted_by_admin", "session.submit", "restrictedByAdmin", false],
+    ["restricted_by_policy", "session.submit", "restrictedByAdmin", false],
     ["share_view_only", "session.submit", "workViewOnly", false],
     ["surface_ceiling", "session.submit", "noRequestRight", false],
     ["role", "session.approve", "noApproveRight", false],
@@ -71,7 +71,7 @@ describe("slackNoticeFor", () => {
         ],
         [
           "en",
-          "This agent is stopped right now. Contact the agent's admin, and write again once it is back on",
+          "This agent is stopped right now. Contact the agent's manager, and write again once it is back on",
         ],
       ]),
     );
@@ -84,14 +84,14 @@ describe("slackNoticeFor", () => {
       noApproveRight: "이 요청을 승인할 권한이 없어요",
       guestDisabled:
         "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
-      membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
+      membersOnly: "이 에이전트는 이 워크스페이스 멤버만 쓸 수 있어요",
     });
   });
 
-  test("a guest is not sent to an admin for a setting nobody can turn on", () => {
+  test("a guest is not sent to an owner for a setting nobody can turn on", () => {
     for (const locale of USER_LOCALE_VALUES) {
       expect(SLACK_NOTICE_MESSAGES[locale].guestDisabled).not.toMatch(
-        /관리자|어드민|부탁|요청|admin|ask|管理者|依頼/i,
+        /관리자|오너|부탁|요청|owner|ask|オーナー|依頼/i,
       );
     }
   });
@@ -165,7 +165,7 @@ describe("slackNoticeFor", () => {
     expect(SLACK_NOTICE_MESSAGES.ja.connect).toMatch(/[ぁ-ん]/);
   });
 
-  test("no notice speaks of a release: an agent has settings its admins save", () => {
+  test("no notice speaks of a release: an agent has settings its owners save", () => {
     for (const locale of USER_LOCALE_VALUES)
       for (const text of Object.values(SLACK_NOTICE_MESSAGES[locale]))
         expect(text).not.toMatch(/릴리스|リリース|\breleases?\b/i);
@@ -281,8 +281,12 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
     en: ["budget limit", "no known price", "1st of next month", "try again"],
     ja: ["予算上限", "単価が分からない", "来月1日", "しばらくしてから"],
   } as const;
-  const ADMIN = { ko: "어드민", en: "admin", ja: "管理者" } as const;
-  const OWNER = { ko: "오너", en: "owner", ja: "オーナー" } as const;
+  const RAISER = { ko: "오너", en: "owner", ja: "オーナー" } as const;
+  const PRIMARY = {
+    ko: "프라이머리",
+    en: "primary",
+    ja: "プライマリー",
+  } as const;
 
   for (const locale of USER_LOCALE_VALUES) {
     const [budget, unknown, month, later] = WORDS[locale];
@@ -302,16 +306,16 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
       expect(m.unknownPriceTokens).not.toContain(budget);
     });
 
-    test(`a person's limit lifts only with the month, a team's or an agent's also by an admin (${locale})`, () => {
+    test(`a person's limit lifts only with the month, a team's or an agent's also by an owner (${locale})`, () => {
       // No screen or API raises a person's budget limit; a team's has one.
-      const admin = ADMIN[locale];
+      const raiser = RAISER[locale];
       for (const text of [
         m.budgetAccountUser,
         m.budgetAccountUserAndUnknownPrice,
       ]) {
         expect(text).toContain(month);
-        expect(text.toLowerCase()).not.toContain(admin);
-        expect(text.toLowerCase()).not.toContain(OWNER[locale]);
+        expect(text.toLowerCase()).not.toContain(raiser);
+        expect(text.toLowerCase()).not.toContain(PRIMARY[locale]);
       }
       for (const text of [
         m.budgetAccountTeam,
@@ -320,7 +324,7 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
         m.budgetAccountAgentAndUnknownPrice,
       ]) {
         expect(text).toContain(month);
-        expect(text.toLowerCase()).toContain(admin);
+        expect(text.toLowerCase()).toContain(raiser);
       }
     });
 
@@ -348,17 +352,17 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
 
   test("a call's reserve says some is left but too little for one call, and when it lifts, with no amount, in every language", () => {
     expect(reserve(true)).toEqual({
-      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀려요",
-      en: "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the monthly budget",
-      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に月間予算を上げてもらってください",
+      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
+      en: "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
+      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
     });
   });
 
   test("an agent's own turn's says a mention makes it a person's request", () => {
     expect(reserve(true, true)).toEqual({
-      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
-      en: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
-      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースの管理者に月間予算を上げてもらってください",
+      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
+      en: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
+      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
     });
   });
 
@@ -372,9 +376,9 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
 
   test("and on an agent's own turn, that it could not answer and that a mention makes it a person's request", () => {
     expect(reserve(true, true, true)).toEqual({
-      ko: "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
-      en: "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
-      ja: "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースの管理者に月間予算を上げてもらってください",
+      ko: "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
+      en: "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
+      ja: "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
     });
   });
 
@@ -398,9 +402,9 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
         ]),
       ),
     ).toEqual({
-      ko: "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
-      en: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
-      ja: "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+      ko: "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
+      en: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
+      ja: "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
     });
   });
 });
@@ -545,14 +549,14 @@ describe("the line in a hidden session's thread", () => {
         slackNoticeText(locale, { message, time: purgeAfter }),
       );
     expect(said("cleanupHiddenTask")).toEqual([
-      `이 작업 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 어드민이 되살릴 수 있어요.`,
-      `この作業セッションは長く使われなかったため削除されました。${date}まで管理者が復元できます。`,
-      `This task session was deleted after going unused. An admin can restore it until ${date}.`,
+      `이 작업 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 오너가 되살릴 수 있어요.`,
+      `この作業セッションは長く使われなかったため削除されました。${date}までオーナーが復元できます。`,
+      `This task session was deleted after going unused. An owner can restore it until ${date}.`,
     ]);
     expect(said("cleanupHiddenSession")).toEqual([
-      `이 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 어드민이 되살릴 수 있어요.`,
-      `このセッションは長く使われなかったため削除されました。${date}まで管理者が復元できます。`,
-      `This session was deleted after going unused. An admin can restore it until ${date}.`,
+      `이 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 오너가 되살릴 수 있어요.`,
+      `このセッションは長く使われなかったため削除されました。${date}までオーナーが復元できます。`,
+      `This session was deleted after going unused. An owner can restore it until ${date}.`,
     ]);
   });
 
@@ -583,7 +587,7 @@ describe("the line of a session whose cleanup was put off", () => {
   });
 });
 
-describe("cost notices send people to a workspace admin", () => {
+describe("cost notices send people to a workspace owner", () => {
   const KEYS = [
     "unknownPriceTokens",
     "budgetAccountTeamAndUnknownPrice",
@@ -592,38 +596,38 @@ describe("cost notices send people to a workspace admin", () => {
     "sessionLimitSpend",
   ] as const;
 
-  test("the session-limit notice says an admin raises the limits, in every locale", () => {
+  test("the session-limit notice says an owner raises the limits, in every locale", () => {
     expect(SLACK_NOTICE_MESSAGES.ko.sessionLimitSpend).toContain(
-      "워크스페이스 어드민이 세션 규칙에서 닿은 한도를",
+      "워크스페이스 오너가 세션 규칙에서 닿은 한도를",
     );
     expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
-      "It lifts when a workspace admin raises every limit reached",
+      "It lifts when a workspace owner raises every limit reached",
     );
     expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
       "under Session rules",
     );
     expect(SLACK_NOTICE_MESSAGES.ja.sessionLimitSpend).toContain(
-      "ワークスペースの管理者が「セッションルール」で",
+      "ワークスペースオーナーが「セッションルール」で",
     );
   });
 
-  test("the unknown-price notices say to ask a workspace admin, in every locale", () => {
+  test("the unknown-price notices say to ask a workspace owner, in every locale", () => {
     for (const key of KEYS.filter((k) => k !== "sessionLimitSpend")) {
       expect(SLACK_NOTICE_MESSAGES.ko[key]).toContain(
-        "워크스페이스 어드민에게 문의해 주세요",
+        "워크스페이스 오너에게 문의해 주세요",
       );
-      expect(SLACK_NOTICE_MESSAGES.en[key]).toContain("ask a workspace admin");
+      expect(SLACK_NOTICE_MESSAGES.en[key]).toContain("ask a workspace owner");
       expect(SLACK_NOTICE_MESSAGES.ja[key]).toContain(
-        "ワークスペースの管理者に問い合わせてください",
+        "ワークスペースオーナーに問い合わせてください",
       );
     }
   });
 
-  test("none of them still names an owner", () => {
+  test("none of them names the primary owner", () => {
     for (const key of KEYS) {
-      expect(SLACK_NOTICE_MESSAGES.ko[key]).not.toContain("오너");
-      expect(SLACK_NOTICE_MESSAGES.en[key]).not.toMatch(/owner/i);
-      expect(SLACK_NOTICE_MESSAGES.ja[key]).not.toContain("オーナー");
+      expect(SLACK_NOTICE_MESSAGES.ko[key]).not.toContain("프라이머리");
+      expect(SLACK_NOTICE_MESSAGES.en[key]).not.toMatch(/primary/i);
+      expect(SLACK_NOTICE_MESSAGES.ja[key]).not.toContain("プライマリー");
     }
   });
 });
@@ -899,17 +903,17 @@ describe("the listen change lines", () => {
   });
 });
 
-test("the budget page's link is in a workspace admin's line alone", () => {
+test("the budget page's link is in a workspace owner's line alone", () => {
   const url = agentBudgetUrl("https://console.example", "agent-1");
-  const linkOf = (role: "admin" | "agent_admin" | "member" | null) =>
+  const linkOf = (role: "owner" | "agent_manager" | "member" | null) =>
     budgetZeroNotice(
-      role === null ? null : { role, admins: ["Admin"], more_admins: 0 },
+      role === null ? null : { role, owners: ["Owner"], more_owners: 0 },
       url,
     ).link_url;
-  expect(linkOf("admin")).toBe(
+  expect(linkOf("owner")).toBe(
     "https://console.example/agents/agent-1?tab=settings",
   );
-  expect([linkOf("agent_admin"), linkOf("member"), linkOf(null)]).toEqual([
+  expect([linkOf("agent_manager"), linkOf("member"), linkOf(null)]).toEqual([
     undefined,
     undefined,
     undefined,

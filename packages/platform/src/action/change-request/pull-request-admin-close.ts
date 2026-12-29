@@ -30,7 +30,7 @@ import { type PushActor, receiptBy } from "./push-decision.ts";
 const LEFT_OPEN = Symbol("left open");
 
 /**
- * A workspace admin closes every open pull request of a frozen session,
+ * A workspace owner closes every open pull request of a frozen session,
  * without seeing anything of it. Each attempt leaves a receipt; one that
  * fails answers `open` and is tried again by the same request.
  */
@@ -67,14 +67,14 @@ export function createAdminClose({
         ...actor.caller,
         subject: { ...actor.caller.subject, justification },
       },
-      "session.admin_close_pull_requests",
+      "session.close_pull_requests",
       { kind: "session", id: sessionId },
     );
     // The policy answers the same for a session that is not frozen.
     if (!(await store.isFrozenSession(actor.ownerId, sessionId))) {
       throw NOT_FOUND();
     }
-    // In a session an admin ended, only one pressed in the console goes out.
+    // In a session an owner ended, only one pressed in the console goes out.
     const onConsole = consoleUserOf(actor.caller) !== null;
     const closed: AdminClosePullRequestsResponse["pull_requests"] = [];
     const recorded = await store.listPullRequests(actor.ownerId, sessionId);
@@ -126,7 +126,7 @@ export function createAdminClose({
         const open = pr.mergedAt === null && pr.state === "open";
         // Read again just before the write: a requester enabled meanwhile
         // keeps this pull request and the rest, answered without asking
-        // GitHub, as the session is no longer the admin's to act in.
+        // GitHub, as the session is no longer the owner's to act in.
         if (open && !(await store.isFrozenSession(actor.ownerId, sessionId))) {
           released = true;
           closed.push({ number, state: "open", url });

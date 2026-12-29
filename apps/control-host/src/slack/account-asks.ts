@@ -33,13 +33,11 @@ export async function slackAccountAskStep(
   const { db, logger, secretKey, slack, outbox } = deps;
   const bindings = createPostgresSurfaceBindingStore(db);
   try {
-    const { authorization, sessions, channelGuests } =
-      slackSessionServices(deps);
+    const { authorization, sessions } = slackSessionServices(deps);
     const secrets = createPostgresSecretStore(db, secretKey);
     const consoleOrigin = consoleOriginFrom(deps.environment);
     const pass = createSlackAccountAskPass({
       store: createPostgresAccountAskPassStore(db),
-      guests: channelGuests,
       sharing: createSlackChannelSharingReader({
         apps: createPostgresSlackAppStore(db, secretKey),
         secrets,
