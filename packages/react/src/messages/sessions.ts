@@ -234,6 +234,8 @@ export const sessionsKo = {
   "session.pending.classifierBlocked": "자동 모드가 막은 도구 사용입니다",
   "session.pending.classifierUnavailable":
     "자동 모드가 판단하지 못한 도구 사용입니다",
+  "session.pending.classifierInARow": "{count}번 이어서 막혔습니다.",
+  "session.pending.classifierInAll": "모두 {count}번 막혔습니다.",
   "session.pending.classifierReason": "자동 모드가 든 이유: {reason}",
   "session.pending.classifierUnavailableReason":
     "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
@@ -690,6 +692,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.classifierBlocked": "Auto mode blocked this tool call",
   "session.pending.classifierUnavailable":
     "Auto mode could not judge this tool call",
+  "session.pending.classifierInARow": "{count} calls were blocked in a row.",
+  "session.pending.classifierInAll": "{count} calls were blocked in all.",
   "session.pending.classifierReason": "Auto mode's reason: {reason}",
   "session.pending.classifierUnavailableReason":
     "Auto mode's classifier was unavailable, so it gave no verdict.",
@@ -1146,6 +1150,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "自動モードがブロックしたツールの使用です",
   "session.pending.classifierUnavailable":
     "自動モードが判断できなかったツールの使用です",
+  "session.pending.classifierInARow": "{count}回続けてブロックされました。",
+  "session.pending.classifierInAll": "合計{count}回ブロックされました。",
   "session.pending.classifierReason": "自動モードの理由: {reason}",
   "session.pending.classifierUnavailableReason":
     "自動モードの分類器が使えず、判定できませんでした。",

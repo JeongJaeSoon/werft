@@ -1,4 +1,5 @@
 import type {
+  ClassifierLimit,
   PermissionClassifier,
   SessionEvent,
   TurnCompactionReport,
@@ -76,6 +77,8 @@ export type PermissionRequest = {
    * or, with `held`, runs the call that waits.
    */
   classifier?: PermissionClassifier;
+  /** What the notice in `classifier.reason` says (`classifierLimitOf`). */
+  classifierLimit?: ClassifierLimit;
   /** No grant or session allow may answer it (`heldAsk`). */
   held?: true;
   /** Asked in place of auto mode, for an allow carried from a parked turn. */

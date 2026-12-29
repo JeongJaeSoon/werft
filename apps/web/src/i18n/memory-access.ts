@@ -5,14 +5,12 @@ export const memoryAccessKo = {
   "memoryAccess.loading": "기억 설정을 불러오는 중",
   "memoryAccess.ceiling.title": "에이전트 기억",
   "memoryAccess.ceiling.hint":
-    "에이전트마다 정한 기억 설정은 여기서 고른 범위를 넘지 않습니다. 범위를 좁혀도 저장해 둔 설정은 남습니다. 바꾸면 다음 턴부터 적용됩니다.",
+    "에이전트의 기억 설정은 이 범위를 넘지 않습니다.",
   "memoryAccess.ceiling.row": "기억을 어디까지 쓰나",
   "memoryAccess.ceiling.does.off":
     "끄기: 어느 에이전트도 기억을 읽거나 남기지 않습니다.",
   "memoryAccess.ceiling.does.read_only":
     "읽기 전용: 지난 일을 읽기만 하고, 새로 남기지 않습니다.",
-  "memoryAccess.ceiling.does.read_write":
-    "읽고 쓰기: 지난 일을 읽고, 새로 알게 된 것을 남깁니다.",
   "memoryAccess.agent.title": "기억 설정",
   "memoryAccess.agent.offIsNotErase":
     "끄기는 삭제가 아닙니다. 끄면 세션에 기억 폴더를 펴지 않을 뿐, 쌓인 기억은 그대로 남습니다.",
@@ -36,15 +34,12 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.value.read_write": "Read and write",
   "memoryAccess.loading": "Loading the memory setting",
   "memoryAccess.ceiling.title": "Agent memory",
-  "memoryAccess.ceiling.hint":
-    "No agent's memory setting goes beyond what you pick here. Narrowing it keeps each agent's saved setting. A change applies from the next turn.",
+  "memoryAccess.ceiling.hint": "No agent's memory setting goes beyond this.",
   "memoryAccess.ceiling.row": "How far memory can go",
   "memoryAccess.ceiling.does.off":
     "Off: no agent reads its memory or saves to it.",
   "memoryAccess.ceiling.does.read_only":
     "Read only: agents read what they kept and save nothing new.",
-  "memoryAccess.ceiling.does.read_write":
-    "Read and write: agents read what they kept and save what they learn.",
   "memoryAccess.agent.title": "Memory setting",
   "memoryAccess.agent.offIsNotErase":
     "Turning memory off does not erase it. Sessions just get no memory folder; what is stored stays.",
@@ -69,14 +64,12 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.loading": "メモリ設定を読み込み中",
   "memoryAccess.ceiling.title": "エージェントのメモリ",
   "memoryAccess.ceiling.hint":
-    "各エージェントのメモリ設定は、ここで選んだ範囲を超えません。範囲を狭めても、保存した設定は残ります。変更は次のターンから反映されます。",
+    "エージェントのメモリ設定は、この範囲を超えません。",
   "memoryAccess.ceiling.row": "メモリをどこまで使うか",
   "memoryAccess.ceiling.does.off":
     "オフ: どのエージェントもメモリを読まず、保存もしません。",
   "memoryAccess.ceiling.does.read_only":
     "読み取りのみ: 残した内容を読むだけで、新しくは保存しません。",
-  "memoryAccess.ceiling.does.read_write":
-    "読み書き: 残した内容を読み、新しく分かったことを保存します。",
   "memoryAccess.agent.title": "メモリ設定",
   "memoryAccess.agent.offIsNotErase":
     "オフは削除ではありません。オフにするとセッションにメモリフォルダを置かないだけで、蓄えたメモリはそのまま残ります。",

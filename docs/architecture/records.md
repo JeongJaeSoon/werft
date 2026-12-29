@@ -12,7 +12,7 @@
 
 | 알고 있는 번호 | 처음 볼 곳 | 이어지는 곳 |
 | --- | --- | --- |
-| 모델 호출 번호(`exchange_id`) | `model_calls` | 비용은 같은 번호의 `provider_usage`나 `conversation_calls`, 세션은 `session_id`, 턴은 `session_id`와 `turn_sequence`로 `turns`, 부른 도구는 `provider_message_id`가 같은 `events`를 거쳐 `tool_calls`, 추적은 `werft.exchange_id`, 서버 로그는 `exchange_id` |
+| 모델 호출 ID(`exchange_id`) | `model_calls` | 비용은 같은 ID의 `provider_usage`나 `conversation_calls`, 세션은 `session_id`, 턴은 `session_id`와 `turn_sequence`로 `turns`, 부른 도구는 `provider_message_id`가 같은 `events`를 거쳐 `tool_calls`, 추적은 `werft.exchange_id`, 서버 로그는 `exchange_id` |
 | 도구 호출의 `tool_use_id` | `tool_calls` | 부른 모델 호출은 `use_event_id`의 `events`에 적힌 메시지 번호로 `model_calls` |
 | 세션 번호 | `turns` | 한 일은 `events`, 도구는 `tool_calls`, 모델 호출은 `model_calls`, 허락과 접속은 감사 표 |
 | 대화 턴 번호 | `conversation_turns` | 비용은 `conversation_calls`, 모델 호출은 그 줄의 `exchange_id`로 `model_calls` |

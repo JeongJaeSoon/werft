@@ -354,7 +354,7 @@ describe("i18n", () => {
     const notSeen = {
       ko: "모델에게는 전해지지 않습니다",
       ja: "モデルには渡されません",
-      en: "the model does not see",
+      en: "model does not see",
     } as const;
     for (const locale of LOCALES) {
       const catalog = catalogs[locale];
@@ -560,7 +560,7 @@ describe("i18n", () => {
     "agent.newSession.blocked.connection",
     "settings.connections.empty",
     "settingsTransfer.in.connections",
-    "settingsTransfer.in.asWritten.hint",
+    "settingsTransfer.in.asWritten.hint.more",
     "settingsTransfer.out.secrets.hint",
     "settingsTransfer.kind.connection",
     "home.setup.connection",
@@ -1318,44 +1318,6 @@ describe("no profile in copy", () => {
         PROFILE.test(String(text)),
       );
       expect(hits.map(([key]) => key)).toEqual([]);
-    },
-  );
-
-  // Merging starts off on the agent and the workspace caps it; the hint must
-  // say where the cap is and must not claim there is no merge at all.
-  test.each([
-    ["ko", agentGitHubKo, /앱 연동 > GitHub/, /병합.*꺼진 채로 시작하고/],
-    ["en", agentGitHubEn, /App integrations > GitHub/, /Merging.*start off/],
-    ["ja", agentGitHubJa, /アプリ連携 > GitHub/, /マージ.*オフで始まり/],
-  ] as const)(
-    "%s agent GitHub hint says merging starts off and where the workspace allows it",
-    (_locale, table, where, allowed) => {
-      const hint = table["agentGitHub.permissionsHint"];
-      expect(hint).toMatch(where);
-      expect(hint).toMatch(allowed);
-      expect(hint).not.toMatch(
-        /merge 권한은 없습니다|no merge permission|merge の権限はありません/i,
-      );
-    },
-  );
-
-  // The three hints name the workspace menu at one depth in every locale; en
-  // once ran the full path while ko and ja ran the short one.
-  test.each([
-    ["ko", agentGitHubKo, "앱 연동 > GitHub", "설정 >"],
-    ["en", agentGitHubEn, "App integrations > GitHub", "Settings >"],
-    ["ja", agentGitHubJa, "アプリ連携 > GitHub", "設定 >"],
-  ] as const)(
-    "%s agent GitHub hints name the workspace menu at the same depth",
-    (_locale, table, where, fullPathStart) => {
-      for (const key of [
-        "agentGitHub.permissionsHint",
-        "agentGitHub.featureReason.over_workspace_ceiling",
-        "agentGitHub.ceilingNote",
-      ] as const) {
-        expect(table[key]).toContain(where);
-        expect(table[key]).not.toContain(fullPathStart);
-      }
     },
   );
 

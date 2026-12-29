@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  type ClassifierLimit,
   canonicalJson,
   type McpConfirmRequest,
   type PendingQuestion,
@@ -75,6 +76,8 @@ export type ApprovalRequested = {
        * With `held`, the call itself waits and an allow runs it.
        */
       classifier?: PermissionClassifier;
+      /** The engine's notice in `classifier.reason`, where the run knew it. */
+      classifierLimit?: ClassifierLimit;
       /**
        * The engine wants a person's own answer to this ask: no grant or
        * session allow a host holds may answer it.

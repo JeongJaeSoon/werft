@@ -811,7 +811,6 @@ function CharacterField({
           onPick={onChange}
         />
       </div>
-      <FieldDescription>{t("agents.flow.characterHint")}</FieldDescription>
     </Field>
   );
 }

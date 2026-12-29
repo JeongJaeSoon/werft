@@ -536,9 +536,8 @@ describe("sessions list", () => {
     expect(link.getAttribute("href")).toBe(`/sessions/${SESSION_ID}`);
     const row = link.closest("tr") as HTMLElement;
     expect(listedTitles()).toHaveLength(10);
-    // Untitled: the title and ID cells show the id's head, the link keeps
-    // the whole id.
-    expect(within(row).getAllByText(SESSION_ID.slice(0, 8))).toHaveLength(2);
+    // Untitled: the title cell shows the id's head, the link keeps the whole id.
+    expect(within(row).getAllByText(SESSION_ID.slice(0, 8))).toHaveLength(1);
     expect(row.textContent).toContain("작업 상태: 쉬는 중");
     // Idle after a 30-second turn: its run time, not "in progress".
     expect(within(row).getByText("1분 미만")).toBeTruthy();
@@ -678,21 +677,21 @@ describe("sessions list", () => {
       "볼 수 없는 세션 5개: 남의 DM과 비공개 세션, 내가 들어가 있지 않은 비공개 채널의 세션",
       "볼 수 없는 세션 1개: 남의 DM이나 비공개 세션, 또는 내가 들어가 있지 않은 비공개 채널의 세션",
       "20개 가운데 1–10",
-      "수는 워크스페이스의 모든 세션, 목록은 내가 볼 수 있는 세션입니다.",
+      "숫자는 전체 세션, 목록은 볼 수 있는 세션입니다.",
     ],
     [
       "en",
       "5 sessions you can't see: others' DMs and private sessions, and sessions in private channels you are not in",
       "1 session you can't see: another person's DM or private session, or one in a private channel you are not in",
       "1–10 of 20",
-      "Counts cover every session in the workspace; the list shows the sessions you can see.",
+      "Counts cover every session; the list shows the ones you can see.",
     ],
     [
       "ja",
       "見られないセッション 5件: 他の人のDMと非公開セッション、参加していない非公開チャンネルのセッション",
       "見られないセッション 1件: 他の人のDMか非公開セッション、または参加していない非公開チャンネルのセッション",
       "20件中 1–10",
-      "件数はワークスペースのすべてのセッション、一覧はあなたが見られるセッションです。",
+      "件数はすべてのセッション、一覧は見られるセッションです。",
     ],
   ] as const)(
     "%s: owner sessions page by the window with the total, and a tab names how many sessions the reader cannot see",
@@ -1192,7 +1191,6 @@ describe("sessions list", () => {
       "Status",
       "Requested by",
       "Started from",
-      "ID",
       "Started",
       "Duration",
       "Cost",
@@ -1225,7 +1223,7 @@ describe("sessions list", () => {
     expect(await screen.findByText("Bash 도구 사용")).toBeTruthy();
   });
 
-  test("a titled session shows its title over the id's head", async () => {
+  test("a titled session shows its title and not its id", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": sessionList([
@@ -1237,15 +1235,15 @@ describe("sessions list", () => {
       name: opener("hello.txt 만들고 commit"),
     });
     const row = titled.closest("tr") as HTMLElement;
-    expect(within(row).getByText(SESSION_ID.slice(0, 8))).toBeTruthy();
+    expect(row.textContent).not.toContain(SESSION_ID.slice(0, 8));
     const untitled = screen.getByRole("link", { name: opener(OTHER_ID) });
     const bare = untitled.closest("tr") as HTMLElement;
     // No agent, requester, channel or cost in the summary: what is known,
     // not guesses.
     // The agent cell and its own part of the phone's line.
     expect(within(bare).getAllByText("에이전트 없음")).toHaveLength(2);
-    // The requester, the time, the cost and the phone line's cost.
-    expect(within(bare).getAllByText("—")).toHaveLength(4);
+    // The requester, the time and the cost.
+    expect(within(bare).getAllByText("—")).toHaveLength(3);
   });
 
   test("a row shows its agent, who asked, where it started, its id, time and cost", async () => {
@@ -1294,7 +1292,6 @@ describe("sessions list", () => {
       "상태",
       "요청자",
       "시작한 곳",
-      "ID",
       "시작",
       "걸린 시간",
       "비용",
@@ -1303,17 +1300,16 @@ describe("sessions list", () => {
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      // The phone's lines under the title: status · agent · requester, then
-      // start · cost, the dots parts of their own.
+      // The phone's line under the title: status · agent · requester · start,
+      // the dots parts of their own.
       expect.stringMatching(
-        /^배포 점검진행 중·Release helper·하나김하나10월 11일 17:14.+·\$0\.25$/,
+        /^배포 점검진행 중·Release helper·하나김하나·10월 11일 17:14/,
       ),
       "RHRelease helper",
       "작업 상태: 진행 중",
       // A photo's initials before the name, hidden from screen readers.
       "하나김하나",
       "Slack",
-      SESSION_ID.slice(0, 8),
       // The absolute time, then its relative hover text.
       expect.stringMatching(/^10월 11일 17:14./),
       "진행 중",
@@ -1330,8 +1326,8 @@ describe("sessions list", () => {
     expect(other[1]?.textContent).toBe("에이전트 없음");
     expect(other[3]?.textContent).toBe("—");
     expect(other[4]?.textContent).toBe("웹 콘솔");
-    expect(other[7]?.textContent).toBe("2분");
-    expect(other[8]?.textContent).toBe("$1.10");
+    expect(other[6]?.textContent).toBe("2분");
+    expect(other[7]?.textContent).toBe("$1.10");
     expect(
       stopped
         .querySelector("[data-slot=status-text]")
@@ -1341,7 +1337,7 @@ describe("sessions list", () => {
     const foot = table.querySelector("tfoot tr") as HTMLElement;
     expect(
       Array.from(foot.querySelectorAll("td")).map((cell) => cell.textContent),
-    ).toEqual(["", "", "", "", "", "", "", "비용 합계", "비용 합계 $1.35", ""]);
+    ).toEqual(["", "", "", "", "", "", "비용 합계", "비용 합계 $1.35", ""]);
   });
 
   test("the time cell adds the finished turns' sum to a running session and shows an idle one's sum or a dash", async () => {
@@ -1357,7 +1353,7 @@ describe("sessions list", () => {
     });
     const timeOf = async (id: string) => {
       const link = await screen.findByRole("link", { name: opener(id) });
-      return within(link.closest("tr") as HTMLElement).getAllByRole("cell")[7];
+      return within(link.closest("tr") as HTMLElement).getAllByRole("cell")[6];
     };
     const running = await timeOf(SESSION_ID);
     expect(running?.textContent).toBe("13분 · 진행 중");
@@ -1407,7 +1403,7 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toMatch(
-      /^미리 본 세션미리보기실패 복구 필요·Release helper\d+월 .+·—$/,
+      /^미리 본 세션미리보기실패 복구 필요·Release helper·\d+월 .+/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
     expect(cells[2]?.textContent).toBe("작업 상태: 실패 복구 필요");
@@ -1416,7 +1412,7 @@ describe("sessions list", () => {
       .closest("tr") as HTMLElement;
     const hidden = within(withheld).getAllByRole("cell");
     expect(hidden[0]?.textContent).toMatch(
-      /^Slack에서 삭제됨진행 중·볼 수 없는 에이전트\d+월 .+·—$/,
+      /^Slack에서 삭제됨진행 중·볼 수 없는 에이전트·\d+월 .+/,
     );
     expect(hidden[1]?.textContent).toBe("볼 수 없는 에이전트");
     // No requester: the phone's line leaves it out rather than say "—".
@@ -1424,7 +1420,7 @@ describe("sessions list", () => {
       .getByRole("link", { name: opener("요청자 없음") })
       .closest("tr") as HTMLElement;
     expect(within(bare).getAllByRole("cell")[0]?.textContent).toMatch(
-      /^요청자 없음진행 중·에이전트 없음\d+월 .+·—$/,
+      /^요청자 없음진행 중·에이전트 없음·\d+월 .+/,
     );
   });
 
@@ -1464,7 +1460,7 @@ describe("sessions list", () => {
     const cells = within(link.closest("tr") as HTMLElement).getAllByRole(
       "cell",
     );
-    expect(cells[8]?.textContent).toBe("—");
+    expect(cells[7]?.textContent).toBe("—");
     expect(document.querySelector("[data-slot=table-sum]")?.textContent).toBe(
       "—",
     );
