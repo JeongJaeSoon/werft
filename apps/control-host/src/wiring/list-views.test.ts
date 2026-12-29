@@ -7,8 +7,16 @@ import {
   listUsableAgentsQuerySchema,
   type SessionScope,
 } from "@werft-ai/contracts";
-import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import {
+  createDatabaseAgentAuthority,
+  createPostgresAgentStore,
+  createPostgresChannelMemberStore,
+  createPostgresLinkedSlackAccountStore,
+  createPostgresSessionShareStore,
+  type Database,
+  oneRead,
+} from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -449,6 +457,108 @@ test("sessions judged at once are each judged as by itself", async () => {
   expect(alone).toContain("insider session.read handed_closed: allow ok");
   expect(alone.join()).toContain("insider session.read handed_open: deny");
 }, 60_000);
+
+test("two workspaces asked about at once are told nothing of each other", async () => {
+  const other = await listRows(db, 2);
+  const [theirs, guests] = other.channels as [
+    ListRows["channels"][number],
+    ListRows["channels"][number],
+  ];
+  // One session in each that a guest alone asked for.
+  await asReplica(db, async () => {
+    for (const { sessionId, install } of [guests, at("closed_channel")]) {
+      const slackUserId = SLACK_USER(sessionId);
+      await db.insert(schema.slackPeopleKinds).values({
+        installationId: install,
+        slackUserId,
+        kind: "guest",
+        seenAt: sql`now()`,
+      });
+      await db
+        .update(schema.turns)
+        .set({ requesterKind: "slack_user", requesterId: slackUserId })
+        .where(eq(schema.turns.sessionId, sessionId));
+    }
+  });
+  const requestOf = async ({ sessionId }: { sessionId: string }) => {
+    const [request] = await db
+      .select({ id: schema.pendingRequests.requestId })
+      .from(schema.pendingRequests)
+      .where(eq(schema.pendingRequests.sessionId, sessionId as never));
+    return request?.id as string;
+  };
+  const about = async (
+    { workspaceId, owner }: ListRows,
+    place: ListRows["channels"][number],
+    guestsAlone: string,
+  ) => ({
+    ...place,
+    workspaceId,
+    owner,
+    guestsAlone,
+    requestId: await requestOf(place),
+  });
+  const [here, there] = [
+    await about(world, at("everyones_channel"), at("closed_channel").sessionId),
+    await about(other, theirs, guests.sessionId),
+  ];
+  const from = oneRead(db);
+  const sessions = createPostgresSessionShareStore(from);
+  const agents = createDatabaseAgentAuthority(from);
+  const accounts = createPostgresLinkedSlackAccountStore(from);
+  const members = createPostgresChannelMemberStore(from);
+  const releases = createPostgresAgentStore(db).forOneRead?.();
+  const questions = {
+    seen: (id: string, of: typeof here) =>
+      sessions.visibleTo(id, of.sessionId, {
+        userId: of.owner,
+        apiKeyId: null,
+        keyAgentId: null,
+        agentIds: [of.agentId],
+        privateChannels: [of.conversationId],
+      }),
+    channels: (id: string, of: typeof here) =>
+      sessions.privateChannels(id, of.sessionId),
+    place: (id: string, of: typeof here) =>
+      sessions.requestPlace(id, of.sessionId, of.requestId),
+    kind: (id: string, of: typeof here) =>
+      sessions.requestKind(id, of.sessionId, of.requestId),
+    askedOnlyBy: (id: string, of: typeof here) =>
+      sessions.requestAskedOnlyBy(id, of.sessionId, of.requestId, of.owner),
+    guestsAlone: (id: string, of: typeof here) =>
+      sessions.guestsAlone(id, of.guestsAlone),
+    agent: (id: string, of: typeof here) =>
+      agents.agentOf(id, { kind: "agent", id: of.agentId }),
+    sessionsAgent: (id: string, of: typeof here) =>
+      agents.agentOf(id, { kind: "session", id: of.sessionId }),
+    bindingsAgent: (id: string, of: typeof here) =>
+      agents.agentOf(id, { kind: "surface_binding", id: of.bindingId }),
+    relation: (id: string, of: typeof here) =>
+      agents.relationTo(id, of.agentId, of.owner),
+    accounts: (id: string, of: typeof here) =>
+      accounts.accountsOf(id, of.owner),
+    slackAccount: (workspaceId: string, of: typeof here) =>
+      members.subject({ workspaceId, agentId: of.agentId, userId: of.owner }),
+    release: async (id: string, of: typeof here) =>
+      releases?.findRelease(id, of.releaseId),
+  };
+  const told = await Promise.all(
+    Object.entries(questions).map(async ([name, ask]) => {
+      const [ours, crossed, back, own] = await Promise.all([
+        ask(here.workspaceId, here),
+        ask(here.workspaceId, there),
+        ask(there.workspaceId, here),
+        ask(there.workspaceId, there),
+      ]);
+      const some = (answer: unknown) =>
+        Array.isArray(answer) ? answer.length > 0 : Boolean(answer);
+      return [name, some(ours), some(crossed), some(back), some(own)];
+    }),
+  );
+  expect(told).toEqual(
+    Object.keys(questions).map((name) => [name, true, false, false, true]),
+  );
+});
 
 test("what is taken away is gone from the next request", async () => {
   const services = listServices(db);
