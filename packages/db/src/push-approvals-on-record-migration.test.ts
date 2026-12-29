@@ -20,7 +20,7 @@ import {
 } from "./schema.ts";
 
 const MOVE = readFileSync(
-  join(MIGRATIONS_FOLDER, "20261229195937_push_approvals_on_record.sql"),
+  join(MIGRATIONS_FOLDER, "20261229231349_push_approvals_on_record.sql"),
   "utf8",
 );
 const OWNER = "owner";
