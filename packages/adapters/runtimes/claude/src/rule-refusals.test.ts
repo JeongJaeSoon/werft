@@ -74,6 +74,32 @@ describe("what a refused command is told", () => {
     expect(told("cat .env.local").note).toBeUndefined();
   });
 
+  test("a code file whose name only holds a secret file's is left to the file reading tool; a name that ends as one, or a line that could name another, is not", () => {
+    const READ_IT = /file reading tool, which goes by the file's own name/;
+    for (const command of [
+      "cat src/valid_rsa.ts",
+      "head -5 src/valid_rsa.py src/a.md",
+    ]) {
+      expect(told(command).note).toMatch(READ_IT);
+    }
+    for (const command of [
+      "cat src/*valid_rsa.ts",
+      "cat src/valid_rsa.ts $FILE",
+      "cp src/valid_rsa.ts x",
+      "cat docker.npmrc",
+      "cat app/user.netrc",
+      "tail company.pypirc",
+      "cat deploy_id_rsa",
+      "cat deploy_id_rsa.bak",
+      "cat src/valid_rsa.ts docker.npmrc",
+    ]) {
+      const { note } = told(command);
+      expect(note).toMatch(/could come to name/);
+      expect(note).not.toMatch(READ_IT);
+    }
+    expect(told("cat id_rsa").note).toBeUndefined();
+  });
+
   test("nothing of the command goes into it", () => {
     const value = crypto.randomUUID();
     for (const command of [

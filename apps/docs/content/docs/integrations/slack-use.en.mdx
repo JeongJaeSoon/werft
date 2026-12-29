@@ -216,7 +216,7 @@ The session stays open. If it stopped before its first answer, with nothing save
 When work waits on a tool permission or question, a message appears in the thread. Its first line says who is asked and what. Linked users authorized on the session answer it ([Approvals and answers](/integrations/slack#approvals-and-answers)).
 
 - **Question**: Press a choice or answer in your own words in the thread. The question stays as it was, and who decided what takes the place of the buttons. If you ask for something else instead, that is done first, and one line under the answer points to the open question.
-- **Tool permission**: Press **Allow** or **Deny**. A denial stops the work at once, and it goes on from what you write next in the thread ([A denial stops the work](/sessions/waiting-and-resume#denial)). The card also lists, each on its own labelled line, the file being changed, the branch to push to, and the reason given for a command, when the request has them.
+- **Tool permission**: Press **Allow** or **Deny**. A denial stops the work at once, and it goes on from what you write next in the thread ([A denial stops the work](/sessions/waiting-and-resume#denial)). What decides what the call does and to what, such as a file path or a pull request number, comes before any long text. A card too long to show everything has **See all**: it opens the whole request in a window, where you can answer it. When the window cannot hold it all either, it links to that request on the web.
 
 When the person who asked is away, the agent may ask someone else who wrote in the thread. It decides whom from the conversation; who may answer does not change.
 

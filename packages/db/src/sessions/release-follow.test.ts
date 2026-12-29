@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type Caller,
+  type GitHubGate,
   LEGACY_CONFIG_TOKEN,
   type SessionCatalog,
   type WorkerGateway,
@@ -667,21 +668,43 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     expect(new Set(offered.flatMap(tokensOf))).toEqual(new Set(tokensOf(now)));
   });
 
-  test("the marks a claim sets for a worker that announced platform_tool_trust are not kept: the config offered is the first claim's without them", async () => {
-    const { ran, offered, stored } = await movedAfterOneTurn(
-      { github: true },
-      {},
-      { platform_tool_trust: true },
-    );
-    const [marked] = ran.mcp_servers ?? [];
-    expect(marked?.platform).toBe(true);
-    expect(marked?.trusted?.length).toBeGreaterThan(0);
-    expect(JSON.stringify(stored)).not.toContain("trusted");
-    const { platform: _platform, trusted: _trusted, ...plain } = marked ?? {};
-    expect(earlierOf(offered, ran)).toEqual([
-      tokenless({ ...ran, mcp_servers: [plain] } as RuntimeConfig),
-    ]);
-  });
+  test.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    "the marks a claim sets for a worker that announced platform_tool_trust, every repository confirmed private, are not kept: the config offered is the first claim's without them (first %p, second %p)",
+    async (atFirst, atSecond) => {
+      const answers = [atFirst, atSecond];
+      gateway = testWorkerGateway(db, catalogOf([TEST_MODEL, OPUS, HAIKU]), {
+        github: {
+          privateRepositories: async () => ({
+            names: [],
+            every: answers.shift() === true,
+          }),
+        } as unknown as GitHubGate,
+      });
+      const { ran, now, offered, stored } = await movedAfterOneTurn(
+        { github: true },
+        {},
+        { platform_tool_trust: true },
+      );
+      const [first, second] = [ran, now].map(
+        ({ mcp_servers }) => mcp_servers?.[0],
+      );
+      expect([first?.platform, second?.platform]).toEqual([
+        atFirst || undefined,
+        atSecond || undefined,
+      ]);
+      expect((first?.trusted ?? []).length > 0).toBe(atFirst);
+      expect(JSON.stringify(stored)).not.toContain("trusted");
+      const { platform: _platform, trusted: _trusted, ...plain } = first ?? {};
+      expect(earlierOf(offered, ran)).toEqual([
+        tokenless({ ...ran, mcp_servers: [plain] } as RuntimeConfig),
+      ]);
+    },
+  );
 
   /** A release that leaves the workspace server no tool: it is not claimed. */
   const WIKI_DENIED = { runtimeConfigSnapshot: { mcp_deny: WIKI_TOOLS } };

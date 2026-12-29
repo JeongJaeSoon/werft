@@ -46,11 +46,12 @@ COPY docs/api/index.html docs/api/scalar.js ./docs/api/
 # The API sends this one to Slack as the workspace's own app's icon.
 COPY assets/branding/werft-face-512.png ./assets/branding/
 
-# What is published: deps without test sources, testkit and the demo tools
-# (scripts/image-prune.sh). `deps` itself stays whole for the `local` target.
+# What is published: deps without test sources, testkit, the demo tools, the
+# other apps' source and packages nothing loads (scripts/image-prune.sh).
+# `deps` itself stays whole for the `local` target.
 FROM deps AS pruned
 RUN --mount=type=bind,source=scripts/image-prune.sh,target=/tmp/image-prune.sh \
-  sh /tmp/image-prune.sh --delete /app
+  sh /tmp/image-prune.sh --delete /app control-host
 
 FROM ${BUN_IMAGE} AS runtime
 # git: the checkpoint verifier fetches each workspace bundle into a scratch

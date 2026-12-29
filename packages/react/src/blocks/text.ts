@@ -23,10 +23,8 @@ export function useBlockText() {
 /** The names of a tool request's values, for its input view. */
 export const inputNamesOf = (t: BlockText): InputViewNames => ({
   tool: t("session.input.tool"),
-  change: t("session.input.change"),
   reason: t("session.input.reason"),
-  title: t("session.input.title"),
-  openedBy: t("session.input.openedBy"),
+  rest: t("session.input.rest"),
   folder: {
     label: t("session.input.folder"),
     root: t("session.input.folderRoot"),

@@ -53,7 +53,7 @@ When you add an address in the console, the default is **Read only** (`GET`, `HE
 
 When a workspace owner turns on [public web reading](/agents/network-access#public-web-read), a public address that is not in the table also opens read only (`GET`, `HEAD`, `OPTIONS`) if it is reached by name. A request can still carry values out in its URL and headers, and that path opens to every public address. It is off by default.
 
-Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, sessions of an agent with GitHub off can call the GitHub API directly with their own token, and those calls do not go through Werft's push policy, checks or records. A session of an agent with GitHub on calls it with a [read-only GitHub App token](/integrations/github#session-github) even when you do not allow it, and a token of its own is removed on the way out.
+Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, sessions of an agent with GitHub off can call the GitHub API directly with their own token, and those calls do not go through Werft's push policy, checks or records. A session of an agent with GitHub on calls it with a [read-only GitHub App token](/integrations/github#session-github) even when you do not allow it, and a token of its own is removed on the way out. The GitHub API only reads while it is not an allowed address.
 
 ## Traffic the system passes through for the agent [#brokered]
 

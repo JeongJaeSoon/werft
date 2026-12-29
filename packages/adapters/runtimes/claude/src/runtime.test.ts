@@ -12,7 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PERMISSION_MODE_VALUES } from "@werft-ai/contracts";
-import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
+import {
+  PLATFORM_AUTO_MODE,
+  platformAutoMode,
+  TRUSTED_PLATFORM_AUTO_MODE,
+} from "./auto-mode.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
@@ -31,6 +35,7 @@ import {
   writeEngineSettings,
 } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
+import { workspaceRules } from "./workspace-permissions.ts";
 
 const config: ClaudeRuntimeConfig = {
   appendSystemPrompt: "platform rules",
@@ -1133,7 +1138,7 @@ describe("Claude SDK adapter options", () => {
           { ...served, permissionMode: "auto" },
           { onPermission: async () => ({ behavior: "allow" as const }) },
         ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
-        expect(settings.autoMode).toBe(PLATFORM_AUTO_MODE);
+        expect(settings.autoMode.allow).toBe(PLATFORM_AUTO_MODE.allow);
       });
     });
 
@@ -1151,7 +1156,7 @@ describe("Claude SDK adapter options", () => {
         { ...trusted, permissionMode: "auto" },
         hooks,
       ).settings as { autoMode: typeof TRUSTED_PLATFORM_AUTO_MODE };
-      expect(small.autoMode).toBe(TRUSTED_PLATFORM_AUTO_MODE);
+      expect(small.autoMode.allow).toBe(TRUSTED_PLATFORM_AUTO_MODE.allow);
       const rules = JSON.stringify(small.autoMode);
       expect(rules).toContain("committing secrets or credentials");
       expect(rules).not.toContain("Repository Reading");
@@ -1160,7 +1165,7 @@ describe("Claude SDK adapter options", () => {
         { ...untrusted, permissionMode: "auto" },
         hooks,
       ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
-      expect(full.autoMode).toBe(PLATFORM_AUTO_MODE);
+      expect(full.autoMode.allow).toBe(PLATFORM_AUTO_MODE.allow);
     });
   });
 
@@ -1361,11 +1366,12 @@ describe("Claude SDK adapter options", () => {
         }
       ).permissions;
       expect(permissions?.allow).toContain(`Edit(/${config.cwd}/**)`);
-      // In auto the classifier judges git, whose flags the rules cannot carve.
-      expect(permissions?.allow.includes("Bash(git *)")).toBe(
-        permissionMode !== "auto",
-      );
-      expect(permissions?.allow).toContain("Bash(gh *)");
+      // In auto the classifier judges every line, whichever its program.
+      for (const program of ["git", "gh"]) {
+        expect(permissions?.allow.includes(`Bash(${program} *)`)).toBe(
+          permissionMode !== "auto",
+        );
+      }
       expect(permissions?.ask).toContain(`Edit(/${config.cwd}/.git/**)`);
       expect(permissions?.deny).toContain(`Edit(/${config.cwd}/**/*.pem)`);
     }
@@ -1396,7 +1402,13 @@ describe("Claude SDK adapter options", () => {
       ...(auto.settings as Record<string, unknown>),
       permissions: routine.permissions,
     };
-    expect(autoSettings).toEqual({ ...routine, autoMode: PLATFORM_AUTO_MODE });
+    expect(autoSettings).toEqual({
+      ...routine,
+      autoMode: platformAutoMode(
+        false,
+        workspaceRules(config.cwd, { auto: true }).allow,
+      ),
+    });
     for (const section of Object.values(PLATFORM_AUTO_MODE)) {
       expect(section[0]).toBe("$defaults");
     }
@@ -1501,7 +1513,6 @@ describe("Claude SDK adapter options", () => {
     expect(rest.settings).toEqual(
       buildSdkOptions({ ...config, permissionMode: "auto" }, allow).settings,
     );
-    expect(rest.settings).toHaveProperty("autoMode", PLATFORM_AUTO_MODE);
     expect(JSON.stringify(rest)).not.toContain("werft-dev[bot]");
     expect(rest).not.toHaveProperty("extraArgs");
     expect(

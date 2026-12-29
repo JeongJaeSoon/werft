@@ -545,20 +545,19 @@ describe("Slack prompt cards", () => {
     expect(typesOf(blocks)).toEqual([
       "section",
       "section",
-      "section",
       "rich_text",
       "container",
       "actions",
       "context",
     ]);
-    expect(JSON.stringify(blocks[2])).toContain("바뀌는 것 · README.md");
-    expect(preText(blocks[3])).toBe(
+    expect(JSON.stringify(blocks[1])).toContain("파일 쓰기: README.md");
+    expect(preText(blocks[2])).toBe(
       "# werft-sandbox\n\nWerft의 GitHub 연동을 점검하기 위한 테스트 저장소입니다.\n…",
     );
     const raw = preText(
-      (blocks[4] as { child_blocks: unknown[] }).child_blocks[0],
+      (blocks[3] as { child_blocks: unknown[] }).child_blocks[0],
     );
-    expect(raw).toBe(`content:\n${content}\nfile_path: README.md`);
+    expect(raw).toBe(`content:\n${content}`);
     expect(raw).not.toContain("\\n");
     expect(raw).not.toContain('"content"');
   });
@@ -878,16 +877,9 @@ describe("Slack prompt cards", () => {
         expect(copy.settled[result]).not.toBe("");
         expect(copy.already[result]).not.toBe("");
       }
-      for (const word of [
-        copy.rawInput,
-        copy.details,
-        copy.done,
-        copy.answerOnWeb,
-        copy.openConsole,
-      ]) {
+      for (const word of [copy.done, copy.answerOnWeb, copy.openConsole]) {
         expect(word).not.toBe("");
       }
-      expect(copy.rawInput).not.toContain("{tool}");
     }
   });
 });
