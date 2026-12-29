@@ -1070,7 +1070,12 @@ test(
     expect(alert.textContent).toMatch(
       /프라이머리 오너에게는 거부를 직접 정할 수 없습니다/,
     );
-    expect(alert.getAttribute("data-variant")).toBe("red");
+    // Beside its button, and nothing over the page that would move it.
+    expect(alert.hasAttribute("data-refusal-note")).toBe(true);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("변경 검토"),
+    );
     // The same document would be refused again.
     expect(within(alert).queryByRole("button") === null).toBe(true);
     expect(await denied()).toBe("true");

@@ -189,6 +189,19 @@ describe("a write held, then refused, moves nothing and says why beside its butt
       path: `/sessions/hidden/${BOOKED}`,
       button: (page) => page.getByRole("button", { name: "삭제 취소" }),
     },
+    "a change of permissions to look over": {
+      path: "/settings/workspace/permissions",
+      button: async (page) => {
+        await page.getByRole("tab", { name: "역할", exact: true }).click();
+        await page.getByRole("button", { name: "새 역할" }).click();
+        await page.getByLabel("이름", { exact: true }).fill("기록 담당");
+        // On a phone the role is a window of its own, over the button's.
+        const role = page.getByRole("dialog");
+        if (await role.isVisible())
+          await role.getByRole("button", { name: "닫기" }).click();
+        return page.getByRole("button", { name: "변경 검토" });
+      },
+    },
     "a form in a window": {
       path: "/members/teams",
       button: async (page) => {

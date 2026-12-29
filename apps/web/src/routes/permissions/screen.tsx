@@ -15,6 +15,7 @@ import {
   Button,
   ConfirmDialog,
   Page,
+  RefusalNote,
   Skeleton,
   Tabs,
   TabsContent,
@@ -196,8 +197,9 @@ function Editor({
     if (reviewing) reviewTitle.current?.focus();
     else activeTabOf(tabList)?.focus();
   }, [reviewing, tabList]);
-  // The button that was refused may be off now, and far below the reason.
-  const problemShown = stale || (!!error && !imported);
+  // The button that was refused may be off now, and far below the reason. A
+  // refused review says its own beside its button.
+  const problemShown = stale || !!save.error;
   useEffect(() => {
     if (problemShown) problem.current?.focus();
   }, [problemShown]);
@@ -327,7 +329,7 @@ function Editor({
                   !isApiError(save.error, "BAD_REQUEST") &&
                   !isApiError(save.error, "FORBIDDEN")
                 ? t("permissions.saveFailed")
-                : failureText(t, error)}
+                : failureText(t, save.error)}
           </AlertDescription>
           {stale ? (
             <AlertActions>
@@ -442,6 +444,9 @@ function Editor({
                   >
                     {t("permissions.review")}
                   </Button>
+                  {review.error && !stale && !imported ? (
+                    <RefusalNote>{failureText(t, review.error)}</RefusalNote>
+                  ) : null}
                 </>
               )}
             </section>
