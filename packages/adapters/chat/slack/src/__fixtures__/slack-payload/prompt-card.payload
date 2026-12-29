@@ -1001,6 +1001,503 @@
     ],
     "text": "<@U0ASKER> Auto mode could not judge a tool call\nRun a command: git push origin main\n<https://console.example/sessions/019a0000|Open on the web>"
   },
+  "permission-cut": {
+    "en": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *A tool needs your permission*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Use the submit_review tool of github",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "number",
+                  "type": "text"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "code": true
+                  },
+                  "text": "12",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "\nevent",
+                  "type": "text"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "code": true
+                  },
+                  "text": "REQUEST_CHANGES",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "\ncommit_id",
+                  "type": "text"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "code": true
+                  },
+                  "text": "abcdef1234567890000000000000000000000000",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_section"
+            }
+          ],
+          "type": "rich_text"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "body: The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives u…",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "Rest of the input",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "accessory": {
+            "action_id": "permission.see_all",
+            "text": {
+              "emoji": false,
+              "text": "See all",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+          },
+          "text": {
+            "emoji": false,
+            "text": "This is long, so only part of it is shown",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "Allow",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "Deny",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> A tool needs your permission\nUse the submit_review tool of github\n<https://console.example/sessions/019a0000|Open on the web>"
+    },
+    "ja": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *ツールの使用許可が必要です*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "githubのsubmit_reviewツールの使用",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "number",
+                  "type": "text"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "code": true
+                  },
+                  "text": "12",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "\nevent",
+                  "type": "text"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "code": true
+                  },
+                  "text": "REQUEST_CHANGES",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "\ncommit_id",
+                  "type": "text"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "code": true
+                  },
+                  "text": "abcdef1234567890000000000000000000000000",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_section"
+            }
+          ],
+          "type": "rich_text"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "body: The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives u…",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "残りの入力",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "accessory": {
+            "action_id": "permission.see_all",
+            "text": {
+              "emoji": false,
+              "text": "すべて表示",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+          },
+          "text": {
+            "emoji": false,
+            "text": "内容が長いため、一部だけを表示しています",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "許可",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "拒否",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> ツールの使用許可が必要です\ngithubのsubmit_reviewツールの使用\n<https://console.example/sessions/019a0000|Webで開く>"
+    },
+    "ko": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요해요*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "github의 submit_review 도구 사용",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "number",
+                  "type": "text"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "code": true
+                  },
+                  "text": "12",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "\nevent",
+                  "type": "text"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "code": true
+                  },
+                  "text": "REQUEST_CHANGES",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "\ncommit_id",
+                  "type": "text"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "code": true
+                  },
+                  "text": "abcdef1234567890000000000000000000000000",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_section"
+            }
+          ],
+          "type": "rich_text"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "body: The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives up. The retry never gives u…",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "나머지 입력",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "accessory": {
+            "action_id": "permission.see_all",
+            "text": {
+              "emoji": false,
+              "text": "전체 보기",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+          },
+          "text": {
+            "emoji": false,
+            "text": "내용이 길어 일부만 보여요",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "허용",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "거절",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\ngithub의 submit_review 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
+    }
+  },
   "permission-server-asks": {
     "en": {
       "blocks": [
@@ -1740,15 +2237,7 @@
       {
         "text": {
           "emoji": false,
-          "text": "Write a file",
-          "type": "plain_text"
-        },
-        "type": "section"
-      },
-      {
-        "text": {
-          "emoji": false,
-          "text": "Change · src/a.ts",
+          "text": "Write a file: src/a.ts",
           "type": "plain_text"
         },
         "type": "section"
@@ -1774,7 +2263,7 @@
               {
                 "elements": [
                   {
-                    "text": "file_path: src/a.ts\ncontent:\nline 1\nline 2\nline 3\n",
+                    "text": "content:\nline 1\nline 2\nline 3\n",
                     "type": "text"
                   }
                 ],
@@ -1788,7 +2277,7 @@
         "is_collapsible": true,
         "title": {
           "emoji": false,
-          "text": "Raw input",
+          "text": "Rest of the input",
           "type": "plain_text"
         },
         "type": "container"

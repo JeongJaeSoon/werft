@@ -7,14 +7,22 @@ import {
   THREAD_POST_REQUEST_TOOL,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { slackHomePermissionView } from "./slack-home-view.ts";
+import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
+import { SLACK_HOME_ANSWER_CALLBACK } from "./slack-home-view.ts";
 import { slackOutboxGuard } from "./slack-outbox-render.ts";
+import type { Allowed } from "./slack-owner-card.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   type SlackPrompt,
   type SlackPromptMessageOptions,
   slackPromptMessage,
 } from "./slack-prompts.ts";
+import { SLACK_REQUEST_INPUT_MESSAGES } from "./slack-request-input.ts";
+import {
+  requestWindowView,
+  SLACK_REQUEST_CALLBACK,
+  slackRequestView,
+} from "./slack-request-window.ts";
 
 const SESSION = "019a0000-0000-7000-8000-0000000000a5";
 const LINK = `https://console.example/sessions/${SESSION}`;
@@ -49,17 +57,18 @@ const options: SlackPromptMessageOptions = {
   }).guard,
 };
 const windowOf = (prompt: Permission, over = {}) =>
-  slackHomePermissionView(
+  slackRequestView(
     prompt,
     { s: SESSION, r: "req_1", c: "D0ME", m: "1.2", t: "1.1", h: true },
     { ...options, ...over },
   ).blocks as Block[];
 
-/** The preformatted texts of the blocks, one after another. */
+/** What is written in the blocks, one after another. */
 const written = (blocks: Block[]) =>
   blocks
     .filter(({ type }) => type === "rich_text")
-    .map(({ elements }) => elements?.[0]?.elements?.[0]?.text)
+    .flatMap(({ elements }) => elements?.[0]?.elements ?? [])
+    .map(({ text }) => text)
     .join("");
 const answersOf = (blocks: Block[]) =>
   blocks
@@ -166,5 +175,119 @@ describe("the window a permission request is answered in", () => {
     // Slack takes no container in a window.
     expect(blocks.map(({ type }) => type)).not.toContain("container");
     expect(answersOf(blocks)).toEqual(answersOf(card));
+  });
+
+  test("lists what decides whole, then the text whole, over the card's own buttons", () => {
+    const body = `${"a line of it\n".repeat(2000)}END.`;
+    const event = "x".repeat(6000);
+    const prompt: Permission = {
+      ...asked("mcp__github__submit_review", { body, event, number: 7 }),
+      rememberOffer: [{ toolName: "mcp__github__submit_review" }],
+    };
+    for (const locale of ["ko", "en", "ja"] satisfies UserLocale[]) {
+      const copy = SLACK_REQUEST_INPUT_MESSAGES[locale];
+      const blocks = windowOf(prompt, { locale });
+      expect(written(blocks)).toBe(`number 7\nevent ${event}body:\n${body}`);
+      const label = blocks.findIndex(
+        ({ type, elements }) =>
+          type === "context" && JSON.stringify(elements).includes(copy.rest),
+      );
+      expect(blocks[label - 1]?.type).toBe("rich_text");
+      expect(blocks[label + 1]?.type).toBe("rich_text");
+      expect(answersOf(blocks)).toEqual([
+        permissionAllow,
+        SLACK_INTERACTION_ACTIONS.permissionAllowSession,
+        permissionDeny,
+      ]);
+      const said = JSON.stringify(blocks);
+      expect(said).not.toContain(copy.tooLong);
+      expect(said).not.toContain(copy.cut);
+      expect(said).toContain(`<${LINK}|${SLACK_PROMPT_MESSAGES[locale].link}>`);
+    }
+  });
+
+  test.each([
+    ["the text", "Write", { file_path: "a.md", content: "가".repeat(100_000) }],
+    ["a command", "Bash", { command: "가".repeat(100_000) }],
+    ["a field", "Write", { file_path: "가".repeat(100_000), content: "x" }],
+    [
+      "many fields",
+      "mcp__github__submit_review",
+      Object.fromEntries(
+        Array.from({ length: 3000 }, (_, index) => [`field_${index}`, "x"]),
+      ),
+    ],
+  ])(
+    "one that cannot hold %s whole says so, with one way to the web",
+    (_, tool, input) => {
+      for (const locale of ["ko", "en", "ja"] satisfies UserLocale[]) {
+        const copy = SLACK_REQUEST_INPUT_MESSAGES[locale];
+        const blocks = windowOf(asked(tool, input), { locale });
+        const said = JSON.stringify(blocks);
+        expect(said.split(LINK)).toHaveLength(2);
+        expect(blocks.at(-3)?.text?.text).toBe(
+          `${copy.tooLong} <${LINK}|${copy.seeOnWeb}>`,
+        );
+        expect(answersOf(blocks)).toEqual([permissionAllow, permissionDeny]);
+        // What Slack takes in one view.
+        expect(blocks.length).toBeLessThanOrEqual(100);
+        expect(Buffer.byteLength(said)).toBeLessThan(250_000);
+
+        const nowhere = windowOf(asked(tool, input), {
+          locale,
+          linkUrl: undefined,
+        });
+        expect(nowhere.at(-3)?.text?.text).toBe(copy.tooLong);
+      }
+    },
+  );
+
+  test("is named and closed in the reader's language, over a card and over the Home tab", () => {
+    const at = { s: SESSION, r: "req_1", c: "D0ME", m: "1.2", t: "1.1" };
+    for (const [locale, title, close] of [
+      ["ko", "요청 전체 보기", "닫기"],
+      ["en", "Full request", "Close"],
+      ["ja", "リクエストの全文", "閉じる"],
+    ] as const) {
+      for (const [metadata, callback] of [
+        [at, SLACK_REQUEST_CALLBACK],
+        [{ ...at, h: true as const }, SLACK_HOME_ANSWER_CALLBACK],
+      ] as const) {
+        const view = slackRequestView(
+          asked("Bash", { command: "ls" }),
+          metadata,
+          {
+            ...options,
+            locale,
+          },
+        );
+        expect(view).toMatchObject({
+          callback_id: callback,
+          title: { text: title },
+          close: { text: close },
+        });
+        expect(view).not.toHaveProperty("submit");
+      }
+    }
+  });
+
+  test("hides a key as the card does", async () => {
+    const key = fakeSecret("github-pat");
+    const at = { s: SESSION, r: "req_1", c: "C0OPS", m: "1.2", t: "1.1" };
+    const { view } = await requestWindowView(
+      { caller: {}, pressed: { locale: "en", channelId: "C0OPS" } } as Allowed,
+      at,
+      {
+        standing: async () => "open",
+        asked: async () => ({
+          ...asked("Bash", { command: `${"x".repeat(2490)} ${key}` }),
+        }),
+        scope: async () => null,
+        consoleOrigin: null,
+      },
+    );
+    const said = written(view.blocks as Block[]);
+    expect(said.includes(key.slice(0, 9))).toBe(false);
+    expect(unsaid(said, key)).toContain("[Hidden key: GitHub]");
   });
 });
