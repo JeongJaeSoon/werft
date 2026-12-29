@@ -120,6 +120,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "an MCP server, a connection or a tool": [
     "account.owner",
+    "account_notices.server_name",
     "calls.name",
     "completeAgentMcpOAuth.name",
     "completePersonalMcpOAuth.name",
