@@ -96,6 +96,7 @@ import {
   createPostgresJudgmentEgress as createJudgmentEgressWith,
 } from "./sessions/achievement-judgments.ts";
 import { agentsNamedIn } from "./sessions/agent-names.ts";
+import { createPostgresAnswerCheckStore as createAnswerCheckStoreWith } from "./sessions/answer-checks.ts";
 import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
@@ -1158,6 +1159,10 @@ export const createPostgresSessionPurge = (
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, { ...continuationSources, ...stopsHandedOn });
+
+/** The answer checks: a turn whose message was deleted has none. */
+export const createPostgresAnswerCheckStore = (db: Database) =>
+  createAnswerCheckStoreWith(db, sessionSources);
 
 /** The achievement judgments: a session with a deleted source is not judged. */
 export const createPostgresAchievementJudgments = (db: Database) =>

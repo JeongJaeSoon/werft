@@ -648,3 +648,7 @@ export * from "./achievements/session-achievement-service.ts";
 export * from "./achievements/judgment-token.ts";
 export * from "./achievements/decisions-client.ts";
 export * from "./achievements/judge-connections.ts";
+
+export * from "./answer-checks/answer-check.ts";
+export * from "./answer-checks/answer-check-service.ts";
+export * from "./answer-checks/answer-check-store.ts";
