@@ -1,7 +1,8 @@
 import { Button, RefusalNote, RequestAnswer } from "@werft-ai/ui";
 import { useRef } from "react";
 import { useContinueTurn } from "../sessions.ts";
-import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
+import type { SessionActionProps } from "./session-actions.tsx";
+import { useRefusal } from "./session-refusal.ts";
 import { useBlockText } from "./text.ts";
 
 /**

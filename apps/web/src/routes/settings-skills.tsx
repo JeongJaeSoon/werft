@@ -377,15 +377,11 @@ export async function uploadFilesOf(
 }
 
 /** Found out while the files were read, before anything was sent. */
-class NotSent extends Error {
-  constructor(
-    readonly why:
-      | "skills.uploadDialog.readFailed"
-      | "skills.uploadDialog.tooLarge",
-  ) {
-    super(why);
-  }
-}
+const NOT_SENT = [
+  "skills.uploadDialog.readFailed",
+  "skills.uploadDialog.tooLarge",
+] as const;
+const notSent = (why: (typeof NOT_SENT)[number]) => new Error(why);
 
 function UploadSkill({
   open,
@@ -406,14 +402,14 @@ function UploadSkill({
   const upload = useSkillWrite(
     async ({ name, picked }: { name: string; picked: readonly File[] }) => {
       const files = await uploadFilesOf(picked).catch(() => {
-        throw new NotSent("skills.uploadDialog.readFailed");
+        throw notSent("skills.uploadDialog.readFailed");
       });
       const body: UploadBody = { name, files };
       // The limit is on the request's bytes; a non-ASCII path is more bytes
       // than characters.
       const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
       if (bytes > UPLOAD_MAX_BYTES)
-        throw new NotSent("skills.uploadDialog.tooLarge");
+        throw notSent("skills.uploadDialog.tooLarge");
       return unwrap(
         client.POST("/v1/workspace/skills", { body }),
       ) as Promise<RegisterSkillResponse>;
@@ -423,8 +419,10 @@ function UploadSkill({
         onOpenChange(false);
         onOutcome({ kind: "notice", text: registeredText(t, answer) });
       },
-      onRefused: (text, error: Error) =>
-        setError(error instanceof NotSent ? t(error.why) : text),
+      onRefused: (text, error: Error) => {
+        const why = NOT_SENT.find((one) => one === error.message);
+        setError(why ? t(why) : text);
+      },
     },
   );
   return (

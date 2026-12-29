@@ -3,7 +3,7 @@ import { Button, formatTableDateTime, RefusalNote, Text } from "@werft-ai/ui";
 import { useEffect, useId, useRef } from "react";
 import { useRearmSessionWait } from "../sessions.ts";
 import type { SessionActionProps } from "./session-actions.tsx";
-import { useRefusal } from "./session-actions.tsx";
+import { useRefusal } from "./session-refusal.ts";
 import { type BlockText, useBlockText } from "./text.ts";
 
 type RestartedItem = SessionRestartItem["items"][number];

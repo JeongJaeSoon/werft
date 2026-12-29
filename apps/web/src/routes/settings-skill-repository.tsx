@@ -81,7 +81,6 @@ import {
   checkOfOtherVersion,
   discoveryText,
   issueReasons,
-  noticeFindingText,
   REPOSITORY_WAIT,
   refusedAsRemoved,
   repositoryRefusalText,
@@ -100,6 +99,7 @@ import {
   unanswered,
   updateHeld,
 } from "./skill-repositories-data.ts";
+import { ApprovalFindings } from "./skill-repository-findings.tsx";
 import { RepositoryInstallHelp } from "./skill-repository-install-help.tsx";
 import { RemovalConsequence } from "./skill-repository-removal.tsx";
 import { RepositorySkillsTable } from "./skill-repository-skills-table.tsx";
@@ -2236,33 +2236,6 @@ function ApprovalBaseline({
         </Text>
       ) : null}
     </>
-  );
-}
-
-/** What the automatic check found in what changed, as the manager reads it. */
-function ApprovalFindings({
-  pending,
-}: {
-  readonly pending: SkillRepositoryPendingVersionView;
-}) {
-  const { t } = useI18n();
-  const findings = [...pending.notices, ...pending.warnings];
-  if (findings.length === 0)
-    return (
-      <Text as="span" variant="meta">
-        {t("skills.repos.approval.noFindings")}
-      </Text>
-    );
-  return (
-    <ul className="m-0 flex list-none flex-col gap-[var(--werft-row-line-gap)] p-0">
-      {findings.map((finding, index) => (
-        <li key={`${finding.rule}-${index}`}>
-          <Text as="span" variant="meta" className="wrap-anywhere">
-            {noticeFindingText(t, finding)}
-          </Text>
-        </li>
-      ))}
-    </ul>
   );
 }
 

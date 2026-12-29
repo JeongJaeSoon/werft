@@ -24,12 +24,10 @@ import {
   useArrival,
 } from "./request-row.tsx";
 import { openedTitle, requestTitle } from "./request-words.tsx";
-import {
-  type SessionActionProps,
-  useAnswerRefusal,
-} from "./session-actions.tsx";
+import type { SessionActionProps } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
 import { withoutRepeats } from "./session-chat-lines.ts";
+import { useAnswerRefusal } from "./session-refusal.ts";
 import { useBlockText } from "./text.ts";
 import { instructionOf } from "./turn-words.tsx";
 
