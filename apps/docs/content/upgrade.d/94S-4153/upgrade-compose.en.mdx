@@ -36,5 +36,5 @@ These are removed. Responses no longer have the fields, and a request that sends
 
 - Values you already saved are not deleted. An installation that holds them upgrades as it is, and the new release does not read them.
 - Audit records and receipts are not changed. Records with the old names still read as they were stored in the console, the API and the export. To find every save of agent settings, filter by `create_agent_release` and by `save_agent_settings`.
-- Old environment variables that are safe to ignore, such as `MAX_TURN_SECONDS` and `TRACE_CONTENT_MODE`, are no longer refused. They are not read. Values that would change security, data or cost, such as `SESSION_COST_LIMIT_USD` and `STORAGE_LIMIT_BYTES`, are still refused at startup with a hint on what to do.
+- Migrate no longer warns about old environment variables that are safe to ignore, such as `MAX_TURN_SECONDS` and `TRACE_CONTENT_MODE`. For values that would change security, data or cost, such as `SESSION_COST_LIMIT_USD` and `STORAGE_LIMIT_BYTES`, the migrate log still says they were ignored. Earlier releases already stopped reading all of them, so delete them.
 - You can roll back to `vPREVIOUS`. After a rollback, saves made on this release do not show in the agent's GitHub activity list. They stay in the audit log.
