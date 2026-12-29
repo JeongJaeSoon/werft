@@ -59057,13 +59057,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description What there is to see to; both are empty when nothing is. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "agents_without_manager": [
+                     *         {
+                     *           "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "name": "Support triage"
+                     *         }
+                     *       ],
+                     *       "pending_invites": 2
+                     *     }
+                     */
                     "application/json": components["schemas"]["MemberDeparture"];
                 };
             };
@@ -59146,13 +59157,26 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description The member, who can sign in again. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "member": {
+                     *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *         "email": "ada@example.com",
+                     *         "display_name": "Ada Owner",
+                     *         "role": "owner",
+                     *         "disabled_at": null,
+                     *         "created_at": "2026-10-23T09:00:00Z"
+                     *       },
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                     *     }
+                     */
                     "application/json": components["schemas"]["UnblockMemberResponse"];
                 };
             };
@@ -59254,13 +59278,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description The entry is off the list. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                     *     }
+                     */
                     "application/json": components["schemas"]["ConfirmMemberTokenRevokedResponse"];
                 };
             };

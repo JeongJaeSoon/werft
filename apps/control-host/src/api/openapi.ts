@@ -9186,7 +9186,17 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Signed-in workspace owners (`member.manage`). As it is now: the agents that would have no active manager without the member, and how many invites they sent would be canceled if they were disabled or stopped being an owner. A user who is no member of the workspace answers 404.",
     auth: "session",
-    success: { status: 200, schema: "MemberDeparture" },
+    success: {
+      status: 200,
+      schema: "MemberDeparture",
+      description: "What there is to see to; both are empty when nothing is.",
+      example: {
+        agents_without_manager: [
+          { id: EXAMPLE_AGENT_ID, name: "Support triage" },
+        ],
+        pending_invites: 2,
+      },
+    },
     errors: [401, 403, 404, 503],
   },
   {
@@ -9198,7 +9208,22 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "For a member whose sign-ins Werft blocked because their Slack account was deactivated and the workspace cannot do without them. Personal API keys that ended stay revoked. The same deactivation does not block them again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), not blocked (200, nothing written). Writes an `unblock_member` receipt when a block was lifted (`receipt_id` null otherwise).",
     auth: "session",
-    success: { status: 200, schema: "UnblockMemberResponse" },
+    success: {
+      status: 200,
+      schema: "UnblockMemberResponse",
+      description: "The member, who can sign in again.",
+      example: {
+        member: {
+          user_id: EXAMPLE_USER_ID,
+          email: "ada@example.com",
+          display_name: "Ada Owner",
+          role: "owner",
+          disabled_at: null,
+          created_at: "2026-10-23T09:00:00Z",
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
     errors: [401, 403, 404, 503],
     errorCodes: { 403: ["FORBIDDEN", "SELF_PROTECTED"] },
     idempotent: false,
@@ -9212,7 +9237,12 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Signed-in workspace owners (`member.manage`). Takes an `unconfirmed` entry off a disabled member's `token_revocations`, once somebody cut the connection off at the service itself. Werft asks the service nothing. An entry still `revoking`, or already gone, answers 404. Writes a `confirm_mcp_token_revoked` receipt.",
     auth: "session",
-    success: { status: 200, schema: "ConfirmMemberTokenRevokedResponse" },
+    success: {
+      status: 200,
+      schema: "ConfirmMemberTokenRevokedResponse",
+      description: "The entry is off the list.",
+      example: { receipt_id: EXAMPLE_RECEIPT_ID },
+    },
     errors: [401, 403, 404, 503],
     idempotent: false,
   },
