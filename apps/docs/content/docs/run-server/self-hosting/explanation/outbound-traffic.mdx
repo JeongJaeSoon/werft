@@ -75,7 +75,7 @@ GitHub 도구는 App에 준 권한과 에이전트에 켠 저장소 안에서만
 | 어떤 길 | egress proxy `3129`의 provider 경로(Messages API) | 모델 연결과 같은 길 | 컨테이너 직접: egress proxy `3128`, 허용 주소 필요 | 서버 → egress proxy `3129` → 대상 |
 | 키는 누가 붙이나 | egress proxy가 연결의 키를 붙인다. | egress proxy가 연결의 키를 붙인다. | 붙이지 않는다. | egress proxy가 연결의 키를 붙인다. |
 | 무엇이 기록되나(어디서 보나) | 세션 사용량(`GET /v1/sessions/{id}/usage`), egress proxy 로그 | 모델 연결 호출에 함께 잡힌다. | 접속 기록과 `Egress allowed`·`Egress denied` 줄 | 성과의 `judgment_count`와 `judge_cost_usd` |
-| 기본 켜짐·꺼짐 | 꺼짐. 연결을 등록해야 한다. | Claude 모델이면 켜짐 | 설정은 켜짐. 주소를 허용해야 실제로 나간다. | 꺼짐. 판정 연결을 만들고 골라야 한다. |
+| 기본 켜짐·꺼짐 | 꺼짐. 연결을 등록해야 한다. | Claude 모델이면 켜짐 | 꺼짐. 설정을 켜고 주소를 허용해야 실제로 나간다. | 꺼짐. 판정 연결을 만들고 골라야 한다. |
 | 오너가 끄는 법 | 연결을 끄거나 지운다([모델 연결 구성](/run-server/self-hosting/model-connections)). | 끄는 설정은 없다. 모드는 연결과 모델로 정해진다([권한 모드](/agents/permissions)). | 기본은 꺼짐이다. 켰다면 **설정 > 시스템 설정 > 외부 사이트 접속**의 **웹 검색·웹 읽기** 탭에서 "WebFetch 전에 Anthropic에 도메인 확인하기"를 끈다. | 판정 연결을 고르지 않거나 끈다. |
 
 엔진은 부수 통신(telemetry 등)을 끈 채 뜬다. 모델 요청과 자동 모드 판정 요청에는 대화와 작업 내용이 실린다. 성과 판정 설정 `transcript`가 `recent`이면 판정 요청에도 최근 대화가 실릴 수 있다.
