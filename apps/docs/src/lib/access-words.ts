@@ -111,9 +111,9 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
             "웹 세션이나 DM에서 왔고, 그 세션을 보는 사람이 모두 맡은 에이전트의 안쪽일 때",
           outside: "웹 세션이나 DM에서 왔고, 한 사람이라도 안쪽이 아닐 때",
           account_on:
-            "채널에서 왔고, 맡은 에이전트도 그 채널에 있고 에이전트 계정을 켰을 때",
+            "멤버만 있는 채널에서 왔고, 맡은 에이전트도 그 채널에 있고 에이전트 계정을 켰을 때",
           account_off:
-            "채널에서 왔고, 맡은 에이전트가 그 채널에 없거나 에이전트 계정을 켜지 않았을 때",
+            "채널에서 왔고, 그 채널에 게스트가 있거나, 맡은 에이전트가 없거나, 에이전트 계정을 켜지 않았을 때",
         },
       },
       api_key: {
@@ -282,9 +282,9 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
             "From a web session or DM, and everyone who sees that session is on the receiving agent's side",
           outside: "From a web session or DM, and not everyone is",
           account_on:
-            "From a channel the receiving agent is in too, with its account on there",
+            "From a channel with members only that the receiving agent is in too, with its account on there",
           account_off:
-            "From a channel the receiving agent is not in, or where its account is not on",
+            "From a channel that has a guest, that the receiving agent is not in, or where its account is not on",
         },
       },
       api_key: {
@@ -460,9 +460,9 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
             "Web セッションか DM から来て、そのセッションを見る人が全員、任されたエージェントの内側の人のとき",
           outside: "Web セッションか DM から来て、一人でも内側の人ではないとき",
           account_on:
-            "チャンネルから来て、任されたエージェントもそのチャンネルにいて、アカウントをオンにしているとき",
+            "メンバーだけのチャンネルから来て、任されたエージェントもそのチャンネルにいて、アカウントをオンにしているとき",
           account_off:
-            "チャンネルから来て、任されたエージェントがそのチャンネルにいないか、アカウントをオンにしていないとき",
+            "チャンネルから来て、そこにゲストがいるか、任されたエージェントがいないか、アカウントをオンにしていないとき",
         },
       },
       api_key: {

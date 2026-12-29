@@ -324,6 +324,30 @@ async function session(input: {
   return { id, attemptId, starter: input.starter };
 }
 
+/** The session's next turn, on the run that took the last one or a new one. */
+async function nextTurn(
+  of: Session,
+  sequence: number,
+  asked: Partial<typeof schema.turns.$inferInsert>,
+  attemptId: string = randomUUID(),
+): Promise<Session> {
+  await db
+    .update(schema.turns)
+    .set({ status: "completed" })
+    .where(eq(schema.turns.sessionId, of.id));
+  await db.insert(schema.turns).values({
+    sessionId: of.id,
+    sequence,
+    message: "next",
+    status: "running",
+    attemptId,
+    startedAt: new Date(),
+    textAuthors: [],
+    ...asked,
+  });
+  return { ...of, attemptId };
+}
+
 const web = (scope: SessionShareScope, starter: string) =>
   session({ scope, starter, asked: byPerson(starter) });
 
@@ -494,12 +518,14 @@ async function handedInChannel(
   kind: "public_channel" | "private_channel",
   account: boolean | "not in it",
   starter = people.outside,
+  guest = false,
 ) {
   // The other agent's own switch says the opposite: it is not the one asked.
-  const at = await channel(kind, {
-    agentId: giver.agentId,
-    agentAccount: account !== true,
-  });
+  const at = await channel(
+    kind,
+    { agentId: giver.agentId, agentAccount: account !== true },
+    guest,
+  );
   if (account !== "not in it") {
     await db.insert(schema.surfaceBindings).values({
       id: randomUUID(),
@@ -613,6 +639,10 @@ const SCENES: Record<string, Record<string, () => Promise<Session>>> = {
   "handed.account_off": {
     "from a public channel": () => handedInChannel("public_channel", false),
     "from a private channel": () => handedInChannel("private_channel", false),
+    "from a public channel a guest is in, though its account is on": () =>
+      handedInChannel("public_channel", true, people.inside, true),
+    "from a private channel a guest is in, though its account is on": () =>
+      handedInChannel("private_channel", true, people.inside, true),
     "from a public channel it is not in": () =>
       handedInChannel("public_channel", "not in it", people.inside),
     "from a private channel it is not in": () =>
@@ -852,6 +882,14 @@ test("the agent's account is not used once someone outside spoke, though someone
       .set(byPerson(people.outside))
       .where(eq(schema.turns.sessionId, made.id));
     expect(await connectionsOf(made)).toEqual(["workspace"]);
+    const again = byPerson(people.inside);
+    const sameRun = await nextTurn(made, 2, again, made.attemptId);
+    expect(await connectionsOf(sameRun)).toEqual(["workspace"]);
+    const newRun = await nextTurn(made, 3, again);
+    expect((await connectionsOf(newRun)).slice(-2)).toEqual([
+      "agent",
+      "workspace",
+    ]);
   }
 });
 
@@ -916,7 +954,7 @@ test("no guest and no one of another organization calls an agent in Slack, even 
   expect(await calls("external")).toBe("external_user");
 });
 
-test("what a guest or someone of another organization wrote, in what a member asks, keeps every connection from it", async () => {
+test("what a guest or someone of another organization wrote, in what a member asks, keeps every connection from that run and from what the agent carries on by itself, until a member asks again", async () => {
   for (const standing of ["guest", "external"] as const) {
     const made = await inPublic(
       { externalShared: true, sharedTools: true },
@@ -929,6 +967,17 @@ test("what a guest or someone of another organization wrote, in what a member as
       },
     );
     expect(await connectionsOf(made)).toEqual([]);
+    const member = byMember(people.outside);
+    const sameRun = await nextTurn(made, 2, member, made.attemptId);
+    expect(await connectionsOf(sameRun)).toEqual([]);
+    const byItself = await nextTurn(made, 3, {
+      requesterKind: "agent",
+      requesterId: agentId,
+      requesterAuth: null,
+    });
+    expect(await connectionsOf(byItself)).toEqual([]);
+    const askedAgain = await nextTurn(made, 4, member);
+    expect(await connectionsOf(askedAgain)).toEqual(["workspace"]);
   }
 });
 
