@@ -110,6 +110,7 @@ import {
   slackUnavailableSaid,
 } from "./slack-prompt-said.ts";
 import {
+  CARD_ACTIONS,
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
   slackQuestionAnswers,
@@ -231,16 +232,6 @@ export type SlackInteractionDeps = WorkPressDeps & {
 
 const OK: SlackInteractionResponse = { ok: true };
 const CLEAR: SlackInteractionResponse = { response_action: "clear" };
-// The buttons of a request's card, each judged against the card pressed.
-const CARD_ACTIONS: ReadonlySet<string> = new Set([
-  SLACK_INTERACTION_ACTIONS.permissionAllow,
-  SLACK_INTERACTION_ACTIONS.permissionAllowSession,
-  SLACK_INTERACTION_ACTIONS.permissionAllowChoice,
-  SLACK_INTERACTION_ACTIONS.permissionDeny,
-  SLACK_INTERACTION_ACTIONS.questionOption,
-  SLACK_INTERACTION_ACTIONS.pushApprove,
-  SLACK_INTERACTION_ACTIONS.pushReject,
-]);
 
 const REQUEST_GONE_CODES = new Set([
   "REQUEST_EXPIRED",

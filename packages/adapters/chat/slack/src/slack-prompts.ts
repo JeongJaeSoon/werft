@@ -417,6 +417,17 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
   },
 };
 
+// The buttons of a request's card, each judged against the card pressed.
+export const CARD_ACTIONS: ReadonlySet<string> = new Set([
+  SLACK_INTERACTION_ACTIONS.permissionAllow,
+  SLACK_INTERACTION_ACTIONS.permissionAllowSession,
+  SLACK_INTERACTION_ACTIONS.permissionAllowChoice,
+  SLACK_INTERACTION_ACTIONS.permissionDeny,
+  SLACK_INTERACTION_ACTIONS.questionOption,
+  SLACK_INTERACTION_ACTIONS.pushApprove,
+  SLACK_INTERACTION_ACTIONS.pushReject,
+]);
+
 // Slack's limits on the fields used here.
 const PLAIN_TEXT_MAX = 3000;
 export const BUTTON_TEXT_MAX = 75;
