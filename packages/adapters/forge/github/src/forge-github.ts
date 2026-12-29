@@ -583,9 +583,8 @@ export function createGitHubConnection(
             ),
           );
           const polled = mergeAsyncOf(result.data);
-          if (polled === null) {
+          if (polled === null)
             throw new GitHubCallError(MERGE_RESULT_READ, null, null);
-          }
           if (polled.status !== "pending") {
             return joined && polled.status === "merged"
               ? { ...mergedOf(polled), already: true }
