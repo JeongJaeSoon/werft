@@ -872,8 +872,7 @@ export async function runRoutinePass(
     // Updated, or taken up by someone, since the run opened.
     if (updates === null) {
       await leaveLine();
-      await skip(run, "unchanged");
-      return closeNotice(run.id, routineRunOutcome("skipped"));
+      return skip(run, "unchanged");
     }
     const notice = await deps.notice(open, place);
     if (notice === "pending") return;
