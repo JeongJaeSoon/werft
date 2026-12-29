@@ -227,7 +227,7 @@ const policy = (
       relationTo: async (_workspaceId, _agentId, userId) =>
         (over.managers ?? [MANAGER]).includes(userId)
           ? "manager"
-          : [TEAMMATE, ADDED].includes(userId)
+          : userId === TEAMMATE || userId === ADDED
             ? "team_member"
             : null,
     },
