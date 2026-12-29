@@ -299,7 +299,7 @@ describe("the line of handed-on work as Slack draws it", () => {
           }),
         ),
       );
-      expect(new Set(told).size).toBe(4);
+      expect(new Set(told).size).toBe(HANDOFF_BUDGET_ENDS.size);
       expect(told.filter((text) => /\$|USD/.test(text))).toEqual([]);
     },
   );
