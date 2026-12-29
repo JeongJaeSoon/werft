@@ -154,9 +154,9 @@ export async function askProviderLineFor(
  * A one-call conversation call in the line, in its grade
  * (providerCallGradeOf), as one row of its key, so its caller's next
  * attempt finds the place the first stood in. A call of no class stands in
- * no line, unless it checks a session's answer. One no
- * wait lets through goes as it always went: its caller waits out the
- * provider's 429s and drops no judgment for it.
+ * no line, unless it checks a session's answer. One no wait lets through goes
+ * as it always went: its caller waits out the provider's 429s and drops no
+ * judgment for it.
  */
 async function conversationCallAsks(
   db: Database,

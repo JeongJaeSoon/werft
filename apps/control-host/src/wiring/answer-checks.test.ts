@@ -1,18 +1,18 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { ANSWER_CHECKED_WORKSPACE_IDS } from "@werft-ai/platform";
-import { startAnswerChecks } from "./answer-checks.ts";
+import { wireAnswerChecks } from "./answer-checks.ts";
 
-const start = (workspaceIds: readonly string[], egressUrl: string | null) =>
-  startAnswerChecks({ workspaceIds, egressUrl } as Parameters<
-    typeof startAnswerChecks
-  >[0]);
+const EGRESS_URL = "http://egress.invalid:3129";
 
-test("a new installation starts no answer checks, nor does a control host that reaches no provider", async () => {
-  const egressUrl = "http://egress.invalid:3129";
-  expect(start(ANSWER_CHECKED_WORKSPACE_IDS, egressUrl)).toBeNull();
-  expect(start([randomUUID()], null)).toBeNull();
-  const started = start([randomUUID()], egressUrl);
-  expect(started).not.toBeNull();
-  await started?.stop();
+const loops = (egressUrl: string | null, workspaceIds?: string[]) =>
+  wireAnswerChecks({ egressUrl, workspaceIds } as Parameters<
+    typeof wireAnswerChecks
+  >[0]).loops;
+
+test("a new installation checks no answer, nor does a control host that reaches no provider", async () => {
+  expect(loops(EGRESS_URL)).toEqual([]);
+  expect(loops(null, [randomUUID()])).toEqual([]);
+  const started = loops(EGRESS_URL, [randomUUID()]);
+  expect(started.map(({ name }) => name)).toEqual(["answer-checks"]);
+  await Promise.all(started.map(({ close }) => close()));
 });

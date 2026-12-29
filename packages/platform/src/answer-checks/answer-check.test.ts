@@ -14,11 +14,7 @@ import type {
   ConversationCallRequest,
   ConversationCallResult,
 } from "../conversations/conversation-call-executor.ts";
-import {
-  ANSWER_CHECK_SYSTEM,
-  ANSWER_CHECKED_WORKSPACE_IDS,
-  createAnswerCheckPass,
-} from "./answer-check.ts";
+import { ANSWER_CHECK_SYSTEM, createAnswerCheckPass } from "./answer-check.ts";
 import type { AnswerCheckResult, AnsweredTurn } from "./answer-check-store.ts";
 
 const ASKED = "Fix the refund rounding and add a changelog entry.";
@@ -101,10 +97,6 @@ async function checked(turn: AnsweredTurn, replies: Reply[]) {
   await pass.run(() => false);
   return { finished, asked, material: asked[0]?.messages[0]?.content ?? "" };
 }
-
-test("no installation checks answers as built", () => {
-  expect(ANSWER_CHECKED_WORKSPACE_IDS).toEqual([]);
-});
 
 describe("what a check records", () => {
   test("each kind, with the quote and the tool calls that show it", async () => {

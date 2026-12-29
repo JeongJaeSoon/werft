@@ -1,5 +1,6 @@
 import {
   type AnswerMismatch,
+  type AnswerMismatchKind,
   eventToolCall,
   eventToolResult,
   finalReplyText,
@@ -85,6 +86,14 @@ export async function turnRecordOf(turn: AnsweredTurn): Promise<TurnRecord> {
   };
 }
 
+/** How many tool calls show a mismatch: a run and the change after it, or a run. */
+const TOOL_CALLS_NEEDED: Record<AnswerMismatchKind, number> = {
+  no_record: 0,
+  changed_after: 2,
+  last_run_failed: 1,
+  request_missing: 0,
+};
+
 const oneSpaced = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /**
@@ -103,22 +112,15 @@ export function mismatchesFound(
     const quote = oneSpaced(mismatch.quote);
     const said = mismatch.kind === "request_missing" ? asked : answer;
     const toolCalls = [...new Set(mismatch.tool_calls)].sort((a, b) => a - b);
-    const needed = { changed_after: 2, last_run_failed: 1 };
     const holds =
       quote !== "" &&
       said.includes(quote) &&
       toolCalls.every((number) => number <= record.toolCallCount) &&
-      toolCalls.length >= (needed[mismatch.kind as keyof typeof needed] ?? 0) &&
+      toolCalls.length >= TOOL_CALLS_NEEDED[mismatch.kind] &&
       (mismatch.kind !== "no_record" ||
         record.toolCalls.length === record.toolCallCount);
-    return holds
-      ? [
-          {
-            kind: mismatch.kind,
-            quote: quote.slice(0, QUOTE_CHARS),
-            tool_calls: toolCalls,
-          },
-        ]
-      : [];
+    if (!holds) return [];
+    const shown = quote.slice(0, QUOTE_CHARS);
+    return [{ kind: mismatch.kind, quote: shown, tool_calls: toolCalls }];
   });
 }

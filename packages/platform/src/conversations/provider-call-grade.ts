@@ -30,10 +30,10 @@ export type ProviderCallGradeMaterial =
  * turn, a turn the agent took up from posts nobody addressed to it, one that
  * woke on a schedule nobody waits on, a session call between an attempt's
  * turns (the engine answering on its own, nobody waiting on it), and the
- * judgment, summary and answer check calls. What cannot be told is first, so a person is
- * never put behind for it: a session call before its attempt's first turn
- * ended among them. It sits here, not in limits, since limits knows no
- * caller.
+ * judgment, summary and answer check calls. What cannot be told is first, so
+ * a person is never put behind for it: a session call before its attempt's
+ * first turn ended among them. It sits here, not in limits, since limits
+ * knows no caller.
  */
 export function providerCallGrade(
   material: ProviderCallGradeMaterial,

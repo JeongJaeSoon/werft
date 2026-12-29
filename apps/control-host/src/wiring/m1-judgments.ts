@@ -216,7 +216,21 @@ export const activeM1Release =
     );
   };
 
-export function wireM1JudgmentRunner(deps: Deps) {
+/**
+ * Starts M1, which judges unmentioned Slack posts, and answers what to close
+ * at a stop. Without an egress URL nothing starts, and the posts wait for the
+ * disk's floor.
+ */
+export function startM1Judgments(
+  deps: Omit<Deps, "egressUrl"> & { egressUrl: string | null },
+) {
+  const { egressUrl } = deps;
+  if (egressUrl === null) return [];
+  const runner = wireM1JudgmentRunner({ ...deps, egressUrl }).start();
+  return [{ name: "m1-judgments", close: () => runner.stop() }];
+}
+
+function wireM1JudgmentRunner(deps: Deps) {
   const store = createPostgresM1JudgmentStore(deps.db);
   const executor = wireConversationCallExecutor(deps);
   const gate = (subject: Parameters<typeof store.gateOpen>[0]) =>

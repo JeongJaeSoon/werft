@@ -1,12 +1,15 @@
-import type { Database } from "@werft-ai/db";
+import { createPostgresAnswerCheckStore, type Database } from "@werft-ai/db";
 import {
   type AgentStore,
-  type AnswerCheckStore,
+  ANSWER_CHECKED_WORKSPACE_IDS,
+  type AuthorizationPolicy,
   createAnswerCheckPass,
-  type Polling,
+  createAnswerCheckService,
   type SessionCatalog,
   startPolling,
 } from "@werft-ai/platform";
+import type { ApiRouter } from "../api/app.ts";
+import { registerAnswerCheckRoutes } from "../api/routes/sessions/answer-checks.ts";
 import { wireConversationCallExecutor } from "./conversation-calls.ts";
 import { activeM1Release } from "./m1-judgments.ts";
 import type { Param } from "./slack-shared.ts";
@@ -15,30 +18,43 @@ import type { Param } from "./slack-shared.ts";
 const LOOK_MS = 30_000;
 
 /**
- * Starts checking the answers of `workspaceIds`. Null when there is nothing
- * to start: no workspace is named, or the control host reaches no provider.
+ * The answer checks: the route that reads them, and the loop that makes them.
+ * There is no loop when no workspace is named, or when the control host
+ * reaches no provider.
  */
-export function startAnswerChecks(deps: {
+export function wireAnswerChecks(deps: {
   db: Database;
-  store: AnswerCheckStore;
+  authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
   egressUrl: string | null;
-  workspaceIds: readonly string[];
   logger: Param<typeof wireConversationCallExecutor>["logger"];
-}): Polling | null {
-  const { egressUrl, workspaceIds } = deps;
-  if (workspaceIds.length === 0 || egressUrl === null) return null;
+  workspaceIds?: readonly string[];
+}) {
+  const { egressUrl, workspaceIds = ANSWER_CHECKED_WORKSPACE_IDS } = deps;
+  const store = createPostgresAnswerCheckStore(deps.db);
+  const routes = (router: ApiRouter) =>
+    registerAnswerCheckRoutes(
+      router,
+      createAnswerCheckService({ authorization: deps.authorization, store }),
+    );
+  if (workspaceIds.length === 0 || egressUrl === null) {
+    return { routes, loops: [] };
+  }
   const pass = createAnswerCheckPass({
-    store: deps.store,
+    store,
     workspaceIds,
     release: activeM1Release(deps),
     executor: wireConversationCallExecutor({ ...deps, egressUrl }),
     logger: deps.logger,
   });
-  return startPolling(LOOK_MS, pass.run, (error) =>
+  const checks = startPolling(LOOK_MS, pass.run, (error) =>
     deps.logger.warn("Answers not looked through", {
       error: error instanceof Error ? error.name : "error",
     }),
   );
+  return {
+    routes,
+    loops: [{ name: "answer-checks", close: () => checks.stop() }],
+  };
 }

@@ -10,7 +10,6 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
-  createPostgresAnswerCheckStore,
   createPostgresAuditRetention,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
@@ -90,7 +89,6 @@ import {
   sanitizeText,
 } from "@werft-ai/observability";
 import {
-  ANSWER_CHECKED_WORKSPACE_IDS,
   type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
   conversationCallGates,
@@ -101,7 +99,6 @@ import {
   createAgentPullRequestService,
   createAgentService,
   createAgentUsageService,
-  createAnswerCheckService,
   createApiKeyService,
   createCatalogRegistry,
   createConversationRuntimeTurns,
@@ -149,7 +146,7 @@ import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
-import { startAnswerChecks } from "../wiring/answer-checks.ts";
+import { wireAnswerChecks } from "../wiring/answer-checks.ts";
 import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
@@ -174,7 +171,7 @@ import {
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
-import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
+import { startM1Judgments } from "../wiring/m1-judgments.ts";
 import { registerFileRoutes } from "../wiring/message-files.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
@@ -413,7 +410,6 @@ import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
-import { registerAnswerCheckRoutes } from "./routes/sessions/answer-checks.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import {
@@ -1520,13 +1516,13 @@ const handoffs = wireHandoffs(db, {
   logger,
 });
 const handoffPass = handoffs.pass.start();
-const judgeEgressUrl = sessionTitleEgressUrlFromEnv(process.env);
+const egressUrl = sessionTitleEgressUrlFromEnv(process.env);
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievements = wireAchievementJudge(db, {
   outputs: checkpoints.outputs,
   logger,
   connections: judgeConnections,
-  egressUrl: judgeEgressUrl,
+  egressUrl,
 });
 const achievementJudge = achievements.judge.start();
 // What starts a task proposal, for a reply M1 read so and for a press.
@@ -1547,26 +1543,15 @@ const conversationRuntime = runtimeCanEnroll();
 const conversationTurnNotifier = conversationRuntime
   ? startConversationTurnNotifier(databaseUrl, db, logger)
   : undefined;
-const judging = { db, agents: agentStore, catalog, logger };
-// M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
-const m1Judgments =
-  judgeEgressUrl === null
-    ? undefined
-    : wireM1JudgmentRunner({
-        ...judging,
-        secretKey,
-        egressUrl: judgeEgressUrl,
-        proposals: proposalStarts,
-        wakeup: conversationTurnNotifier,
-      }).start();
-startStarterQuestions({ ...judging, egressUrl: judgeEgressUrl, slackApps });
-const answerCheckStore = createPostgresAnswerCheckStore(db);
-const answerChecks = startAnswerChecks({
+const judging = { db, agents: agentStore, catalog, logger, egressUrl };
+const m1Judgments = startM1Judgments({
   ...judging,
-  store: answerCheckStore,
-  egressUrl: judgeEgressUrl,
-  workspaceIds: ANSWER_CHECKED_WORKSPACE_IDS,
+  secretKey,
+  proposals: proposalStarts,
+  wakeup: conversationTurnNotifier,
 });
+startStarterQuestions({ ...judging, slackApps });
+const answerChecks = wireAnswerChecks({ ...judging, authorization });
 const interrupts = createInterruptService({
   authorization,
   store: createPostgresTurnInterrupts(db, { logger }),
@@ -2149,10 +2134,7 @@ const app = createApiApp({
         judgeConnections,
       }),
     );
-    registerAnswerCheckRoutes(
-      router,
-      createAnswerCheckService({ authorization, store: answerCheckStore }),
-    );
+    answerChecks.routes(router);
     registerPendingRoutes(router, pendingRequests);
     registerPullRequestRoutes(
       router,
@@ -2353,10 +2335,8 @@ onStopSignals(
         ...slackFiles.loops,
         { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
-        { name: "answer-checks", close: async () => answerChecks?.stop() },
-        ...(m1Judgments === undefined
-          ? []
-          : [{ name: "m1-judgments", close: () => m1Judgments.stop() }]),
+        ...answerChecks.loops,
+        ...m1Judgments,
         { name: "console-notifier", close: () => stream.close() },
         { name: "event-listener", close: () => notifier.close() },
         ...(conversationTurnNotifier === undefined
