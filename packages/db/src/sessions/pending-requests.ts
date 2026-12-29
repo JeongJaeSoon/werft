@@ -61,6 +61,7 @@ import {
   UUID,
 } from "../control-shared.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
+import { oneRead, readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
@@ -729,6 +730,49 @@ const ownedRequest = (ownerId: string, sessionId: string, requestId: string) =>
     eq(sessions.ownerId, ownerId),
   );
 
+const confirmOf = readEach(
+  async (
+    db,
+    asked: [ownerId: string, sessionId: string, requestId: string][],
+  ): Promise<ReturnType<typeof mcpConfirmOf>[]> => {
+    const rows = await db
+      .select({
+        ownerId: sessions.ownerId,
+        sessionId: pendingRequests.sessionId,
+        requestId: pendingRequests.requestId,
+        payload: pendingRequests.payload,
+      })
+      .from(pendingRequests)
+      .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+      .where(
+        and(
+          inArray(
+            pendingRequests.requestId,
+            asked.map(([, , requestId]) => requestId),
+          ),
+          inArray(
+            pendingRequests.sessionId,
+            asked.map(([, sessionId]) => sessionId),
+          ),
+          inArray(
+            sessions.ownerId,
+            asked.map(([ownerId]) => ownerId),
+          ),
+        ),
+      );
+    return asked.map(([ownerId, sessionId, requestId]) =>
+      mcpConfirmOf(
+        rows.find(
+          (row) =>
+            row.requestId === requestId &&
+            row.sessionId === sessionId.toLowerCase() &&
+            row.ownerId === ownerId,
+        )?.payload ?? null,
+      ),
+    );
+  },
+);
+
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
   | "servedTitle"
@@ -765,6 +809,14 @@ export function createPostgresPendingRequests(
   }
   const readable = (sessionId: string) =>
     readableRequests(db, sources.withheldTurns, sessionId);
+  const confirms = (
+    from: Database,
+  ): Pick<PendingRequestStore, "confirmOf"> => ({
+    confirmOf: async (ownerId, sessionId, requestId) =>
+      UUID.test(sessionId)
+        ? confirmOf(from, ownerId, sessionId, requestId)
+        : undefined,
+  });
   return {
     async requestOutcome(ownerId, sessionId, requestId) {
       const [row] = await db
@@ -797,16 +849,8 @@ export function createPostgresPendingRequests(
       };
     },
 
-    async confirmOf(ownerId, sessionId, requestId) {
-      if (!UUID.test(sessionId)) return undefined;
-      const [row] = await db
-        .select({ payload: pendingRequests.payload })
-        .from(pendingRequests)
-        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-        .where(ownedRequest(ownerId, sessionId, requestId))
-        .limit(1);
-      return mcpConfirmOf(row?.payload ?? null);
-    },
+    ...confirms(db),
+    forOneRead: () => confirms(oneRead(db)),
 
     async displayOf(ownerId, sessionId, requestId) {
       if (!UUID.test(sessionId)) return null;
@@ -942,12 +986,14 @@ export function createPostgresPendingRequests(
           takesAnswers(),
         ),
       );
-      return Promise.all(rows.map((row) => listedRequest(db, row)));
+      const one = oneRead(db);
+      return Promise.all(rows.map((row) => listedRequest(one, row)));
     },
 
     async listStopCancelled(ownerId, sessionId) {
       // One read per reason, so each item says which stop cancelled it.
       const listed = [];
+      const one = oneRead(db);
       const shown = await readable(sessionId);
       for (const reason of REQUEST_STOP_REASONS) {
         if (reason === REQUEST_CANCELLED_BY_DENIAL) continue;
@@ -961,12 +1007,14 @@ export function createPostgresPendingRequests(
             shown,
           ),
         );
-        for (const row of rows) {
-          listed.push({
-            ...(await listedRequest(db, row)),
-            closed_reason: reason,
-          });
-        }
+        listed.push(
+          ...(await Promise.all(
+            rows.map(async (row) => ({
+              ...(await listedRequest(one, row)),
+              closed_reason: reason,
+            })),
+          )),
+        );
       }
       return listed.sort((a, b) => a.created_at.localeCompare(b.created_at));
     },
@@ -985,10 +1033,11 @@ export function createPostgresPendingRequests(
         DECIDED_LAST_FIRST,
       );
       const deciders = await decidersOf(db, rows);
+      const one = oneRead(db);
       return Promise.all(
         rows.reverse().map(
           async (row): Promise<SettledRequest> => ({
-            request: await listedRequest(db, row),
+            request: await listedRequest(one, row),
             ...settledAs(row),
             decided_by: deciders(row),
           }),
@@ -1015,6 +1064,7 @@ export function createPostgresPendingRequests(
         viewer,
         rows.map((row) => row.agentId),
       );
+      const one = oneRead(db);
       return Promise.all(
         rows.map(async (row) => {
           const agentHidden = row.agentId !== null && !named.has(row.agentId);
@@ -1023,7 +1073,7 @@ export function createPostgresPendingRequests(
             sessionTitle: row.sessionTitle,
             agentName: agentHidden ? null : row.agentName,
             agentHidden,
-            request: await listedRequest(db, row),
+            request: await listedRequest(one, row),
           };
         }),
       );

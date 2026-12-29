@@ -11,10 +11,10 @@ import {
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
-  type AuthorizationPolicy,
   type Caller,
   deciderKeyOf,
   NOT_FOUND,
+  type ReadingPolicy,
   requireAllowed,
   requirePermitted,
   SessionServiceError,
@@ -48,6 +48,11 @@ const STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_DENIAL]: "The denial of another request beside it",
 };
 
+type Reads = {
+  authorization: ReadingPolicy;
+  store: Pick<PendingRequestStore, "confirmOf">;
+};
+
 /** How a request a late answer found decided was, for the refusal's reason. */
 function decidedReason(found: PendingRequestOutcome | null) {
   if (found?.state !== "answered") return null;
@@ -61,7 +66,7 @@ function decidedReason(found: PendingRequestOutcome | null) {
 // Kept apart from the session service so the answer path owns its own
 // error vocabulary.
 export function createPendingRequestService(deps: {
-  authorization: AuthorizationPolicy;
+  authorization: ReadingPolicy;
   store: PendingRequestStore;
   /** The caller's stopped waits, listed beside what they may answer. */
   stoppedWaits?: { list(caller: Caller): Promise<StoppedWaitItem[]> };
@@ -69,12 +74,16 @@ export function createPendingRequestService(deps: {
   endingNotices?: { list(caller: Caller): Promise<EndingNoticeItem[]> };
 }) {
   const { authorization, store, stoppedWaits, endingNotices } = deps;
-  const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
-    mayAnswerRequest(authorization, actor, sessionId, requestId);
+  /** What a list judges its requests through, made for it and dropped with it. */
+  const forOneRead = (): Reads => ({
+    authorization: authorization.forOneRead?.() ?? authorization,
+    store: store.forOneRead?.() ?? store,
+  });
   // As `actor` is offered it: an allow for the whole session is more to give
   // than this one call, so whoever may not give it is not told of it. A
   // server's lasting options stay, marked as not theirs to give.
   const offeredTo = async (
+    { authorization, store }: Reads,
     actor: Caller,
     sessionId: string,
     request: PendingRequest,
@@ -122,14 +131,18 @@ export function createPendingRequestService(deps: {
       // The session's rule stays for clients that read only the list's
       // flag; each request is judged as its answer is, by where its turn was
       // asked, so it can say no where the list says yes.
-      const answerable = await mayAnswer(actor, sessionId);
+      const reads = forOneRead();
+      const mayAnswer = (requestId?: string) =>
+        mayAnswerRequest(reads.authorization, actor, sessionId, requestId);
+      const answerable = await mayAnswer();
       const offered = await Promise.all(
         items.map(async (request) =>
           offeredTo(
+            reads,
             actor,
             sessionId,
             request,
-            await mayAnswer(actor, sessionId, request.request_id),
+            await mayAnswer(request.request_id),
           ),
         ),
       );
@@ -153,6 +166,7 @@ export function createPendingRequestService(deps: {
                 settled.map(async (item) => ({
                   ...item,
                   request: await offeredTo(
+                    reads,
                     actor,
                     sessionId,
                     item.request,
@@ -211,9 +225,15 @@ export function createPendingRequestService(deps: {
               );
       const looked = listed.slice(0, ANSWERABLE_PENDING_REQUESTS_MAX);
       // What is drawn is judged again as its answer would be.
+      const reads = forOneRead();
       const each = await Promise.all(
         looked.map((item) =>
-          mayAnswer(actor, item.sessionId, item.request.request_id),
+          mayAnswerRequest(
+            reads.authorization,
+            actor,
+            item.sessionId,
+            item.request.request_id,
+          ),
         ),
       );
       return {
@@ -226,6 +246,7 @@ export function createPendingRequestService(deps: {
               agent_name: item.agentName,
               ...(item.agentHidden ? { agent_hidden: true as const } : {}),
               request: await offeredTo(
+                reads,
                 actor,
                 item.sessionId,
                 item.request,
