@@ -163,7 +163,7 @@ export function RestartLine({
       aria-describedby={saidId}
       className="flex min-w-0 flex-col gap-2 rounded-sm break-keep focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
     >
-      <p className="m-0 flex items-center gap-3 text-control before:flex-1 before:border-t after:flex-1 after:border-t">
+      <p className="m-0 flex items-center gap-3 text-caption text-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t">
         <span className="min-w-0 text-center [overflow-wrap:anywhere]">
           {t("session.restart.here")}
           {who ? ` · ${who}` : ""} ·{" "}

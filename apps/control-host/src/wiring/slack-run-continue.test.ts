@@ -170,13 +170,24 @@ const continuedBy = async () =>
     )
   ).rows[0]?.by;
 
+/** What the run's line says once over, and whom that may mention. */
+const lineSays = async () =>
+  (
+    await client.query(
+      `SELECT body ->> 'over' AS over, body -> 'mention_user_ids' AS mention
+       FROM slack_outbox WHERE dedupe_key = $1`,
+      [routineContinueKey(runId)],
+    )
+  ).rows[0];
+
 const userOf = (subject: LinkedSubject) =>
   (subject as unknown as { userId: string }).userId;
 
 test("the run's session is asked in the presser's name to go on, with the run's own line apart from it as material", async () => {
-  expect(await press()).toMatchObject({
-    result: "continued",
-    body: { text: "실행하지 않은 작업: 볼륨 3개 삭제" },
+  expect(await press()).toEqual({ result: "continued" });
+  expect(await lineSays()).toEqual({
+    over: "<@U1> 님이 이어서 시킴",
+    mention: ["U1"],
   });
   expect(asked).toEqual([
     {
@@ -204,8 +215,9 @@ test("the run's session is asked in the presser's name to go on, with the run's 
 test("someone else's press after it asks nothing", async () => {
   await press();
   presser = linked(await person());
-  expect(await press()).toEqual({ result: "taken" });
+  expect(await press({ slackUserId: "U2" })).toEqual({ result: "taken" });
   expect(asked).toHaveLength(1);
+  expect(await lineSays()).toMatchObject({ mention: ["U1"] });
 });
 
 test("[보안] a person who may not give this agent work, or with no linked account, continues nothing", async () => {
@@ -268,6 +280,7 @@ test("a session that does not take it leaves the run to be continued, and says w
     refuses = new SessionServiceError(code, "no");
     expect(await press()).toEqual({ result });
     expect(await continuedBy()).toBeNull();
+    expect(await lineSays()).toEqual({ over: null, mention: null });
   }
   // No answer says nothing of whether the session has it: no one else asks.
   refuses = new Error("connection lost");

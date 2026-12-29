@@ -22,9 +22,11 @@ import {
 import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  leaveRoutineContinue,
   pausedReasonOf,
   routineDigestHandled,
   type StoredPause,
+  takeRoutineContinue,
 } from "../routines/index.ts";
 import { unansweredInRun } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -393,3 +395,37 @@ export async function routineContinueLine(
         body: row.body,
       };
 }
+
+/**
+ * Takes the run's continuation (`takeRoutineContinue`) and has its line say
+ * so: `over`, which may mention the presser.
+ */
+export const askRoutineContinue = (
+  db: Database,
+  runId: string,
+  by: { userId: string; slackUserId: string; over: string },
+): Promise<boolean> =>
+  db.transaction(async (tx) => {
+    if (!(await takeRoutineContinue(tx, runId, by.userId))) return false;
+    const said: Partial<SurfaceOutboxBody> = {
+      over: by.over,
+      mention_user_ids: [by.slackUserId],
+    };
+    await tx.execute(sql`
+      UPDATE slack_outbox SET body = body || ${JSON.stringify(said)}::jsonb
+      WHERE dedupe_key = ${routineContinueKey(runId)}`);
+    return true;
+  });
+
+/** Gives back what the person took: the session took no message of theirs. */
+export const unaskRoutineContinue = (
+  db: Database,
+  runId: string,
+  userId: string,
+): Promise<void> =>
+  db.transaction(async (tx) => {
+    await leaveRoutineContinue(tx, runId, userId);
+    await tx.execute(sql`
+      UPDATE slack_outbox SET body = body - 'over' - 'mention_user_ids'
+      WHERE dedupe_key = ${routineContinueKey(runId)}`);
+  });

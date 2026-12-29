@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SlackBlockActionsPayload } from "@werft-ai/contracts";
-import type { SurfaceOutboxClaim } from "@werft-ai/platform";
+import type { SurfaceCardClaim, SurfaceOutboxClaim } from "@werft-ai/platform";
+import { slackNoticeNow } from "./slack-notice-over.ts";
 import { slackOutboxPresentation } from "./slack-outbox-render.ts";
 import type { PressHost } from "./slack-press-host.ts";
 import {
@@ -43,7 +44,7 @@ async function pressed(
   const seen = {
     asked: [] as RunContinuePress[],
     told: [] as unknown[],
-    edits: [] as { ts: string; text: string; blocks: unknown[] }[],
+    settled: [] as string[],
     failed: 0,
     results: [] as string[],
   };
@@ -58,8 +59,8 @@ async function pressed(
     tell: async (_pressed: unknown, text: unknown, url?: string) => {
       seen.told.push(url === undefined ? text : [text, url]);
     },
-    edit: async (_token: string, message: (typeof seen.edits)[number]) => {
-      seen.edits.push(message);
+    settle: async (_pressed: unknown, ts: string) => {
+      seen.settled.push(ts);
     },
     failed: () => {
       seen.failed += 1;
@@ -110,7 +111,7 @@ describe("the line about work a run left undone", () => {
   });
 
   test("once pressed says who asked where its button was", async () => {
-    const seen = await pressed({ result: "continued", body: { ...BODY } });
+    const seen = await pressed({ result: "continued" });
     expect(seen.asked).toEqual([
       {
         agentId: "agent-1",
@@ -125,8 +126,21 @@ describe("the line about work a run left undone", () => {
         runId: RUN,
       },
     ]);
-    expect(seen.edits).toHaveLength(1);
-    const drawn = JSON.stringify(seen.edits[0]?.blocks);
+    expect(seen.settled).toEqual(["2.0"]);
+    const now = await slackNoticeNow(
+      {
+        kind: "routine_notice",
+        channelId: "C1",
+        body: {
+          ...BODY,
+          over: "<@U1> 님이 이어서 시킴",
+          mention_user_ids: ["U1"],
+        },
+      } as unknown as SurfaceCardClaim,
+      BODY.tells,
+      { standing: "went_on", forNow: true },
+    );
+    const drawn = JSON.stringify(now);
     expect(drawn).toContain(BODY.text);
     expect(drawn).toContain("<@U1> 님이 이어서 시킴");
     expect(drawn).not.toContain('"actions"');
@@ -136,8 +150,8 @@ describe("the line about work a run left undone", () => {
 
   test("a press that starts nothing tells the presser alone why, and leaves the button", async () => {
     const said = async (came: RunContinueResult | Error) => {
-      const { edits, told } = await pressed(came);
-      expect(edits).toEqual([]);
+      const { settled, told } = await pressed(came);
+      expect(settled).toEqual([]);
       return told;
     };
     const told = (text: string) => ({ tells: "routine.not_continued", text });

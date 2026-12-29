@@ -606,7 +606,7 @@ export const sessionSummarySchema = z.object({
     .nullable()
     .default(null)
     .meta({
-      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.`,
+      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.`,
     }),
   title_deleted_at: timestampSchema.nullable().default(null).meta({
     description:

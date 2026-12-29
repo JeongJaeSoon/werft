@@ -20,6 +20,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
+import type { StandingMark, SurfaceCardStanding } from "../standing-notices.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type {
   SurfaceOwnerPrompt,
@@ -423,6 +424,8 @@ export type SurfaceOutboxBody = {
   from?: "agent" | undefined;
   /** The notice a row of Werft's is; rows from before it have none. */
   tells?: SlackNoticeName | undefined;
+  /** What a notice that stood says once over, where its row knows more of it. */
+  over?: string;
   /**
    * On a line of Werft's own (`surfaceOutboxLook` `notice`): an emergency stop
    * of its agent or workspace does not end it. `goes`: the one answer to what
@@ -491,8 +494,6 @@ export type SurfaceOutboxBody = {
     stop?: { s: string; r: string };
     move?: { s: string; r: string };
   };
-  /** On a `progress` row: the post it names is deleted, not edited. */
-  remove_post?: true;
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
   /**
@@ -933,13 +934,11 @@ export type SurfaceBudgetNoticeTarget = {
 
 /**
  * A request a person made in Slack that has not started a while after it
- * could: its thread hears of it once. `over`, it started or never will, and
- * the line saying so is still up.
+ * could: its thread hears of it once.
  */
 export type SurfaceLateStart = SurfaceLinkedTurnTarget & {
   /** The line's key, one per thread and request: `start_late:<link>:<turn>`. */
   lineKey: string;
-  over: boolean;
 };
 
 /**
@@ -1065,6 +1064,11 @@ export type SurfaceCardRendered =
   | "started"
   // A routine draft's card whose routine ended with its deleted agent.
   | "ended"
+  // A notice that stood until its thing ended (`STANDING_RULES`): how, over
+  // its words, which stay.
+  | Exclude<StandingMark, "up">
+  // One still up whose row came to say something else: the notice it shows.
+  | `said:${SlackNoticeName | ""}`
   // A channel introduction's card: each task's state in its order, so the
   // card drawn when the second task started is not the one the first drew.
   | `items:${string}`
@@ -1111,8 +1115,9 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   aiLabel?: SurfaceAiLabel;
   /** Failures so far, rate limits not counted. */
   attempts: number;
-  /** An agent's reply, redrawn for the line under it alone. */
-  reply?: boolean;
+  kind: SurfaceOutboxKind;
+  /** Whose direct message a `by_dm` row went to, its `channelId` the thread's. */
+  surfaceUserId: SurfaceOutboxRow["surfaceUserId"];
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /**
@@ -1142,8 +1147,9 @@ export interface SurfaceCardSettleStore {
    * Marks `due` the sent cards whose request moved on from what they show:
    * answered or closed (web, expiry, session close), a push closed, a
    * turn's notice whose turn waits no more, a task proposal that expired, a
-   * wait's line whose wait ended; and the replies whose line names a wait
-   * that changed. Returns how many.
+   * wait's line whose wait ended, any notice whose thing ended
+   * (`STANDING_RULES`) or whose row says something else than its post; and the
+   * replies whose line names a wait that changed. Returns how many.
    */
   markDue(): Promise<number>;
   /** Marks one card `due` (its press), unless abandoned. */
@@ -1175,6 +1181,8 @@ export interface SurfaceCardSettleStore {
   card(claim: SurfaceCardClaim): Promise<SurfacePromptCard | null>;
   /** True while the card is a turn's notice whose turn still waits. */
   turnWaits(claim: SurfaceCardClaim): Promise<boolean>;
+  /** What became of the thing a notice is about, read as it is drawn. */
+  standing(claim: SurfaceCardClaim): Promise<SurfaceCardStanding>;
   /**
    * The proposal a `task_proposal` or `routine_proposal` card names; null
    * for any other card, or a proposal that is gone.
@@ -1250,15 +1258,6 @@ export interface SurfaceOutboxStore {
     surfaceUserId: string;
     agentId?: string;
   }): Promise<UserLocale | null>;
-  /**
-   * The AI line of a notice redrawn after its post, outside the outbox: that
-   * of a turn's own row, as `beginSend` reads it.
-   */
-  aiLabelFor(turn: {
-    agentId: string;
-    sessionId: string;
-    turnId: number;
-  }): Promise<SurfaceAiLabel | null>;
   /**
    * Moves each live link's mark past the turns that need nothing more: those
    * with their outbox row, interrupted or cancelled, or ended before the
@@ -1492,7 +1491,7 @@ export type SurfaceOutboxDelivery = Pick<
 /** The cards a person answers on, and the label an agent's post carries. */
 export type SurfaceOutboxCards = Pick<
   SurfaceOutboxStore,
-  "cards" | "promptCard" | "progressLink" | "postedCard" | "aiLabelFor"
+  "cards" | "promptCard" | "progressLink" | "postedCard"
 >;
 
 /** A mirrored input's own post, seen coming back as an event. */

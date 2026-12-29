@@ -415,10 +415,6 @@ export { createPostgresLookAroundChannels } from "./routines/look-around-channel
 export { createPostgresLookAroundMarks } from "./routines/look-around-marks.ts";
 export { createPostgresLookAroundReads } from "./routines/look-around-reads.ts";
 export { createPostgresAgentRoutineDigestStore } from "./routines/routine-digest-settings.ts";
-export {
-  leaveRoutineContinue,
-  takeRoutineContinue,
-} from "./routines/routine-digest-writes.ts";
 export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
@@ -1325,6 +1321,7 @@ export * from "./surface/conversation-replies.ts";
 export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
+export { nameEarlierNotices } from "./surface/earlier-notices.ts";
 export {
   EDITED_TEXT_RETENTION_MS,
   type EditedTexts,

@@ -3,10 +3,10 @@ import {
   ROUTINE_DIGEST_MESSAGES,
 } from "@werft-ai/contracts";
 import {
+  askRoutineContinue,
   type Database,
-  leaveRoutineContinue,
   routineContinueLine,
-  takeRoutineContinue,
+  unaskRoutineContinue,
 } from "@werft-ai/db";
 import {
   type AgentIdentityStore,
@@ -115,11 +115,15 @@ export function slackRunContinuer(deps: {
       if (kept !== false) {
         return { result: kept === "unknown" ? "unavailable" : "moved" };
       }
-      if (!(await takeRoutineContinue(deps.db, pressed.runId, userId))) {
-        return { result: "taken" };
-      }
       const words =
         ROUTINE_DIGEST_MESSAGES[line.body.locale ?? DEFAULT_USER_LOCALE];
+      const { slackUserId } = pressed;
+      const asked = await askRoutineContinue(deps.db, pressed.runId, {
+        userId,
+        slackUserId,
+        over: words.continued(`<@${slackUserId}>`),
+      });
+      if (!asked) return { result: "taken" };
       const work = (line.body.text ?? "").slice(words.notDone("").length);
       try {
         await deps.sessions.appendMessage(caller, line.sessionId, {
@@ -133,13 +137,13 @@ export function slackRunContinuer(deps: {
         // Not known to be refused: it may be in the session, and only the
         // presser's own next press is told apart from a second message.
         if (!(error instanceof SessionServiceError)) throw error;
-        await leaveRoutineContinue(deps.db, pressed.runId, userId);
+        await unaskRoutineContinue(deps.db, pressed.runId, userId);
         if (error.code === "FORBIDDEN" || error.code === "NOT_FOUND") {
           return { result: "refused" };
         }
         return { result: OVER.has(error.code) ? "over" : "unavailable" };
       }
-      return { result: "continued", body: line.body };
+      return { result: "continued" };
     },
   };
 }

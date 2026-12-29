@@ -18,6 +18,7 @@ import {
   WERFT_PROGRESS_TOOL,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { sessionStarter } from "../access-control/index.ts";
 import { budgetMonthStartInstant } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -26,6 +27,7 @@ import {
   pendingRequests,
   sessions,
   turns,
+  workspaceMcpConnections,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -348,6 +350,15 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
   ) u
 )`;
 
+// Receipt `mr` is a call of the turn whose person was told it was not taken.
+const toldInTurn = sql`mr.owner_id = ${sessions.ownerId}
+      AND mr.created_at >= ${turns.createdAt}
+      AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
+      AND mr.operation = 'call_mcp'
+      AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
+      AND mr.target_ref->>'turn_id' = ${turns.sequence}::text
+      AND mr.result ? 'told'`;
+
 /**
  * What the person who asked for the turn was told of the MCP servers that did
  * not take a call of it (`tellMcpRefusal`), each once. Null when nothing was.
@@ -357,14 +368,33 @@ export const mcpRefusalsOfTurn = sql<McpRefusal[] | null>`(
   FROM (
     SELECT DISTINCT mr.result->'told' AS told
     FROM receipts mr
-    WHERE mr.owner_id = ${sessions.ownerId}
-      AND mr.created_at >= ${turns.createdAt}
-      AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
-      AND mr.operation = 'call_mcp'
-      AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
-      AND mr.target_ref->>'turn_id' = ${turns.sequence}::text
-      AND mr.result ? 'told'
+    WHERE ${toldInTurn}
   ) m
+)`;
+
+/**
+ * Whose own accounts the turn's calls could use. The agent goes on by itself
+ * for whoever started the session: on nobody else's words does it leave an own
+ * account unused.
+ */
+export const askedByOfTurn = () => sql<
+  string | null
+>`CASE ${turns.requesterKind}
+    WHEN 'user' THEN ${turns.requesterId}
+    WHEN 'agent' THEN (${sessionStarter})::text END`;
+
+/**
+ * The servers of those refusals the person has connected an account of their
+ * own to since: nothing asks them to any more. Null when there is none.
+ */
+export const mcpConnectedSinceTurn = () => sql<string[] | null>`(
+  SELECT jsonb_agg(DISTINCT mr.result->'told'->>'server')
+  FROM receipts mr
+  JOIN ${workspaceMcpConnections} mc
+    ON mc.server_id::text = mr.result->>'workspace_server_id'
+    AND mc.subject = 'user:' || ${askedByOfTurn()}
+    AND mc.state = 'active' AND mc.connected_at > mr.created_at
+  WHERE ${toldInTurn}
 )`;
 
 /** What the lines under a turn's answer are read from. */

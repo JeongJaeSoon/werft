@@ -122,8 +122,18 @@ export type TurnEventMessageKey =
   | "session.event.unsavedWorkDropped.modelRemoved.neverSaved"
   | "session.event.unsavedWorkDropped.workerReplaced"
   | "session.event.unsavedWorkDropped.workerReplaced.neverSaved"
+  | "session.event.unsavedWorkDropped.noRepository"
+  | "session.event.unsavedWorkDropped.neverSaved.noRepository"
+  | "session.event.unsavedWorkDropped.sessionLimit.noRepository"
+  | "session.event.unsavedWorkDropped.sessionLimit.neverSaved.noRepository"
+  | "session.event.unsavedWorkDropped.modelRemoved.noRepository"
+  | "session.event.unsavedWorkDropped.modelRemoved.neverSaved.noRepository"
+  | "session.event.unsavedWorkDropped.workerReplaced.noRepository"
+  | "session.event.unsavedWorkDropped.workerReplaced.neverSaved.noRepository"
   | "session.event.unsavedWorkDropped.serverStopped"
   | "session.event.unsavedWorkDropped.serverStopped.neverSaved"
+  | "session.event.unsavedWorkDropped.serverStopped.noRepository"
+  | "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository"
   | "session.event.continuedFromSave"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
@@ -166,6 +176,7 @@ export type TurnEventMessageKey =
   | "session.event.toolResult.unknown"
   | "session.event.toolResult.ok"
   | "session.event.toolResult.error"
+  | "session.event.toolResult.notRun"
   | "session.event.toolResult.lines"
   | "session.event.modelFailed.busy"
   | "session.event.modelFailed.error"
@@ -260,28 +271,65 @@ export const BUDGET_SHORT_EVENT_MESSAGES: Readonly<BudgetLiftMessages> = {
 
 const UNSAVED_WORK_KEYS = {
   saves_failing: {
-    saved: "session.event.unsavedWorkDropped",
-    neverSaved: "session.event.unsavedWorkDropped.neverSaved",
+    repository: {
+      saved: "session.event.unsavedWorkDropped",
+      neverSaved: "session.event.unsavedWorkDropped.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.noRepository",
+      neverSaved: "session.event.unsavedWorkDropped.neverSaved.noRepository",
+    },
   },
   session_limit: {
-    saved: "session.event.unsavedWorkDropped.sessionLimit",
-    neverSaved: "session.event.unsavedWorkDropped.sessionLimit.neverSaved",
+    repository: {
+      saved: "session.event.unsavedWorkDropped.sessionLimit",
+      neverSaved: "session.event.unsavedWorkDropped.sessionLimit.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.sessionLimit.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.sessionLimit.neverSaved.noRepository",
+    },
   },
   model_removed: {
-    saved: "session.event.unsavedWorkDropped.modelRemoved",
-    neverSaved: "session.event.unsavedWorkDropped.modelRemoved.neverSaved",
+    repository: {
+      saved: "session.event.unsavedWorkDropped.modelRemoved",
+      neverSaved: "session.event.unsavedWorkDropped.modelRemoved.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.modelRemoved.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.modelRemoved.neverSaved.noRepository",
+    },
   },
   worker_replaced: {
-    saved: "session.event.unsavedWorkDropped.workerReplaced",
-    neverSaved: "session.event.unsavedWorkDropped.workerReplaced.neverSaved",
+    repository: {
+      saved: "session.event.unsavedWorkDropped.workerReplaced",
+      neverSaved: "session.event.unsavedWorkDropped.workerReplaced.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.workerReplaced.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.workerReplaced.neverSaved.noRepository",
+    },
   },
   server_stopped: {
-    saved: "session.event.unsavedWorkDropped.serverStopped",
-    neverSaved: "session.event.unsavedWorkDropped.serverStopped.neverSaved",
+    repository: {
+      saved: "session.event.unsavedWorkDropped.serverStopped",
+      neverSaved: "session.event.unsavedWorkDropped.serverStopped.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.serverStopped.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository",
+    },
   },
 } as const satisfies Record<
   UnsavedLeftFor,
-  Record<"saved" | "neverSaved", TurnEventMessageKey>
+  Record<
+    "repository" | "noRepository",
+    Record<"saved" | "neverSaved", TurnEventMessageKey>
+  >
 >;
 
 const SUMMARY_MAX = 200;
@@ -466,7 +514,8 @@ function toolResult(
 ): TurnEventPresentation {
   const tool = toolName ?? "";
   const result = eventToolResult(data);
-  const failed = result?.is_error === true;
+  const notRun = result?.not_run === true;
+  const failed = result?.is_error === true && !notRun;
   const body = (result?.text ?? "").trim();
   const lines = body ? body.split("\n").length : 0;
   return {
@@ -476,9 +525,11 @@ function toolResult(
         ? message("session.event.toolResult", { tool })
         : message("session.event.toolResult.unknown"),
       message(
-        failed
-          ? "session.event.toolResult.error"
-          : "session.event.toolResult.ok",
+        notRun
+          ? "session.event.toolResult.notRun"
+          : failed
+            ? "session.event.toolResult.error"
+            : "session.event.toolResult.ok",
       ),
       ...text(body ? clip(firstLine(body), INPUT_MAX) : ""),
       ...(lines > 1
@@ -767,8 +818,9 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     }
     const unsaved = unsavedWorkOf(data);
     if (unsaved !== null) {
-      const { savedAt, leftFor } = unsaved;
-      const keys = UNSAVED_WORK_KEYS[leftFor];
+      const { savedAt, leftFor, repository } = unsaved;
+      const keys =
+        UNSAVED_WORK_KEYS[leftFor][repository ? "repository" : "noRepository"];
       return {
         label,
         summary: [

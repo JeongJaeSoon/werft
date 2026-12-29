@@ -3,19 +3,17 @@ import {
   type SlackBlockActionsPayload,
   slackRoutineValueSchema,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxBody } from "@werft-ai/platform";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
 import type { RoutinePress } from "./slack-routine-notice.ts";
-import { slackRoutineContinued } from "./slack-routine-run-over.ts";
 
 export type RunContinuePress = Omit<RoutinePress, "routineId"> & {
   runId: string;
 };
 
 export type RunContinueResult =
-  /** The session has the presser's message; `body`: the line pressed on. */
-  | { result: "continued"; body: SurfaceOutboxBody }
+  /** The session has the presser's message, and the line's row says who asked. */
+  | { result: "continued" }
   /** Someone else pressed first. */
   | { result: "taken" }
   /** `moved`: to a code channel, which not all of its readers share. */
@@ -78,20 +76,7 @@ export function runContinuePress(
         case "taken":
           break;
         case "continued":
-          try {
-            await host.edit(botToken, {
-              channelId: input.channelId,
-              ts: payload.message.ts,
-              ...slackRoutineContinued({
-                channelId: input.channelId,
-                body: came.body,
-                slackUserId: input.userId,
-              }),
-            });
-          } catch (error) {
-            // The work is asked for; a press again only edits the line.
-            host.failed(pressed, error);
-          }
+          await host.settle(pressed, payload.message.ts);
           break;
         default:
           await host.tell(

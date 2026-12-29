@@ -8,15 +8,18 @@ import {
 } from "@werft-ai/contracts";
 import {
   publicStatus,
+  type StandingFact,
   type StartPlace,
   type TurnRecord,
+  turnNotices,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
-import { sessionStarter } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { turns, users, workerLaunches } from "../schema.ts";
+import { type turns, users, workerLaunches } from "../schema.ts";
 import { cutRequestTrace } from "./cut-turn-trace.ts";
+import { standingFactsOfTurn } from "./standing-facts.ts";
 import {
+  askedByOfTurn,
+  mcpConnectedSinceTurn,
   mcpRefusalsOfTurn,
   ownAccountsUnusedOfTurn,
   workspaceToolsSkippedOfTurn,
@@ -34,6 +37,10 @@ export type TurnRead = {
   toolsSkipped: NonNullable<TurnSummary["workspace_tools_skipped"]> | null;
   ownAccountsUnused: readonly OwnAccountUnused[] | null;
   mcpRefusals: readonly McpRefusal[] | null;
+  /** The servers of those the person has connected their own account to since. */
+  mcpConnectedSince: readonly string[] | null;
+  /** What holds now of the notices about it. */
+  facts: readonly StandingFact[];
   askedByUserId: string | null;
 };
 
@@ -44,11 +51,9 @@ export const turnBeside = () => ({
   toolsSkipped: workspaceToolsSkippedOfTurn,
   ownAccountsUnused: ownAccountsUnusedOfTurn,
   mcpRefusals: mcpRefusalsOfTurn,
-  // The agent goes on by itself for whoever started the session: on nobody
-  // else's words does it leave an own account unused.
-  askedByUserId: sql<string | null>`CASE ${turns.requesterKind}
-    WHEN 'user' THEN ${turns.requesterId}
-    WHEN 'agent' THEN (${sessionStarter})::text END`,
+  mcpConnectedSince: mcpConnectedSinceTurn(),
+  facts: standingFactsOfTurn,
+  askedByUserId: askedByOfTurn(),
 });
 
 // As stored: a kind or method this build does not know is shown, not dropped.
@@ -99,6 +104,8 @@ export async function summarizeTurn(
     toolsSkipped,
     ownAccountsUnused,
     mcpRefusals,
+    mcpConnectedSince,
+    facts,
     askedByUserId,
   }: TurnRead,
   checkpointRevision: number | null,
@@ -108,6 +115,24 @@ export async function summarizeTurn(
     row.status === "failed" &&
     isCutOffTurnReason(row.terminalReason) &&
     (await cutRequestTrace(db, row)) !== null;
+  const status = turnStatusSchema.parse(
+    publicStatus(row.status, awaitingInput),
+  );
+  // A reason an engine wrote may quote what the turn read.
+  const terminal_reason = sourceDeletedAt === null ? row.terminalReason : null;
+  // The service leaves them out for all but who asked for the turn.
+  const refusals =
+    mcpRefusals === null ? {} : { mcp_refusals: [...mcpRefusals] };
+  const notices = turnNotices(
+    {
+      status,
+      terminal_reason,
+      mcp_refusals: (mcpRefusals ?? []).filter(
+        ({ server }) => !mcpConnectedSince?.includes(server),
+      ),
+    },
+    (fact) => facts.includes(fact),
+  );
   return {
     agentId,
     askedByUserId,
@@ -118,7 +143,7 @@ export async function summarizeTurn(
         : null,
     turn_id: String(row.sequence),
     session_id: row.sessionId,
-    status: turnStatusSchema.parse(publicStatus(row.status, awaitingInput)),
+    status,
     // Its instruction was deleted in Slack: withheld, not erased.
     message: sourceDeletedAt === null ? row.message : "",
     source_deleted_at: sourceDeletedAt?.toISOString() ?? null,
@@ -133,8 +158,7 @@ export async function summarizeTurn(
     requester: requesterView(row),
     // Set by the service, which knows who may read the routine.
     routine: null,
-    // A reason an engine wrote may quote what the turn read.
-    terminal_reason: sourceDeletedAt === null ? row.terminalReason : null,
+    terminal_reason,
     error_code: sourceDeletedAt === null ? row.errorCode : null,
     prepended_turn_id:
       row.prependedTurn !== null && row.prependSkipReason === null
@@ -154,7 +178,7 @@ export async function summarizeTurn(
     ...(ownAccountsUnused === null
       ? {}
       : { own_accounts_unused: [...ownAccountsUnused] }),
-    // The service leaves it out for all but who asked for the turn.
-    ...(mcpRefusals === null ? {} : { mcp_refusals: [...mcpRefusals] }),
+    ...refusals,
+    ...(notices.length > 0 && { notices }),
   };
 }

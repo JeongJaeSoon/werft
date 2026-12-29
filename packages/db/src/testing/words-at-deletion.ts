@@ -75,7 +75,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_finish_tells: "team_id channel_id ts slack_user_id",
   // Names, until it is sent.
   slack_member_notices:
-    "source_key kind slack_user_id facts slack_ts error_code",
+    "source_key kind slack_user_id facts slack_ts standing_channel_id error_code",
   slack_outbox:
     "channel_id thread_ts slack_user_id -body dedupe_key slack_ts error_code settle_rendered settle_error sources progress_key progress_ts",
   slack_post_authors: "team_id channel_id ts author_kind author_id -files",

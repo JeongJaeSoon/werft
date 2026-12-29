@@ -432,9 +432,6 @@ export async function a2Statements(
   await path("outbox.unpromptedRequests", async () => {
     await outbox.unpromptedRequests?.(10);
   });
-  await path("outbox.aiLabelFor", () =>
-    outbox.aiLabelFor({ agentId, sessionId: kept, turnId: 1 } as never),
-  );
   await path("outbox.progressLink", () => outbox.progressLink(kept));
   await path("outbox.claim", () => outbox.claim({ limit: 10, leaseMs: 1_000 }));
 

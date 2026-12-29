@@ -12868,7 +12868,7 @@ export interface components {
             /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
             routine_deleted?: boolean;
             /**
-             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.
+             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.
              * @default null
              */
             title: string | null;
@@ -13118,7 +13118,7 @@ export interface components {
             /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
             routine_deleted?: boolean;
             /**
-             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.
+             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.
              * @default null
              */
             title: string | null;
@@ -13878,6 +13878,25 @@ export interface components {
                 /** @enum {string} */
                 reason: "not_connected" | "no_account" | "blocked" | "unavailable";
             })[];
+            /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
+            notices?: {
+                /**
+                 * @description `cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.
+                 * @enum {string}
+                 */
+                name: "cut_off" | "reconnect_account" | "connect_account";
+                /**
+                 * @description `up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.
+                 * @enum {string}
+                 */
+                standing: "up" | "went_on" | "over";
+                server?: string;
+                /**
+                 * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
+                 * @constant
+                 */
+                only_you?: true;
+            }[];
         };
         TurnDetail: {
             turn_id: string;
@@ -14098,6 +14117,25 @@ export interface components {
                 /** @enum {string} */
                 reason: "not_connected" | "no_account" | "blocked" | "unavailable";
             })[];
+            /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
+            notices?: {
+                /**
+                 * @description `cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.
+                 * @enum {string}
+                 */
+                name: "cut_off" | "reconnect_account" | "connect_account";
+                /**
+                 * @description `up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.
+                 * @enum {string}
+                 */
+                standing: "up" | "went_on" | "over";
+                server?: string;
+                /**
+                 * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
+                 * @constant
+                 */
+                only_you?: true;
+            }[];
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -15414,6 +15452,25 @@ export interface components {
                         /** @enum {string} */
                         reason: "not_connected" | "no_account" | "blocked" | "unavailable";
                     })[];
+                    /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
+                    notices?: {
+                        /**
+                         * @description `cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.
+                         * @enum {string}
+                         */
+                        name: "cut_off" | "reconnect_account" | "connect_account";
+                        /**
+                         * @description `up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.
+                         * @enum {string}
+                         */
+                        standing: "up" | "went_on" | "over";
+                        server?: string;
+                        /**
+                         * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
+                         * @constant
+                         */
+                        only_you?: true;
+                    }[];
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false

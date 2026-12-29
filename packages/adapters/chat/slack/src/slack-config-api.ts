@@ -808,6 +808,7 @@ export function createSlackBotApi(
     Pick<SlackBotApi, "updateMessage" | "openView" | "pushView" | "updateView">
   > &
   SlackBotSender &
+  Required<Pick<SlackBotSender, "editMessage">> &
   SlackBotDirectory &
   SlackPeopleDirectoryApi &
   SlackChannelMemberApi &
