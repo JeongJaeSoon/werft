@@ -242,6 +242,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     helpers: {
       session_title: "세션 · 제목 짓기",
       achievement_judgment: "세션 · 성취 판정",
+      answer_check: "세션 · 답 확인",
     },
     states: {
       busy: "붐빔",
@@ -488,6 +489,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     helpers: {
       session_title: "Session · naming it",
       achievement_judgment: "Session · judging achievements",
+      answer_check: "Session · checking an answer",
     },
     states: {
       busy: "Busy",
@@ -735,6 +737,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     helpers: {
       session_title: "セッション・タイトル付け",
       achievement_judgment: "セッション・実績の判定",
+      answer_check: "セッション・回答の確認",
     },
     states: {
       busy: "混雑",
