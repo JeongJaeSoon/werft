@@ -432,6 +432,17 @@ test("an answer is its person's alone, taken once, and takes the question off ev
   expect(await listed()).toEqual([]);
 });
 
+test("a question asked of one person on another's turn takes neither one's answer", async () => {
+  const id = await asked(await session(), true);
+  await run("UPDATE turns SET requester_id = $1", [JUN]);
+  for (const user of [MINJI, JUN]) {
+    await expect(
+      service().answer(callerOf(user), id, { choice: "use" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+  expect(await kept()).toEqual([{ state: "open", chosen: null }]);
+});
+
 test("an account still to be connected cannot be used, nor declined a day on", async () => {
   const id = await asked(await session(), false);
   const answer = (choice: "use" | "decline") =>
