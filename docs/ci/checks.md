@@ -351,7 +351,7 @@ bun run check:fast
 | 행을 고치는 migration이 다른 쪽과 같은 표를 다룬다 | `migration-order`. 뒤에 들어가는 PR은 main을 merge하고, 자기 migration의 시각이 main의 것보다 앞서면 이름의 시각도 고친다. 무엇을 할지는 실패한 줄에 나온다. 행을 그대로 둔다고 아는 문(`ALTER TABLE`, `CREATE INDEX` 같은 것)만 빼고 모두 행을 고치는 것으로 치고, 파일에 없는 SQL을 만들어 돌리는 문은 모든 표를 다룬다고 본다. trigger, 다른 파일의 함수, `ON DELETE CASCADE`가 다른 표에 하는 일은 읽지 못한다 |
 | 차례와 상관없이, 합친 migration이 합친 `schema.ts`와 다르다(같은 CHECK 목록에 서로 다른 값을 더한 둘) | `migration-order`. 합친 결과에서 `schema-drift.integration.test.ts`를 돌린다 |
 
-`migration-order`는 PR의 run이 시작된 때가 아니라 job이 도는 때의 main에 PR을 merge해서 시험한다. main에 migration이 들어오면 `migration-recheck.yml`이 migration을 더하는 열린 PR마다 이 job을 다시 돌리고, 그동안 `check`의 앞 결과는 사라져 병합할 수 없다. PR의 CI가 아직 돌고 있으면 `check`가 끝나기 직전에 main을 다시 보고 스스로 실패한다. 다시 돌릴 수 없는 run(30일이 지남)의 head에는 `check`를 pending으로 적는다. 이때는 main을 merge해 push한다.
+`migration-order`는 PR의 run이 시작된 때가 아니라 job이 도는 때의 main에 PR을 merge해서 시험한다. main에 migration이 들어오면 `migration-recheck.yml`이 migration을 더하는 열린 PR마다 이 job을 다시 돌리고, 그동안 `check`의 앞 결과는 사라져 병합할 수 없다. PR의 CI가 아직 돌고 있으면 `check`가 끝나기 직전에 main을 다시 보고 스스로 실패한다. 다시 돌릴 수 없는 run(30일이 지남)의 head와, main과 충돌해서 돌려도 실패할 뿐인 PR의 head에는 다시 돌리는 대신 `check`를 pending으로 적는다. 이때는 main을 merge해 push한다. pending은 새 push로만 풀리므로, main이 바뀌어 충돌이 저절로 없어져도 그 전의 초록으로는 병합할 수 없다. 다른 `migration-recheck.yml` run이 먼저 다시 돌린 job은 끝나기를 기다렸다가 한 번 더 돌린다.
 
 **병합할 때.** main에 migration이 들어온 뒤 다시 돌기 시작할 때까지 앞의 초록이 남는다. main push부터 첫 job이 시작할 때까지 중앙값 90초, 열에 하나는 230초가 넘고 가장 길게는 18분이었다(run 37개). `check`가 끝나고도 같은 run의 다른 job이 도는 동안에는 다시 돌릴 수 없는데, 그 시간은 중앙값 44초, 가장 길게는 8분이었다(run 25개, 모두 2026-12-25에 잼). GitHub API를 읽지 못한 PR은 초록인 채로 남고 `migration-recheck.yml`이 실패한다. 그래서 병합하는 쪽이 본다.
 
