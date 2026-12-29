@@ -71,7 +71,7 @@ test.each(["ko", "ja", "en"] as const)(
 const WHO = {
   submodule_changed: "agent",
   submodule_unpushed: "agent",
-  submodule_remote_silent: "admin",
+  submodule_remote_silent: "owner",
   submodule_remote_barred: "restart",
   submodule_moved: "agent",
   submodule_folder: "agent",
@@ -89,7 +89,7 @@ const WHO = {
   unknown: "operator",
 } as const satisfies Record<
   SaveBlockKind,
-  "agent" | "admin" | "operator" | "restart"
+  "agent" | "owner" | "operator" | "restart"
 >;
 const RESTART = "`!restart`";
 
@@ -98,7 +98,7 @@ test.each([
     "ko",
     {
       agent: "말해 주세요",
-      admin: "어드민",
+      owner: "오너",
       operator: "운영하는 분",
       restart: RESTART,
     },
@@ -107,7 +107,7 @@ test.each([
     "ja",
     {
       agent: "伝えてください",
-      admin: "管理者",
+      owner: "オーナー",
       operator: "運用担当者",
       restart: RESTART,
     },
@@ -116,7 +116,7 @@ test.each([
     "en",
     {
       agent: "ask me",
-      admin: "admin",
+      owner: "owner",
       operator: "people who run",
       restart: RESTART,
     },
@@ -171,19 +171,19 @@ test.each([
     "ko",
     ["저장되면 바로 시작", "기다려도 저장되지 않으니"],
     { lost: "사라질 수 있고", kept: "파일은 그대로 남아요" },
-    ["말해 주세요", "어드민"],
+    ["말해 주세요", "오너"],
   ],
   [
     "ja",
     ["保存でき次第", "待っても保存されない"],
     { lost: "失われる可能性", kept: "ファイルはそのまま残ります" },
-    ["伝えてください", "管理者"],
+    ["伝えてください", "オーナー"],
   ],
   [
     "en",
     ["as soon as it is", "Waiting won't get it saved"],
     { lost: "may then be lost", kept: "files in the workspace stay" },
-    ["ask me", "admin"],
+    ["ask me", "owner"],
   ],
 ] as const)(
   "in %s, a turn that waits says why, whether waiting helps, what becomes of the files on starting over, and asks for nothing the agent would have to do",

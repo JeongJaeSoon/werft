@@ -504,28 +504,15 @@ describe("a worker whose asker may not ask any more", () => {
     (set: Partial<typeof sessions.$inferInsert>) => (sessionId: string) =>
       db.update(sessions).set(set).where(eq(sessions.id, sessionId));
 
-  test.each<[string, boolean, (sessionId: string) => Promise<unknown>]>([
-    ["none in line", false, async () => {}],
-    ["a turn in line", true, async () => {}],
+  test.each<[boolean, (sessionId: string) => Promise<unknown>]>([
+    [false, async () => {}],
+    [true, async () => {}],
+    [true, held({ checkpointPendingReason: "transcript_too_large" })],
+    [true, held({ checkpointPendingReason: "mirror_error" })],
+    [true, held({ admissionState: "pausing", pauseReason: "heavy_token_use" })],
+    [false, held({ admissionState: "closing" })],
+    [true, held({ takeoverRequiredAt: new Date() })],
     [
-      "a transcript past its limit",
-      true,
-      held({ checkpointPendingReason: "transcript_too_large" }),
-    ],
-    [
-      "an unmirrored transcript",
-      true,
-      held({ checkpointPendingReason: "mirror_error" }),
-    ],
-    [
-      "a pause over its tokens",
-      true,
-      held({ admissionState: "pausing", pauseReason: "heavy_token_use" }),
-    ],
-    ["a close under way", false, held({ admissionState: "closing" })],
-    ["a person taking it over", true, held({ takeoverRequiredAt: new Date() })],
-    [
-      "the next in line a turn of another worker",
       true,
       async (sessionId) => {
         const other = await attemptOf(await running(admin));
@@ -536,8 +523,8 @@ describe("a worker whose asker may not ask any more", () => {
       },
     ],
   ])(
-    "[보안] makes no call from then on until they may again, polled or not, with %s",
-    async (_what, inLine, meanwhile) => {
+    "[보안] only saves until they may ask again (%#)",
+    async (inLine, meanwhile) => {
       const sessionId = await running(member);
       await ends.get(sessionId)?.(null);
       if (inLine) await followUp(sessionId, admin);
@@ -560,7 +547,22 @@ describe("a worker whose asker may not ask any more", () => {
     },
   );
 
-  test("[보안] makes no call after the next person's turn, which goes on to its end", async () => {
+  test("keeps going for a plain member of the agent's team, until they leave it", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await joinFixtureTeam(db, workspaceId, idOf(member), "member");
+    await use("private");
+    expect(await mayCall(sessionId)).toBe(true);
+    expect((await poll(sessionId)).stop_background).toBeUndefined();
+
+    await db
+      .delete(schema.memberTeamMembers)
+      .where(eq(schema.memberTeamMembers.userId, idOf(member)));
+    expect(await mayCall(sessionId)).toBe(false);
+    expect(await poll(sessionId)).toMatchObject(STOP);
+  });
+
+  test("[보안] lets the next person's turn go on to its end, and only saves after it", async () => {
     const sessionId = await running(member);
     await followUp(sessionId, admin);
     await ends.get(sessionId)?.(null);

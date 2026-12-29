@@ -108,7 +108,7 @@ async function asked() {
     .update(schema.agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })
     .where(eq(schema.agents.id, release.agentId));
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   const member = await person(db, workspaceId, "member");
   const use = async (scope: AgentUsageScope) => {
     const store = createPostgresAgentUsageStore(db);

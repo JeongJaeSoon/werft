@@ -1784,6 +1784,18 @@ describe("a session whose saves keep failing", () => {
     },
   );
 
+  test("a muted thread is not told that a turn starts after a save under way", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator, { muted: true });
+    await slackSessionThreadNotices.tellTurnAfterSave(db, {
+      sessionId: w.sessionId,
+      turnSequence: 4,
+    });
+    expect(await w.outbox()).toEqual([]);
+  });
+
   test("once given up, the thread hears from when it goes on, once for the turn", async () => {
     const w = await world();
     const creator = await w.person("creator", { locale: "ko" });
