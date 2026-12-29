@@ -4,4 +4,7 @@ import { source } from "@/lib/source";
 export const revalidate = false;
 
 // Not /api/search: /api on the Pages site is the Scalar reference.
-export const { staticGET: GET } = createFromSource(source);
+// Search never sorts by a field, and the sort tables are a quarter of the file.
+export const { staticGET: GET } = createFromSource(source, {
+  sort: { enabled: false },
+});
