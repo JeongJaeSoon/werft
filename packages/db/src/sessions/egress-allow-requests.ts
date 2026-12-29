@@ -379,6 +379,26 @@ export async function cancelAddressRequests(
   return closed;
 }
 
+/** Cancels what the person asked for, whichever agents of theirs it was for. */
+export async function cancelAddressRequestsOfPerson(
+  tx: Database,
+  { workspaceId, userId }: { workspaceId: string; userId: string },
+): Promise<void> {
+  const theirs = eq(egressAllowRequestAgents.requestedByUserId, userId);
+  const asked = await tx
+    .selectDistinct({ agentId: egressAllowRequestAgents.agentId })
+    .from(egressAllowRequestAgents)
+    .where(and(eq(egressAllowRequestAgents.workspaceId, workspaceId), theirs))
+    .orderBy(egressAllowRequestAgents.agentId);
+  for (const { agentId } of asked) {
+    await cancelAddressRequests(
+      tx,
+      { workspaceId, agentId, userId: null },
+      theirs,
+    );
+  }
+}
+
 export function createPostgresEgressAllowRequestStore(
   db: Database,
 ): EgressAllowRequestStore {

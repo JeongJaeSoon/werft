@@ -33,7 +33,11 @@ import {
 } from "../secrets/index.ts";
 import { secretOwnerWorkspace } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
-import { findLiveMembership, verifiedEmailJoinOf } from "./identity.ts";
+import {
+  externalLanding,
+  findLiveMembership,
+  verifiedEmailJoinOf,
+} from "./identity.ts";
 import {
   lockLoginSettings,
   openPasswordsAsOperator,
@@ -901,7 +905,7 @@ export function createPostgresLoginProviderAdminStore(
           .select({ id: users.id })
           .from(users)
           .where(and(eq(users.id, linked.userId), isNull(users.disabledAt)));
-        return user && (await findLiveMembership(db, user.id))
+        return user && (await externalLanding(db, user.id))
           ? "linked"
           : "refused";
       }

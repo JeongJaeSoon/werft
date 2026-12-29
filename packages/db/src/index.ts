@@ -3,11 +3,13 @@ import type {
   AgentStore,
   ApiConnectionRequestStore,
   DeletionRecords,
+  MemberStore,
   ReadBy,
   SecretBox,
   SessionReader,
   TurnRecord,
 } from "@werft-ai/platform";
+import { createPostgresAccessEnds as createAccessEndsWith } from "./access-control/access-ends.ts";
 import { createPostgresManagingTeamStoreWith as createManagingTeamStoreWith } from "./access-control/managing-team-change.ts";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import {
@@ -55,7 +57,6 @@ import {
   cutAgentOwnConnections,
 } from "./extensions/api-connections/agent-own-connections.ts";
 import { createPostgresApiConnectionRequestStore } from "./extensions/api-connections/requests.ts";
-import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
 import {
   agentOwnRepositories,
   cutAgentRepositories,
@@ -91,6 +92,7 @@ import {
   stopRoutinesOfTeam,
 } from "./routines/team-change-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
+import { confirmTokenRevoked } from "./secrets/token-revocations.ts";
 import {
   createPostgresAchievementJudgments as createAchievementJudgmentsWith,
   createPostgresJudgmentEgress as createJudgmentEgressWith,
@@ -111,6 +113,7 @@ import { createPostgresSessionControl as createSessionControlWith } from "./sess
 import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./sessions/departed-turns.ts";
 import {
   cancelAddressRequests,
+  cancelAddressRequestsOfPerson,
   countAddressRequests,
 } from "./sessions/egress-allow-requests.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
@@ -128,6 +131,7 @@ import {
   settleEstimatedIn,
 } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
+import { insertSystemReceipt } from "./sessions/index.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { withMessageFiles } from "./sessions/message-files.ts";
 import { createOverviewStoreWith } from "./sessions/overview-reads.ts";
@@ -173,6 +177,10 @@ import { askedLanguageLine } from "./surface/asked-language.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
+import {
+  endDepartedAsks,
+  hasDepartedLeftovers,
+} from "./surface/departed-asks.ts";
 import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
   emergencyStopBindingOf,
@@ -182,6 +190,7 @@ import {
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
 import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
+import { tellOwnersOfAccess } from "./surface/member-access-notices.ts";
 import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
@@ -236,12 +245,17 @@ export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
 export { departedMembers } from "./access-control/departed-members.ts";
+export { deleteDepartedTraces } from "./access-control/departed-traces.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
 export * from "./access-control/identity-store.ts";
 export * from "./access-control/invites.ts";
 export * from "./access-control/linked-accounts.ts";
-export { createPostgresLinkedSlackAccountStore } from "./access-control/linked-slack-accounts.ts";
+export {
+  createPostgresLinkedSlackAccountStore,
+  type LinkedSlackTeam,
+  linkedSlackTeams,
+} from "./access-control/linked-slack-accounts.ts";
 export * from "./access-control/login-methods.ts";
 export * from "./access-control/login-providers.ts";
 export * from "./access-control/login-sessions.ts";
@@ -397,6 +411,7 @@ export {
 export * from "./memory/access-settings.ts";
 export { purgeMemoryOfDeletedAgents } from "./memory/agent-purge.ts";
 export * from "./memory/deletion-replay.ts";
+export { purgeDepartedMemory } from "./memory/departed-purge.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
@@ -417,6 +432,7 @@ export * from "./schema.ts";
 export * from "./secrets/key-custody.ts";
 export type { MasterKeyRewrap } from "./secrets/master-key-rewrap.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
+export { createPostgresMcpTokenRevocationStore } from "./secrets/token-revocations.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
 export { attachmentConfigurationDelivery } from "./sessions/attachment-configuration.ts";
@@ -767,12 +783,26 @@ const departedTurnsSurface = {
   ...slackOutsideStopNotices,
 };
 
-/**
- * The members: a person's own MCP connections, and the sign-ins they have not
- * finished, end with their access. The workspace's and agents' stay.
- */
-export const createPostgresMemberStore = (db: Database) =>
-  createMemberStoreWith(db, departedTurnsSurface, disconnectWorkspaceMcpOf);
+const onAccessCut: Parameters<typeof createMemberStoreWith>[2] = (
+  tx,
+  userId,
+  workspaceId,
+) => endDepartedAsks(tx, userId, workspaceId, cancelAddressRequestsOfPerson);
+
+export const createPostgresMemberStore = (db: Database): MemberStore => ({
+  ...createMemberStoreWith(db, departedTurnsSurface, onAccessCut),
+  confirmTokenRevoked: (input) => confirmTokenRevoked(db, input),
+});
+
+/** What ends access as a manager's button does, with nobody pressing it. */
+export const createPostgresAccessEnds = (db: Database) =>
+  createAccessEndsWith(db, {
+    surface: departedTurnsSurface,
+    onAccessCut,
+    writeReceipt: insertSystemReceipt,
+    tellOwners: tellOwnersOfAccess,
+    hasLeftovers: hasDepartedLeftovers,
+  });
 
 /** Interrupt active turns whose requesters may no longer submit input. */
 export const interruptRevokedTurns = (db: Database, workspaceId?: string) =>

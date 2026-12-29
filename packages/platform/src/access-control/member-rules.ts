@@ -66,12 +66,15 @@ export type MemberTarget = {
   membershipDisabled: boolean;
   /** Suspended account-wide; a membership change cannot bring them back. */
   accountDisabled: boolean;
+  /** Their sign-ins are off while the role stays. */
+  blocked?: boolean;
   /** The stores leave it out: they ask under their own locks. */
   primaryOwner?: boolean;
 };
 
 export type MemberAction =
   | { kind: "change_role"; role: WorkspaceRole }
+  | { kind: "unblock" }
   | { kind: "disable" }
   | { kind: "enable" };
 
@@ -100,6 +103,12 @@ export function memberVerdict(
     case "enable":
       if (target.accountDisabled) return refused("account_disabled");
       return target.membershipDisabled ? ALLOWED : refused("unchanged");
+    case "unblock":
+      return target.blocked &&
+        !target.membershipDisabled &&
+        !target.accountDisabled
+        ? ALLOWED
+        : refused("unchanged");
   }
 }
 
@@ -116,5 +125,6 @@ export function memberActions(
     },
     disable: memberVerdict(actor, target, { kind: "disable" }),
     enable: memberVerdict(actor, target, { kind: "enable" }),
+    unblock: memberVerdict(actor, target, { kind: "unblock" }),
   };
 }

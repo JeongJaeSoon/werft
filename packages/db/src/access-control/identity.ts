@@ -61,11 +61,14 @@ import { TxSignal } from "../tx-abort.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
+  emergencyLoginOf,
   type LockedLoginSettings,
+  liftBlockAsSystem,
   lockLoginSettings,
   moveEmergencyLogin,
   passwordOpenTo,
 } from "./login-settings.ts";
+import { MEMBERSHIP_ON, signInBlocked } from "./member-blocks.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
   recordPrimaryOwnerReset,
@@ -259,7 +262,7 @@ export async function bootstrapAdmin(
       .values({ workspaceId: workspace.id, userId: user.id, role: "owner" })
       .onConflictDoUpdate({
         target: [memberships.workspaceId, memberships.userId],
-        set: { role: "owner", disabledAt: null },
+        set: { role: "owner", ...MEMBERSHIP_ON },
       });
     // The only live owner, and one with a password: the primary owner, who
     // signs in with it also while passwords are closed.
@@ -749,6 +752,8 @@ export async function consumePasswordReset(
             ON CONFLICT DO NOTHING`,
       );
     }
+    // Whoever runs the server let them back in.
+    if (byOperator) await liftBlockAsSystem(tx, reset, "password_reset");
     const moved = await moveEmergencyLogin(tx, settings, reset.userId);
     await receiptWrites.insertRequestReceipt(tx, {
       id: input.receiptId,
@@ -813,6 +818,13 @@ export async function findLiveMembership(
   return row ? { ...row, role: row.role as MembershipRole } : null;
 }
 
+/** The membership a provider's sign-in lands on; none while they are blocked. */
+export const externalLanding = async (
+  db: Database,
+  userId: string,
+): Promise<LiveMembership | null> =>
+  (await signInBlocked(db, userId)) ? null : findLiveMembership(db, userId);
+
 /**
  * Inserts the session and keeps the user's rows bounded in the same
  * transaction: expired and revoked rows are deleted, and only the newest
@@ -847,6 +859,13 @@ export async function createWebSession(
       .where(and(eq(users.id, input.userId), isNull(users.disabledAt)))
       .for("update");
     if (current?.passwordHash !== input.verifiedPasswordHash) {
+      return null;
+    }
+    // A block leaves the one way in that closed passwords leave.
+    if (
+      emergencyLoginOf(settings) !== input.userId &&
+      (await signInBlocked(tx, input.userId))
+    ) {
       return null;
     }
     // Every account with a password has this row since 0138; the insert
@@ -954,7 +973,7 @@ export async function verifiedEmailJoinOf(
   userId: string,
   issuer: string,
 ): Promise<LiveMembership | "rejected" | "link_required"> {
-  const membership = await findLiveMembership(db, userId);
+  const membership = await externalLanding(db, userId);
   if (!membership) return "rejected";
   // The primary owner is joined too: the link adds a way in and leaves
   // the password, so the break-glass sign-in stays as it was.
@@ -1176,7 +1195,7 @@ export async function signInWithExternalIdentity(
         .from(users)
         .where(and(eq(users.id, linked.userId), isNull(users.disabledAt)))
         .for("update");
-      const membership = user ? await findLiveMembership(tx, user.id) : null;
+      const membership = user ? await externalLanding(tx, user.id) : null;
       if (!membership) {
         return { outcome: "rejected" };
       }

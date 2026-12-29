@@ -70,6 +70,7 @@ export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
 export { sessionRests } from "./denial-rest.ts";
 export {
   type DepartedTurnsSurface,
+  holdDepartedSessions,
   stopRequesterTurns,
 } from "./departed-turns.ts";
 export {

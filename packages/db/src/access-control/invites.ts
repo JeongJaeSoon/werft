@@ -62,6 +62,7 @@ import { TxSignal } from "../tx-abort.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
 import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
+import { MEMBERSHIP_ON, signInBlocked } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
@@ -338,7 +339,8 @@ async function acceptInviteOnce(
       if (
         account?.id !== expected.userId ||
         account.disabledAt !== null ||
-        account.passwordHash !== expected.verifiedPasswordHash
+        account.passwordHash !== expected.verifiedPasswordHash ||
+        (await signInBlocked(tx, account.id))
       ) {
         return { outcome: "account_changed" };
       }
@@ -382,7 +384,7 @@ async function acceptInviteOnce(
     } else if (membership.disabledAt !== null) {
       await tx
         .update(memberships)
-        .set({ role, disabledAt: null })
+        .set({ role, ...MEMBERSHIP_ON })
         .where(
           and(
             eq(memberships.workspaceId, invite.workspaceId),
@@ -698,6 +700,20 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           ...memberColumns,
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
+          blockedAt: memberships.blockedAt,
+          revocations: sql<
+            (Omit<
+              MemberRowRecord["tokenRevocations"][number],
+              "server_origin"
+            > & { url: string })[]
+          >`(
+            SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id,
+              'state', CASE WHEN r.next_at IS NULL THEN 'unconfirmed' ELSE 'revoking' END,
+              'server_name', s.name, 'url', s.url) ORDER BY s.name, r.id), '[]')
+            FROM mcp_token_revocations r
+            JOIN workspace_mcp_servers s ON s.id = r.server_id
+            WHERE r.workspace_id = ${memberships.workspaceId}
+              AND r.member_user_id = ${memberships.userId})`,
           primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} is not distinct from ${users.id}`,
           cursorAt: sql<string>`${memberships.createdAt}::text`,
         })
@@ -735,15 +751,22 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             membershipDisabledAt,
             userDisabledAt,
             primaryOwner,
+            blockedAt,
+            revocations,
             ...row
           }) => ({
             ...memberRecord(row),
             primaryOwner,
+            blockedAt,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             assignedAgents: administered.get(row.userId) ?? [],
             teams: teams.get(row.userId) ?? [],
             lastActiveAt: activity.get(row.userId) ?? null,
+            tokenRevocations: revocations.map(({ url, ...revocation }) => ({
+              ...revocation,
+              server_origin: new URL(url).origin,
+            })),
           }),
         ),
         next_cursor:

@@ -1,23 +1,29 @@
 import {
+  type AccessEndedBy,
   ENDED_ADMISSION_STATES,
   isWorkspaceManager,
   type SessionStatus,
 } from "@werft-ai/contracts";
 import type {
+  AccessEffects,
+  AccessScope,
   FrozenSessionRecord,
   MemberStore,
   MembershipRole,
   SetAccessResult,
+  UnblockResult,
 } from "@werft-ai/platform";
 import {
   accessRefusal,
   managesMembers,
   memberVerdict,
   receiptActorOf,
+  unblockRefusal,
 } from "@werft-ai/platform";
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   exists,
@@ -43,6 +49,7 @@ import {
 } from "../schema.ts";
 import {
   type DepartedTurnsSurface,
+  holdDepartedSessions,
   insertPrincipalReceipt,
   markAwaitingTakeover,
   releaseAwaitingTakeover,
@@ -59,6 +66,7 @@ import {
   lockLoginSettings,
 } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
+import { MEMBERSHIP_ON } from "./member-blocks.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
@@ -71,6 +79,11 @@ export type AccessCut = (
   userId: string,
   workspaceId: string | null,
 ) => Promise<unknown>;
+
+export type AccessCutParts = {
+  surface: DepartedTurnsSurface;
+  onAccessCut: AccessCut;
+};
 
 const OPERATIONS = {
   membership: { true: "disable_member", false: "enable_member" },
@@ -86,19 +99,105 @@ const pendingInvitesFrom = (userId: string, workspaceId: string | null) =>
     gt(invites.expiresAt, DB_NOW),
   );
 
-// Every web session of the user ends, whichever scope: a cookie resolves to
-// the oldest live membership, so one kept alive could carry on elsewhere.
-// `workspaceId` null means every workspace the account is in.
-async function cutOff(
+/**
+ * The rows a change of `userId`'s access rests on, locked in the one order
+ * every such change takes them. `actorUserId` null: nobody is acting.
+ */
+export async function holdForAccess(
+  tx: Database,
+  {
+    userId,
+    actorUserId,
+    workspaceId,
+    scope,
+    ends,
+  }: {
+    userId: string;
+    actorUserId: string | null;
+    workspaceId: string;
+    scope: AccessScope;
+    ends: boolean;
+  },
+) {
+  const people = actorUserId === null ? [userId] : [userId, actorUserId];
+  // Ahead of the user rows: handing the workspace over waits for this,
+  // and this sees who it named.
+  const settings = await lockLoginSettings(tx, "share");
+  // An accept holds its invite while it waits for the sender's rows below.
+  if (ends) {
+    await tx
+      .select({ id: invites.id })
+      .from(invites)
+      .where(
+        pendingInvitesFrom(userId, scope === "membership" ? workspaceId : null),
+      )
+      .orderBy(asc(invites.id))
+      .for("update");
+  }
+  // Lock order: invite, user, membership, web session. The user rows
+  // come first even when only a membership changes: re-checked after a
+  // membership lock wait, a joined row is still the old snapshot's, so an
+  // account disabled meanwhile would read as live.
+  const accounts = await tx
+    .select({ id: users.id, disabledAt: users.disabledAt })
+    .from(users)
+    .where(inArray(users.id, people))
+    .orderBy(asc(users.id))
+    .for(scope === "account" ? "update" : "share");
+  // In user_id order, as a role change and an invite take them, so two
+  // owners turning each other off queue and the second sees the first.
+  // The membership scope takes every owner row of the workspace to count
+  // them; the account scope takes both people's rows in every workspace.
+  const locked = await tx
+    .select({
+      ...memberColumns,
+      workspaceId: memberships.workspaceId,
+      membershipDisabledAt: memberships.disabledAt,
+      userDisabledAt: users.disabledAt,
+      blockedAt: memberships.blockedAt,
+      blockedVia: memberships.blockedVia,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(
+      scope === "membership"
+        ? and(
+            eq(memberships.workspaceId, workspaceId),
+            or(
+              eq(memberships.role, "owner"),
+              inArray(memberships.userId, people),
+            ),
+          )
+        : inArray(memberships.userId, people),
+    )
+    .orderBy(asc(memberships.userId), asc(memberships.workspaceId))
+    .for("update", { of: memberships });
+  const live = (row: (typeof locked)[number]) =>
+    row.membershipDisabledAt === null && row.userDisabledAt === null;
+  return {
+    settings,
+    accounts,
+    locked,
+    live,
+    target: locked.find(
+      (row) => row.userId === userId && row.workspaceId === workspaceId,
+    ),
+    otherLiveOwners: locked.filter(
+      (row) =>
+        row.workspaceId === workspaceId &&
+        isWorkspaceManager(row.role) &&
+        live(row) &&
+        row.userId !== userId,
+    ).length,
+  };
+}
+
+/** Ends every web session of the user, and their personal keys in the workspace. */
+export async function endSignIns(
   tx: Database,
   userId: string,
   workspaceId: string | null,
-  by: SetAccessInput["actor"]["principal"],
-  surface: DepartedTurnsSurface,
-  onAccessCut: AccessCut,
 ) {
-  const inWorkspace = (column: typeof apiKeys.workspaceId) =>
-    workspaceId === null ? undefined : eq(column, workspaceId);
   const sessionsRevoked = await tx
     .update(webSessions)
     .set({ revokedAt: DB_NOW })
@@ -112,11 +211,39 @@ async function cutOff(
       and(
         eq(apiKeys.kind, "personal"),
         eq(apiKeys.createdByUserId, userId),
-        inWorkspace(apiKeys.workspaceId),
+        workspaceId === null ? undefined : eq(apiKeys.workspaceId, workspaceId),
         isNull(apiKeys.revokedAt),
       ),
     )
     .returning({ id: apiKeys.id });
+  return {
+    revokedWebSessions: sessionsRevoked.length,
+    revokedPersonalKeys: keysRevoked.length,
+  };
+}
+
+/** When both a membership and its account are off, the later of the two. */
+export const DEPARTED_AT = sql`greatest("memberships"."disabled_at",
+  (SELECT u.disabled_at FROM users u WHERE u.id = "memberships"."user_id"))`;
+
+// Every web session of the user ends, whichever scope: a cookie resolves to
+// the oldest live membership, so one kept alive could carry on elsewhere.
+// `workspaceId` null means every workspace the account is in; `by` null, that
+// nobody is acting. Run again, it ends what is left and changes nothing else.
+export async function cutOff(
+  tx: Database,
+  userId: string,
+  workspaceId: string | null,
+  by: SetAccessInput["actor"]["principal"] | null,
+  { surface, onAccessCut }: AccessCutParts,
+) {
+  // Every lock the ends below share, in the order each of them takes it.
+  await holdDepartedSessions(tx, userId, workspaceId);
+  const signIns = await endSignIns(tx, userId, workspaceId);
+  const frozen = await markAwaitingTakeover(tx, userId, workspaceId);
+  // Ahead of the links: what someone asked for as a Slack account is theirs
+  // while the account is linked to them.
+  await onAccessCut(tx, userId, workspaceId);
   const linkedAccountsRevoked = await revokeUserLinkedAccounts(
     tx,
     workspaceId,
@@ -129,15 +256,30 @@ async function cutOff(
     .returning({ id: invites.id });
   const turnsStopped = await stopRequesterTurns(
     tx,
-    { userId, workspaceId, principal: by, actor: receiptActorOf(by) },
+    {
+      userId,
+      workspaceId,
+      principal: by ?? {},
+      actor: by && receiptActorOf(by),
+    },
     surface,
   );
-  const frozen = await markAwaitingTakeover(tx, userId, workspaceId);
-  await onAccessCut(tx, userId, workspaceId);
+  // The clock of what is kept for their return starts once, with this disable.
+  await tx
+    .update(memberships)
+    .set({ cutOffAt: DB_NOW })
+    .where(
+      and(
+        eq(memberships.userId, userId),
+        workspaceId === null
+          ? undefined
+          : eq(memberships.workspaceId, workspaceId),
+        sql`${memberships.cutOffAt} >= ${DEPARTED_AT} IS NOT TRUE`,
+      ),
+    );
   return {
     disabled: true as const,
-    revokedWebSessions: sessionsRevoked.length,
-    revokedPersonalKeys: keysRevoked.length,
+    ...signIns,
     revokedLinkedAccounts: linkedAccountsRevoked,
     revokedInviteIds: invitesRevoked.map((invite) => invite.id),
     sessionsFrozen: frozen.length,
@@ -166,11 +308,33 @@ export async function releaseSessionsOf(
   return { disabled: false as const, sessionsReleased: released.length };
 }
 
+/** A membership turned off; off, it is not blocked besides. */
+export const offVia = (via: AccessEndedBy) => ({
+  disabledAt: DB_NOW,
+  disabledVia: via,
+  blockedAt: null,
+  blockedVia: null,
+});
+
+/** What a cut ended, as its receipt keeps it. */
+export const cutResult = (
+  effects: Extract<AccessEffects, { disabled: true }>,
+) => ({
+  revoked_web_sessions: effects.revokedWebSessions,
+  revoked_personal_keys: effects.revokedPersonalKeys,
+  revoked_linked_accounts: effects.revokedLinkedAccounts,
+  revoked_invite_ids: effects.revokedInviteIds,
+  sessions_frozen: effects.sessionsFrozen,
+  turns_stopped: effects.turnsStopped,
+  agents_left_without_manager: effects.agentsLeftWithoutAdmin.map(
+    (agent) => agent.id,
+  ),
+});
+
 async function setAccess(
   db: Database,
   input: SetAccessInput,
-  surface: DepartedTurnsSurface,
-  onAccessCut: AccessCut,
+  parts: AccessCutParts,
 ): Promise<SetAccessResult> {
   const { actor, scope, disabled } = input;
   const userId = input.userId.toLowerCase();
@@ -181,61 +345,14 @@ async function setAccess(
     accessRefusal,
   );
   return decided(async (tx) => {
-    // Ahead of the user rows: handing the workspace over waits for this,
-    // and this sees who it named.
-    const settings = await lockLoginSettings(tx, "share");
-    // An accept holds its invite while it waits for the sender's rows below.
-    if (disabled) {
-      await tx
-        .select({ id: invites.id })
-        .from(invites)
-        .where(
-          pendingInvitesFrom(
-            userId,
-            scope === "membership" ? workspaceId : null,
-          ),
-        )
-        .orderBy(asc(invites.id))
-        .for("update");
-    }
-    // Lock order: invite, user, membership, web session. The user rows
-    // come first even when only a membership changes: re-checked after a
-    // membership lock wait, a joined row is still the old snapshot's, so an
-    // account disabled meanwhile would read as live.
-    const accounts = await tx
-      .select({ id: users.id, disabledAt: users.disabledAt })
-      .from(users)
-      .where(inArray(users.id, [userId, actor.userId]))
-      .orderBy(asc(users.id))
-      .for(scope === "account" ? "update" : "share");
-    // In user_id order, as a role change and an invite take them, so two
-    // owners turning each other off queue and the second sees the first.
-    // The membership scope takes every owner row of the workspace to count
-    // them; the account scope takes both people's rows in every workspace.
-    const locked = await tx
-      .select({
-        ...memberColumns,
-        workspaceId: memberships.workspaceId,
-        membershipDisabledAt: memberships.disabledAt,
-        userDisabledAt: users.disabledAt,
-      })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(
-        scope === "membership"
-          ? and(
-              eq(memberships.workspaceId, workspaceId),
-              or(
-                eq(memberships.role, "owner"),
-                inArray(memberships.userId, [userId, actor.userId]),
-              ),
-            )
-          : inArray(memberships.userId, [userId, actor.userId]),
-      )
-      .orderBy(asc(memberships.userId), asc(memberships.workspaceId))
-      .for("update", { of: memberships });
-    const live = (row: (typeof locked)[number]) =>
-      row.membershipDisabledAt === null && row.userDisabledAt === null;
+    const { settings, accounts, locked, live, target, otherLiveOwners } =
+      await holdForAccess(tx, {
+        userId,
+        actorUserId: actor.userId,
+        workspaceId,
+        scope,
+        ends: disabled,
+      });
     // The actor's role in each workspace where they may manage members.
     const managing = new Map(
       locked
@@ -249,9 +366,6 @@ async function setAccess(
     );
     const actorRole = managing.get(workspaceId) as MembershipRole | undefined;
     if (!actorRole) return { outcome: "actor_inactive" };
-    const target = locked.find(
-      (row) => row.userId === userId && row.workspaceId === workspaceId,
-    );
     if (!target) return { outcome: "not_found" };
 
     let current: Date | null;
@@ -282,18 +396,11 @@ async function setAccess(
         }
       }
       current = target.membershipDisabledAt;
-      const otherLiveAdmins = locked.filter(
-        (row) =>
-          row.workspaceId === workspaceId &&
-          isWorkspaceManager(row.role) &&
-          live(row) &&
-          row.userId !== userId,
-      );
       if (
         disabled &&
         current === null &&
         isWorkspaceManager(target.role) &&
-        otherLiveAdmins.length === 0
+        otherLiveOwners === 0
       ) {
         return { outcome: "last_owner" };
       }
@@ -348,7 +455,7 @@ async function setAccess(
     if (scope === "membership") {
       await tx
         .update(memberships)
-        .set({ disabledAt: disabled ? DB_NOW : null })
+        .set(disabled ? offVia("manager") : MEMBERSHIP_ON)
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),
@@ -370,8 +477,7 @@ async function setAccess(
             userId,
             scope === "membership" ? workspaceId : null,
             actor.principal,
-            surface,
-            onAccessCut,
+            parts,
           )),
           agentsLeftWithoutAdmin: await agentsEmptiedByDisable(
             tx,
@@ -403,18 +509,7 @@ async function setAccess(
       targetRef: { user_id: userId, workspace_id: workspaceId },
       status: "succeeded",
       result: effects.disabled
-        ? {
-            reason: input.reason,
-            revoked_web_sessions: effects.revokedWebSessions,
-            revoked_personal_keys: effects.revokedPersonalKeys,
-            revoked_linked_accounts: effects.revokedLinkedAccounts,
-            revoked_invite_ids: effects.revokedInviteIds,
-            sessions_frozen: effects.sessionsFrozen,
-            turns_stopped: effects.turnsStopped,
-            agents_left_without_manager: effects.agentsLeftWithoutAdmin.map(
-              (agent) => agent.id,
-            ),
-          }
+        ? { reason: input.reason, ...cutResult(effects) }
         : {
             reason: input.reason,
             sessions_released: effects.sessionsReleased,
@@ -429,18 +524,110 @@ async function setAccess(
   });
 }
 
+/** Lets a blocked person sign in again. No key comes back with it. */
+function unblock(
+  db: Database,
+  input: Parameters<MemberStore["unblock"]>[0],
+): Promise<UnblockResult> {
+  const { actor, receiptId } = input;
+  const userId = input.userId.toLowerCase();
+  const { workspaceId } = actor;
+  const decided = decidedTransaction<UnblockResult>(
+    db,
+    input.decision,
+    unblockRefusal,
+  );
+  return decided(async (tx) => {
+    const { locked, live, target } = await holdForAccess(tx, {
+      userId,
+      actorUserId: actor.userId,
+      workspaceId,
+      scope: "membership",
+      ends: false,
+    });
+    const acting = locked.find((row) => row.userId === actor.userId);
+    if (!acting || !live(acting) || !managesMembers(acting.role)) {
+      return { outcome: "actor_inactive" };
+    }
+    if (!target) return { outcome: "not_found" };
+    const verdict = memberVerdict(
+      { userId: actor.userId, role: acting.role as MembershipRole },
+      {
+        userId,
+        role: target.role as MembershipRole,
+        membershipDisabled: target.membershipDisabledAt !== null,
+        accountDisabled: target.userDisabledAt !== null,
+        blocked: target.blockedAt !== null,
+      },
+      { kind: "unblock" },
+    );
+    if (!verdict.allowed) {
+      return verdict.reason === "self_protected"
+        ? { outcome: "self_protected" }
+        : { outcome: "unchanged", member: memberRecord(target) };
+    }
+    await tx
+      .update(memberships)
+      .set({ blockedAt: null, blockedVia: null })
+      .where(
+        and(
+          eq(memberships.workspaceId, workspaceId),
+          eq(memberships.userId, userId),
+        ),
+      );
+    await insertPrincipalReceipt(tx, actor.principal, {
+      id: receiptId,
+      ownerId: actor.principal.ownerId,
+      actor: receiptActorOf(actor.principal),
+      operation: "unblock_member",
+      targetRef: { user_id: userId, workspace_id: workspaceId },
+      status: "succeeded",
+      result: { via: "manager", blocked_via: target.blockedVia },
+    });
+    return { outcome: "changed", member: memberRecord(target), receiptId };
+  });
+}
+
 export function createPostgresMemberStore(
   db: Database,
   surface: DepartedTurnsSurface,
   onAccessCut: AccessCut,
-): MemberStore {
+): Omit<MemberStore, "confirmTokenRevoked"> {
   return {
     // The locked count above refuses the last owner first; the trigger at
     // commit is the same rule for any write that got past it.
     setAccess: (input) =>
-      setAccess(db, input, surface, onAccessCut).catch((error: unknown) => {
+      setAccess(db, input, { surface, onAccessCut }).catch((error: unknown) => {
         if (leftWithoutAdmin(error)) return { outcome: "last_owner" as const };
         throw error;
+      }),
+
+    unblock: (input) => unblock(db, input),
+
+    departureOf: (workspaceId, userId) =>
+      db.transaction(async (tx) => {
+        const [member] = await tx
+          .select({ userId: memberships.userId })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.workspaceId, workspaceId),
+              eq(memberships.userId, userId),
+            ),
+          );
+        if (!member) return null;
+        const [sent] = await tx
+          .select({ pending: count() })
+          .from(invites)
+          .where(pendingInvitesFrom(member.userId, workspaceId));
+        return {
+          agentsWithoutManager: await agentsEmptiedByDisable(
+            tx,
+            workspaceId,
+            member.userId,
+          ),
+          pendingInvites: sent?.pending ?? 0,
+        };
       }),
 
     async listFrozenSessions(

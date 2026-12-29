@@ -32,6 +32,13 @@ const INVITE: InviteRecord = {
   createdAt: new Date("2026-10-11T00:00:00.000Z"),
 };
 
+const REVOCATION = {
+  id: "019a0000-0000-7000-8000-0000000000d1",
+  state: "unconfirmed" as const,
+  server_name: "Docs",
+  server_origin: "https://docs.example.com",
+};
+
 const MEMBER_ROW: MemberRecord = {
   userId: MEMBER,
   email: "member@example.com",
@@ -279,6 +286,8 @@ describe("invite service", () => {
                   membershipDisabled: false,
                   accountDisabled: false,
                   primaryOwner: true,
+                  blockedAt: new Date("2026-10-12T00:00:00.000Z"),
+                  tokenRevocations: [REVOCATION],
                   assignedAgents: [],
                   teams: [],
                   lastActiveAt: null,
@@ -303,8 +312,11 @@ describe("invite service", () => {
           user_id: MEMBER,
           disabled_at: null,
           primary_owner: true,
+          blocked_at: "2026-10-12T00:00:00.000Z",
+          token_revocations: [REVOCATION],
           actions: expect.objectContaining({
             disable: { allowed: false, reason: "primary_owner" },
+            unblock: { allowed: true },
           }),
         }),
       ],

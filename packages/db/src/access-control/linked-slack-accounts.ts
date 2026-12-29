@@ -4,15 +4,17 @@ import {
   heldKindOf,
   type LinkedSurfaceAccount,
   type LinkedSurfaceAccountStore,
+  type SeenAccount,
   storedStandingOf,
 } from "@werft-ai/platform";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
   apiKeys,
   linkedAccounts,
+  slackAccountStates,
   slackInstallations,
   slackPeopleKinds,
 } from "../schema.ts";
@@ -122,6 +124,101 @@ export function createPostgresLinkedSlackAccountStore(
         AND (${TOLD_BEFORE} OR told.seen_at < statement_timestamp() - ${TOLD_FOR})
         ORDER BY told.seen_at NULLS FIRST, la.id LIMIT ${limit}`),
   };
+}
+
+/** A Slack team people of a workspace are linked to, and who can ask it. */
+export type LinkedSlackTeam = {
+  workspaceId: string;
+  teamId: string;
+  /** Agents whose apps are installed in it. */
+  agentIds: string[];
+};
+
+/**
+ * The Slack teams with an account linked to someone, or one that was linked
+ * and deactivated, which an agent's app can be asked about now.
+ */
+export async function linkedSlackTeams(
+  db: Database,
+): Promise<LinkedSlackTeam[]> {
+  return rowsOf<{ workspace_id: string; team_id: string; agent_ids: string[] }>(
+    await db.execute(sql`
+      SELECT ai.workspace_id, i.team_id,
+        jsonb_agg(ai.agent_id ORDER BY ai.created_at DESC, ai.id DESC) AS agent_ids
+      FROM ${agentIdentities} ai
+      JOIN ${slackInstallations} i ON i.id = ai.installation_id
+      WHERE ai.status = 'active' AND i.status = 'verified'
+        AND (EXISTS (SELECT 1 FROM ${linkedAccounts} la
+            WHERE la.workspace_id = ai.workspace_id AND la.provider = 'slack'
+              AND la.external_tenant = i.team_id AND la.status = 'active')
+          OR EXISTS (SELECT 1 FROM ${slackAccountStates} s
+            WHERE s.workspace_id = ai.workspace_id AND s.team_id = i.team_id
+              AND s.deactivated))
+      GROUP BY ai.workspace_id, i.team_id
+      ORDER BY ai.workspace_id, i.team_id`),
+  ).map((row) => ({
+    workspaceId: row.workspace_id,
+    teamId: row.team_id,
+    agentIds: row.agent_ids,
+  }));
+}
+
+/** Writes what Slack says of the accounts; which it had not said before. */
+export async function recordAccountStates(
+  tx: Database,
+  {
+    workspaceId,
+    teamId,
+    at,
+  }: { workspaceId: string; teamId: string; at: Date },
+  accounts: readonly SeenAccount[],
+): Promise<SeenAccount[]> {
+  const known = await tx
+    .select()
+    .from(slackAccountStates)
+    .where(
+      and(
+        eq(slackAccountStates.workspaceId, workspaceId),
+        eq(slackAccountStates.teamId, teamId),
+        inArray(
+          slackAccountStates.slackUserId,
+          accounts.map((account) => account.slackUserId),
+        ),
+      ),
+    )
+    .orderBy(asc(slackAccountStates.slackUserId))
+    .for("update");
+  const before = new Map(known.map((row) => [row.slackUserId, row]));
+  const changed = accounts.filter(({ slackUserId, deactivated }) => {
+    const row = before.get(slackUserId);
+    // What was read before the row's own word is older news.
+    if (row && row.seenAt >= at) return false;
+    return (row?.deactivated ?? false) !== deactivated;
+  });
+  if (changed.length > 0) {
+    await tx
+      .insert(slackAccountStates)
+      .values(
+        changed.map((account) => ({
+          ...account,
+          workspaceId,
+          teamId,
+          seenAt: at,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          slackAccountStates.workspaceId,
+          slackAccountStates.teamId,
+          slackAccountStates.slackUserId,
+        ],
+        set: {
+          deactivated: sql`excluded.deactivated`,
+          seenAt: sql`excluded.seen_at`,
+        },
+      });
+  }
+  return changed;
 }
 
 /**
