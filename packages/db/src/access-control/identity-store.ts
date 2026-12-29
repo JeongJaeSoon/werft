@@ -20,6 +20,7 @@ import {
   findUserForLogin,
   issuePasswordReset,
   issueSetupLink,
+  passwordResetIsLive,
   setUserLocale,
   setupLinkIsLive,
   signInWithExternalIdentity,
@@ -80,6 +81,9 @@ export class DatabaseIdentityStore implements IdentityStore {
   }
   newAdminsToldTo(workspaceId: string, userId: string, since: Date) {
     return newAdminsToldTo(this.db, workspaceId, userId, since);
+  }
+  passwordResetIsLive(tokenHash: Uint8Array) {
+    return passwordResetIsLive(this.db, tokenHash);
   }
   consumePasswordReset(input: ConsumePasswordResetInput) {
     return consumePasswordReset(this.db, input);

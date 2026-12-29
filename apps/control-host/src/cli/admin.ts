@@ -45,6 +45,7 @@ import {
   generatePasswordResetToken,
   hashWebSessionToken,
   issueSetupToken,
+  passwordResetLink,
   setupLinkPath,
 } from "../api/auth.ts";
 import { consoleOriginFrom } from "../api/slack-config.ts";
@@ -291,9 +292,9 @@ async function runSetPrimaryOwner(
     );
     if (result.passwordLinkExpiresAt !== null) {
       console.log(
-        `Password sign-in is closed and they have no password. Set one with this token before ${result.passwordLinkExpiresAt.toISOString()} (POST /v1/auth/password-reset {"token","password"}):`,
+        `Password sign-in is closed and they have no password. They create one with this link before ${result.passwordLinkExpiresAt.toISOString()}:`,
       );
-      console.log(token);
+      console.log(passwordResetLink(token, consoleOriginFrom(env)));
     }
     return 0;
   } catch (error) {

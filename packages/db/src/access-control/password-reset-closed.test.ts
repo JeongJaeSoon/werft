@@ -20,6 +20,7 @@ import {
   consumePasswordReset,
   issueOperatorPasswordReset,
   issuePasswordReset,
+  passwordResetIsLive,
 } from "./identity.ts";
 
 let client: PGlite;
@@ -89,6 +90,30 @@ const passwordOf = async (userId: string) =>
       .from(users)
       .where(eq(users.id, userId))
   )[0]?.passwordHash;
+
+test("a link opens until it is used, runs out or gives way to a newer one", async () => {
+  const [first, second, third] = targets as [string, string, string];
+  const { tokenHash: used } = await issue(first);
+  const { tokenHash: replaced } = await issue(second);
+  const { tokenHash: expired } = await issue(third);
+  const live = () =>
+    Promise.all(
+      [used, replaced, expired].map((hash) => passwordResetIsLive(db, hash)),
+    );
+  expect(await live()).toEqual([true, true, true]);
+
+  await use(used);
+  const { tokenHash: newer } = await issue(second);
+  await db
+    .update(passwordResets)
+    .set({ expiresAt: new Date(Date.now() - 1_000) })
+    .where(eq(passwordResets.userId, third));
+  expect(await live()).toEqual([false, false, false]);
+  for (const hash of [used, replaced, expired]) {
+    expect(await use(hash)).toBeNull();
+  }
+  expect(await passwordResetIsLive(db, newer)).toBe(true);
+});
 
 describe("while password sign-in is closed", () => {
   test("no owner issues a reset link, whoever it is for", async () => {

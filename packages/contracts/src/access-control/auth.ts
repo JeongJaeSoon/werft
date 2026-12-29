@@ -712,6 +712,9 @@ export const issuePasswordResetResponseSchema = z
 export const passwordResetRequestSchema = z
   .object({ token: passwordResetTokenSchema, password: passwordSchema })
   .strict();
+export const passwordResetCheckRequestSchema = passwordResetRequestSchema.pick({
+  token: true,
+});
 export const passwordResetResponseSchema = z
   .object({ user_id: userIdSchema, receipt_id: receiptIdSchema })
   .strict();

@@ -257,6 +257,40 @@ describe("[보안] an owner blocked as Slack deactivated their account", () => {
     expect(await signsIn(holder)).toBe(true);
   });
 
+  test("passwords closed, gets no operator's link and uses none unless they are the primary owner, until they are unblocked", async () => {
+    await db
+      .update(users)
+      .set({ passwordHash: null })
+      .where(eq(users.id, idOf(owner)));
+    const holder = await person(db, workspaceId, "owner");
+    slackUserId = await slackLink(db, holder);
+    await closePasswords(idOf(holder));
+    const issue = async () => {
+      const made = link();
+      const { outcome } = await issueOperatorPasswordReset(db, {
+        ...made,
+        email: `${idOf(holder)}@example.invalid`,
+      });
+      return { outcome, tokenHash: made.tokenHash };
+    };
+    const early = await issue();
+    expect(early.outcome).toBe("issued");
+
+    await slackSays(true);
+    expect(await useLink(early.tokenHash)).toBeNull();
+    expect((await issue()).outcome).toBe("blocked");
+    // While passwords are open a link lifts the block; closed since, not.
+    await db.update(loginSettings).set({ passwordLogin: "on" });
+    const late = await issue();
+    expect(late.outcome).toBe("issued");
+    await closePasswords(idOf(holder));
+    expect(await useLink(late.tokenHash)).toBeNull();
+    expect(await blocked(holder)).toBe(true);
+
+    await slackSays(false);
+    expect((await issue()).outcome).toBe("issued");
+  });
+
   test("is let back in once they set a password through the operator's link, for good, without their keys", async () => {
     expect(await makesKey(owner)).toBe("issued");
     await slackSays(true);

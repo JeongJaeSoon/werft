@@ -20,6 +20,7 @@ import {
   normalizeEmail,
   PASSWORD_RESET_TTL_MINUTES,
   type PermissionSource,
+  passwordResetCheckRequestSchema,
   passwordResetRequestSchema,
   passwordResetResponseSchema,
   providerLoginCallbackRequestSchema,
@@ -217,6 +218,13 @@ function invalidSetupLink(): SessionServiceError {
   );
 }
 
+function invalidPasswordReset(): SessionServiceError {
+  return new SessionServiceError(
+    "UNAUTHORIZED",
+    "Password reset link is invalid or has expired",
+  );
+}
+
 /** The workspace management actions a person holds, from the policy's own table. */
 export function permissionsOf(
   role: WorkspaceRole,
@@ -351,6 +359,24 @@ export function registerPublicAuthRoutes(
     );
   });
 
+  apiRoute(
+    router,
+    "checkPasswordReset",
+    ingestThenStopClock,
+    async (context) => {
+      await passwords.admitTokenRequest(passwords.clientOf(context));
+      const { token } = await parseJsonBody(
+        context,
+        passwordResetCheckRequestSchema,
+      );
+      const live = await storageMapped(() =>
+        deps.identity.passwordResetIsLive(hashWebSessionToken(token)),
+      );
+      if (!live) throw invalidPasswordReset();
+      return context.body(null, 204);
+    },
+  );
+
   apiRoute(router, "resetPassword", ingestThenStopClock, async (context) => {
     await passwords.admitTokenRequest(passwords.clientOf(context));
     const body = await parseJsonBody(context, passwordResetRequestSchema);
@@ -367,10 +393,7 @@ export function registerPublicAuthRoutes(
     );
     if (!reset) {
       deps.logger?.info("Password reset refused: link invalid or expired");
-      throw new SessionServiceError(
-        "UNAUTHORIZED",
-        "Password reset link is invalid or has expired",
-      );
+      throw invalidPasswordReset();
     }
     if (reset.outcome === "withdrawn") {
       deps.logger?.info("Password reset refused: link withdrawn");
