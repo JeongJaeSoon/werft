@@ -786,7 +786,7 @@ describe("세션 공유 바꾸기: 비공개 채널의 세션", () => {
     const { user, dialog } = await openChange();
     await user.click(radio(dialog, "채널을 따름"));
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "채널이 비공개라서 저장하지 못했습니다.",
     );
   });
