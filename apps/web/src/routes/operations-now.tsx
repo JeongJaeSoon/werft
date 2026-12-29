@@ -8,6 +8,7 @@ import {
   AgentsNowCard,
   type AgentsNowCardProps,
   MoreLink,
+  OPERATIONS_MESSAGES,
   QueueHistoryChart,
   type QueueHistorySpan,
   QueueLineCard,
@@ -22,6 +23,8 @@ import { useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
+import { UsageClock } from "../components/usage-clock.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
 import { INSTALLATION_READ, useInstallationLimits } from "./execution-now.tsx";
 import { NowFigures, useNowCounts } from "./now-figures.tsx";
 import { SEATS_ID } from "./operations-search.ts";
@@ -67,6 +70,7 @@ function ViewerAgentsNow() {
  */
 function InstallationNow() {
   const { client } = useWerft();
+  const { t, locale } = useI18n();
   const [span, setSpan] = useState<QueueHistorySpan>("hour");
   const read = useInstallationLimits(true);
   // Its failure and the retry are said above, by the figures that share it.
@@ -82,14 +86,15 @@ function InstallationNow() {
   const older = queue.isError && isApiError(queue.error, "NOT_FOUND");
   const shows = (figures: unknown) =>
     !queue.isError && (flow === undefined || figures !== undefined);
-  const storage =
-    limits === null ? null : (
-      <UsageCell span={4}>
-        <StorageCard limits={limits} />
-      </UsageCell>
-    );
   return (
     <div aria-busy={queue.isPending || read.isPending || undefined}>
+      {flow ? (
+        <UsageClock>
+          {t("operations.now.asOf", {
+            at: OPERATIONS_MESSAGES[locale].format.clock(flow.refreshed_at),
+          })}
+        </UsageClock>
+      ) : null}
       <UsageGrid>
         {queue.isError && !older ? (
           <UsageCell span={12}>
@@ -102,7 +107,7 @@ function InstallationNow() {
           </UsageCell>
         ) : null}
         {shows(flow?.history) ? (
-          <UsageCell span={8}>
+          <UsageCell span={12}>
             <div id={SEATS_ID} className="flex scroll-mt-4 flex-col">
               <QueueHistoryChart
                 history={flow?.history}
@@ -113,11 +118,10 @@ function InstallationNow() {
           </UsageCell>
         ) : null}
         {shows(flow) ? (
-          <UsageCell span={4}>
+          <UsageCell span={6}>
             <QueueLineCard
               flow={flow}
               limits={limits}
-              span={span}
               rulesLink={(label) => (
                 <MoreLink asChild size="control" arrow>
                   <Link to="/settings/workspace/limits">{label}</Link>
@@ -126,15 +130,19 @@ function InstallationNow() {
             />
           </UsageCell>
         ) : null}
+        {limits === null ? null : (
+          <UsageCell span={6}>
+            <StorageCard limits={limits} />
+          </UsageCell>
+        )}
         {shows(flow?.seat_sessions) ? (
-          <UsageCell span={8}>
+          <UsageCell span={12}>
             <SeatSessionsCard
               sessions={flow?.seat_sessions}
               readAt={flow?.refreshed_at}
             />
           </UsageCell>
         ) : null}
-        {storage}
         {shows(flow?.agents) ? (
           <UsageCell span={12}>
             <AgentsNowCard

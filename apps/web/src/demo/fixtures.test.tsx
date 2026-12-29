@@ -245,12 +245,11 @@ describe("데모 픽스처", () => {
     }
 
     expect(missing).toEqual([]);
-    fireEvent.click(await screen.findByRole("button", { name: "표" }));
-    const table = await screen.findByRole("table", {
-      name: "에이전트 나눠 보기",
-    });
+    fireEvent.click(await screen.findByRole("button", { name: "자세히" }));
+    const details = within(await screen.findByRole("dialog"));
+    const table = within(await details.findByRole("table"));
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
-      expect(within(table).getByText(name)).toBeDefined();
+      expect(await table.findByText(name)).toBeDefined();
   });
 
   test("현황의 숫자는 눌러서 여는 목록의 수와 같다", async () => {

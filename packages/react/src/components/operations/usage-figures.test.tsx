@@ -254,11 +254,13 @@ describe("묶음을 줄로", () => {
   });
 
   test("기간 비용은 세션과 대화 비용을 더한 것이다", () => {
+    const none = { call_count: 0, token_count: 0 };
     expect(usageCosts(series(BUCKETS))).toEqual({
       sessions: 16,
       conversations: 2,
       total: 18,
       count: 8,
+      unknown: { sessions: none, conversations: none, total: none },
     });
     expect(usageCosts(undefined).total).toBe(0);
   });
