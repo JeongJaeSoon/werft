@@ -3440,7 +3440,7 @@ describe("session detail", () => {
       });
       stream.emit("ev_r1", "system", {
         type: "system",
-        subtype: "agent_release_changed",
+        subtype: "agent_settings_changed",
         from: "sha256:earlier",
         to: "sha256:active",
         from_model: "claude-sonnet-5",
@@ -3448,7 +3448,7 @@ describe("session detail", () => {
       });
       stream.emit("ev_r2", "system", {
         type: "system",
-        subtype: "agent_release_changed",
+        subtype: "agent_settings_changed",
         from: "sha256:active",
         to: "sha256:later",
       });

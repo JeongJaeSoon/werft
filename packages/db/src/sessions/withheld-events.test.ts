@@ -17,6 +17,21 @@ test("a status event is shown without a title whose source is gone, and with any
   expect(shown(false)).toEqual(status);
 });
 
+test("a stored change of the agent's settings is shown under its name of now, a withheld turn's too", () => {
+  const change = (subtype: string): SessionEventPayload => ({
+    event: "system",
+    data: { type: "system", subtype, from: "s1", to: "s2" },
+  });
+  for (const withheld of [false, true]) {
+    expect(
+      eventShown(change("agent_release_changed"), {
+        withheld,
+        titleDeleted: false,
+      }),
+    ).toEqual(change("agent_settings_changed"));
+  }
+});
+
 describe("withheldEventPayload", () => {
   const cases: [SessionEventPayload, SessionEventPayload][] = [
     [

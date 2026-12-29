@@ -1102,7 +1102,7 @@ export function useSessionEvents(id: string, enabled: boolean) {
         if (
           payload.event === "system" &&
           (payload.data.subtype === "workspace_limit_mode" ||
-            payload.data.subtype === "agent_release_changed")
+            payload.data.subtype === "agent_settings_changed")
         )
           stale.add("detail");
         if (stale.size > 0 && flush === undefined) {

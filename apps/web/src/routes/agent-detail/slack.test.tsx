@@ -3274,7 +3274,7 @@ describe("Slack management", () => {
         json(
           200,
           appResponse(null, [
-            { code: "release_unavailable", settings_id: "sha256:rel-1" },
+            { code: "settings_unavailable", settings_id: "sha256:rel-1" },
           ]),
         ),
     });
@@ -3290,7 +3290,7 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
-        json(200, appResponse(null, [{ code: "no_active_release" }])),
+        json(200, appResponse(null, [{ code: "no_active_settings" }])),
     });
     expect(await screen.findByText("지금 설정이 없습니다")).toBeDefined();
   });
@@ -3698,7 +3698,7 @@ describe("Slack management", () => {
               previous_user_id: "U0MOCK",
               user_id: "U123",
             },
-            { code: "no_active_release" },
+            { code: "no_active_settings" },
           ]),
         ),
       [`POST ${PATH}/slack/install/start`]: () =>

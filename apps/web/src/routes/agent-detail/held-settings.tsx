@@ -26,8 +26,8 @@ export function saveFailureText(t: Translate, reason: string | null): string {
       return t("agent.save.reason.judgment_model_not_in_connection");
     case "credential_unbound":
       return t("agent.save.reason.credential_unbound");
-    case "release_refused":
-      return t("agent.save.reason.release_refused");
+    case "settings_refused":
+      return t("agent.save.reason.settings_refused");
     case "connection_unknown":
       return t("agent.save.reason.connection_unknown");
     case "runtime_unsupported":
@@ -37,8 +37,8 @@ export function saveFailureText(t: Translate, reason: string | null): string {
       return t("agent.save.reason.retries_exhausted");
     case "revision_conflict":
       return t("agent.save.reason.revision_conflict");
-    case "release_unreadable":
-      return t("agent.save.reason.release_unreadable");
+    case "settings_unreadable":
+      return t("agent.save.reason.settings_unreadable");
     default:
       return reason ?? t("agent.save.reason.other");
   }

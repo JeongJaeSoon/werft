@@ -503,18 +503,35 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(
       items.map((item) => [
         item.operation,
-        (item.result as { release_id?: string }).release_id,
+        (item.result as { settings_id?: string }).settings_id,
       ]),
     ).toEqual([
       ["activate_agent", githubRelease],
-      ["create_agent_release", githubRelease],
+      ["save_agent_settings", githubRelease],
     ]);
     expect(items[0]?.actor?.actor_user_id).toBe(adminId);
     expect(items[0]?.result).toMatchObject({
       github: GITHUB,
       github_changed: true,
-      previous_release_id: firstRelease,
+      previous_settings_id: firstRelease,
     });
+    // One written before the rename is listed as it was stored.
+    const stored = crypto.randomUUID();
+    await pool.query(
+      `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result, created_at)
+       SELECT $1, owner_id, 'create_agent_release', target_ref, status,
+         jsonb_build_object('release_id', $3::text, 'github_changed', true),
+         created_at - interval '1 minute'
+       FROM receipts WHERE id = $2`,
+      [stored, items[1]?.id, firstRelease],
+    );
+    expect(
+      (await activity(cookies.admin)).find((item) => item.id === stored),
+    ).toMatchObject({
+      operation: "create_agent_release",
+      result: { release_id: firstRelease },
+    });
+    await pool.query("DELETE FROM receipts WHERE id = $1", [stored]);
   });
 
   test("PUT settings: a first save by a person, a compare-and-swap after it, and never a release", async () => {

@@ -136,7 +136,7 @@ export function agentServer({
   let draftId: string | null = null;
   let draftConnection = "anthropic-main";
   // Null: the draft waits to be activated; set: its save was refused.
-  let draftFailure: string | null = "release_refused";
+  let draftFailure: string | null = "settings_refused";
   let stop = emergencyStop;
 
   function saveSettings(
@@ -155,7 +155,7 @@ export function agentServer({
           : null);
     if (refusal !== null) {
       draftId = versionId;
-      draftFailure = "release_refused";
+      draftFailure = "settings_refused";
       return {
         status: "failed" as const,
         reason: refusal,
@@ -431,7 +431,7 @@ export function agentServer({
         settings_save: fresh
           ? {
               status: "failed",
-              reason: "release_refused",
+              reason: "settings_refused",
               settings_id: null,
               version_id: draftId,
             }

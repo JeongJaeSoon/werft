@@ -1,6 +1,7 @@
 import type { Agent } from "@werft-ai/contracts";
 import { type SQLWrapper, sql } from "drizzle-orm";
 import { agentAdminTeams, agents, memberTeams } from "../schema.ts";
+import { readReason } from "../schema-shared.ts";
 import { characterOf } from "./agent-character.ts";
 import type { AgentRow } from "./live-columns.ts";
 
@@ -29,6 +30,16 @@ export const audienceTeams = sql<
 export const emergencyStopperName = sql<string | null>`(
   SELECT u.display_name FROM users u
   WHERE u.id = ${agents.emergencyStoppedBy})`;
+
+/** The settings saved but not applied, and why, or null when there are none. */
+export const draftOf = (row: AgentRow) =>
+  row.draftVersionId === null || row.draftConnectionId === null
+    ? null
+    : {
+        version_id: row.draftVersionId,
+        connection_id: row.draftConnectionId,
+        failure: row.draftFailure && readReason(row.draftFailure),
+      };
 
 export function agentOf(
   row: AgentRow,

@@ -55,7 +55,7 @@ SID=$(echo "$created" | jq -r .session_id)
 | `title` | いいえ | セッションタイトル（省略時は最初の `message` から自動生成） |
 | `preview` | いいえ | `true` で公開前プレビューセッションを作成（Web ログイン専用） |
 
-通常のセッションは常にエージェントの現在の設定で開始されます（[セッションに紐付ける](/agents/create#セッションに紐付ける)）。現在の設定で動いているかは、セッション詳細の `agent.settings_is_active` で確認します。接続が無効化されているかモデルが一覧から外れている場合は `409 RELEASE_SPEC_UNAVAILABLE` になります。
+通常のセッションは常にエージェントの現在の設定で開始されます（[セッションに紐付ける](/agents/create#セッションに紐付ける)）。現在の設定で動いているかは、セッション詳細の `agent.settings_is_active` で確認します。接続が無効化されているかモデルが一覧から外れている場合は `409 AGENT_SETTINGS_UNAVAILABLE` になります。
 
 ## リポジトリなしで始める [#without-repository]
 
@@ -224,7 +224,7 @@ curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Cookie: $WERFT_COOKIE" -H 'X-Reque
 | 403 `GITHUB_REFUSED` | `repository_id` がエージェント許可一覧またはワークスペース上限外（`reason_code: repository_not_allowed`） |
 | 404 | エージェントが存在しないか公開前、または対象エージェントへのアクセス権がない |
 | 409 `IDEMPOTENCY_CONFLICT` | 同じ `Idempotency-Key` で異なる本文を送信 |
-| 409 `RELEASE_SPEC_UNAVAILABLE` | エージェントが使う接続が無効化済み、またはモデルが接続一覧から除外済み |
+| 409 `AGENT_SETTINGS_UNAVAILABLE` | エージェントが使う接続が無効化済み、またはモデルが接続一覧から除外済み |
 | 413 | メッセージが 32,768 バイト超過（保存容量を超えた場合は `STORAGE_LIMIT_EXCEEDED`） |
 | 422 `UNSUPPORTED_CAPABILITY` | カタログ未登録リポジトリ、接続非対応モデル、worker イメージ未収録ランタイム |
 

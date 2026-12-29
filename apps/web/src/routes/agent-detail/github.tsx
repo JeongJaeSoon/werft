@@ -219,6 +219,8 @@ function ReceiptRow({
   const admin = useHasPermission("workspace.manage");
   const result = (receipt.result ?? {}) as {
     session_id?: string;
+    settings_id?: string;
+    /** `settings_id` on receipts from before the rename. */
     release_id?: string;
     purpose?: string;
     workflow?: string;
@@ -226,7 +228,7 @@ function ReceiptRow({
     reason_code?: string;
   };
   const settings = detail.settings_history.find(
-    (saved) => saved.id === result.release_id,
+    (saved) => saved.id === (result.settings_id ?? result.release_id),
   );
   const parts = [
     result.workflow

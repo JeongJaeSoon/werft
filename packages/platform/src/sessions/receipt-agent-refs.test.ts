@@ -57,6 +57,21 @@ test("an unknown operation is masked under every field the table names", () => {
   });
 });
 
+test("a save's and an activation's settings ids are masked under the names of now and of before", () => {
+  for (const [operation, fields] of [
+    ["save_agent_settings", ["settings_id"]],
+    ["create_agent_release", ["release_id"]],
+    ["activate_agent", ["settings_id", "previous_settings_id"]],
+    ["activate_agent", ["release_id", "previous_release_id"]],
+  ] as const) {
+    const named = (value: string | null) =>
+      Object.fromEntries(fields.map((field) => [field, value]));
+    const written = receipt({ operation, result: named(RELEASE) });
+    expect(agentRefsOf(written).releaseIds).toEqual(fields.map(() => RELEASE));
+    expect(maskAgentRefs(written, hidden).result).toEqual(named(null));
+  }
+});
+
 test("a skill switch that moved the skill masks the agents it took it from", () => {
   const moved = receipt({
     operation: "set_skill_repository_switch",

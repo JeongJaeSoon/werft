@@ -50,6 +50,8 @@ import { agentGitHubSettingsColumns } from "./live-columns.ts";
 const AGENT_OPERATIONS = [
   "set_agent_github",
   "set_agent_mcp",
+  "save_agent_settings",
+  // `save_agent_settings` on receipts from before the rename.
   "create_agent_release",
   "activate_agent",
 ] as const;

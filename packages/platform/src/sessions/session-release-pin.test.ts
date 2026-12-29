@@ -1424,7 +1424,7 @@ describe("a session pinned to an agent release", () => {
     expect(accepted).toEqual([]);
   });
 
-  test("refuses a release that was never approved with release_unapproved", async () => {
+  test("refuses a release that was never approved with settings_unapproved", async () => {
     const { service, caller, accepted } = setup({
       approvedAt: null,
       activeRelease: null,
@@ -1437,9 +1437,9 @@ describe("a session pinned to an agent release", () => {
       .catch((e: unknown) => e);
     expect(error).toMatchObject({
       code: "AGENT_NOT_RUNNABLE",
-      details: { reason_code: "release_unapproved", release_id: "rel-1" },
+      details: { reason_code: "settings_unapproved", settings_id: "rel-1" },
     });
-    expect(accepted[0]?.notRunnableReason).toBe("release_unapproved");
+    expect(accepted[0]?.notRunnableReason).toBe("settings_unapproved");
   });
 
   test("an older release id starts the session on the agent's active release", async () => {

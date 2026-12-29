@@ -237,16 +237,14 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   VERSION_MISMATCH:
     "`If-Match` names another version than the current one. Read it again and retry.",
   PRECONDITION_REQUIRED: "The write sent no `If-Match`.",
-  ENDPOINT_RETIRED:
-    "No longer returned: the routes that answered it are gone and answer 404.",
   DECISION_MODEL_REQUIRED:
     "The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until a workspace owner sets one up.",
   CREDENTIAL_UNBOUND:
     "A worker's call to a workspace MCP server with no usable connection is refused with it. Session and message requests no longer return it. Receipts from earlier releases may carry it.",
   AGENT_NOT_RUNNABLE:
-    "The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that.",
-  RELEASE_SPEC_UNAVAILABLE:
-    "The connection the agent's settings name is disabled or gone, or its model left the connection's list; choose a connection and a model it offers in the agent's settings and save. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the settings were stored by a newer build and this build cannot read them (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or restore earlier settings from the agent's change history.",
+    "The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `settings_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that.",
+  AGENT_SETTINGS_UNAVAILABLE:
+    "The connection the agent's settings name is disabled or gone, or its model left the connection's list; choose a connection and a model it offers in the agent's settings and save. `error.details.reason_code` is `connection_missing` or `model_removed`. `settings_unreadable`: the settings were stored by a newer build and this build cannot read them (`details.settings_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or restore earlier settings from the agent's change history.",
   LOGIN_LINK_REQUIRED:
     "The verified address has an account this external login cannot be joined to: it already has another account of this issuer, or, for an invite, the provider vouches for another address. Nothing is joined; sign in with the existing account, or ask an owner.",
   PUSH_SOURCE_MISSING:

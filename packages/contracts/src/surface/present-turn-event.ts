@@ -582,11 +582,11 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
-    // The release ids it carries name nothing to a reader, and are null to one
+    // The settings ids it carries name nothing to a reader, and are null to one
     // who is not told of the agent; the models do, and an event from before
     // they were recorded has none.
     if (
-      data.subtype === "agent_release_changed" &&
+      data.subtype === "agent_settings_changed" &&
       data.from !== undefined &&
       data.to !== undefined
     ) {

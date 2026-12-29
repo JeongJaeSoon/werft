@@ -989,13 +989,13 @@ describe("a press of a proposal's [Start]", () => {
   test.each([
     [
       "an unreadable release",
-      "RELEASE_SPEC_UNAVAILABLE",
-      { reason_code: "release_unreadable" },
+      "AGENT_SETTINGS_UNAVAILABLE",
+      { reason_code: "settings_unreadable" },
       "releaseUnreadable",
     ],
     [
       "a model off its connection",
-      "RELEASE_SPEC_UNAVAILABLE",
+      "AGENT_SETTINGS_UNAVAILABLE",
       { reason_code: "model_removed" },
       "releaseUnavailable",
     ],
