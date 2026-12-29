@@ -408,14 +408,84 @@ describe("a team without an enabled manager", () => {
     expect(await kept(w)).toEqual(rows);
   }, 60_000);
 
-  test("counts a disabled manager as none", async () => {
+  test.each([
+    ["disabled in the workspace", "UPDATE memberships SET disabled_at = now()"],
+    ["whose account is disabled", "UPDATE users SET disabled_at = now()"],
+    ["who left it", "UPDATE member_team_members SET removed_at = now()"],
+  ])(
+    "counts a manager %s as none",
+    async (_, change) => {
+      const w = await before();
+      const id = change.includes(" users ") ? "id" : "user_id";
+      await w.client.query(`${change} WHERE ${id} = $1`, [w.people.heldLead]);
+      await w.up();
+      expect((await w.roles())["held: primary"]).toBe("manager");
+      expect(await receipts(w)).toHaveLength(1);
+    },
+    60_000,
+  );
+
+  /** The primary owner's rows of the team, the one that ended first. */
+  const primarys = async (w: World) =>
+    (
+      await w.client.query(
+        "SELECT role, removed_at IS NOT NULL AS ended FROM member_team_members WHERE team_id = $1 AND user_id = $2 ORDER BY 2 DESC",
+        [w.teams.held, w.people.primary],
+      )
+    ).rows;
+  const joined = (w: World, removedAt: string) =>
+    w.client.query(
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role, removed_at) VALUES (gen_random_uuid(), $1, $2, $3, 'member', ${removedAt})`,
+      [w.ws, w.teams.held, w.people.primary],
+    );
+
+  test("takes in a primary owner who once left it, and leaves the row of that time as it was", async () => {
+    const w = await before();
+    await setRole(w, "heldLead", "member");
+    await joined(w, "now()");
+    await w.up();
+    expect(await primarys(w)).toEqual([
+      { role: "member", ended: true },
+      { role: "manager", ended: false },
+    ]);
+    expect(await receipts(w)).toEqual([
+      { operation: "add_team_member", ...raised(w, { role: "manager" }) },
+    ]);
+  }, 60_000);
+
+  test("raises one who left it and is back a member, once", async () => {
+    const w = await before();
+    await setRole(w, "heldLead", "member");
+    await joined(w, "now()");
+    await joined(w, "NULL");
+    await w.up();
+    expect(await primarys(w)).toEqual([
+      { role: "member", ended: true },
+      { role: "manager", ended: false },
+    ]);
+    expect(await receipts(w)).toEqual([
+      {
+        operation: "set_team_member_role",
+        ...raised(w, { from: "member", to: "manager" }),
+      },
+    ]);
+  }, 60_000);
+
+  test("stays as it is once deleted, and so does an empty team that managed no unassigned agent", async () => {
     const w = await before();
     await w.client.query(
-      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
-      [w.people.heldLead],
+      "INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $1, 'empty')",
+      [w.ws],
     );
+    await setRole(w, "heldLead", "member");
+    await w.client.exec(`
+      SET session_replication_role = replica;
+      UPDATE member_teams SET archived_at = now() WHERE id = '${w.teams.held}';
+      SET session_replication_role = origin;`);
+    const rows = await kept(w);
     await w.up();
-    expect((await w.roles())["held: primary"]).toBe("manager");
+    expect(await receipts(w)).toEqual([]);
+    expect(await kept(w)).toEqual(rows);
   }, 60_000);
 
   test("stays as it is with a manager, also one named just before the upgrade", async () => {

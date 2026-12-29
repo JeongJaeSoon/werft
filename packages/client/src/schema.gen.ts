@@ -13796,7 +13796,7 @@ export interface components {
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
-            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in. */
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `new_session`, only the agent's own account is connected and this session may not use it, so whoever asks has to start a new session themselves; `new_key`, the same for a turn an API key asked for: someone inside the agent (its teams, its managers, a workspace owner) has to make a new key and start a new session with it; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. `new_session` and `new_key` are there also when the turn started without the server's tools. Only in what the person who asked for the turn reads, signed in; an API key reads `new_session` and `new_key` too, and everyone who reads the turn reads `new_key`. */
             mcp_refusals?: ({
                 server: string;
                 /** @enum {string} */
@@ -13809,7 +13809,7 @@ export interface components {
             } | {
                 server: string;
                 /** @enum {string} */
-                reason: "not_connected" | "no_account" | "blocked" | "unavailable";
+                reason: "not_connected" | "no_account" | "new_session" | "new_key" | "blocked" | "unavailable";
             })[];
         };
         TurnDetail: {
@@ -14016,7 +14016,7 @@ export interface components {
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
-            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in. */
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `new_session`, only the agent's own account is connected and this session may not use it, so whoever asks has to start a new session themselves; `new_key`, the same for a turn an API key asked for: someone inside the agent (its teams, its managers, a workspace owner) has to make a new key and start a new session with it; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. `new_session` and `new_key` are there also when the turn started without the server's tools. Only in what the person who asked for the turn reads, signed in; an API key reads `new_session` and `new_key` too, and everyone who reads the turn reads `new_key`. */
             mcp_refusals?: ({
                 server: string;
                 /** @enum {string} */
@@ -14029,7 +14029,7 @@ export interface components {
             } | {
                 server: string;
                 /** @enum {string} */
-                reason: "not_connected" | "no_account" | "blocked" | "unavailable";
+                reason: "not_connected" | "no_account" | "new_session" | "new_key" | "blocked" | "unavailable";
             })[];
             result: unknown | null;
             usage: unknown | null;
@@ -15302,7 +15302,7 @@ export interface components {
                         /** @enum {string} */
                         used: "agent" | "workspace" | "none";
                     }[];
-                    /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in. */
+                    /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `new_session`, only the agent's own account is connected and this session may not use it, so whoever asks has to start a new session themselves; `new_key`, the same for a turn an API key asked for: someone inside the agent (its teams, its managers, a workspace owner) has to make a new key and start a new session with it; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. `new_session` and `new_key` are there also when the turn started without the server's tools. Only in what the person who asked for the turn reads, signed in; an API key reads `new_session` and `new_key` too, and everyone who reads the turn reads `new_key`. */
                     mcp_refusals?: ({
                         server: string;
                         /** @enum {string} */
@@ -15315,7 +15315,7 @@ export interface components {
                     } | {
                         server: string;
                         /** @enum {string} */
-                        reason: "not_connected" | "no_account" | "blocked" | "unavailable";
+                        reason: "not_connected" | "no_account" | "new_session" | "new_key" | "blocked" | "unavailable";
                     })[];
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.

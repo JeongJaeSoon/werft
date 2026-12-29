@@ -1,4 +1,5 @@
 import {
+  type AgentAccountOff,
   type AgentId,
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
@@ -85,9 +86,18 @@ export const sessionSignInAgainOf = (session: {
       ?.sign_in_again ?? []
   ).map(({ name }) => name);
 
+/** The servers only the agent's own account would do for, and what would. */
+export function sessionAgentAccountOffOf(session: {
+  workspaceMcpStart: unknown;
+}): Pick<AgentAccountOff, "name" | "todo">[] | undefined {
+  return workspaceMcpStartSchema
+    .safeParse(session.workspaceMcpStart)
+    .data?.agent_account_off?.map(({ name, todo }) => ({ name, todo }));
+}
+
 /**
  * Whether two snapshots give a session the same servers and tools, and name
- * the same ones to be signed in to again: that is told as a worker starts.
+ * the same ones it has no account for: that is told as a worker starts.
  * What they left out is apart: only a claim's notice reads it, and no worker
  * runs it.
  */
@@ -96,6 +106,7 @@ export function sameWorkspaceMcpServers(a: unknown, b: unknown): boolean {
     canonicalJsonOfJson([
       snapshotOf(workspaceMcpStart),
       sessionSignInAgainOf({ workspaceMcpStart }),
+      sessionAgentAccountOffOf({ workspaceMcpStart }) ?? [],
     ]),
   );
   return one === other;
@@ -552,6 +563,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           : await sessionMcpAudience(db, answered, {
               ...where,
               routine: cause?.kind === "routine",
+              cause,
               askedInside: () =>
                 attemptAskedInside(
                   db,

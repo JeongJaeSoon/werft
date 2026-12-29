@@ -67,6 +67,12 @@ export const openedToLiveTeam: SQL = teamAt(
   sql`tt.archived_at IS NULL`,
 );
 
+/** The team the session was opened to manages its agent now. */
+export const openedToPresentTeam: SQL = teamAt(
+  openedToTeamAt,
+  sql`tp.ended_at = 'infinity'`,
+);
+
 /**
  * The team the session was opened to, for a caller that holds the row of its
  * agent `agentId`; `present`: it still manages the agent.

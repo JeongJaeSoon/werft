@@ -16,6 +16,7 @@ import type {
   PlatformPrompt,
   RefusedCall,
   ReplacedBase,
+  RuntimeConfig,
   RuntimeKind,
   SanitizedToolDecision,
   SessionExtension,
@@ -150,6 +151,9 @@ export type WorkerBinding = {
   // The servers its person has to sign in to again for the session to have
   // them, by name. Absent or empty: none.
   signInAgain?: readonly string[];
+  // The servers only the agent's own account is connected to, which the
+  // session may not use. Absent: none.
+  agentAccountOff?: RuntimeConfig["workspace_mcp_agent_account_off"];
   githubMcp?: SessionGitHubMcp | null;
   // The built-in (non-`mcp__`) tools the session's pinned caller limit denies
   // (`sessions.caller_limit.tools_deny`). Absent or empty: nothing is removed.

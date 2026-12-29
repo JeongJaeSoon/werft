@@ -1,4 +1,5 @@
 import {
+  type AgentAccountOff,
   type AnswerChannelsRead,
   BOUNDARY_STOP_REASON_VALUES,
   type BoundaryStopReason,
@@ -682,8 +683,10 @@ export const turns = pgTable(
     // Null when none was let out, and on turns from before the column.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
     // The MCP servers its person was told under it to sign in to again
-    // (release-follow.ts), with the connection each was told of. Null: none.
-    signInAgain: jsonb("sign_in_again").$type<OwnAccountSignIn[]>(),
+    // (release-follow.ts), with the connection each was told of, and with a
+    // `todo` those only the agent's own account would do for. Null: none.
+    signInAgain:
+      jsonb("sign_in_again").$type<(OwnAccountSignIn | AgentAccountOff)[]>(),
   },
   (table) => [
     check(

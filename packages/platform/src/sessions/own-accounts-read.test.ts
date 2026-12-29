@@ -115,6 +115,45 @@ const NOT_THE_ASKER: [string, Caller][] = [
   ["another key", keyOf(null)],
 ];
 
+describe("a turn that went without the agent's own account", () => {
+  const NEW_SESSION = { server: "wiki", reason: "new_session" };
+  const NEW_KEY = { server: "wiki", reason: "new_key" };
+  for (const [read, of] of TURN_READS) {
+    test(`${read}: whoever reads it is told of a key to make anew, a key also of a session to start, and only its asker of the rest`, async () => {
+      const refusals = [...refused, NEW_SESSION, NEW_KEY];
+      const toldTo = async (by: Caller) =>
+        (
+          (await of(readsOf(turnOf({ mcp_refusals: refusals })), by)) as {
+            mcp_refusals?: unknown;
+          }
+        ).mcp_refusals;
+      expect(await toldTo(person(asker))).toEqual(refusals);
+      expect(await toldTo(person(crypto.randomUUID()))).toEqual([NEW_KEY]);
+      for (const key of [keyOf(asker), keyOf(null)]) {
+        expect(await toldTo(key)).toEqual([NEW_SESSION, NEW_KEY]);
+      }
+    });
+  }
+
+  test("its refused call's receipt says so to its asker alone", async () => {
+    const read = async (by: Caller) =>
+      (
+        (await readsOf(turnOf(), {
+          own_account_unused: undefined,
+          reason: "credential_unavailable",
+          agent_account_todo: "new_session",
+        }).getReceipt(by, "receipt")) as { result: object }
+      ).result;
+    expect(await read(person(asker))).toHaveProperty(
+      "agent_account_todo",
+      "new_session",
+    );
+    for (const [, by] of NOT_THE_ASKER) {
+      expect(await read(by)).not.toHaveProperty("agent_account_todo");
+    }
+  });
+});
+
 describe("a turn that left its asker's own accounts unused, and had calls refused", () => {
   for (const [read, of] of TURN_READS) {
     test(`${read}: its asker is told why`, async () => {
