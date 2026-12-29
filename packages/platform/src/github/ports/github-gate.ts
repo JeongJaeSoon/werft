@@ -112,13 +112,16 @@ export class GitHubCallError extends OutsideError {
   }
 }
 
+/** How a merge that was sent ended: however reading it fails, it may be done. */
+export const MERGE_RESULT_READ = "pull request merge result";
+
 /** Whether a write that failed with `error` may still have been done. */
 export const leftUnanswered = (error: unknown): boolean =>
   error instanceof ForgeCredentialError
     ? error.unanswered
     : error instanceof GitHubCallError &&
-      !error.unsent &&
-      unansweredStatus(error.status);
+      (error.what === MERGE_RESULT_READ ||
+        (!error.unsent && unansweredStatus(error.status)));
 
 /**
  * What a granted piece of work may call: one repository, one connection,

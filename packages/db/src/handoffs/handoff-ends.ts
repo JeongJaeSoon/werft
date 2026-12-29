@@ -152,7 +152,9 @@ function endOf(work: EndedWork, answer: string): HandoffEndReason {
         ? "agent_unavailable"
         : "stopped";
     case "failed":
-      return work.budget_end ?? "failed";
+      return work.budget_end === "budget_zero"
+        ? "no_budget"
+        : (work.budget_end ?? "failed");
     // Its session closed under it.
     case "queued":
     case "running":

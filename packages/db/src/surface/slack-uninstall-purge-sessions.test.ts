@@ -10,6 +10,7 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { countedBytes } from "../testing/storage-counter.ts";
 import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
 import { createPostgresSlackUninstallPurge } from "./slack-uninstall-purge.ts";
 
@@ -120,7 +121,7 @@ describe("deleting the sessions a removed install started", () => {
       if (!usage) throw new Error("missing storage counter");
       return usage.bytes;
     };
-    const before = await storedBytes();
+    const before = await countedBytes(db);
 
     expect(await purge()).toEqual({ finished: 0, waiting: 1, failed: 0 });
     const remaining = before - Buffer.byteLength("from T1 completed");
@@ -141,6 +142,7 @@ describe("deleting the sessions a removed install started", () => {
     expect(await storedBytes()).toBe(
       remaining - Buffer.byteLength("from T1 queued"),
     );
+    expect(await countedBytes(db)).toBe(await storedBytes());
     const [booking] = await db.select().from(schema.slackUninstallPurges);
     expect(booking?.counts.joined_turns).toBe(2);
   });

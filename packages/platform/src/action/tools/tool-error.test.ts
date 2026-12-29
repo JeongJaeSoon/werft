@@ -11,6 +11,7 @@ import {
 import {
   GitHubCallError,
   GitHubUnavailableError,
+  MERGE_RESULT_READ,
 } from "../../github/ports/github-gate.ts";
 import { ForgeCredentialError } from "../ports/forge.ts";
 import { toolErrorOf } from "./tool-error.ts";
@@ -80,6 +81,35 @@ describe("what GitHub itself answered", () => {
     ).toMatchObject({ code: "github_not_sent", next: "retry_later" });
   });
 
+  test("a merge that was sent is not known, however the read of its result ends", () => {
+    const soon = new Date(Date.now() + 30_000);
+    for (const [status, retryAt, unsent] of [
+      [403, soon, false],
+      [429, soon, false],
+      [403, null, false],
+      [404, null, false],
+      [422, null, false],
+      [502, null, false],
+      [null, null, true],
+    ] as const) {
+      const error = new GitHubCallError(
+        MERGE_RESULT_READ,
+        status,
+        null,
+        null,
+        retryAt,
+        unsent,
+      );
+      expect([status, told({}, error)]).toEqual([
+        status,
+        expect.objectContaining({
+          code: "github_unavailable",
+          next: "check_first",
+        }),
+      ]);
+    }
+  });
+
   test("its words are masked, and stand apart from the message", async () => {
     const { fakeSecret } = await import("@werft-ai/testkit/secret-shapes");
     const key = fakeSecret("github-pat");
@@ -98,6 +128,13 @@ describe("what GitHub itself answered", () => {
     expect(
       told({}, new ForgeCredentialError("no token", null, true)),
     ).toMatchObject({ code: "no_forge", next: "retry_later" });
+    // One of its requests may have been taken, whatever another got.
+    const open = new ForgeCredentialError("no token", null, true, false, true);
+    open.cause = answered(404, "Not Found");
+    expect(told({}, open)).toMatchObject({
+      code: "github_unavailable",
+      next: "check_first",
+    });
     refused.cause = answered(404, "Not Found");
     expect(told({}, refused)).toMatchObject({
       code: "github_refused",

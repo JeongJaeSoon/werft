@@ -3,7 +3,11 @@ import type {
   ConversationTurnId,
   SessionId,
 } from "@werft-ai/contracts";
-import { sourceSetOf, type WorkReadStore } from "@werft-ai/platform";
+import {
+  readSources,
+  sourceSetOf,
+  type WorkReadStore,
+} from "@werft-ai/platform";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { sessionToldTo } from "../access-control/index.ts";
 import type { MemoryReaders } from "../memory/index.ts";
@@ -209,7 +213,7 @@ export function createWorkReadStoreWith(
           }),
         );
         if (keys.length > 0) {
-          await addTurnSources(tx, { sessionId, turnRowId }, keys);
+          await addTurnSources(tx, { sessionId, turnRowId }, readSources(keys));
         }
         return true;
       });

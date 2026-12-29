@@ -7,7 +7,9 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AddressAskCard,
+  type AddressAskOutcome,
   type AddressAskStore,
+  type EgressLogRoutes,
   egressHostOf,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
@@ -17,6 +19,7 @@ import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import {
   holdAttemptFence,
+  type RefusedAddress,
   refusedAddressIn,
   runningTurnId,
 } from "../sessions/index.ts";
@@ -72,16 +75,46 @@ async function askedInSlack(
   return { ...found, ...origin };
 }
 
-/** One card per session, address and person, however often it is offered. */
-const addressAskKey = (
-  card: AddressAskCard,
-  { host, port }: { host: string; port: number },
-) => `address_ask:${card.sessionId}:${host}:${port}:${card.userId}`;
+/**
+ * The session's cards to the person for the address: how many were written,
+ * and whether one written since `decidedAt` is in the thread or on its way.
+ */
+async function earlierCards(
+  tx: Database,
+  { sessionId }: AddressAskCard,
+  to: AskedAt,
+  { host, port, decidedAt }: RefusedAddress & { host: string },
+): Promise<{ written: number; stands: boolean }> {
+  const [found] = rowsOf<{ written: number; stands: boolean }>(
+    await tx.execute(sql`
+      SELECT count(*)::int AS written, coalesce(bool_or(
+        o.status IN ('pending', 'sending', 'sent')
+        AND (${decidedAt?.toISOString() ?? null}::timestamptz IS NULL
+          OR o.created_at > ${decidedAt?.toISOString() ?? null}::timestamptz)
+      ), false) AS stands
+      FROM ${slackOutbox} o
+      WHERE o.session_id = ${sessionId}::uuid
+        AND o.body ->> 'tells' = 'addressAsk'
+        AND o.slack_user_id = ${to.slackUserId}
+        AND o.body -> 'address_ask' ->> 'host' = ${host}
+        AND o.body -> 'address_ask' ->> 'port' = ${String(port)}`),
+  );
+  return found ?? { written: 0, stands: false };
+}
 
-export function createPostgresAddressAskStore(db: Database): AddressAskStore {
+export function createPostgresAddressAskStore(
+  db: Database,
+  routes: EgressLogRoutes,
+): AddressAskStore {
   return {
-    offer: (card) =>
-      db.transaction(async (tx) => {
+    async offer(card) {
+      const workspaceId = card.workspaceId.toLowerCase();
+      const [routed, model] = await Promise.all([
+        routes.routed(workspaceId),
+        routes.modelEndpoints(workspaceId),
+      ]);
+      const { packageHosts } = routes;
+      return db.transaction<AddressAskOutcome>(async (tx) => {
         if (await holdAttemptFence(tx, card)) return { outcome: "turn_over" };
         const turnId = await runningTurnId(tx, card);
         if (turnId === null) return { outcome: "turn_over" };
@@ -89,24 +122,38 @@ export function createPostgresAddressAskStore(db: Database): AddressAskStore {
         const refused =
           host === null
             ? null
-            : await refusedAddressIn(tx, {
-                workspaceId: card.workspaceId.toLowerCase(),
-                agentId: card.agentId.toLowerCase(),
-                sessionId: card.sessionId,
-                host,
-                port: card.port,
-              });
+            : await refusedAddressIn(
+                tx,
+                {
+                  workspaceId,
+                  agentId: card.agentId.toLowerCase(),
+                  sessionId: card.sessionId,
+                  host,
+                  port: card.port,
+                },
+                { routed, model, packageHosts },
+              );
         if (host === null || refused === null) {
           return { outcome: "not_refused" };
         }
         const { port, stands } = refused;
         if (stands === "address_blocked") return { outcome: "blocked" };
         if (stands === "already_allowed") return { outcome: "allowed" };
+        if (stands === "not_opened" || stands === "returned") {
+          return { outcome: stands };
+        }
         // Written by the model and shown on one line, to people.
         const why = maskForReader(card.why.replace(/[\p{Cc}\p{Cs}\s]+/gu, " "));
         if (stands === "asked") return { outcome: "asked", host, port, why };
         const to = await askedInSlack(tx, card, Number(turnId));
         if (to !== null) {
+          const earlier = await earlierCards(tx, card, to, {
+            ...refused,
+            host,
+          });
+          if (earlier.stands) {
+            return { outcome: "shown_before", host, port, why };
+          }
           const locale = to.locale ?? DEFAULT_USER_LOCALE;
           const reason = SLACK_NOTICE_MESSAGES[locale].addressAskWhy.replace(
             "{why}",
@@ -134,13 +181,14 @@ export function createPostgresAddressAskStore(db: Database): AddressAskStore {
               slackUserId: to.slackUserId,
               sessionId: card.sessionId,
               sessionLinkId: to.linkId,
-              dedupeKey: addressAskKey(card, { host, port }),
+              dedupeKey: `address_ask:${card.sessionId}:${host}:${port}:${card.userId}:${earlier.written}`,
             })
             .onConflictDoNothing({ target: slackOutbox.dedupeKey })
             .returning({ id: slackOutbox.id });
           if (row) await wakeSlack(tx, "outbox");
         }
         return { outcome: "offered", host, port, why };
-      }),
+      });
+    },
   };
 }

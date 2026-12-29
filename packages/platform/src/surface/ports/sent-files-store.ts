@@ -66,7 +66,7 @@ export interface SentFilesStore {
   claim(input: { limit: number; leaseMs: number }): Promise<SentFilesDue[]>;
   /** What holds a claimed turn's files back by now. */
   held(
-    of: Pick<SentFilesDue, "linkId" | "turn">,
+    of: Pick<SentFilesDue, "linkId" | "sessionId" | "turn">,
   ): Promise<SentFilesHeld | null>;
   change(of: SentFilesOf, changes: readonly SentFileChange[]): Promise<void>;
   /** Looks again after `inMs`; `failed` counts a try that did not work. */

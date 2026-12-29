@@ -433,7 +433,15 @@ export function createUnlisted(options: {
       return refuse(request, refused, words, "older", token);
     }
     if (answer.kind === "deny") {
-      return refuse(request, refused, words, "denied", token);
+      // On the list, but served by a route no owner opens to the session.
+      const told =
+        answer.reason === "credential_route" &&
+        words.code === "address_not_allowed"
+          ? agentError("ADDRESS_OWN_ROUTE", {
+              fill: { host: toldHost(request) },
+            })
+          : words;
+      return refuse(request, refused, told, "denied", token);
     }
     // Not a verdict on the destination: the client may ask again.
     if (answer.kind === "unread") return uncheckedReply(request);

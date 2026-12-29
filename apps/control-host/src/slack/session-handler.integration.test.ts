@@ -8773,11 +8773,11 @@ describe.each(ENGINES)(
       // The turn read another post of the channel with a tool.
       const turn = await routeDecided(task, ["100.000150"]);
       const kept = await taskOfTurn(turn.turn_id);
-      expect(
-        [...(kept?.sources?.direct ?? []), ...(kept?.sources?.inherited ?? [])]
-          .map((key) => key.ts)
-          .sort(),
-      ).toEqual(["100.000150", "100.000200"]);
+      const tsOf = (keys: StoredSourceSet["direct"] | undefined) =>
+        (keys ?? []).map((key) => key.ts).sort();
+      expect(tsOf(kept?.sources?.direct)).toEqual(["100.000150", "100.000200"]);
+      // Listed again as what was only read, not asked by.
+      expect(tsOf(kept?.sources?.inherited)).toEqual(["100.000150"]);
       expect(await endings()).toMatchObject({ routed: 1 });
       const handed = (await taskTurns(task))[1]?.sources as
         | StoredSourceSet
@@ -8822,11 +8822,11 @@ describe.each(ENGINES)(
         | StoredSourceSet
         | null
         | undefined;
-      expect(
-        [...(first?.direct ?? []), ...(first?.inherited ?? [])]
-          .map((key) => key.ts)
-          .sort(),
-      ).toEqual(["100.000100", "100.000150"]);
+      const tsOf = (keys: StoredSourceSet["direct"] | undefined) =>
+        (keys ?? []).map((key) => key.ts).sort();
+      expect(tsOf(first?.direct)).toEqual(["100.000100", "100.000150"]);
+      // Listed again as what was only read, not asked by.
+      expect(tsOf(first?.inherited)).toEqual(["100.000150"]);
     });
 
     // The emoji on the message that called a turn, with no work of a session.

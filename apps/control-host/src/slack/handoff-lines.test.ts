@@ -1130,8 +1130,8 @@ describe("[보안] what the button opens", () => {
       await membersNow(people);
       const { id } = await working();
       await sql(
-        `UPDATE agent_handoffs SET state = 'ended', end_reason = 'budget_held',
-           ended_at = now() WHERE id = $1`,
+        `UPDATE agent_handoffs SET state = 'ended', end_reason = 'no_budget',
+           end_detail = 'budget_held', ended_at = now() WHERE id = $1`,
         id,
       );
       await answered();

@@ -20,6 +20,7 @@ import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   agents,
+  createPostgresHandoffReader,
   type Database,
   handoffMessages,
   memberships,
@@ -389,6 +390,23 @@ describe("who the work is done for", () => {
   });
 });
 
+// `HANDOFF_END_REASON_VALUES` as v0.7.0 and v0.8.0 have it: all that a version
+// taken back to reads, and refuses anything else in the same column.
+const ENDS_BEFORE_DETAILS: (string | null)[] = [
+  "done",
+  "declined",
+  "agent_unavailable",
+  "agent_paused",
+  "no_budget",
+  "asker_gone",
+  "could_not_start",
+  "not_answered",
+  "failed",
+  "stopped",
+  "giver_stopped",
+  "source_deleted",
+];
+
 type BudgetTurn = { sessionId: string; attemptId: string; turnId: string };
 
 describe("what the receiver's turn came to", () => {
@@ -420,6 +438,15 @@ describe("what the receiver's turn came to", () => {
     [
       "no_budget",
       (turn) => recordBudgetAccountRefusal(db, { ...turn, owner: "agent" }),
+    ],
+    [
+      "no_budget",
+      (turn) =>
+        recordBudgetAccountRefusal(db, {
+          ...turn,
+          owner: "agent",
+          budgetZero: true,
+        }),
     ],
     [
       "budget_too_small",
@@ -458,7 +485,18 @@ describe("what the receiver's turn came to", () => {
       turnId: String(turn?.sequence),
     });
     await pass();
-    expect(await stands(id)).toBe(`ended: ${end}`);
+    expect(await stands(id)).toBe("ended: no_budget");
+    const { rows } = await client.query<{ end_detail: string | null }>(
+      "SELECT end_detail FROM agent_handoffs WHERE id = $1",
+      [id],
+    );
+    expect(rows).toEqual([{ end_detail: end === "no_budget" ? null : end }]);
+    expect(ENDS_BEFORE_DETAILS).toContain((await handoffRow(db, id)).endReason);
+    const { received } = await createPostgresHandoffReader(db).ofSession(
+      sessionId,
+      { userId: idOf(world.asker), apiKeyId: null, agentIds: [] },
+    );
+    expect(received?.end_reason).toBe(end as never);
   });
 
   test("[보안] a secret in its answer does not reach the giver", async () => {

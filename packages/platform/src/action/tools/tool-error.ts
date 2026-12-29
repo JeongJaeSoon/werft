@@ -21,6 +21,7 @@ import {
   GitHubCallError,
   GitHubGateError,
   GitHubUnavailableError,
+  MERGE_RESULT_READ,
 } from "../../github/ports/github-gate.ts";
 import { ForgeCredentialError } from "../ports/forge.ts";
 
@@ -67,6 +68,9 @@ function gitHubCallError(
   { what, status, retryAt, unsent, said: words }: GitHubCallError,
   id: string | undefined,
 ): AgentError {
+  // Before what stopped the read: none of it says the merge was not done.
+  if (what === MERGE_RESULT_READ)
+    return agentError("GITHUB_UNAVAILABLE", { id });
   if (unsent) return agentError("GITHUB_NOT_SENT", { id });
   if (retryAt !== null) {
     return agentError("RATE_LIMITED", {

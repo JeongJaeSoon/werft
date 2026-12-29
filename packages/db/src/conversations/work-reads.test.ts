@@ -6,7 +6,7 @@ import type {
   HandoffId,
   SessionId,
 } from "@werft-ai/contracts";
-import type { StoredWork } from "@werft-ai/platform";
+import { type StoredWork, sourceSetOf } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -182,7 +182,10 @@ describe("what an agent was told of its other work", () => {
       .select({ sources: schema.turns.sources })
       .from(schema.turns)
       .where(eq(schema.turns.sessionId, call.sessionId));
-    expect(JSON.stringify(turn?.sources)).toContain(post.ts);
+    // As read: whose posts they are asked for nothing here.
+    expect(sourceSetOf(turn?.sources).direct).toMatchObject([
+      { place: { ts: post.ts }, read: true },
+    ]);
   });
 
   test("the calling turn is known by who asked it and who reads its session", async () => {

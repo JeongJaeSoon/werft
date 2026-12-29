@@ -368,11 +368,22 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ADDRESS_ASK_OUTSIDERS: final(
     "No card was shown: someone from outside the company may read this place, or that could not be checked.",
   ),
+  ADDRESS_ASK_TURNED_DOWN: told("forbidden", {
+    message:
+      "No card was shown: a workspace owner turned down the request to allow {host}. It can be asked for again in the Werft console.",
+    next: ["ask_person"],
+    who: "agent_manager",
+    where: "agent_network",
+    actor: "person",
+  }),
+  ADDRESS_NOT_OPENED: final(
+    "No card was shown: allowing {host} would not open it. Being off the allowed list is not what stopped the request there, or Werft reaches the address only by a route of its own.",
+  ),
   ADDRESS_NOT_REFUSED_HERE: fixable(
     "No card was shown: {host} was not refused in this session.",
   ),
   ADDRESS_OPEN_NOW: fixable(
-    "No card was shown: {host} is allowed for this agent now, so the request to it can be made again.",
+    "No card was shown: {host} was allowed for this agent already, so the request to it can be made again.",
   ),
   ADDRESS_SHUT: told("forbidden", {
     message:

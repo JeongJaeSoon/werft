@@ -433,6 +433,54 @@ describe("whether the person is asked", () => {
     expect((await call(HAND_OFF_TOOL, work(), after)).isError).toBe(true);
   });
 
+  test("[보안] a use of the work the DM topic a session began in was told of is its own", async () => {
+    await connected();
+    const { session_id: workId } = await world.sessions.createSession(
+      world.asker,
+      {
+        idempotencyKey: randomUUID(),
+        body: { agent_id: world.giver.agentId, message: "Other work." },
+      },
+    );
+    await called(undefined, { sessionId: workId });
+    const [conversationId, topicId, turnId] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    // The rows a row names are not what is under test; skip their foreign keys.
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id) VALUES ($1, $2, $3, 'dm', $4)",
+      [
+        conversationId,
+        world.workspaceId,
+        world.giver.agentId,
+        idOf(world.asker),
+      ],
+    );
+    await client.query(
+      "INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id) VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6)",
+      [
+        turnId,
+        world.workspaceId,
+        world.giver.agentId,
+        conversationId,
+        topicId,
+        idOf(world.asker),
+      ],
+    );
+    await client.query(
+      "INSERT INTO conversation_turn_sessions (turn_id, session_id) VALUES ($1, $2)",
+      [turnId, world.giverSessionId],
+    );
+    await client.exec("SET session_replication_role = origin");
+    expect((await call(HAND_OFF_TOOL, work())).isError).toBe(false);
+    await db.insert(agentWorkReads).values({ turnId: turnId as never, workId });
+    const more = work({ title: "The fourth", request: "Now the fourth." });
+    expect((await call(HAND_OFF_TOOL, more)).isError).toBe(true);
+  });
+
   test("where two people's accounts were used, neither allows it alone", async () => {
     await ownAccountUsed();
     const second = await person(db, world.workspaceId, "member");

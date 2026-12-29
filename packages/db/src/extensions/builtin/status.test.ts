@@ -259,8 +259,9 @@ test("[보안] a secret is told by its name, its variables and where it goes, an
   expect(JSON.stringify(everything)).not.toContain(value);
 });
 
-test("the approvals a person can answer now, and no longer once one is answered", async () => {
+test("the approvals a person can answer now, and no longer once one is answered or the message it came from is deleted", async () => {
   const { ask, attemptId } = await asked();
+  const { ask: other } = await asked();
   const sessionId = ask.sessionId ?? "";
   const [turn] = await db
     .select({ id: schema.turns.id })
@@ -298,6 +299,16 @@ test("the approvals a person can answer now, and no longer once one is answered"
   expect(approvals[0]?.who).not.toEqual([]);
   // What it would run is not said: its reader may be another than who asked.
   expect(JSON.stringify(approvals)).not.toContain("ls");
+  expect(await store().approvals(other)).toEqual([]);
+  const deleted = (sourceDeletedAt: Date | null) =>
+    db
+      .update(schema.sessions)
+      .set({ sourceDeletedAt })
+      .where(eq(schema.sessions.id, sessionId));
+  await deleted(new Date());
+  expect(await store().approvals(ask)).toEqual([]);
+  await deleted(null);
+  expect(await store().approvals(ask)).toHaveLength(1);
   await db
     .update(schema.pendingRequests)
     .set({ resolvedAt: new Date() })

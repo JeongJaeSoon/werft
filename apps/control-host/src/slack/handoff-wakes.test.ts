@@ -888,6 +888,28 @@ describe("what the giver's thread is shown of it", () => {
     );
     expect(rows).toEqual([{ channel_id: "C0HELD" }, { channel_id: "C0OTHER" }]);
   });
+
+  test.each([
+    ["of another channel", ["C0OTHER"]],
+    ["of its own channel alone", [FOLLOW_UP_CHANNEL]],
+    ["of a place that is not known", null],
+  ])("[보안] and for the work it was told of: %s", async (_, channels) => {
+    const { asked } = await cameBack();
+    const workId = crypto.randomUUID();
+    await sql(
+      "INSERT INTO agent_work_reads (turn_id, work_id, channel_ids) VALUES ($1, $2, $3)",
+      asked.turnId,
+      workId,
+      channels,
+    );
+    expect(await h.wakes()).toMatchObject({ queued: 1 });
+    const { turnId } = await w.runNext(REPLY);
+    const { rows } = await w.client.query(
+      "SELECT work_id, channel_ids FROM agent_work_reads WHERE turn_id = $1",
+      [turnId],
+    );
+    expect(rows).toEqual([{ work_id: workId, channel_ids: channels }]);
+  });
 });
 
 describe("a stop reaches the work handed on from a thread", () => {

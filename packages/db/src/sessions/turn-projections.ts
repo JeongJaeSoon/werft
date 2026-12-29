@@ -195,6 +195,7 @@ export function budgetRefusedOnTurn(sessionId: SQL, turnRowId: SQL): SQL {
 
 /** How a budget ended a turn; `no_budget` where all of it was used up. */
 export type BudgetEnd =
+  | "budget_zero"
   | "no_budget"
   | "budget_too_small"
   | "budget_held"
@@ -211,6 +212,7 @@ export function budgetEndOfTurn(
   return sql<BudgetEnd | null>`(
     SELECT CASE
       WHEN NOT e.payload ? 'budget_owner' THEN 'session_limit'
+      WHEN e.payload->>'budget_zero' = 'true' THEN 'budget_zero'
       WHEN e.payload->>'budget_held' = 'true' THEN 'budget_held'
       WHEN e.payload ? 'reserve_cost_usd' THEN 'budget_too_small'
       ELSE 'no_budget' END

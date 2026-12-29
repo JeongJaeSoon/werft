@@ -108,7 +108,7 @@ describe("work is told only where all who read may see it", () => {
     of: Agent,
     at: { channelId: string } | null,
     share?: "private" | "people" | "team" | "workspace" | "private_channel",
-    from?: { session: string; agent: Agent },
+    from?: { session: string | null; agent: Agent },
   ): Promise<string> {
     const id = randomUUID();
     await db.insert(schema.sessions).values({
@@ -118,8 +118,11 @@ describe("work is told only where all who read may see it", () => {
       repoUrl: "https://example.invalid/repo.git",
       branch: "main",
       agentReleaseId: of.release,
+      // Handed work is under its giver's conversation.
       parentConversationId:
-        at === null ? null : of.conversations.get(at.channelId),
+        at === null
+          ? null
+          : (from?.agent ?? of).conversations.get(at.channelId),
       createdByUserId: asker,
       handedFromSessionId: from?.session ?? null,
       handedByAgentId: from?.agent.id ?? null,
@@ -187,6 +190,9 @@ describe("work is told only where all who read may see it", () => {
     team: await work(of, HERE, "team"),
     private: await work(of, PRIVATE, "private_channel"),
     otherPrivate: await work(of, OTHER_PRIVATE, "private_channel"),
+    // Kept to its channel's members, though the channel is public by now.
+    members: await work(of, HERE, "private_channel"),
+    narrowedPrivate: await work(of, PRIVATE, "private"),
     // Its share row never came: the door alone says it is a private channel's.
     unmarked: await work(of, PRIVATE),
     web: await work(of, null),
@@ -349,6 +355,48 @@ describe("work is told only where all who read may see it", () => {
         place,
       ),
     ).toEqual([]);
+  });
+
+  test("handed work is told only to those who may use the agent it came from too, wherever that handed it on", async () => {
+    const handed: Record<string, string> = {};
+    for (const [name, agent] of Object.entries({ open, limited })) {
+      for (const [from, session] of [
+        ["session", await work(agent, HERE)],
+        ["conversation", null],
+      ] as const) {
+        const giver = { session, agent };
+        handed[`${name} ${from}`] = await work(open, HERE, undefined, giver);
+      }
+    }
+    const byOpen = ["open session", "open conversation"];
+    for (const audience of [
+      { kind: "workspace", ...HERE },
+      { kind: "workspace", ...ELSEWHERE },
+      { kind: "workspace" },
+      { kind: "channel", ...PRIVATE },
+      { kind: "members" },
+      { kind: "managing_team", teamId: team },
+      { kind: "managing_team", teamId: randomUUID() },
+    ] as MemoryAudience[]) {
+      expect([audience, await told(open, handed, [audience])]).toEqual([
+        audience,
+        byOpen,
+      ]);
+    }
+    const someone = idOf(await person(db, ws, "member"));
+    for (const [agents, seen] of [
+      [[open], byOpen],
+      [[open, limited], Object.keys(handed)],
+    ] as const) {
+      expect(
+        await told(
+          open,
+          handed,
+          [{ kind: "person", userId: someone, teamId: null }],
+          [viewer(someone, [...agents])],
+        ),
+      ).toEqual([...seen]);
+    }
   });
 
   test("private work moved to a code channel is told in neither channel", async () => {

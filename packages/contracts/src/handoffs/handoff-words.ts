@@ -33,8 +33,22 @@ export const HANDOFF_REFUSAL_VALUES = [
 ] as const;
 export type HandoffRefusal = (typeof HANDOFF_REFUSAL_VALUES)[number];
 
-/** Why a handoff ended. */
-export const HANDOFF_END_REASON_VALUES = [
+/**
+ * How a budget of the receiver's ended its work. Kept beside `no_budget`, which
+ * is all that a version from before them reads.
+ */
+export const HANDOFF_END_DETAIL_VALUES = [
+  // Some of the receiver's budget is left, but less than one call costs.
+  "budget_too_small",
+  // Its other work held what is left till the call's wait was over.
+  "budget_held",
+  // The receiver's session reached a limit of its own.
+  "session_limit",
+] as const;
+export type HandoffEndDetail = (typeof HANDOFF_END_DETAIL_VALUES)[number];
+
+/** Why a handoff ended, as it is kept. */
+export const HANDOFF_KEPT_END_VALUES = [
   "done",
   // The receiver said it cannot do it.
   "declined",
@@ -42,12 +56,6 @@ export const HANDOFF_END_REASON_VALUES = [
   // Its session asked a person to allow or answer something, and nobody did
   // while the request was open.
   "not_answered",
-  // Some of the receiver's budget is left, but less than one call costs.
-  "budget_too_small",
-  // Its other work held what is left till the call's wait was over.
-  "budget_held",
-  // The receiver's session reached a limit of its own.
-  "session_limit",
   // The receiver's turn failed, or its session ended with no answer.
   "failed",
   // A person stopped the receiver's session alone.
@@ -55,6 +63,13 @@ export const HANDOFF_END_REASON_VALUES = [
   // The giver was stopped or started over, or its place is gone.
   "giver_stopped",
   "source_deleted",
+] as const;
+export type HandoffKeptEnd = (typeof HANDOFF_KEPT_END_VALUES)[number];
+
+/** Why a handoff ended, as people and the agents are told. */
+export const HANDOFF_END_REASON_VALUES = [
+  ...HANDOFF_KEPT_END_VALUES,
+  ...HANDOFF_END_DETAIL_VALUES,
 ] as const;
 export type HandoffEndReason = (typeof HANDOFF_END_REASON_VALUES)[number];
 /** An end the receiver itself said nothing of. */

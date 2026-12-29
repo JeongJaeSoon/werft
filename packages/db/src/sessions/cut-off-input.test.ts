@@ -22,6 +22,10 @@ import {
   createPostgresWorkerUnitOfWork,
   createPostgresSessionUnitOfWork as createSurfaceSessionUnitOfWork,
 } from "../index.ts";
+import {
+  recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
+} from "../limits/exchange-budget.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
@@ -215,12 +219,20 @@ async function sourceOfFirstTurn(sessionId: string, source: object) {
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
 }
 
+type RefusedTurn = { sessionId: string; attemptId: string; turnId: string };
+
 describe("a turn starts with why the one before it did not finish", () => {
   const afterEnd = async (
     end: Partial<Pick<typeof turns.$inferSelect, "status" | "terminalReason">> &
       Partial<Pick<typeof turns.$inferSelect, "errorCode">>,
+    refused: (turn: RefusedTurn) => Promise<unknown> = async () => {},
   ) => {
     const worker = await runningTurn();
+    await refused({
+      sessionId: worker.sessionId,
+      attemptId: worker.scope.attempt_id,
+      turnId: "1",
+    });
     await cutOff(worker);
     await send(worker.sessionId, "second input");
     const next = await nextWorker(worker.sessionId);
@@ -249,7 +261,6 @@ describe("a turn starts with why the one before it did not finish", () => {
     ],
     ["emergency_stopped", "SESSION_STOPPED", "turn_stopped", "check_first"],
     ["conversation_hidden", "SESSION_STOPPED", "turn_stopped", "check_first"],
-    ["budget_exceeded", "BUDGET_EXCEEDED", "budget_exceeded", "ask_person"],
     ["api_error", "PROVIDER_BUSY", "provider_busy", "retry_later"],
     ["api_error", "PROVIDER_REFUSED", "provider_refused", "ask_person"],
     ["turn_stalled", null, "turn_stalled", "check_first"],
@@ -260,6 +271,31 @@ describe("a turn starts with why the one before it did not finish", () => {
   ])("%s, %s", async (terminalReason, errorCode, code, next) => {
     const error = await afterEnd({ terminalReason, errorCode });
     expect(error).toMatchObject({ code, next });
+    expect(error.message).not.toContain("{");
+  });
+
+  const agentBudget =
+    (over: Partial<Parameters<typeof recordBudgetAccountRefusal>[1]> = {}) =>
+    (turn: RefusedTurn) =>
+      recordBudgetAccountRefusal(db, { ...turn, owner: "agent", ...over });
+  const short = { reserveCostUsd: 1, budgetLeftUsd: 0.5 };
+  test.each<[string, ((turn: RefusedTurn) => Promise<unknown>) | undefined]>([
+    ["budget_exceeded", agentBudget()],
+    ["budget_zero", agentBudget({ budgetZero: true })],
+    ["budget_too_small", agentBudget(short)],
+    ["budget_held", agentBudget({ ...short, budgetHeld: true })],
+    [
+      "session_limit",
+      (turn) => recordSessionLimitRefusal(db, { ...turn, limit: "spend" }),
+    ],
+    // The session's own total ended it, and no call was refused.
+    ["session_limit", undefined],
+  ])("a budget that ended it is named: %s", async (code, refused) => {
+    const error = await afterEnd(
+      { terminalReason: "budget_exceeded", errorCode: "BUDGET_EXCEEDED" },
+      refused,
+    );
+    expect(error.code).toBe(code);
     expect(error.message).not.toContain("{");
   });
 

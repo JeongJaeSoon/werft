@@ -34,6 +34,7 @@ import {
   type GitHubSkillRepository,
   type GitHubTreeEntry,
   type GitTreeEntry,
+  MERGE_RESULT_READ,
   type RegisteredGitHubConnection,
   type RepoBundle,
   type RepoRef,
@@ -575,7 +576,7 @@ export function createGitHubConnection(
         const pause = options.retryAfterBaseMs ?? MERGE_POLL_MS;
         for (let poll = 0; poll < MERGE_POLLS; poll += 1) {
           await new Promise((resolve) => setTimeout(resolve, pause));
-          const result = await quiet("pull request merge result", () =>
+          const result = await quiet(MERGE_RESULT_READ, () =>
             request(
               "GET /repos/{owner}/{repo}/pulls/{pull_number}/merge-async/{uuid}",
               { ...target, pull_number: number, uuid: first.uuid, headers },
@@ -583,7 +584,7 @@ export function createGitHubConnection(
           );
           const polled = mergeAsyncOf(result.data);
           if (polled === null) {
-            throw new GitHubCallError("pull request merge result", null, null);
+            throw new GitHubCallError(MERGE_RESULT_READ, null, null);
           }
           if (polled.status !== "pending") {
             return joined && polled.status === "merged"

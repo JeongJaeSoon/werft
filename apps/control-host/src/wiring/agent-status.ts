@@ -11,6 +11,7 @@ import {
 import {
   createWorkFinder,
   findWorkPart,
+  PUBLIC_PACKAGE_HOSTS,
   sessionAddressAskPart,
   sessionStatusPart,
 } from "@werft-ai/platform";
@@ -56,7 +57,11 @@ export function wireAgentStatus({
       sessionStatusPart(deps),
       sessionAddressAskPart({
         ...asked,
-        store: createPostgresAddressAskStore(db),
+        store: createPostgresAddressAskStore(db, {
+          routed: credential.routed,
+          modelEndpoints: credential.modelEndpoints,
+          packageHosts: PUBLIC_PACKAGE_HOSTS,
+        }),
         reads: deps.reads,
       }),
     ],

@@ -34,8 +34,10 @@ type Rules = {
   seenBy(viewer: SessionViewer): SQL;
 };
 
-const openToAll = (db: Database, { workspaceId, agentId }: Agent) =>
-  agentUsable(db, workspaceId, { userId: null, keyAgentId: null }, agentId);
+const openToAll = (
+  db: Database,
+  { workspaceId, agentId }: { workspaceId: string; agentId: string | SQL },
+) => agentUsable(db, workspaceId, { userId: null, keyAgentId: null }, agentId);
 
 function toldTo(
   openAgent: SQL,
@@ -101,17 +103,22 @@ export function sessionToldTo(
   viewers: readonly SessionViewer[],
 ): SQL {
   const openAgent = openToAll(db, agent);
+  const openGiver = openToAll(db, {
+    ...agent,
+    agentId: sql`sessions.handed_by_agent_id`,
+  });
   return toldTo(openAgent, audiences, viewers, {
     publicly: sql`(${shareScope} = 'workspace' AND ${inPublicChannel})`,
     in: ({ slackTeamId, channelId }) =>
       sql`(${shareScope} IN ('workspace', 'private_channel') AND EXISTS (SELECT 1 FROM conversations ac WHERE ac.id = sessions.parent_conversation_id AND ac.kind = 'channel' AND ac.team_id = ${slackTeamId} AND ac.channel_id = ${channelId}))`,
     toTeam: (teamId) =>
       sql`(${shareScope} = 'workspace' AND sessions.parent_conversation_id IS NULL AND ${openedToThisTeam(teamId)})`,
-    // Work another agent handed on is its receiver's users' alone to see, and
-    // work moved to a private code channel the people's there.
+    // Work another agent handed on is seen by those who may use both agents,
+    // whether a session or a conversation handed it on; and work moved to a
+    // private code channel by the people there.
     told: (rule) => {
       const placed = sql`((${rule}) AND ${codeChannelOpenTo(sql`sessions.id`, [])})`;
-      return sql`((sessions.handed_by_agent_id IS NULL OR ${openAgent}) AND ${andOfGiver(placed, placed)})`;
+      return sql`((sessions.handed_by_agent_id IS NULL OR (${openAgent} AND ${openGiver})) AND ${andOfGiver(placed, placed)})`;
     },
     seenBy: (viewer) => sessionVisibleTo(db, viewer),
   });

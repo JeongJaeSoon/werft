@@ -973,7 +973,7 @@ describe("tool rules on a workspace MCP server", () => {
       expect(called?.data.data.is_error).not.toBe(true);
       expect(refused?.data.data.is_error).toBe(true);
       expect(await refusals(second)).toEqual([
-        "failed other tool_not_allowed owner",
+        "failed other tool_not_allowed admin",
       ]);
       expect((await workspaceCalls()).static.calls).toBe(
         before.static.calls + 2,

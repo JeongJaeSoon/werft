@@ -257,6 +257,12 @@ const press = (
     why: WHY,
   });
 
+const decided = (state: string, at = "0 seconds") =>
+  run(
+    "UPDATE egress_allow_requests SET state = $1, decided_at = now() + $2::interval, scope = CASE WHEN $1 = 'allowed' THEN 'agent' END, reason = CASE WHEN $1 = 'returned' THEN 'no' END",
+    [state, at],
+  );
+
 describe("offering the card", () => {
   test.each(["manager", "teamManager", "owner"] as const)(
     "[보안] %s, who asked, is shown it alone in the channel, and nothing is asked yet",
@@ -373,12 +379,82 @@ describe("offering the card", () => {
   test("offered again it is one card, and another port is another", async () => {
     const call = await asked("owner");
     await refuse(call);
-    await offer(call);
-    await offer(call, { host: "API.example.com" });
+    expect((await offer(call)).said).toMatchObject({ state: "card_shown" });
+    expect((await offer(call, { host: "API.example.com" })).said).toMatchObject(
+      { state: "shown_already" },
+    );
     expect(await cards()).toHaveLength(1);
     await refuse(call, HOST, 8443);
     await offer(call, { port: 8443 });
     expect(await cards()).toHaveLength(2);
+  });
+
+  test("while the request waits it is told so, with no new card", async () => {
+    const call = await asked("owner");
+    await refuse(call);
+    await offer(call);
+    await press("owner");
+    const { said } = await offer(call);
+    expect(said).toMatchObject({ state: "asked_already" });
+    expect(said.note).toContain("waits for a workspace owner's answer");
+    expect(await cards()).toHaveLength(1);
+  });
+
+  test("a request turned down is told in that session, and another session gets a card", async () => {
+    const call = await asked("owner");
+    await refuse(call);
+    await offer(call);
+    await press("owner");
+    await decided("returned");
+    // Refused there again since: it was turned down all the same.
+    await run(
+      "UPDATE egress_denials SET last_at = now() + interval '1 second'",
+    );
+    const { said, code } = await offer(call);
+    expect(code).toBe("address_ask_turned_down");
+    expect(said.error).toMatchObject({
+      message: expect.stringContaining("asked for again in the Werft console"),
+      next: "ask_person",
+      where: expect.stringContaining("https://werft.example/"),
+    });
+    expect(await cards()).toHaveLength(1);
+
+    await run(
+      "UPDATE egress_allow_requests SET decided_at = decided_at - interval '1 minute'",
+    );
+    const later = await asked("owner");
+    await refuse(later);
+    expect((await offer(later)).said).toMatchObject({ state: "card_shown" });
+    expect(await cards()).toHaveLength(2);
+  });
+
+  test("a request taken back is offered again with a card of its own", async () => {
+    const call = await asked("owner");
+    await refuse(call);
+    await offer(call);
+    await press("owner");
+    await run("UPDATE slack_outbox SET status = 'sent'");
+    await decided("cancelled");
+    expect((await offer(call)).said).toMatchObject({ state: "card_shown" });
+    expect(await cards()).toHaveLength(2);
+    expect((await offer(call)).said).toMatchObject({ state: "shown_already" });
+    expect(await cards()).toHaveLength(2);
+  });
+
+  test.each<[string, string, Record<string, string>]>([
+    ["a path no rule lets by", HOST, { reason: "traversal" }],
+    ["web search being off", HOST, { reason: "web_search_off" }],
+    ["a package registry", "registry.npmjs.org", {}],
+  ])("allowing it would not open it: %s", async (_, host, columns) => {
+    const call = await asked("owner");
+    await refuse(call, host);
+    for (const [column, value] of Object.entries(columns)) {
+      await run(`UPDATE egress_denials SET ${column} = $1`, [value]);
+    }
+    const { said, code } = await offer(call, { host });
+    expect(code).toBe("address_not_opened");
+    expect(said.error).toMatchObject({ next: "stop" });
+    expect(await cards()).toEqual([]);
   });
 
   test("a direct message gets it too, and a question from the web gets none in Slack", async () => {
@@ -413,11 +489,6 @@ describe("when the card is over", () => {
     });
     return claimed.some(({ body }) => body.tells === "addressAsk");
   }
-  const decided = (state: string, at: string) =>
-    run(
-      "UPDATE egress_allow_requests SET state = $1, decided_at = now() + $2::interval, scope = CASE WHEN $1 = 'allowed' THEN 'agent' END, reason = CASE WHEN $1 = 'returned' THEN 'no' END",
-      [state, at],
-    );
   const listed = (over: Record<string, unknown>) =>
     fixtureEgressEntry(db, {
       workspaceId: ws,

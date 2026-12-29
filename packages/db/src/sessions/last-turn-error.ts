@@ -12,10 +12,11 @@ import {
   agentErrorJson,
   isPlainAgentErrorCode,
 } from "@werft-ai/contracts/agent-error";
-import { and, desc, eq, isNotNull, lt, ne } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 import { notBeforeInput } from "./status-sets.ts";
+import { type BudgetEnd, budgetEndOfTurn } from "./turn-projections.ts";
 
 /** The line before the error of the turn before, in the turn after it. */
 export const LAST_TURN_LINE = "[Werft] Your last turn did not finish:";
@@ -23,7 +24,18 @@ export const LAST_TURN_LINE = "[Werft] Your last turn did not finish:";
 type EndedTurn = Pick<
   typeof turns.$inferSelect,
   "status" | "terminalReason" | "errorCode"
->;
+> & {
+  /** The refusal kept on it; null where the session's own total ended it. */
+  budgetEnd: BudgetEnd | null;
+};
+
+const BUDGET_ENDS = {
+  budget_held: "BUDGET_HELD",
+  budget_too_small: "BUDGET_TOO_SMALL",
+  budget_zero: "BUDGET_ZERO",
+  no_budget: "BUDGET_EXCEEDED",
+  session_limit: "SESSION_LIMIT",
+} as const satisfies Record<BudgetEnd, string>;
 
 /**
  * Why a turn ended before its answer, for the agent; null for one that ended
@@ -37,7 +49,7 @@ export function turnError(turn: EndedTurn): AgentError | null {
   }
   switch (turn.terminalReason) {
     case TURN_BUDGET_EXCEEDED_REASON:
-      return agentError("BUDGET_EXCEEDED", {
+      return agentError(BUDGET_ENDS[turn.budgetEnd ?? "session_limit"], {
         fill: { action: "finish the turn" },
       });
     case TURN_EMERGENCY_STOPPED_REASON:
@@ -71,6 +83,9 @@ export async function lastTurnErrorLine(
       status: turns.status,
       terminalReason: turns.terminalReason,
       errorCode: turns.errorCode,
+      // Named in full: the select drops the table's name of its own columns,
+      // and the events read inside have columns of the same names.
+      budgetEnd: budgetEndOfTurn(sql`turns.session_id`, sql`turns.id`),
     })
     .from(turns)
     .where(

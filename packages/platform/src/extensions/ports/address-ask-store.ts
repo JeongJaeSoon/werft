@@ -13,12 +13,28 @@ export type AddressAskCard = {
 };
 
 /**
- * `offered`: shown, or shown before. `asked`: the agent has a request for the
- * address open. `not_refused`: the session has no record of a refusal of it.
+ * `offered` shows a card now; `shown_before`: the one in the thread waits
+ * still. `asked`: the agent has a request for the address open. `returned`: an
+ * owner turned one down since the session was refused the address.
+ * `not_refused`: the session has no record of a refusal of it. `not_opened`:
+ * allowing the address ends no refusal of it.
  */
 export type AddressAskOutcome =
-  | { outcome: "offered" | "asked"; host: string; port: number; why: string }
-  | { outcome: "not_refused" | "allowed" | "blocked" | "turn_over" };
+  | {
+      outcome: "offered" | "shown_before" | "asked";
+      host: string;
+      port: number;
+      why: string;
+    }
+  | {
+      outcome:
+        | "not_refused"
+        | "not_opened"
+        | "allowed"
+        | "blocked"
+        | "returned"
+        | "turn_over";
+    };
 
 export type AddressAskStore = {
   /**

@@ -51,6 +51,7 @@ import {
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
 import { routeGitPush } from "./git-push.ts";
 
@@ -825,15 +826,15 @@ describe("a session's own git push", () => {
       ]);
     });
 
-    test("and one GitHub turned down has failed, with what GitHub said of that branch", async () => {
+    test("and one GitHub turned down has failed, with what GitHub said of that branch, its secrets masked", async () => {
       const own = await session();
+      const secret = fakeSecret("github-pat");
       own.settings.git = async (args, options) =>
         args.includes("push") && args.at(-1)?.endsWith("/closed")
           ? {
               exitCode: 1,
               stdout: `To https://github.com/acme/app.git\n!\t${args.at(-1)}\t[remote rejected] (protected branch hook declined)\n`,
-              stderr:
-                "remote: error: GH013: Repository rule violations found.\nremote: - Changes must be made through a pull request.\n",
+              stderr: `remote: error: GH013: Repository rule violations found.\nremote: - Changes must be made through a pull request.\nremote: - Found ${secret}\n`,
             }
           : defaultGitRunner(args, options);
       const commit = await own.commit({ "a.txt": "a\n" });
@@ -845,6 +846,9 @@ describe("a session's own git push", () => {
       expect(pushed.said).toMatch(
         /closed .*GitHub turned the push down\. .* GitHub said: protected branch hook declined .*Changes must be made through a pull request/,
       );
+      // First: a matcher takes the place of the text it matched.
+      expect(JSON.stringify(own.kept)).toContain("Found ");
+      expect(JSON.stringify([own.kept, pushed.said])).not.toContain(secret);
       expect(own.kept).toMatchObject([
         {
           error: {

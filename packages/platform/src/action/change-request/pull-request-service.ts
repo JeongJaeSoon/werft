@@ -33,6 +33,7 @@ import {
   githubRefusalCode,
   githubRefusalMessage,
   leftUnanswered,
+  MERGE_RESULT_READ,
 } from "../../github/ports/github-gate.ts";
 import type {
   Commentable,
@@ -81,7 +82,9 @@ const isForgeFailure = (error: unknown): boolean =>
 
 /** What a failed call on a pull request of a given number is refused as. */
 const notThereOrFailed = (error: unknown) =>
-  error instanceof GitHubCallError && error.status === 404
+  error instanceof GitHubCallError &&
+  error.status === 404 &&
+  error.what !== MERGE_RESULT_READ
     ? "no_pull_request"
     : "forge_failed";
 
@@ -117,6 +120,23 @@ const mergeRefused = (error: unknown): error is GitHubCallError =>
   error.status >= 400 &&
   error.status < 500 &&
   error.status !== 408;
+
+/** Any failure of a read after a merge was sent, as one that leaves it open. */
+function mergeResultUnread(error: unknown): GitHubCallError {
+  const { status, requestId, rateLimit, retryAt } =
+    error instanceof GitHubCallError
+      ? error
+      : { status: null, requestId: null, rateLimit: null, retryAt: null };
+  const unread = new GitHubCallError(
+    MERGE_RESULT_READ,
+    status,
+    requestId,
+    rateLimit,
+    retryAt,
+  );
+  unread.cause = error;
+  return unread;
+}
 
 const MEMBERS_ONLY = new Set<AuthorizationReason>(["member_approval_only"]);
 /** Refusals for who the caller is, whatever their key may do. */
@@ -1042,16 +1062,7 @@ export function createPullRequestService(
         const { pullRequest: after } = await forge
           .getPullRequest(number)
           .catch((error: unknown) => {
-            if (!(error instanceof GitHubCallError)) throw error;
-            const { status, requestId, rateLimit, retryAt } = error;
-            throw new GitHubCallError(
-              // Read after the merge was sent: it may have been done.
-              "pull request merge result",
-              status,
-              requestId,
-              rateLimit,
-              retryAt,
-            );
+            throw mergeResultUnread(error);
           });
         if (after.headSha !== sha) return await moved(after);
         return merged.merged

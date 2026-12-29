@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type SessionFileAnswer,
   SLACK_FEATURES,
@@ -145,6 +146,22 @@ export function wireSessionFiles(deps: {
   const gate = createGate(READS_AT_ONCE);
   // A worker whose call ran out asks again for a read still under way.
   const reading = new Map<string, Promise<SessionFileAnswer>>();
+  // Before the worker has it: a copy it makes goes by this. An empty file is
+  // like any other empty one, and says nothing of either.
+  const noteGiven = async (
+    sessionId: string,
+    id: string,
+    body: Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
+  ) => {
+    const digest = createHash("sha256");
+    let bytes = 0;
+    for await (const chunk of body) {
+      digest.update(chunk);
+      bytes += chunk.byteLength;
+    }
+    if (bytes === 0) return;
+    await files.noteGiven(sessionId, { id, sha256: digest.digest("hex") });
+  };
   const read: WorkerSessionFiles["store"] = async (sessionId, fileId) => {
     const owner = await files.reader(sessionId, fileId);
     if (owner === null) return { outcome: "unread", reason: "deleted" };
@@ -158,7 +175,16 @@ export function wireSessionFiles(deps: {
     }
     const prefix = `${sessionFilesPrefix(sessionId)}${fileId}.`;
     const [stored] = await deps.objects.list(prefix);
-    if (stored !== undefined) return storedAt(stored);
+    if (stored !== undefined) {
+      if (await files.givenUnnoted(sessionId, fileId)) {
+        await noteGiven(
+          sessionId,
+          fileId,
+          (await deps.objects.stream(stored)) ?? [],
+        );
+      }
+      return storedAt(stored);
+    }
     const app = await deps.apps.findForAgent(owner.workspaceId, owner.agentId);
     const botToken =
       app !== null && slackAppCan(app, SLACK_FEATURES.files)
@@ -172,6 +198,7 @@ export function wireSessionFiles(deps: {
       if (file.outcome === "unread") return file;
       const key = `${prefix}${file.kind}`;
       await deps.objects.putImmutable(key, file.bytes);
+      await noteGiven(sessionId, fileId, [file.bytes]);
       return storedAt(key);
     });
     if (got.outcome === "unread") return got;

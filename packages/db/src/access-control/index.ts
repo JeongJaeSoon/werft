@@ -133,6 +133,7 @@ export {
   lockPreviewFeed,
   lockPreviewManager,
   lockRequester,
+  lockSender,
   lockSessionReach,
   NO_REQUESTER,
   type Requester,

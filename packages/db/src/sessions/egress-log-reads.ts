@@ -5,9 +5,14 @@ import {
   type EgressLogReached,
   type EgressLogRoute,
 } from "@werft-ai/contracts";
-import type { EgressLogReadStore, EgressLogRefusal } from "@werft-ai/platform";
+import {
+  type EgressLogReadStore,
+  type EgressLogRefusal,
+  egressLogActionOf,
+  egressLogNoticeOf,
+} from "@werft-ai/platform";
 import { egressHostsOpening } from "@werft-ai/system/entry-rules";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { presentTeamSince, sessionShownTo } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import { decodeEgressLogCursor, encodeEgressLogCursor } from "../cursors.ts";
@@ -20,6 +25,7 @@ import {
   egressAllowRequests,
   egressBundleEntries,
   egressBundlePlaces,
+  egressDenials,
   sessions,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -29,6 +35,7 @@ import {
   type FoldedRefusals,
   foldedReasons,
   refusalRows,
+  refusalsOfAddress,
   utcDate,
 } from "./egress-denials.ts";
 
@@ -258,7 +265,122 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
   };
 }
 
-type RefusedLine = Extract<LineRow, { result: "denied" }>;
+type RefusedLine = Pick<
+  Extract<LineRow, { result: "denied" }>,
+  "agent_id" | "detail" | "host" | "last_at" | "port"
+>;
+
+/**
+ * `not_opened`: allowing the address ends no refusal of it. `asked` has a
+ * request open. `returned`: an owner turned one down since the session was
+ * first refused the address.
+ */
+export type RefusedAddress = {
+  port: number;
+  stands:
+    | "address_blocked"
+    | "already_allowed"
+    | "asked"
+    | "not_opened"
+    | "returned"
+    | "unasked";
+  /** When the agent's last request for it was decided; null for none. */
+  decidedAt: Date | null;
+};
+
+/**
+ * Where an ask for a host the session was refused stands, at `port` or the one
+ * it was last refused at; null when the session has no refusal of it. It is
+ * `unasked` only where the console shows the button that asks.
+ */
+export async function refusedAddressIn(
+  db: Database,
+  at: {
+    workspaceId: string;
+    agentId: string;
+    sessionId: string;
+    host: string;
+    port: number | undefined;
+  },
+  routes: Parameters<typeof egressLogNoticeOf>[1],
+): Promise<RefusedAddress | null> {
+  const { workspaceId, agentId, sessionId, host } = at;
+  const refusedAt = sql<Date>`coalesce(${egressDenials.lastAt}, ${egressDenials.createdAt})`;
+  const [refused] = await db
+    .select({ port: egressDenials.port })
+    .from(egressDenials)
+    .where(
+      and(
+        eq(egressDenials.sessionId, sessionId),
+        eq(egressDenials.host, host),
+        at.port === undefined ? undefined : eq(egressDenials.port, at.port),
+      ),
+    )
+    .orderBy(desc(refusedAt))
+    .limit(1);
+  if (refused === undefined) return null;
+  const { port } = refused;
+  const folded = await refusalsOfAddress(db, {
+    workspaceId,
+    agentId,
+    address: { host, port },
+  });
+  if (folded === null) return null;
+  const last_reason = folded.last_reason ?? null;
+  const line = {
+    agent_id: agentId,
+    host,
+    port,
+    last_at: folded.lastAt,
+    detail: { ...folded, last_reason: last_reason ?? "" },
+  };
+  const now = await stateOf(db, workspaceId, [line], sql`'-infinity'`);
+  const [last] = await db
+    .select({
+      state: egressAllowRequests.state,
+      decidedAt: egressAllowRequests.decidedAt,
+      here: sql<boolean>`${egressAllowRequests.decidedAt} >= (
+        SELECT min(d.created_at) FROM ${egressDenials} d
+        WHERE d.session_id = ${sessionId} AND d.host = ${host}
+          AND d.port = ${port})`,
+    })
+    .from(egressAllowRequests)
+    .innerJoin(
+      egressAllowRequestAgents,
+      eq(egressAllowRequestAgents.requestId, egressAllowRequests.id),
+    )
+    .where(
+      and(
+        eq(egressAllowRequests.workspaceId, workspaceId),
+        eq(egressAllowRequestAgents.agentId, agentId),
+        eq(egressAllowRequests.host, host),
+        eq(egressAllowRequests.port, port),
+      ),
+    )
+    .orderBy(desc(egressAllowRequests.createdAt), desc(egressAllowRequests.id))
+    .limit(1);
+  const judged = {
+    ...now(line),
+    agent_id: agentId,
+    last_reason,
+    notice: egressLogNoticeOf({ host, port, last_reason }, routes),
+  };
+  const asks = (over: Partial<typeof judged> = {}) =>
+    egressLogActionOf(
+      { ...judged, ...over },
+      { allow: false, request: true },
+    ) === "request";
+  const stands = (): RefusedAddress["stands"] => {
+    if (judged.blocked) return "address_blocked";
+    if (judged.allowed) return "already_allowed";
+    // Whether allowing it helps, whatever was asked or allowed by now.
+    if (!asks({ allowed: false, request: null })) return "not_opened";
+    if (last?.state === "open") return "asked";
+    if (!asks()) return "already_allowed";
+    return last?.state === "returned" && last.here ? "returned" : "unasked";
+  };
+  return { port, stands: stands(), decidedAt: last?.decidedAt ?? null };
+}
 
 /** How refused addresses stand now: blocked, allowed since, asked for. */
 async function stateOf(

@@ -20,7 +20,7 @@ import {
   turns,
 } from "../schema.ts";
 import { placedFor } from "./egress-bundle-match.ts";
-import { answerable } from "./pending-status.ts";
+import { answerable, takesAnswers } from "./pending-status.ts";
 
 // What a session's agent reads of the session's own standing.
 
@@ -103,7 +103,13 @@ async function openApprovals(
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
     .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
     .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-    .where(and(eq(pendingRequests.sessionId, sessionId), answerable(DB_NOW)))
+    .where(
+      and(
+        eq(pendingRequests.sessionId, sessionId),
+        answerable(DB_NOW),
+        takesAnswers(),
+      ),
+    )
     .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
   if (rows.length === 0) return [];
   const ids = [...new Set(rows.map(({ turnRowId }) => turnRowId))];

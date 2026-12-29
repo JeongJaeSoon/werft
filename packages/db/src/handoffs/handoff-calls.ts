@@ -39,6 +39,7 @@ import {
   lastWordOfEach,
   receiverName,
 } from "./handoff-returns.ts";
+import { endReasonOf } from "./handoff-rows.ts";
 
 // What the tools of a session read of the turn that calls them.
 
@@ -198,6 +199,7 @@ export const createHandoffCallStore = (
         receiverAgentName: receiverName,
         state: agentHandoffs.state,
         endReason: agentHandoffs.endReason,
+        endDetail: agentHandoffs.endDetail,
         endToldAt: agentHandoffs.endToldAt,
         endedAt: agentHandoffs.endedAt,
         receiverSessionId: agentHandoffs.receiverSessionId,
@@ -218,24 +220,27 @@ export const createHandoffCallStore = (
     );
     const cutOffOf = await cutOffOfEach(db, rows);
     const deniedOf = await deniedOfEach(db, rows);
-    return rows.map(({ endToldAt, endedAt: _, receiverSessionId, ...row }) => {
-      const word = words.get(row.id);
-      // What a stop left untold wakes no turn: it is there to be read.
-      const settled = endToldAt !== null || row.endReason === "giver_stopped";
-      return {
-        ...row,
-        cutOff: cutOffOf({ receiverSessionId }),
-        denied: deniedOf({ receiverSessionId, endReason: row.endReason }),
-        word:
-          word === undefined
-            ? null
-            : {
-                kind: word.kind,
-                told: word.deliveredAt !== null || settled,
-                text: word.body,
-                sources: word.sources,
-              },
-      };
-    });
+    return rows.map(
+      ({ endToldAt, endedAt: _, endDetail, receiverSessionId, ...row }) => {
+        const word = words.get(row.id);
+        // What a stop left untold wakes no turn: it is there to be read.
+        const settled = endToldAt !== null || row.endReason === "giver_stopped";
+        return {
+          ...row,
+          endReason: endReasonOf({ endReason: row.endReason, endDetail }),
+          cutOff: cutOffOf({ receiverSessionId }),
+          denied: deniedOf({ receiverSessionId, endReason: row.endReason }),
+          word:
+            word === undefined
+              ? null
+              : {
+                  kind: word.kind,
+                  told: word.deliveredAt !== null || settled,
+                  text: word.body,
+                  sources: word.sources,
+                },
+        };
+      },
+    );
   },
 });

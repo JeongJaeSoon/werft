@@ -22,6 +22,7 @@ import {
   createConversationReadTools,
   hashConversationCallToken,
   placeSource,
+  readSources,
   type SourceKey,
   sourceSetOf,
   storedSourceSet,
@@ -1466,7 +1467,9 @@ describe("the read tools' store on PostgreSQL", () => {
             .where(eq(conversationTurns.id, id))
         )[0]?.sources,
       );
-    expect((await sourcesOf(turn.turnId)).direct).toEqual([own, read]);
+    // Its own message stays its own, read again or not.
+    const direct = [own, ...readSources([read])];
+    expect((await sourcesOf(turn.turnId)).direct).toEqual(direct);
     await db
       .update(conversationTurns)
       .set({ state: "no_decision", endedAt: new Date() })
@@ -1476,7 +1479,7 @@ describe("the read tools' store on PostgreSQL", () => {
       [placeSource(at("3.0"))],
       [{ place: at("3.0"), writer: { kind: "slack_user", id: "U0READ" } }],
     );
-    expect((await sourcesOf(turn.turnId)).direct).toEqual([own, read]);
+    expect((await sourcesOf(turn.turnId)).direct).toEqual(direct);
     expect(await writers()).toEqual(kept);
   });
 
@@ -1588,6 +1591,21 @@ describe("the read tools' store on PostgreSQL", () => {
       reason: "asked",
       endedAt: new Date("2026-11-24T01:00:00.000Z"),
     });
+    // Why it decided so stays with a turn that was told of work of elsewhere.
+    for (const [channelIds, reason] of [
+      [["C0LIST"], "asked"],
+      [["C0LIST", "C0OTHER"], null],
+      [null, null],
+    ] as const) {
+      await db.delete(schema.agentWorkReads);
+      await db.insert(schema.agentWorkReads).values({
+        turnId: kept.turnId,
+        workId: randomUUID(),
+        channelIds: channelIds === null ? null : [...channelIds],
+      });
+      const [record] = await listed(turn.topicId, false);
+      expect([channelIds, record?.reason]).toEqual([channelIds, reason]);
+    }
     expect(
       await store().withheldAmong(ws, [
         { teamId: TEAM, channelId: "C0LIST", ts: "9.0" },
@@ -1715,7 +1733,7 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(await store_.previousTurn({ ...ask, turnId: second })).toEqual({
       turnId: first.turnId,
       ended: false,
-      sources: [read],
+      sources: readSources([read]),
       overflow: false,
       readInternal: false,
       toldWork: false,

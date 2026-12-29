@@ -16,7 +16,11 @@ import { sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
 import { leftForLaterTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { turnError } from "../sessions/index.ts";
+import {
+  type BudgetEnd,
+  budgetEndOfTurn,
+  turnError,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -63,6 +67,7 @@ export function createPostgresScheduledWork(db: Database) {
         turn_status: TurnStatus | null;
         turn_reason: string | null;
         turn_code: ErrorCode | null;
+        turn_budget_end: BudgetEnd | null;
       }>(
         await db.execute(sql`
           SELECT r.id, r.name, r.schedule, r.time_zone, r.next_run_at,
@@ -76,14 +81,16 @@ export function createPostgresScheduledWork(db: Database) {
                 AND s.source_deleted_at <= last.ended_at)
               THEN 'source_deleted' ELSE last.reason END AS last_reason,
             turn.status AS turn_status, turn.terminal_reason AS turn_reason,
-            turn.error_code AS turn_code
+            turn.error_code AS turn_code, turn.budget_end AS turn_budget_end
           FROM routines r
           LEFT JOIN LATERAL (
             SELECT x.* FROM routine_runs x
             WHERE x.routine_id = r.id AND x.state <> 'open'
             ORDER BY x.scheduled_at DESC LIMIT 1) last ON true
           LEFT JOIN LATERAL (
-            SELECT t.status, t.terminal_reason, t.error_code FROM turns t
+            SELECT t.status, t.terminal_reason, t.error_code,
+              ${budgetEndOfTurn(sql`t.session_id`, sql`t.id`)} AS budget_end
+            FROM turns t
             WHERE last.state = 'failed' AND t.session_id = last.session_id
               AND t.sequence >= last.turn_sequence
               AND t.requester_kind = 'routine'
@@ -125,6 +132,7 @@ export function createPostgresScheduledWork(db: Database) {
                     status: row.turn_status,
                     terminalReason: row.turn_reason,
                     errorCode: row.turn_code,
+                    budgetEnd: row.turn_budget_end,
                   }),
               },
         channelId: row.channel_id,

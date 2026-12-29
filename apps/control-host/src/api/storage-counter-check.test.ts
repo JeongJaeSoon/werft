@@ -36,17 +36,28 @@ describe("the daily storage counter check", () => {
     ]);
   });
 
-  test("a counter that differs is a warning with both figures and the difference", async () => {
+  test("a corrected counter is a warning with the figures before and after", async () => {
     const { sink, logger } = logged();
     await runStorageCounterCheck(
-      async () => ({ outcome: "checked", counterBytes: 40, actualBytes: 52 }),
+      async () => ({
+        outcome: "checked",
+        counterBytes: 40,
+        actualBytes: 52,
+        correctedBytes: 52,
+      }),
       logger,
     );
     expect(records(sink)).toEqual([
       {
         level: "warn",
-        message: "The storage counter differs from the turns",
-        fields: { counter_bytes: 40, actual_bytes: 52, difference_bytes: -12 },
+        message:
+          "The storage counter differed from the turns and was corrected",
+        fields: {
+          counter_bytes: 40,
+          actual_bytes: 52,
+          difference_bytes: -12,
+          corrected_bytes: 52,
+        },
       },
     ]);
   });

@@ -9,7 +9,7 @@ import type {
   Principal,
   SessionViewer,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import {
   actorMayManage,
   lockManager,
@@ -30,7 +30,6 @@ import {
   egressAllowRequests,
   egressBundleEntries,
   egressBundlePlaces,
-  egressDenials,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -498,50 +497,6 @@ async function settledAddress(
     )
     .limit(1);
   return allowed === undefined ? null : "already_allowed";
-}
-
-/**
- * Where an ask for a host the session was refused stands, at `port` or the one
- * it was last refused at; null when the session has no refusal of it.
- */
-export async function refusedAddressIn(
-  db: Database,
-  at: Omit<AgentAddress, "port"> & {
-    sessionId: string;
-    port: number | undefined;
-  },
-): Promise<{
-  port: number;
-  stands: "address_blocked" | "already_allowed" | "asked" | "unasked";
-} | null> {
-  const { workspaceId, agentId, sessionId, host } = at;
-  const [refused] = await db
-    .select({ port: egressDenials.port })
-    .from(egressDenials)
-    .where(
-      and(
-        eq(egressDenials.sessionId, sessionId),
-        eq(egressDenials.host, host),
-        at.port === undefined ? undefined : eq(egressDenials.port, at.port),
-      ),
-    )
-    .orderBy(desc(egressDenials.createdAt))
-    .limit(1);
-  if (refused === undefined) return null;
-  const { port } = refused;
-  const settled = await settledAddress(db, {
-    workspaceId,
-    agentId,
-    host,
-    port,
-  });
-  if (settled !== null) return { port, stands: settled };
-  const [asked] = await openAsksOf(
-    db,
-    agentId,
-    and(eq(egressAllowRequests.host, host), eq(egressAllowRequests.port, port)),
-  );
-  return { port, stands: asked === undefined ? "unasked" : "asked" };
 }
 
 export function createPostgresEgressAllowRequestStore(

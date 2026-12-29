@@ -380,7 +380,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | wrappy | 1.0.2 | ISC | worker |
 | xtend | 4.0.2 | MIT | control-host |
 | yaml | 2.9.1 | ISC | control-host, worker |
-| zod | 4.6.7 | MIT | control-host, worker |
+| zod | 4.6.7 | MIT | control-host, worker, egress-proxy |
 | zod-to-json-schema | 3.25.2 | ISC | worker |
 
 ## 라이선스 파일이 없는 npm 패키지

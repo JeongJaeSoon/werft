@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { BUDGET_ACCOUNT_REFUSED_EVENT_CODE } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -17,6 +18,7 @@ import { createPostgresScheduledWork } from "./scheduled-work.ts";
 let client: PGlite;
 let db: Database;
 let world: RoutineWorld;
+let budgetTurn = 300;
 
 beforeAll(async () => {
   client = await migratedPGlite();
@@ -128,6 +130,50 @@ test("a failed run tells why its own last turn ended, not a person's after it", 
     error: null,
   });
 });
+
+test.each([
+  ["BUDGET_ZERO", { budget_owner: "agent", budget_zero: "true" }],
+  ["BUDGET_HELD", { budget_owner: "agent", budget_held: "true" }],
+  ["BUDGET_TOO_SMALL", { budget_owner: "agent", reserve_cost_usd: "1" }],
+  ["BUDGET_EXCEEDED", { budget_owner: "agent" }],
+  ["SESSION_LIMIT", { session_limit: "spend" }],
+  ["SESSION_LIMIT", null],
+] as const)(
+  "a budget that ended the last run is named: %s, %p",
+  async (code, refused) => {
+    const id = await made();
+    budgetTurn += 1;
+    await ran(id, {
+      at: "2026-12-25T00:00:00Z",
+      state: "failed",
+      turnSequence: budgetTurn,
+    });
+    await turn(
+      { kind: "routine", id },
+      budgetTurn,
+      "failed",
+      "budget_exceeded",
+    );
+    if (refused !== null) {
+      await client.query(
+        `INSERT INTO events (session_id, turn_id, type, payload)
+       SELECT session_id, id, 'error', $3::jsonb FROM turns
+       WHERE session_id = $1 AND sequence = $2`,
+        [
+          world.sessionId,
+          budgetTurn,
+          JSON.stringify({
+            code: BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+            ...refused,
+          }),
+        ],
+      );
+    }
+    expect((await told(id)).last?.error).toEqual(
+      agentError(code, { fill: { action: "finish the turn" } }),
+    );
+  },
+);
 
 test("a run whose thread's message was deleted as it ran says so", async () => {
   const id = await made();

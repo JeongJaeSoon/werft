@@ -490,6 +490,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["retry_later"],
     actor: "werft",
   }),
+  ADDRESS_OWN_ROUTE: final(
+    "Werft did not let this session connect to {host} directly: Werft reaches this address only by a route of its own, which carries the credential for it. Allowing the address does not open it.",
+  ),
   ADDRESS_RESERVED: final(
     "Werft did not let this session connect to {host}: it is an address of the installation itself or of its own network. Allowing the address does not open it.",
   ),
@@ -662,6 +665,15 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["ask_person"],
     who: "workspace_owner",
     where: "agent_budget",
+    actor: "werft",
+  }),
+
+  SESSION_LIMIT: told("forbidden", {
+    message:
+      "Werft did not {action}: this session reached a cost or token limit set for it.",
+    next: ["ask_person"],
+    who: "workspace_owner",
+    where: "workspace_limits",
     actor: "werft",
   }),
 

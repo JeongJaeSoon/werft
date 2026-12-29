@@ -121,11 +121,28 @@ export function addressAskPart(deps: {
                     place: { consoleOrigin: deps.consoleOrigin },
                   }),
                 );
+              case "not_opened":
+                return errorResult(
+                  agentError("ADDRESS_NOT_OPENED", { fill: { host } }),
+                );
+              case "returned":
+                return errorResult(
+                  agentError("ADDRESS_ASK_TURNED_DOWN", {
+                    fill: { host },
+                    place: { consoleOrigin: deps.consoleOrigin, agentId },
+                  }),
+                );
+              case "shown_before":
+                return said({
+                  state: "shown_already",
+                  address: { host: answer.host, port: answer.port },
+                  note: "No new card was shown: the one for this address is in the thread already and waits for the person to press it. Nothing was asked yet.",
+                });
               case "asked":
                 return said({
                   state: "asked_already",
                   address: { host: answer.host, port: answer.port },
-                  note: "A request for this address is open. It waits for a workspace owner.",
+                  note: "No new card was shown: a request for this address is open already. It waits for a workspace owner's answer.",
                 });
               case "offered":
                 return said({
