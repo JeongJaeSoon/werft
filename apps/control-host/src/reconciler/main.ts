@@ -3,6 +3,7 @@ import type * as schema from "@werft-ai/db";
 import {
   addUpModelCallDays,
   announceLapsedInputWaits,
+  createPostgresAccessEnds,
   createPostgresConversationCalls,
   createPostgresConversationDeletion,
   createPostgresConversationRuntimeTokenStore,
@@ -18,6 +19,7 @@ import {
   createPostgresTaskProposalStore,
   createPostgresTopicSessionLedger,
   type Database,
+  deleteDepartedTraces,
   deleteExpiredWebSessions,
   expireOverdueInterrupts,
   expireOverdueTerminations,
@@ -30,6 +32,7 @@ import {
   processedSlackInboundPayloadPurge,
   projectToolCalls,
   pruneChannelSummaryHistory,
+  purgeDepartedMemory,
   purgeEndedAuthAttemptWindows,
   purgeExpiredSlackChannelMembers,
   purgeFailedSlackInboundPayloads,
@@ -79,6 +82,7 @@ import {
   settleDeadUnknownIn,
 } from "./budget-unknown.ts";
 import { runConversationCallReconciler } from "./conversation-calls.ts";
+import { runDepartedMembers } from "./departed-members.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
 import { runModelCallDays, runUnreportedModelCalls } from "./model-calls.ts";
@@ -279,6 +283,15 @@ export async function reconcilerPass(
     dryRun,
     release: () => releaseSharedTakeoverMarks(db),
   });
+  await withDeletionRecords(logger, environment, (records) =>
+    runDepartedMembers({
+      logger,
+      dryRun,
+      ends: createPostgresAccessEnds(db),
+      deleteTraces: () => deleteDepartedTraces(db),
+      purgeMemory: () => purgeDepartedMemory(db, records),
+    }),
+  );
   await runRuntimeExpiry({
     logger,
     dryRun,

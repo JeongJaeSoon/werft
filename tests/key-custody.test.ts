@@ -23,6 +23,7 @@ import {
   type Database,
   egressCas,
   keyCustody,
+  mcpTokenRevocations,
   providerConnections,
   readKeyCustody,
   secretValues,
@@ -33,6 +34,7 @@ import {
 } from "@werft-ai/db";
 import { migrate } from "@werft-ai/db/migrate";
 import {
+  openSecret,
   type SecretBox,
   SecretKey,
   sealWithKey,
@@ -61,8 +63,15 @@ import {
   beginKeyMove,
   keepFirstServiceKey,
 } from "../packages/db/src/secrets/key-custody.ts";
+import { sealedOf } from "../packages/db/src/secrets/secret-values.ts";
 import { conversationTurnQueueFixture } from "../packages/db/src/testing/conversation-turn-queue.ts";
+import {
+  mcpServer,
+  mcpSignIn,
+  personOf,
+} from "../packages/db/src/testing/departing-member.ts";
 import { migrationsThrough } from "../packages/db/src/testing/migrations-through.ts";
+import { idOf, person } from "../packages/db/src/testing/people.ts";
 
 // What an installation starts on and what a move of its key leaves, over
 // every table with something sealed. Keys are made here and never printed: a
@@ -109,10 +118,40 @@ const PURPOSES: SecretPurpose[] = [
 ];
 const NOW = new Date("2026-12-27T00:00:00.000Z");
 
+/** A token a disconnect left to be revoked; whether it opens. */
+async function tokenSetAside(
+  db: Database,
+  box: SecretBox,
+  workspaceId: string,
+) {
+  const owner = await person(db, workspaceId, "owner");
+  const serverId = await mcpServer(db, box, owner);
+  const value = await mcpSignIn(db, box, serverId, owner);
+  await createPostgresWorkspaceMcpStore(db, box).disconnect({
+    principal: owner,
+    actorUserId: idOf(owner),
+    subject: personOf(owner),
+    workspaceId,
+    serverId,
+  });
+  return (by: SecretBox, on = db) =>
+    secretTransaction(on, by, async (tx, keys) => {
+      const [row] = await tx
+        .select()
+        .from(mcpTokenRevocations)
+        .where(eq(mcpTokenRevocations.serverId, serverId));
+      if (!row?.token || !row.nonce || !row.ciphertext) return false;
+      const { nonce, ciphertext } = row;
+      const sealed = sealedOf({ ...row, nonce, ciphertext });
+      return openSecret(keys, { ...row.token, workspaceId }, sealed) === value;
+    }).catch(() => false);
+}
+
 /** Something in every table, as a running installation leaves it. */
 async function filled(db: Database, box: SecretBox) {
   const fixture = await conversationTurnQueueFixture(db);
   const turn = await fixture.turn();
+  const opensToken = await tokenSetAside(db, box, turn.scope.workspace_id);
   await createPostgresConversationTurnQueue(db, box).enqueue(turn, {
     inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
     attempt: 1,
@@ -161,11 +200,11 @@ async function filled(db: Database, box: SecretBox) {
     /** Every stored value and the authority's key open. */
     opens: async (by: SecretBox, on = db) => {
       const { opened, signs } = await opensOf(on, by);
-      return opened.every(Boolean) && signs;
+      return opened.every(Boolean) && signs && (await opensToken(by, on));
     },
     opensAny: async (by: SecretBox, on = db) => {
       const { opened, signs } = await opensOf(on, by);
-      return opened.some(Boolean) || signs;
+      return opened.some(Boolean) || signs || (await opensToken(by, on));
     },
     /** The queued turn is handed out: asked last, since it is taken. */
     turnIsTaken: async (by: SecretBox, on = db) => {
@@ -409,6 +448,7 @@ describe.each(WAYS)("a move from $name", ({ keys }) => {
     expect(result.tables).toEqual({
       egress_cas: { rewrapped: 1, alreadyNew: 0, skipped: 0 },
       secret_values: { rewrapped: 3, alreadyNew: 0, skipped: 0 },
+      mcp_token_revocations: { rewrapped: 1, alreadyNew: 0, skipped: 0 },
       conversation_turn_queue: { rewrapped: 1, alreadyNew: 0, skipped: 0 },
     });
     expect(await refusal(openSecretBox(db, from, wrapperOf))).toBe(
@@ -581,15 +621,16 @@ async function sealedLate(db: Database, box: SecretBox, workspaceId: string) {
   await db.delete(egressCas);
   await createPostgresEgressCaStore(db, () => box).trusted();
   await queueTurn(db, box);
-  return (by: SecretBox) =>
-    createPostgresSecretStore(db, by)
-      .get(slot)
-      .then((read) => read === value);
+  const opensToken = await tokenSetAside(db, box, workspaceId);
+  return async (by: SecretBox) =>
+    (await createPostgresSecretStore(db, by).get(slot)) === value &&
+    (await opensToken(by));
 }
 
 const ONE_IN_EACH = {
   egress_cas: { rewrapped: 1, alreadyNew: 0, skipped: 0 },
   secret_values: { rewrapped: 1, alreadyNew: 2, skipped: 0 },
+  mcp_token_revocations: { rewrapped: 1, alreadyNew: 1, skipped: 0 },
   conversation_turn_queue: { rewrapped: 1, alreadyNew: 1, skipped: 0 },
 };
 

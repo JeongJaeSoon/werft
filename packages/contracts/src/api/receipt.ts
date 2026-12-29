@@ -74,6 +74,20 @@ export const RECEIPT_OPERATION_VALUES = [
   "enable_member",
   "disable_user",
   "enable_user",
+  // Signing in and personal API keys turned off, and on again, for someone the
+  // workspace cannot do without.
+  "block_member",
+  "unblock_member",
+  // What was left of a disabled person's access, ended by the server later.
+  "finish_disable_member",
+  // One of a person's Slack accounts was deactivated while another is not.
+  "note_slack_deactivation",
+  // Their personal memory, deleted some time after they were disabled.
+  "delete_departed_memory",
+  // What telling a service to revoke a connection's token came to, and an
+  // owner saying they cut off by hand what it could not.
+  "revoke_mcp_token",
+  "confirm_mcp_token_revoked",
   "create_agent",
   "update_agent",
   "save_agent_settings",

@@ -165,7 +165,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     turnStalled: "turnStopped",
     noCapacity: "everyone.taskNotStarted",
     noCapacityPaused: "stopped",
-    taskLate: "own",
+    taskLate: "everyone.taskNotStarted",
     sessionLimitSpend: "notDone",
     sessionLimitUnknownPrice: "notDone",
     unknownPriceTokens: "notDone",

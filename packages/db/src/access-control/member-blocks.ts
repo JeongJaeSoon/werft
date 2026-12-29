@@ -1,0 +1,82 @@
+import type { LiveMembership, MembershipRole } from "@werft-ai/platform";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { memberships, passwordResets } from "../schema.ts";
+
+/** When both a membership and its account are off, the later of the two. */
+export const DEPARTED_AT = sql`greatest("memberships"."disabled_at",
+  (SELECT u.disabled_at FROM users u WHERE u.id = "memberships"."user_id"))`;
+
+/** A membership turned on again. When it was last cut off is kept. */
+export const MEMBERSHIP_ON = {
+  disabledAt: null,
+  disabledVia: null,
+  blockedAt: null,
+  blockedVia: null,
+};
+
+/**
+ * Ends the person's open password link, if any. Ask with their user row
+ * locked, for share at least: whoever makes one takes it for update.
+ */
+export async function revokePasswordLinks(
+  tx: Database,
+  userId: string,
+): Promise<void> {
+  await tx
+    .update(passwordResets)
+    .set({ revokedAt: DB_NOW })
+    .where(
+      and(
+        eq(passwordResets.userId, userId),
+        isNull(passwordResets.usedAt),
+        isNull(passwordResets.revokedAt),
+      ),
+    );
+}
+
+/**
+ * Whether signing in and making a personal API key are off for the person: a
+ * membership they still have is blocked. Ask with their user row locked. The
+ * password sign-in closed passwords leave open does not ask.
+ */
+export async function signInBlocked(
+  db: Database,
+  userId: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: memberships.userId })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.userId, userId),
+        isNull(memberships.disabledAt),
+        isNotNull(memberships.blockedAt),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+// One workspace per installation for now; with several the oldest membership
+// wins so the choice is stable across logins.
+export async function findLiveMembership(
+  db: Database,
+  userId: string,
+): Promise<LiveMembership | null> {
+  const [row] = await db
+    .select({ workspaceId: memberships.workspaceId, role: memberships.role })
+    .from(memberships)
+    .where(and(eq(memberships.userId, userId), isNull(memberships.disabledAt)))
+    .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
+    .limit(1);
+  return row ? { ...row, role: row.role as MembershipRole } : null;
+}
+
+/** The membership a provider's sign-in lands on; none while they are blocked. */
+export const landingOf = async (
+  db: Database,
+  userId: string,
+): Promise<LiveMembership | null> =>
+  (await signInBlocked(db, userId)) ? null : findLiveMembership(db, userId);

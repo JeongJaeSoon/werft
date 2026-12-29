@@ -41,6 +41,7 @@ export {
   sessionStatus,
 } from "./schema-shared.ts";
 export * from "./secrets/schema.ts";
+export * from "./secrets/schema-token-revocations.ts";
 export * from "./sessions/schema.ts";
 export * from "./sessions/schema-achievements.ts";
 export * from "./sessions/schema-approval-spends.ts";

@@ -14,7 +14,7 @@ const OTHER = "019a0000-0000-7000-8000-0000000000b1";
 function target(
   role: WorkspaceRole,
   off: Partial<
-    Pick<MemberTarget, "membershipDisabled" | "accountDisabled">
+    Pick<MemberTarget, "membershipDisabled" | "accountDisabled" | "blocked">
   > = {},
 ): MemberTarget {
   return {
@@ -44,7 +44,21 @@ describe("memberVerdict", () => {
       },
       disable: { allowed: false, reason: "self_protected" },
       enable: { allowed: false, reason: "self_protected" },
+      unblock: { allowed: false, reason: "self_protected" },
     });
+  });
+
+  test.each([
+    [{ blocked: true }, true],
+    [{ blocked: false }, false],
+    [{ blocked: true, membershipDisabled: true }, false],
+    [{ blocked: true, accountDisabled: true }, false],
+  ])("a member %o can be unblocked: %p", (off, allowed) => {
+    expect(
+      memberVerdict({ userId: ACTOR, role: "owner" }, target("owner", off), {
+        kind: "unblock",
+      }).allowed,
+    ).toBe(allowed);
   });
 
   test("an owner changes and disables another owner like a member", () => {
@@ -56,6 +70,7 @@ describe("memberVerdict", () => {
       },
       disable: { allowed: true },
       enable: { allowed: false, reason: "unchanged" },
+      unblock: { allowed: false, reason: "unchanged" },
     });
     expect(memberActions(admin, target("member")).change_role).toEqual({
       owner: { allowed: true },
@@ -73,6 +88,7 @@ describe("memberVerdict", () => {
       },
       disable: { allowed: false, reason: "primary_owner" },
       enable: { allowed: false, reason: "unchanged" },
+      unblock: { allowed: false, reason: "unchanged" },
     });
   });
 

@@ -297,7 +297,10 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   login_methods: "issuer subject email_at_link",
   login_providers:
     "display_name issuer authorization_endpoint token_endpoint jwks_uri userinfo_endpoint signing_algs client_id allowed_domains jit_role",
+  mcp_token_revocations:
+    "subject account_email oauth token nonce ciphertext wrapped_key key_ref",
   member_teams: "name managing_slack_channel_id",
+  memberships: "disabled_via blocked_via",
   password_resets: "token_hash",
   provider_connections:
     "id definition credential_source replaces_auth models model_families carried_auth billing_overrides",
@@ -306,6 +309,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   retired_catalog_mcp: "name url credential_ref",
   secret_values: "owner_ref purpose nonce ciphertext wrapped_key key_ref last4",
   setup_links: "token_hash email",
+  slack_account_states: "team_id slack_user_id",
   // Asked of the agent's introduction alone, which a person typed.
   slack_app_questions: "tried_of made_of questions sent",
   slack_apps:

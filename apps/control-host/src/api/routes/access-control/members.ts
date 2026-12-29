@@ -1,12 +1,16 @@
 import {
   agentIdParamsSchema,
+  confirmMemberTokenRevokedResponseSchema,
   listDepartedRequesterSessionsResponseSchema,
   listFrozenSessionsResponseSchema,
   listMembersQuerySchema,
   listMembersResponseSchema,
+  memberDepartureSchema,
+  memberTokenRevocationParamsSchema,
   memberUserParamsSchema,
   setAccessRequestSchema,
   setAccessResponseSchema,
+  unblockMemberResponseSchema,
   updateMemberRequestSchema,
   updateMemberResponseSchema,
 } from "@werft-ai/contracts";
@@ -29,6 +33,9 @@ export function registerMemberRoutes(
     | "enableMember"
     | "disableUser"
     | "enableUser"
+    | "getDeparture"
+    | "unblockMember"
+    | "confirmTokenRevoked"
   >,
   roles: Pick<InviteService, "listMembers" | "changeMemberRole">,
 ) {
@@ -73,6 +80,35 @@ export function registerMemberRoutes(
       });
     });
   }
+
+  apiRoute(router, "getMemberDeparture", async (context) => {
+    const { user_id } = requireParams(context, memberUserParamsSchema);
+    const left = await service.getDeparture(context.get("caller"), user_id);
+    return jsonWithSchema(context, memberDepartureSchema, left);
+  });
+
+  apiRoute(router, "unblockMember", async (context) => {
+    const { user_id } = requireParams(context, memberUserParamsSchema);
+    const change = await service.unblockMember(context.get("caller"), user_id);
+    return jsonWithSchema(context, unblockMemberResponseSchema, change);
+  });
+
+  apiRoute(router, "confirmMemberTokenRevoked", async (context) => {
+    const { user_id, revocation_id } = requireParams(
+      context,
+      memberTokenRevocationParamsSchema,
+    );
+    const done = await service.confirmTokenRevoked(
+      context.get("caller"),
+      user_id,
+      revocation_id,
+    );
+    return jsonWithSchema(
+      context,
+      confirmMemberTokenRevokedResponseSchema,
+      done,
+    );
+  });
 
   apiRoute(router, "listFrozenSessions", async (context) => {
     const page = await service.listFrozenSessions(context.get("caller"));

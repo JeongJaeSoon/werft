@@ -1,4 +1,5 @@
 import {
+  type AccessEndedBy,
   AGENT_IDENTITY_PROVIDER_VALUES,
   AGENT_IDENTITY_STATUS_VALUES,
   AUTH_ATTEMPT_KIND_VALUES,
@@ -109,6 +110,16 @@ export const memberships = pgTable(
       .notNull()
       .defaultNow(),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    // What disabled them; null while they are not, and for one disabled
+    // before it was kept. No check: a new way in needs no migration.
+    disabledVia: text("disabled_via").$type<AccessEndedBy>(),
+    // When what was theirs last ended with their access, here or in the whole
+    // account. Older than the disable, or null: a build that ended less did it.
+    cutOffAt: timestamp("cut_off_at", { withTimezone: true }),
+    // Signing in and personal API keys are off while the role stays, for whom
+    // the workspace cannot do without: until it can, or the block is lifted.
+    blockedAt: timestamp("blocked_at", { withTimezone: true }),
+    blockedVia: text("blocked_via").$type<AccessEndedBy>(),
     // Who sees the next session the person opens in the console, as they
     // last chose it there; null until they first choose, read as workspace.
     // Kept through leaving and rejoining the workspace.
@@ -120,6 +131,10 @@ export const memberships = pgTable(
     primaryKey({ columns: [table.workspaceId, table.userId] }),
     // Login resolves a user's workspaces; the PK leads with workspace_id.
     index("memberships_user_idx").on(table.userId),
+    check(
+      "memberships_blocked_check",
+      sql`(${table.blockedAt} IS NULL) = (${table.blockedVia} IS NULL)`,
+    ),
     check(
       "memberships_role_check",
       sql`${table.role} IN (${sqlLiterals(WORKSPACE_ROLE_VALUES)})`,
