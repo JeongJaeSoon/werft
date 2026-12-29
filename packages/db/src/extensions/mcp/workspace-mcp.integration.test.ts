@@ -1684,16 +1684,12 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect((await store.list(ws)).map((row) => row.id)).toEqual([again.id]);
   });
 
-  test("disabling the person who connected disconnects what they connected", async () => {
+  test("disabling the person who connected leaves what they connected, and ends the sign-in they started", async () => {
     const { ws, admin, owner } = await team();
     const oauth = await connectedOAuth(ws, admin);
     const bearer = await created(ws, admin);
-    const open = await created(ws, admin, {
-      authKind: "none",
-      bearerToken: null,
-    });
     const ownerServer = await connectedOAuth(ws, owner);
-    // A sign-in the owner only started, on a server the owner connected.
+    // A sign-in they only started, on a server the owner connected.
     await startedFlow(ws, admin, ownerServer.id, new Date(Date.now() + HOUR));
     const offboarded = await createPostgresMemberStore(db).setAccess({
       decision: memberManageAllow({ workspaceId: ws, actorUserId: owner }),
@@ -1709,22 +1705,19 @@ integration("workspace MCP servers on PostgreSQL", () => {
       receiptId: randomUUID(),
     });
     expect(offboarded.outcome).toBe("changed");
-    for (const id of [oauth.id, bearer.id]) {
+    for (const [id, kind, userId] of [
+      [oauth.id, "oauth", admin],
+      [bearer.id, "bearer", admin],
+      [ownerServer.id, "oauth", owner],
+    ] as const) {
       expect((await store.get(ws, id))?.connection).toMatchObject({
-        state: "none",
-        connectedBy: null,
+        state: "active",
+        connectedBy: { userId },
       });
-      expect(await store.credentialOf(ws, id, WORKSPACE_SUBJECT)).toBeNull();
+      expect((await store.credentialOf(ws, id, WORKSPACE_SUBJECT))?.kind).toBe(
+        kind,
+      );
     }
-    expect((await store.get(ws, ownerServer.id))?.connection).toMatchObject({
-      state: "active",
-      connectedBy: { userId: owner },
-    });
-    // No one connected it: it stays as it was.
-    expect((await store.get(ws, open.id))?.connection.state).toBe("active");
-    expect(await store.credentialOf(ws, open.id, WORKSPACE_SUBJECT)).toEqual({
-      kind: "none",
-    });
     expect(await store.readFlow(ws, ownerServer.id)).toBeNull();
     expect(
       await store.credentialOf(ws, ownerServer.id, WORKSPACE_SUBJECT),
