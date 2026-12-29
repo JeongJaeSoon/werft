@@ -16,7 +16,7 @@ import { DOCKER_DISK_COMMAND } from "../packages/adapters/execution/kubernetes/s
 // The docker slot's start script, run against a made-up /dev, /sys and /proc
 // with only the commands that need root or the VM replaced by ones that write
 // down how they were called. Everything else runs for real, so no stand-in
-// hides a command the pinned image lacks.
+// hides a command a dind image lacks.
 
 const SCRIPT = join(
   import.meta.dir,

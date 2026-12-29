@@ -102,9 +102,9 @@ jobs:
             source: docker.io/library/docker
             tag: "28-dind"
             digest: sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac
-          # The docker session slot's image the chart pins
-          # (deploy/helm/werft/templates/_helpers.tpl): the docker suite runs
-          # its start script in it.
+          # An image for the docker session slot, of which the chart pins none:
+          # the docker suite (ci.yml's DOCKER_SLOT_TEST_IMAGE) runs the slot's
+          # start script in it.
           - name: docker
             source: docker.io/library/docker
             tag: "29.10.2-dind"

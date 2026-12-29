@@ -26,8 +26,9 @@ is never left without them.
 # Every Pod in a docker namespace, whoever makes it: the highest level's VM
 # only, with the worker labels (so the worker NetworkPolicy holds it), nothing
 # of the node's, the worker's ServiceAccount without a token, privileged only
-# in the slot named docker, which runs the chart's image and start script as
-# the scheduler makes it, and the worker slot as the scheduler makes it.
+# in the slot named docker, which runs worker.vm.docker.image and the chart's
+# start script as the scheduler makes it, and the worker slot as the scheduler
+# makes it.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -146,9 +147,16 @@ spec:
         has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken
         && has(object.spec.serviceAccountName) && object.spec.serviceAccountName == {{ printf "%s-worker" (include "ap.fullname" .) | quote }}
       message: {{ printf "a Pod in the docker namespace runs as %s-worker and mounts no ServiceAccount token" (include "ap.fullname" .) | quote }}
+    {{- if $docker.current }}
     - expression: >-
         object.spec.containers.filter(c, c.name == 'docker').all(c, c.image == {{ include "ap.dockerImage" . | quote }})
       message: {{ printf "the docker container runs %s (worker.vm.docker.image) alone" (include "ap.dockerImage" .) | quote }}
+    {{- else }}
+    # Docker is off: the namespace it left names no image, so none is let in.
+    - expression: >-
+        object.spec.containers.all(c, c.name != 'docker')
+      message: worker.vm.docker is off, so no Pod runs a docker container
+    {{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

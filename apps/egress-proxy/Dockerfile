@@ -21,7 +21,7 @@ RUN --mount=type=bind,source=apps,target=/src/apps \
 RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
     --mount=type=bind,source=scripts/image-prune.sh,target=/tmp/image-prune.sh \
   sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \
-  && sh /tmp/image-prune.sh --delete /app
+  && sh /tmp/image-prune.sh --delete /app egress-proxy
 
 FROM ${BUN_IMAGE} AS runtime
 # Debian's security fixes: see APT_UPGRADE_KEY in apps/worker/Dockerfile.
