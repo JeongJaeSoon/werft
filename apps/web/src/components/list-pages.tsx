@@ -126,6 +126,7 @@ export function useCursorPage<T>({
   over,
   keep,
   stale = false,
+  perPage: asked,
   goTo,
 }: {
   readonly list: CursorList<T>;
@@ -138,9 +139,12 @@ export function useCursorPage<T>({
   readonly keep?: ((item: T) => boolean) | undefined;
   /** The rows belong to an earlier filter: neither move nor read on. */
   readonly stale?: boolean | undefined;
+  /** Rows on a page, where not as many as the window is tall for. */
+  readonly perPage?: number | undefined;
   readonly goTo: GoTo;
 }): ListPage<T> {
-  const perPage = usePerPage();
+  const fits = usePerPage();
+  const perPage = asked ?? fits;
   const read = list.data?.pages.flatMap((page) => page.items) ?? [];
   const rows = keep ? read.filter(keep) : read;
   const more = list.hasNextPage;

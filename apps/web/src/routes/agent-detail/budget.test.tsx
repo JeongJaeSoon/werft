@@ -31,7 +31,7 @@ import {
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const CARD = `/agents/${AGENT_ID}?tab=card`;
+const CARD = `/agents/${AGENT_ID}?tab=budget`;
 const BUDGET = `/v1/agents/${AGENT_ID}/budget-limit`;
 const AMOUNT = "월 예산 (USD)";
 const CONVERTED_NOTE = budgetZeroKo["budgetSpend.convertedNote"];
@@ -305,7 +305,7 @@ describe("에이전트 월 예산", () => {
     }
   });
 
-  test("워크스페이스 오너는 쓴 예산과 금액 칸 하나, 절 안의 [저장]을 보고, 토큰 예산은 없고, 위험 구역은 그 아래다", async () => {
+  test("워크스페이스 오너는 쓴 예산과 금액 칸 하나, 절 안의 [저장]을 보고, 토큰 예산은 없다", async () => {
     const limit = { cost_usd: 500 };
     renderAt(
       CARD,
@@ -325,10 +325,6 @@ describe("에이전트 월 예산", () => {
     expect(amountField(box).value).toBe("500.00");
     expect(box.textContent).not.toContain("토큰");
     expect(within(box).getByRole("button", { name: "저장" })).toBeDefined();
-    const zone = await screen.findByRole("region", { name: "위험 구역" });
-    expect(
-      box.compareDocumentPosition(zone) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   test("워크스페이스에 환산한 비용이 있으면 이 에이전트에 없어도 청구된 비용과 나눠 보이고 무엇인지 설명한다", async () => {
@@ -444,60 +440,7 @@ describe("에이전트 월 예산", () => {
     ]);
   });
 
-  test("설정 탭의 목차는 구역을 화면의 차례로 잇고, 누르면 그 구역으로 가며, 볼 수 없는 구역은 빠진다", async () => {
-    const all = [
-      "기본",
-      "실행 격리 수준",
-      "에이전트 지침",
-      "스킬",
-      "Docker",
-      "패키지 받기",
-      "변경 이력",
-      "월 예산",
-      "위험 구역",
-    ];
-    for (const [server, shown] of [
-      [budgetServer(), all],
-      [
-        budgetServer({
-          who: memberMe(),
-          read: () => apiError(403, "FORBIDDEN", "Forbidden"),
-        }),
-        all.filter((name) => name !== "월 예산"),
-      ],
-    ] as const) {
-      renderAt(CARD, server.routes);
-      const nav = await screen.findByRole("navigation", {
-        name: "이 쪽의 구역",
-      });
-      const links = () =>
-        within(nav).getAllByRole("link") as HTMLAnchorElement[];
-      await waitFor(() =>
-        expect(links().map((link) => link.textContent)).toEqual([...shown]),
-      );
-      const targets = links().map((link) =>
-        document.getElementById(link.getAttribute("href")?.slice(1) ?? ""),
-      );
-      expect(targets.map((target) => target?.tabIndex)).toEqual(
-        shown.map(() => -1),
-      );
-      for (const [at, target] of targets.entries())
-        expect(
-          at === 0 ||
-            Boolean(
-              targets[at - 1]?.compareDocumentPosition(target as Node) ===
-                Node.DOCUMENT_POSITION_FOLLOWING,
-            ),
-          shown[at],
-        ).toBe(true);
-      const user = await setupUser();
-      await user.click(within(nav).getByRole("link", { name: "Docker" }));
-      expect(document.activeElement?.id).toBe("set-docker");
-      cleanup();
-    }
-  });
-
-  test("읽기가 403인 사람에게는 절을 그리지 않는다", async () => {
+  test("읽기가 403인 사람에게는 절 대신 누가 볼 수 있는지 말한다", async () => {
     const { api } = renderAt(
       CARD,
       budgetServer({
@@ -506,12 +449,11 @@ describe("에이전트 월 예산", () => {
       }).routes,
     );
     await waitFor(() => expect(budgetCalls(api, "GET").length).toBe(1));
-    await screen.findByRole("heading", { name: "결제 담당" });
-    // While it loads the section stands with its title; refused, it goes.
-    await waitFor(() =>
-      expect(screen.queryByRole("heading", { name: "월 예산" }) === null).toBe(
-        true,
-      ),
+    expect(
+      await screen.findByText("에이전트 관리자와 오너만 볼 수 있습니다."),
+    ).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "월 예산" }) === null).toBe(
+      true,
     );
   });
 
@@ -714,7 +656,7 @@ describe("예산 0인 에이전트의 화면", () => {
       within(admin)
         .getByRole("link", { name: "월 예산 정하기" })
         .getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}?tab=settings#set-budget`);
+    ).toBe(`/agents/${AGENT_ID}?tab=budget`);
     cleanup();
 
     const own = await at(memberMe());

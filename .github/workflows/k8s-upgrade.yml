@@ -154,7 +154,7 @@ jobs:
   report-failure:
     needs: [plan, upgrade]
     # A main push that is no release skips upgrade, and that is no failure.
-    if: always() && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))
+    if: always() && github.ref == 'refs/heads/main' && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.

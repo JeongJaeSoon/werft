@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
+import { AGENT_TABS } from "../../apps/web/src/routes/agent-detail/navigation.ts";
 import { connections, DRIVE, STOPPED } from "./connections-fixture.ts";
 import {
   type Console,
@@ -235,15 +236,11 @@ const SCREENS = [
   "/operations/tools",
   "/operations/limits",
   ...[
-    "overview",
-    "settings",
-    "permissions",
-    "memory",
-    "routines",
-    "slack",
-    "github",
-    "connect",
-    "conversations",
+    ...AGENT_TABS,
+    "routines#watching",
+    "secrets#con-secret-log",
+    "network#con-log",
+    "network#con-web",
   ].map(agentTab),
 ];
 
@@ -263,7 +260,7 @@ const PAGES: Readonly<Record<string, string>> = {
     "/operations/model-calls?call=00000000-0000-4000-8000-001700000006",
   "a role": `${settings("permissions")}?entry=roles:${ROLE}`,
   "a turn": `${agentTab("conversations")}&turn=00000000-0000-4000-8000-001400000002`,
-  "what a setting changed": `${agentTab("settings")}&changes=review-v9`,
+  "what a setting changed": `${agentTab("history")}&changes=review-v9`,
   "a held memory": `${agentTab("memory")}&held=${DOCUMENT}:2`,
   "a bot's missing features": `/agents/slack-approvals?off=${APP}`,
   "the judging model": "/achievements/rules?judge=open",
@@ -717,7 +714,7 @@ test("on a tablet and a PC windows stand where they did", async () => {
   const middle = { x: 0.5, y: 0.5 };
   const windows = [
     ["/members/invites", "초대", middle],
-    [agentTab("settings"), "에이전트 삭제", middle],
+    [agentTab("general"), "에이전트 삭제", middle],
     // The repositories hang from the right edge, a search from above.
     [settings("integrations/github"), "저장소 관리", { right: 1, y: 0.5 }],
     ["/teams", "검색", { x: 0.5, top: 0.12 }],

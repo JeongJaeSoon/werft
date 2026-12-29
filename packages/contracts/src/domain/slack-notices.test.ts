@@ -925,7 +925,7 @@ test("the budget page's link is in a workspace owner's line alone", () => {
       url,
     ).link_url;
   expect(linkOf("owner")).toBe(
-    "https://console.example/agents/agent-1?tab=settings",
+    "https://console.example/agents/agent-1?tab=budget",
   );
   expect([linkOf("agent_manager"), linkOf("member"), linkOf(null)]).toEqual([
     undefined,

@@ -3,8 +3,6 @@ export const agentEmergencyStopKo = {
   "agent.estop.statusShort": "긴급 정지됨",
   "agent.estop.by": "{who}님이 {at}에 멈췄습니다. 이유: {reason}",
   "agent.estop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
-  "agent.estop.row": "에이전트 긴급 정지",
-  "agent.estop.rowHint": "열린 세션을 모두 바로 멈춥니다.",
   "agent.estop.action": "긴급 정지",
   "agent.estop.title": "이 에이전트 긴급 정지: {agent}",
   "agent.estop.what":
@@ -76,8 +74,6 @@ export const agentEmergencyStopEn: Record<
   "agent.estop.statusShort": "E-stop",
   "agent.estop.by": "Stopped by {who}, {at}. Reason: {reason}",
   "agent.estop.byUnknown": "Stopped {at}. Reason: {reason}",
-  "agent.estop.row": "Emergency-stop the agent",
-  "agent.estop.rowHint": "Stops every open session at once.",
   "agent.estop.action": "Emergency stop",
   "agent.estop.title": "Emergency-stop this agent: {agent}",
   "agent.estop.what":
@@ -150,8 +146,6 @@ export const agentEmergencyStopJa: Record<
   "agent.estop.statusShort": "緊急停止中",
   "agent.estop.by": "{who} が {at} に停止しました。理由: {reason}",
   "agent.estop.byUnknown": "{at} に停止しました。理由: {reason}",
-  "agent.estop.row": "エージェントを緊急停止",
-  "agent.estop.rowHint": "開いているセッションをすべてすぐに止めます。",
   "agent.estop.action": "緊急停止",
   "agent.estop.title": "このエージェントを緊急停止: {agent}",
   "agent.estop.what":

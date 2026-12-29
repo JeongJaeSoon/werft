@@ -136,7 +136,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.title": "Responsible team",
   "managingTeam.andUsers": "Responsible team and agent members",
   "managingTeam.intro":
-    "The team in charge of this agent. Only one team is, and its team managers manage the agent.",
+    "Each agent has one responsible team, and that team's managers manage the agent.",
   "managingTeam.pick": "Team to make the responsible team",
   "managingTeam.pickPlaceholder": "Pick a team",
   "managingTeam.change": "Change",

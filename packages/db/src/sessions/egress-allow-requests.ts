@@ -4,7 +4,11 @@ import type {
   EgressAllowRequestScope,
   EgressAllowRequestState,
 } from "@werft-ai/contracts";
-import type { EgressAllowRequestStore, Principal } from "@werft-ai/platform";
+import type {
+  EgressAllowRequestStore,
+  Principal,
+  SessionViewer,
+} from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import {
   actorMayManage,
@@ -30,8 +34,13 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
-import { createPostgresEgressDenialRead } from "./egress-denials.ts";
+import {
+  REFUSED_TURNS,
+  refusalRows,
+  refusalsOfAddress,
+} from "./egress-denials.ts";
 import { addEgressDestination, egressBlocked } from "./egress-destinations.ts";
+import { viewedTurns } from "./egress-viewed-turns.ts";
 import { lockInstallationConfig } from "./installation-config-lock.ts";
 
 // Requests to allow a host:port the workspace's agents were refused. One open
@@ -57,6 +66,13 @@ type RequestRow = {
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
+/** Its UTC date, as every line of an address is dated. */
+const dateOf = (value: Date) => iso(value).slice(0, 10);
+
+const datesOf = (first: Date | undefined, last: Date | undefined) => ({
+  ...(first && { first_denied_on: dateOf(first) }),
+  ...(last && { last_denied_on: dateOf(last) }),
+});
 
 /** A refusal inside a transaction: whatever it wrote is rolled back. */
 class Refused extends Error {
@@ -86,12 +102,23 @@ const askedBy = (requestId: SQL, { agentId, since }: Asker) =>
  * asks and the latest earlier request for the same address that was
  * returned. With `asker`, only that agent's ask, and only a returned
  * request that agent asked: another agent's reason is not its managers' to read.
+ * An ask's turns are counted now, of the refusals it was asked on that are
+ * still kept, in the sessions `viewer` may view. What an ask copied of before
+ * the asker's `since` is left out: its first date and methods are then those
+ * of the refusals from then on that are still kept, if any.
  */
 async function readRequests(
   db: Database,
-  input: { workspaceId: string; where: SQL; asker?: Asker; limit: number },
+  input: {
+    workspaceId: string;
+    viewer: SessionViewer;
+    where: SQL;
+    asker?: Asker;
+    limit: number;
+  },
 ): Promise<{ items: EgressAllowRequest[]; rows: RequestRow[] }> {
   const { asker } = input;
+  const since = asker?.since ?? sql`'-infinity'`;
   const askedByAgent =
     asker === undefined ? sql`` : sql`AND ${askedBy(sql`p.id`, asker)}`;
   const rows = rowsOf<RequestRow>(
@@ -132,9 +159,11 @@ async function readRequests(
       note: egressAllowRequestAgents.note,
       firstDeniedAt: egressAllowRequestAgents.firstDeniedAt,
       lastDeniedAt: egressAllowRequestAgents.lastDeniedAt,
-      recordedDeniedTurns: egressAllowRequestAgents.recordedDeniedTurns,
       deniedMethods: egressAllowRequestAgents.deniedMethods,
       createdAt: egressAllowRequestAgents.createdAt,
+      askedAt: sql<string>`${egressAllowRequestAgents.createdAt}::text`,
+      firstIsOwn: sql<boolean>`${egressAllowRequestAgents.firstDeniedAt} >= ${since}`,
+      lastIsOwn: sql<boolean>`${egressAllowRequestAgents.lastDeniedAt} >= ${since}`,
     })
     .from(egressAllowRequestAgents)
     .where(
@@ -152,6 +181,56 @@ async function readRequests(
       asc(egressAllowRequestAgents.createdAt),
       asc(egressAllowRequestAgents.agentId),
     );
+  const addresses = new Map(
+    rows.map(({ id, host, port }) => [id, { host, port: Number(port) }]),
+  );
+  const turnsOf = await viewedTurns(
+    db,
+    input.viewer,
+    asks.flatMap((ask) => {
+      const address = addresses.get(ask.requestId);
+      return address === undefined
+        ? []
+        : {
+            agent_id: ask.agentId,
+            ...address,
+            first_at: ask.firstDeniedAt.toISOString(),
+            asked_at: ask.askedAt,
+          };
+    }),
+    sql`
+      SELECT line.n, r.session_id, ${REFUSED_TURNS} AS turns
+      FROM line JOIN (${refusalRows({ workspaceId: input.workspaceId, agentId: asker?.agentId })}) r
+        ON r.host = line.host AND r.port = line.port
+        AND r.agent_id = line.agent_id
+        AND r.last_at >= line.first_at AND r.first_at <= line.asked_at
+        AND r.last_at >= ${since}
+      GROUP BY line.n, r.session_id`,
+  );
+  const turnsOfAsk = new Map(asks.map((ask, n) => [ask, turnsOf[n]]));
+  const refusalsOf = new Map<
+    (typeof asks)[number],
+    { first: Date | undefined; methods: string[] | null }
+  >();
+  for (const ask of asks) {
+    const address = addresses.get(ask.requestId);
+    const kept =
+      ask.firstIsOwn || address === undefined
+        ? null
+        : await refusalsOfAddress(db, {
+            workspaceId: input.workspaceId,
+            agentId: ask.agentId,
+            presentTeamOnly: true,
+            address,
+            until: ask.askedAt,
+          });
+    refusalsOf.set(
+      ask,
+      ask.firstIsOwn
+        ? { first: ask.firstDeniedAt, methods: ask.deniedMethods }
+        : { first: kept?.firstAt, methods: kept?.methods ?? null },
+    );
+  }
   const items = rows.map(
     (row): EgressAllowRequest => ({
       id: row.id,
@@ -170,12 +249,16 @@ async function readRequests(
                   display_name: ask.requestedByName,
                 },
           note: ask.note,
-          first_denied_at: ask.firstDeniedAt.toISOString(),
-          last_denied_at: ask.lastDeniedAt.toISOString(),
-          recorded_denied_turns: ask.recordedDeniedTurns,
-          ...(ask.deniedMethods === null
+          ...datesOf(
+            refusalsOf.get(ask)?.first,
+            ask.lastIsOwn ? ask.lastDeniedAt : undefined,
+          ),
+          ...(turnsOfAsk.get(ask) === undefined
             ? {}
-            : { denied_methods: ask.deniedMethods }),
+            : { recorded_denied_turns: turnsOfAsk.get(ask) }),
+          ...(refusalsOf.get(ask)?.methods?.length
+            ? { denied_methods: refusalsOf.get(ask)?.methods ?? [] }
+            : {}),
           requested_at: ask.createdAt.toISOString(),
         })),
       created_at: iso(row.created_at),
@@ -206,10 +289,12 @@ async function oneRequest(
   db: Database,
   workspaceId: string,
   id: string,
+  viewer: SessionViewer,
   asker?: Asker,
 ): Promise<EgressAllowRequest> {
   const { items } = await readRequests(db, {
     workspaceId,
+    viewer,
     where: sql`r.id = ${id}::uuid`,
     ...(asker === undefined ? {} : { asker }),
     limit: 1,
@@ -427,15 +512,13 @@ export function createPostgresEgressAllowRequestStore(
         }
         // The agent's own refusals of this host:port, as the refused
         // destinations list folds them.
-        const refusals = await createPostgresEgressDenialRead(tx).summaries({
+        const refused = await refusalsOfAddress(tx, {
           workspaceId: ws,
           agentId,
-          presentTeamOnly: input.presentTeamOnly ?? false,
+          presentTeamOnly: input.presentTeamOnly,
           address: { host: input.host, port: input.port },
-          limit: 1,
         });
-        const line = refusals?.items[0];
-        if (line === undefined) return { outcome: "not_denied" as const };
+        if (refused === null) return { outcome: "not_denied" as const };
         // An ask from before the present team came is not its own. It is
         // cancelled here, should the change of team not have done so.
         const [stale] = await cancelAddressRequests(
@@ -475,10 +558,10 @@ export function createPostgresEgressAllowRequestStore(
             agentId,
             requestedByUserId: input.actorUserId,
             note: input.note,
-            firstDeniedAt: new Date(line.first_denied_at),
-            lastDeniedAt: new Date(line.last_denied_at),
-            recordedDeniedTurns: line.denied_turns,
-            deniedMethods: line.methods?.length ? line.methods : null,
+            firstDeniedAt: refused.firstAt,
+            lastDeniedAt: refused.lastAt,
+            recordedDeniedTurns: refused.turns,
+            deniedMethods: refused.methods.length ? refused.methods : null,
             // Not the transaction's start: it may have waited for a change
             // of the agent's managing team, and is asked after it.
             createdAt: DB_NOW,
@@ -488,7 +571,7 @@ export function createPostgresEgressAllowRequestStore(
         if (asked.length === 0) {
           return {
             outcome: "already_requested" as const,
-            request: await oneRequest(tx, ws, open.id, asker),
+            request: await oneRequest(tx, ws, open.id, input.viewer, asker),
           };
         }
         await writeSucceededReceipt(tx, input.principal, {
@@ -501,15 +584,14 @@ export function createPostgresEgressAllowRequestStore(
             port: input.port,
             agent_id: agentId,
             joined: !created,
-            first_denied_at: line.first_denied_at,
-            last_denied_at: line.last_denied_at,
-            recorded_denied_turns: line.denied_turns,
+            first_denied_on: dateOf(refused.firstAt),
+            last_denied_on: dateOf(refused.lastAt),
             ...(stale && { cancelled_request_id: stale.id }),
           },
         });
         return {
           outcome: created ? ("created" as const) : ("joined" as const),
-          request: await oneRequest(tx, ws, open.id, asker),
+          request: await oneRequest(tx, ws, open.id, input.viewer, asker),
         };
       });
     },
@@ -542,6 +624,7 @@ export function createPostgresEgressAllowRequestStore(
       );
       const { items, rows } = await readRequests(db, {
         workspaceId: ws,
+        viewer: input.viewer,
         where,
         ...(asker === undefined ? {} : { asker }),
         limit: input.limit + 1,
@@ -682,7 +765,7 @@ export function createPostgresEgressAllowRequestStore(
           });
           return {
             outcome: "allowed" as const,
-            request: await oneRequest(tx, ws, request.id),
+            request: await oneRequest(tx, ws, request.id, input.viewer),
           };
         });
       } catch (error) {
@@ -735,7 +818,7 @@ export function createPostgresEgressAllowRequestStore(
         });
         return {
           outcome: "returned" as const,
-          request: await oneRequest(tx, ws, request.id),
+          request: await oneRequest(tx, ws, request.id, input.viewer),
         };
       });
     },

@@ -60,9 +60,9 @@ export const SECTION = {
   /** The new-agent flow's one section. */
   advanced: "slack-advanced",
 } as const;
-/** The tab's sections, in the side list's words. */
+/** The page's sections, in the side list's words. */
 export const SECTION_LABEL = {
-  slack: "agent.tabs.slack",
+  slack: "agent.section.status",
   mode: "agentSlack.conversation",
   channels: "slack.channels",
   search: "agentChannelSearch.title",

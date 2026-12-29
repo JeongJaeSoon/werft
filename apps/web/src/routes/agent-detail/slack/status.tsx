@@ -139,9 +139,7 @@ export function SlackHeader({
             <RouterLink
               to="/agents/$id"
               params={{ id: agentId }}
-              search={{ tab: "settings" }}
-              hash="set-basic"
-              replace
+              search={{ tab: "general" }}
             >
               {t("agent.conversations.dm.title")}{" "}
               {t(

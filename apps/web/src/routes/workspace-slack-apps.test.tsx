@@ -342,7 +342,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     }
   });
 
-  test("만들다가 끊긴 앱은 확인 필요로 보이고, 그 에이전트의 Slack 탭으로 잇는다", async () => {
+  test("만들다가 끊긴 앱은 확인 필요로 보이고, 그 에이전트의 Slack 쪽으로 잇는다", async () => {
     harness.renderAt(SLACK, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () =>

@@ -122,9 +122,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention in a channel the agent has no binding for, once a day per
   // person in the channel; only that person sees it.
   channelUnbound:
-    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 오너에게 에이전트의 Slack 탭에서 이 채널을 연결해 달라고 요청하세요",
+    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 오너에게 에이전트의 Slack 화면에서 이 채널을 연결해 달라고 요청하세요",
   pendingApproval:
-    "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 탭에서 승인하면 답해요.",
+    "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 화면에서 승인하면 답해요.",
   callerLimitedRepository:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없어요",
   callerLimitedCredential:
@@ -313,7 +313,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   egressDeniedMore: "{hosts} 외 {count}곳",
   // Instead of egressDenied where someone outside the company may read it.
   egressDeniedWithheld:
-    "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 주소에서 볼 수 있어요.",
+    "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 접속 기록에서 볼 수 있어요.",
   // Once per person and thread, as Slack's not telling who wrote a post
   // ends its last try with no turn made.
   authorUnconfirmed:
@@ -637,9 +637,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceStopped:
       "ワークスペースオーナーがこのワークスペースを緊急停止しました。解除されるまで新しい依頼は受け付けません。ワークスペースオーナーにお問い合わせください",
     channelUnbound:
-      "このチャンネルはまだこのエージェントに接続されていません。ワークスペースオーナーに、エージェントのSlackタブでこのチャンネルを接続してもらってください",
+      "このチャンネルはまだこのエージェントに接続されていません。ワークスペースオーナーに、エージェントのSlack画面でこのチャンネルを接続してもらってください",
     pendingApproval:
-      "このチャンネルは承認を待っています。このエージェントの管理者がWebコンソールのSlackタブで承認すると応答します。",
+      "このチャンネルは承認を待っています。このエージェントの管理者がWebコンソールのSlack画面で承認すると応答します。",
     callerLimitedRepository:
       "このエージェントを使う人に設定された制限のため、このリポジトリでは開始できません",
     callerLimitedCredential:
@@ -766,7 +766,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
     egressDeniedWithheld:
-      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「ブロックされたアドレス」で確認できます。",
+      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「アクセス記録」で確認できます。",
     authorUnconfirmed:
       "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
     noApprover:
@@ -1026,9 +1026,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceStopped:
       "A workspace owner emergency-stopped this workspace. It takes no new requests until the stop is lifted. Contact a workspace owner",
     channelUnbound:
-      "This channel isn't connected to this agent yet. Ask a workspace owner to connect it in the agent's Slack tab",
+      "This channel isn't connected to this agent yet. Ask a workspace owner to connect it on the agent's Slack page",
     pendingApproval:
-      "This channel is waiting for approval. The agent replies once one of its managers approves the channel in the agent's Slack tab in the web console.",
+      "This channel is waiting for approval. The agent replies once one of its managers approves the channel on the agent's Slack page in the web console.",
     callerLimitedRepository:
       "A limit set on the people who use this agent doesn't allow starting with this repository",
     callerLimitedCredential:
@@ -1152,7 +1152,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Blocked addresses: {hosts}. Only a workspace owner can open them; an agent manager can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
     egressDeniedWithheld:
-      "Some outside addresses were blocked. An agent manager can see them in the console under Blocked addresses.",
+      "Some outside addresses were blocked. An agent manager can see them in the console under Access log.",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
     noApprover:

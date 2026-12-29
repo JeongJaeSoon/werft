@@ -2940,7 +2940,7 @@ describe("session detail", () => {
       );
       expect(box?.textContent).toBe(link ? `${words} ${link}` : words);
       expect(box?.querySelector("a")?.getAttribute("href") ?? null).toBe(
-        link ? `/agents/${OTHER_ID}?tab=settings#set-budget` : null,
+        link ? `/agents/${OTHER_ID}?tab=budget` : null,
       );
       expect(screen.queryByText(/이번 달 예산 한도/) === null).toBe(true);
       cleanup();

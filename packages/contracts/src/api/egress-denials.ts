@@ -119,15 +119,17 @@ export const egressDenialSummarySchema = z.object({
   agent_id: z.uuid().nullable(),
   host: z.string().min(1).max(253),
   port: z.number().int().min(1).max(65535),
-  first_denied_at: timestampSchema,
-  last_denied_at: timestampSchema,
+  /** The UTC dates it was first and last refused. */
+  first_denied_on: z.iso.date(),
+  last_denied_on: z.iso.date(),
   /**
    * One per recorded turn the destination was refused in, however often within
    * it. The same attempt refused the same destination again within 5 seconds
    * of the proxy's earlier answer is recorded once: the proxy remembers a
-   * refusal for that long and does not ask the API.
+   * refusal for that long and does not ask the API. Only of the sessions the
+   * reader may view, and left out when they may view none.
    */
-  denied_turns: z.number().int().min(1),
+  denied_turns: z.number().int().min(1).optional(),
   /**
    * Each reason, method and hint among the line's refusals, once, in the
    * order of their lists (methods by name). An api from before them leaves

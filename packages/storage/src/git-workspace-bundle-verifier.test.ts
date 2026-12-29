@@ -1431,6 +1431,40 @@ describe("git workspace bundle verifier, light chains", () => {
     });
   });
 
+  test("a light chain may come to need more of the remote, carried by the link that builds on it", async () => {
+    const first = await lightBundle(carried, [base], captured(head, worktree));
+    const tree = await one("rev-parse", `${worktree}^{tree}`);
+    const side = await one("commit-tree", "-p", older, "-m", "side", tree);
+    const tips = captured(side, side);
+    const stand = [
+      older,
+      ...(await lines("rev-list", "--objects", "--no-walk", older))
+        .map((line) => line.slice(0, 40))
+        .filter((oid) => !carried.includes(oid)),
+    ];
+    const second = await lightBundle([side, ...stand], [older], tips);
+    const needs = [base, older];
+
+    expect(await judge([first, second], { commit: side, needs })).toEqual({
+      status: "restorable",
+    });
+    // Named by the manifest and held by no link: nothing shows what it is.
+    const without = await lightBundle([side], [older], tips);
+    expect(
+      await judge([first, without], { commit: side, needs }),
+    ).toMatchObject({
+      status: "unusable",
+      reason: expect.stringContaining(`Could not read ${older}`),
+    });
+    // A link is opened before the ones after it, so it cannot count on them.
+    expect(
+      await judge([without, first, second], { commit: side, needs }),
+    ).toMatchObject({
+      status: "unusable",
+      reason: expect.stringContaining("git rev-list failed"),
+    });
+  });
+
   test("a light pack is checked object by object, as a fetch checks one", async () => {
     // Every folder names the attributes file, and git's fsck reads it: left
     // out, the walk still passes, since the remote has it, and fsck does not.

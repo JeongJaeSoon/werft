@@ -211,13 +211,10 @@ export function scheduleText(
 export function RoutinesTab({
   agentId,
   manages,
-  mounted,
 }: {
   readonly agentId: string;
   /** Workspace owner, the agent's manager or its managing team. */
   readonly manages: boolean;
-  /** Read once the tab has been opened. */
-  readonly mounted: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -233,7 +230,6 @@ export function RoutinesTab({
           params: { path: { id: agentId } },
         }),
       ) as Promise<ListRoutines>,
-    enabled: mounted,
     retry: false,
   });
   const rows = list.data?.items ?? [];

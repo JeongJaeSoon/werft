@@ -24,6 +24,11 @@ export type EgressGrant = {
    * engine, told at the claim, leaves the tool out all the same.
    */
   web_search?: WebSearchGrant;
+  /**
+   * The access record this grant was written to, for the proxy to count the
+   * grant's exchanges under. A proxy from before ignores it and counts none.
+   */
+  counted?: { route: EgressAccess["route"]; route_ref: string };
 };
 
 /** The public registries switch of a session's agent, as it stands. */
@@ -179,13 +184,14 @@ export function egressAccessRecorder(record: EgressAccessWriter | undefined) {
     network: EgressAccess["network"],
     granted: EgressGrant,
   ): Promise<EgressGrant> {
-    await record?.({
+    if (record === undefined) return granted;
+    await record({
       attemptId: granted.attempt_id,
       route,
       routeRef,
       ...upstreamAddressOf(granted.upstream),
       network,
     });
-    return granted;
+    return { ...granted, counted: { route, route_ref: routeRef } };
   };
 }

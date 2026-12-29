@@ -224,7 +224,7 @@ export async function githubAppInstalled(
   return row !== undefined;
 }
 
-/** The app Werft created for the agent, as its Slack tab reads it. */
+/** The app Werft created for the agent, as its Slack page reads it. */
 async function agentSlackApp(
   db: Database,
   workspaceId: string,

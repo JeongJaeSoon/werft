@@ -274,8 +274,7 @@ function AgentRow({
                 <Link
                   to="/agents/$id"
                   params={{ id: agent.id }}
-                  search={{ tab: "settings" }}
-                  hash="set-budget"
+                  search={{ tab: "budget" }}
                 >
                   {usd(month.usage.cost_usd.spent)}
                 </Link>

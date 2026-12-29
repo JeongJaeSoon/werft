@@ -15,6 +15,7 @@ import {
   assignedAgents,
   managersOf,
 } from "../test-support/agent-admins.ts";
+import { agentMenu } from "../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -3310,7 +3311,7 @@ describe("에이전트 관리자", () => {
         apiError(503, "BACKEND_UNAVAILABLE", "Backend unavailable"),
       ),
     });
-    await screen.findByRole("tabpanel");
+    await agentMenu(screen).ready();
     const people = document.getElementById("acc-admins") as HTMLElement;
     const alert = await within(people).findByRole("alert");
     expect(alert.textContent).toContain(

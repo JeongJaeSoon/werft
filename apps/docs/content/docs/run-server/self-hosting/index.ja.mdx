@@ -30,11 +30,11 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | 1 | 最初のオーナーログイン | `/login` | [最初のオーナー作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | モデル接続と既定モデル | `/settings/workspace/model-connections` | [コンソール接続とモデル一覧](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
 | 3 | チーム作成とメンバー招待・ロール | `/members/teams`、`/members` | [メンバー](/members)、[権限](/agents/permissions) |
-| 4 | エージェント作成・カード編集・公開 | `/agents/new`、`/agents/<agent-id>?tab=settings` | [エージェント作成](/agents/create)、[指示と役割](/agents/instructions-and-roles) |
+| 4 | エージェント作成・カード編集・公開 | `/agents/new`、`/agents/<agent-id>?tab=general` | [エージェント作成](/agents/create)、[指示と役割](/agents/instructions-and-roles) |
 | 5 | Slack 接続・ホームチャンネル | `/settings/workspace/integrations/slack`、`/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack)、[初回設置](/run-server/self-hosting/first-install) |
 | 6 | GitHub App・リポジトリ・アカウント連携 | `/settings/workspace/integrations/github`、`/settings/linked-accounts/github` | [GitHub](/integrations/github) |
-| 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=connect` | [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)、[スキル](/agents/skills) |
-| 8 | エージェントの月間予算と実行上限 | `/agents/<agent-id>?tab=settings`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
+| 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=mcp` | [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)、[スキル](/agents/skills) |
+| 8 | エージェントの月間予算と実行上限 | `/agents/<agent-id>?tab=budget`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
 | 9 | 記憶（段階の選択を含む、既定は `off`）・使用量・監査ログ | `/agents/<agent-id>?tab=memory`、`/operations/usage`、`/audit-log` | [記憶](/agents/memory)、[監査ログ](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 確認用のチーム・エージェント・接続には日付付きの名前（例：`setup-test-1205`）を使うと本番データと混ざりません。Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
@@ -43,7 +43,7 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 ### エージェントの月間予算 [#팀-월-예산-한도]
 
-エージェント設定（`/agents/<agent-id>?tab=settings`）の月間予算は、そのエージェントのモデル呼び出しに適用されます。オーナーが設定するまでは $0 で、$0 のエージェントは誰が呼び出しても動きません。自ら始める作業（ルーティン、見守り項目、チャンネルでの最初の紹介、メンションのない投稿の判定）は、80% に達すると開始しません。
+エージェント設定（`/agents/<agent-id>?tab=budget`）の月間予算は、そのエージェントのモデル呼び出しに適用されます。オーナーが設定するまでは $0 で、$0 のエージェントは誰が呼び出しても動きません。自ら始める作業（ルーティン、見守り項目、チャンネルでの最初の紹介、メンションのない投稿の判定）は、80% に達すると開始しません。
 
 人が Web・連携済み Slack アカウント・API key から開始した作業や他ボットのメンションも同じエージェントの予算に数え、100% で停止します。予算アカウントで拒否された場合、Slack に案内が 1 行残り自動再試行はしません。
 
@@ -55,7 +55,7 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | --- | --- | --- |
 | モデル接続は社内の LiteLLM 一つだけです。成果判定の接続（`openai_decisions`）は[下](#decisions-connection)を参照します | **設定 > システム設定 > 設定の書き出し・取り込み**の**設定ファイルをダウンロード**で受け取ったファイルの `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)）。ファイルには保存したキーの末尾 4 文字（`last4`）が含まれるため、チケットやチャットに貼りません | `openai_decisions` を除く接続は、`kind` が `litellm` で `endpoint` が社内の LiteLLM の一つだけです。ほかに有効な接続があれば、使うエージェントがなくても異なります。`openai_decisions` 接続はないか、`endpoint` が社内の LiteLLM です（`endpoint` がなければ `api.openai.com` になるため異なります）。無効化した接続は結果に出ません |
 | LiteLLM を経由した Claude セッションで auto mode の判定が出ます | [下](#auto-mode-check) | `/status` の `Auto mode server` が `Enabled` |
-| 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがなく、公開 Web の読み取りがオフです | **設定 > システム設定 > 外部サイトへのアクセス** 画面、または `GET /v1/workspace/egress-destinations`（ログインセッションのみで API キーは拒否されます）を確認します（[許可アドレス](/agents/network-access)）。公開 Web の読み取りは、その画面と各エージェントの **接続** タブの **公開 Web の読み取り** を確認します | ワークスペースとエージェントのどの行にも LLM サービスのアドレス（`api.anthropic.com`、`api.openai.com`、組織が使うほかのサービス）と `api.github.com` がなく、それらを含む `*.` の行（例: `*.anthropic.com`）もない。公開 Web の読み取りはすべてオフ |
+| 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがなく、公開 Web の読み取りがオフです | **設定 > システム設定 > 外部サイトへのアクセス** 画面、または `GET /v1/workspace/egress-destinations`（ログインセッションのみで API キーは拒否されます）を確認します（[許可アドレス](/agents/network-access)）。公開 Web の読み取りは、その画面と各エージェントの **外部サイトへのアクセス** › **Web 検索・Web 閲覧**の **公開 Web の読み取り** を確認します | ワークスペースとエージェントのどの行にも LLM サービスのアドレス（`api.anthropic.com`、`api.openai.com`、組織が使うほかのサービス）と `api.github.com` がなく、それらを含む `*.` の行（例: `*.anthropic.com`）もない。公開 Web の読み取りはすべてオフ |
 | WebFetch の事前ドメイン確認がオフです | ワークスペースごとに、**設定 > システム設定 > 外部サイトへのアクセス** の **Web 検索・Web 閲覧** タブにある **WebFetch の前に Anthropic でドメインを確認**、または `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight` を確認します | オフ（`false`、既定値） |
 | GitHub の個人接続用 App（ロール `personal`）を登録しません | `/settings/workspace/integrations/github` の App 一覧（[GitHub](/integrations/github)） | 個人接続用の App がない。このバージョンの App ロールは `author`（画面では **作成用**）と `reviewer`（**レビュー承認用**）だけ。**メンバーの GitHub アカウント連携** が有効でも、この行には関係ありません |
 | セッション内の push と GitHub API への書き込みも GitHub App の名前で送られ、リクエストごとに記録されます | テスト用リポジトリでエージェントにブランチの push と PR の作成を依頼した後、GitHub で commit と PR の作成者を確認し、**監査ログ**（`/audit-log`）の **種類** で **実行したコマンド** を選んで確認します（[セッション内の `gh` と `git push`](/integrations/github#session-github)） | commit と PR の作成者が作成用 App（`<App slug>[bot]`）で、**push** の行と **PR を開く** の行がリクエストごとにある |

@@ -62,7 +62,7 @@ export const workspaceKo = {
     "{install} · 기한 {date}. Werft가 자동으로 다시 시도합니다. 계속 남아 있으면 서버 운영자에게 알려 주세요.",
   "workspace.slackEmpty": "아직 등록된 토큰이 없습니다",
   "workspace.slackEmptyHint":
-    "Slack에서 App Configuration Token을 만들어 등록하세요. 등록하면 에이전트의 Slack 탭에서 그 에이전트의 앱을 만들고 설치할 수 있습니다.",
+    "Slack에서 App Configuration Token을 만들어 등록하세요. 등록하면 에이전트의 Slack 화면에서 그 에이전트의 앱을 만들고 설치할 수 있습니다.",
   "workspace.slackApps": "자동으로 만든 Slack 앱",
   "workspace.slackAppsList": "앱 목록",
   "workspace.slackAppsEmpty": "이 콘솔이 만든 Slack 앱이 아직 없습니다.",
@@ -167,15 +167,15 @@ export const workspaceKo = {
   "workspace.eventsFailed": "보내지 못함",
   "workspace.eventsSending": "답 기다리는 중",
   "workspace.eventsSendingHint":
-    "Slack이 아직 답하지 않았습니다. 결과는 에이전트의 Slack 탭에 나옵니다.",
+    "Slack이 아직 답하지 않았습니다. 결과는 에이전트의 Slack 화면에 나옵니다.",
   "workspace.eventsReinstall":
-    "Slack이 새 권한도 함께 받았습니다. 에이전트의 Slack 탭에서 앱을 다시 설치하세요.",
+    "Slack이 새 권한도 함께 받았습니다. 에이전트의 Slack 화면에서 앱을 다시 설치하세요.",
   "workspace.eventsFailedHint":
-    "보내지 못한 앱은 예전 주소로 이벤트를 받고, 에이전트의 Slack 탭에 갱신 필요로 표시됩니다.",
+    "보내지 못한 앱은 예전 주소로 이벤트를 받고, 에이전트의 Slack 화면에 갱신 필요로 표시됩니다.",
   "workspace.eventsRetry": "보내지 못한 앱 다시 보내기",
   "workspace.eventsRetried": "남은 앱에 새 주소를 모두 보냈습니다.",
   "workspace.eventsRetryWaiting":
-    "Slack의 답을 기다리는 앱이 있습니다. 결과는 에이전트의 Slack 탭에 나옵니다.",
+    "Slack의 답을 기다리는 앱이 있습니다. 결과는 에이전트의 Slack 화면에 나옵니다.",
   "workspace.eventsReason.config_token_inactive":
     "App Configuration Token이 활성 상태가 아닙니다. 토큰을 다시 넣은 뒤 다시 보내세요.",
   "workspace.eventsReason.events_url_unset": "보낼 이벤트 주소가 없습니다.",
@@ -190,7 +190,7 @@ export const workspaceKo = {
   "workspace.webSearchOffNote":
     "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
-    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트의 연결 탭에서 끈 에이전트는 쓰지 않습니다.",
+    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 외부 사이트 접속에서 끈 에이전트는 쓰지 않습니다.",
   "workspace.webSearchSavedOff":
     "이제부터 세션은 웹 검색을 쓰지 않습니다. 진행 중인 세션도 다음 모델 요청부터 막힙니다.",
   "workspace.webSearchDomains": "검색 도메인 목록",
@@ -277,7 +277,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "{install} · due {date}. Werft retries on its own. If this stays, tell the server's operator.",
   "workspace.slackEmpty": "No token registered yet",
   "workspace.slackEmptyHint":
-    "Make an App Configuration Token in Slack and register it here. Then each agent's Slack tab can make and install that agent's app.",
+    "Make an App Configuration Token in Slack and register it here. Then each agent's Slack page can make and install that agent's app.",
   "workspace.slackApps": "Slack apps made here",
   "workspace.slackAppsList": "Apps",
   "workspace.slackAppsEmpty": "This console has not made a Slack app yet.",
@@ -382,15 +382,15 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.eventsFailed": "Not sent",
   "workspace.eventsSending": "Waiting for Slack",
   "workspace.eventsSendingHint":
-    "Slack has not answered yet. The result shows on the agent's Slack tab.",
+    "Slack has not answered yet. The result shows on the agent's Slack page.",
   "workspace.eventsReinstall":
-    "Slack took new permissions with it too. Install the app again from the agent's Slack tab.",
+    "Slack took new permissions with it too. Install the app again from the agent's Slack page.",
   "workspace.eventsFailedHint":
-    "An app not sent keeps receiving events at its old address and shows “Update needed” on the agent's Slack tab.",
+    "An app not sent keeps receiving events at its old address and shows “Update needed” on the agent's Slack page.",
   "workspace.eventsRetry": "Send the apps not sent again",
   "workspace.eventsRetried": "Sent the new address to the remaining apps.",
   "workspace.eventsRetryWaiting":
-    "Some apps are still waiting for Slack. The result shows on the agent's Slack tab.",
+    "Some apps are still waiting for Slack. The result shows on the agent's Slack page.",
   "workspace.eventsReason.config_token_inactive":
     "The App Configuration Token is not active. Enter the token again, then send again.",
   "workspace.eventsReason.events_url_unset":
@@ -406,7 +406,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchOffNote":
     "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
   "workspace.webSearchSavedOn":
-    "Sessions can use web search from now on, except agents turned off in their Connections tab.",
+    "Sessions can use web search from now on, except agents turned off under their Website access.",
   "workspace.webSearchSavedOff":
     "Sessions no longer use web search. Running sessions are refused from their next model call.",
   "workspace.webSearchDomains": "Search domain list",
@@ -493,7 +493,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "{install} · 期限 {date}。Werft が自動で再試行します。表示が残り続ける場合は、サーバーの運用者に知らせてください。",
   "workspace.slackEmpty": "登録されたトークンはまだありません",
   "workspace.slackEmptyHint":
-    "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack タブでそのエージェントのアプリを作成してインストールできます。",
+    "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack 画面でそのエージェントのアプリを作成してインストールできます。",
   "workspace.slackApps": "自動で作った Slack アプリ",
   "workspace.slackAppsList": "アプリ一覧",
   "workspace.slackAppsEmpty":
@@ -600,15 +600,15 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.eventsFailed": "送れませんでした",
   "workspace.eventsSending": "応答待ち",
   "workspace.eventsSendingHint":
-    "Slack がまだ応答していません。結果はエージェントの Slack タブに表示されます。",
+    "Slack がまだ応答していません。結果はエージェントの Slack 画面に表示されます。",
   "workspace.eventsReinstall":
-    "Slack が新しい権限も一緒に受け取りました。エージェントの Slack タブからアプリをインストールし直してください。",
+    "Slack が新しい権限も一緒に受け取りました。エージェントの Slack 画面からアプリをインストールし直してください。",
   "workspace.eventsFailedHint":
-    "送れなかったアプリは前のアドレスでイベントを受け取り、エージェントの Slack タブに「更新が必要」と表示されます。",
+    "送れなかったアプリは前のアドレスでイベントを受け取り、エージェントの Slack 画面に「更新が必要」と表示されます。",
   "workspace.eventsRetry": "送れなかったアプリにもう一度送る",
   "workspace.eventsRetried": "残りのアプリに新しいアドレスをすべて送りました。",
   "workspace.eventsRetryWaiting":
-    "Slack の応答を待っているアプリがあります。結果はエージェントの Slack タブに表示されます。",
+    "Slack の応答を待っているアプリがあります。結果はエージェントの Slack 画面に表示されます。",
   "workspace.eventsReason.config_token_inactive":
     "App Configuration Token が有効ではありません。トークンを入れ直してから、もう一度送ってください。",
   "workspace.eventsReason.events_url_unset":
@@ -624,7 +624,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchOffNote":
     "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
   "workspace.webSearchSavedOn":
-    "これからセッションは Web 検索を使えます。エージェントの接続タブでオフにしたエージェントを除きます。",
+    "これからセッションは Web 検索を使えます。外部サイトへのアクセスでオフにしたエージェントを除きます。",
   "workspace.webSearchSavedOff":
     "これからセッションは Web 検索を使いません。実行中のセッションも次のモデル呼び出しから拒否されます。",
   "workspace.webSearchDomains": "検索ドメインの一覧",
