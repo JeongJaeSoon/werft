@@ -180,9 +180,23 @@ export function registerAgentWorkspaceMcpRoutes(
   apiRoute(router, "refreshAgentMcpTools", async (context) => {
     const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
     const caller = context.get("caller");
-    await connections.refreshAgentTools(caller, params.id, params.server_id);
+    const changes = await connections.refreshAgentTools(
+      caller,
+      params.id,
+      params.server_id,
+    );
+    const { items } = await service.list(caller, params.id);
     return jsonWithSchema(context, agentMcpConnectionResponseSchema, {
-      servers: await service.list(caller, params.id),
+      servers: {
+        items: items.map((server) =>
+          server.server_id === params.server_id && server.agent_connection
+            ? {
+                ...server,
+                agent_connection: { ...server.agent_connection, ...changes },
+              }
+            : server,
+        ),
+      },
     });
   });
 

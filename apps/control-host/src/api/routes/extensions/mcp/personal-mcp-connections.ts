@@ -5,6 +5,7 @@ import {
   personalMcpConnectionSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
   startWorkspaceMcpOAuthResponseSchema,
+  turnOnPersonalMcpToolsRequestSchema,
   workspaceMcpServerParamsSchema,
 } from "@werft-ai/contracts";
 import type { WorkspaceMcpService } from "@werft-ai/platform";
@@ -74,6 +75,20 @@ export function registerPersonalMcpConnectionRoutes(
       params.id,
     );
     return jsonWithSchema(context, personalMcpConnectionSchema, refreshed);
+  });
+
+  apiRoute(router, "turnOnPersonalMcpTools", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      turnOnPersonalMcpToolsRequestSchema,
+    );
+    const saved = await service.turnOnPersonalTools(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    return jsonWithSchema(context, personalMcpConnectionSchema, saved);
   });
 
   apiRoute(router, "disconnectPersonalMcpConnection", async (context) => {
