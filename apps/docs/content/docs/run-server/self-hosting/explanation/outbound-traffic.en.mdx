@@ -221,8 +221,10 @@ spec:
 
 The egress proxy already has a NetworkPolicy from the chart, and NetworkPolicies only add up what they allow, so close its way into internal networks with a chart value. The `werft-egress-proxy-internal` policy above reopens what it still needs after that.
 
+Add the values below to the `values-<installation>.yaml` the install already passes, so that they stay through the next [upgrade](/run-server/self-hosting/upgrade-kubernetes). Set `VERSION` to the chart version installed now, and if you pass other values files with this one (`worker.json` and the like), add them with `-f` in the same order.
+
 ```yaml
-# werft-egress-values.yaml
+# add to values-<installation>.yaml
 networkPolicy:
   egressProxy:
     exceptCidrs: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
@@ -230,7 +232,8 @@ networkPolicy:
 
 ```sh
 kubectl -n werft apply -f werft-egress.yaml
-helm upgrade werft <chart> -n werft --reuse-values -f werft-egress-values.yaml
+helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
+  --namespace werft -f values-<installation>.yaml --timeout 10m
 ```
 
 - For a model connection, MCP server, GitHub Enterprise Server or monitoring destination on an internal network, add its address and port to both policies. A public address on a port other than `443` goes into `werft-server-egress`.

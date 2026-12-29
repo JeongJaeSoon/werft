@@ -221,8 +221,10 @@ spec:
 
 egress proxy には chart の NetworkPolicy がすでにあり、NetworkPolicy は許可を足し合わせるだけなので、egress proxy が内部ネットワークへ出る経路は chart の値で閉じます。上の `werft-egress-proxy-internal` は、その後も必要な接続先を開き直します。
 
+下の値は、インストールにすでに渡している `values-<installation>.yaml` に足しておくと、次の[アップグレード](/run-server/self-hosting/upgrade-kubernetes)でも残ります。`VERSION` は今インストールされている chart のバージョンにし、このファイルと一緒に渡している別の values ファイル（`worker.json` など）があれば、同じ順序で `-f` に入れます。
+
 ```yaml
-# werft-egress-values.yaml
+# add to values-<installation>.yaml
 networkPolicy:
   egressProxy:
     exceptCidrs: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
@@ -230,7 +232,8 @@ networkPolicy:
 
 ```sh
 kubectl -n werft apply -f werft-egress.yaml
-helm upgrade werft <chart> -n werft --reuse-values -f werft-egress-values.yaml
+helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
+  --namespace werft -f values-<installation>.yaml --timeout 10m
 ```
 
 - 内部ネットワークのモデル接続、MCP サーバー、GitHub Enterprise Server、モニタリングの送信先は、アドレスとポートを両方のポリシーに足します。公開アドレスでも `443` 以外のポートを使う場合は `werft-server-egress` に足します。
