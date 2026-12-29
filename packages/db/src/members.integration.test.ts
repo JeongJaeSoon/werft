@@ -1065,6 +1065,15 @@ integration("members, identity and takeover on PostgreSQL", () => {
         .update(workspaces)
         .set({ primaryOwnerUserId: who.id })
         .where(eq(workspaces.id, ws));
+    /** Suspends the account, and holds the memberships as that does. */
+    async function turnsOff(tx: Database, userId: string) {
+      await tx.execute(
+        sql`UPDATE users SET disabled_at = now() WHERE id = ${userId}::uuid`,
+      );
+      await tx.execute(
+        sql`SELECT 1 FROM memberships WHERE user_id = ${userId}::uuid FOR UPDATE`,
+      );
+    }
     async function stands(ws: string, userId: string) {
       const [row] = await db
         .select({
@@ -1114,14 +1123,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const ws = await workspace();
       const colleague = await member(ws, "owner");
       const owner = await linkedOwner(ws);
-      const commit = await uncommitted(async (tx) => {
-        await tx.execute(
-          sql`UPDATE users SET disabled_at = now() WHERE id = ${colleague}::uuid`,
-        );
-        await tx.execute(
-          sql`SELECT 1 FROM memberships WHERE user_id = ${colleague}::uuid FOR UPDATE`,
-        );
-      });
+      const commit = await uncommitted((tx) => turnsOff(tx, colleague));
       const waiting = goesOff(store(), ws, owner);
       await lockWaiter();
       await commit();
@@ -1152,6 +1154,30 @@ integration("members, identity and takeover on PostgreSQL", () => {
         }),
       ).toEqual({ outcome: "last_owner" });
       expect(await stands(ws, other)).toBe("in");
+    });
+
+    test("an owner beside a blocked one and one whose account is being turned off is not demoted", async () => {
+      const ws = await workspace();
+      const primary = await linkedOwner(ws);
+      await makePrimary(ws, primary);
+      const colleague = await member(ws, "owner");
+      const other = await member(ws, "owner");
+      await goesOff(store(), ws, primary);
+      expect(await stands(ws, primary.id)).toBe("blocked");
+      const commit = await uncommitted((tx) => turnsOff(tx, colleague));
+      const demoting = createPostgresInviteStore(store()).changeMemberRole({
+        decision: memberManageAllow({
+          workspaceId: ws,
+          actorUserId: primary.id,
+        }),
+        actor: acting(primary.caller),
+        userId: other,
+        role: "member",
+        receiptId: randomUUID(),
+      });
+      await lockWaiter();
+      await commit();
+      expect(await demoting).toEqual({ outcome: "last_owner" });
     });
 
     test("of an operator's link and the block, a link made first is no way in, and one made second is", async () => {

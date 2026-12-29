@@ -70,6 +70,7 @@ import {
   isPrimaryOwner,
   leftWithoutAdmin,
   lockInviteParties,
+  suspendedAmong,
 } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
@@ -470,7 +471,6 @@ async function changeMemberRole(
       .select({
         ...memberColumns,
         membershipDisabledAt: memberships.disabledAt,
-        userDisabledAt: users.disabledAt,
         blockedAt: memberships.blockedAt,
       })
       .from(memberships)
@@ -487,8 +487,9 @@ async function changeMemberRole(
       )
       .orderBy(asc(memberships.userId))
       .for("update", { of: memberships });
+    const suspended = await suspendedAmong(tx, locked);
     const live = (row: (typeof locked)[number]) =>
-      row.membershipDisabledAt === null && row.userDisabledAt === null;
+      row.membershipDisabledAt === null && !suspended.has(row.userId);
     const acting = locked.find((row) => row.userId === actor.userId);
     if (!acting || !live(acting) || !managesMembers(acting.role)) {
       return { outcome: "actor_inactive" };
@@ -502,7 +503,7 @@ async function changeMemberRole(
         userId: target.userId,
         role: target.role as MembershipRole,
         membershipDisabled: target.membershipDisabledAt !== null,
-        accountDisabled: target.userDisabledAt !== null,
+        accountDisabled: suspended.has(target.userId),
       },
       { kind: "change_role", role: input.role },
     );

@@ -29,7 +29,6 @@ import {
   exists,
   gt,
   inArray,
-  isNotNull,
   isNull,
   ne,
   notInArray,
@@ -69,7 +68,11 @@ import {
 } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
 import { DEPARTED_AT, MEMBERSHIP_ON } from "./member-blocks.ts";
-import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
+import {
+  isPrimaryOwner,
+  leftWithoutAdmin,
+  suspendedAmong,
+} from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
@@ -177,24 +180,7 @@ export async function holdForAccess(
     )
     .orderBy(asc(memberships.userId), asc(memberships.workspaceId))
     .for("update", { of: memberships });
-  // Asked again now that the memberships are held, as a suspension holds them:
-  // the joined user rows may be from before one that committed meanwhile.
-  const suspended = new Set(
-    (
-      await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(
-          and(
-            inArray(
-              users.id,
-              locked.map((row) => row.userId),
-            ),
-            isNotNull(users.disabledAt),
-          ),
-        )
-    ).map((row) => row.id),
-  );
+  const suspended = await suspendedAmong(tx, locked);
   const live = (row: (typeof locked)[number]) =>
     row.membershipDisabledAt === null && !suspended.has(row.userId);
   return {
