@@ -62,8 +62,14 @@ import { TxSignal } from "../tx-abort.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
 import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
+import { releaseSessionsOf } from "./members.ts";
 import { newAdminResult } from "./new-admins.ts";
-import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
+import {
+  inviteSenderManages,
+  isPrimaryOwner,
+  leftWithoutAdmin,
+  lockInviteParties,
+} from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
 import { lockManager } from "./workspace-settings.ts";
@@ -258,7 +264,9 @@ async function peekInvite(
   if (!row) return { outcome: "unknown" };
   const status = statusOf(row.invite, await dbNow(db));
   if (status === "accepted") return { outcome: "used" };
-  if (status !== "pending") return { outcome: "expired" };
+  if (status !== "pending" || !(await inviteSenderManages(db, row.invite))) {
+    return { outcome: "expired" };
+  }
   return {
     outcome: "pending",
     email: row.invite.email,
@@ -313,15 +321,8 @@ async function acceptInviteOnce(
     if (status === "accepted") return { outcome: "used" };
     if (status !== "pending") return { outcome: "expired" };
 
-    const [account] = await tx
-      .select({
-        id: users.id,
-        passwordHash: users.passwordHash,
-        disabledAt: users.disabledAt,
-      })
-      .from(users)
-      .where(eq(users.email, invite.email))
-      .for("update");
+    const { account, membership, live } = await lockInviteParties(tx, invite);
+    if (!live) return { outcome: "expired" };
     // While passwords are closed an invite is taken through a provider, by
     // everyone. The primary owner's password is for signing in; an answer
     // that set them apart here would tell an invite's holder who they are.
@@ -367,22 +368,13 @@ async function acceptInviteOnce(
       verifiedPasswordHash = expected.passwordHash;
     }
 
-    const [membership] = await tx
-      .select({ role: memberships.role, disabledAt: memberships.disabledAt })
-      .from(memberships)
-      .where(
-        and(
-          eq(memberships.workspaceId, invite.workspaceId),
-          eq(memberships.userId, userId),
-        ),
-      )
-      .for("update");
     // A member who joined some other way since the invite was issued keeps
     // their role: an invite never demotes anyone.
     const role =
       membership && membership.disabledAt === null
         ? (membership.role as MembershipRole)
         : (invite.role as MembershipRole);
+    let returned: { sessions_released: number } | undefined;
     if (!membership) {
       await tx
         .insert(memberships)
@@ -397,6 +389,8 @@ async function acceptInviteOnce(
             eq(memberships.userId, userId),
           ),
         );
+      const released = await releaseSessionsOf(tx, userId, invite.workspaceId);
+      returned = { sessions_released: released.sessionsReleased };
     }
     // The invite was live when locked; the row and unique-index waits since
     // then can outlast it, so the spend re-reads the clock.
@@ -427,6 +421,7 @@ async function acceptInviteOnce(
         user_id: userId,
         role,
         new_account: expected.kind === "new",
+        ...returned,
         // A live member's role stays as it was.
         ...(membership?.disabledAt !== null &&
           newAdminResult(role, userId, invite.invitedBy)),
