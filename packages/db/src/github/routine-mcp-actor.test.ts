@@ -908,10 +908,15 @@ describe("a session a package update routine ran in", () => {
     expect(await read()).toEqual(mayNot);
   });
 
-  test("hands on work that never merges either, through every hand, and work a person hands on may", async () => {
+  test("has forks and handed work that never merge either, through every one of them, and those of a person's work may", async () => {
     const { routine } = await routineRun();
     await runningTurn(crypto.randomUUID(), { kind: "routine", id: routine.id });
-    const handedFrom = async (giver: string) => {
+    const began = async (
+      from: Pick<
+        typeof sessions.$inferInsert,
+        "handedFromSessionId" | "forkedFromSessionId"
+      >,
+    ) => {
       const { sessionId } = await newPartitionedSession(
         db,
         crypto.randomUUID(),
@@ -922,13 +927,21 @@ describe("a session a package update routine ran in", () => {
         .where(eq(sessions.id, world.sessionId));
       await db
         .update(sessions)
-        .set({ handedFromSessionId: giver, agentReleaseId })
+        .set({ ...from, agentReleaseId })
         .where(eq(sessions.id, sessionId));
       return sessionId;
     };
-    const first = await handedFrom(world.sessionId);
-    const second = await handedFrom(first);
-    for (const id of [first, second]) {
+    const handed = await began({ handedFromSessionId: world.sessionId });
+    const fork = await began({ forkedFromSessionId: world.sessionId });
+    const others = [
+      handed,
+      fork,
+      await began({ handedFromSessionId: handed }),
+      await began({ forkedFromSessionId: fork }),
+      await began({ forkedFromSessionId: handed }),
+      await began({ handedFromSessionId: fork }),
+    ];
+    for (const id of others) {
       expect(await read(id)).toMatchObject({
         offersMerge: true,
         neverMerges: false,
@@ -940,7 +953,7 @@ describe("a session a package update routine ran in", () => {
         updatesRepositoryId: await packagesRepository(db, crypto.randomUUID()),
       })
       .where(eq(routines.id, routine.id));
-    for (const id of [first, second]) {
+    for (const id of others) {
       expect(await read(id)).toEqual({
         offersMerge: false,
         offersOther: true,
