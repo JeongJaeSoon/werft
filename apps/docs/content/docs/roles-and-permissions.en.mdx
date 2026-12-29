@@ -9,9 +9,9 @@ This page explains who can do what in a workspace, how owners grant or deny perm
 
 Three things decide a permission together.
 
-1. **Base role.** Every member is either an owner (`admin`) or a member (`member`). One owner is the primary owner.
-2. **Relation to the target.** Each request checks whether you are on an agent's responsible team or are its manager, and whether a session is shared with you.
-3. **Assignments.** Owners allow or deny the [assignable actions](#assignable) through roles, permission groups and individual exceptions.
+1. **Base role.** Everyone is either a workspace owner (`owner`) or a workspace member (`member`). One owner is the primary owner.
+2. **Relation to the target.** Each request checks whether you are a manager or a member of a team, whether you manage an agent, and whether a session is shared with you.
+3. **Assignments.** Owners allow or deny the [assignable actions](#assignable) through roles they make and individual exceptions.
 
 An assignment does not change the base role. An action with no assignment follows the base role.
 
@@ -20,10 +20,23 @@ An assignment does not change the base role. An action with no assignment follow
 | Role | What they can do |
 | --- | --- |
 | Primary owner | Everything an owner does, plus [a few things no one else can](#primary-owner). There is one per workspace. |
-| Workspace owner (`admin`) | Manages members, teams, connections, settings and every agent. |
-| Member (`member`) | Uses the sessions shared with them. Manages the agents whose responsible team they are on or that name them as a manager. |
+| Workspace owner (`owner`) | Manages members, teams, connections, settings and every agent. |
+| Workspace member (`member`) | Uses the sessions shared with them. As a team manager or an agent manager, manages that team or agent. |
 
-An agent manager is not a role but a relation to one agent. It covers the people named as the agent's managers, the people in its additional teams, and the people in its responsible team. See [Agent managers](/agents/permissions#agent-administrators) for the rules.
+## Roles in a team [#team-roles]
+
+In each team a person is either a team manager (`manager`) or a team member (`member`). They can be on several teams, with a role of their own in each.
+
+| Role | What they can do |
+| --- | --- |
+| Team manager | Adds and removes the team's people (owners only for [a team with a role or an exception](#assigned-teams)), names its managers and renames it. Is an agent manager of every agent the team is responsible for or was added to. |
+| Team member | On the agents the team is responsible for or was added to: views settings and usage, answers approval requests, stops the agent in an emergency and pauses routines. Cannot change settings or turn back on what was stopped. |
+
+Only workspace owners create and delete teams. A team that is responsible for an agent keeps at least one team manager. Removing its last team manager, or making them a team member, is refused with `409 LAST_TEAM_MANAGER`. Name another team manager first.
+
+One person can hold several roles, and access is decided for each agent separately. For example, someone who is a team manager on Support and a team member on Engineering can change the settings of Support's agents, but can only view the settings of Engineering's agents. When both teams are linked to the same agent, the wider role applies and they are its manager.
+
+An agent manager is not a role but a relation to one agent. It covers the people named as the agent's managers and the team managers of its responsible team and of its additional teams. See [Agent managers](/agents/permissions#agent-administrators) for the rules.
 
 A workspace owner who linked another organization's Slack account can use agents, but in their turns the agent does not use GitHub or connected tools. Linking again with their own organization's Slack account lets it use them.
 
@@ -43,7 +56,7 @@ The primary owner is always an active owner. They differ from other owners as fo
 | primary owner transfer | Yes | — |
 | Reading the audit log after being denied it | Yes | — |
 
-The last row is the exception to denials. No denial applies to the primary owner, whether it comes from an individual, a team, a role or a group. A stored denial is not deleted, so it applies again to the previous primary owner after a transfer. The exception covers assigned denials only. Sessions not shared with them and private channels they are not in stay hidden from the primary owner too.
+The last row is the exception to denials. No denial applies to the primary owner, whether it comes from an individual, a team or a role. A stored denial is not deleted, so it applies again to the previous primary owner after a transfer. The exception covers assigned denials only. Sessions not shared with them and private channels they are not in stay hidden from the primary owner too.
 
 Other owners cannot disable the primary owner or change them to a member. See [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) for how to transfer the role.
 
@@ -60,26 +73,41 @@ You can assign four actions to a member or a team. Every other action is decided
 
 A personal key is also bound by the denials of the person who issued it. Grants do not apply to keys.
 
+## Built-in and custom roles [#custom-roles]
+
+| | Built-in roles | Custom roles |
+| --- | --- | --- |
+| What they are | The fixed roles of a workspace, a team and an agent: primary owner, owner, member, team manager, team member, agent manager and agent member. | A name an owner chooses, with an allow or a denial for each of the [assignable actions](#assignable). |
+| Who gets them | Set on the members, teams and agent screens. | Given to a team or a member in **Assign roles**. One person can have several. |
+| Editing and deleting | Not possible. | Done by owners. |
+
+A custom role given to a team applies to the people on that team. Someone who joins has it from their next request, and someone who leaves loses it from their next request. Editing or deleting a role applies right away to the teams and people who have it. Deleting a role that holds a denial can allow again what it blocked.
+
+### Teams with a role or an exception [#assigned-teams]
+
+Only workspace owners add and remove the people of a team that has a custom role or an exception, whether it allows or denies. Leaving the team yourself counts too. A team manager who tries gets `403` with `reason_code: team_has_assignment` and asks an owner. Naming team managers and renaming the team stay with team managers. Once every assignment to the team is removed, its managers add and remove people again.
+
 ## When a grant and a denial overlap
 
 | Assignment | Result |
 | --- | --- |
 | None | The base role decides. |
-| Allowed for a team | Allowed for the people in that team. |
+| Allowed for a team | Allowed for that team's people. |
 | Allowed for a team, denied for a person | Denied for that person only. |
-| Denied in a group or role, allowed for a person | Denied. |
+| Denied in a role, allowed for a person | Denied. |
+| Allowed in one role, denied in another | Denied for a person who has both. |
 | Allowed, but the session is not shared | The session stays hidden. |
 | Denied for the primary owner | The denial does not apply. |
 
-A denial overrides any grant, wherever it comes from. To lift an inherited denial, edit the role or group that holds it or remove the assignment.
+A denial overrides any grant, wherever it comes from. To lift an inherited denial, edit the role that holds it, remove the assignment, or take the person out of the team that has it. Only an owner can do any of these.
 
 ## Change permissions in the console
 
 Owners change permissions in **Settings > Organization > Roles and permissions**. Members do not see this screen, and API keys cannot change permissions.
 
 1. In **Matrix**, check each action's default access and whether it is assignable.
-2. In **Roles and groups**, create a permission group and allow or deny actions. You can combine several groups in one role.
-3. In **Assign roles**, choose a member or team and set roles, groups and individual actions. Roles assigned to inactive members and teams stay, and you can find and remove them with **Show only inactive**.
+2. In **Roles**, create a role and allow or deny each action.
+3. In **Assign roles**, choose a member or team and set roles and individual actions. Roles assigned to inactive members and teams stay, and you can find and remove them with **Show only inactive**.
 4. In **Review changes**, check what is added, edited and removed, then save.
 5. In **Access by member**, choose a member to see the result and where it comes from. A denial that reaches the primary owner is marked **Not applied**.
 
@@ -101,28 +129,28 @@ Turns requested by other people continue. A turn also continues if the person wh
 ## Undo a change [#undo]
 
 1. Before you change anything, save the current permission document with **Export**.
-2. If a change was wrong, paste that document into **Import**, check the differences in **Review changes**, and save. Roles, groups and assignments missing from the document are removed.
-3. To remove every assignment, delete the roles, groups and assignments and save. Everyone returns to their base role.
+2. If a change was wrong, paste that document into **Import**, check the differences in **Review changes**, and save. Roles and assignments missing from the document are removed. Documents exported from `v0.7.0` or earlier are read too. The [upgrade guide](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) says how their roles change.
+3. To remove every assignment, delete the roles and assignments and save. Everyone returns to their base role.
 
-Undoing a change does not restart a turn that already stopped. Send the message again. To upgrade or roll back the server itself, see the [Compose upgrade](/run-server/self-hosting/upgrade-compose#권한-판정이-달라지는-릴리스) and the [Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes#권한-판정이-달라지는-릴리스).
+Undoing a change does not restart a turn that already stopped. Send the message again. To upgrade or roll back the server itself, see the [Compose upgrade](/run-server/self-hosting/upgrade-compose) and the [Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes).
 
 ## Permissions by relation to an agent [#agent-relations]
 
-A member who can use an agent is listed under its **Agent members** but is neither on its responsible team nor one of its managers.
+The team member column is the people of its responsible team and of its additional teams. The holding team keeps the agents no responsible team was chosen for, and its team members only view and use them. They cannot answer approval requests or stop the agent. A member who can use it is listed under its **Agent members** but is on neither of those teams and does not manage it.
 
-| What they can do | Workspace owner | Agent manager or responsible team member | Agent member | Any other member |
-| --- | --- | --- | --- | --- |
-| View the agent and its settings | Yes | Yes | — | — |
-| Change its settings | Yes | Yes | — | — |
-| View its usage | Yes | Yes | — | — |
-| Start a session | Yes | Yes | Yes | — |
-| Send a message to a session shared with them | Yes | Yes | Yes | — |
+| What they can do | Workspace owner | Agent manager | Team member | Team member of the holding team | Agent member | Any other member |
+| --- | --- | --- | --- | --- | --- | --- |
+| View the agent and its settings | Yes | Yes | Yes | Yes | — | — |
+| Change its settings | Yes | Yes | — | — | — | — |
+| View its usage | Yes | Yes | Yes | Yes | — | — |
+| Start a session | Yes | Yes | Yes | Yes | Yes | — |
+| Send a message to a session shared with them | Yes | Yes | Yes | Yes | Yes | — |
 
 ## Who can see a session [#session-viewers]
 
-"Shared with" means the chosen people and the people in the chosen teams. If someone took over the session, they count as the person who started it.
+"Shared with" means the chosen people and the people of the chosen teams. If someone took over the session in an earlier release, they count as the person who started it. A session can no longer be taken over.
 
-| Shared with | Started it | Shared with them | Agent manager or responsible team member | Workspace owner | Other members |
+| Shared with | Started it | Shared with them | People of the responsible team | Workspace owner | Other members |
 | --- | --- | --- | --- | --- | --- |
 | Only me | Yes | — | — | — | — |
 | Chosen people | Yes | Yes | — | — | — |
@@ -143,34 +171,34 @@ A [session with work another agent handed over](/sessions/waiting-and-resume#han
 
 The columns for the person who started it and those it is shared with assume the member base role.
 
-| What they can do | Started it | Shared with them | Agent manager or responsible team member | Workspace owner | View only |
-| --- | --- | --- | --- | --- | --- |
-| Send messages | Conditional | Conditional | Yes | Yes | — |
-| Pause, resume and end | Yes | Yes | Yes | Yes | — |
-| Rename | Yes | — | Yes | Yes | — |
-| Change sharing | Yes | — | Conditional | Conditional | — |
-| Recover | — | — | — | Yes | — |
+| What they can do | Started it | Shared with them | Agent manager | Team member | Workspace owner | View only |
+| --- | --- | --- | --- | --- | --- | --- |
+| Send messages | Conditional | Conditional | Yes | Yes | Yes | — |
+| Pause, resume and end | Yes | Yes | Yes | Yes | Yes | — |
+| Rename | Yes | — | Yes | Yes | Yes | — |
+| Change sharing | Yes | — | Conditional | Conditional | Conditional | — |
+| Recover | — | — | — | — | Yes | — |
 
 - **View only** is someone the session is shared with who cannot see [the memory it has read](/agents/memory#folders).
 - **Send messages** requires the right to use the session's agent.
 - Anyone who sees a session, view only included, can [continue in a new session](/sessions/start#carry-on). They cannot change the original session, and need the right to use the agent.
 - Someone who sees a public channel's session because they can use the agent can send messages and interrupt the running turn. They cannot pause, resume, end, close, restart or decide a recovery, and the buttons on the screen say why.
-- **Change sharing** is for the person who started the session. For a session no person started, such as one from an agent key, agent managers and workspace owners change it.
+- **Change sharing** is for the person who started the session. For a session no person started, such as one from an agent key, agent managers, team members and workspace owners change it.
 - **Recover** has two decisions that anyone who can both end the session and send messages to it can also make: giving up the turn whose outcome is unknown (`abandon`) and starting fresh (`start_fresh`).
 
 ## Who can answer an approval request [#approvals]
 
 Who can allow a tool or answer a question depends on where the request came up. The requester is the person who asked for the turn; for an API key, it is the person who issued the key.
 
-| Where the request came up | Requester | Agent manager or responsible team member | Workspace owner | Other members |
-| --- | --- | --- | --- | --- |
-| "Only me" session | Yes | — | — | — |
-| Web console | Yes | Yes | Yes | — |
-| API | Yes | Yes | Yes | — |
-| Slack public channel | Yes | Yes | Yes | — |
-| Slack private channel | Conditional | Conditional | Conditional | — |
-| DM | Yes | — | — | — |
-| Routine | — | Yes | — | — |
+| Where the request came up | Requester | Agent manager | Team member | Workspace owner | Other members |
+| --- | --- | --- | --- | --- | --- |
+| "Only me" session | Yes | — | — | — | — |
+| Web console | Yes | Yes | Yes | Yes | — |
+| API | Yes | Yes | Yes | Yes | — |
+| Slack public channel | Yes | Yes | Yes | Yes | — |
+| Slack private channel | Conditional | Conditional | Conditional | Conditional | — |
+| DM | Yes | — | — | — | — |
+| Routine | — | Yes | Yes | — | — |
 
 Only the person who started an "Only me" session sees and answers its requests, wherever they came up. Changing a session to "Only me" applies to requests that are already open. A session no person started, such as one from an agent key or a routine, cannot be created as or changed to "Only me". One that is already "Only me" stays so, and no one answers its requests. Only people who are in the private channel now answer its requests. An API key cannot answer. A guest can't approve a member's work, even with the right to approve ([details](/agents/permissions#approval-only-a-person-answers)).
 
@@ -178,106 +206,100 @@ In a session with work another agent handed over, only the person who first aske
 
 ## All actions [#all-actions]
 
-Action names match the console's **Matrix**. The workspace owner and agent manager columns show what that position alone allows, and the agent manager column applies only to the agents they manage. People in the responsible team are agent managers too. **Conditional** means the condition in the notes is checked as well.
+Action names match the console's **Matrix**. Each column shows what that position alone allows. The agent manager and team member columns apply only to the agents they manage or their team has. **Conditional** means the condition in the notes is checked as well.
 
 ### Workspace
 
-| Action | Workspace owner | Agent manager | Member | Assignable | Notes |
-| --- | --- | --- | --- | --- | --- |
-| View workspace | Yes | Yes | Yes | — | |
-| workspace settings | Yes | — | — | — | |
-| Stop workspace activity | Yes | — | — | — | |
-| List and export audit records | Yes | — | — | Yes | |
-| audit retention | Primary owner only | — | — | — | |
-| Find what Audit view can open | Primary owner only | — | — | — | |
-| Hide Slack text in Audit view | Primary owner only | — | — | — | |
-| session cleanup | Primary owner only | — | — | — | |
-| sign-in methods | Primary owner only | — | — | — | |
-| primary owner transfer | Primary owner only | — | — | — | |
-| installation settings | Yes | — | — | — | |
-| Manage API connections | Yes | — | — | — | |
-| achievement rules | Yes | — | — | — | |
+| Action | Workspace owner | Agent manager | Team member | Other members | Assignable | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| View workspace | Yes | Yes | Yes | Yes | — | |
+| workspace settings | Yes | — | — | — | — | |
+| Stop workspace activity | Yes | — | — | — | — | |
+| List and export audit records | Yes | — | — | — | Yes | |
+| audit retention | Primary owner only | — | — | — | — | |
+| Find what Audit view can open | Primary owner only | — | — | — | — | |
+| Hide Slack text in Audit view | Primary owner only | — | — | — | — | |
+| session cleanup | Primary owner only | — | — | — | — | |
+| sign-in methods | Primary owner only | — | — | — | — | |
+| primary owner transfer | Primary owner only | — | — | — | — | |
+| installation settings | Yes | — | — | — | — | |
+| Manage API connections | Yes | — | — | — | — | |
+| achievement rules | Yes | — | — | — | — | |
 
 ### Members and teams
 
-| Action | Workspace owner | Agent manager | Member | Assignable | Notes |
-| --- | --- | --- | --- | --- | --- |
-| member management | Yes | — | — | — | |
-| team management | Yes | — | — | — | |
-| personal key | Yes | Yes | Yes | — | Your own keys only. |
-| account linking | Yes | Yes | Yes | — | Your own account only. |
+The team manager and team member columns apply only to the teams they are on.
+
+| Action | Workspace owner | Team manager | Team member | Other members | Assignable | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| member management | Yes | — | — | — | — | |
+| team management | Yes | — | — | — | — | |
+| Manage a team's people and name | Yes | Yes | — | — | — | A team manager does this for their own team only. Only owners add and remove the people of [a team with a role or an exception](#assigned-teams). |
+| Set a team's Slack channel | Yes | Yes | Yes | — | — | Only for a team they are on. |
+| personal key | Yes | Yes | Yes | Yes | — | Your own keys only. |
+| account linking | Yes | Yes | Yes | Yes | — | Your own account only. |
 
 ### Agents
 
-| Action | Workspace owner | Agent manager | Member | Assignable | Notes |
-| --- | --- | --- | --- | --- | --- |
-| agent creation | Yes | Yes | Yes | Yes | A member picks a team they are on as the responsible team. |
-| View agents | Yes | Yes | — | — | Decided by the [relation to the agent](#agent-relations). |
-| View agent settings | Yes | Yes | — | — | Decided by the [relation to the agent](#agent-relations). |
-| agent management | Yes | Yes | — | — | |
-| Stop an agent in an emergency | Yes | Yes | — | — | |
-| agent manager assignment | Yes | Yes | — | — | |
-| naming managers of agents without one | Yes | — | — | — | |
-| Manage an agent's members | Yes | Yes | — | — | |
-| View agent budgets | Yes | Yes | — | — | |
-| setting agent budgets | Yes | — | — | — | |
-| agent key | Yes | Yes | — | — | |
-| Manage channel bindings | Yes | Yes | — | — | |
-| Approve a binding | Conditional | Yes | — | — | A workspace owner only if they are also a manager of that agent. |
-| Re-enable a channel binding | Conditional | Conditional | Conditional | — | Anyone who is in the stopped private channel. |
-| Manage routines | Yes | Yes | — | — | The person who made a routine manages their own. |
-| Edit routines, run them now, turn them back on | Yes | Yes | — | — | The person who made it can too, if they can start a session in its channel. For a routine in a private channel, only people in that channel can, and only they change the channels it watches. A manager who is not in the channel can only pause or delete it. |
-| View website access | Yes | Yes | — | — | |
-| Request outbound access | Yes | Yes | — | — | |
-| Review achievements | Yes | Yes | — | — | |
+| Action | Workspace owner | Agent manager | Team member | Other members | Assignable | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| agent creation | Yes | Yes | Yes | Yes | Yes | A member picks a team they are on as the responsible team. |
+| View agents | Yes | Yes | Yes | — | — | Decided by the [relation to the agent](#agent-relations). |
+| View agent settings | Yes | Yes | Yes | — | — | Decided by the [relation to the agent](#agent-relations). |
+| agent management | Yes | Yes | — | — | — | |
+| Stop an agent in an emergency | Yes | Yes | Yes | — | — | |
+| End an agent's emergency stop | Yes | Yes | — | — | — | |
+| agent manager assignment | Yes | Yes | — | — | — | |
+| naming managers of agents without one | Yes | — | — | — | — | |
+| Manage an agent's members | Yes | Yes | — | — | — | |
+| View agent budgets | Yes | Yes | Yes | — | — | |
+| setting agent budgets | Yes | — | — | — | — | |
+| agent key | Yes | Yes | — | — | — | |
+| Manage channel bindings | Yes | Yes | — | — | — | |
+| Approve a binding | Conditional | Yes | — | — | — | A workspace owner only if they also manage that agent. |
+| Re-enable a channel binding | Conditional | Conditional | Conditional | Conditional | — | Anyone who is in the stopped private channel. |
+| Manage routines | Yes | Yes | — | — | — | The person who made a routine manages their own. |
+| Pause routines | Yes | Yes | Yes | — | — | The person who made a routine can pause it too. |
+| Edit routines, run them now, turn them back on | Yes | Yes | — | — | — | The person who made it can too, if they can create a routine in its channel. For a routine in a private channel, only people in that channel can, and only they change the channels it watches. A manager who is not in the channel can only pause or delete it. |
+| View website access | Yes | Yes | Yes | — | — | |
+| Request outbound access | Yes | Yes | — | — | — | |
+| Review achievements | Yes | Yes | Yes | — | — | |
 
 ### Sessions and conversations
 
-| Action | Workspace owner | Agent manager | Member | Assignable | Notes |
-| --- | --- | --- | --- | --- | --- |
-| View sessions | Conditional | Conditional | Conditional | — | Decided by the [share scope](#session-viewers). |
-| Send session messages | Conditional | Conditional | Conditional | Yes | You need a [session you can see](#session-acts) and the right to use its agent. Starting one is decided by the [relation to the agent](#agent-relations). |
-| Answer session requests | Conditional | Conditional | Conditional | — | Decided by [where the request came up](#approvals). |
-| session control | Conditional | Conditional | Conditional | Yes | Only [sessions you can see](#session-acts). A workspace owner who gives a reason also stops sessions outside their share, except a private channel's. |
-| Recover sessions | Conditional | — | — | — | Recovers [sessions you can see](#session-acts). One outside its share needs a reason. |
-| Change session sharing | Conditional | Conditional | Conditional | — | The [person who started it](#session-acts) changes it. |
-| Rename sessions | Conditional | Conditional | Conditional | — | It must be a [session you can see](#session-acts), and a member renames only the ones they started. |
-| Audit view of sessions outside sharing | Primary owner only | — | — | — | Needs a reason, a category and a reference. |
-| List sessions for administration | Yes | — | — | — | Titles and messages are not shown. |
-| Restore a cleaned-up session | Yes | — | — | — | |
-| Hide and restore conversations | Yes | — | — | — | One they cannot see is hidden only by a request or a link they were given, and the primary owner restores it. |
-| Ask to hide a conversation of one's own | Yes | Yes | Yes | — | Only a conversation they started. |
-| Delete hidden conversations | Primary owner only | — | — | — | |
-| Stop a session from running | Yes | — | — | — | |
-| closing a frozen session's pull requests | Conditional | — | — | — | Only for a session frozen because its requester was disabled. |
-| View conversations | Conditional | Conditional | Conditional | — | A public channel is visible to those who can use the agent, a private channel to those of them who are in it, and a DM to its person. |
-| Post to a conversation | Conditional | Conditional | Conditional | — | You must see the conversation, and a channel needs a linked Slack account. |
-| Start a session from a conversation | Conditional | Conditional | Conditional | — | From a conversation you can post to. |
+| Action | Workspace owner | Agent manager | Team member | Other members | Assignable | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| View sessions | Conditional | Conditional | Conditional | Conditional | — | Decided by the [share scope](#session-viewers). |
+| Send session messages | Conditional | Conditional | Conditional | Conditional | Yes | You need a [session you can see](#session-acts) and the right to use its agent. Starting one is decided by the [relation to the agent](#agent-relations). |
+| Answer session requests | Conditional | Conditional | Conditional | Conditional | — | Decided by [where the request came up](#approvals). |
+| session control | Conditional | Conditional | Conditional | Conditional | Yes | Only [sessions you can see](#session-acts). A workspace owner who gives a reason also stops sessions outside their share, except a private channel's. |
+| Recover sessions | Conditional | — | — | — | — | Recovers [sessions you can see](#session-acts). One outside its share needs a reason. |
+| Change session sharing | Conditional | Conditional | Conditional | Conditional | — | The [person who started it](#session-acts) changes it. |
+| Rename sessions | Conditional | Conditional | Conditional | Conditional | — | It must be a [session you can see](#session-acts), and a member renames only the ones they started. |
+| Audit view of sessions outside sharing | Primary owner only | — | — | — | — | Needs a reason, a category and a reference. |
+| List sessions for administration | Yes | — | — | — | — | Titles and messages are not shown. |
+| Restore a cleaned-up session | Yes | — | — | — | — | |
+| Hide and restore conversations | Yes | — | — | — | — | One they cannot see is hidden only by a request or a link they were given, and the primary owner restores it. |
+| Ask to hide a conversation of one's own | Yes | Yes | Yes | Yes | — | Only a conversation they started. |
+| Delete hidden conversations | Primary owner only | — | — | — | — | |
+| Stop a session from running | Yes | — | — | — | — | |
+| closing a frozen session's pull requests | Conditional | — | — | — | — | Only for a session frozen because its requester was disabled. |
+| View conversations | Conditional | Conditional | Conditional | Conditional | — | A public channel is visible to those who can use the agent, a private channel to those of them who are in it, and a DM to its person. |
+| Post to a conversation | Conditional | Conditional | Conditional | Conditional | — | You must see the conversation, and a channel needs a linked Slack account. |
+| Start a session from a conversation | Conditional | Conditional | Conditional | Conditional | — | From a conversation you can post to. |
 
 ### Usage and records
 
-| Action | Workspace owner | Agent manager | Member | Assignable | Notes |
-| --- | --- | --- | --- | --- | --- |
-| View whole workspace usage | Yes | — | — | — | Members see their own usage. |
-| View agent usage | Yes | Yes | — | — | After the responsible team changes, past usage stays with the team of that time and the new team sees what came after. |
-| View usage by person | Yes | — | — | — | |
-| View judgments | Yes | Yes | — | — | Only the records and counts of conversations you can view. |
-| View how conversations were handled | Yes | Yes | — | — | The people in the managing team too. Only the turns of conversations you can view. |
-| View blocked connections | Yes | Yes | — | — | |
-| View outbound connections | Yes | Yes | — | — | |
-| View launch records | Yes | Yes | — | — | |
-
-### Actions not in use yet
-
-These actions have a name only. The console shows them as **Unavailable**, and every request is refused.
-
-| Action | Workspace owner | Agent manager | Member | Assignable | Notes |
-| --- | --- | --- | --- | --- | --- |
-| Read memory | — | — | — | — | |
-| Write memory | — | — | — | — | |
-| Read artifacts | — | — | — | — | |
-| Send results | — | — | — | — | |
-| Use MCP | — | — | — | — | |
+| Action | Workspace owner | Agent manager | Team member | Other members | Assignable | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| View whole workspace usage | Yes | — | — | — | — | Members see their own usage. |
+| View agent usage | Yes | Yes | Yes | — | — | After the responsible team changes, past usage stays with the team of that time and the new team sees what came after. |
+| View usage by person | Yes | — | — | — | — | |
+| View judgments | Yes | Yes | Yes | — | — | Only the records and counts of conversations you can view. |
+| View how conversations were handled | Yes | Yes | Yes | — | — | Only the turns of conversations you can view. |
+| View blocked connections | Yes | Yes | Yes | — | — | |
+| View outbound connections | Yes | Yes | Yes | — | — | |
+| View launch records | Yes | Yes | Yes | — | — | |
 
 ## Read next
 

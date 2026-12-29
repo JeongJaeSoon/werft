@@ -219,6 +219,7 @@ export type SessionThreadNotices = {
       turnSequence: number;
       savedAt: Date | null;
       leftFor: UnsavedLeftFor;
+      repository: boolean;
     },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */

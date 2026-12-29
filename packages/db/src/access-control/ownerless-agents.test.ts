@@ -45,7 +45,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const owner = await person(db, ws, "admin");
+    const owner = await person(db, ws, "owner");
     return { ws, owner };
   }
 
@@ -144,7 +144,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       .select({ id: agents.managingTeamId })
       .from(agents)
       .where(eq(agents.id, byLead));
-    await joinTeam(db, w.owner, managing?.id ?? "", live, "lead");
+    await joinTeam(db, w.owner, managing?.id ?? "", live, "manager");
 
     expect((await disable(w.owner, gone)).outcome).toBe("changed");
     expect((await disable(w.owner, goneInTeam)).outcome).toBe("changed");
@@ -158,7 +158,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     }
     expect(await listed(w.ws)).toContainEqual({
       id: byEmptyTeam,
-      reason: "admins_inactive",
+      reason: "managers_inactive",
     });
     const counted = await createPostgresAgentAdminStore(db).listOwnerless(
       w.ws,
@@ -168,7 +168,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     expect(counted.items).toHaveLength(1);
   });
 
-  test("an agent with no manager row at all reads no_admin", async () => {
+  test("an agent with no manager row at all reads no_manager", async () => {
     const w = await world();
     const teamId = await newTeam(db, w.owner);
     const agentId = await agentIn(w, { teamId });
@@ -177,7 +177,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       receiptId: randomUUID(),
       teamId,
     });
-    expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_admin" }]);
+    expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_manager" }]);
   });
 
   test("effectively none: an agent whose only manager is a team with no members (the fixture's default) is listed, though it has a manager row", async () => {
@@ -191,11 +191,11 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       name: "agent",
     });
     expect(await listed(w.ws)).toEqual([
-      { id: agentId, reason: "admins_inactive" },
+      { id: agentId, reason: "managers_inactive" },
     ]);
   });
 
-  test("an agent left with no manager row by SQL alone, the commit check skipped, is listed no_admin", async () => {
+  test("an agent left with no manager row by SQL alone, the commit check skipped, is listed no_manager", async () => {
     const w = await world();
     const agentId = await agentIn(w, { teamId: await newTeam(db, w.owner) });
     await db.transaction(async (tx) => {
@@ -204,7 +204,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
         .delete(agentAdminTeams)
         .where(eq(agentAdminTeams.agentId, agentId));
     });
-    expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_admin" }]);
+    expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_manager" }]);
   });
 
   test("an agent deleted in the app keeps its manager rows but is neither listed nor assignable", async () => {
@@ -272,7 +272,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     // Read for real, the team has no one live: the other answer.
     expect(await assign(w.owner, agentId, subject)).toEqual({
       outcome: "subject_inactive",
-      reason: "team_no_active_member",
+      reason: "team_without_manager",
     });
   }, 30_000);
 
@@ -331,7 +331,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     });
     expect(assigned.outcome).toBe("assigned");
     if (assigned.outcome === "assigned") {
-      expect(assigned.agent.ownerless).toBe(false);
+      expect(assigned.agent.without_manager).toBe(false);
     }
     // Gone from the list while the mark still waits for a pass.
     expect(new Set(await listedIds(w.ws))).toEqual(
@@ -426,13 +426,13 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
         w.owner,
         agentId,
         { kind: "team", id: emptyTeam },
-        { outcome: "subject_inactive", reason: "team_no_active_member" },
+        { outcome: "subject_inactive", reason: "team_without_manager" },
       ],
       [
         w.owner,
         agentId,
         { kind: "team", id: disabledOnly },
-        { outcome: "subject_inactive", reason: "team_no_active_member" },
+        { outcome: "subject_inactive", reason: "team_without_manager" },
       ],
       [
         w.owner,
@@ -496,7 +496,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       .select({ operation: receipts.operation, targetRef: receipts.targetRef })
       .from(receipts)
       .where(eq(receipts.id, receiptId));
-    expect(row?.operation).toBe("assign_ownerless_agent_admin");
+    expect(row?.operation).toBe("assign_agent_manager");
     expect(await listedIds(w.ws)).toEqual([]);
 
     // Once owned, a second assignment is refused and writes nothing.
@@ -509,7 +509,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
 
   test("an owner of the workspace assigns too; a member's disabled membership stops the actor", async () => {
     const w = await world();
-    const admin = await person(db, w.ws, "admin");
+    const admin = await person(db, w.ws, "owner");
     const gone = await person(db, w.ws, "member");
     const agentId = await agentIn(w, { userId: idOf(gone) });
     await disable(w.owner, gone);

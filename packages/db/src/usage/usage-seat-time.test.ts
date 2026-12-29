@@ -55,7 +55,7 @@ beforeAll(async () => {
     { id: billing, workspaceId: ws, name: "Billing" },
   ]);
   // A team with nobody in it cannot take an agent over.
-  const admin = await person(db, ws, "admin");
+  const admin = await person(db, ws, "owner");
   for (const team of [search, billing]) await joinTeam(db, admin, team, admin);
   finder = await agent(ws, search);
   indexer = await agent(ws, search);

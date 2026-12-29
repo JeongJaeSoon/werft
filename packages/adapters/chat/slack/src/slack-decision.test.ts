@@ -139,12 +139,12 @@ const deps = () => ({
         if (releaseId === "rel-other") return OTHER_AGENT;
         return releaseId === "rel-1" ? AGENT : null;
       },
-      async isAdmin(_workspaceId, _agentId, who) {
-        return who === userId(AGENT_ADMIN);
-      },
-      async isInside(_workspaceId, _agentId, who) {
-        return who !== userId(OUTSIDER);
-      },
+      relationTo: async (_workspaceId, _agentId, who) =>
+        who === userId(AGENT_ADMIN)
+          ? "manager"
+          : who !== userId(OUTSIDER)
+            ? "team_viewer"
+            : null,
     },
     decisions: {
       async record(entry) {
@@ -327,7 +327,7 @@ describe("an input of now is judged by its own event", () => {
 
   for (const [way, asked] of Object.entries(WAYS)) {
     test(`${way}, alike in a channel and a direct message`, async () => {
-      for (const role of ["member", "admin"] as const) {
+      for (const role of ["member", "owner"] as const) {
         link("U0B", AGENT_ADMIN, role);
         for (const told of [
           { kind: "member", external: false },
@@ -360,7 +360,7 @@ describe("an input of now is judged by its own event", () => {
 describe("a mention and its approval", () => {
   test("a linked member asks, an owner approves, and an unlinked one is told to link", async () => {
     link("U0B", 1);
-    link("U0C", 2, "admin");
+    link("U0C", 2, "owner");
 
     // Steps 2–5: the app is this agent's, B is linked, the channel allows it.
     const asked = await judge(input(slackUser("U0B")));
@@ -503,7 +503,7 @@ describe("the channel's stored binding (94S-177)", () => {
   });
 
   test("an owner, the agent's manager and its team start it; an unlinked Slack user is told to link", async () => {
-    link("U0A", OUTSIDER, "admin");
+    link("U0A", OUTSIDER, "owner");
     link("U0L", AGENT_ADMIN);
     link("U0B", 1);
     const start = { kind: "surface_binding", releaseId: "rel-1" } as const;
@@ -656,7 +656,7 @@ describe("the channel's stored binding (94S-177)", () => {
 
 describe("approval is the presser's, and only where the channel takes it", () => {
   test("a channel that does not take approvals refuses the press", async () => {
-    link("U0C", 2, "admin");
+    link("U0C", 2, "owner");
     const refused = await judge(
       pressing(slackUser("U0C"), {
         ...everything,
@@ -685,7 +685,7 @@ describe("approval is the presser's, and only where the channel takes it", () =>
   });
 
   test("the effective scopes are the smallest of person, installation and channel", async () => {
-    link("U0O", 3, "admin");
+    link("U0O", 3, "owner");
     const asked = await judge(
       input(slackUser("U0O"), {
         binding: {
@@ -1108,7 +1108,7 @@ describe("every refusal reason and what the person is shown", () => {
 
 describe("what an installation can never do", () => {
   test("recovery and management are not Slack's, whatever the person's role", async () => {
-    link("U0O", 3, "admin");
+    link("U0O", 3, "owner");
     const policy = deps().authorization;
     const ask = (action: string, kind: "session" | "workspace") =>
       policy.authorize({

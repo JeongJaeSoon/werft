@@ -13,7 +13,10 @@ const AGENT = "Release helper";
 /** An owner as the server's role table gives one: it may list every session. */
 function adminMe(): AuthMeResponse {
   const who = me();
-  return { ...who, permissions: [...who.permissions, "session.admin_list"] };
+  return {
+    ...who,
+    permissions: [...who.permissions, "session.workspace_list"],
+  };
 }
 
 function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {

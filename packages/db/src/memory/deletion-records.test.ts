@@ -60,7 +60,7 @@ describe("deletions of agent memory and a database restored from an older backup
     );
     // A workspace owner is told of every team's files.
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [workspaceId, userId],
     );
     migrated = await client.dumpDataDir("none");

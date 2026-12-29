@@ -137,21 +137,36 @@ export const PROPOSED_TASK_LINE =
 
 /**
  * What the task's first turn says after the draft of a proposal that would
- * change something. Said here and nowhere else, whatever end the draft names;
- * the starter's own words come after it and win.
+ * change something, whatever end the draft names; the starter's own words
+ * come after it and win. How a change ends is the session's instructions'
+ * to say, as for every other session.
  */
 export const CHANGES_LINE =
+  "Whoever started this knew that it changes something: the change is asked for, so do not wait to be asked again. Changes to a repository's files end as your instructions say a change ends, whether or not the end above says so.";
+
+/** The same as earlier releases wrote it, which their tasks' first turns still hold. */
+export const EARLIER_CHANGES_LINE =
   "Changes this makes to a repository's files end in a pull request that people can look at, whether or not the end above says so. You are asked for that here, so do not wait to be asked again: commit them on a branch of their own, push it and open the pull request. When the task is to change a pull request that is already open, such as to mend its failing checks, open no other: push your commits to that pull request's own branch. Do so to one somebody else opened only when a person asked for it or the task above names it as the one to change. Where that branch does not take your push, open a new pull request instead, and say in it and in your answer why, and which one it is for. Never merge any. The thread is told by itself, with the link, once the pull request is open. Open none when a person wants none, when you may not push there, or when you have no tool that opens one: then show in your answer what you changed, and say that it is only in this session's workspace, which no person can open or push from, and what a person can do for you to open one.";
+
+/**
+ * What the first turn says in place of `CHANGES_LINE` when the agent may use
+ * no repository: where people get what the task makes.
+ */
+export const RESULT_FILES_LINE =
+  "This work has no repository. Put every file people should get in `out/`: they can download it from this session's page in the web console. Name those files in your answer.";
 
 /** What follows a draft that says all there is to say of its task. */
 export type ProposalNotes = {
   /** Whether it would change something. */
   changes: boolean;
+  /** Whether the agent may use any repository. */
+  repository: boolean;
   /** What its card was written in; null when the card does not say. */
   language: UserLocale | null;
 };
 export const NO_PROPOSAL_NOTES: ProposalNotes = {
   changes: false,
+  repository: true,
   language: null,
 };
 
@@ -162,10 +177,11 @@ export const NO_PROPOSAL_NOTES: ProposalNotes = {
  */
 export function proposedHead(
   brief: { goal: string; doneWhen?: string },
-  { changes, language }: ProposalNotes,
+  { changes, repository, language }: ProposalNotes,
+  changesLine = CHANGES_LINE,
 ): string {
   const notes = [
-    ...(changes ? [CHANGES_LINE] : []),
+    ...(repository ? (changes ? [changesLine] : []) : [RESULT_FILES_LINE]),
     ...(language === null
       ? []
       : [
@@ -186,11 +202,11 @@ export const CARD_DONE_WHEN =
  */
 function draftMessage(
   { goal, doneWhen, changes = false }: StartableTaskProposal["draft"],
-  offered: string,
+  { offered, repository }: { offered: string; repository: boolean },
   said: string,
   leftOut: () => void,
 ): string {
-  const notes = { changes, language: textLanguage(offered) };
+  const notes = { changes, repository, language: textLanguage(offered) };
   const message = `${proposedHead({ goal, doneWhen }, notes)}${said}`;
   if (fitsSessionMessage(message)) return message;
   leftOut();
@@ -235,6 +251,7 @@ function withReadPlaces(
 function saidSince(
   proposal: StartableTaskProposal,
   draft: StartableTaskProposal["draft"],
+  repository: boolean,
   words: ProposalStarterWords | undefined,
   posts: readonly LaterPost[],
   starter: string,
@@ -252,7 +269,8 @@ function saidSince(
     );
     const said = `\n\n${laterPostsBlock(kept, leftOut, starter)}`;
     let fits = true;
-    draftMessage(draft, proposal.offered, said, () => {
+    const { offered } = proposal;
+    draftMessage(draft, { offered, repository }, said, () => {
       fits = false;
     });
     if (fits) return { said, posts: kept, leftOut };
@@ -644,9 +662,16 @@ export async function startTaskProposal(
   const draft = open
     ? proposal.draft
     : { ...proposal.draft, goal: proposal.offered, doneWhen: CARD_DONE_WHEN };
+  // An agent with no list to judge by may still have a repository of its own.
+  const usable = await deps.repositoriesOf(
+    proposal.workspaceId,
+    proposal.agentId,
+  );
+  const repository = usable === null || usable.length > 0;
   const since = saidSince(
     proposal,
     draft,
+    repository,
     carried,
     later.outcome === "read" ? later.posts : [],
     press.slackUserId,
@@ -662,8 +687,12 @@ export async function startTaskProposal(
     return heldBack({ message: "proposalTooMuchText" }, "not_startable");
   }
   const message = withReadPlaces(
-    draftMessage(draft, proposal.offered, since.said, () =>
-      deps.logger.info("Task proposal's done-when left out: too long", ids),
+    draftMessage(
+      draft,
+      { offered: proposal.offered, repository },
+      since.said,
+      () =>
+        deps.logger.info("Task proposal's done-when left out: too long", ids),
     ),
     proposal.repositoryReads,
     (count) =>
@@ -792,7 +821,6 @@ export async function startTaskProposal(
         request: spawn,
         decision: {
           ...decision,
-          access: undefined,
           effective_scopes: [],
           decision_id: crypto.randomUUID(),
           outcome: "deny",

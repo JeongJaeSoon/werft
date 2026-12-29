@@ -1,7 +1,14 @@
-import type { UseQueryResult } from "@tanstack/react-query";
+import {
+  type UseQueryResult,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { type ApiError, unwrap } from "@werft-ai/client";
 import type { GitHubSettingsResponse } from "@werft-ai/contracts";
-import { useState } from "react";
-import type { MessageKey } from "../i18n/i18n.tsx";
+import { useWerft } from "@werft-ai/react";
+import { queryKeys } from "../api/queries.ts";
+import { refusalText, useMe, useRole } from "../auth/guard.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { githubAppState } from "./workspace-github-access.tsx";
 
 /** Done, not yet, or not knowable here (the list refused this viewer, or failed). */
@@ -53,31 +60,39 @@ export function slackStep(counts: {
 }
 
 /**
- * Whether this person skipped the GitHub step here. Kept in this browser per
- * workspace; storage that refuses the write still hides the step until reload.
+ * Whether an owner left the GitHub step out. The workspace keeps it, so no
+ * other owner is asked for a step this team does not use.
  */
-export function useGitHubSkip(workspaceId: string): {
+export function useGitHubSkip(): {
   readonly skipped: boolean;
   readonly skip: () => void;
+  /** Why the last skip was not saved. */
+  readonly failure: string | null;
 } {
-  const key = `ap.home.skip-github.${workspaceId}`;
-  const [skippedNow, setSkippedNow] = useState(false);
-  let stored = false;
-  try {
-    stored = globalThis.localStorage?.getItem(key) === "1";
-  } catch {
-    // Storage can be blocked for reading too; the step then stays.
-  }
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const workspace = useMe()?.workspace;
+  const role = useRole();
+  const save = useMutation<unknown, ApiError>({
+    mutationFn: () =>
+      unwrap(
+        client.POST("/v1/workspaces/{id}/github-setup-skip", {
+          params: { path: { id: workspace?.id ?? "" } },
+          body: { github_setup_skipped: true },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+  });
   return {
-    skipped: skippedNow || stored,
+    skipped:
+      save.isSuccess || workspace?.settings.github_setup_skipped === true,
     skip: () => {
-      try {
-        globalThis.localStorage?.setItem(key, "1");
-      } catch {
-        // Hidden for this page load only.
-      }
-      setSkippedNow(true);
+      if (!save.isPending) save.mutate();
     },
+    failure: save.error
+      ? refusalText(t, save.error, "workspace.manage", role)
+      : null,
   };
 }
 

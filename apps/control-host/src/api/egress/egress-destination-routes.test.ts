@@ -138,9 +138,9 @@ function caller(
     crypto.randomUUID(),
   );
 }
-const admin = () => caller(ws.a, people.admin, "admin");
+const admin = () => caller(ws.a, people.admin, "owner");
 const member = () => caller(ws.a, people.member, "member");
-const adminB = () => caller(ws.b, people.adminB, "admin");
+const adminB = () => caller(ws.b, people.adminB, "owner");
 const adminKey = () =>
   callerFor(
     {
@@ -148,7 +148,7 @@ const adminKey = () =>
       id: crypto.randomUUID(),
       owner_id: ws.a,
       workspace_id: ws.a,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "api" },
     crypto.randomUUID(),
@@ -165,8 +165,8 @@ const adminOnApi = () =>
       kind: "user",
       id: people.admin,
       workspace_id: ws.a,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "api" },
     crypto.randomUUID(),
@@ -218,9 +218,9 @@ beforeEach(async () => {
     await db.insert(workspaces).values({ id, slug, name: slug });
   }
   for (const [who, workspaceId, role] of [
-    ["admin", ws.a, "admin"],
+    ["admin", ws.a, "owner"],
     ["member", ws.a, "member"],
-    ["adminB", ws.b, "admin"],
+    ["adminB", ws.b, "owner"],
   ] as const) {
     await db.insert(users).values({
       id: people[who],
@@ -733,7 +733,7 @@ describe("what is never an allowed address", () => {
       app.request("/v1/workspace/egress-destinations", {
         method: "POST",
         headers: {
-          Cookie: web.cookieFor("admin", { userId: people.admin }),
+          Cookie: web.cookieFor("owner", { userId: people.admin }),
           [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
           "Content-Type": "application/json",
         },
@@ -784,7 +784,7 @@ describe("what is never an allowed address", () => {
       const response = await app.request("/v1/workspace/api-connections", {
         method: "POST",
         headers: {
-          Cookie: web.cookieFor("admin", { userId: people.admin }),
+          Cookie: web.cookieFor("owner", { userId: people.admin }),
           [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
           "Content-Type": "application/json",
         },
@@ -839,7 +839,7 @@ describe("what is never an allowed address", () => {
       const response = await app.request("/v1/workspace/egress-destinations", {
         method: "POST",
         headers: {
-          Cookie: web.cookieFor("admin", { userId: people.admin }),
+          Cookie: web.cookieFor("owner", { userId: people.admin }),
           [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
           "Content-Type": "application/json",
         },
@@ -1095,7 +1095,7 @@ describe("what is never an allowed address", () => {
       const response = await app.request("/v1/workspace/egress-destinations", {
         method: "POST",
         headers: {
-          Cookie: web.cookieFor("admin", { userId: people.admin }),
+          Cookie: web.cookieFor("owner", { userId: people.admin }),
           [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
           "Content-Type": "application/json",
         },
@@ -1259,7 +1259,7 @@ describe("who may see and change the list", () => {
           id: crypto.randomUUID(),
           owner_id: ws.a,
           workspace_id: ws.a,
-          scopes: [...scopesForRole("admin")],
+          scopes: [...scopesForRole("owner")],
         },
         { kind: "web" },
         crypto.randomUUID(),
@@ -1318,7 +1318,7 @@ describe("a person who is no longer an owner when the store reads the role", () 
     });
     await db
       .insert(memberships)
-      .values({ workspaceId: ws.a, userId: other, role: "admin" });
+      .values({ workspaceId: ws.a, userId: other, role: "owner" });
     await pool.query(
       "UPDATE memberships SET role = 'member' WHERE workspace_id = $1 AND user_id = $2",
       [ws.a, people.admin],
@@ -1588,7 +1588,7 @@ describe("the hosts a skill's gate reads", () => {
     });
     // A read-only row narrows the address, so the gate does not count it.
     await service.add(admin(), { host: "docs.example.com" });
-    const otherAdmin = caller(ws.b, people.adminB, "admin");
+    const otherAdmin = caller(ws.b, people.adminB, "owner");
     await service.add(otherAdmin, {
       host: "github.com",
       port: 8443,

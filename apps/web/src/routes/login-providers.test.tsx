@@ -657,11 +657,9 @@ describe("로그인 공급자 상세", () => {
           return json(200, {
             settings: {
               password_login: withheldOff ? "emergency_only" : "on",
-              emergency_admin: null,
+              emergency_login: { ready: true },
               enabled_providers: withheldOff ? 1 : 2,
             },
-            emergency_admin_candidates: [],
-            caller_has_provider_account: false,
           });
         },
         [`POST ${API}/${ID}/enable`]: () => {
@@ -837,11 +835,9 @@ describe("로그인 공급자 상세", () => {
       json(200, {
         settings: {
           password_login: "emergency_only",
-          emergency_admin: null,
+          emergency_login: { ready: true },
           enabled_providers,
         },
-        emergency_admin_candidates: [],
-        caller_has_provider_account: false,
       }),
   });
   const LAST =

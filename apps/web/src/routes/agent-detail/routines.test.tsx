@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   SESSION_TITLE_MAX_CHARS,
   SESSION_TITLE_MAX_GRAPHEMES,
@@ -209,7 +209,7 @@ describe("에이전트 상세의 루틴 탭", () => {
 
   test("an agent with none says so, and tells a reader who makes them", async () => {
     renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       ...memberRoutes,
       [`GET ${LIST}`]: () => listed([], 0, 0),
     });
@@ -301,7 +301,7 @@ describe("에이전트 상세의 루틴 탭", () => {
     const mine = routine({ name: "내 것", created_by_user_id: USER_ID });
     const theirs = routine({ name: "남의 것" });
     renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       ...memberRoutes,
       [`GET ${LIST}`]: () => listed([mine, theirs]),
     });
@@ -642,8 +642,12 @@ describe("에이전트 상세의 루틴 탭", () => {
       );
       await user.selectOptions(form.getByLabelText("채널"), BINDING_ID);
       await user.selectOptions(form.getByLabelText("반복"), "once");
+      // A day the form does not hold back for being past.
+      const date = form.getByLabelText("날짜");
+      await user.clear(date);
+      await user.type(date, "2999-01-01");
       await user.click(form.getByRole("button", { name: "시작" }));
-      expect(await screen.findByText(words)).toBeDefined();
+      expect((await refusalNote()).textContent).toBe(words);
     },
   );
 

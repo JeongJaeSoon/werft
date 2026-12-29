@@ -24,6 +24,7 @@ import {
   SESSION_TITLE_MAX_CHARS as CONTRACT_SESSION_TITLE_MAX_CHARS,
   SESSION_TITLE_MAX_GRAPHEMES as CONTRACT_SESSION_TITLE_MAX_GRAPHEMES,
   SETUP_LINK_TTL_HOURS as CONTRACT_SETUP_LINK_TTL_HOURS,
+  TIME_ZONE_HEADER as CONTRACT_TIME_ZONE_HEADER,
   WORKSPACE_MCP_RESERVED_NAMES as CONTRACT_WORKSPACE_MCP_RESERVED_NAMES,
   CONVERSATION_TURN_TEXT_MAX,
   CREDENTIAL_LIFETIME_MAX_DAYS,
@@ -65,7 +66,7 @@ import {
   WORKSPACE_NAME_MAX,
 } from "../auth/limits.ts";
 import { apiError, fakeApi, json, me } from "../test-support/fake-api.ts";
-import { createApiClient } from "./client.ts";
+import { createApiClient, TIME_ZONE_HEADER } from "./client.ts";
 
 describe("API client", () => {
   test("the copied constants are the contract's", () => {
@@ -223,6 +224,37 @@ describe("API client", () => {
     expect(
       api.calls.map((call) => call.headers.get("x-requested-with")),
     ).toEqual(["werft-web", "werft-web"]);
+  });
+
+  test("a message carries the zone the browser is in when it is sent", async () => {
+    expect(TIME_ZONE_HEADER).toBe(CONTRACT_TIME_ZONE_HEADER);
+    const api = fakeApi({
+      "GET /v1/auth/me": () => json(200, me()),
+      "POST /v1/sessions": () => json(201, {}),
+    });
+    const client = createApiClient({
+      baseUrl: "https://console.test",
+      fetch: api.fetch,
+    });
+    const send = () =>
+      client.POST("/v1/sessions", {
+        params: { header: { "Idempotency-Key": "key-1" } },
+        body: { agent_id: "a", message: "what day is it" } as never,
+      });
+    const zone = process.env.TZ;
+    try {
+      process.env.TZ = "Asia/Tokyo";
+      await client.GET("/v1/auth/me");
+      await send();
+      process.env.TZ = "America/New_York";
+      await send();
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+    expect(api.calls.map((call) => call.headers.get(TIME_ZONE_HEADER))).toEqual(
+      [null, "Asia/Tokyo", "America/New_York"],
+    );
   });
 
   test("a failure becomes an ApiError with the server's code and words", async () => {

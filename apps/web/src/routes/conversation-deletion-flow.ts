@@ -72,7 +72,7 @@ export function deletionRefusalKey(
     case "REQUEST_STALE":
       return "hiddenConversations.moved";
     case "FORBIDDEN":
-      return "guard.primaryOwnerOnly";
+      return "guard.only.primaryOwner";
     case "UNAUTHORIZED":
       return "workspace.transfer.unconfirmed";
     default:

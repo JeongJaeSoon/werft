@@ -191,7 +191,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
     });
     const authorization = createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     });
     const auth = {
@@ -401,8 +401,8 @@ integration("sign-in provider settings on PostgreSQL", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: keeperId, role: "admin" });
-    const setRole = (role: "admin" | "member") =>
+      .values({ workspaceId, userId: keeperId, role: "owner" });
+    const setRole = (role: "owner" | "member") =>
       db
         .update(memberships)
         .set({ role })
@@ -422,7 +422,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
       });
       expect(late.status).toBe(401);
     } finally {
-      await setRole("admin");
+      await setRole("owner");
       await namePrimaryOwner(ownerId);
     }
     expect(

@@ -207,7 +207,7 @@ describe("숨긴 세션의 옛 링크", () => {
     open({
       hidden_at: LATER,
       requested_at: null,
-      restored_by: "admin",
+      restored_by: "owner",
       deletion: null,
       in_slack: true,
     });
@@ -226,7 +226,7 @@ describe("숨긴 세션의 옛 링크", () => {
       open({
         hidden_at: LATER,
         requested_at: AT,
-        restored_by: "admin",
+        restored_by: "owner",
         deletion,
         in_slack,
       });

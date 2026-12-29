@@ -223,7 +223,7 @@ function Requests({ names }: { readonly names: ConversationNames }) {
   const refuse = useMutation<unknown, ApiError, HideRequest>({
     mutationFn: ({ id }) =>
       unwrap(
-        client.POST("/v1/admin/conversation-hide-requests/{id}/refuse", {
+        client.POST("/v1/workspace/conversation-hide-requests/{id}/refuse", {
           params: { path: { id } },
         }),
       ),
@@ -401,7 +401,7 @@ function HideRequested({
   const hide = useMutation<HiddenConversationView, ApiError, string>({
     mutationFn: async (id) =>
       (await unwrap(
-        client.POST("/v1/admin/hidden-conversations", {
+        client.POST("/v1/workspace/hidden-conversations", {
           body: { hide_request_id: id },
         }),
       )) as HiddenConversationView,
@@ -491,7 +491,7 @@ function FindDialog({
     {
       mutationFn: async (conversation) =>
         (await unwrap(
-          client.GET("/v1/admin/conversation-hiding-preview", {
+          client.GET("/v1/workspace/conversation-hiding-preview", {
             params: { query: { conversation } },
           }),
         )) as PreviewConversationHidingResponse,

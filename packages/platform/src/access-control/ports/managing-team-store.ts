@@ -36,7 +36,7 @@ type ManagingTeamRefusal = {
 };
 
 /**
- * `team_empty`: the team has no active member, so the agent would have no
+ * `team_empty`: nobody active manages the team, so the agent would have no
  * manager through it.
  */
 export type SetManagingTeamResult =

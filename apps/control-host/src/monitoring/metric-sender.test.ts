@@ -49,7 +49,7 @@ beforeEach(async () => {
   await db
     .insert(users)
     .values({ id: userId, email: "a@example.invalid", displayName: "A" });
-  await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+  await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
   const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
   store = createPostgresMonitoringStore(db, () => key);
   audit = () => ({

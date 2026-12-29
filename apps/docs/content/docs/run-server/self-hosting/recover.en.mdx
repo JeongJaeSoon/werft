@@ -9,7 +9,7 @@ outcome: "Recover stalled sessions or regain owner access after an SSO or sign-i
 
 ## What you will do [#무엇을-하게-되나]
 
-Diagnose stalled sessions (restore failures, startup failures, or unknown turn outcomes) and apply an explicit recovery decision, or regain console access via the primary owner or recovery CLI when an IdP or SSO outage locks everyone out.
+Diagnose stalled sessions (restore failures, startup failures, or unknown turn outcomes) and apply an explicit recovery decision, or regain console access via the emergency login or recovery CLI when an IdP or SSO outage locks everyone out.
 
 ## Before you begin [#준비물]
 
@@ -110,9 +110,9 @@ If no owner can sign in, start with the sign-in recovery in step 2 below.
 
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the primary owner is also the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) and knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Organization > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
+If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) knows their password, sign in via **Emergency login** on `/login` and disable or fix the broken provider under **Settings > Organization > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
 
-1. Inspect the current sign-in state (`password_login`, `emergency_admin.eligible`, `providers`).
+1. Inspect the current sign-in state (`password_login`, `emergency_login`, `providers`). In `emergency_login`, `email` is who signs in with a password while password sign-in is closed, and `ready` is whether they can right now.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -132,13 +132,13 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. If no owner has a password, issue a 60-minute single-use reset token to an active owner (whose oldest active membership is owner; never paste the token into logs or tickets). This command also brings back an emergency admin who forgot their password. While password sign-in is closed, passwords are reset only with this command.
+3. If no workspace owner knows a password, issue a 60-minute single-use reset token to an active owner (whose oldest active membership is owner; never paste the token into logs or tickets). While password sign-in is closed, passwords are reset only with this command, and only for the primary owner. Another owner's address exits 4 and names the command to run next (`admin set-primary-owner`).
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. That owner sets a new password of at least 12 characters via the API. On success, all existing sessions for that owner are revoked and they become the primary owner. The emergency admin is the one person who can still sign in with a password while password sign-in is closed, and cannot be disabled, demoted or have their password unlinked until another owner takes the role. Whoever held it before can no longer sign in with a password while password sign-in is closed.
+4. That owner sets a new password of at least 12 characters via the API. On success, all their existing sessions are revoked. Who the primary owner is does not change.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -152,7 +152,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
 
-If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active owner as primary owner. The previous one stays an owner. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
+If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active workspace owner as primary owner. The previous one stays a workspace owner. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -163,7 +163,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active owner has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
+The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active owner has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. When password sign-in is closed and the person has no password, the command also prints a 60-minute single-use token. Setting a password with it, as in step 4 above, moves the emergency login to them; until then the previous person can still sign in with a password. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
 
 ### 3. Change the master key [#3-마스터-키-바꾸기]
 
@@ -256,7 +256,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ## Verify [#확인]
 
 - **Session recovery**: Check the decision receipt along with session `revision`, `admission_state`, and `resumable`, then verify the next turn actually resumed checkpoint context.
-- **Sign-in recovery**: Re-run `login-recovery.ts status` to confirm `password_login`, `emergency_admin.eligible`, and provider `enabled` flags. CLI changes are recorded in DB `receipts` (`operator_cli`).
+- **Sign-in recovery**: Re-run `login-recovery.ts status` to confirm `password_login`, `emergency_login.ready`, and provider `enabled` flags. CLI changes are recorded in DB `receipts` (`operator_cli`).
 - **Changing the master key**: In the JSON line from `master-key-rewrap.ts`, check `done` is `true`, `stopped` is `null`, and `tables` has all three tables: `egress_cas`, `secret_values` and `conversation_turn_queue`. If `skipped` for `conversation_turn_queue` is not 0, the turns in `skipped_turn_ids` could not be opened before the change either; put them in the incident record too.
 
 | `login-recovery.ts` exit code | Meaning |
@@ -265,6 +265,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 1 | Unexpected error (such as DB connection failure) |
 | 2 | Usage error or missing `DATABASE_URL` |
 | 3 | No matching provider or eligible active owner |
+| 4 | Password sign-in is closed and the owner with that address is not the primary owner (`reset-password`) |
 
 ## Troubleshooting [#자주-막히는-곳]
 
@@ -272,6 +273,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | --- | --- |
 | `incompatible_checkpoint` retry fails again | Retried without restoring compatible runtime/config. Restore runtime then `retry_restore`, or use `start_fresh` |
 | `reset-password` exits 3 | No active owner (by oldest active membership) matches that email. Check **Members** |
+| `reset-password` exits 4 | Password sign-in is closed, so only the primary owner can use a password. Name that person the primary owner as `next` in the output says, or run `enable-password` |
 | Password sign-in still closed after disabling provider | Another provider is still enabled. Run `enable-password` |
 | Reset link returns `409` or `403` (`reset_link_withdrawn`) | Password sign-in is closed or issuer/recipient owner status changed. Use `login-recovery.ts reset-password` |
 | Repeated failures return `429` | Password sign-in rate-limit window triggered. Wait and retry |

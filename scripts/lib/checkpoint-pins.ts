@@ -19,9 +19,9 @@
  *   restored bucket before writing anything, then write the manifests, read
  *   them back and hold every version. The caller commits the DB rows.
  *
- * Archived session event chunks (`session_event_archives`) go through the
- * same two passes: captured at their version, found again by their bytes in
- * the restored bucket and held there.
+ * What the archive job moved out of the database (`session_event_archives`,
+ * `model_call_archives`) goes through the same two passes: captured at its
+ * version, found again by its bytes in the restored bucket and held there.
  */
 
 import { createHash } from "node:crypto";
@@ -58,6 +58,7 @@ import {
   sha256Hex,
   storedOutputs,
 } from "@werft-ai/runtime-core";
+import { digestVersion, ReadObjects } from "./read-objects.ts";
 
 /**
  * Whether cleanup row `k` of session `s` is one no restore brings back:
@@ -120,11 +121,11 @@ export const RESTORED_CLEANUPS_SQL = `WITH unrestorable AS (
 
 /** What a restore leaves out for `UNRESTORABLE_SESSIONS_SQL`, as counted on its line. */
 export function unrestorableRows(
-  unrestorable: ReadonlySet<string>,
+  unrestorable: ReadonlySet<string | null>,
   rows: readonly { sessionId: string }[],
-  archives: readonly { sessionId: string }[],
+  archives: readonly Pick<ArchiveRow, "sessionId">[],
 ): { sessions: number; checkpoints: number; archives: number } {
-  const of = (list: readonly { sessionId: string }[]) =>
+  const of = (list: readonly Pick<ArchiveRow, "sessionId">[]) =>
     list.filter((row) => unrestorable.has(row.sessionId));
   const checkpoints = of(rows);
   const archived = of(archives);
@@ -617,19 +618,18 @@ export function pinnedObjectsOf(
 export async function planProblems(
   objects: CheckpointObjectStore,
   pinned: readonly PinnedObject[],
+  read: ReadObjects = ReadObjects.none(),
 ): Promise<string[]> {
   const problems: string[] = [];
   for (const object of pinned) {
-    if (object.version === undefined) {
+    const { key, version } = object;
+    if (version === undefined) {
       problems.push(`${object.key} has no version in the plan`);
       continue;
     }
-    const bytes = await objects.get(object.key, object.version);
-    if (
-      bytes === undefined ||
-      bytes.byteLength !== object.bytes ||
-      sha256Hex(bytes) !== object.sha256
-    ) {
+    if (read.has({ ...object, version })) continue;
+    const found = await digestVersion(objects, key, version);
+    if (found?.bytes !== object.bytes || found.sha256 !== object.sha256) {
       problems.push(
         `${object.key} version ${object.version} does not read back`,
       );
@@ -638,7 +638,9 @@ export async function planProblems(
     const head = await objects.head(object.key, object.version);
     if (head?.held !== true) {
       problems.push(`${object.key} version ${object.version} is not held`);
+      continue;
     }
+    read.add({ ...object, version });
   }
   return problems;
 }
@@ -1070,9 +1072,9 @@ export async function planRepin(input: {
   return planned;
 }
 
-function restorable<T extends { sessionId: string }>(
+function restorable<T extends { sessionId: string | null }>(
   rows: readonly T[],
-  unrestorable: ReadonlySet<string> | undefined,
+  unrestorable: ReadonlySet<string | null> | undefined,
 ): readonly T[] {
   return unrestorable === undefined
     ? rows
@@ -1212,21 +1214,36 @@ export async function recordRepinned(
 }
 
 /**
- * One `session_event_archives` row: once its events left the database the
- * object at that version is their only copy, so a backup and a restore pin
- * it the way they pin a checkpoint's objects.
+ * One row of `table`: once what it names left the database the object at
+ * that version is its only copy, so a backup and a restore pin it the way
+ * they pin a checkpoint's objects.
  */
 export type ArchiveRow = {
-  readonly sessionId: string;
-  readonly fromId: number;
+  readonly table: "session_event_archives" | "model_call_archives";
+  /** Null of model calls, which are of a workspace's day. */
+  readonly sessionId: string | null;
   readonly objectKey: string;
   readonly versionId: string;
   readonly sha256: string;
   readonly bytes: number;
 };
 
-const archiveLabel = (row: ArchiveRow) =>
-  `archive ${row.sessionId}@${row.fromId}`;
+export const SESSION_ARCHIVE_ROWS_SQL = `SELECT 'session_event_archives' AS "table",
+       session_id AS "sessionId", object_key AS "objectKey",
+       version_id AS "versionId", sha256, bytes::float8 AS bytes
+     FROM session_event_archives ORDER BY session_id, from_id`;
+
+/** Run where the table is: an upgrade captures the release before's database. */
+export const MODEL_CALL_ARCHIVE_ROWS_SQL = `SELECT 'model_call_archives' AS "table",
+       NULL AS "sessionId", object_key AS "objectKey",
+       version_id AS "versionId", sha256, bytes::float8 AS bytes
+     FROM model_call_archives ORDER BY workspace_id, day, part`;
+
+/** Parameters: the new version, then the row's key and version. */
+export const repinArchiveSql = ({ table }: ArchiveRow) =>
+  `UPDATE ${table} SET version_id = $1 WHERE object_key = $2 AND version_id = $3`;
+
+const archiveLabel = (row: ArchiveRow) => `archive of ${row.table}`;
 
 /**
  * Backup side: makes `objectsDir` carry each archived chunk as recorded,

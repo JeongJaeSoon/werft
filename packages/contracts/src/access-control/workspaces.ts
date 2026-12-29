@@ -215,12 +215,6 @@ const workspaceSettingsFields = (
    */
   new_agent_packages: z.boolean().default(false),
   /**
-   * Whether every result a personal MCP connection produced in a channel
-   * waits for its owner's review before it is posted: [Allow] is no longer
-   * offered.
-   */
-  personal_mcp_review_all: z.boolean().default(false),
-  /**
    * How far back, and how many posts at a time, a conversation reads a
    * channel its agent is in. It may go on to earlier posts from there.
    */
@@ -244,6 +238,11 @@ const workspaceSettingsFields = (
   shared_channel_calls: z.boolean().default(true),
   shared_channel_tools: z.boolean().default(false),
   shared_channel_files: z.boolean().default(false),
+  /**
+   * Whether an owner left the GitHub step out of the workspace's first steps,
+   * for every owner. It connects and disconnects nothing.
+   */
+  github_setup_skipped: z.boolean().default(false),
   achievement_judge: judge.prefault({}),
 });
 
@@ -343,6 +342,13 @@ export const newAgentPackagesRequestSchema = z
   .object({ new_agent_packages: z.boolean() })
   .strict();
 export const newAgentPackagesResponseSchema = newAgentPackagesRequestSchema
+  .extend({ receipt_id: receiptIdSchema })
+  .strict();
+
+export const githubSetupSkipRequestSchema = z
+  .object({ github_setup_skipped: z.boolean() })
+  .strict();
+export const githubSetupSkipResponseSchema = githubSetupSkipRequestSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 
@@ -453,13 +459,6 @@ export const renameWorkspaceResponseSchema = z
   .object({ name: workspaceNameSchema, receipt_id: receiptIdSchema.nullable() })
   .strict();
 
-export const personalMcpReviewRequestSchema = z
-  .object({ personal_mcp_review_all: z.boolean() })
-  .strict();
-export const personalMcpReviewResponseSchema = z
-  .object({ personal_mcp_review_all: z.boolean(), receipt_id: receiptIdSchema })
-  .strict();
-
 export const workspaceSchema = z
   .object({
     id: workspaceIdSchema,
@@ -486,13 +485,13 @@ export const memberViewSchema = z
  * Why the caller may not do something to a member: the lower-cased error code
  * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
  * reason), or `unchanged` when it would answer 200 and change nothing. A list
- * never says `last_admin`: only two owners demoting or disabling each other at
+ * never says `last_owner`: only two owners demoting or disabling each other at
  * once reach it, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
   "primary_owner",
-  "last_admin",
+  "last_owner",
   "member_disabled",
   "account_disabled",
   "unchanged",
@@ -509,7 +508,7 @@ export const memberActionsSchema = z
   .object({
     change_role: z
       .object({
-        admin: memberVerdictSchema,
+        owner: memberVerdictSchema,
         member: memberVerdictSchema,
       })
       .strict(),
@@ -539,7 +538,7 @@ export const memberRowSchema = memberViewSchema
         "Whether the member is the workspace's primary owner: an owner, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
     }),
     actions: memberActionsSchema,
-    administered_agents: z.array(administeredAgentSchema).meta({
+    assigned_agents: z.array(administeredAgentSchema).meta({
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
     }),
@@ -678,7 +677,7 @@ export const setAccessResponseSchema = z
     member: memberViewSchema,
     /** Null when the state already was what was asked: nothing was written. */
     receipt_id: receiptIdSchema.nullable(),
-    agents_left_without_admin: z
+    agents_left_without_manager: z
       .array(z.object({ id: agentIdSchema, name: z.string() }).strict())
       .meta({
         description:
@@ -730,9 +729,6 @@ export type WebFetchPreflightRequest = z.infer<
 >;
 export type WebFetchPreflightResponse = z.infer<
   typeof webFetchPreflightResponseSchema
->;
-export type PersonalMcpReviewResponse = z.infer<
-  typeof personalMcpReviewResponseSchema
 >;
 export type RenameWorkspaceResponse = z.infer<
   typeof renameWorkspaceResponseSchema

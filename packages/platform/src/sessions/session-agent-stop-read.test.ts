@@ -17,7 +17,7 @@ const AGENT = "019a0000-0000-7000-8000-00000000d0a1";
 const SESSION = "019a0000-0000-7000-8000-00000000e0d1";
 const KEY = "019a0000-0000-7000-8000-00000000f0d1";
 const PEOPLE = {
-  admin: ["admin", "019a0000-0000-7000-8000-0000000000e1"],
+  admin: ["owner", "019a0000-0000-7000-8000-0000000000e1"],
   team: ["member", "019a0000-0000-7000-8000-0000000000e2"],
   shared: ["member", "019a0000-0000-7000-8000-0000000000e3"],
 } as const satisfies Record<string, readonly [WorkspaceRole, string]>;
@@ -46,9 +46,8 @@ function service() {
         (resource.kind === "session" && resource.id === SESSION)
           ? AGENT
           : null,
-      isAdmin: async () => false,
-      // Only the managing team's member is inside the agent.
-      isInside: async (_workspace, _agent, userId) => userId === PEOPLE.team[1],
+      relationTo: async (_workspace, _agent, userId) =>
+        userId === PEOPLE.team[1] ? "team_viewer" : null,
     },
     // Every one of them reads the session: the shared member by a share.
     sessions: workspaceWideSessions,
@@ -155,7 +154,7 @@ const key = callerFor(
     id: KEY,
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   },
   { kind: "api" },
   "r",

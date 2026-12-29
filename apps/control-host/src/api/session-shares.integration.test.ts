@@ -213,7 +213,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     return (response.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
   }
 
-  async function addMember(who: Who, role: "admin" | "member") {
+  async function addMember(who: Who, role: "owner" | "member") {
     const email = `${who}@example.com`;
     const [user] = await db
       .insert(users)
@@ -440,7 +440,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     cookies.owner = await login("owner@example.com");
     releaseId = await releaseIn(db, workspaceId);
     await allowRepositories(db, workspaceId, ["sample-app"]);
-    await addMember("admin", "admin");
+    await addMember("admin", "owner");
     await addMember("creator", "member");
     await addMember("teammate", "member");
     await addMember("outsider", "member");
@@ -464,6 +464,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     await db.insert(memberTeamMembers).values({
       id: crypto.randomUUID(),
       workspaceId,
+      role: "manager",
       teamId,
       userId: ids.teammate,
     });
@@ -503,7 +504,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(await listed("creator", "?relation=started")).toEqual([sessionId]);
     expect(await counted("creator", "?relation=started")).toBe(1);
     // Seen by the whole workspace, so under `all` and nowhere else.
-    for (const relation of ["started", "shared", "administered"]) {
+    for (const relation of ["started", "shared", "assigned"]) {
       expect(await listed("teammate", `?relation=${relation}`)).toEqual([]);
       expect(await counted("teammate", `?relation=${relation}`)).toBe(0);
     }
@@ -604,7 +605,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     };
     expect(got).toEqual([
       { who: "owner", status: 200, title: "named by owner" },
-      { who: "admin", status: 200, title: "named by owner" },
+      { who: "admin", status: 200, title: "named by admin" },
       { who: "creator", status: 200, title: "named by creator" },
       { who: "teammate", ...refused },
       { who: "outsider", ...refused },
@@ -687,7 +688,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       for (const query of [
         "",
         "?relation=shared",
-        "?relation=administered",
+        "?relation=assigned",
         `?q=${sessionId.slice(0, 8)}`,
       ]) {
         expect(await listed(who, query)).not.toContain(sessionId);
@@ -1054,7 +1055,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
   test("the owner list shows every session's metadata and no content", async () => {
     const response = await send(
       "GET",
-      "/v1/admin/sessions",
+      "/v1/workspace/sessions",
       asCookie(cookies.admin),
     );
     expect(response.status).toBe(200);
@@ -1076,7 +1077,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(listAdminSessionsResponseSchema.parse(raw).items.length).toBe(1);
     const member = await send(
       "GET",
-      "/v1/admin/sessions",
+      "/v1/workspace/sessions",
       asCookie(cookies.creator),
     );
     expect(member.status).toBe(403);
@@ -1107,14 +1108,14 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(plain.status).toBe(404);
     const blank = await send(
       "POST",
-      `/v1/admin/sessions/${sessionId}/recovery-decisions`,
+      `/v1/workspace/sessions/${sessionId}/recovery-decisions`,
       headers(),
       { ...decision, reason: "  " },
     );
     expect(blank.status).toBe(404);
     const recovered = await send(
       "POST",
-      `/v1/admin/sessions/${sessionId}/recovery-decisions`,
+      `/v1/workspace/sessions/${sessionId}/recovery-decisions`,
       headers(),
       decision,
     );
@@ -1122,7 +1123,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(recovered.status).toBe(409);
     const byAdmin = await send(
       "POST",
-      `/v1/admin/sessions/${sessionId}/recovery-decisions`,
+      `/v1/workspace/sessions/${sessionId}/recovery-decisions`,
       { ...asCookie(cookies.admin), "Idempotency-Key": crypto.randomUUID() },
       decision,
     );
@@ -1143,7 +1144,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       { expected_revision: revision, reason: "no audit" },
     );
     expect(ordinary.status).toBe(404);
-    const path = `/v1/admin/sessions/${sessionId}/terminate`;
+    const path = `/v1/workspace/sessions/${sessionId}/terminate`;
     const unreasoned = await send("POST", path, headers(), {
       expected_revision: revision,
     });

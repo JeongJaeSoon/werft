@@ -8,8 +8,13 @@ import type {
   NewSessionShareScope,
 } from "@werft-ai/contracts";
 import { agentSessionListsFilter, sessionListsFilter } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
-import { AgentFace } from "@werft-ai/react/components";
+import { useAttachments, useWerft } from "@werft-ai/react";
+import {
+  AgentFace,
+  AttachTextarea,
+  filesUnavailable,
+  useAttaching,
+} from "@werft-ai/react/components";
 import {
   AppNavItem,
   Button,
@@ -33,7 +38,6 @@ import {
   RadioGroupItem,
   RefusalNote,
   Text,
-  Textarea,
   useEnterSends,
 } from "@werft-ai/ui";
 import { SquarePen } from "lucide-react";
@@ -57,6 +61,7 @@ import {
   RosterStateDot,
 } from "./agent-state.tsx";
 import { reasonCode } from "./refusal.ts";
+import { audienceLine } from "./session-audience.ts";
 
 const emergencyStopped = (agent: AgentListItem) =>
   listedAgentState(agent) === "emergencyStopped";
@@ -77,22 +82,12 @@ export function startShareScope(
   return saved === "private" || saved === "workspace" ? saved : "workspace";
 }
 
-/** The line that says who will see it, for the scope actually sent. */
-export function shareLineKey(
-  scope: NewSessionShareScope,
-  audienceLimited: boolean,
-) {
-  if (scope === "private") return "agent.newSession.share.privateHint";
-  return audienceLimited
-    ? "agent.newSession.share.teamHint"
-    : "agent.newSession.share.workspaceHint";
-}
-
 type CreateBody = {
   readonly agent_id: string;
   readonly message: string;
   readonly share_scope: NewSessionShareScope;
   readonly remember_share_scope: false;
+  readonly file_ids?: string[];
 };
 
 type Attempt = { readonly key: string; readonly body: CreateBody };
@@ -127,7 +122,8 @@ export function NewConversation({
 }) {
   const { t, locale } = useI18n();
   const name = title ?? t("shell.newChat");
-  const { client } = useWerft();
+  const { client, messages } = useWerft();
+  const attaching = useAttaching(useAttachments());
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const scopeReason = useScopeReason("sessions:write");
@@ -195,35 +191,43 @@ export function NewConversation({
     ? undefined
     : agent === undefined
       ? t("shell.start.needAgent")
-      : message.trim() === ""
+      : message.trim() === "" && attaching.now.files.length === 0
         ? t("shell.start.needText")
-        : lengthError;
+        : (lengthError ?? attaching.wait);
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (create.isPending) return;
     // `agent` is startable, so it has active settings to start on.
     if (withheld !== undefined || agent === undefined) {
+      if (withheld === attaching.wait) attaching.say();
       // Enter in the text: the button says why once it has the keyboard.
-      if (message.trim() !== "") sendButton.current?.focus();
+      else if (message.trim() !== "") sendButton.current?.focus();
       return;
     }
-    const body: CreateBody = {
-      agent_id: agent.id,
-      message,
-      share_scope: shareScope,
-      // Nothing was chosen here, so the remembered choice stays as it was.
-      remember_share_scope: false,
-    };
-    const sent = unanswered.current;
-    const next =
-      sent !== null &&
-      sent.body.agent_id === body.agent_id &&
-      sent.body.message === body.message &&
-      sent.body.share_scope === body.share_scope
-        ? sent
-        : { key: crypto.randomUUID(), body };
-    unanswered.current = next;
-    create.mutate(next);
+    void attaching
+      .send((ids) => {
+        const body: CreateBody = {
+          agent_id: agent.id,
+          message,
+          share_scope: shareScope,
+          // Nothing was chosen here, so the remembered choice stays as it was.
+          remember_share_scope: false,
+          ...(ids.length > 0 ? { file_ids: ids } : {}),
+        };
+        const sent = unanswered.current;
+        const next =
+          sent !== null &&
+          sent.body.agent_id === body.agent_id &&
+          sent.body.message === body.message &&
+          sent.body.share_scope === body.share_scope &&
+          sent.body.file_ids?.join() === body.file_ids?.join()
+            ? sent
+            : { key: crypto.randomUUID(), body };
+        unanswered.current = next;
+        return create.mutateAsync(next);
+      })
+      // The dialog says why through `create.error`.
+      .catch(() => {});
   };
 
   // Enter sends and Shift+Enter breaks the line, as the console's composer.
@@ -242,7 +246,9 @@ export function NewConversation({
   };
 
   const error = create.error
-    ? newSessionRefusal(create.error, t, locale)
+    ? filesUnavailable(create.error)
+      ? messages["attach.lost"]
+      : newSessionRefusal(create.error, t, locale)
     : undefined;
 
   return (
@@ -361,7 +367,8 @@ export function NewConversation({
           </FieldSet>
           <Field>
             <FieldLabel htmlFor={textId}>{t("shell.start.first")}</FieldLabel>
-            <Textarea
+            <AttachTextarea
+              attaching={attaching}
               id={textId}
               rows={3}
               className="min-h-21"
@@ -379,7 +386,7 @@ export function NewConversation({
             <FieldError>{lengthError}</FieldError>
           </Field>
           <Text variant="sub" data-share-scope={shareScope}>
-            {t(shareLineKey(shareScope, agent?.audience_limited === true))}
+            {audienceLine(t, locale, shareScope, agent)}
           </Text>
           <RefusalNote>{error}</RefusalNote>
           <DialogFooter className="flex-row justify-end">

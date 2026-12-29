@@ -44,7 +44,7 @@ integration("login-recovery on PostgreSQL", () => {
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   const workspaceId = randomUUID();
-  /** The emergency admin every test starts with. */
+  /** The primary owner every test starts with. */
   let admin: { id: string; email: string; passwordMethodId: string };
   let serial = 0;
   let closes = 0;
@@ -150,8 +150,13 @@ integration("login-recovery on PostgreSQL", () => {
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: "recovery", name: "Recovery" });
-    admin = await person("admin");
+    admin = await person("owner");
   }, 60_000);
+  const namePrimaryOwner = (userId: string) =>
+    db
+      .update(workspaces)
+      .set({ primaryOwnerUserId: userId })
+      .where(eq(workspaces.id, workspaceId));
 
   beforeEach(async () => {
     await db.delete(webSessions);
@@ -160,7 +165,8 @@ integration("login-recovery on PostgreSQL", () => {
     await db.delete(receipts);
     await db
       .update(loginSettings)
-      .set({ passwordLogin: "on", emergencyAdminUserId: admin.id });
+      .set({ passwordLogin: "on", emergencyLoginUserId: admin.id });
+    await namePrimaryOwner(admin.id);
   });
 
   afterAll(async () => {
@@ -168,7 +174,7 @@ integration("login-recovery on PostgreSQL", () => {
     await database?.drop();
   });
 
-  test("status says the providers, the password switch and the primary owner, and closes the database", async () => {
+  test("status says the providers, the password switch and who signs in with one while it is off, and closes the database", async () => {
     const zulu = await provider("Zulu");
     const alpha = await provider("Alpha", false);
     const before = closes;
@@ -177,7 +183,7 @@ integration("login-recovery on PostgreSQL", () => {
       line: {
         outcome: "ok",
         password_login: "on",
-        emergency_admin: { email: admin.email, eligible: true },
+        emergency_login: { email: admin.email, ready: true },
         providers: [
           {
             id: alpha.id,
@@ -197,29 +203,12 @@ integration("login-recovery on PostgreSQL", () => {
     expect(closes).toBe(before + 1);
 
     await close();
-    // Another live owner keeps the workspace managed while this one is off.
-    await person("admin", false);
-    await db
-      .update(memberships)
-      .set({ disabledAt: sql`clock_timestamp()` })
-      .where(eq(memberships.userId, admin.id));
-    try {
-      expect((await run(["status"])).line).toMatchObject({
-        password_login: "emergency_only",
-        emergency_admin: { email: admin.email, eligible: false },
-      });
-    } finally {
-      await db
-        .update(memberships)
-        .set({ disabledAt: null })
-        .where(eq(memberships.userId, admin.id));
-    }
-
-    await db
-      .update(loginSettings)
-      .set({ passwordLogin: "on", emergencyAdminUserId: null });
+    // As an upgrade leaves it: the primary owner has nothing to sign in with.
+    const passwordless = await person("owner", false);
+    await namePrimaryOwner(passwordless.id);
     expect((await run(["status"])).line).toMatchObject({
-      emergency_admin: null,
+      password_login: "emergency_only",
+      emergency_login: { email: admin.email, ready: false },
     });
     expect(await db.$count(receipts)).toBe(0);
   });
@@ -233,7 +222,7 @@ integration("login-recovery on PostgreSQL", () => {
     });
     expect(await settingsRow()).toMatchObject({
       passwordLogin: "on",
-      emergencyAdminUserId: admin.id,
+      emergencyLoginUserId: admin.id,
     });
     expect(await receiptsOf("set_password_login")).toEqual([
       {
@@ -373,11 +362,21 @@ integration("login-recovery on PostgreSQL", () => {
     expect(await db.$count(receipts)).toBe(0);
   });
 
-  test("reset-password prints a token that, once used, makes that owner the primary owner", async () => {
+  test("reset-password prints a token that, once used, lets the primary owner in again", async () => {
     await provider("Broken");
     await close();
     // An owner who only ever came in through the provider.
-    const owner = await person("admin", false);
+    const owner = await person("owner", false);
+    // Not the primary owner: a password would let them in nowhere.
+    expect(await run(["reset-password", "--email", owner.email])).toEqual({
+      code: LOGIN_RECOVERY_EXIT.not_primary_owner,
+      line: {
+        outcome: "not_primary_owner",
+        next: `admin set-primary-owner --email ${owner.email}`,
+      },
+    });
+    expect(await db.$count(passwordResets)).toBe(0);
+    await namePrimaryOwner(owner.id);
 
     const { code, line } = await run([
       "reset-password",
@@ -409,10 +408,10 @@ integration("login-recovery on PostgreSQL", () => {
     expect(await receiptsOf("issue_password_reset")).toMatchObject([
       { result: { issued_by: "operator_cli" }, actor: null },
     ]);
-    // Issued, not used: nobody new is named and passwords stay closed.
+    // Issued, not used: nothing has moved and passwords stay closed.
     expect(await settingsRow()).toMatchObject({
       passwordLogin: "emergency_only",
-      emergencyAdminUserId: admin.id,
+      emergencyLoginUserId: admin.id,
     });
 
     expect(
@@ -425,11 +424,11 @@ integration("login-recovery on PostgreSQL", () => {
     ).toEqual({ outcome: "reset", userId: owner.id, workspaceId });
     expect(await settingsRow()).toMatchObject({
       passwordLogin: "emergency_only",
-      emergencyAdminUserId: owner.id,
+      emergencyLoginUserId: owner.id,
     });
-    expect((await run(["status"])).line.emergency_admin).toEqual({
+    expect((await run(["status"])).line.emergency_login).toEqual({
       email: owner.email,
-      eligible: true,
+      ready: true,
     });
   });
 });

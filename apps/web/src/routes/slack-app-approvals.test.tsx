@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import type { SlackAppApproval } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -168,7 +169,7 @@ const backFromSlack = (one: SlackAppApproval) =>
 /** An agent's manager with no workspace role: their agents are read by name. */
 const agentAdmin: Routes = {
   "GET /v1/auth/me": () => json(200, memberMe()),
-  "GET /v1/administered-agents": () => json(200, { items: [base] }),
+  "GET /v1/assigned-agents": () => assignedAgents([base]),
 };
 const rowOf = async (name: string) =>
   (await screen.findByRole("link", { name })).closest("tr") as HTMLElement;
@@ -209,7 +210,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     const none = renderAt(PAGE, {
       ...server(apps),
       ...agentAdmin,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     await screen.findByText("찾을 수 없는 화면입니다");
     expect(count("link", /Slack 앱 승인/)).toBe(0);
@@ -222,7 +223,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     renderAt("/agents", {
       ...server(apps),
       ...agentAdmin,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     await screen.findByRole("heading", { name: "에이전트 관리" });
     await waitFor(() => expect(count("table")).toBe(1));
@@ -238,7 +239,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       renderAt("/inbox", {
         ...server([]),
         ...agentAdmin,
-        "GET /v1/administered-agents": () => json(200, { items: agents }),
+        "GET /v1/assigned-agents": () => assignedAgents(agents),
       });
       await screen.findByRole("link", { name: "수신함 할 일 0개" });
       await user.click(button("검색"));
@@ -815,7 +816,7 @@ describe("Slack 앱 승인으로 가는 길", () => {
       "whether the reader manages an agent",
       {
         ...agentAdmin,
-        "GET /v1/administered-agents": () => apiError(503, "INTERNAL", "down"),
+        "GET /v1/assigned-agents": () => apiError(503, "INTERNAL", "down"),
       },
     ],
   ] as const satisfies readonly (readonly [string, Routes])[])

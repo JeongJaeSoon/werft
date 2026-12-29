@@ -66,13 +66,13 @@ export const PRIMARY_OWNER = () =>
     { reason_code: "primary_owner" },
   );
 
-/** The emergency admin stays a live owner with a password. */
-export const EMERGENCY_ADMIN = () =>
+/** Whoever alone signs in with a password while that is closed keeps doing so. */
+export const EMERGENCY_LOGIN = () =>
   new SessionServiceError(
     "REVISION_CONFLICT",
-    "This person is the primary owner; name another owner first",
+    "While password sign-in is closed, this person is the one who can still sign in with a password; open password sign-in first",
     undefined,
-    { reason_code: "emergency_admin" },
+    { reason_code: "emergency_login" },
   );
 
 export const ACTOR_INACTIVE = () =>
@@ -103,7 +103,7 @@ export const ADMIN_TERMINATED = () =>
     "FORBIDDEN",
     "An owner terminated this session, so it cannot be resumed; start a new session to carry on",
     undefined,
-    { reason_code: "admin_terminated" },
+    { reason_code: "terminated" },
   );
 
 export const WORKSPACE_RECLAIMING = () =>
@@ -129,39 +129,56 @@ export const TEAM_NOT_ALLOWED = () =>
   );
 
 /** An agent of the holding team keeps at least one manager row, a person or a team. */
-export const LAST_AGENT_ADMIN = () =>
+export const LAST_AGENT_MANAGER = () =>
   new SessionServiceError(
-    "LAST_AGENT_ADMIN",
+    "LAST_AGENT_MANAGER",
     "This is the agent's last manager; add another person or team first",
   );
 
 /**
  * The change would leave these agents' managing team with no active member,
- * and so the agents with no manager through it. A new agent has no id yet: its
- * list is empty.
+ * and so the agents with no manager through it.
  */
 export const MANAGING_TEAM_EMPTIED = (agentIds: readonly string[]) =>
   new SessionServiceError(
-    "LAST_AGENT_ADMIN",
-    agentIds.length === 0
-      ? "The managing team has no active member; add one first"
-      : "No active member would be left in the managing team of these agents; add one first",
+    "LAST_AGENT_MANAGER",
+    "No active member would be left in the managing team of these agents; add one first",
     undefined,
     { agent_ids: [...agentIds] },
   );
 
-/** A disabled person, a deleted team, or a team the naming found no active member in. */
-export const ADMIN_SUBJECT_INACTIVE = (reason: AdminSubjectInactiveReason) =>
+/**
+ * A team that nobody active manages is no agent's managing team: the agent
+ * would have no manager through it. A new agent has no id yet: its list is
+ * empty.
+ */
+export const TEAM_WITHOUT_MANAGER = (agentIds: readonly string[]) =>
   new SessionServiceError(
-    "ADMIN_SUBJECT_INACTIVE",
-    "That person or team has no active member to administer the agent",
+    "LAST_AGENT_MANAGER",
+    "Nobody manages that team; name a team manager first",
+    undefined,
+    { reason_code: "team_without_manager", agent_ids: [...agentIds] },
+  );
+
+/** People stay in the team, and one of them manages it. */
+export const LAST_TEAM_MANAGER = () =>
+  new SessionServiceError(
+    "LAST_TEAM_MANAGER",
+    "This is the team's last manager; make someone else in it a manager first",
+  );
+
+/** A disabled person, a deleted team, or a team the naming found no active manager in. */
+export const MANAGER_SUBJECT_INACTIVE = (reason: AdminSubjectInactiveReason) =>
+  new SessionServiceError(
+    "MANAGER_SUBJECT_INACTIVE",
+    "That person is disabled, or nobody active manages that team",
     undefined,
     { reason_code: reason },
   );
 
-export const AGENT_NOT_OWNERLESS = () =>
+export const AGENT_HAS_MANAGER = () =>
   new SessionServiceError(
-    "AGENT_NOT_OWNERLESS",
+    "AGENT_HAS_MANAGER",
     "The agent is archived or someone administers it now",
   );
 

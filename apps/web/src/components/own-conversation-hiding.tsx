@@ -321,7 +321,7 @@ export function HiddenSession({
     deletion
       ? ""
       : t(
-          restored_by === "admin"
+          restored_by === "owner"
             ? "hiddenConversations.gone.askAdmin"
             : "hiddenConversations.gone.askOwner",
         ),

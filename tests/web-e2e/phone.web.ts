@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
+import { connections, DRIVE, STOPPED } from "./connections-fixture.ts";
 import {
   type Console,
   DEMO_FIXTURES,
@@ -61,6 +62,12 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
     ...DEMO_FIXTURES,
     responses: {
       ...DEMO_FIXTURES.responses,
+      ...Object.fromEntries(
+        Object.entries(connections(AGENT)).map(([path, json]) => [
+          path,
+          answer(json),
+        ]),
+      ),
       [agentAt]: answer({
         ...detail,
         versions: [
@@ -160,7 +167,7 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
             id: PERSON,
             name: "박하린",
             email: "harin@hanbit.example",
-            role: "admin",
+            role: "owner",
           },
         ],
         teams: [{ id: TEAM, name: "플랫폼 팀" }],
@@ -200,6 +207,8 @@ const SCREENS = [
     "api-keys",
     "model-connections",
     "mcp-servers",
+    `mcp-servers/${DRIVE}`,
+    `mcp-servers/${DRIVE}/sign-in`,
     "network-access",
     "secrets",
     "skills",
@@ -233,6 +242,7 @@ const SCREENS = [
     "routines",
     "slack",
     "github",
+    "connect",
     "conversations",
   ].map(agentTab),
 ];
@@ -568,6 +578,100 @@ describe("on a phone", () => {
     expect(opened.size).toBeGreaterThanOrEqual(55);
   }, 600_000);
 });
+
+/** One server's name longer than a phone is wide. */
+async function withLongName(page: Page) {
+  for (const [path, json] of Object.entries(connections(AGENT)))
+    await page.route(`**${path}`, (route) =>
+      route.fulfill({
+        json: JSON.parse(
+          JSON.stringify(json).replaceAll(STOPPED, `${STOPPED}-`.repeat(9)),
+        ),
+      }),
+    );
+}
+
+test("rows of a name over a line are one height, and what is cut says so", async () => {
+  const wrong: string[] = [];
+  /** Each list by the button that opens it, and the rows it has. */
+  const lists = [
+    ["/account", null, "#linked-accounts li", 4],
+    ["/account", /계정 연결|Connect account|アカウントを接続/, null, 4],
+    [
+      settings("mcp-servers"),
+      /서버 등록|Register server|サーバーを登録/,
+      null,
+      2,
+    ],
+  ] as const;
+  for (const [locale, width] of ["ko-KR", "en-US", "ja-JP"].flatMap((locale) =>
+    [1440, 390, 360].map((width) => [locale, width] as const),
+  )) {
+    const page = await phonePage(locale, width);
+    await withLongName(page);
+    for (const [path, opener, list, count] of lists) {
+      const rows = list ?? "[role=dialog] ul > li";
+      // Slack too is left to connect, once its connected row was measured.
+      if (list === null)
+        await page.route("**/v1/linked-accounts", (route) =>
+          route.fulfill({
+            json: { items: [], linkable_providers: ["slack", "github"] },
+          }),
+        );
+      await go(page, path);
+      if (opener !== null)
+        await page.getByRole("button", { name: opener }).first().click();
+      await page.locator(rows).first().waitFor();
+      const seen = await page.locator(rows).evaluateAll((items) => {
+        const height = (item: Element) => item.getBoundingClientRect().height;
+        // A frame's own line is one row's and not the next's.
+        const odd = items
+          .filter(
+            (item) => Math.abs(height(item) - height(items[0] as Element)) > 1,
+          )
+          .map((item) => `${height(item)} "${item.textContent}"`);
+        // Words that run past their box end in an ellipsis on their one line.
+        const spills = items
+          .flatMap((item) => [...item.querySelectorAll("button, span")])
+          .filter(
+            (box) =>
+              box.scrollWidth > box.clientWidth + 1 &&
+              box.clientWidth > 0 &&
+              getComputedStyle(box).overflowX === "visible" &&
+              getComputedStyle(box).display !== "inline",
+          )
+          .map((box) => `spills "${box.textContent}"`);
+        return { count: items.length, wrong: [...odd, ...spills] };
+      });
+      const where = `${path} ${locale} ${width}`;
+      if (seen.count !== count) wrong.push(`${where}: ${seen.count} rows`);
+      wrong.push(...seen.wrong.map((what) => `${where}: ${what}`));
+    }
+    await page.context().close();
+  }
+  expect(wrong).toEqual([]);
+}, 60_000);
+
+test("on a phone a server's row is two lines, and names no more than one agent", async () => {
+  for (const width of [390, 360]) {
+    const page = await phonePage("ko-KR", width);
+    await withLongName(page);
+    await go(page, settings("mcp-servers"));
+    const rows = await page
+      .getByRole("table", { name: "워크스페이스 서버" })
+      .locator("tbody tr")
+      .evaluateAll((items) =>
+        items.map((item) => ({
+          height: Math.round(item.getBoundingClientRect().height),
+          text: item.textContent,
+        })),
+      );
+    expect(rows).toHaveLength(3);
+    expect(new Set(rows.map(({ height }) => height)).size).toBe(1);
+    expect(rows[0]?.text).toContain("문서 지기 외 3개");
+    await page.context().close();
+  }
+}, 60_000);
 
 test("on a tablet and a PC windows stand where they did", async () => {
   const middle = { x: 0.5, y: 0.5 };

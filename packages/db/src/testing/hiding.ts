@@ -33,7 +33,7 @@ export async function hidingWorld(
   const workspaceId = randomUUID();
   const releaseId = await makeFixtureRelease(db, { workspaceId });
   const { agentId } = await releaseAgent(db, releaseId);
-  const primaryOwner = await person(db, workspaceId, "admin");
+  const primaryOwner = await person(db, workspaceId, "owner");
   await db.execute(sql`
     UPDATE workspaces SET primary_owner_user_id = ${idOf(primaryOwner)}::uuid
     WHERE id = ${workspaceId}::uuid`);
@@ -44,7 +44,7 @@ export async function hidingWorld(
     agentId,
     ...place,
     member: await person(db, workspaceId, "member"),
-    admin: await person(db, workspaceId, "admin"),
+    admin: await person(db, workspaceId, "owner"),
     primaryOwner,
   };
 }
@@ -244,3 +244,21 @@ export const actIn = (
   principal: caller,
   receiptId: randomUUID(),
 });
+
+/** A message its person wrote in the console, in the DM's topic. */
+export async function webMessage(
+  db: Database,
+  world: HidingWorld,
+  dm: HidingTopic,
+): Promise<string> {
+  const inputId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq,
+      requester_kind, requester_id, client_message_id, body, slack_mirror)
+    VALUES (${inputId}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${dm.topicId}::uuid,
+      (SELECT count(*) + 1 FROM conversation_inputs
+        WHERE topic_id = ${dm.topicId}::uuid),
+      'user', ${idOf(world.member)}, ${inputId}, 'read it', 'not_target')`);
+  return inputId;
+}

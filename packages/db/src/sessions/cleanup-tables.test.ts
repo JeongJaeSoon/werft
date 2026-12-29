@@ -52,6 +52,8 @@ const NO_RECORDS = [
   "budget_reservations",
   "channel_introductions",
   "conversation_follow_ups",
+  // Goes with its turn, or ten minutes after it.
+  "conversation_topic_sessions",
   "conversation_topics",
   "conversation_turn_channel_reads",
   "conversation_turn_permits",
@@ -62,6 +64,7 @@ const NO_RECORDS = [
   "look_around_channels",
   "provider_call_line",
   "routine_proposals",
+  "web_task_drafts",
 ] as const;
 
 /** A column that names a session, a turn, an attempt, a model call or a conversation. */

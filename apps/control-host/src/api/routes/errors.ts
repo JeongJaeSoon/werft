@@ -1,8 +1,13 @@
 import {
   idempotencyKeySchema,
   sessionIdParamsSchema,
+  TIME_ZONE_HEADER,
 } from "@werft-ai/contracts";
-import type { Caller, PushActor } from "@werft-ai/platform";
+import {
+  type Caller,
+  type PushActor,
+  resolvedTimeZone,
+} from "@werft-ai/platform";
 import type { Context } from "hono";
 import type { z } from "zod";
 import {
@@ -13,6 +18,7 @@ import {
   isStorageUnavailable,
   jsonWithSchema,
   parseJsonBody,
+  refuseRenamed,
   serviceErrorAnswer,
   storageUnavailableError,
 } from "../app.ts";
@@ -51,6 +57,17 @@ export function requireIdempotencyKey(
   return key.data;
 }
 
+/**
+ * The zone the sender's browser says it is in, by the runtime's own name of
+ * it. Anything else is as if none was sent: the text goes on to the model.
+ */
+export function requestTimeZone(context: Context<ApiEnvironment>): {
+  timeZone?: string;
+} {
+  const timeZone = resolvedTimeZone(context.req.header(TIME_ZONE_HEADER) ?? "");
+  return timeZone === null ? {} : { timeZone };
+}
+
 // A malformed id is indistinguishable from a missing session on purpose.
 export function requireParams<T extends z.ZodType>(
   context: Context<ApiEnvironment>,
@@ -69,6 +86,7 @@ export function requireQuery<T extends z.ZodType>(
   schema: T,
   repeated: readonly string[] = [],
 ): z.infer<T> {
+  refuseRenamed(context.req.query());
   const query = schema.safeParse({
     ...context.req.query(),
     ...Object.fromEntries(

@@ -55,6 +55,7 @@ const EXPECTED = {
   getSessionUsage: ALL,
   listSessionOutputs: ALL,
   downloadSessionOutput: ALL,
+  downloadSessionFile: ALL,
   appendSessionMessage: ALL,
   listSessionTurns: ALL,
   carrySession: ["personal"],
@@ -101,7 +102,7 @@ function keyRecord(
     scopes,
     kind,
     createdByUserId: kind === "personal" ? crypto.randomUUID() : null,
-    creatorRole: kind === "personal" ? "admin" : null,
+    creatorRole: kind === "personal" ? "owner" : null,
     agentId: kind === "agent" ? crypto.randomUUID() : null,
   };
 }
@@ -278,7 +279,7 @@ test("a request refused for what its sender is or sent is an info line, not a wa
     [403, await send("GET", "/v1/teams", bearer(tokens.get("personal")))],
     [403, await send("GET", "/v1/sessions", bearer(bareToken))],
     // A cookie without the header only the console's own pages send.
-    [403, await send("POST", "/v1/teams", { Cookie: web.cookieFor("admin") })],
+    [403, await send("POST", "/v1/teams", { Cookie: web.cookieFor("owner") })],
   ] as const;
   for (const [status, response] of refusals) {
     expect(response.status).toBe(status);
@@ -303,7 +304,9 @@ describe("a signed-in person on the routes keys no longer reach", () => {
     "GET /v1/sessions/{id}/share",
     "GET /v1/agents/counts",
     "GET /v1/agents/{id}",
-    "GET /v1/agents/{id}/admins",
+    "GET /v1/agents/{id}/additional-teams",
+    "GET /v1/agents/{id}/manager-candidates",
+    "GET /v1/agents/{id}/managers",
     "GET /v1/agents/{id}/routines",
     "GET /v1/routines/{id}",
     "GET /v1/repository-docker-notices",
@@ -318,7 +321,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
     "PUT /v1/routines/{id}",
     "PUT /v1/routines/{id}/channels",
     "PUT /v1/routines/{id}/instructions",
-    "POST /v1/admin/sessions/{id}/recovery-decisions",
+    "POST /v1/workspace/sessions/{id}/recovery-decisions",
     "GET /v1/sessions/counts",
     "PATCH /v1/sessions/{id}",
     "GET /v1/sessions/{id}/checkpoints",
@@ -358,7 +361,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
       expect(declaration).toBeDefined();
       expect(
         await world.passes(
-          { cookie: world.web.cookieFor("admin") },
+          { cookie: world.web.cookieFor("owner") },
           declaration as Declaration,
         ),
       ).toBe(true);
@@ -377,7 +380,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
       const label = `${declaration.method} ${declaration.path}`;
       expect(
         await world.passes(
-          { cookie: world.web.cookieFor("admin") },
+          { cookie: world.web.cookieFor("owner") },
           declaration,
         ),
         label,
@@ -499,7 +502,7 @@ describe("a turn's tool calls and a session's checkpoints take no key", () => {
     }
     test(`${route.operationId}: a signed-in owner's cookie passes the middleware`, async () => {
       expect(
-        await world.passes({ cookie: world.web.cookieFor("admin") }, route),
+        await world.passes({ cookie: world.web.cookieFor("owner") }, route),
       ).toBe(true);
     });
   }
@@ -518,7 +521,7 @@ function identityOf(kind: ApiKeyKind, record: ApiKeyRecord): IdentityReader {
         return {
           status: "ok",
           principal,
-          keyCreator: { userId: record.createdByUserId ?? "", role: "admin" },
+          keyCreator: { userId: record.createdByUserId ?? "", role: "owner" },
         };
       }
       if (kind === "agent") {
@@ -543,7 +546,7 @@ describe("a key's answer never reaches the self-approval judgment", () => {
         identity: identityOf(kind, record),
         agents: {
           agentOf: async () => record.agentId ?? null,
-          isAdmin: async () => false,
+          relationTo: async () => null,
           usageOf: async () => ({
             allowed: true,
             basis: "public",

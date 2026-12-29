@@ -63,7 +63,7 @@ async function activate(
   release: { releaseId: string; agentId: string },
   runtimeKinds?: readonly string[],
 ) {
-  const owner = await person(db, workspaceId, "admin");
+  const owner = await person(db, workspaceId, "owner");
   return createPostgresAgentStore(db).activate({
     principal: owner,
     workspaceId,

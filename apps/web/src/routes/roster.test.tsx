@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentListItem } from "@werft-ai/contracts";
 import { setViewport } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { workAgent, workSession } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
@@ -57,12 +58,10 @@ function server({
   return {
     "GET /v1/auth/me": () => json(200, member ? memberMe() : me()),
     "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
-    "GET /v1/administered-agents": () =>
-      json(200, {
-        items: administered.map(
-          ({ summary: _s, activation: _a, ...agent }) => agent,
-        ),
-      }),
+    "GET /v1/assigned-agents": () =>
+      assignedAgents(
+        administered.map(({ summary: _s, activation: _a, ...agent }) => agent),
+      ),
     "GET /v1/sessions": (request) => {
       const id = new URL(request.url).searchParams.get("agent_id") ?? "";
       return json(200, { items: sessions[id] ?? [], next_cursor: null });
@@ -396,6 +395,19 @@ describe("에이전트 명단 (/dm)", () => {
     expect(panel.getByText("74")).toBeDefined();
   });
 
+  test("연결한 저장소가 없으면 저장소 수를 적지 않는다", async () => {
+    const agent = workAgent("문의 담당", {
+      summary: {
+        connection_counts: { slack_channels: 3, github_repositories: 0 },
+      },
+    });
+    renderAt("/dm", server({ agents: [agent] }));
+    await rowNames();
+    const panel = panelOf();
+    expect(await panel.findByText("Slack 채널 3")).toBeDefined();
+    expect(panel.queryByText(/저장소/) === null).toBe(true);
+  });
+
   test("?tab=wait는 답변을 기다리는 에이전트만 보인다", async () => {
     const { idle, waiting, running } = four();
     renderAt("/dm?tab=wait", server({ agents: [idle, waiting, running] }));
@@ -433,11 +445,11 @@ describe("에이전트 명단 (/dm)", () => {
           json(200, {
             counts: {
               all: 1,
-              administered: 0,
+              assigned: 0,
               active: 1,
               draft: 0,
               inactive: 0,
-              ownerless: 0,
+              without_manager: 0,
               slack_installed: 0,
             },
           }),
@@ -830,7 +842,7 @@ describe("에이전트 명단 (/dm)", () => {
 
   describe("내가 관리 탭", () => {
     const administeredReads = (calls: readonly { readonly path: string }[]) =>
-      calls.filter((call) => call.path === "/v1/administered-agents");
+      calls.filter((call) => call.path === "/v1/assigned-agents");
 
     test("오너는 관리하는 에이전트 목록을 읽지 않는다", async () => {
       const { idle } = four();
@@ -857,7 +869,7 @@ describe("에이전트 명단 (/dm)", () => {
       // The agents screen reads the administered list for every role.
       await waitFor(() =>
         expect(
-          api.calls.some((call) => call.path === "/v1/administered-agents"),
+          api.calls.some((call) => call.path === "/v1/assigned-agents"),
         ).toBe(true),
       );
       history.push("/dm?tab=managed");
@@ -884,10 +896,10 @@ describe("에이전트 명단 (/dm)", () => {
       });
       renderAt("/dm?tab=managed", {
         ...routes,
-        "GET /v1/administered-agents": async (request) => {
+        "GET /v1/assigned-agents": async (request) => {
           await gate;
           return (
-            routes["GET /v1/administered-agents"] as NonNullable<Routes[string]>
+            routes["GET /v1/assigned-agents"] as NonNullable<Routes[string]>
           )(request);
         },
       });

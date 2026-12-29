@@ -93,7 +93,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
 
   test("a member who does not manage the agent is told who sees its memory, and none of it is asked for", async () => {
     const { api } = renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [] }),
     });

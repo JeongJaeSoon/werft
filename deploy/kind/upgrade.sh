@@ -25,6 +25,12 @@
 #                        through, with as many session and checkpoint rows,
 #                        and run on. It ends with a helm rollback to the
 #                        release, which must answer on the upgraded database.
+#                        Where a migration the release lacks says the servers
+#                        stop first (tests/compat/upgrade-order.ts), they are
+#                        scaled to none before the control plane's upgrade, with
+#                        the DM turns done and the waiting session paused, which
+#                        waits again after it, and the guide's SQL runs before
+#                        the rollback.
 #                        The other rollback and the list steps need one
 #                        release on both sides and run only without it.
 #                        Web DM turns are sent all through the upgrade and a
@@ -32,7 +38,9 @@
 #                        while the runtimes or those proxies are replaced must
 #                        be answered once. No agent's public package downloads
 #                        change, and a new agent starts with them off until an
-#                        owner turns the default on.
+#                        owner turns the default on. Model calls of an old day
+#                        move to the bucket after the upgrade, and read the
+#                        same before, after and back on the release.
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
 #                        the api, slack, runtime and egress proxy Pods, if
@@ -496,19 +504,90 @@ if [ -n "$FROM_RELEASE" ]; then
   cat "$work/target/files/release-images.json"
   # The values of the installation: what up.sh gave, never the release's own.
   installation=(-f "$work/release-values.json")
-  # release_upgrade <values file>: one helm upgrade of the package; its hook
-  # must say proceed with no session to approve.
+  # release_upgrade <values file> [helm flag]: one helm upgrade of the package;
+  # its hook must say proceed with no session to approve.
   release_upgrade() {
+    # shellcheck disable=SC2086
     helm upgrade "$RELEASE" "$work/target" --namespace "$NAMESPACE" "${installation[@]}" -f "$1" \
-      --set-json 'upgrade.approvedSessions=[]' --wait --timeout 10m
+      --set-json 'upgrade.approvedSessions=[]' --wait --timeout 10m ${2:-}
     rollout
     verdict="$(k logs "job/${fullname}-upgrade-check" | jq -c 'select(.verdict)')"
     echo "upgrade-check: ${verdict}"
     echo "$verdict" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
       fail "upgrade-check did not say proceed with nothing to approve"
   }
+  # stop_servers <component>...: scaled to none, and gone.
+  stop_servers() {
+    local component _
+    for component in "$@"; do k scale "deploy/${fullname}-${component}" --replicas=0; done
+    for _ in $(seq 1 120); do
+      [ -n "$(k get pods -l "app.kubernetes.io/component in ($(IFS=,; echo "$*"))" -o name)" ] || return 0
+      sleep 1
+    done
+    fail "still there after scaled to none: $*"
+  }
+  replicas() { k get deploy "${fullname}"-{api,slack,scheduler,reconciler} -o json | jq -c '[.items[].spec.replicas]'; }
+  # Helm 4 applies on the server, where a count scaled by hand is kubectl's
+  # field: helm sets it again only when told to. Helm 3 has no such flag.
+  take_back=""
+  helm upgrade --help >"$work/helm-help"
+  if grep -q -- --force-conflicts "$work/helm-help"; then take_back=--force-conflicts; fi
   # A forward to a Pod replaced since it was opened answers nothing.
   open_api
+  turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atqc "$1" </dev/null; }
+  # What of the DM turns is still to come, one line each. The slack role marks
+  # a web turn (slack_status_reset_at) once nothing of it is left, its next try
+  # written or none to come; the row of a sent message itself never ends. A
+  # message whose first turn is not queued yet has no such turn to look at.
+  open_turns_sql="SELECT 'turn ' || t.id || ' ' || t.state || ', in the queue: ' || coalesce(q.state, '-')
+      FROM conversation_turns t LEFT JOIN conversation_turn_queue q ON q.turn_id = t.id
+      WHERE t.origin = 'm2' AND t.slack_status_reset_at IS NULL
+    UNION ALL
+    SELECT 'message ' || i.id || ' with no turn' FROM conversation_inputs i
+      WHERE i.client_message_id IS NOT NULL AND i.not_started_reason IS NULL
+        AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q WHERE q.input_id = i.id)"
+  # s1_answers <turn>: S1's pending request is allowed, and that turn ends.
+  s1_answers() {
+    post "/v1/sessions/${s1}/answers" "$(jq -nc --arg r "$request_before" '{request_id: $r, kind: "permission", action: "allow"}')" >/dev/null
+    wait_turn "$s1" "$1"
+  }
+  # A session of 40 days ago, set back in time: its model calls, one of which
+  # asked for a tool, and what they cost.
+  s_old="$(new_session '{"id":"upgrade-old","final":"old turn done","steps":[{"tool":"Bash","input":{"description":"say it","command":"echo old"}}]}')"
+  wait_turn "$s_old" 1
+  pause_session "$s_old"
+  for _ in $(seq 1 60); do
+    [ "$(turn_sql "SELECT count(*) FROM tool_calls WHERE session_id = '${s_old}'")" = 0 ] || break
+    sleep 5
+  done
+  old_day="$(jq -rn 'now - 40 * 86400 | todate[:10]')"
+  old_next="$(jq -rn 'now - 39 * 86400 | todate[:10]')"
+  old_by="$(turn_sql "SELECT min(ended_at) - '${old_day} 12:00+00' FROM model_calls WHERE session_id = '${s_old}'")"
+  turn_sql "SET session_replication_role = replica;
+    UPDATE model_calls SET ended_at = ended_at - '${old_by}'::interval, recorded_at = recorded_at - '${old_by}'::interval WHERE session_id = '${s_old}';
+    UPDATE provider_usage SET recorded_at = recorded_at - '${old_by}'::interval WHERE session_id = '${s_old}';
+    UPDATE turns SET created_at = created_at - '${old_by}'::interval WHERE session_id = '${s_old}';
+    UPDATE events SET created_at = created_at - '${old_by}'::interval WHERE session_id = '${s_old}';
+    UPDATE sessions SET created_at = created_at - '${old_by}'::interval WHERE id = '${s_old}'"
+  # old_reads <file>: what the usage screens are answered of that day: the
+  # summary, the list, each call, the tool's way to its call, and the cost.
+  old_reads() {
+    local calls id asked="scope=all&period=30d&from=${old_day}T00:00:00Z&to=${old_next}T00:00:00Z"
+    calls="$(console GET "/v1/usage/model-calls?${asked}")"
+    {
+      console GET "/v1/usage/model-calls/summary?${asked}"
+      echo "$calls"
+      for id in $(jq -r '.items[].id' <<<"$calls"); do console GET "/v1/usage/model-calls/${id}"; done
+      console GET "/v1/usage/tools/Bash/calls?scope=installation&since=${old_day}" |
+        jq --arg s "$s_old" '[.calls[] | select(.session_id == $s) | .model_call_id]'
+      console GET "/v1/usage/series?scope=installation&since=${old_day}&until=${old_next}"
+    } | jq -S 'if type == "object" then del(.refreshed_at, .usual) else . end' >"$1" # .usual is of the last week
+    jq -es --arg s "$s_old" '(.[1].items | length >= 2 and all(.session_id == $s))
+      and (.[1].items | map(.id)) as $ids | (.[-2] | length == 1 and (.[0] | IN($ids[])))' "$1" >/dev/null ||
+      fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
+  }
+  old_reads "$work/old-${FROM_RELEASE}.json"
+  echo "model calls of ${old_day}: $(jq -sc '.[1].items | length' "$work/old-${FROM_RELEASE}.json")"
   kind_dm_agent "$API_PORT"
   # Public package downloads, on in a new installation, are turned off for the
   # checks' agent and for agents to come, and stay on for the one with no
@@ -536,6 +615,11 @@ if [ -n "$FROM_RELEASE" ]; then
     trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true' EXIT
     trap 'exit 1' TERM
     while [ ! -e "$work/dm-stop" ]; do
+      if [ -e "$work/dm-hold" ]; then
+        touch "$work/dm-held"
+        sleep 1
+        continue
+      fi
       n=$((n + 1))
       body="$(jq -nc --arg n "$n" '{topic_id: null, client_message_id: "upgrade-\($n)", body: ("GATE-SPEC " + ({id: "upgrade-dm-\($n)", steps: [{delayMs: 8000, tool: "mcp__conversation__reply", input: {body: "answer \($n)", reason: "asked"}}], final: "done"} | tojson))}')"
       tries=0
@@ -586,8 +670,45 @@ if [ -n "$FROM_RELEASE" ]; then
     '.images.controlHost = {repository: ($repo + "-control-host"), digest: $ch}
       | .images.egressProxy = {repository: ($repo + "-egress-proxy"), digest: $ep}' \
     "$work/control-phase.json" >"$work/control-new.json"
+  # The migrations the release's servers cannot run on. With none, those serve
+  # on while the new ones roll in.
+  mkdir "$work/old-migrations"
+  k exec "deploy/${fullname}-api" -- ls packages/db/migrations >"$work/old-migrations.txt"
+  while read -r name; do : >"$work/old-migrations/${name}"; done <"$work/old-migrations.txt"
+  stops_first="$(bun "$root/tests/compat/upgrade-order.ts" stops-first "$work/old-migrations" "$root/packages/db/migrations")"
+  replicas_before="$(replicas)"
+  s1_turn=1
+  if [ -n "$stops_first" ]; then
+    printf 'the servers stop before the control phase, for:\n%s\n' "$stops_first"
+    # A new chart can change the api's Pod template, which replaces its Pods in
+    # the first phase too.
+    open_api
+    # A worker with no api gives its session up after about a minute, as the
+    # guide says, and the stop can last that long. S1 finishes its turn and is
+    # paused, and waits again on the release's worker once the api is back.
+    s1_answers "$s1_turn"
+    pause_session "$s1"
+    rows_before="$(rows)"
+    # A turn under way when the api goes may be cut, so those sent finish
+    # first. One sent from the stop on waits for the new api and is judged as
+    # any other.
+    touch "$work/dm-hold"
+    open_turns="the sender did not hold"
+    # A failed turn is tried again after up to 5 minutes.
+    for _ in $(seq 1 600); do
+      if [ -e "$work/dm-held" ]; then
+        open_turns="$(turn_sql "$open_turns_sql")"
+        [ -n "$open_turns" ] || break
+      fi
+      sleep 1
+    done
+    [ -z "$open_turns" ] || fail "DM turns were still under way before the stop: ${open_turns}"
+    stop_servers api slack scheduler
+    rm "$work/dm-hold"
+  fi
   control_from="$(date -u +%s)"
-  release_upgrade "$work/control-new.json"
+  release_upgrade "$work/control-new.json" "${stops_first:+$take_back}"
+  [ "$(replicas)" = "$replicas_before" ] || fail "the control phase left $(replicas) servers, not ${replicas_before}"
   for component in api scheduler reconciler; do
     [ "$(image_of "$component")" = "${image_repo}-control-host@${control_host_new}" ] ||
       fail "the ${component} runs $(image_of "$component") after the control phase"
@@ -602,6 +723,22 @@ if [ -n "$FROM_RELEASE" ]; then
     '.jobs == [$job] and (.since | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= $from' <<<"$due" >/dev/null ||
     fail "the control phase's migrate Job did not store its isolation check"
   open_api
+  if [ -n "$stops_first" ]; then
+    [ "$(rows)" = "$rows_before" ] || fail "the control phase left $(rows) session and checkpoint rows, not ${rows_before}"
+    resumed="$(post "/v1/sessions/${s1}/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/${s1}" | jq .revision)" '{expected_revision: $r}')")"
+    settle_receipt "$(jq -r .receipt_id <<<"$resumed")" resume
+    wait_session "active" '.admission_state == "active"' "$s1"
+    s1_turn=2
+    post "/v1/sessions/${s1}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"upgrade-wait-again","final":"approved again","steps":[{"tool":"Write","input":{"file_path":".kube/up-again.txt","content":"upgrade\n"}}]}' '{message: $m}')" >/dev/null
+    wait_session "waiting for input" '.status == "needs_input"' "$s1"
+    request_before="$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')"
+    [ -n "$request_before" ] && [ "$request_before" != null ] || fail "S1 has no pending request after the stop"
+    parks_late "$s1"
+    worker_before="$(worker_pods "$s1")"
+    [ "$(echo "$worker_before" | grep -c .)" = 1 ] || fail "S1 does not have exactly one worker Pod: ${worker_before}"
+    [ "$(pod_image "$s1")" = "$(jq -r '.[0].image' <<<"$old_workers")" ] || fail "S1 runs $(pod_image "$s1"), not ${FROM_RELEASE}'s worker"
+    rows_before="$(rows)"
+  fi
   [ "$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')" = "$request_before" ] ||
     fail "S1's pending request changed across the control phase"
   [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
@@ -632,8 +769,7 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
   prefix_kept "$s1" "$work/ids-s1-before"
   prefix_kept "$s2" "$work/ids-s2-before"
-  post "/v1/sessions/${s1}/answers" "$(jq -nc --arg r "$request_before" '{request_id: $r, kind: "permission", action: "allow"}')" >/dev/null
-  wait_turn "$s1" 1
+  s1_answers "$s1_turn"
   echo "S1 answered on this checkout; its turn completed on ${FROM_RELEASE}'s worker"
   resumed="$(post "/v1/sessions/${s2}/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/${s2}" | jq .revision)" '{expected_revision: $r}')")"
   settle_receipt "$(echo "$resumed" | jq -r .receipt_id)" resume
@@ -708,7 +844,6 @@ if [ -n "$FROM_RELEASE" ]; then
   # Every message that took anything but one turn.
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
   grep -h 'conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
-  turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atc "$1" </dev/null; }
   # calls_of <condition>: the model calls of those turns.
   calls_of() {
     turn_sql "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-') || ', call ' || c.id
@@ -834,12 +969,32 @@ if [ -n "$FROM_RELEASE" ]; then
     fail "the default changed an agent that existed: $(agent_packages)"
   pass
 
-  # The database stays as this checkout's migrate left it: a rollback runs no
-  # hook, so the release's roles must start on it as it is.
-  step "helm rollback to ${FROM_RELEASE}"
-  # Their idle workers hold memory the rollout's surge Pods need.
+  # The chart's own job moves the old calls out of the database, and every read
+  # answers as before.
+  step "old model calls move to the bucket and read the same"
+  # Their idle workers hold memory the job and the rollback's surge Pods need.
   pause_session "$s2"
   pause_session "$s5"
+  console PATCH /v1/installation-config '{"session_archive_after_days":30,"session_archive_dry_run":false}' >/dev/null
+  # The reconciler adds a day up and counts it again before it may move.
+  for _ in $(seq 1 60); do
+    [ "$(turn_sql "SELECT checked FROM model_call_added_days WHERE day = '${old_day}'")" != t ] || break
+    sleep 5
+  done
+  old_reads "$work/old-in-database.json"
+  k create job archive-old --from="cronjob/${fullname}-session-archive"
+  k wait --for=condition=complete job/archive-old --timeout=300s || fail "the archive job did not complete: $(k logs job/archive-old)"
+  k logs job/archive-old
+  left="$(turn_sql "SELECT (SELECT count(*) FROM model_calls WHERE session_id = '${s_old}') || ' ' || (SELECT count(*) FROM model_call_archives WHERE day = '${old_day}')")"
+  [ "$left" = "0 1" ] || fail "calls left and parts written: ${left}, not 0 1"
+  old_reads "$work/old-moved.json"
+  diff "$work/old-in-database.json" "$work/old-moved.json" || fail "the calls of ${old_day} read otherwise once moved"
+  pass
+
+  # The database stays as this checkout's migrate left it: a rollback runs no
+  # hook, so the release's roles must start on it as it is, or, where they had
+  # to stop for a migration, as the guide's SQL leaves it.
+  step "helm rollback to ${FROM_RELEASE}"
   checkpoint_rollback="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
   event_ids "$s2" >"$work/ids-s2-rollback"
   rows_before="$(rows)"
@@ -855,8 +1010,17 @@ if [ -n "$FROM_RELEASE" ]; then
     fail "the direct check from this checkout to ${FROM_RELEASE} did not say proceed"
   hook_uids() { k get "job/${fullname}-upgrade-check" "job/${fullname}-migrate" -o jsonpath='{.items[*].metadata.uid}'; }
   hooks_before="$(hook_uids)"
-  helm rollback "$RELEASE" "$base" --namespace "$NAMESPACE" --wait --timeout 10m
+  if [ -n "$stops_first" ]; then
+    # shellcheck disable=SC2086
+    bun "$root/packages/db/src/testing/way-back.ts" $stops_first >"$work/way-back.sql"
+    stop_servers api slack scheduler reconciler
+    k exec -i deploy/postgres -- psql -U postgres -d sessions -q -v ON_ERROR_STOP=1 <"$work/way-back.sql"
+    echo "the servers stopped and the guide's way back ran: $(wc -l <"$work/way-back.sql") lines of SQL"
+  fi
+  # shellcheck disable=SC2086
+  helm rollback "$RELEASE" "$base" --namespace "$NAMESPACE" --wait --timeout 10m ${stops_first:+$take_back}
   rollout
+  [ "$(replicas)" = "$replicas_before" ] || fail "the rollback left $(replicas) servers, not ${replicas_before}"
   k rollout status "deploy/${fullname}-conversation-runtime" --timeout=600s
   helm history "$RELEASE" --namespace "$NAMESPACE"
   [ "$(hook_uids)" = "$hooks_before" ] || fail "a hook Job was created by the rollback"
@@ -869,6 +1033,9 @@ if [ -n "$FROM_RELEASE" ]; then
   # Waits for /readyz, which the release answers only on migrations it accepts.
   open_api
   echo "${FROM_RELEASE} is ready on the upgraded database: api ${old_api}, no hook ran, rows ${rows_before}"
+  old_reads "$work/old-rolled-back.json"
+  diff "$work/old-${FROM_RELEASE}.json" "$work/old-rolled-back.json" || fail "${FROM_RELEASE} reads the moved calls of ${old_day} otherwise than before"
+  echo "${FROM_RELEASE} tells the moved calls of ${old_day} as it did before the upgrade"
 
   old_worker="$(jq -r '.[0].image' <<<"$old_workers")"
   prefix_kept "$s2" "$work/ids-s2-rollback"

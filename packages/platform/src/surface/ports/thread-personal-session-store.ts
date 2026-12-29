@@ -33,6 +33,4 @@ export type ThreadPersonalSessionStore = {
    */
   attach(input: ThreadPersonalSession): Promise<SessionId | null>;
   forSession(sessionId: SessionId): Promise<ThreadPersonalSession | null>;
-  /** Sets the post mode to `review`; false when the session is not attached. */
-  stricten(sessionId: SessionId): Promise<boolean>;
 };

@@ -50,7 +50,7 @@ const keyStore = {
       kind: key.kind,
       agentId: key.kind === "agent" ? crypto.randomUUID() : null,
       createdByUserId: key.kind === "personal" ? crypto.randomUUID() : null,
-      creatorRole: key.kind === "personal" ? ("admin" as const) : null,
+      creatorRole: key.kind === "personal" ? ("owner" as const) : null,
       scopes: [
         "sessions:read" as const,
         "sessions:write" as const,
@@ -147,7 +147,7 @@ function code(json: unknown) {
 
 describe("the Slack config token API", () => {
   test("an owner sets it, sees its state and last four, replaces and deletes it", async () => {
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     const first = paste();
     const set = await call("PUT", { cookie: owner, body: put(first) });
     expect(set.status).toBe(200);
@@ -174,7 +174,7 @@ describe("the Slack config token API", () => {
 
     slack.state.userId = "U0OTHER";
     const replaced = await call("PUT", {
-      cookie: cookieFor("admin"),
+      cookie: cookieFor("owner"),
       body: put(paste()),
     });
     expect(replaced.status).toBe(200);
@@ -202,7 +202,7 @@ describe("the Slack config token API", () => {
   });
 
   test("a token Slack refuses answers 409 and changes nothing stored", async () => {
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     expect(
       (await call("PUT", { cookie: owner, body: put(paste()) })).status,
     ).toBe(200);
@@ -251,7 +251,7 @@ describe("the Slack config token API", () => {
   });
 
   test("a cookie write without the CSRF header, or from another site, is refused", async () => {
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     for (const method of ["PUT", "DELETE"] as const) {
       const response = await call(method, {
         cookie: owner,
@@ -279,13 +279,13 @@ describe("the Slack config token API", () => {
 
   test("another workspace's path is not found", async () => {
     const response = await call("GET", {
-      cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
+      cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
     });
     expect(response.status).toBe(404);
     expect(
       (
         await call("PUT", {
-          cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
+          cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
           body: put(paste()),
         })
       ).status,
@@ -293,14 +293,14 @@ describe("the Slack config token API", () => {
     expect(
       (
         await call("DELETE", {
-          cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
+          cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
         })
       ).status,
     ).toBe(404);
   });
 
   test("a malformed or oversized value is refused without echoing it", async () => {
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     const value = unknownToken();
     for (const body of [
       put(`${value} with spaces`),
@@ -321,7 +321,7 @@ describe("the Slack config token API", () => {
 
   test("without a master key every method answers 503", async () => {
     const off = appWith(false);
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     for (const method of ["GET", "PUT", "DELETE"] as const) {
       const response = await off(method, {
         cookie: owner,

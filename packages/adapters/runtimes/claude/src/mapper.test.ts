@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sessionEventSchema } from "@werft-ai/contracts";
+import { REDACTED } from "@werft-ai/system";
 import {
   fakeSecret,
   whileChecksFail,
@@ -119,6 +120,47 @@ describe("native SDK message mapping", () => {
     ]);
     // The engine's own message is kept as it came.
     expect(JSON.stringify(frame.envelope)).not.toContain("not_run");
+  });
+
+  test("a result keeps the kind and size of a file in it instead of the file, and its texts whole", () => {
+    const file = (type: string, mediaType: string, bytes: number) => ({
+      type,
+      source: {
+        type: "base64",
+        media_type: mediaType,
+        data: Buffer.alloc(bytes, 7).toString("base64"),
+      },
+    });
+    const text = { type: "text", text: "page one\n".repeat(20_000) };
+    const [event] = frameFromNativeMessage(
+      {
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_read",
+              content: [
+                text,
+                file("image", "image/jpeg", 358 * 1024),
+                file("document", "application/pdf", 700),
+              ],
+            },
+          ],
+        },
+      },
+      "correlation-1",
+      "cursor",
+    ).events;
+    expect(event?.data).toEqual({
+      type: "tool_result",
+      tool_use_id: "toolu_read",
+      content: [
+        text,
+        { type: "text", text: "[JPEG 358 KB]" },
+        { type: "text", text: "[PDF 1 KB]" },
+      ],
+    });
   });
 
   test("a user message's text, the notice a resume puts ahead of its input included, is no event: what the person wrote is shown from the turn", () => {
@@ -314,6 +356,18 @@ describe("native SDK message mapping", () => {
         { question_id: "q0", selected_option_ids: ["q0o1", "q0o0"] },
       ]),
     ).toEqual({ [`Use ${secret}?`]: `rotate ${secret}, yes` });
+  });
+
+  test("a mark the agent repeats is the reader's in a question, and stays in what is approved", () => {
+    expect(
+      approvalView("AskUserQuestion", {
+        questions: [{ question: `키 ${REDACTED}를 쓸까요?`, options: [] }],
+      }),
+    ).toMatchObject({ questions: [{ prompt: "키 [가린 값]를 쓸까요?" }] });
+    const command = `echo ${REDACTED}`;
+    expect(approvalView("Bash", { command })).toMatchObject({
+      display: { command },
+    });
   });
 
   test("answers only the questions an answer names, free text last", () => {

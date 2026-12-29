@@ -51,6 +51,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   // One for a phone, one for wider screens.
   "apps/web/src/components/change-managing-team.tsx": 2,
   "apps/web/src/components/character-picker.tsx": 1,
+  "apps/web/src/components/choice-window.tsx": 1,
   "apps/web/src/components/new-conversation.tsx": 1,
   "apps/web/src/components/reason-dialog.tsx": 1,
   "apps/web/src/routes/account-profile.tsx": 1,
@@ -73,7 +74,8 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/session-share-change.tsx": 1,
   "apps/web/src/routes/settings-entries.tsx": 1,
   "apps/web/src/routes/team-create-dialog.tsx": 1,
-  "apps/web/src/routes/teams.tsx": 2,
+  "apps/web/src/routes/team-members.tsx": 1,
+  "apps/web/src/routes/teams.tsx": 1,
   "apps/web/src/routes/workspace-danger.tsx": 1,
   "apps/web/src/routes/workspace-github-app-dialogs.tsx": 2,
   "apps/web/src/routes/workspace-github-repositories.tsx": 2,

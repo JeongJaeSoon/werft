@@ -14,7 +14,7 @@ export const newAdminResult = (
   userId: string,
   byUserId: string | null,
 ) =>
-  role === "admin"
+  role === "owner"
     ? { new_admin: { user_id: userId, by_user_id: byUserId } }
     : {};
 
@@ -23,7 +23,9 @@ export const newAdminResult = (
 
 /** Written out for the partial index over the receipts a person is told of. */
 function makesAdmin() {
-  return sql.raw("('change_member_role', 'accept_invite', 'recover_admin')");
+  return sql.raw(
+    "('change_member_role', 'accept_invite', 'recover_admin', 'recover_owner')",
+  );
 }
 
 /**
@@ -35,7 +37,7 @@ function makesAdmin() {
 export function newAdminTold() {
   return sql`
     SELECT m.user_id, jsonb_build_object(
-        'admin_name', made.display_name,
+        'owner_name', made.display_name,
         'by_name', maker.display_name,
         'via', CASE WHEN made.id = m.user_id THEN
             CASE WHEN maker.id IS NULL THEN 'you_by_operator'
@@ -49,7 +51,7 @@ export function newAdminTold() {
     LEFT JOIN users maker
       ON maker.id::text = r.result #>> '{new_admin,by_user_id}'
     WHERE r.operation IN ${makesAdmin()}
-      AND m.workspace_id::text = r.owner_id AND m.role = 'admin'
+      AND m.workspace_id::text = r.owner_id AND m.role = 'owner'
       AND m.user_id::text IS DISTINCT FROM
         CASE r.operation WHEN 'accept_invite'
           THEN r.result #>> '{new_admin,user_id}'

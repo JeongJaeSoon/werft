@@ -12,6 +12,7 @@ import type {
   ModelCallSummaryResponse,
 } from "@werft-ai/contracts";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import {
   apiError,
   json,
@@ -160,7 +161,7 @@ const page = (items: readonly ModelCall[]) => ({ items, next_cursor: null });
 const BASE = "GET /v1/usage/model-calls";
 const routes = (more: Routes = {}, account = me()): Routes => ({
   "GET /v1/auth/me": () => json(200, account),
-  "GET /v1/administered-agents": () => json(200, { items: [] }),
+  "GET /v1/assigned-agents": () => json(200, { items: [] }),
   [`${BASE}/summary`]: () => json(200, summary()),
   [`${BASE}/duration`]: () => json(200, { p50_ms: 1_900 }),
   [`${BASE}/connections`]: () =>
@@ -687,39 +688,37 @@ describe("모델 호출 탭", () => {
     const manager = at(
       "",
       {
-        "GET /v1/administered-agents": () =>
-          json(200, {
-            items: [
-              {
-                id: AGENT,
-                workspace_id: WORKSPACE_ID,
-                slug: "deploy",
-                name: "배포 지기",
-                description: null,
-                managing_team_id: crypto.randomUUID(),
-                managing_team_name: "플랫폼 팀",
-                status: "active",
-                active_settings_id: null,
-                activation_revision: -1,
-                auto_model_migration: false,
-                packages_enabled: false,
-                security_level: "standard",
-                docker_policy: "repository",
-                dm_enabled: true,
-                model_migration_failure: null,
-                ownerless: false,
-                ownerless_since: null,
-                created_by: USER_ID,
-                created_at: "2026-10-01T00:00:00.000Z",
-                updated_at: "2026-10-01T00:00:00.000Z",
-              },
-            ],
-          }),
+        "GET /v1/assigned-agents": () =>
+          assignedAgents([
+            {
+              id: AGENT,
+              workspace_id: WORKSPACE_ID,
+              slug: "deploy",
+              name: "배포 지기",
+              description: null,
+              managing_team_id: crypto.randomUUID(),
+              managing_team_name: "플랫폼 팀",
+              status: "active",
+              active_settings_id: null,
+              activation_revision: -1,
+              auto_model_migration: false,
+              packages_enabled: false,
+              security_level: "standard",
+              docker_policy: "repository",
+              dm_enabled: true,
+              model_migration_failure: null,
+              without_manager: false,
+              without_manager_since: null,
+              created_by: USER_ID,
+              created_at: "2026-10-01T00:00:00.000Z",
+              updated_at: "2026-10-01T00:00:00.000Z",
+            },
+          ]),
       },
       memberMe(),
     );
     const user = await setupUser();
-    await user.click(await screen.findByText("관리하는 에이전트"));
+    await user.click(await screen.findByText("맡은 에이전트"));
     await waitFor(() =>
       expect(asked(manager, "/summary").at(-1)?.get("scope")).toBe("all"),
     );

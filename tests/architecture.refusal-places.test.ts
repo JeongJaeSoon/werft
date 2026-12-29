@@ -54,14 +54,8 @@ const allowed: Record<string, { count: number; why: string }> = {
   },
   "apps/web/src/routes/inbox.tsx": { count: 1, why: READ },
   "apps/web/src/routes/invites.tsx": { count: 1, why: READ },
-  "apps/web/src/routes/linked-accounts.tsx": {
-    count: 2,
-    why: `${READ}; ${ARRIVAL}`,
-  },
-  "apps/web/src/routes/login-settings.tsx": {
-    count: 1,
-    why: "why closing passwords would lock the person out, before the press",
-  },
+  "apps/web/src/routes/link-callback.tsx": { count: 1, why: ARRIVAL },
+  "apps/web/src/routes/linked-accounts.tsx": { count: 1, why: READ },
   "apps/web/src/routes/model-connections.tsx": {
     count: 2,
     why: `${RESULT}; ${STATE}`,
@@ -132,7 +126,7 @@ const aside: Record<string, { count: number; why: string }> = {
   "apps/web/src/routes/members.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/ownerless-agents.tsx": { count: 1, why: MOVED },
   "apps/web/src/routes/session-cleanups.tsx": { count: 1, why: MOVED },
-  "apps/web/src/routes/teams.tsx": { count: 3, why: CONFIRMED },
+  "apps/web/src/routes/teams.tsx": { count: 1, why: CONFIRMED },
 };
 
 /**

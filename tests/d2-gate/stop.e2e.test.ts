@@ -451,7 +451,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     const before = await generations();
     const revoke = await api.call(
       "POST",
-      `/v1/admin/sessions/${sessionId}/execution-revocation`,
+      `/v1/workspace/sessions/${sessionId}/execution-revocation`,
       { reason: "d2 gate S4" },
     );
     // Committed by the time it returns. revoked_at is stamped earlier, once

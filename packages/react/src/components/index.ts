@@ -1,3 +1,7 @@
+export {
+  DOCKER_NOT_YET,
+  DOCKER_ON_NOT_YET,
+} from "@werft-ai/contracts/docker-not-yet";
 export { githubRefusalBy } from "@werft-ai/contracts/github-rules";
 // Moved to @werft-ai/ui; kept here for importers of this entry point.
 export { MoreLink } from "@werft-ai/ui";
@@ -234,6 +238,16 @@ export {
   type ApprovalRowMessages,
   type ApprovalRowProps,
 } from "./session/approval-row.tsx";
+export {
+  AttachBox,
+  type Attaching,
+  AttachTextarea,
+  filesUnavailable,
+  HandedFileCards,
+  MessageFileCards,
+  useAttaching,
+  withoutFileNames,
+} from "./session/attaching.tsx";
 export type { ClassifierNoteMessages } from "./session/classifier-note.tsx";
 export {
   Composer,

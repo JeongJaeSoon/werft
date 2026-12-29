@@ -177,7 +177,7 @@ const countText = (count: number, status: SessionFilter | "all") =>
 const SESSION_RELATIONS = [
   "started",
   "shared",
-  "administered",
+  "assigned",
 ] as const satisfies readonly SessionRelation[];
 export type SessionRelationFilter = (typeof SESSION_RELATIONS)[number];
 
@@ -287,7 +287,7 @@ export function SessionTabs({
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const cleanups = useHasPermission("session.admin_list");
+  const cleanups = useHasPermission("session.workspace_list");
   const { client } = useWerft();
   const hides = useHasPermission("conversation.hide");
   const requests = useQuery({ ...hideRequestsQuery(client), enabled: hides });
@@ -387,7 +387,7 @@ export function SessionsScreen() {
   const listed = counts.data?.listed[tab];
   const hidden = counts.data?.hidden?.[tab] ?? 0;
   // Everyone else's counts are of the sessions they can see.
-  const countsAll = useHasPermission("session.admin_list");
+  const countsAll = useHasPermission("session.workspace_list");
   const [from, goTo] = useListFrom();
   // A new filter leaves `from` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
@@ -788,9 +788,9 @@ export function useUnavailable(): SessionActionProps["unavailable"] {
 }
 
 const SESSION_REFUSALS = {
-  admin_terminated: "session.adminStop.refused",
+  terminated: "session.adminStop.refused",
   agent_deleted: "session.agentDeleted",
-  restricted_by_admin: "guard.restricted",
+  restricted_by_policy: "guard.restricted",
   share_view_only: "session.viewOnly.send",
 } as const;
 

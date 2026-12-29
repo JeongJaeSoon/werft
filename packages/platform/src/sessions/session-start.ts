@@ -40,6 +40,7 @@ import { notRunnable } from "./not-runnable.ts";
 import type {
   AcceptSessionInput,
   AcceptSessionTask,
+  InputFiles,
   SessionInputOrigin,
   ToldChannels,
   WokenBy,
@@ -216,6 +217,8 @@ export function sessionStart(
       input: {
         idempotencyKey: string;
         body: SessionStartRequest;
+        /** As `AcceptSessionInput.files`; absent, `body.file_ids`. */
+        files?: InputFiles;
         /** What a derived title is cut from; absent, `body.message`. */
         titleFrom?: string;
         /** private_channel needs the channel's conversation as the parent. */
@@ -230,6 +233,8 @@ export function sessionStart(
         readBefore?: unknown;
         wokenBy?: WokenBy;
         traceContext?: string;
+        /** As `AppendMessageInput.timeZone`. */
+        timeZone?: string;
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
         placeObserved?: readonly string[];
@@ -261,7 +266,8 @@ export function sessionStart(
       }
       if (
         input.task !== undefined &&
-        (input.parentConversationId === undefined || input.origin === undefined)
+        (input.parentConversationId === undefined ||
+          (input.origin === undefined && input.task.inputId === undefined))
       ) {
         throw new Error("a task session needs its conversation and its input");
       }
@@ -517,6 +523,7 @@ export function sessionStart(
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),
+        ...(input.timeZone && { timeZone: input.timeZone }),
         ...(input.body.permission_wait === undefined
           ? {}
           : { permissionWait: input.body.permission_wait }),
@@ -526,6 +533,9 @@ export function sessionStart(
           : { threadLinkId: input.threadLinkId }),
         ...(input.accountAskId && { accountAskId: input.accountAskId }),
         message: input.body.message,
+        ...(input.files
+          ? { files: input.files }
+          : input.body.file_ids && { files: { ids: input.body.file_ids } }),
         limits: await inputLimits(),
       });
       if (result.outcome === "not_runnable") {

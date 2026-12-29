@@ -20,7 +20,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/sessions/cleanups";
-const LIST = "GET /v1/admin/session-cleanups";
+const LIST = "GET /v1/workspace/session-cleanups";
 const DAY = 86_400_000;
 
 type Item = ListSessionCleanupsResponse["items"][number];
@@ -36,7 +36,7 @@ function cleanupAdmin(): AuthMeResponse {
     ...self,
     permissions: [
       ...self.permissions,
-      "session.admin_list",
+      "session.workspace_list",
       "session.cleanup_restore",
     ],
   };
@@ -254,15 +254,16 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
         deleted: () => deleted,
         counts: () => ({ deleted: deleted.length }),
       }),
-      [`POST /v1/admin/session-cleanups/${hidden.session_id}/restore`]: () => {
-        if (failing) return apiError(500, "INTERNAL", "failed");
-        deleted = [];
-        return json(200, {
-          session_id: hidden.session_id,
-          state: "restored",
-          restored_at: iso(NOW),
-        });
-      },
+      [`POST /v1/workspace/session-cleanups/${hidden.session_id}/restore`]:
+        () => {
+          if (failing) return apiError(500, "INTERNAL", "boom");
+          deleted = [];
+          return json(200, {
+            session_id: hidden.session_id,
+            state: "restored",
+            restored_at: iso(NOW),
+          });
+        },
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("link", { name: /^삭제한 세션/ }));
@@ -283,7 +284,7 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
       "세션을 되살렸습니다. 삭제하기 전 상태로 다시 보입니다.",
     );
     await screen.findByText("삭제한 세션이 없습니다.");
-    const asked = `/v1/admin/session-cleanups/${hidden.session_id}/restore`;
+    const asked = `/v1/workspace/session-cleanups/${hidden.session_id}/restore`;
     expect(
       api.calls.filter((call) => call.method === "POST").map((c) => c.path),
     ).toEqual([asked, asked]);
@@ -341,7 +342,7 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
       let deleted = [hidden];
       renderAt(`${PAGE}?tab=deleted`, {
         ...server({ deleted: () => deleted }),
-        [`POST /v1/admin/session-cleanups/${hidden.session_id}/restore`]:
+        [`POST /v1/workspace/session-cleanups/${hidden.session_id}/restore`]:
           () => {
             deleted = [];
             return apiError(status, code, "x");
@@ -362,13 +363,14 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
     let deleted = [hidden];
     renderAt(`${PAGE}?tab=deleted`, {
       ...server({ deleted: () => deleted }),
-      [`POST /v1/admin/session-cleanups/${hidden.session_id}/restore`]: () => {
-        deleted = [{ ...hidden, state: "purging", restorable: false }];
-        return apiError(409, "REQUEST_STALE", "not restorable", false, {
-          reason_code: "not_restorable",
-          state: "purging",
-        });
-      },
+      [`POST /v1/workspace/session-cleanups/${hidden.session_id}/restore`]:
+        () => {
+          deleted = [{ ...hidden, state: "purging", restorable: false }];
+          return apiError(409, "REQUEST_STALE", "not restorable", false, {
+            reason_code: "not_restorable",
+            state: "purging",
+          });
+        },
     });
     const user = await setupUser();
     await user.click(
@@ -485,7 +487,7 @@ describe("세션 관리 › 삭제 예정·삭제됨의 권한", () => {
     });
     await screen.findByText("찾을 수 없는 화면입니다");
     expect(
-      api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+      api.calls.some((call) => call.path === "/v1/workspace/session-cleanups"),
     ).toBe(false);
   });
 

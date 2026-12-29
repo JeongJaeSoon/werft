@@ -277,7 +277,7 @@ beforeAll(async () => {
     guest: await stage.member(null),
   };
   await client.query(
-    "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+    "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
     [people.admin.userId],
   );
   // The agent's managing team is a team of its own, and `other` is not on it.
@@ -363,7 +363,7 @@ describe("who stops a routine", () => {
           {
             kind: "confirmed",
             userId: person.userId,
-            role: who === "admin" ? "admin" : "member",
+            role: who === "admin" ? "owner" : "member",
           },
           at(person),
           { act: "routine_pause", id: onTab },
@@ -411,7 +411,11 @@ describe("a button pressed away from the routine's channel", () => {
     expect(await pauser.resume(press(people.other, id, "D0ELSE"))).toBe(
       "refused",
     );
+    // The team's member stops it, and only its managers turn it on again.
     expect(await pauser.resume(press(people.team, id, "D0ELSE"))).toBe(
+      "refused",
+    );
+    expect(await pauser.resume(press(people.admin, id, "D0ELSE"))).toBe(
       "resumed",
     );
   }, 30_000);
@@ -428,7 +432,8 @@ describe("turning a routine back on in words", () => {
     expect(await stateOf("routines", id)).toBe("paused");
     expect(await lines()).toMatchObject([{ body: { resume_routine_id: id } }]);
     expect(await pauser.resume(press(people.other, id))).toBe("refused");
-    expect(await pauser.resume(press(people.team, id))).toBe("resumed");
+    expect(await pauser.resume(press(people.team, id))).toBe("refused");
+    expect(await pauser.resume(press(people.admin, id))).toBe("resumed");
   }, 30_000);
 });
 
@@ -472,12 +477,12 @@ describe("the line of a paused routine, once it is back on", () => {
       const id = await stoppedLine("1792700001.000100");
       const { pauser, home, routines } = wired(resumed);
       if (from === "thread") {
-        expect(await pauser.resume(press(people.team, id))).toBe("resumed");
+        expect(await pauser.resume(press(people.admin, id))).toBe("resumed");
       } else {
         const person = {
           kind: "confirmed",
           userId: people.admin.userId,
-          role: "admin",
+          role: "owner",
         } as const;
         if (from === "home") {
           expect(
@@ -501,13 +506,13 @@ describe("the line of a paused routine, once it is back on", () => {
       expect(drawn).toContain("Weekly report");
       // Who stopped it stays; who turned it on is not named.
       expect(drawn).toContain(`<@${people.maker.slackUserId}>`);
-      expect(drawn).not.toContain(people.team.slackUserId);
+      expect(drawn).not.toContain(people.admin.slackUserId);
       expect(drawn).toContain(
         `<!date^${Date.UTC(2026, 11, 27, 1) / 1000}^{time}|01:00 UTC>`,
       );
       expect(drawn).not.toContain('"actions"');
       // A press that comes after finds nothing left to edit.
-      expect(await pauser.resume(press(people.team, id))).toBe("already_on");
+      expect(await pauser.resume(press(people.admin, id))).toBe("already_on");
       expect(await edited()).toEqual([]);
     },
     30_000,
@@ -523,10 +528,10 @@ describe("the line of a paused routine, once it is back on", () => {
     const id = await stoppedLine("1792700001.000300");
     const { pauser } = wired(resumed);
     fails = true;
-    expect(await pauser.resume(press(people.team, id))).toBe("resumed");
+    expect(await pauser.resume(press(people.admin, id))).toBe("resumed");
     expect(await edited()).toEqual([]);
     fails = false;
-    expect(await pauser.resume(press(people.team, id))).toBe("already_on");
+    expect(await pauser.resume(press(people.admin, id))).toBe("already_on");
     expect(await edited()).toHaveLength(1);
   }, 30_000);
 });
@@ -662,7 +667,7 @@ describe("a look back", () => {
       });
       expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
 
-      await present([people.team]);
+      await present([people.admin]);
       const out = await told();
       expect(out).not.toHaveProperty("may_be_missing");
       expect(JSON.stringify(out)).not.toContain(id);
@@ -722,7 +727,7 @@ describe("a look back", () => {
       expect(await said(people.maker, { action: "stop", id: asked })).toEqual({
         outcome: "stopped",
       });
-      expect(await pauser.stopLookBack(press(people.team, pressed))).toBe(
+      expect(await pauser.stopLookBack(press(people.admin, pressed))).toBe(
         "stopped",
       );
       const texts = (await lines()).map(({ body }) => String(body.text));

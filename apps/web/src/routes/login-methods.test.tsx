@@ -234,6 +234,49 @@ describe("sign-in methods", () => {
     ]);
   });
 
+  test("an account without a password makes one by signing in again", async () => {
+    const address = "https://keycloak.test/authorize?state=s-new";
+    const { api, left } = renderAt(PAGE, {
+      ...routes(listing({ methods: [method({})] })),
+      [REAUTH]: () => json(200, { authorization_url: address }),
+    });
+    await listed();
+    const user = await setupUser();
+    await user.click(button("비밀번호 만들기"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "비밀번호 만들기",
+    });
+    const chosen = crypto.randomUUID();
+    await user.type(within(dialog).getByLabelText("새 비밀번호"), chosen);
+    await user.click(
+      within(dialog).getByRole("button", { name: "다시 로그인하고 만들기" }),
+    );
+    await waitFor(() => expect(left).toEqual([address]));
+    expect(sessionStorage.getItem("ap.passwordCreate")).toBe("account s-new");
+    expect(
+      api.calls.filter((c) => c.method === "POST").map((c) => c.body),
+    ).toEqual([{ action: { kind: "create_password" }, new_password: chosen }]);
+  });
+
+  test("a member without a password is not offered to make one", async () => {
+    renderAt(PAGE, {
+      ...routes(listing({ methods: [method({})] })),
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+    });
+    await listed();
+    expect(
+      screen.queryByRole("button", { name: "비밀번호 만들기" }),
+    ).toBeNull();
+  });
+
+  test("an account that has a password is not offered another", async () => {
+    renderAt(PAGE, routes());
+    await listed();
+    expect(
+      screen.queryByRole("button", { name: "비밀번호 만들기" }),
+    ).toBeNull();
+  });
+
   test("a wrong password says so, empties the field and leaves nowhere", async () => {
     const { left } = renderAt(PAGE, {
       ...routes(),
@@ -381,7 +424,7 @@ describe("sign-in methods", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("removing the password warns that it cannot be set again", async () => {
+  test("removing the password says who can make a new one", async () => {
     renderAt(PAGE, routes());
     await listed();
     const user = await setupUser();
@@ -390,7 +433,9 @@ describe("sign-in methods", () => {
     expect(dialog.textContent).toContain(
       text["loginMethods.unlinkConsequence.password"],
     );
-    expect(dialog.textContent).toContain("다시 정할 수 없습니다");
+    expect(dialog.textContent).toContain(
+      "새 비밀번호는 워크스페이스 오너만 만들 수 있습니다",
+    );
   });
 
   test.each([
@@ -450,9 +495,9 @@ describe("sign-in methods", () => {
     ],
     [
       apiError(409, "REVISION_CONFLICT", "refused", false, {
-        reason_code: "emergency_admin",
+        reason_code: "emergency_login",
       }),
-      text["loginMethods.reason.emergencyAdmin"],
+      text["loginMethods.reason.emergencyLogin"],
     ],
     [
       apiError(403, "FORBIDDEN", "refused", false, {
@@ -631,6 +676,65 @@ describe("back from the provider", () => {
     );
     expect(history.location.pathname).toBe(PAGE);
     expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
+  });
+
+  describe("with the password it was left to make", () => {
+    const made = {
+      outcome: "reauthenticated",
+      action: { kind: "create_password" },
+    };
+    const LOGIN = "/settings/workspace/login";
+    const leftFrom = (place: string) =>
+      sessionStorage.setItem("ap.passwordCreate", `${place} s1`);
+
+    test("says it was made, on the sign-in methods", async () => {
+      leftFrom("account");
+      const { history } = renderAt(back, {
+        ...routes(),
+        [CALLBACK]: () => json(200, made),
+      });
+      expect(
+        await screen.findByText(text["loginMethods.create.done"]),
+      ).toBeDefined();
+      expect(history.location.pathname).toBe(PAGE);
+      expect(sessionStorage.getItem("ap.passwordCreate")).toBeNull();
+    });
+
+    test.each([
+      ["login_time_stale", text["loginMethods.create.stale"]],
+      ["other_account", text["loginMethods.create.otherAccount"]],
+      ["domain_not_allowed", text["loginMethods.create.domain"]],
+      ["has_password", text["loginMethods.create.exists"]],
+      ["unheard_of", text["loginMethods.create.failed"]],
+    ])("says why none was made (%s)", async (reason_code, said) => {
+      leftFrom("account");
+      const { history } = renderAt(back, {
+        ...routes(listing({ methods: [method({})] })),
+        [CALLBACK]: () =>
+          apiError(403, "FORBIDDEN", "refused", false, { reason_code }),
+      });
+      expect((await screen.findByRole("alert")).textContent).toContain(said);
+      expect(history.location.pathname).toBe(PAGE);
+    });
+
+    test("goes back to where it was asked for, made or given up", async () => {
+      leftFrom("login-settings");
+      const one = renderAt(back, {
+        ...routes(),
+        [CALLBACK]: () => json(200, made),
+      });
+      await waitFor(() => expect(one.history.location.pathname).toBe(LOGIN));
+      cleanup();
+      leftFrom("login-settings");
+      const two = renderAt(`${RETURN}?error=access_denied&state=s1`, routes());
+      await waitFor(() => expect(two.history.location.pathname).toBe(LOGIN));
+      expect(two.history.location.state).toMatchObject({
+        passwordCreated: { refused: "loginMethods.create.cancelled" },
+      });
+      expect(two.api.calls.filter((call) => call.method === "POST")).toEqual(
+        [],
+      );
+    });
   });
 
   test("a flow this tab did not start to link stays a sign-in", async () => {

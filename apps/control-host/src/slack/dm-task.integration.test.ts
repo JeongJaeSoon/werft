@@ -224,13 +224,13 @@ async function agentInSlack(
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "admin" });
+    .values({ workspaceId, userId: ownerId, role: "owner" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },
@@ -250,13 +250,14 @@ async function agentInSlack(
   await db
     .insert(schema.memberTeams)
     .values({ id: managingTeamId, workspaceId, name: "notes" });
-  // An agent's managing team keeps an active member: the owner, who
+  // An agent's managing team keeps an active manager: the owner, who
   // administers it anyway.
   await db.insert(schema.memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
     teamId: managingTeamId,
     userId: owner.actor?.userId ?? "",
+    role: "manager",
   });
   const created = await agentsService.createAgent(owner, {
     slug: "notes",
@@ -540,6 +541,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
           await refreshed;
           return tasks.spawn(turnId);
         },
+        spawnWeb: (turnId) => tasks.spawnWeb(turnId),
         route: (turnId) => tasks.route(turnId),
       },
       limit: 10,

@@ -38,6 +38,7 @@ Compose 設置では API（既定 3000）と PostgreSQL（既定 5432）はホ�
 - **アクセス制限と TLS**: VPN 帯域や IP allowlist からだけ接続できるようにし（同じサーバーから試験リクエストを送るなら loopback も加えます）、TLS は proxy で終端します。
 - **`Host` ヘッダーの維持**: ブラウザが送った `Host` をポートも含めてそのまま upstream へ渡します。API は状態を変更するブラウザ要求で `Origin` の host と `Host` が異なると拒否するため、書き換えるとコンソールでの変更が失敗します。
 - **SSE 設定**: イベントストリームは接続を長く維持するため、`proxy_buffering` とリクエスト buffering を無効にし、read・send timeout を 1 時間以上に延ばします。
+- **本文の大きさ**: コンソールでメッセージに付けるファイルは一つ 64MB までです。コンソール入口がその大きさの本文を受け取れるようにします。nginx の既定値は 1MB なので、`client_max_body_size` を増やさないと、それより大きいファイルを付けられません。
 
 ### 公開入口: Slack の経路だけを開く [#공개-입구-slack-경로만-열기]
 
@@ -92,6 +93,7 @@ server {
         proxy_set_header Host $http_host;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
+        client_max_body_size 65m;
         proxy_buffering off;
         proxy_request_buffering off;
         proxy_read_timeout 1h;

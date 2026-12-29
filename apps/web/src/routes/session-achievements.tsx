@@ -8,7 +8,7 @@ import type {
   SessionAchievement,
   SessionDetail,
 } from "@werft-ai/contracts";
-import { administeredAgentsQuery, queryKeysOf } from "@werft-ai/core";
+import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -28,7 +28,7 @@ import {
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
-import { ADMINISTERED_LIST_LIMIT } from "../components/agent-admins.tsx";
+import { useAgentsAllowing } from "../components/assigned-agents.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SECTION_BODY } from "../components/section-body.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -87,20 +87,9 @@ export function useSessionAchievements(session: SessionDetail) {
  * managers on its achievements. The server decides; this only hides buttons.
  */
 function useReviewable(): (agentId: string | null) => boolean {
-  const { client } = useWerft();
-  const everywhere = useHasPermission("achievement.review");
   const person = useMe()?.principal.kind === "user";
-  const administered = useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: person && !everywhere,
-  });
-  const items = administered.data?.items;
-  return (agentId) =>
-    everywhere ||
-    (agentId !== null &&
-      items !== undefined &&
-      (items.some((agent) => agent.id === agentId) ||
-        items.length >= ADMINISTERED_LIST_LIMIT));
+  const { on, more } = useAgentsAllowing("achievement.review", person);
+  return (agentId) => agentId !== null && (on(agentId) || more);
 }
 
 /**

@@ -10,6 +10,7 @@ import {
 } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { CONVERSATION_DELETION_VALUES } from "../domain/hidden-conversations.ts";
+import { messageFileSchema } from "../domain/message-files.ts";
 import {
   agentIdSchema,
   pageSchema,
@@ -103,6 +104,25 @@ export const DM_NOT_STARTED_REASON_VALUES = [
 ] as const;
 export type DmNotStartedReason = (typeof DM_NOT_STARTED_REASON_VALUES)[number];
 
+/**
+ * Why the work a web message asked for did not start; the message and its
+ * files stay in the DM. `no_right`: its person may not start the agent's
+ * sessions. `budget`: the agent has none left for the month. `stopped`: an
+ * emergency stop is on. `unclear`: the message does not say what to do, and
+ * there is no draft of it to start. `failed`: any other reason.
+ */
+export const DM_TASK_REFUSED_VALUES = [
+  "no_right",
+  "budget",
+  "stopped",
+  "unclear",
+  "failed",
+] as const;
+export type DmTaskRefused = (typeof DM_TASK_REFUSED_VALUES)[number];
+
+/** `open` for its person to start; `accepted`, its session about to open. */
+export const DM_TASK_DRAFT_STATE_VALUES = ["open", "accepted"] as const;
+
 /** Characters of a web message's first line a topic's preview keeps. */
 export const DM_TOPIC_PREVIEW_CHARS = 200;
 
@@ -147,6 +167,26 @@ export const dmTurnSchema = z
      * older server.
      */
     channels_read: answerChannelsReadSchema.nullable().optional(),
+    /**
+     * A `spawn_task` decision that opened no session: why. Absent otherwise,
+     * and from an older server.
+     */
+    task_refused: z.enum(DM_TASK_REFUSED_VALUES).optional(),
+    /**
+     * The draft of the work a `spawn_task` decision's message does not itself
+     * say, until its session opens: nothing starts until its person starts it.
+     * Absent otherwise, and from an older server.
+     */
+    task_draft: z
+      .object({
+        /** Once accepted, the text they accepted. */
+        text: z.string(),
+        /** The repository it works in, by name; null for none. */
+        repository: z.string().nullable(),
+        state: z.enum(DM_TASK_DRAFT_STATE_VALUES),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -171,12 +211,20 @@ export const dmMessageSchema = z
       .object({ reason: z.enum(DM_NOT_STARTED_REASON_VALUES) })
       .strict()
       .nullable(),
+    /**
+     * The files sent with a web message, whose names are the last line of
+     * `body`. Absent when there are none, and from an older server.
+     */
+    files: z.array(messageFileSchema).min(1).optional(),
     /** Its tries, first first. */
     turns: z.array(dmTurnSchema),
   })
   .strict();
 
-/** Some turn of it waits or runs: the web reads it again until none does. */
+/**
+ * Some turn of it waits or runs, or decided on a session not opened yet: the
+ * web reads it again until none does.
+ */
 const openSchema = z.boolean();
 
 /**

@@ -69,8 +69,8 @@ let client: PGlite;
 let agentId: string;
 let app: ReturnType<typeof createApiApp>;
 const sessions = fakeWebSessions(ws);
-const ownerCookie = sessions.cookieFor("admin", { userId: owner });
-const adminCookie = sessions.cookieFor("admin", { userId: otherAdmin });
+const ownerCookie = sessions.cookieFor("owner", { userId: owner });
+const adminCookie = sessions.cookieFor("owner", { userId: otherAdmin });
 const logs = new MemoryLogSink();
 const postTs = (index: number) => `${1765083600 + index}.000100`;
 
@@ -132,7 +132,7 @@ beforeAll(async () => {
       [id, `${id}@example.invalid`],
     );
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [ws, id],
     );
   }

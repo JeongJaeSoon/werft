@@ -3,7 +3,7 @@ title: "Instructions and description"
 description: Write an agent's role and tone in its agent instructions, a repository's working rules in AGENTS.md, and save changes to the card.
 ---
 
-What you tell an agent goes in two places. Who the agent is and what it takes on go in the **Agent instructions** (`agents_md`) in the console. The rules for working in a repository go in that repository's `AGENTS.md` or `CLAUDE.md`.
+Who the agent is and what it takes on go in the **Agent instructions** (`agents_md`) in the console. An agent that works without a repository needs nothing else. If the agent works in a repository, the rules for that repository go in its `AGENTS.md` or `CLAUDE.md`.
 
 | What you change | When it applies | Does the model read it? |
 | --- | --- | --- |
@@ -12,25 +12,30 @@ What you tell an agent goes in two places. Who the agent is and what it takes on
 | The repository's `AGENTS.md` or `CLAUDE.md` | On commit, for new sessions. No need to save the settings | Yes |
 | Name and description | At once | No |
 
-## Write how to work in the repository file
+## Start with the agent instructions
 
-Put what differs by repository, such as build, test and coding rules, in `AGENTS.md` (or `CLAUDE.md` if there is none) at the root of the repository, and commit it. Every agent that works in the repository reads the same file. A session without a repository reads only the agent instructions.
+Fill in **Agent instructions** when you create the agent, or [edit them in the console](#edit-the-agents-instructions-in-the-console) later. Every session and conversation reads them.
+
+Werft does not make up a role or a personality for the agent. State what it takes on in one line, and write what it may and may not do with concrete verbs and reasons. Leave out inflated titles such as "a top expert with 30 years of experience".
+
+```text
+Sort customer inquiries.
+For each one, note its type and how urgent it is, and draft a reply.
+Do not promise refunds, because the person in charge decides them.
+If the order number is missing, ask for it instead of guessing.
+```
+
+## If the agent uses a repository, put its rules in the repository file
+
+Skip this section if the agent does not use a repository.
+
+Put what differs by repository, such as build, test and coding rules, in `AGENTS.md` (or `CLAUDE.md` if there is none) at the root of the repository, and commit it. Every agent that works in the repository reads the same file.
 
 A new session reads the whole committed file when it starts. A file over 256 KiB is not handed over in part: the session does not start. A session restored from a checkpoint reads the file again from the last commit of its session branch, and uses the checkpoint's copy if that fails.
 
 The file goes to the model on every run, so a longer one costs more. If the file read when you save the settings is over 40,000 characters or has lines that look like a secret, the change history shows a warning. The secret warning gives only the file name and line numbers. A warning blocks neither the save nor sessions. Take secrets out of the file and put them in the connection settings.
 
-When the agent judges whether to join a Slack channel conversation, it does not read the repository. It uses the first 4 KB of the file, as written, that was read when the settings were saved. To bring a changed file into these judgments, change the agent's settings and save. Saving without a change does not read the file again.
-
-### How to write it
-
-Werft does not make up a role or a personality for the agent. State what it takes on in one line, and write what it may and may not do with concrete verbs and reasons. Leave out inflated titles such as "a top expert with 30 years of experience".
-
-```text
-Analyze payment incidents.
-Read logs and summarize the cause.
-Do not change code, because the owning team reviews every change.
-```
+When the agent judges whether to join a Slack channel conversation, it reads the agent instructions first, then the start of the repository file, as written, in the room that is left, 4 KB in all. It does not read the repository again for this. It uses the file that was read when the settings were saved. To bring a changed file into these judgments, change the agent's settings and save. Saving without a change does not read the file again.
 
 ## Card fields
 

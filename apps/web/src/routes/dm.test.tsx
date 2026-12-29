@@ -30,12 +30,14 @@ import {
   json,
   KEY_SERVICE_SAID,
   keyServiceError,
+  keys,
   me,
   memberMe,
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
+import { DM_REFETCH_MS } from "./dm-state.ts";
 
 const { act, cleanup, renderAt, screen, waitFor, within, fireEvent } =
   await appHarness();
@@ -335,6 +337,105 @@ describe("웹 DM 화면", () => {
     expect(
       api.calls.filter((call) => call.path.endsWith("/dm/messages")),
     ).toHaveLength(2);
+  });
+
+  test("a message's files stand with it; the work it opened tells when it is over and what it made, and work not opened says why", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const topic = crypto.randomUUID();
+    const opened = workSession("매출 정리", "running");
+    let status: "running" | "idle" = "running";
+    const spawned = (over: Partial<DmTurn> = {}) => [
+      turn({ decision: "spawn_task", answer: null, ...over }),
+    ];
+    const files = [{ id: "f1", name: "매출.csv", bytes: 2048 }];
+    const { services } = renderAt(`/dm/${reviewer.id}`, {
+      ...dmServer({ agents: [reviewer] }),
+      [`GET /v1/agents/${reviewer.id}/dm/messages`]: () =>
+        json(
+          200,
+          conversation([
+            inTopic(topic, {
+              body: "정리해 주세요\n\n📎 매출.csv",
+              files,
+              turns: spawned(),
+              session_ids: [opened.id],
+            }),
+            inTopic(topic, {
+              body: "📎 매출.csv",
+              files,
+              turns: spawned({ task_refused: "budget" }),
+            }),
+          ]),
+        ),
+      [`GET /v1/sessions/${opened.id}`]: () =>
+        json(200, workSessionDetail({ ...opened, status })),
+      [`GET /v1/sessions/${opened.id}/turns`]: () =>
+        json(200, {
+          items: [
+            {
+              turn_id: "1",
+              session_id: opened.id,
+              status: "completed",
+              message: "정리해 주세요",
+              channel: "web",
+              created_by: null,
+              slack_permalink: null,
+              terminal_reason: null,
+              checkpoint_revision: null,
+              created_at: AT,
+              started_at: AT,
+              ended_at: LATER,
+              sent_files: [
+                { id: "h1", path: "out/a.pdf", bytes: 1, state: "ready" },
+                { id: "h2", path: "b.xlsx", bytes: null, state: "preparing" },
+                { id: "h3", path: "c.zip", bytes: null, state: "missing" },
+              ],
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const messages = await pane("글");
+    const card = await waitFor(() => {
+      const found = messages.querySelector("[data-slot=dm-session]");
+      if (!found?.textContent?.includes("진행 중")) throw new Error("not yet");
+      return found;
+    });
+    expect(card.textContent).not.toContain("만든 파일");
+    expect(messages.textContent).not.toContain("📎");
+    const attached = within(messages).getAllByRole("list", {
+      name: "붙인 파일",
+    });
+    expect(attached.map((list) => list.textContent)).toEqual([
+      expect.stringContaining("매출.csv"),
+      expect.stringContaining("매출.csv"),
+    ]);
+    expect(
+      [
+        ...messages.querySelectorAll("[data-outcome=taskRefused][data-failed]"),
+      ].map((line) => line.textContent),
+    ).toEqual([dmKo["dm.taskRefused.budget"]]);
+
+    // Read again by itself until the work is over.
+    const pace = () => {
+      const query = services.queryClient
+        .getQueryCache()
+        .find({ queryKey: keys.session(opened.id) });
+      const interval = query?.observers[0]?.options.refetchInterval;
+      if (typeof interval !== "function" || query === undefined) {
+        throw new Error("the session has no pace");
+      }
+      return interval(query as never);
+    };
+    expect(pace()).toBe(DM_REFETCH_MS);
+    status = "idle";
+    await services.queryClient.refetchQueries({
+      queryKey: keys.session(opened.id),
+      exact: true,
+    });
+    await waitFor(() => expect(card.textContent).toContain("만든 파일 2개"));
+    expect(card.textContent).not.toContain("진행 중");
+    expect(pace()).toBe(false);
   });
 
   test("a conversation with no message says so, and one that cannot be read offers a retry", async () => {
@@ -1911,6 +2012,137 @@ describe("웹 DM 입력창", () => {
     absent(within(messages).queryByRole("textbox"));
   });
 
+  describe("할 일의 초안", () => {
+    const TEXT = "주문 자료를 만든다\n\n자료가 있다";
+
+    /** A conversation whose last message waits for its draft to be started. */
+    async function drafted(answer: () => Response) {
+      const reviewer = agent("리뷰 도우미", true);
+      const spawn = turn({ decision: "spawn_task", answer: null });
+      const asked = inTopic(crypto.randomUUID(), {
+        body: "그럼 그대로 진행해 줘",
+      });
+      let started: string | null = null;
+      const start = `/v1/agents/${reviewer.id}/dm/task-drafts/${spawn.id}/start`;
+      const { api } = renderAt(`/dm/${reviewer.id}`, {
+        ...dmServer({ agents: [reviewer] }),
+        [`GET /v1/agents/${reviewer.id}/dm/messages`]: () =>
+          json(
+            200,
+            conversation([
+              {
+                ...asked,
+                turns: [
+                  {
+                    ...spawn,
+                    task_draft: {
+                      text: started ?? TEXT,
+                      repository: "acme/shop",
+                      state: started === null ? "open" : "accepted",
+                    },
+                  },
+                ],
+              },
+            ]),
+          ),
+        [`POST ${start}`]: () => {
+          const response = answer();
+          if (response.ok) started = sent().at(-1)?.text ?? null;
+          return response;
+        },
+      });
+      const sent = () =>
+        api.calls
+          .filter(({ path }) => path === start)
+          .map(({ body }) => body as { draft: string; text: string });
+      const messages = await pane("글");
+      const card = await waitFor(() => {
+        const found = messages.querySelector("[data-slot=dm-task-draft]");
+        if (found === null) throw new Error("no draft yet");
+        return found as HTMLElement;
+      });
+      const press = (key: "dm.draft.start" | "dm.draft.edit") =>
+        fireEvent.click(within(card).getByRole("button", { name: dmKo[key] }));
+      return { card, press, sent };
+    }
+    const accepted = () => json(202, { state: "accepted" });
+
+    test("본 글을 다시 치지 않고 시작하면, 본 글이 그대로 간다", async () => {
+      const { card, press, sent } = await drafted(accepted);
+      expect(card.textContent).toContain(dmKo["dm.draft.title"]);
+      expect(card.textContent).toContain(TEXT);
+      expect(card.textContent).toContain("acme/shop");
+      expect(sent()).toEqual([]);
+      press("dm.draft.start");
+      await within(card).findByText(dmKo["dm.draft.starting"]);
+      expect(sent()).toEqual([{ draft: TEXT, text: TEXT }]);
+      absent(within(card).queryByRole("button"));
+    });
+
+    test("고친 글은 고친 대로 가고, 비우면 시작할 수 없다", async () => {
+      const { card, press, sent } = await drafted(accepted);
+      press("dm.draft.edit");
+      const field = within(card).getByRole("textbox", {
+        name: dmKo["dm.draft.text"],
+      }) as HTMLTextAreaElement;
+      expect(field.value).toBe(TEXT);
+      const start = within(card).getByRole("button", {
+        name: dmKo["dm.draft.start"],
+      }) as HTMLButtonElement;
+      fireEvent.change(field, { target: { value: "  " } });
+      expect(start.disabled).toBe(true);
+      const mine = "배송 자료를 만든다 \n";
+      fireEvent.change(field, { target: { value: mine } });
+      press("dm.draft.start");
+      await within(card).findByText(dmKo["dm.draft.starting"]);
+      expect(sent()).toEqual([{ draft: TEXT, text: mine }]);
+      expect(card.textContent).toContain(mine);
+    });
+
+    test("그사이 바뀌었으면 시작하지 않았다고 말하고, 고친 글은 남는다", async () => {
+      const { card, press } = await drafted(() =>
+        apiError(409, "REVISION_CONFLICT", "changed", false, {
+          reason_code: "task_draft_changed",
+        }),
+      );
+      press("dm.draft.edit");
+      const field = within(card).getByRole("textbox") as HTMLTextAreaElement;
+      fireEvent.change(field, { target: { value: "고친 글" } });
+      press("dm.draft.start");
+      expect((await refusalNote()).textContent).toBe(dmKo["dm.draft.changed"]);
+      expect(
+        (within(card).getByRole("textbox") as HTMLTextAreaElement).value,
+      ).toBe("고친 글");
+    });
+
+    test("초안을 보일 수 없으면 한 문장으로 적어 달라고 하고, 실패로 보이지 않는다", async () => {
+      const reviewer = agent("리뷰 도우미", true);
+      renderAt(`/dm/${reviewer.id}`, {
+        ...dmServer({ agents: [reviewer] }),
+        [`GET /v1/agents/${reviewer.id}/dm/messages`]: () =>
+          json(
+            200,
+            conversation([
+              inTopic(crypto.randomUUID(), {
+                turns: [
+                  turn({
+                    decision: "spawn_task",
+                    answer: null,
+                    task_refused: "unclear",
+                  }),
+                ],
+              }),
+            ]),
+          ),
+      });
+      const messages = await pane("글");
+      const line = (
+        await within(messages).findByText(dmKo["dm.taskRefused.unclear"])
+      ).closest("[data-outcome]");
+      expect(line?.hasAttribute("data-failed")).toBe(false);
+    });
+  });
+
   test("거울 다시 보내기가 늦게 거절되면 그 사이 누른 것이 아니라 [다시 보내기] 곁에서 말한다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();
@@ -2601,7 +2833,7 @@ describe("웹 DM 입력창", () => {
   test("월 예산이 0인 에이전트의 주제는 보내기 전에 까닭을 보이고 입력창을 닫는다", async () => {
     const reviewer = {
       ...agent("리뷰 도우미", true),
-      awaiting_budget: { admins: ["정서윤", "박민수"], more_admins: 2 },
+      awaiting_budget: { owners: ["정서윤", "박민수"], more_owners: 2 },
     };
     const id = crypto.randomUUID();
     const { api } = renderAt(
@@ -2643,7 +2875,7 @@ describe("웹 DM 입력창", () => {
           items: [
             {
               ...reviewer,
-              awaiting_budget: zero ? { admins: [], more_admins: 0 } : null,
+              awaiting_budget: zero ? { owners: [], more_owners: 0 } : null,
             },
           ],
           next_cursor: null,

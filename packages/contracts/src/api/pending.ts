@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apiName } from "../domain/api-name.ts";
 import {
   ENDING_ASKED_AS_VALUES,
   ENDING_CAUSE_VALUES,
@@ -19,6 +20,7 @@ import {
   TOOL_DETAIL_NAMES,
   TOOL_VERB_VALUES,
 } from "../shared/present-action.ts";
+import { mcpConfirmViewSchema } from "./mcp-confirm.ts";
 
 export const pendingQuestionOptionSchema = z.object({
   option_id: z.string().min(1),
@@ -66,7 +68,7 @@ const pendingRequestBase = {
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
   closed_reason: z
     .enum([
@@ -141,6 +143,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
       description:
         "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call.",
     }),
+    confirm: mcpConfirmViewSchema.optional().meta({
+      description:
+        "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+    }),
     session_allow: z.array(rememberRuleSchema).min(1).optional().meta({
       description:
         'What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.',
@@ -187,12 +193,16 @@ export const settledRequestSchema = z.object({
     )
     .optional()
     .meta({ description: "Only for `answered`: what was picked." }),
+  choice: z.string().optional().meta({
+    description:
+      "Only for `allowed`, of a request with `confirm`: the `value` of the option chosen.",
+  }),
 });
 export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
   answerable: z.boolean().meta({
     description:
-      "Whether this caller answers for the session as a whole: its creator, its agent's managers and the workspace's owners do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
+      "Whether this caller answers for the session as a whole: its creator, its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
   }),
   cancelled: z.array(pendingRequestSchema).optional().meta({
     description:
@@ -252,7 +262,7 @@ export const endingNoticeItemSchema = z.object({
   session: z.object({ title: z.string().nullable() }).nullable(),
   // Null for an agent GET /v1/sessions does not name to the caller.
   agent_name: z.string().nullable(),
-  asked_as: z.enum(ENDING_ASKED_AS_VALUES),
+  asked_as: z.enum(ENDING_ASKED_AS_VALUES.map((stored) => apiName(stored))),
   // Only `closed` ended the session (ENDING_CAUSE_VALUES).
   cause: z.enum(ENDING_CAUSE_VALUES),
   ended_at: timestampSchema,

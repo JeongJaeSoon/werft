@@ -1,7 +1,10 @@
 import {
+  addEventText,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
+  continuesText,
   EGRESS_TURN_STOPPED_REASON,
+  eventText,
   eventToolCall,
   eventToolResult,
   githubActionFailureOf,
@@ -54,7 +57,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { AgentFace, Markdown, turnSummaryText } from "../components/index.ts";
+import {
+  AgentFace,
+  HandedFileCards,
+  Markdown,
+  turnSummaryText,
+} from "../components/index.ts";
 import type {
   EventStreamRest,
   EventStreamState,
@@ -105,6 +113,49 @@ const PERSON_STOPPED: ReadonlySet<string | null> = new Set([
   "aborted_tools",
   EGRESS_TURN_STOPPED_REASON,
 ]);
+
+/**
+ * The frames with a long answer's parts as one, under its first frame. A part
+ * whose start the window has dropped stays as it is.
+ */
+function wholeAnswers(frames: readonly SessionEventFrame[]) {
+  const whole: SessionEventFrame[] = [];
+  const seen = new Set<string>();
+  // The last answer: a part goes on from no other, whatever the server wrote
+  // between the two.
+  let last = -1;
+  for (const frame of frames) {
+    // A resumed stream may deliver a frame twice.
+    if (seen.has(frame.id)) continue;
+    seen.add(frame.id);
+    const { payload } = frame;
+    const before = whole[last];
+    if (
+      payload.event === "assistant" &&
+      before?.payload.event === "assistant" &&
+      before.turnId === frame.turnId &&
+      before.attemptId === frame.attemptId &&
+      continuesText(payload.data)
+    ) {
+      const texts = [eventText(before.payload.data) ?? ""];
+      addEventText(texts, payload.data);
+      whole[last] = {
+        ...before,
+        ...(frame.sourceDeletedAt === undefined
+          ? {}
+          : { sourceDeletedAt: frame.sourceDeletedAt }),
+        payload: {
+          event: "assistant",
+          data: { ...before.payload.data, text: texts.join("") },
+        },
+      };
+      continue;
+    }
+    if (payload.event === "assistant") last = whole.length;
+    whole.push(frame);
+  }
+  return whole;
+}
 
 /** When the stream last said the session stopped or failed, else its last event. */
 export function sessionEndedAt(
@@ -241,6 +292,13 @@ export type ChatItem =
       readonly at: string;
       readonly files: NonNullable<TurnSummary["unsent_files"]>;
     }
+  | {
+      /** Under an answer that came with files to download (`sent_files`). */
+      readonly kind: "handedFiles";
+      readonly id: string;
+      readonly at: string;
+      readonly files: NonNullable<TurnSummary["sent_files"]>;
+    }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
       readonly kind: "reminded";
@@ -264,7 +322,7 @@ export type ChatItem =
  * whatever text an event streamed before the turn was read so.
  */
 export function chatItems(
-  events: readonly SessionEventFrame[],
+  frames: readonly SessionEventFrame[],
   turns: readonly TurnSummary[] | undefined,
   formatMessage: Parameters<typeof turnSummaryText>[1],
   /** Lines no event carries, such as refused destinations, put in by time. */
@@ -275,6 +333,7 @@ export function chatItems(
   /** The session has ended: no wakeup still set will fire. */
   ended = false,
 ): ChatItem[] {
+  const events = wholeAnswers(frames);
   // A frame marked withheld withholds its whole turn, its instruction and
   // the frames streamed before the delete too, whatever turns were read.
   const withheldAt = new Map<string, string>([
@@ -327,8 +386,11 @@ export function chatItems(
     (turns ?? []).flatMap((turn) => turn.slack_late_answers ?? []),
   );
   // Taken by the first result of its turn, the answer they go under.
-  const unsentFiles = new Map(
-    (turns ?? []).map((turn) => [turn.turn_id, turn.unsent_files]),
+  const answerFiles = new Map(
+    (turns ?? []).map((turn) => [
+      turn.turn_id,
+      { handed: turn.sent_files, unsent: turn.unsent_files },
+    ]),
   );
   const heldReplies = new Set<string>();
   const personStopped = new Set(
@@ -343,7 +405,6 @@ export function chatItems(
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
   const lastReplies = new Map<string, number>();
-  const seen = new Set<string>();
   const stepsBack = new Set<string>();
   // By attempt: the line of its newest wakeup still set, and whether its
   // next reply is the one a wakeup woke for.
@@ -356,9 +417,6 @@ export function chatItems(
   };
   let lastAt: string | undefined;
   for (const frame of events) {
-    // A resumed stream may deliver a frame twice.
-    if (seen.has(frame.id)) continue;
-    seen.add(frame.id);
     const { payload } = frame;
     lastAt = frame.occurredAt;
     // One attempt runs at a time: another's frame means the earlier ended,
@@ -615,12 +673,22 @@ export function chatItems(
       continue;
     }
     if (payload.event === "result" && frame.turnId !== null && !withheld) {
-      const files = unsentFiles.get(frame.turnId);
-      unsentFiles.delete(frame.turnId);
-      if (files !== undefined) {
-        const id = `unsent:${frame.id}`;
-        items.push({ kind: "unsentFiles", id, at: frame.occurredAt, files });
-      }
+      const files = answerFiles.get(frame.turnId);
+      answerFiles.delete(frame.turnId);
+      if (files?.handed !== undefined)
+        items.push({
+          kind: "handedFiles",
+          id: `handed:${frame.id}`,
+          at: frame.occurredAt,
+          files: files.handed,
+        });
+      if (files?.unsent !== undefined)
+        items.push({
+          kind: "unsentFiles",
+          id: `unsent:${frame.id}`,
+          at: frame.occurredAt,
+          files: files.unsent,
+        });
       continue;
     }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;
@@ -764,6 +832,8 @@ export function destinationOf(denial: {
 }
 
 export interface SessionChatProps {
+  /** Where its files are downloaded from; without it none are. */
+  readonly sessionId?: string | undefined;
   readonly events: readonly SessionEventFrame[];
   readonly state: EventStreamState;
   readonly turns?: readonly TurnSummary[] | undefined;
@@ -982,7 +1052,7 @@ function RemindedLine({
 /** What the agent did, drawn from where its words start. */
 const BESIDE_WORDS: ReadonlySet<string> = new Set<
   ReturnType<typeof withRestarts>[number]["kind"]
->(["tools", "unsentFiles", "reminded", "settled"]);
+>(["tools", "handedFiles", "unsentFiles", "reminded", "settled"]);
 
 /** One line drawn, as `chatLooks` has to know it. */
 function spokenLine(
@@ -1013,6 +1083,8 @@ function spokenLine(
       own: isOwn(item.turn, reader),
       at: item.at,
     };
+  if (item.kind === "handedFiles")
+    return { id, speaker: "agent", words: false, at: item.at };
   if (item.kind === "reply" && !isTurnFailure(item))
     return { id, speaker: "agent", words: true, at: item.at };
   if (item.kind === "exchanged")
@@ -1040,6 +1112,7 @@ const isTurnFailure = (item: Extract<ChatItem, { kind: "reply" }>): boolean =>
 
 /** The session's conversation: the reader on the right, everybody else on the left. */
 export function SessionChat({
+  sessionId,
   events,
   state,
   turns,
@@ -1275,6 +1348,8 @@ export function SessionChat({
               <Text variant="meta" className="text-center">
                 {t("session.record.lateForSlack")}
               </Text>
+            ) : item.kind === "handedFiles" ? (
+              <HandedFileCards files={item.files} sessionId={sessionId} />
             ) : item.kind === "unsentFiles" ? (
               <UnsentFiles files={item.files} />
             ) : item.kind === "reminded" ? (
@@ -1285,6 +1360,7 @@ export function SessionChat({
               <ReminderLine item={item} onTurnOff={onTurnOff} />
             ) : item.kind === "user" ? (
               <Instruction
+                sessionId={sessionId}
                 turn={item.turn}
                 opening={opening}
                 routine={routine}

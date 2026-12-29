@@ -2,10 +2,12 @@ import {
   WORKSPACE_MCP_CONNECTION_LAYERS,
   type WorkspaceMcpConnectionLayer,
 } from "@werft-ai/contracts";
+import type { Photo } from "../access-control/ports/profile-store.ts";
 import {
   type OutboundHttp,
   type OutboundRequest,
   type OutboundResponse,
+  type ServiceAccountKey,
   savedToolWords,
   toolListIsWhole,
   type WorkspaceMcpConnectionAuthKind,
@@ -29,9 +31,14 @@ type Answer = {
   json?: unknown;
   text?: string;
   headers?: Record<string, string>;
+  bytes?: Uint8Array;
 };
 
 export type FakeRemoteOptions = {
+  /** The icons `serverInfo` names now. */
+  icons?: () => unknown[];
+  /** What the server's own `/icon.png` answers. */
+  iconFile?: () => Answer;
   /** False: the server asks for no OAuth and takes the static tokens in `accepted`. */
   oauth?: boolean;
   resource?: Record<string, unknown>;
@@ -53,11 +60,18 @@ export type FakeRemoteOptions = {
   anonymous?: boolean;
 };
 
-function answer({ status, json, text, headers }: Answer): OutboundResponse {
+function answer({
+  status,
+  json,
+  text,
+  headers,
+  bytes,
+}: Answer): OutboundResponse {
   const body = json === undefined ? (text ?? "") : JSON.stringify(json);
   return {
     status,
     text: body,
+    ...(bytes === undefined ? {} : { bytes }),
     headers: new Headers({
       ...(json === undefined ? {} : { "Content-Type": "application/json" }),
       ...headers,
@@ -141,7 +155,10 @@ export function fakeRemote(options: FakeRemoteOptions = {}) {
         {
           protocolVersion: "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: "fake" },
+          serverInfo: {
+            name: "fake",
+            ...(options.icons === undefined ? {} : { icons: options.icons() }),
+          },
         },
         { "Mcp-Session-Id": "fake-session" },
       );
@@ -173,6 +190,8 @@ export function fakeRemote(options: FakeRemoteOptions = {}) {
 
   const routes: Record<string, (request: OutboundRequest) => Answer> = {
     [`POST ${FAKE_MCP_URL}`]: mcp,
+    [`GET ${new URL("/icon.png", FAKE_MCP_URL).href}`]:
+      options.iconFile ?? (() => ({ status: 404, text: "" })),
     [`GET ${RESOURCE_METADATA}`]: () =>
       oauth
         ? {
@@ -250,6 +269,7 @@ const NO_CONNECTION: WorkspaceMcpServerRecord["connection"] = {
   grantedScope: null,
   refreshFailedAt: null,
   toolList: null,
+  account: null,
 };
 
 /**
@@ -262,6 +282,8 @@ export function memoryWorkspaceMcpStore(
 ) {
   const rows = new Map<string, Stored>();
   const inactive = new Set<string>();
+  const icons = new Map<string, Photo>();
+  const serviceKeys = new Map<string, ServiceAccountKey>();
   const personOf = (userId: string): WorkspaceMcpPerson => ({
     userId,
     displayName: people[userId] ?? userId,
@@ -392,6 +414,7 @@ export function memoryWorkspaceMcpStore(
                 },
           bearerLast4: null,
           hasClientSecret: false,
+          iconVersion: null,
         },
         accepted: input.acceptedAuthKinds
           ? [...input.acceptedAuthKinds].sort()
@@ -521,8 +544,42 @@ export function memoryWorkspaceMcpStore(
         connectedAt: input.now,
         accessExpiresAt: input.tokens.expiresAt,
         grantedScope: input.tokens.scope,
+        account: input.email ? { email: input.email, service: false } : null,
       };
       return { outcome: "connected", record: copy(stored) };
+    },
+    async setServiceAccount(input) {
+      workspaceOnly(input.subject);
+      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      const revocation = revocationOf(stored);
+      dropConnection(stored, true);
+      stored.access = input.tokens.accessToken;
+      serviceKeys.set(input.serverId, input.key);
+      stored.record.connection = {
+        ...stored.record.connection,
+        state: "active",
+        connectedBy: personOf(input.actorUserId),
+        connectedAt: now(),
+        accessExpiresAt: input.tokens.expiresAt,
+        grantedScope: input.tokens.scope,
+        account: { email: input.key.email, service: true },
+      };
+      return { outcome: "saved", record: copy(stored), revocation };
+    },
+    async saveIcon(workspaceId, serverId, icon) {
+      const stored = held(workspaceId, serverId);
+      if (!stored) return;
+      if (icon === null) icons.delete(serverId);
+      else icons.set(serverId, icon);
+      stored.record.iconVersion =
+        icon === null ? null : `v${icon.bytes.length}`;
+    },
+    async readIcon(workspaceId, serverId) {
+      const version = held(workspaceId, serverId)?.record.iconVersion;
+      const icon = icons.get(serverId);
+      return icon && version ? { ...icon, version } : null;
     },
     async disconnect(input) {
       workspaceOnly(input.subject);
@@ -582,6 +639,9 @@ export function memoryWorkspaceMcpStore(
         refreshToken: stored.refresh,
         accessToken: stored.access,
         clientSecret: stored.clientSecret,
+        serviceAccountKey: stored.record.connection.account?.service
+          ? (serviceKeys.get(serverId) ?? null)
+          : null,
       });
       const connection = stored.record.connection;
       switch (decision.kind) {

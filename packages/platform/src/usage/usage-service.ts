@@ -531,7 +531,7 @@ export function createUsageService(deps: {
             period: { since: query.since, until: summary.until },
           }),
         ),
-        admin_zeroed: adminZeroedFigures(
+        unbilled: adminZeroedFigures(
           await reader.adminZeroedUsage({
             filter,
             period: { since: query.since, until: summary.until },
@@ -627,6 +627,7 @@ export function createUsageService(deps: {
         },
         refreshed_at: outcomes.readAt.toISOString(),
         ...figures(outcomes),
+        pull_requests_ever: outcomes.pullRequestsEver,
         ...(query.group_by === "agent"
           ? {
               groups: outcomes.groups.map((group) => ({
@@ -899,7 +900,7 @@ export function createUsageService(deps: {
     },
 
     // Each person's own conversation calls, the workspace's or one agent's:
-    // for the workspace's managers alone, never an agent's managers. Another
+    // for the workspace's owners alone, never an agent's managers. Another
     // workspace's agent is not found, whoever asks.
     async getUsagePeople(
       actor: Caller,
@@ -1175,7 +1176,7 @@ export function createUsageService(deps: {
         token_count: usage.providerTokens,
         token_limit: limits.sessionTokenLimit,
         unknown_price: unknownPriceFigures(unknownPrice),
-        admin_zeroed: adminZeroedFigures(
+        unbilled: adminZeroedFigures(
           await reader.adminZeroedUsage({ sessionId }),
         ),
         // The predicate dispatch stops at, so this and the gate agree.

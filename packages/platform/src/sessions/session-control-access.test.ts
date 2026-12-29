@@ -38,7 +38,7 @@ test("only a share to view reads as view-only, whoever may still stop the sessio
     controllable: true,
     view_only: true,
   });
-  for (const other of ["role", "restricted_by_admin", "error"] as const) {
+  for (const other of ["role", "restricted_by_policy", "error"] as const) {
     expect(await access(other, "ok")).toEqual({
       controllable: false,
       view_only: false,

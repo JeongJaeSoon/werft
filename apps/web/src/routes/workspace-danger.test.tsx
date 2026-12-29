@@ -24,7 +24,7 @@ const PROVIDER = crypto.randomUUID();
 const FLOW_KEY = "ap.primaryOwnerTransfer";
 
 const signedIn = (stopped: boolean, owner = false): AuthMeResponse => {
-  const body = me(undefined, "admin");
+  const body = me(undefined, "owner");
   return {
     ...body,
     user: body.user && { ...body.user, primary_owner: owner },
@@ -125,7 +125,7 @@ describe("모든 에이전트 긴급 정지", () => {
 describe("프라이머리 오너 넘기기", () => {
   const person = (
     name: string,
-    role: "admin" | "member",
+    role: "owner" | "member",
     disabled_at: string | null = null,
   ) => ({
     user_id: crypto.randomUUID(),
@@ -135,16 +135,16 @@ describe("프라이머리 오너 넘기기", () => {
     disabled_at,
     created_at: "2026-10-01T00:00:00.000Z",
   });
-  const bora = person("Bora", "admin");
+  const bora = person("Bora", "owner");
   const members = () =>
     json(
       200,
       memberPage({
         items: [
-          { ...person("Me", "admin"), user_id: USER_ID },
+          { ...person("Me", "owner"), user_id: USER_ID },
           bora,
           person("Chan", "member"),
-          person("Dana", "admin", "2026-12-01T00:00:00.000Z"),
+          person("Dana", "owner", "2026-12-01T00:00:00.000Z"),
         ],
         next_cursor: null,
       }),
@@ -272,6 +272,13 @@ describe("프라이머리 오너 넘기기", () => {
           reason_code: "not_eligible",
         }),
       "고른 사람이 이제 활성 오너가 아닙니다. 넘기지 않았습니다. 다른 오너를 고르세요.",
+    ],
+    [
+      () =>
+        apiError(409, "REVISION_CONFLICT", "nothing to sign in with", false, {
+          reason_code: "no_password",
+        }),
+      "비밀번호 로그인이 꺼져 있는 동안에는 비밀번호가 있는 사람에게만 넘길 수 있습니다. 넘기지 않았습니다.",
     ],
   ])(
     "[보안] 거절되면 까닭을 말하고 비밀번호 칸을 비운다 (%#)",

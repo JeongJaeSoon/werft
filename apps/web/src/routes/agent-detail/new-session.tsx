@@ -14,8 +14,13 @@ import {
   sessionsQuery,
   waitingSessionsQuery,
 } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
-import { guidanceFor } from "@werft-ai/react/components";
+import { useAttachments, useWerft } from "@werft-ai/react";
+import {
+  AttachTextarea,
+  filesUnavailable,
+  guidanceFor,
+  useAttaching,
+} from "@werft-ai/react/components";
 import {
   Button,
   buttonVariants,
@@ -39,7 +44,6 @@ import {
   RadioGroupItem,
   RefusalNote,
   Text,
-  Textarea,
 } from "@werft-ai/ui";
 import { SquarePen } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
@@ -54,6 +58,10 @@ import {
 } from "../../components/budget-zero.tsx";
 import { runsModel } from "../../components/connection-options.tsx";
 import { reasonCode } from "../../components/refusal.ts";
+import {
+  audienceLine,
+  type SessionAudience,
+} from "../../components/session-audience.ts";
 import { settingsLine } from "../../components/settings-id.tsx";
 import { errorKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 
@@ -175,11 +183,11 @@ const SETTINGS_REASONS = {
 /** The agent page's button, with why it is withheld written under it. */
 export function NewSessionAction({
   start,
-  audienceLimited,
+  audience,
   toHistory,
 }: {
   readonly start: NewSessionStart;
-  readonly audienceLimited: boolean | undefined;
+  readonly audience: SessionAudience;
   /** The way to where unreadable settings are fixed. */
   readonly toHistory: ReactNode;
 }) {
@@ -188,7 +196,7 @@ export function NewSessionAction({
       data-slot="new-session"
       className="flex min-w-0 flex-col items-start gap-1.5 lg:max-w-80 lg:items-end lg:text-end"
     >
-      <NewSessionButton start={start} audienceLimited={audienceLimited} />
+      <NewSessionButton start={start} audience={audience} />
       {start.line === undefined ? null : (
         <Text variant="sub" className="wrap-anywhere">
           {start.line}
@@ -203,6 +211,7 @@ type CreateBody = {
   agent_id: string;
   message: string;
   share_scope: NewSessionShareScope;
+  file_ids?: string[];
 };
 
 // The order the choice reads in; the record keeps a new value from going
@@ -213,22 +222,20 @@ const SHARE_SCOPES = {
 } as const satisfies Record<NewSessionShareScope, Parameters<Translate>[0]>;
 
 /**
- * Who sees the session about to open, and that the next one starts the same. `workspace` reaches the whole workspace when the
- * agent's managing team is the holding team, or a server before
- * `audience_limited` does not say.
+ * Who sees the session about to open, and that the next one starts the same.
  */
 function ShareScopeChoice({
   value,
   onChange,
   disabled,
-  audienceLimited,
+  audience,
 }: {
   readonly value: NewSessionShareScope;
   readonly onChange: (next: NewSessionShareScope) => void;
   readonly disabled: boolean;
-  readonly audienceLimited: boolean;
+  readonly audience: SessionAudience;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const legendId = useId();
   const hintId = useId();
   const itemId = useId();
@@ -255,13 +262,7 @@ function ShareScopeChoice({
         ))}
       </RadioGroup>
       <FieldDescription id={hintId}>
-        {t(
-          value === "private"
-            ? "agent.newSession.share.privateHint"
-            : audienceLimited
-              ? "agent.newSession.share.teamHint"
-              : "agent.newSession.share.workspaceHint",
-        )}{" "}
+        {audienceLine(t, locale, value, audience)}{" "}
         {t("agent.newSession.share.kept")}
       </FieldDescription>
     </FieldSet>
@@ -341,18 +342,19 @@ export function newSessionRefusal(
 
 export function NewSessionButton({
   start,
-  audienceLimited,
+  audience,
   inBand = false,
 }: {
   readonly start: NewSessionStart;
-  /** The agent's `audience_limited`; absent from a server before it. */
-  readonly audienceLimited: boolean | undefined;
+  /** The agent the session is opened with. */
+  readonly audience: SessionAudience;
   /** Drawn as the way on in a stopped session's band. */
   readonly inBand?: boolean;
 }) {
   const { agentId, reason, line } = start;
   const { t, locale } = useI18n();
-  const { client } = useWerft();
+  const { client, messages } = useWerft();
+  const attaching = useAttaching(useAttachments());
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const fieldId = useId();
@@ -368,7 +370,7 @@ export function NewSessionButton({
       : "workspace";
   const [picked, setPicked] = useState<NewSessionShareScope | null>(null);
   const shareScope = picked ?? remembered;
-  const blank = message.trim() === "";
+  const blank = message.trim() === "" && attaching.now.files.length === 0;
   // The server's limit is UTF-8 bytes, so a character count would not match.
   const tooLong = utf8.encode(message).length > MESSAGE_MAX_BYTES;
   // An answer that never came may still have made the session. Sending the
@@ -405,11 +407,15 @@ export function NewSessionButton({
       if (refusedByServer(error)) unanswered.current = null;
     },
   });
-  const refusal = (error: ApiError) => newSessionRefusal(error, t, locale);
+  const refusal = (error: ApiError) =>
+    filesUnavailable(error)
+      ? messages["attach.lost"]
+      : newSessionRefusal(error, t, locale);
   // A changed choice is another request, under a key of its own.
-  const sameAsUnanswered = () => {
+  const sameAsUnanswered = (files = attaching.ids) => {
     const sent = unanswered.current;
     return sent?.body.message === message &&
+      (sent.body.file_ids ?? []).join() === files.join() &&
       sent.body.share_scope === shareScope
       ? sent
       : null;
@@ -426,25 +432,31 @@ export function NewSessionButton({
       ? line
       : blank
         ? t("agent.newSession.messageRequired")
-        : lengthError;
+        : (lengthError ?? attaching.wait);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (create.isPending || withheld !== undefined) return;
-    const next =
-      sameAsUnanswered() ??
-      (agentId === null
-        ? null
-        : {
-            key: crypto.randomUUID(),
-            body: {
-              agent_id: agentId,
-              message,
-              share_scope: shareScope,
-            },
-          });
-    if (next === null) return;
-    unanswered.current = next;
-    create.mutate(next);
+    if (create.isPending) return;
+    if (withheld !== undefined) {
+      if (withheld === attaching.wait) attaching.say();
+      return;
+    }
+    void attaching
+      .send((ids) => {
+        const next = sameAsUnanswered(ids) ?? {
+          key: crypto.randomUUID(),
+          body: {
+            // `withheld` holds a new request without one back.
+            agent_id: agentId as string,
+            message,
+            share_scope: shareScope,
+            ...(ids.length > 0 ? { file_ids: ids } : {}),
+          },
+        };
+        unanswered.current = next;
+        return create.mutateAsync(next);
+      })
+      // The dialog says why through `create.error`.
+      .catch(() => {});
   };
   return (
     <Dialog
@@ -484,7 +496,8 @@ export function NewSessionButton({
             <FieldLabel htmlFor={fieldId}>
               {t("agent.newSession.message")}
             </FieldLabel>
-            <Textarea
+            <AttachTextarea
+              attaching={attaching}
               id={fieldId}
               rows={5}
               value={message}
@@ -498,7 +511,7 @@ export function NewSessionButton({
             value={shareScope}
             onChange={setPicked}
             disabled={create.isPending}
-            audienceLimited={audienceLimited === true}
+            audience={audience}
           />
           <RefusalNote>{create.error && refusal(create.error)}</RefusalNote>
           <DialogFooter>

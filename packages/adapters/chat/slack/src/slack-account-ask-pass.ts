@@ -7,15 +7,12 @@ import {
 import type {
   AccountAskDue,
   AccountAskPassStore,
-  AccountAskStanding,
   AttachedTurnUnposted,
-  ChannelGuestsReadable,
   ChannelSharingReadable,
   SurfaceOutboxEntry,
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import {
-  type McpAskCardKind,
   mcpAskOffered,
   ownAccountWordAt,
   slackMcpAskCard,
@@ -27,16 +24,6 @@ import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** How long a channel Slack says nothing of is asked about again. */
 const PLACE_UNKNOWN_FOR_MS = 10 * 60_000;
-
-/** The card the need is asked with, for a person who has not chosen here. */
-export const mcpAskCardKind = (
-  now: Pick<AccountAskStanding, "connected" | "guests" | "reviewAll">,
-): McpAskCardKind => {
-  if (!now.connected) return "connect";
-  if (now.guests === "present") return "guest";
-  if (now.reviewAll) return "admin";
-  return now.guests === "unknown" ? "unknown" : "open";
-};
 
 type Said = SlackSaid & { blocks: unknown[] };
 
@@ -51,8 +38,8 @@ const lineOf = (tells: SlackNoticeName, text: string): Said => ({
  * Asks the people whose turns in a channel's thread needed an account of
  * their own, each alone, once the turn's answer is in the thread; and does
  * what they chose where the press that chose it could not. One who chose
- * here before is not asked again: an allowed server goes on in their own
- * session, a declined one gets a line that says so. So does one whose own
+ * here before is not asked again: a server they said to use goes on in their
+ * own session, a declined one gets a line that says so. So does one whose own
  * session ended a turn with nothing posted, or whose post did not get to the
  * thread.
  */
@@ -61,7 +48,6 @@ export function createSlackAccountAskPass(deps: {
     AccountAskPassStore,
     "unposted" | "due" | "standing" | "opened" | "asBefore" | "drop" | "undone"
   >;
-  guests: ChannelGuestsReadable;
   sharing: ChannelSharingReadable;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   carryOut(askId: string): Promise<void>;
@@ -104,7 +90,7 @@ export function createSlackAccountAskPass(deps: {
     const word =
       turn.post === undefined
         ? "silent"
-        : turn.post.end === "guest"
+        : turn.post.end === "unreviewed"
           ? "changed"
           : "dropped";
     const said =
@@ -132,7 +118,6 @@ export function createSlackAccountAskPass(deps: {
     // What Slack says is kept where the standing is read from; an answer
     // that does not come leaves what is kept.
     await Promise.allSettled([
-      deps.guests.guestsIn(due.workspaceId, due.agentId, due.channelId),
       deps.sharing.sharingOf(due.workspaceId, due.agentId, due.channelId),
     ]);
     const now = await store.standing(due);
@@ -159,7 +144,7 @@ export function createSlackAccountAskPass(deps: {
       }
       return;
     }
-    const kind = mcpAskCardKind(now);
+    const kind = now.connected ? "open" : "connect";
     const card = slackMcpAskCard({
       locale,
       askId: due.id,

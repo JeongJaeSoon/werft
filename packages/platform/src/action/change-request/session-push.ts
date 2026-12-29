@@ -7,6 +7,11 @@ import type {
   SessionToolsGate,
 } from "../../access-control/index.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
+import {
+  createSpoolDirectories,
+  readToEnd,
+  spoolBody,
+} from "../../disk-spool.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusedCallActor } from "../../workers/index.ts";
 import type { PushReceivable } from "../ports/git-push.ts";
@@ -20,7 +25,6 @@ import { gitHubCallRefusal } from "../tools/dispatch.ts";
 import { actorFor, sessionBoundAuthorization } from "../tools/session-bound.ts";
 import type { SessionPushPolicy } from "./push-policy.ts";
 import type { PushLogger, PushSender, PushTarget } from "./push-sender.ts";
-import { createPushDirectories, readToEnd, storePack } from "./pushed-pack.ts";
 import {
   pushAdvertisement,
   pushRefusedAtOnce,
@@ -79,7 +83,10 @@ export function createSessionPush(deps: {
   sendingEveryMs?: number;
 }) {
   const { store, sender, receiver, logger } = deps;
-  const withDirectory = createPushDirectories(deps.tempRoot ?? tmpdir());
+  const withDirectory = createSpoolDirectories(
+    deps.tempRoot ?? tmpdir(),
+    "session-push",
+  );
   const pushing = createSessionLine(PUSHES_AT_ONCE);
   const listing = createSessionLine(LISTINGS_AT_ONCE);
 
@@ -234,7 +241,7 @@ export function createSessionPush(deps: {
     };
 
     const path = join(directory, "pushed.pack");
-    if (!(await storePack(pack, { directory, path }, deps.roomOf))) {
+    if (!(await spoolBody(pack, { directory, path }, deps.roomOf))) {
       logger.warn("The disk has no room for a session's push", {
         session_id: attempt.sessionId,
       });

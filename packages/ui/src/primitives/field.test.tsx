@@ -155,6 +155,46 @@ describe("Field", () => {
       await waitFor(() => expect(note()?.textContent).toBe("address is short"));
     });
 
+    test("틀린 칸에서 고른 값은 표시가 풀리는 사이에 사라지지 않는다", async () => {
+      function Choice() {
+        const [value, setValue] = useState("");
+        const [sent, setSent] = useState(false);
+        return (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSent(true);
+            }}
+          >
+            <Field>
+              <FieldLabel>channel</FieldLabel>
+              <NativeSelect
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+              >
+                <NativeSelectOption value="">Pick one</NativeSelectOption>
+                <NativeSelectOption value="deploys">deploys</NativeSelectOption>
+              </NativeSelect>
+              <FieldError>
+                {sent && value === "" ? "pick a channel" : null}
+              </FieldError>
+            </Field>
+            <button type="submit">Save</button>
+          </form>
+        );
+      }
+      const user = await setupUser();
+      const view = render(<Choice />);
+      await user.click(view.getByRole("button", { name: "Save" }));
+      const select = view.getByRole("combobox") as HTMLSelectElement;
+      expect(select.getAttribute("aria-invalid")).toBe("true");
+      await user.selectOptions(select, "deploys");
+      expect(select.value).toBe("deploys");
+      await waitFor(() =>
+        expect(select.getAttribute("aria-invalid")).toBe(null),
+      );
+    });
+
     test("적는 동안 생긴 오류는 칸 아래의 줄로 남는다", async () => {
       const user = await setupUser();
       const view = render(<Harness typing={true} />);

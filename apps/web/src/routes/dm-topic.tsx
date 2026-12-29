@@ -13,15 +13,18 @@ import type {
   DmMessage,
   ListDmMessagesResponse,
   ReadDmTopicResponse,
+  SessionDetail,
 } from "@werft-ai/contracts";
 import { sessionQuery } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
+import { useSessionTurns, useWerft } from "@werft-ai/react";
 import {
   AgentFace,
   Markdown,
+  MessageFileCards,
   OPERATIONS_MESSAGES,
   shortSessionId,
   useFollowEnd,
+  withoutFileNames,
 } from "@werft-ai/react/components";
 import {
   Button,
@@ -66,6 +69,7 @@ import { SessionStateText } from "../components/session-state.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
 import {
+  DM_REFETCH_MS,
   dmOn,
   endedKey,
   mirrorLine,
@@ -77,8 +81,10 @@ import {
   queuedLineDueIn,
   refetchWhileOpen,
   rolloutOn,
+  taskRefusedKey,
   waitLine,
 } from "./dm-state.ts";
+import { TaskDraft } from "./dm-task-draft.tsx";
 
 /** Messages one read asks for: each topic among them is a Slack thread to read. */
 const MESSAGES_PAGE = 20;
@@ -490,11 +496,18 @@ function Messages({
               author={me}
               time={<Time at={message.sent_at} />}
               footer={<MirrorLine agentId={agent.id} message={message} />}
+              files={
+                message.files ? (
+                  <MessageFileCards files={message.files} own />
+                ) : null
+              }
             >
               {message.body === null ? (
                 <span className="italic">{t(missingBody(message))}</span>
-              ) : (
+              ) : message.files === undefined ? (
                 <div dir="auto">{message.body}</div>
+              ) : withoutFileNames(message.body) === "" ? null : (
+                <div dir="auto">{withoutFileNames(message.body)}</div>
               )}
             </ChatMessage>,
           ),
@@ -551,7 +564,11 @@ function Messages({
           items.push(
             line(
               `n-${key}`,
-              <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />,
+              outcome.kind === "draft" ? (
+                <TaskDraft agentId={agent.id} outcome={outcome} />
+              ) : (
+                <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
+              ),
               true,
             ),
           );
@@ -611,6 +628,10 @@ function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
   );
 }
 
+/** Nothing of the session runs, waits its turn or waits for a person. */
+const atRest = ({ status }: Pick<SessionDetail, "status">) =>
+  status === "idle" || status === "failed" || status === "stopped";
+
 /** A session the conversation opened. The API names only those the reader may open. */
 function StartedSession({
   id,
@@ -623,9 +644,16 @@ function StartedSession({
   const { client } = useWerft();
   const session = useQuery({
     ...sessionQuery(client, id),
-    // The card is a way in, not a live view.
-    refetchInterval: false,
+    // Until its work is over; from then on the card is only a way in.
+    refetchInterval: ({ state }) =>
+      state.data !== undefined && !atRest(state.data) ? DM_REFETCH_MS : false,
   }).data;
+  const turns = useSessionTurns(id, session !== undefined && atRest(session));
+  const made = (turns.data?.items ?? []).flatMap(({ sent_files = [] }) =>
+    sent_files.filter(
+      ({ state }) => state === "ready" || state === "preparing",
+    ),
+  ).length;
   return (
     <Card
       variant="inset"
@@ -642,6 +670,9 @@ function StartedSession({
       {session ? (
         <Text as="span" variant="meta">
           <SessionStateText session={session} />
+          {made === 0
+            ? null
+            : ` · ${t(made === 1 ? "dm.session.files.one" : "dm.session.files", { count: made })}`}
         </Text>
       ) : null}
       <Button asChild variant="outline" size="sm" className="self-start">
@@ -659,7 +690,7 @@ function OutcomeNote({
   now,
 }: {
   readonly agentId: string;
-  readonly outcome: Exclude<Outcome, { kind: "reply" }>;
+  readonly outcome: Exclude<Outcome, { kind: "reply" | "draft" }>;
   readonly now: number;
 }) {
   const { t, locale } = useI18n();
@@ -686,12 +717,15 @@ function OutcomeNote({
       ? ["dm.noReply", false]
       : outcome.kind === "handedToTask"
         ? ["dm.handedToTask", false]
-        : outcome.kind === "notStarted"
-          ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
-          : [
-              outcome.held ? "dm.ended.budgetHeld" : endedKey(outcome.reason),
-              outcome.reason !== "dm_turned_off",
-            ];
+        : outcome.kind === "taskRefused"
+          ? // One sentence more starts it: nothing went wrong.
+            [taskRefusedKey(outcome.reason), outcome.reason !== "unclear"]
+          : outcome.kind === "notStarted"
+            ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
+            : [
+                outcome.held ? "dm.ended.budgetHeld" : endedKey(outcome.reason),
+                outcome.reason !== "dm_turned_off",
+              ];
   const short = outcome.kind === "ended" ? outcome.short : undefined;
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   return (

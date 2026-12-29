@@ -87,8 +87,8 @@ beforeAll(async () => {
       INSERT INTO memberships (workspace_id, user_id, role)
       SELECT ${workspaceId}::uuid, id, 'member' FROM made
     ), team AS (
-      INSERT INTO member_team_members (id, workspace_id, team_id, user_id)
-      SELECT gen_random_uuid(), a.workspace_id, a.managing_team_id, made.id
+      INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+      SELECT gen_random_uuid(), a.workspace_id, a.managing_team_id, made.id, 'manager'
       FROM made, agents a WHERE a.id = ${agentId}
     )
     INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant,

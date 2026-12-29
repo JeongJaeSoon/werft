@@ -44,7 +44,7 @@ const members = () =>
     200,
     memberPage({
       items: [
-        person(USER_ID, "Owner", { role: "admin", primary_owner: true }),
+        person(USER_ID, "Owner", { role: "owner", primary_owner: true }),
         person(MATE, "Mate"),
       ],
       next_cursor: null,
@@ -147,7 +147,7 @@ const routes = (who = primary()) => ({
       ],
       next_cursor: null,
     }),
-  "GET /v1/admin/audit-targets": targets,
+  "GET /v1/workspace/audit-targets": targets,
   [SESSION_READ]: sessionRead,
   [`POST /v1/conversations/${CONVERSATION}/audit-read`]: conversationRead,
   [`POST ${SLACK_SWITCH}`]: () =>
@@ -212,7 +212,7 @@ test("another owner is told who may read, and no one is listed", async () => {
   expect(screen.queryByRole("link", { name: "대상 보기" })).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.queryByRole("link", { name: "감사 보기" })).toBeNull();
-  expect(api.calls.some((c) => c.path === "/v1/admin/audit-targets")).toBe(
+  expect(api.calls.some((c) => c.path === "/v1/workspace/audit-targets")).toBe(
     false,
   );
 });
@@ -283,7 +283,7 @@ test("a hidden conversation is marked by its id and only read, and the others ca
     `/audit-log/view?person=${MATE}&ask=${TOPIC}`,
     {
       ...routes(),
-      "GET /v1/admin/audit-targets": (request) =>
+      "GET /v1/workspace/audit-targets": (request) =>
         json(
           200,
           new URL(request.url).searchParams.has("cursor")
@@ -386,7 +386,7 @@ test("an empty list and a refused read are said in words", async () => {
     "/audit-log/view",
     {
       ...routes(),
-      "GET /v1/admin/audit-targets": () =>
+      "GET /v1/workspace/audit-targets": () =>
         json(200, { items: [], next_cursor: null }),
     },
     "ko",

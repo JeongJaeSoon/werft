@@ -193,7 +193,16 @@ const transfers = () =>
     eq(schema.receipts.operation, "transfer_primary_owner"),
   );
 const nameOwner = (email: string) =>
-  schema.setPrimaryOwnerAsOperator(db, { email, receiptId: randomUUID() });
+  schema.setPrimaryOwnerAsOperator(db, {
+    email,
+    receiptId: randomUUID(),
+    link: {
+      id: randomUUID(),
+      tokenHash: randomBytes(32),
+      ttlMs: 60_000,
+      receiptId: randomUUID(),
+    },
+  });
 
 /** Runs a refusal and checks that the role did not move. */
 async function expectNothingMoved(run: () => Response | Promise<Response>) {
@@ -210,7 +219,7 @@ async function inviteAdmin(email: string) {
     id: randomUUID(),
     workspaceId,
     email,
-    role: "admin",
+    role: "owner",
     tokenHash: hashWebSessionToken(token),
     invitedBy: pat.id,
     expiresAt: new Date(Date.now() + 60_000),
@@ -993,7 +1002,7 @@ describe("connecting one more way to sign in", () => {
       }
     });
 
-    test("the password stays when another emergency admin is named from its session", async () => {
+    test("its session does not remove the password, whoever alone signs in with one", async () => {
       const xan = { id: randomUUID(), email: "xan@example.com" };
       await db.insert(schema.users).values({
         ...xan,
@@ -1002,22 +1011,14 @@ describe("connecting one more way to sign in", () => {
       });
       await db
         .insert(schema.memberships)
-        .values({ workspaceId, userId: xan.id, role: "admin" });
+        .values({ workspaceId, userId: xan.id, role: "owner" });
       await db
         .insert(schema.loginMethods)
         .values({ id: randomUUID(), userId: xan.id, kind: "password" });
-      await db
-        .update(schema.loginSettings)
-        .set({ emergencyAdminUserId: xan.id });
       await nameOwner(xan.email);
       const viaB = await signIn(b, { sub: "xan-at-b", email: xan.email });
       const { others } = await mine(viaB);
       expect(others).toMatchObject([{ kind: "password", confirmed: true }]);
-      const changed = await request("PATCH", "/v1/login-settings", {
-        body: { emergency_admin_user_id: pat.id },
-        cookies: [viaB],
-      });
-      expect(changed.status).toBe(200);
       expect(await refusalOf(await remove(viaB, others[0]?.id))).toEqual(
         unconfirmed,
       );
@@ -1229,6 +1230,158 @@ describe("connecting one more way to sign in", () => {
   });
 });
 
+describe("making the first password after signing in again", () => {
+  const ACTION = { kind: "create_password" as const };
+  const begin = (session: string, word?: string) =>
+    request("POST", START, {
+      body: { action: ACTION, new_password: word },
+      cookies: [session],
+    });
+  const again = (claims: MockOidcClaims) => ({
+    ...claims,
+    auth_time: nowSeconds(),
+  });
+  const logsIn = async (email: string, word: string) =>
+    (
+      await request("POST", "/v1/auth/login", {
+        body: { email, password: word },
+      })
+    ).status;
+  const forget = async () => {
+    await db
+      .update(schema.users)
+      .set({ passwordHash: null })
+      .where(eq(schema.users.id, sam.id));
+    await db
+      .delete(schema.loginMethods)
+      .where(
+        and(
+          eq(schema.loginMethods.userId, sam.id),
+          eq(schema.loginMethods.kind, "password"),
+        ),
+      );
+  };
+
+  test("the one typed before is set once they are back, and no answer repeats it", async () => {
+    const word = made();
+    const started = await begin(sam.session, word);
+    expect(
+      decodeURIComponent(started.headers.getSetCookie().join()),
+    ).not.toContain(word);
+    expect(await started.clone().text()).not.toContain(word);
+    expect(await logsIn(SAM, word)).toBe(401);
+    const finish = await answered(started, a, again(SAM_AT_A));
+    const done = await finish([sam.session]);
+    try {
+      expect(done.status).toBe(200);
+      const text = await done.text();
+      expect(text).not.toContain(word);
+      expect(
+        providerLoginCallbackResponseSchema.parse(JSON.parse(text)),
+      ).toEqual({ outcome: "reauthenticated", action: ACTION });
+      expect(await logsIn(SAM, word)).toBe(200);
+      // They have one now, and it confirms what they do next.
+      expect(await refusalOf(await begin(sam.session, made()))).toEqual({
+        status: 409,
+        code: "REVISION_CONFLICT",
+        reason: "has_password",
+      });
+    } finally {
+      await forget();
+    }
+  });
+
+  test("one made meanwhile is not replaced", async () => {
+    const [first, second] = [made(), made()];
+    const late = await answered(
+      await begin(sam.session, second),
+      a,
+      again(SAM_AT_A),
+    );
+    const early = await answered(
+      await begin(sam.session, first),
+      a,
+      again(SAM_AT_A),
+    );
+    try {
+      expect((await early([sam.session])).status).toBe(200);
+      expect(await refusalOf(await late([sam.session]))).toEqual({
+        status: 409,
+        code: "REVISION_CONFLICT",
+        reason: "has_password",
+      });
+      expect(await logsIn(SAM, first)).toBe(200);
+      expect(await logsIn(SAM, second)).toBe(401);
+    } finally {
+      await forget();
+    }
+  });
+
+  test("another account's sign-in sets none", async () => {
+    const word = made();
+    const finish = await answered(
+      await begin(sam.session, word),
+      a,
+      again(samAt("someone-else")),
+    );
+    expect((await finish([sam.session])).status).toBe(403);
+    expect(await logsIn(SAM, word)).toBe(401);
+  });
+
+  test("[보안] a member starts none, and one who stopped being an owner on the way ends with none", async () => {
+    const at = { sub: "demoted-at-a", email: "demoted@example.com" };
+    const demoted = await joinAtA(at);
+    const word = made();
+    const finish = await answered(
+      await begin(demoted.session, word),
+      a,
+      again(at),
+    );
+    await db
+      .update(schema.memberships)
+      .set({ role: "member" })
+      .where(eq(schema.memberships.userId, demoted.id));
+    expect((await finish([demoted.session])).status).toBe(403);
+    const refused = await begin(demoted.session, word);
+    expect(refused.status).toBe(403);
+    expect(await logsIn(at.email, word)).toBe(401);
+  });
+
+  test("it is sent with this action alone, and this action with it", async () => {
+    expect((await begin(sam.session)).status).toBe(400);
+    expect((await begin(sam.session, "short")).status).toBe(400);
+    const elsewhere = await request("POST", START, {
+      body: { ...transferTo(pat.id), new_password: made() },
+      cookies: [sam.session],
+    });
+    expect(elsewhere.status).toBe(400);
+  });
+});
+
+describe("while password sign-in is closed", () => {
+  test("the role goes to nobody without a password", async () => {
+    const next = await joinAtA({
+      sub: "heir-at-a",
+      email: "heir@example.com",
+    });
+    await db
+      .update(schema.loginSettings)
+      .set({ passwordLogin: "emergency_only", emergencyLoginUserId: pat.id });
+    try {
+      const finish = await answered(await start(sam.session, next.id), a, {
+        ...SAM_AT_A,
+        auth_time: nowSeconds(),
+      });
+      expect(await expectNothingMoved(() => finish([sam.session]))).toEqual({
+        status: 409,
+        code: "REVISION_CONFLICT",
+        reason: "no_password",
+      });
+    } finally {
+      await db.update(schema.loginSettings).set({ passwordLogin: "on" });
+    }
+  });
+});
 describe("deleting a hidden conversation after signing in again", () => {
   const hidden = async () => {
     const id = randomUUID();
@@ -1266,7 +1419,7 @@ describe("deleting a hidden conversation after signing in again", () => {
   const begin = (id: string, session = sam.session) =>
     request("POST", START, { body: action(id), cookies: [session] });
   const byPassword = (id: string, current_password: string, who = pat) =>
-    request("POST", `/v1/admin/hidden-conversations/${id}/deletion`, {
+    request("POST", `/v1/workspace/hidden-conversations/${id}/deletion`, {
       body: { reason: "secret", session_count: 0, current_password },
       cookies: [who.session],
     });

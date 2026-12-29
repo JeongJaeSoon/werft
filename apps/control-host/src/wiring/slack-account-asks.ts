@@ -6,7 +6,6 @@ import {
 import {
   agentNameOf,
   createPostgresAccountAskPassStore,
-  createPostgresThreadPersonalSessionStore,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -21,6 +20,7 @@ import {
   authorizeSlackInput,
   type createSlackBotApi,
   postWerftEphemeral,
+  readOwnEarlierPosts,
   readOwnReply,
   slackBotToken,
   slackWerftNoticeEphemeral,
@@ -55,20 +55,35 @@ export function wireOwnAccountWork(deps: {
   return createOwnAccountWork({
     store: createPostgresAccountAskPassStore(db),
     sessions: deps.sessions,
-    threadSessions: createPostgresThreadPersonalSessionStore(db),
     logger: deps.logger,
     async readPost(ask) {
       const botToken = await token(ask);
       if (botToken === null) return null;
       const { channel_id, thread_ts, ts } = ask.message;
-      return readOwnReply(botApi, botToken, {
-        // Where the post is, which work that moved to a code channel left. In
-        // one, its own ts finds it, in a thread of the channel or not.
+      // Where the post is, which work that moved to a code channel left.
+      const post = {
         channelId: channel_id,
-        threadTs: !thread_ts || isChannelThread(thread_ts) ? ts : thread_ts,
         ts,
         slackUserId: ask.requesterSlackUserId,
+      };
+      const thread =
+        !thread_ts || isChannelThread(thread_ts) ? null : thread_ts;
+      const text = await readOwnReply(botApi, botToken, {
+        ...post,
+        // In a code channel its own ts finds it, in a thread of it or not.
+        threadTs: thread ?? ts,
       });
+      if (text === null) return null;
+      return {
+        text,
+        earlier:
+          thread === null
+            ? []
+            : await readOwnEarlierPosts(botApi, botToken, {
+                ...post,
+                threadTs: thread,
+              }),
+      };
     },
     async judge(ask) {
       const botToken = await token(ask);

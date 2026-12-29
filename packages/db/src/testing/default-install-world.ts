@@ -25,7 +25,7 @@ export async function world(db: Database) {
   await db
     .insert(workspaces)
     .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-  const owner = await person(db, ws, "admin");
+  const owner = await person(db, ws, "owner");
   const team = await newTeam(db, owner);
   await joinTeam(db, owner, team, await person(db, ws, "member"));
   return { ws, owner, team };

@@ -17,6 +17,7 @@ import {
   Code,
   CodeBlock,
   ConfirmDialog,
+  formatBytes,
   Heading,
   Page,
   PageBreadcrumb,
@@ -40,7 +41,6 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { DIFF_LINE } from "../components/revision-diff.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { formatBytes } from "./session-outputs.tsx";
 import { triggerText } from "./settings-skill-detail.tsx";
 import { useSkillWrite } from "./settings-skills.tsx";
 import {

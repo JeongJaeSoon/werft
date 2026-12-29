@@ -100,7 +100,7 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
   secret_found: {
     code: "BAD_REQUEST",
     message:
-      "The text holds what looks like a secret (`places` says where, never the value), so nothing was written on GitHub; take it out and call again",
+      "The text holds what looks like a secret (`places` says where, never the value), so nothing was written on GitHub; take it out, or write a placeholder as `<your-token>`, and call again",
   },
   secret_check_unfinished: {
     code: "BACKEND_UNAVAILABLE",

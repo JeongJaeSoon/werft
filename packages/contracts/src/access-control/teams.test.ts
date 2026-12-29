@@ -82,24 +82,24 @@ describe("what every member reads of a team carries no email", () => {
     }
   });
 
-  test("a list line names its leads by id and name only, and reads without them from an older api", () => {
-    const lead = { user_id: USER, display_name: "가" };
-    const read = (leads: unknown) =>
+  test("a list line names its managers by id and name only, and reads without them from an older api", () => {
+    const manager = { user_id: USER, display_name: "가" };
+    const read = (managers: unknown) =>
       listTeamsResponseSchema.safeParse({
-        items: [{ ...team, leads }],
+        items: [{ ...team, managers }],
         next_cursor: null,
       }).success;
-    expect(read([lead])).toBe(true);
+    expect(read([manager])).toBe(true);
     expect(read([])).toBe(true);
-    expect(read([{ ...lead, display_name: null }])).toBe(true);
+    expect(read([{ ...manager, display_name: null }])).toBe(true);
     expect(read(undefined)).toBe(true);
     for (const extra of [
       { email: base.email },
-      { role: "lead" },
+      { role: "manager" },
       { added_by: null },
       { added_at: base.added_at },
     ]) {
-      expect(read([{ ...lead, ...extra }])).toBe(false);
+      expect(read([{ ...manager, ...extra }])).toBe(false);
     }
   });
 
@@ -107,7 +107,7 @@ describe("what every member reads of a team carries no email", () => {
     const one = {
       user_id: crypto.randomUUID(),
       display_name: null,
-      role: "lead",
+      role: "manager",
     };
     expect(teamMemberPublicViewSchema.safeParse(one).success).toBe(true);
     for (const extra of [

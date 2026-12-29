@@ -117,6 +117,21 @@ export interface NewAgentPackagesSettingStore {
   }): Promise<string | null>;
 }
 
+export interface GitHubSetupSkipSettingStore {
+  /**
+   * Saves whether the workspace's first steps leave GitHub out, with its
+   * `set_github_setup_skipped` receipt, and returns the receipt's id. Null
+   * when the workspace does not exist or `actorUserId` is no longer an active
+   * owner of it when the write commits.
+   */
+  setGitHubSetupSkipped(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    skipped: boolean;
+  }): Promise<string | null>;
+}
+
 export interface ChannelReadingSettingStore {
   /**
    * Saves how the workspace's agents read Slack channels with its
@@ -144,22 +159,6 @@ export interface SharedChannelsSettingStore {
     actorUserId: string;
     principal: Principal;
     setting: SharedChannelsSetting;
-  }): Promise<string | null>;
-}
-
-export interface PersonalMcpReviewSettingStore {
-  /** Off unless a `true` is stored, and for a workspace that does not exist. */
-  reviewAll(workspaceId: string): Promise<boolean>;
-  /**
-   * Saves the setting with its `set_personal_mcp_review_all` receipt and
-   * returns the receipt's id. Null when the workspace does not exist or
-   * `actorUserId` is no longer an active owner of it when the write commits.
-   */
-  setReviewAll(input: {
-    workspaceId: string;
-    actorUserId: string;
-    principal: Principal;
-    enabled: boolean;
   }): Promise<string | null>;
 }
 

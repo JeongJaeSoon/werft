@@ -22,6 +22,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
   memberApprovalOnly: "이 승인은 멤버만 할 수 있어요. 멤버에게 부탁해 주세요.",
+  lastingChoice: "늘 허용은 이 계정을 관리하는 사람만 할 수 있어요",
   restrictedByAdmin:
     "워크스페이스 오너가 이 일을 할 권한을 제한했어요. 필요하면 오너에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
@@ -558,6 +559,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
+    lastingChoice: "常に許可できるのは、このアカウントを管理する人だけです",
     restrictedByAdmin:
       "ワークスペースオーナーがこの操作の権限を制限しています。必要な場合はオーナーにお問い合わせください",
     guestDisabled:
@@ -950,6 +952,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "You don't have permission to approve this request",
     memberApprovalOnly:
       "Only a member can give this approval. Ask a member to approve it.",
+    lastingChoice: "Only whoever manages this account can always allow",
     restrictedByAdmin:
       "A workspace owner restricted your permission to do this. Contact an owner if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
@@ -1344,7 +1347,7 @@ const NOTICE_FOR: Record<
   // Linking again is what clears a link that went stale.
   stale_link: "connect",
   role: "noRight",
-  restricted_by_admin: "restrictedByAdmin",
+  restricted_by_policy: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
   shared_channel_off: "sharedChannelOff",
@@ -1357,6 +1360,7 @@ const NOTICE_FOR: Record<
   slack_account_unconfirmed: "noRight",
   slack_account_unreadable: "noRight",
   member_approval_only: "memberApprovalOnly",
+  lasting_choice: "lastingChoice",
   code_channel_only: "codeChannelOnly",
   external_user: "membersOnly",
   not_found: "outOfShare",
@@ -1372,8 +1376,10 @@ const NOTICE_FOR: Record<
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   primary_owner: "noRight",
+  last_owner: "noRight",
   last_admin: "noRight",
   emergency_admin: "noRight",
+  emergency_login: "noRight",
   scope_not_grantable: "noRight",
   // Conversation posts: judged on the web only until Slack opens them.
   conversation_archived: "noRight",
@@ -1417,8 +1423,7 @@ export type SlackNoticePart = Omit<SlackNotice, "message"> & {
   message: SlackNoticeWord;
 };
 
-// A name is written by its owner: as Slack text it must not read as a mention
-// or a link.
+// A name is its owner's own words: it must not read as a mention or a link.
 export const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 

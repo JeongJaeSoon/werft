@@ -819,7 +819,7 @@ describe("ApprovalInbox", () => {
       layout: "summary",
       title: "hello.txt",
       agent: "Repo Helper",
-      relations: ["administered", "shared", "started"],
+      relations: ["assigned", "shared", "started"],
       extra: { now: Date.parse("2026-10-21T01:11:00.000Z") },
     });
     await view.findByText("Permission request: Bash");
@@ -843,8 +843,8 @@ describe("ApprovalInbox", () => {
   });
 
   for (const [relations, reason] of [
-    [["administered", "shared"], "Shared with you"],
-    [["administered"], "An agent you manage"],
+    [["assigned", "shared"], "Shared with you"],
+    [["assigned"], "An agent you look after"],
   ] as const) {
     test(`요약 줄의 내게 온 이유: ${relations.join("+")} → ${reason}`, async () => {
       const view = renderInbox({

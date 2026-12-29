@@ -317,7 +317,7 @@ function Targets({
     queryKey: scopedKey(client, "audit-view", "targets", person),
     queryFn: ({ pageParam }) =>
       unwrap(
-        client.GET("/v1/admin/audit-targets", {
+        client.GET("/v1/workspace/audit-targets", {
           params: {
             query: {
               user_id: person,

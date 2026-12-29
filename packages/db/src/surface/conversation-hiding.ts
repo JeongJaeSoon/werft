@@ -96,9 +96,9 @@ import {
 } from "./hiding-places.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 
-// Hiding a conversation, bringing it back, and what its owner asks of the
-// owners. Nothing of the conversation is written or deleted here but what
-// was still to run.
+// Hiding a conversation, bringing it back, and what the person who started it
+// asks of the workspace's owners. Nothing of the conversation is written or
+// deleted here but what was still to run.
 
 /** What became of a hiding, and the record of it still to be written. */
 type Changed = { change: HiddenChange; record: DeletionRecord | null };
@@ -904,7 +904,7 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
           requestedAt:
             (await askedAt(db, place, userId, row.hidden_at_text))
               ?.requestedAt ?? null,
-          restoredBy: row.hider_saw ? "admin" : "primary_owner",
+          restoredBy: row.hider_saw ? "owner" : "primary_owner",
           deletion:
             row.state === "deleting" || row.state === "deleted"
               ? row.state

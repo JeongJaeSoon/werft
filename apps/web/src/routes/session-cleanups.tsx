@@ -118,7 +118,7 @@ const countOf = (counts: Counts, list: CleanupList) =>
 /** The sessions page's last tab: what the cleanup of unused sessions keeps track of. */
 export function SessionCleanupsScreen() {
   const { t } = useI18n();
-  if (!useHasPermission("session.admin_list")) {
+  if (!useHasPermission("session.workspace_list")) {
     return <StatusScreen kind="not-found" />;
   }
   return (
@@ -145,7 +145,7 @@ function Cleanups() {
     queryKey: listKey(client, tab),
     queryFn: ({ pageParam }) =>
       unwrap(
-        client.GET("/v1/admin/session-cleanups", {
+        client.GET("/v1/workspace/session-cleanups", {
           params: {
             query: {
               state: tab,
@@ -431,7 +431,7 @@ function RestoreButton({
   const restore = useMutation<RestoreSessionCleanupResponse, ApiError>({
     mutationFn: () =>
       unwrap(
-        client.POST("/v1/admin/session-cleanups/{session_id}/restore", {
+        client.POST("/v1/workspace/session-cleanups/{session_id}/restore", {
           params: { path: { session_id: item.session_id } },
         }),
       ),

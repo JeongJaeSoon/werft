@@ -31,11 +31,12 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "asked_by_kind asked_by_id source_ts -note end_reason",
   conversation_hide_requests: "state reason",
   conversation_inputs:
-    "slack_team_id slack_channel_id slack_ts requester_kind requester_id client_message_id -body slack_mirror body_sha256 not_started_reason",
+    "slack_team_id slack_channel_id slack_ts requester_kind requester_id client_message_id -body slack_mirror body_sha256 not_started_reason time_zone",
   conversation_judgments:
     "slack_team_id slack_channel_id refs sources release_id call_key outcome decision reason rule_decision rule_reason summary target_ts answer task_reply_kind start_result",
   conversation_runtime_tokens:
     "seat token_hash origin enrolled_via revoke_reason",
+  conversation_topic_sessions: "sources basis instructions_digest",
   conversation_topics:
     "conversation_kind slack_team_id slack_channel_id slack_thread_ts",
   conversation_turn_channel_reads: "team_id channel_id channel_name",
@@ -46,7 +47,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "state turn_nonce turn_ciphertext outcome priority_class requester_kind requester_id search_pass",
   conversation_turn_repository_reads: "repository -path commit_sha",
   conversation_turns:
-    "requester_kind requester_id -input_text -decision_reason -answer_text sources input_posts release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft found_by_search",
+    "requester_kind requester_id -input_text -decision_reason -answer_text sources input_posts release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect task_refused end_reason end_detail trace_context -routine_draft found_by_search",
   conversations: "team_id channel_id channel_state channel_name",
   hidden_conversations:
     "slack_team_id slack_channel_id slack_thread_ts state reason delete_reason",
@@ -87,7 +88,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   sessions:
     "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
   turns:
-    "-message status -result_json attempt_id -terminal_reason error_code slack_message trace_context usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
+    "-message status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
   pending_requests:
     "request_id attempt_id kind -payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
@@ -230,7 +231,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   achievement_types: "key name",
   agent_activation_events: "release_id previous_release_id actor",
   agent_caller_limits:
-    "target_kind channel_id tools_deny repositories mcp_servers credentials_deny",
+    "target_kind channel_id tools_deny repositories mcp_servers",
   agent_github_settings:
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",
@@ -246,8 +247,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",
-  grants:
-    "actor_id service_principal_id actions resource_id audience_id scopes",
   skill_default_installs: "name",
   skill_git_sources:
     "name repository path ref last_check check_again auto_approve",
@@ -315,8 +314,10 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   user_photos: "bytes version",
   users: "email password_hash display_name",
   web_sessions: "token_hash user_agent",
+  web_task_drafts: "-body repository sources -accepted_body",
   workspace_mcp_connections:
-    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list",
+    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list account",
+  workspace_mcp_server_icons: "bytes version",
   workspace_mcp_servers:
     "name url oauth tools tool_choices tools_read_only tools_unlistable accepted_auth_kinds connection_layers",
   workspace_permission_policies: "policy",

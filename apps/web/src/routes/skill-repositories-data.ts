@@ -467,6 +467,15 @@ export function findingText(
     : t("skills.repos.finding", { rule, paths });
 }
 
+/** What to do about the findings, when one of them looks like a secret. */
+export const placeholderHelp = (
+  t: Translate,
+  findings: readonly SkillGateFindingView[],
+): string[] =>
+  findings.some(({ rule }) => rule === "secret")
+    ? [t("skills.refused.placeholder")]
+    : [];
+
 /** Why the skill is where it is: a sentence, then the files and rules under it. */
 export interface SkillReason {
   readonly text: string;
@@ -604,7 +613,10 @@ export function skillReasons(
           ? "skills.repos.result.name_conflict_update"
           : CHECK_RESULT_REASON[check.result],
       ),
-      details: check.blocks.map((finding) => findingText(t, finding)),
+      details: [
+        ...check.blocks.map((finding) => findingText(t, finding)),
+        ...placeholderHelp(t, check.blocks),
+      ],
     });
     reasons.push(...issueReasons(t, check.issues));
   }

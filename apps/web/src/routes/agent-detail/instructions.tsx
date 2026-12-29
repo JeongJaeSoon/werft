@@ -8,14 +8,8 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Alert,
-  AlertDescription,
   Button,
   CodeBlock,
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
   Section,
   Table,
   TableBody,
@@ -25,18 +19,19 @@ import {
   TableHeader,
   TableRow,
   Text,
-  Textarea,
 } from "@werft-ai/ui";
 import { type FormEvent, type RefObject, useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
-import { useRole } from "../../auth/guard.tsx";
-import {
-  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
-  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
-  REQUEST_BODY_MAX_BYTES,
-} from "../../auth/limits.ts";
+import { useHasPermission, useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { toApiCard } from "../../components/agent-card-form.tsx";
+import {
+  AgentInstructionsField,
+  InstructionWarnings,
+  instructionsLimit,
+  instructionsTooBig,
+  instructionWarnings,
+} from "../../components/agent-instructions-field.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import { published } from "../../components/agent-state.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
@@ -47,8 +42,6 @@ import { savedOutcome } from "./held-settings.tsx";
 import { TakesFocus } from "./placement.tsx";
 import { settingsConnection } from "./settings-history.tsx";
 import { draftVersion, shownVersion } from "./versions.tsx";
-
-const utf8 = new TextEncoder();
 
 /** The save a card with only its instructions changed sends. */
 function requestBody(
@@ -107,6 +100,7 @@ export function AgentInstructions({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
+  const ownSize = useHasPermission("workspace.manage");
   const manages = useManagesAgent();
   const shown = shownVersion(detail);
   const current = shown?.card.agents_md ?? "";
@@ -119,7 +113,6 @@ export function AgentInstructions({
   // Null while not editing.
   const [text, setText] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  const number = (value: number) => value.toLocaleString(locale);
 
   const save = useMutation<
     SaveAgentResponse,
@@ -141,8 +134,8 @@ export function AgentInstructions({
     onSuccess: async (updated) => {
       const {
         settings_save: settingsSave,
-        warnings = [],
-        agents_md_secret_lines: secretLines,
+        warnings: _warnings,
+        agents_md_secret_lines: _secretLines,
         ...stored
       } = updated;
       queryClient.setQueryData(
@@ -152,25 +145,7 @@ export function AgentInstructions({
       setText(null);
       setResult({
         outcome: savedOutcome(t, settingsSave),
-        warnings: [
-          ...(warnings.includes("agents_md_long")
-            ? [
-                t("agent.instructions.long", {
-                  warn: number(REPOSITORY_INSTRUCTIONS_WARN_LENGTH),
-                }),
-              ]
-            : []),
-          ...(warnings.includes("agents_md_past_conversation_turn")
-            ? [t("agent.instructions.pastConversation")]
-            : []),
-          ...(secretLines
-            ? [
-                t("agent.instructions.secret", {
-                  lines: secretLines.join(", "),
-                }),
-              ]
-            : []),
-        ],
+        warnings: instructionWarnings(t, locale, updated),
       });
       await queryClient.invalidateQueries(agentListsFilter(client));
     },
@@ -181,19 +156,14 @@ export function AgentInstructions({
       }),
   });
 
-  const bytes = text === null ? 0 : utf8.encode(text).length;
-  // The server takes the instructions' own size only from a workspace owner's
-  // console; anyone else's whole body fits REQUEST_BODY_MAX_BYTES, so the
-  // instructions get what the rest of it leaves.
   const max =
-    role === "admin" || text === null || !base
-      ? REPOSITORY_INSTRUCTIONS_MAX_BYTES
-      : REQUEST_BODY_MAX_BYTES -
-        (utf8.encode(
-          JSON.stringify(requestBody(detail, base, text, !unpublished)),
-        ).length -
-          bytes);
-  const over = bytes - max;
+    text === null || !base
+      ? 0
+      : instructionsLimit(
+          ownSize,
+          text,
+          requestBody(detail, base, text, !unpublished),
+        );
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     // A textarea never submits on Enter, so only the enabled button gets here.
@@ -272,41 +242,18 @@ export function AgentInstructions({
           </>
         ) : (
           <form className="flex flex-col gap-4" onSubmit={submit}>
-            <Field>
-              <FieldLabel>{t("agent.instructions.field")}</FieldLabel>
-              <Textarea
-                rows={12}
-                className="font-mono"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-              />
-              <FieldDescription>
-                {t("agent.instructions.size", {
-                  bytes: number(bytes),
-                  max: number(max),
-                })}
-              </FieldDescription>
-              {text.length > REPOSITORY_INSTRUCTIONS_WARN_LENGTH ? (
-                <FieldDescription>
-                  {t("agent.instructions.long", {
-                    warn: number(REPOSITORY_INSTRUCTIONS_WARN_LENGTH),
-                  })}
-                </FieldDescription>
-              ) : null}
-              <FieldError>
-                {over > 0
-                  ? t("agent.instructions.tooBig", {
-                      max: number(max),
-                      over: number(over),
-                    })
-                  : null}
-              </FieldError>
-            </Field>
+            <AgentInstructionsField
+              label={t("agent.instructions.field")}
+              rows={12}
+              value={text}
+              max={max}
+              onChange={setText}
+            />
             <Text variant="sub">{t("agent.instructions.reflect")}</Text>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="submit"
-                disabled={over > 0 || save.isPending}
+                disabled={instructionsTooBig(text, max) || save.isPending}
                 busy={save.isPending && t("agent.card.saving")}
               >
                 {t("agent.card.save")}
@@ -329,13 +276,7 @@ export function AgentInstructions({
           {result ? (
             <div className="flex flex-col gap-2">
               <OutcomeLine outcome={result.outcome} />
-              {result.warnings.map((warning) => (
-                <Alert key={warning} variant="amber">
-                  <AlertDescription className="wrap-anywhere">
-                    {warning}
-                  </AlertDescription>
-                </Alert>
-              ))}
+              <InstructionWarnings lines={result.warnings} />
             </div>
           ) : null}
         </TakesFocus>

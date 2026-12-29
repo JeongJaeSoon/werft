@@ -30,7 +30,9 @@ scripts/test-ops.sh start
 
 `stop`은 api·slack·scheduler·reconciler·maintenance와 worker의 컨테이너·네트워크를 내리고 DB·workspace volume은 남긴다. `start`는 `current.json`의 release를 그대로 올리고 healthcheck를 기다린다.
 
-이미 배포된 호스트에서는 `deploy`를 거부한다. `pending.json`이 남아 있으면 `start`도 거부하므로, 같은 release 파일로 `upgrade`를 다시 실행해 푼다.
+`docker compose down`과 `up`을 손으로 실행해 올리면 사설 주소의 모델 서버나 MCP 서버에 최대 5분 동안 연결되지 않을 수 있다. 앞 컨테이너가 쓰던 주소를 그 서버가 받았을 때 그렇다. `start`는 앞 컨테이너의 주소를 비우고 올리므로 기다리지 않는다.
+
+이미 배포된 호스트에서는 `deploy`를 거부한다. `pending.json`이 남아 있으면 `start`도 거부하므로, 같은 release 파일로 `upgrade`를 다시 실행해 푼다. LocalStack 시험 설치는 설치를 띄운 폴더가 아닌 곳의 `start`와 `reseed`도 거부한다. LocalStack이 다시 만들어져 object를 잃기 때문이다. 오류에 적힌 폴더에서 실행한다. 저장된 세션을 버리고 폴더를 옮기려면 새 폴더에서 `stop` 뒤 `start`를 실행한다.
 
 호스트를 재부팅하면 `restart: unless-stopped` 컨테이너가 Docker와 함께 자동으로 시작한다. 미리 내렸다면 `start`로 올린다. LocalStack 시험 설치는 object를 메모리에 두어 재시작하면 잃는다. 맥락을 지키려면 [계획 재시작 절차](/run-server/self-hosting/try-locally#자주-막히는-곳)를 따른다.
 
@@ -55,8 +57,9 @@ scripts/test-ops.sh reset --yes
 
 | 남는 것 | 들어 있는 것 | 지우는 방법 |
 | --- | --- | --- |
-| S3 bucket의 `sessions/`, `session-archive/` | 대화 원문, checkpoint, 성과물, 보관한 세션 이벤트 | 아래 1–3 |
+| S3 bucket의 `sessions/`, `session-archive/`, `model-call-archive/` | 대화 원문, checkpoint, 성과물, 보관한 세션 이벤트와 모델 호출 | 아래 1–3 |
 | S3 bucket의 `workspaces/` | 올린 스킬과 확장 묶음 | 아래 1–3 |
+| S3 bucket의 `uploads/` | 웹 콘솔에서 메시지에 붙이려고 올린 파일 | 아래 1–3 |
 | S3 bucket의 `deletions/` | 지운 일의 기록. id, 판 번호, 시각만 있고 내용은 없다 | 백업을 모두 지운 뒤에 지운다. 이 기록이 없으면 백업을 복원할 때 이미 지운 내용이 되살아날 수 있다 |
 | 비밀 설정 파일 `/etc/werft/test-ops.env` | DB 비밀번호, `PLATFORM_SECRET_KEY`, S3 key | 아래 4. S3 key는 파일을 지워도 유효하므로 AWS에서 따로 폐기한다 |
 | 설정 문서 `/etc/werft/settings.json` | 처음 가져온 연결과 저장소 설정 | 아래 4 |
@@ -81,7 +84,9 @@ docker exec -i "$POSTGRES_CONTAINER" sh -c \
   >"$REMOVE_DIR/prefixes" <<'SQL'
 SELECT 'sessions/' || id || '/' FROM sessions
 UNION ALL SELECT 'session-archive/' || id || '/' FROM sessions
-UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces;
+UNION ALL SELECT 'model-call-archive/' || id || '/' FROM workspaces
+UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces
+UNION ALL SELECT 'uploads/' || id || '/' FROM workspaces;
 SQL
 wc -l "$REMOVE_DIR/prefixes"
 ```
@@ -95,7 +100,7 @@ set -o pipefail
 : >"$REMOVE_DIR/targets"
 while IFS= read -r prefix; do
   case "$prefix" in
-    sessions/* | session-archive/* | workspaces/* | deletions/*) ;;
+    sessions/* | session-archive/* | model-call-archive/* | workspaces/* | uploads/* | deletions/*) ;;
     *) echo "skipped: $prefix" >&2; continue ;;
   esac
   aws s3api list-object-versions --bucket "$BUCKET" --prefix "$prefix" --output json |
@@ -131,14 +136,14 @@ rm -rI /var/lib/werft/test-ops/backups
 
 **목록 없이 이미 `reset`했으면** bucket을 누가 쓰는지에 따라 다르다.
 
-- **이 설치만 쓴 bucket**: 1 대신 아래 목록을 쓰고 2와 3을 실행한다. 네 자리의 object를 모두 지운다. 백업을 남기면 `deletions/`를 뺀다. bucket이 비면 bucket도 지울 수 있다.
+- **이 설치만 쓴 bucket**: 1 대신 아래 목록을 쓰고 2와 3을 실행한다. 여섯 자리의 object를 모두 지운다. 백업을 남기면 `deletions/`를 뺀다. bucket이 비면 bucket도 지울 수 있다.
 - **다른 Werft 설치와 함께 쓴 bucket**: 아래 목록을 쓰지 않는다. 다른 설치의 대화까지 지운다. 백업이 있으면 그 `objects/` 아래의 폴더 이름이 백업할 때까지의 자리다. 그 뒤에 만든 세션은 id를 하나씩 확인해 지운다.
 - **Werft가 아닌 것과 함께 쓴 bucket**: 다른 쪽이 같은 이름의 자리를 쓰지 않는지 확인한 뒤에만 아래 목록을 쓴다.
 
 ```bash
 REMOVE_DIR="$HOME/werft-remove"
 install -d -m 700 "$REMOVE_DIR"
-printf '%s\n' sessions/ session-archive/ workspaces/ deletions/ >"$REMOVE_DIR/prefixes"
+printf '%s\n' sessions/ session-archive/ model-call-archive/ workspaces/ uploads/ deletions/ >"$REMOVE_DIR/prefixes"
 ```
 
 ### 2. Kubernetes 중지와 제거

@@ -103,8 +103,8 @@ async function agent(
 
 async function joinManagingTeam(agentId: string, userId: string) {
   await client.query(
-    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id)
-     SELECT $1, workspace_id, managing_team_id, $3 FROM agents WHERE id = $2`,
+    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+     SELECT $1, workspace_id, managing_team_id, $3, 'manager' FROM agents WHERE id = $2`,
     [randomUUID(), agentId, userId],
   );
 }
@@ -182,7 +182,7 @@ function world(
           status: row.status,
           dm_enabled: row.dm_enabled,
           awaiting_budget: row.budget_zero
-            ? { admins: [], more_admins: 0 }
+            ? { owners: [], more_owners: 0 }
             : null,
         },
         active_settings:
@@ -220,11 +220,13 @@ function world(
     usage: {
       usageOf: async (workspace, agentId, who) =>
         who.userId !== null && deny.includes(who.userId)
-          ? { allowed: false, relation: "outside" }
+          ? { allowed: false, relation: null }
           : usageOf(workspace, agentId, who),
     },
     conversations: schema.createPostgresConversationStore(db),
     dms: schema.createPostgresDirectMessageReadStore(db),
+    files: schema.createPostgresMessageFiles(db),
+    drafts: schema.createPostgresWebTaskDrafts(db),
     inputs: options.keepFails
       ? {
           ...inputs,
@@ -415,7 +417,7 @@ describe("writing to an agent in the person's own DM", () => {
     ).toEqual({
       code: "IDEMPOTENCY_CONFLICT",
       message:
-        "This client_message_id was sent before with another body or topic_id",
+        "This client_message_id was sent before with another body, file_ids or topic_id",
       details: null,
     });
     expect(await rows(agentId)).toEqual({
@@ -448,7 +450,7 @@ describe("writing to an agent in the person's own DM", () => {
       ).toEqual({
         code: "IDEMPOTENCY_CONFLICT",
         message:
-          "This client_message_id was sent before with another body or topic_id",
+          "This client_message_id was sent before with another body, file_ids or topic_id",
         details: null,
       });
     }
@@ -487,7 +489,7 @@ describe("writing to an agent in the person's own DM", () => {
     ).toEqual({
       code: "IDEMPOTENCY_CONFLICT",
       message:
-        "This client_message_id was sent before with another body or topic_id",
+        "This client_message_id was sent before with another body, file_ids or topic_id",
       details: null,
     });
     expect(await rows(agentId)).toEqual({

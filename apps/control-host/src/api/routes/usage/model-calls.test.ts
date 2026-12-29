@@ -94,7 +94,7 @@ const COOKIES = Object.fromEntries<string>(
 const signedOut = new Set<Person>();
 const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
 const roleOf = (who: Person): WorkspaceRole =>
-  who === "admin" ? "admin" : "member";
+  who === "admin" ? "owner" : "member";
 
 /** What Slack says of a channel: C0GONE is one it says nothing of. */
 const channelNamed = ({
@@ -1460,6 +1460,7 @@ async function moveOldCalls() {
   const told = await archiveModelCalls(db, bucket, {
     afterDays: 30,
     dryRun: false,
+    unread: async () => undefined,
   });
   expect(told.failed).toBe(0);
   expect(

@@ -17,7 +17,7 @@ Werft `/v1` API を `curl` で呼ぶ方法を作業ごとにまとめていま�
 次の三つの変数を一度だけ設定します。
 
 - `API`: Werft サーバーのアドレス。
-- `KEY`: コンソールの **API キー** 画面で作ったキー。
+- `KEY`: コンソールの **アカウント › 個人 API キー** で作ったキー。
 - `H`: API キー認証と JSON 形式を指定するヘッダー。
 
 ```sh
@@ -247,6 +247,8 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 
 - `status` が `completed`、`failed`、`interrupted`、`cancelled`、`outcome_unknown` のどれかならターンは終わっています。
 - `completed` はエンジンが正常に終わったという意味だけです。仕事をやり終えたかは [5 節](#5-sse-で進行を見て-last-event-id-で再接続する)のイベントで見ます。
+
+「今日」のように日付が関わる言葉を送るときは、`x-time-zone` ヘッダーにその人のタイムゾーン名（例: `Asia/Seoul`）を入れます。セッションを作るときとメッセージを送るときに受け取ります。ない場合や知らない名前の場合も、メッセージはそのまま受け取り、Slack プロフィールのタイムゾーンか UTC で読みます。
 
 よくあるエラー:
 
@@ -538,3 +540,5 @@ scripts/local.sh down
 - 受け取ったファイルの `sha256` を一覧と比べれば、欠けずに受け取れたかが分かります。
 - 途中で切れたら、最初から受け取り直します。
 - `409 CHECKPOINT_UNAVAILABLE`: 読める保存状態がありません。
+
+エージェントが回答と一緒に渡したファイルだけを受け取るには、[ターン](/reference/http-api/messages-and-turns/getSessionTurn)の `sent_files` を見ます。`state` が `ready` の項目の `id` で [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) を呼び出します。人がメッセージに付けたファイルは同じターンの `files` にあり、同じ方法で受け取ります。ファイルのアップロードは[メッセージを送る](/messages/send#attachments)を参照してください。

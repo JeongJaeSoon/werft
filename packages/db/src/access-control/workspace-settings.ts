@@ -2,8 +2,8 @@ import { storedWorkspaceSettingsSchema } from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
   ChannelReadingSettingStore,
+  GitHubSetupSkipSettingStore,
   NewAgentPackagesSettingStore,
-  PersonalMcpReviewSettingStore,
   PublicWebReadSettingStore,
   RenameWorkspaceResult,
   RoleAction,
@@ -14,7 +14,7 @@ import type {
   WebSearchSettingStore,
   WorkspaceNameStore,
 } from "@werft-ai/platform";
-import { guestUse, PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
+import { guestUse, needsOf, roleHolds } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
@@ -33,7 +33,7 @@ export async function lockManager(
 ): Promise<boolean> {
   const role = await lockedRole(tx, workspaceId, actorUserId);
   const primaryOwner =
-    PRIMARY_OWNER_ACTIONS.has(action) &&
+    needsOf(action)?.workspace === "primary_owner" &&
     (await lockPrimaryOwner(tx, workspaceId, actorUserId));
   return roleHolds(role, action, primaryOwner);
 }
@@ -287,6 +287,46 @@ export function createPostgresNewAgentPackagesSetting(
   };
 }
 
+export function createPostgresGitHubSetupSkipSetting(
+  db: Database,
+): GitHubSetupSkipSettingStore {
+  return {
+    async setGitHubSetupSkipped({
+      workspaceId,
+      actorUserId,
+      principal,
+      skipped,
+    }) {
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
+        const [before] = await tx
+          .select({
+            skipped: sql<boolean>`coalesce(${workspaces.settings} -> 'github_setup_skipped' = 'true'::jsonb, false)`,
+          })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (before === undefined) return null;
+        await tx
+          .update(workspaces)
+          .set({
+            settings: sql`jsonb_set(${workspaces.settings}, '{github_setup_skipped}', to_jsonb(${skipped}::boolean))`,
+          })
+          .where(eq(workspaces.id, workspaceId));
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_github_setup_skipped",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            github_setup_skipped_before: before.skipped,
+            github_setup_skipped_after: skipped,
+          },
+        });
+      });
+    },
+  };
+}
+
 /** The setting as a column of `workspaces`; a workspace without it is off. */
 export const newAgentPackages = sql<boolean>`coalesce(${workspaces.settings} -> 'new_agent_packages' = 'true'::jsonb, false)`;
 
@@ -395,43 +435,6 @@ export function createPostgresSharedChannelsSetting(
             shared_channel_files_before: before.shared_channel_files,
             shared_channel_files_after: setting.shared_channel_files,
           },
-        });
-      });
-    },
-  };
-}
-
-export function createPostgresPersonalMcpReviewSetting(
-  db: Database,
-): PersonalMcpReviewSettingStore {
-  return {
-    async reviewAll(workspaceId) {
-      const [row] = await db
-        .select({
-          on: sql<boolean>`coalesce(${workspaces.settings} -> 'personal_mcp_review_all' = 'true'::jsonb, false)`,
-        })
-        .from(workspaces)
-        .where(eq(workspaces.id, workspaceId))
-        .limit(1);
-      return row?.on === true;
-    },
-
-    async setReviewAll({ workspaceId, actorUserId, principal, enabled }) {
-      return db.transaction(async (tx) => {
-        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
-        const rows = await tx
-          .update(workspaces)
-          .set({
-            settings: sql`jsonb_set(${workspaces.settings}, '{personal_mcp_review_all}', to_jsonb(${enabled}::boolean))`,
-          })
-          .where(eq(workspaces.id, workspaceId))
-          .returning({ id: workspaces.id });
-        if (rows.length === 0) return null;
-        return writeSucceededReceipt(tx, principal, {
-          operation: "set_personal_mcp_review_all",
-          resource: { kind: "workspace", id: workspaceId },
-          workspaceId,
-          result: { personal_mcp_review_all: enabled },
         });
       });
     },

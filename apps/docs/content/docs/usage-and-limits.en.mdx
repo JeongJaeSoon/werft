@@ -33,7 +33,7 @@ All of the agent's model calls count against its budget. Months follow the **Bud
 | 80% | Work the agent starts itself: routines, watched items, first introductions in a channel, and judging messages that do not mention it |
 | 100% | Everything, until the 1st of next month or until an owner raises the budget |
 
-Before a call goes out, its highest expected cost is held from the budget. When the call ends, only what it cost is taken. The amount held by running calls is shown apart from the amount spent.
+Before a call goes out, its highest expected cost is held from the budget. When the call ends, only what it cost is taken. The amount held by running calls is shown apart from the amount spent. For images sent to a Claude model, the expected cost comes from the number of images, not from the file size. For PDFs, it comes from the number of pages and the file size without the JPEG photos inside. A PDF that has a password or cannot be read is still estimated from its file size, so much more is held for a large one.
 
 When only the amount held by other work is in the way, a call does not fail at once. It waits for that amount to be given back and goes on by itself. A call of work a person is waiting on waits up to 4 minutes, and a call of any other work or of an answer in a conversation up to 2 minutes. Stopping the work ends the wait at once. One answer per agent waits for budget held by other work. When answers from many agents are already waiting and there is no room, it does not wait and says so at once. This keeps other agents' answers from being delayed. If there is no such place, or the amount is not given back in time, the answer is "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends."
 
@@ -169,7 +169,7 @@ Under the card grid, one line gives the scope, the period (UTC) and the counting
 
 The cost per merged pull request is on the [Achievements](/achievements) screen.
 
-- **Models set to $0**: read the calls and tokens of each model from `admin_zeroed` in `GET /v1/usage/summary` and `GET /v1/sessions/{id}/usage`. It counts session calls only, leaves out the conversation calls of Slack mentions and DMs, and is not split by connection.
+- **Models set to $0**: read the calls and tokens of each model from `unbilled` in `GET /v1/usage/summary` and `GET /v1/sessions/{id}/usage`. It counts session calls only, leaves out the conversation calls of Slack mentions and DMs, and is not split by connection.
 - **Costliest sessions**: also available from `GET /v1/usage/sessions`, with a web login only.
 - **Seat hours**: only owners can call `GET /v1/usage/seat-time`. Budgets do not count seat hours. Cleaning up a session removes its seat records too, so a period longer than the cleanup period reads lower than what was used.
 - **Preview sessions**: [Preview sessions](/agents/create) are excluded from `session_count` in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements` while their cost remains in `cost_usd`, so session counts may be lower than in `GET /v1/usage/summary`.
@@ -248,10 +248,10 @@ On private-network connections, models without a known price are counted at 0 co
 
 When an agent reaches 80% of its monthly budget, its own work (routines, watched items, stepping into conversations) stops. At 100%, work that people, API keys, and Slack bots ask for stops too. You are alerted both times. You are also alerted when work stops earlier because what is left is too little for one call. That alert says the budget is short, not that it was reached. A call that other work's held amount kept from going out raises no alert.
 
-- **To do on Home**: shows one line per agent for as long as its work is stopped. Workspace owners see every agent, and agent managers see their own. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
+- **Needs attention on Overview**: shows one line per agent for as long as its work is stopped. Workspace owners see every agent, and agent managers see their own. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
 - **Slack**: posts one line at the top of the agent's home channel. The 80% and 100% lines are posted once a month each, even if you raise the budget and lower it again. If the channel was told first that the budget is short, it is told once more when a call is refused after the line is really reached.
 
-The alert shows only on Home and is not posted to Slack in these cases:
+The alert shows only under Needs attention and is not posted to Slack in these cases:
 
 - The agent has no home channel, or the channel is disconnected or under an emergency stop.
 - The home channel is shared with another organization, or Slack could not confirm whether it is.

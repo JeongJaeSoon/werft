@@ -349,8 +349,12 @@ function FieldErrorMessage({
         target.matches(describedBy(partId))
       ) {
         control.current = target;
-        setNote(null);
-        setEdited(true);
+        // Only once the control's own handler has had this event: drawn
+        // before it, a controlled value goes back to what it was.
+        setTimeout(() => {
+          setNote(null);
+          setEdited(true);
+        });
       }
     };
     say();

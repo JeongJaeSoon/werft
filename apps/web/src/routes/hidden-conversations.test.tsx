@@ -21,9 +21,9 @@ import { appHarness } from "../test-support/render-app.tsx";
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/sessions/hidden";
-const LIST = "/v1/admin/hidden-conversations";
-const REQUESTS = "/v1/admin/conversation-hide-requests";
-const PREVIEW = "GET /v1/admin/conversation-hiding-preview";
+const LIST = "/v1/workspace/hidden-conversations";
+const REQUESTS = "/v1/workspace/conversation-hide-requests";
+const PREVIEW = "GET /v1/workspace/conversation-hiding-preview";
 const METHODS = "GET /v1/auth/me/login-methods";
 const REAUTH = "POST /v1/auth/me/reauth/start";
 const CALLBACK = "POST /v1/auth/oidc/callback";
@@ -47,7 +47,7 @@ const who = (
   "GET /v1/auth/me": () =>
     json(200, {
       ...me(),
-      permissions: [...me().permissions, "session.admin_list", ...more],
+      permissions: [...me().permissions, "session.workspace_list", ...more],
     }),
 });
 const ADMIN = who("conversation.hide");

@@ -88,9 +88,11 @@ const pendingList = () => screen.findByRole("list", { name: "저장 전 줄" });
 async function importSets(names: readonly string[], scope?: string) {
   const user = await setupUser();
   await user.click(
-    await screen.findByRole("button", { name: "묶음 가져오기" }),
+    await screen.findByRole("button", { name: "개발 패키지 묶음 가져오기" }),
   );
-  const dialog = await screen.findByRole("dialog", { name: "묶음 가져오기" });
+  const dialog = await screen.findByRole("dialog", {
+    name: "개발 패키지 묶음 가져오기",
+  });
   for (const name of names) {
     await user.click(within(dialog).getByRole("checkbox", { name }));
   }
@@ -104,14 +106,16 @@ async function importSets(names: readonly string[], scope?: string) {
   return user;
 }
 
-describe("허용 주소 [묶음 가져오기]", () => {
+describe("허용 주소 [개발 패키지 묶음 가져오기]", () => {
   test("패키지 레지스트리 묶음은 없고, 남은 묶음에는 새 버전을 기다리는 기간이 적용되지 않는다는 말이 붙는다", async () => {
     renderAt(PAGE, routes([]));
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "묶음 가져오기" }),
+      await screen.findByRole("button", { name: "개발 패키지 묶음 가져오기" }),
     );
-    const dialog = await screen.findByRole("dialog", { name: "묶음 가져오기" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "개발 패키지 묶음 가져오기",
+    });
     expect(within(dialog).getAllByRole("checkbox")).toHaveLength(1);
     within(dialog).getByRole("checkbox", { name: "GitHub downloads" });
     within(dialog).getByText(/새 버전을 기다리는 기간이 적용되지 않습니다/);
@@ -309,12 +313,14 @@ describe("허용 주소 [묶음 가져오기]", () => {
     expect(posts(api.calls)).toEqual([]);
   });
 
-  test("[보안] workspace.manage가 없는 member(에이전트 관리자 포함)에게는 묶음 가져오기가 없다", async () => {
+  test("[보안] workspace.manage가 없는 member(에이전트 관리자 포함)에게는 개발 패키지 묶음 가져오기가 없다", async () => {
     renderAt(PAGE, routes([], memberMe()));
     expect(
       await screen.findByText("이 화면을 볼 권한이 없습니다"),
     ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "묶음 가져오기" })).toBe(null);
+    expect(
+      screen.queryByRole("button", { name: "개발 패키지 묶음 가져오기" }),
+    ).toBe(null);
   });
 });
 

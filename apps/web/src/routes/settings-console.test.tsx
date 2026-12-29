@@ -1623,7 +1623,7 @@ describe("모델 연결", () => {
 
 describe("MCP 서버", () => {
   // The installation catalog is retired: only the workspace list is left.
-  for (const role of ["admin"] as const) {
+  for (const role of ["owner"] as const) {
     test(`the ${role} gets the workspace servers and no catalog`, async () => {
       const { api } = renderAt("/settings/workspace/mcp-servers", {
         "GET /v1/auth/me": () => json(200, me(undefined, role)),

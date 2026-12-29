@@ -59,6 +59,9 @@ function world(
             }
           );
         },
+        followReviews: async () => {
+          throw new Error("not used");
+        },
         takeBack: async (...asked) => {
           takenBack.push(asked);
           return options.ended ?? 1;

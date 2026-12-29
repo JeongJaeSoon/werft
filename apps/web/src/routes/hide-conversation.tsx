@@ -105,7 +105,7 @@ function Named({ name }: { readonly name: string }) {
     queryKey: [...hiddenConversationsKey(client), "preview", name],
     queryFn: async () =>
       (await unwrap(
-        client.GET("/v1/admin/conversation-hiding-preview", {
+        client.GET("/v1/workspace/conversation-hiding-preview", {
           params: { query: { conversation: name } },
         }),
       )) as PreviewConversationHidingResponse,
@@ -151,7 +151,7 @@ function Hiding({
   const hide = useMutation<HiddenConversationView, ApiError, HideReason>({
     mutationFn: async (picked) =>
       (await unwrap(
-        client.POST("/v1/admin/hidden-conversations", {
+        client.POST("/v1/workspace/hidden-conversations", {
           body: {
             conversation: name,
             reason: picked,

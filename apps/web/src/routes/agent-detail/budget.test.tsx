@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentBudgetLimit,
   type AgentBudgetUsage,
+  type AgentDetail,
   agentBudgetLimitResponseSchema,
 } from "@werft-ai/contracts";
 import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
@@ -76,7 +77,10 @@ function budgetServer({
   unpriced = null,
   who = me(),
   read,
+  actions,
 }: {
+  /** What the viewer may do on the agent; a manager's by default. */
+  actions?: AgentDetail["actions"];
   limit?: AgentBudgetLimit;
   usage?: AgentBudgetUsage;
   unpriced?: string | null;
@@ -99,8 +103,9 @@ function budgetServer({
     routes: {
       "GET /v1/auth/me": () => json(200, who),
       ...agentServer({
+        ...(actions && { actions }),
         awaitingBudget: () =>
-          held.cost_usd === 0 ? { admins: ["정서윤"], more_admins: 0 } : null,
+          held.cost_usd === 0 ? { owners: ["정서윤"], more_owners: 0 } : null,
       }).routes,
       [`GET ${BUDGET}`]: () =>
         read?.() ??
@@ -662,10 +667,12 @@ describe("에이전트 월 예산", () => {
 
 describe("예산 0인 에이전트의 화면", () => {
   test("오너는 정하는 곳으로 가는 단추를, 에이전트 관리자와 멤버는 부탁할 오너의 이름을 본다", async () => {
-    const at = async (who: ReturnType<typeof me>, extra = {}) => {
+    const at = async (
+      who: ReturnType<typeof me>,
+      actions?: AgentDetail["actions"],
+    ) => {
       renderAt(`/agents/${AGENT_ID}`, {
-        ...budgetServer({ who }).routes,
-        ...extra,
+        ...budgetServer({ who, ...(actions && { actions }) }).routes,
       });
       await waitFor(() => expect(banner() !== null).toBe(true));
       return banner() as HTMLElement;
@@ -687,9 +694,7 @@ describe("예산 0인 에이전트의 화면", () => {
     );
     cleanup();
 
-    const member = await at(memberMe(), {
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-    });
+    const member = await at(memberMe(), []);
     await waitFor(() =>
       expect(member.textContent).toBe(
         "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(정서윤)가 예산을 정하면 쓸 수 있습니다.",

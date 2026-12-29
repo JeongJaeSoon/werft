@@ -28,6 +28,8 @@ export const SECRET_PURPOSE_VALUES = [
   "mcp_pkce_verifier",
   "mcp_client_secret",
   "mcp_bearer_token",
+  // A service account's key, which renews that connection: it goes with it.
+  "mcp_service_account_key",
   // One key field of an API connection, at one level.
   "api_connection_key",
   // What the server's monitoring data is sent with.

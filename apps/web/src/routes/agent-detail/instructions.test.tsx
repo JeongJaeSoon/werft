@@ -352,6 +352,7 @@ describe("에이전트 지침 구역", () => {
   test("에이전트를 관리하지 않는 멤버는 지침을 읽기만 한다", async () => {
     const server = agentServer({
       card: { ...CARD, agents_md: "표로 답한다." },
+      actions: [],
     });
     renderAt(SETTINGS, {
       ...server.routes,

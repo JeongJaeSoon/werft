@@ -82,12 +82,12 @@ import {
 } from "../sessions.ts";
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
+import { focusLost } from "./focus-lost.ts";
 import { useLapseClock } from "./lapse-clock.ts";
 import { LaunchRecords } from "./launch-records.tsx";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
 import {
-  focusLost,
   PendingAnswers,
   RecoveryDecisions,
   type SessionActionProps,
@@ -541,7 +541,7 @@ export function SessionDetail({
   const onlyViews = detail.view_only === true && detail.controllable === false;
   const viewer =
     detail.view_only === true &&
-    !detail.admin_termination &&
+    !detail.termination &&
     draft === "" &&
     // Whoever started it still stops a turn, from the message box.
     (onlyViews || !working)
@@ -797,6 +797,7 @@ export function SessionDetail({
             renderError={renderError}
           />
           <SessionChat
+            sessionId={id}
             events={events.events}
             state={events.state}
             failedAttempts={events.failedAttempts}
@@ -1324,7 +1325,7 @@ function Cost({
   const estimatedCalls = cost.estimated_call_count ?? 0;
   const { usd, count, tokens } = OPERATIONS_MESSAGES[locale].format;
   // Calls an owner set to cost nothing; an older API leaves it out.
-  const zeroed = usage.admin_zeroed;
+  const zeroed = usage.unbilled;
   const amount = (
     <span className="tabular-nums">
       {cost.kind === "unmetered"

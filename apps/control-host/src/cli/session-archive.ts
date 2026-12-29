@@ -1,8 +1,10 @@
 import {
   type ArchiveObjectStore,
+  archiveModelCalls,
   archiveSessionEvents,
   type Database,
   deletionsReplayed,
+  movedCallsUnread,
   restoreSessionEvents,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -25,13 +27,16 @@ const BATCH_SIZE = 100;
 type Stores = {
   db: Database;
   objects: ArchiveObjectStore;
+  /** movedCallsUnread, of `db`. */
+  unread(): Promise<string | undefined>;
   close(): Promise<void>;
 };
 
 /**
  * One archiving pass, then exit, on the API image with the API's object
  * store settings: moves `events` of sessions idle longer than the console's
- * archive days into held objects under `session-archive/`. Both settings
+ * archive days into held objects under `session-archive/`, then the model
+ * calls of days older than that under `model-call-archive/`. Both settings
  * come from one read at the start; the dry run, which only counts, is the
  * default.
  *
@@ -41,7 +46,7 @@ type Stores = {
  * Only a `locked` deployment archives: the held version is what makes the
  * object a safe place for rows the database then deletes. Nor does a pass
  * before the API has carried out the recorded deletions. Returns the exit
- * code: 1 when any session failed, or the settings could not be read.
+ * code: 1 when any session or day failed, or the settings could not be read.
  */
 export async function runSessionArchive(input: {
   argv?: readonly string[];
@@ -142,7 +147,42 @@ export async function runSessionArchive(input: {
       dry_run: dryRun,
       ...totals,
     });
-    return totals.failed > 0 ? 1 : 0;
+    const { waiting, ...calls } = await archiveModelCalls(
+      stores.db,
+      stores.objects,
+      {
+        afterDays,
+        dryRun,
+        unread: stores.unread,
+        onDay({ workspaceId, day }, result) {
+          const of = { day, workspace_id: workspaceId };
+          if ("error" in result) {
+            logger.error("Model call archive failed for a day", {
+              ...of,
+              error: String(result.error),
+            });
+          } else if (result.calls > 0) {
+            logger.info(
+              dryRun
+                ? "Model call archive would move a day"
+                : "Model call archive moved a day",
+              { ...of, ...result },
+            );
+          }
+        },
+      },
+    );
+    if (waiting !== undefined) {
+      logger.warn("Model call archive stopped; the next pass goes on", {
+        reason: waiting,
+      });
+    }
+    logger.info("Model call archive completed", {
+      after_days: afterDays,
+      dry_run: dryRun,
+      ...calls,
+    });
+    return totals.failed + calls.failed > 0 ? 1 : 0;
   } finally {
     await stores.close();
   }
@@ -188,6 +228,7 @@ function connect(
         hold,
         putImmutable: (key, body) => objects.putImmutable(key, body),
       },
+      unread: () => movedCallsUnread(db),
       close,
     };
   };

@@ -7,7 +7,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 const { renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/agents/ownerless";
-const LIST = "GET /v1/ownerless-agents";
+const LIST = "GET /v1/agents-without-manager";
 const SINCE = "2026-11-01T00:00:00.000Z";
 const TEAM_ID = "0c1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f52";
 const EMPTY_TEAM_ID = "0c1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f53";
@@ -18,16 +18,16 @@ const orphan = {
   id: "00000000-0000-4000-8000-000000000002",
   slug: "orphan",
   name: "주인 없는 봇",
-  ownerless: true,
-  ownerless_since: SINCE,
+  without_manager: true,
+  without_manager_since: SINCE,
 };
 const fresh = {
   ...base,
   id: "00000000-0000-4000-8000-000000000003",
   slug: "fresh",
   name: "갓 남은 봇",
-  ownerless: true,
-  ownerless_since: null,
+  without_manager: true,
+  without_manager_since: null,
 };
 
 const person = (user_id: string, display_name: string, disabled = false) => ({
@@ -45,7 +45,7 @@ const person = (user_id: string, display_name: string, disabled = false) => ({
     disable: { allowed: true },
     enable: { allowed: true },
   },
-  administered_agents: [],
+  assigned_agents: [],
   last_active_at: null,
 });
 const team = (id: string, name: string, member_count: number) => ({
@@ -67,8 +67,8 @@ const matches = (request: Request, ...texts: string[]) => {
 // `drop` names it from elsewhere, as another manager's request would.
 function server(refusal?: (drop: () => void) => Response) {
   let items = [
-    { agent: orphan, reason: "admins_inactive" },
-    { agent: fresh, reason: "no_admin" },
+    { agent: orphan, reason: "managers_inactive" },
+    { agent: fresh, reason: "no_manager" },
   ];
   return {
     [LIST]: () => json(200, { items, count: items.length }),
@@ -79,7 +79,7 @@ function server(refusal?: (drop: () => void) => Response) {
           person("0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f59", "Gone", true),
         ].filter((m) => matches(request, m.display_name, m.email)),
         next_cursor: null,
-        assignable_roles: ["admin", "member"],
+        assignable_roles: ["owner", "member"],
       }),
     "GET /v1/teams": (request: Request) =>
       json(200, {
@@ -89,15 +89,14 @@ function server(refusal?: (drop: () => void) => Response) {
         ].filter((row) => matches(request, row.name)),
         next_cursor: null,
       }),
-    [`POST /v1/ownerless-agents/${orphan.id}/admins`]: () => {
+    [`POST /v1/agents-without-manager/${orphan.id}/assignment`]: () => {
       const drop = () => {
         items = items.filter((item) => item.agent.id !== orphan.id);
       };
       if (refusal) return refusal(drop);
       drop();
       return json(200, {
-        agent: { ...orphan, ownerless: false },
-        admins: { users: [], teams: [] },
+        agent: { ...orphan, without_manager: false },
         receipt_id: "019a0000-0000-7000-8000-0000000000e1",
       });
     },
@@ -172,7 +171,10 @@ describe("설정 › 관리자 없는 에이전트", () => {
     ).toBeDefined();
     const posts = api.calls.filter((c) => c.method === "POST");
     expect(posts.map((c) => [c.path, c.body])).toEqual([
-      [`/v1/ownerless-agents/${orphan.id}/admins`, { team_id: TEAM_ID }],
+      [
+        `/v1/agents-without-manager/${orphan.id}/assignment`,
+        { team_id: TEAM_ID },
+      ],
     ]);
   });
 
@@ -181,8 +183,8 @@ describe("설정 › 관리자 없는 에이전트", () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
       ...server(() =>
-        apiError(409, "ADMIN_SUBJECT_INACTIVE", "inactive", false, {
-          reason_code: "team_no_active_member",
+        apiError(409, "MANAGER_SUBJECT_INACTIVE", "inactive", false, {
+          reason_code: "team_without_manager",
         }),
       ),
     });
@@ -197,7 +199,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
     );
     expect(
       await screen.findByText(
-        /활성 멤버가 없는 팀은 관리자로 정할 수 없습니다/,
+        /활성 팀 관리자가 없는 팀은 관리자로 정할 수 없습니다/,
       ),
     ).toBeDefined();
     // Behind the open dialog, still listed.
@@ -212,7 +214,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...server((drop) => {
         drop();
-        return apiError(409, "AGENT_NOT_OWNERLESS", "not ownerless", false);
+        return apiError(409, "AGENT_HAS_MANAGER", "not ownerless", false);
       }),
     });
     const { dialog, picker } = await openAssign(user);
@@ -265,7 +267,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
     expect(screen.queryByRole("link", { name: "주인 없는 봇" }) === null).toBe(
       true,
     );
-    expect(api.calls.some((c) => c.path === "/v1/ownerless-agents")).toBe(
+    expect(api.calls.some((c) => c.path === "/v1/agents-without-manager")).toBe(
       false,
     );
   });

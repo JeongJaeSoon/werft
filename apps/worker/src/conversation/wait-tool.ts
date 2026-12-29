@@ -73,6 +73,8 @@ const REFUSED: Record<ConversationWaitRefusal, string> = {
     "only a reply in the thread you are in is waited for, not one in another thread or behind a link. Say so, and that they can ask you in that thread. To wait here, leave out `thread`.",
   ci_read_disabled:
     "reading CI results is turned off for you. Say so, and that an owner can turn it on in your GitHub settings.",
+  task_follows_reviews:
+    "the task in this thread that opened the pull request already goes on with each review of it by itself, and its reply comes here. Say so. When the person wants more than that done with a review, hand it to the task with route_to_task.",
   unavailable:
     "GitHub could not be read just now. Say so, and that they can ask again in a moment.",
   cancelled_by_person:

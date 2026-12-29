@@ -1,7 +1,12 @@
 // The entrance other platform domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
 export { decideReach, type SessionReachAct } from "./agent-reach.ts";
-export { approverRule, requesterAt, turnNoApprover } from "./approvers.ts";
+export {
+  type ApproverCandidate,
+  approverRule,
+  requesterAt,
+  turnNoApprover,
+} from "./approvers.ts";
 export { hiddenFromAudit } from "./audit-text.ts";
 export {
   type CallerLimitDimension,
@@ -19,9 +24,9 @@ export {
 } from "./console-session.ts";
 export { watchReaderOf } from "./conversation-follow-ups.ts";
 export { sentIfMatchOf } from "./if-match.ts";
+export type { ReadingPolicy } from "./one-read.ts";
 export type { RoleAction } from "./permission-policy.ts";
 export {
-  AGENT_ADMIN_ACTIONS,
   type AgentAuthority,
   type AgentUsageReader,
   type AuthorizationPolicy,
@@ -29,12 +34,12 @@ export {
   callerFor,
   conversationViewerFor,
   deciderKeyOf,
-  MANAGEMENT_ROLES,
-  PRIMARY_OWNER_ACTIONS,
+  needsOf,
   type Principal,
   receiptActorOf,
 } from "./policy.ts";
 export {
+  actionsOf,
   agentPrivateError,
   isAgentPrivate,
   permitted,
@@ -65,6 +70,7 @@ export {
   TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
+  TEAM_WITHOUT_MANAGER,
   WORKSPACE_RECLAIMING,
 } from "./service-errors.ts";
 export {

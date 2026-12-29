@@ -332,6 +332,22 @@ const lookAroundTask = (
     }),
   );
 
+/** The task a web message's draft is started as: no Slack message is behind it. */
+const webDraftTask = (
+  s: SlackAcceptanceStage,
+  sources: StoredSourceSet,
+  author: Author,
+) => {
+  const inputId = conversationInputIdSchema.parse(randomUUID());
+  const { origin: _, ...start } = slackStart(s, {
+    task: slackTask({ inputId }),
+  });
+  return started({
+    ...start,
+    readBefore: { sources, standings: standingsOf(author), restsOn: sources },
+  });
+};
+
 /** The post as one a turn takes beside its own: a reply M1 judges as context. */
 const together = (s: SlackAcceptanceStage, { writer }: Author) => ({
   topic: {
@@ -427,6 +443,13 @@ const WAYS: Record<
       const read = { direct: [other], inherited: [] };
       return lookAroundTask(s, read, author, read);
     },
+  "a post the conversation read before it drafted a web message's task": async (
+    s,
+    author,
+  ) => {
+    await readByConversation(s, author);
+    return webDraftTask(s, { direct: [], inherited: [other] }, author);
+  },
   "a post given to a cut-off turn the platform runs again": again("retry"),
   "a post given to a cut-off turn a person continues": again("continuation"),
 };
@@ -943,6 +966,8 @@ describe("a conversation turn that searched Slack's public channels", () => {
       lookAround(s, sources, ASKER),
     "the task of a look-around run's proposal": (s, sources) =>
       lookAroundTask(s, sources, ASKER),
+    "the task of a web message's draft": (s, sources) =>
+      webDraftTask(s, sources, ASKER),
   };
   const asked = (s: SlackAcceptanceStage) =>
     recordSlackPostAuthors(db, s.workspaceId, [

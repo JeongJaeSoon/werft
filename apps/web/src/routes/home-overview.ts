@@ -6,8 +6,8 @@ import type {
 } from "@werft-ai/contracts";
 import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { administeredAgentsQuery, scopedKey } from "../api/queries.ts";
-import { useRole } from "../auth/guard.tsx";
+import { scopedKey } from "../api/queries.ts";
+import { useAgentsAllowing } from "../components/assigned-agents.ts";
 import { agentBudgetsQuery } from "./agent-budgets-data.ts";
 import { agentBudgetQuery } from "./agent-detail/budget.tsx";
 
@@ -35,21 +35,20 @@ export function overviewQuery(client: ApiClient, now: number) {
 }
 
 /**
- * Whose overview this is: a workspace owner's is of every agent, an agent
- * manager's of the agents they administer, and nobody else has one.
+ * Whose overview this is: of every agent for who reads them all, of some for
+ * who may read those, and nobody else has one.
  */
 export function useOverviewReader() {
-  const { client } = useWerft();
-  const admin = useRole() === "admin";
-  const administered = useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: !admin,
-  });
-  const reader: "admin" | "agent_admin" | "none" | undefined = admin
+  const {
+    everywhere,
+    any,
+    read: administered,
+  } = useAgentsAllowing("usage.agent_read");
+  const reader: "admin" | "agent_admin" | "none" | undefined = everywhere
     ? "admin"
     : administered.data === undefined
       ? undefined
-      : administered.data.items.length > 0
+      : any
         ? "agent_admin"
         : "none";
   return { reader, administered };

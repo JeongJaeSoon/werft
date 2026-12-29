@@ -63,7 +63,7 @@ let joined = Date.now();
  * A member of the workspace and of its team, a second after the last one: two
  * who joined in the same millisecond are named in the order of their ids.
  */
-async function person(name: string, role: "admin" | "member"): Promise<Caller> {
+async function person(name: string, role: "owner" | "member"): Promise<Caller> {
   const id = crypto.randomUUID();
   joined += 1_000;
   await db
@@ -78,6 +78,7 @@ async function person(name: string, role: "admin" | "member"): Promise<Caller> {
   await db.insert(memberTeamMembers).values({
     id: crypto.randomUUID(),
     workspaceId: WORKSPACE,
+    role: "manager",
     teamId: TEAM,
     userId: id,
   });
@@ -123,13 +124,13 @@ const slugs = async () =>
   ).rows.map((row) => row.slug);
 
 test("an agent made without a budget waits for one, naming two owners and how many more, until an owner sets it", async () => {
-  const admin = await person("Ada", "admin");
-  await person("Ben", "admin");
-  await person("Cho", "admin");
+  const admin = await person("Ada", "owner");
+  await person("Ben", "owner");
+  await person("Cho", "owner");
   const member = await person("Dee", "member");
   const agents = agentsOver();
   const made = await agents.createAgent(member, wanted("waits"));
-  const awaiting_budget = { admins: ["Ada", "Ben"], more_admins: 1 };
+  const awaiting_budget = { owners: ["Ada", "Ben"], more_owners: 1 };
   expect(made.agent.awaiting_budget).toEqual(awaiting_budget);
   await agents.createAgent(admin, wanted("runs", 25));
 
@@ -155,7 +156,7 @@ test("an agent made without a budget waits for one, naming two owners and how ma
 });
 
 test("a budget given with a new agent is an owner's to give: from a member the request is refused and no agent is made", async () => {
-  const admin = await person("Ada", "admin");
+  const admin = await person("Ada", "owner");
   const member = await person("Dee", "member");
   const agents = agentsOver();
   await expect(
@@ -182,8 +183,8 @@ test("a budget given with a new agent is an owner's to give: from a member the r
 });
 
 test("an owner demoted between the decision and the write gives no budget", async () => {
-  const admin = await person("Ada", "admin");
-  await person("Ben", "admin");
+  const admin = await person("Ada", "owner");
+  await person("Ben", "owner");
   const demoting: AgentStore = {
     ...store,
     create: async (input) => {
