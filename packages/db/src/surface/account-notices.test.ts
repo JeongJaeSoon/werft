@@ -1,0 +1,447 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  parseAgentId,
+  parseUserId,
+  parseWorkspaceId,
+} from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  createAccountNoticeService,
+  type McpRefusedResult,
+  surfaceDmRow,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresMcpAccountAskStore } from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import { createPostgresAccountAskPassStore } from "./account-ask-pass.ts";
+import { noteAccountNeed } from "./account-needs.ts";
+import { createPostgresAccountNoticeStore } from "./account-notices.ts";
+import { createPostgresConnectionWaitStore } from "./connection-waits.ts";
+import { tellMcpRefusal } from "./mcp-refusal-notices.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+// What Slack asked a person about an account, as their Home tab and the web's
+// inbox list it: what still stands, theirs, of what they may see.
+
+let client: PGlite;
+let db: Database;
+const WORKSPACE = parseWorkspaceId(crypto.randomUUID());
+const AGENT = parseAgentId(crypto.randomUUID());
+const INSTALL = crypto.randomUUID();
+const APP = crypto.randomUUID();
+const BINDING = crypto.randomUUID();
+const MINJI = parseUserId(crypto.randomUUID());
+const JUN = parseUserId(crypto.randomUUID());
+const LINEAR = crypto.randomUUID();
+let release: string;
+
+const run = (text: string, values: unknown[] = []) =>
+  client.query<Record<string, unknown>>(text, values);
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  // The rows a row names are not what is under test; skip their foreign keys.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  release = await makeFixtureRelease(db, { workspaceId: WORKSPACE });
+  const [made] = await db
+    .select({ agentId: schema.agentReleases.agentId })
+    .from(schema.agentReleases)
+    .where(eq(schema.agentReleases.id, release));
+  await run("UPDATE agents SET id = $1, active_release_id = $2 WHERE id = $3", [
+    AGENT,
+    release,
+    made?.agentId,
+  ]);
+  await run("UPDATE agent_releases SET agent_id = $1", [AGENT]);
+  await run(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0APP', 'T0ACME')",
+    [INSTALL, WORKSPACE],
+  );
+  await run(
+    "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, redirect_url) VALUES ($1, $2, 'agent', $3, 'creating', 'A0APP', 'https://example.test')",
+    [APP, WORKSPACE, AGENT],
+  );
+  await run(
+    "INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, external_shared, external_shared_at) VALUES ($1, $2, $3, 'slack', $4, 'C0ROOM', 'public_channel', 'on', '{}', 'summary', false, now())",
+    [BINDING, WORKSPACE, AGENT, INSTALL],
+  );
+  for (const [user, slackUser] of [
+    [MINJI, "U0MINJI"],
+    [JUN, "U0JUN"],
+  ]) {
+    await run(
+      "INSERT INTO users (id, email, display_name, locale) VALUES ($1, $2, 'Someone', 'ko')",
+      [user, `${user}@example.invalid`],
+    );
+    await run(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', 'T0ACME', $4, 'slack_oidc', now())",
+      [crypto.randomUUID(), WORKSPACE, user, slackUser],
+    );
+  }
+  await run(
+    "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, network, connection_layers) VALUES ($1, $2, 'linear', 'https://mcp.example.com', 'bearer', 'public', '{user}')",
+    [LINEAR, WORKSPACE],
+  );
+}, 120_000);
+
+afterAll(async () => {
+  await client.close();
+});
+
+beforeEach(async () => {
+  await client.exec(
+    `DELETE FROM mcp_account_asks; DELETE FROM mcp_connection_waits;
+     DELETE FROM slack_outbox; DELETE FROM session_links; DELETE FROM turns;
+     DELETE FROM session_share_targets; DELETE FROM session_shares;
+     DELETE FROM hidden_sessions;
+     DELETE FROM workspace_mcp_connections; DELETE FROM sessions;
+     DELETE FROM memberships`,
+  );
+});
+
+/** A session of MINJI's in the channel, on a turn `asker` asked for. */
+async function session(asker: string = MINJI) {
+  const sessionId = crypto.randomUUID();
+  const linkId = crypto.randomUUID();
+  await run(
+    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id, created_by_user_id, title, runtime_spec, spec_source_digest, spec_digest, spec_source)
+     VALUES ($1, $2::text, $2::text::uuid, 'none', $3, $4, 'Sprint notes', '{}', '', '', (SELECT spec_source FROM agent_releases WHERE id = $3))`,
+    [sessionId, WORKSPACE, release, MINJI],
+  );
+  await run(
+    "INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id) VALUES ($1::uuid, $2, 'owner', $3, $4, $5, $1::uuid::text, 'C0ROOM', '1700000000.000100', '1700000000.000100', $6, $7)",
+    [linkId, WORKSPACE, sessionId, INSTALL, BINDING, AGENT, release],
+  );
+  await run(
+    `INSERT INTO turns (session_id, sequence, message, status, requester_kind, requester_id, actor_id, slack_message, ended_at)
+     VALUES ($1, 1, 'what is in the sprint?', 'completed', 'user', $2::text, $2::text::uuid, $3::jsonb, now())`,
+    [
+      sessionId,
+      asker,
+      JSON.stringify({
+        team_id: "T0ACME",
+        channel_id: "C0ROOM",
+        ts: "1700000000.000200",
+      }),
+    ],
+  );
+  return sessionId;
+}
+
+/** The agent's connection ended under the turn. */
+const agentStopped = (sessionId: string) =>
+  tellMcpRefusal(db, {
+    sessionId,
+    turn: 1,
+    result: {
+      server_id: "linear",
+      workspace_server_id: LINEAR,
+      tool: "create_issue",
+      reason: "oauth_needs_reauth",
+      connection_owner: "agent",
+      connection_auth_kind: "oauth",
+    } as unknown as McpRefusedResult,
+  });
+
+/** Its person's own account is asked about, as the pass over the needs asks. */
+async function asked(sessionId: string, connected: boolean) {
+  await noteAccountNeed(db, { sessionId, turn: 1, serverId: LINEAR });
+  const { rows } = await run(
+    "SELECT id FROM mcp_account_asks WHERE session_id = $1",
+    [sessionId],
+  );
+  const id = rows[0]?.id as string;
+  const outbox = createPostgresSlackOutboxStore(db);
+  const row = {
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    appId: APP,
+    installationId: INSTALL,
+    kind: "notice",
+    channelId: "C0ROOM",
+    threadTs: "1700000000.000100",
+    sessionId,
+    sessionLinkId: null,
+    surfaceUserId: "U0MINJI",
+    dedupeKey: `mcp_ask:${id}`,
+    body: {
+      text: "Your account?",
+      tells: connected ? "account.ask" : "account.connect",
+    },
+  } as const;
+  await outbox.enqueue(row);
+  await outbox.enqueue(surfaceDmRow(row, true));
+  await createPostgresAccountAskPassStore(db).opened(
+    id,
+    connected ? ["review", "decline"] : ["decline"],
+  );
+  return id;
+}
+
+const listed = (userId = MINJI, over: { agentId?: string } = {}) =>
+  createPostgresAccountNoticeStore(db).list({
+    workspaceId: WORKSPACE,
+    userId,
+    viewer: { userId, apiKeyId: null, agentIds: [AGENT] },
+    limit: 50,
+    ...over,
+  });
+
+const aDayOn = () =>
+  client.exec(
+    `UPDATE mcp_account_asks SET opened_at = opened_at - interval '25 hours', expires_at = expires_at - interval '25 hours';
+     UPDATE mcp_connection_waits SET since = since - interval '25 hours', expires_at = expires_at - interval '25 hours';
+     UPDATE slack_outbox SET created_at = created_at - interval '25 hours'`,
+  );
+
+test("each is there once, with what it needs of its person, and not in another's list", async () => {
+  const waits = await session();
+  await agentStopped(waits);
+  const chooses = await asked(await session(), true);
+  const connects = await asked(await session(), false);
+  const items = await listed();
+  expect(items).toHaveLength(3);
+  expect(items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        sessionId: waits,
+        need: "reconnect",
+        // Only an agent manager or an owner can connect the agent's.
+        account: null,
+        answers: [],
+        serverName: "linear",
+        sessionTitle: "Sprint notes",
+        expiresAt: expect.any(Date),
+      }),
+      expect.objectContaining({
+        id: chooses,
+        need: "choose",
+        account: "own",
+        answers: ["use", "decline"],
+        expiresAt: null,
+      }),
+      expect.objectContaining({
+        id: connects,
+        need: "connect",
+        account: "own",
+        answers: ["decline"],
+        expiresAt: expect.any(Date),
+      }),
+    ]),
+  );
+  expect(await listed(MINJI, { agentId: AGENT })).toHaveLength(3);
+  expect(await listed(MINJI, { agentId: crypto.randomUUID() })).toEqual([]);
+  expect(await listed(JUN)).toEqual([]);
+});
+
+test("one who can connect the agent's account is given the way", async () => {
+  await run(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    [WORKSPACE, MINJI],
+  );
+  await agentStopped(await session());
+  expect(await listed()).toMatchObject([{ account: "agent" }]);
+});
+
+test("a day on, what waits for an account is gone, and what waits for an answer stays", async () => {
+  await agentStopped(await session());
+  await asked(await session(), false);
+  const chooses = await asked(await session(), true);
+  await aDayOn();
+  expect(await listed()).toMatchObject([{ id: chooses, need: "choose" }]);
+});
+
+test("is gone once its work goes on, and where its session was hidden or closed", async () => {
+  await agentStopped(await session());
+  const { rows } = await run("SELECT id FROM mcp_connection_waits");
+  await createPostgresConnectionWaitStore(db).end(
+    rows[0]?.id as string,
+    "went_on",
+  );
+  expect(await listed()).toEqual([]);
+  const hidden = await session();
+  await asked(hidden, true);
+  expect(await listed()).toHaveLength(1);
+  await run(
+    "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, gen_random_uuid(), 'own')",
+    [hidden],
+  );
+  expect(await listed()).toEqual([]);
+});
+
+test("a session its person cannot see is left out", async () => {
+  const of = await session(JUN);
+  await agentStopped(of);
+  await run(
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2::text, $2::text::uuid, 'people')",
+    [of, WORKSPACE],
+  );
+  await run(
+    "INSERT INTO session_share_targets (id, session_id, workspace_id, user_id) VALUES (gen_random_uuid(), $1, $2, $3)",
+    [of, WORKSPACE, JUN],
+  );
+  expect(await listed(JUN)).toHaveLength(1);
+  await run("DELETE FROM session_share_targets");
+  await run("UPDATE session_shares SET scope = 'private'");
+  expect(await listed(JUN)).toEqual([]);
+  // Asked of JUN: it is not MINJI's, whoever reads the session.
+  expect(await listed(MINJI)).toEqual([]);
+});
+
+const outbox = () => createPostgresSlackOutboxStore(db);
+/** The rows ready to go out: where each is said. */
+const going = async () =>
+  (await outbox().claim({ limit: 10, leaseMs: 30_000 })).map((row) => ({
+    row,
+    how: row.body.by_dm ? "dm" : "alone",
+  }));
+const waited = (minutes: number) =>
+  run(
+    "UPDATE slack_outbox SET next_attempt_at = next_attempt_at - make_interval(mins => $1)",
+    [minutes],
+  );
+const SENT = { status: "sent", slackTs: "1700000000.000900" } as const;
+
+test.each([
+  ["a connection that ended", agentStopped],
+  ["the question", (of: string) => asked(of, true)],
+])(
+  "%s goes to its person alone, then to their direct messages once, five minutes unanswered",
+  async (_name, notice) => {
+    const of = await session();
+    await notice(of);
+    // Told again, by a process that began anew.
+    if (notice === agentStopped) await notice(of);
+    const first = await going();
+    expect(first.map(({ how }) => how)).toEqual(["alone"]);
+    for (const { row } of first) await outbox().settle(row, SENT);
+    await waited(4);
+    expect(await going()).toEqual([]);
+    await waited(1);
+    const [copy, ...more] = await going();
+    expect([copy?.how, more]).toEqual(["dm", []]);
+    if (copy === undefined) throw new Error("no direct message");
+    // Refused by Slack for now, it is tried again.
+    await outbox().settle(copy.row, {
+      status: "pending",
+      retryInMs: 1_000,
+      errorCode: "internal_error",
+    });
+    expect(await going()).toEqual([]);
+    await waited(1);
+    const [again] = await going();
+    expect(again?.row.id).toBe(copy.row.id);
+    if (again) await outbox().settle(again.row, SENT);
+    await waited(60);
+    expect(await going()).toEqual([]);
+  },
+);
+
+test.each([
+  ["is not in the channel", "failed", "user_not_in_channel"],
+  ["could not be shown it", "pending", "user_not_in_channel"],
+] as const)(
+  "goes to the direct messages at once where its person %s",
+  async (_name, status, errorCode) => {
+    await asked(await session(), true);
+    const [alone] = await going();
+    if (alone === undefined) throw new Error("nothing went out");
+    await outbox().settle(alone.row, {
+      status,
+      errorCode,
+      retryInMs: 3_600_000,
+    });
+    expect((await going()).map(({ how }) => how)).toEqual(["dm"]);
+  },
+);
+
+test.each([
+  ["a connection that ended", agentStopped],
+  ["the question", (of: string) => asked(of, true)],
+])(
+  "%s goes to no direct message once its session is hidden",
+  async (_name, notice) => {
+    const of = await session();
+    await notice(of);
+    for (const { row } of await going()) await outbox().settle(row, SENT);
+    await run(
+      "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, gen_random_uuid(), 'own')",
+      [of],
+    );
+    await waited(10);
+    expect(await going()).toEqual([]);
+  },
+);
+
+test("another trouble of Slack's brings no direct message before its time", async () => {
+  await asked(await session(), true);
+  const [alone] = await going();
+  if (alone === undefined) throw new Error("nothing went out");
+  await outbox().settle(alone.row, {
+    status: "pending",
+    errorCode: "internal_error",
+    retryInMs: 3_600_000,
+  });
+  expect(await going()).toEqual([]);
+});
+
+test("answered within its five minutes, no direct message goes", async () => {
+  const id = await asked(await session(), true);
+  for (const { row } of await going()) await outbox().settle(row, SENT);
+  await service().answer(callerOf(MINJI), id, { choice: "decline" });
+  await waited(10);
+  expect(await going()).toEqual([]);
+});
+
+const callerOf = (userId: string) =>
+  ({
+    ownerId: WORKSPACE,
+    subject: { principal: { kind: "user" } },
+    actor: { userId },
+  }) as unknown as Caller;
+const service = () =>
+  createAccountNoticeService({
+    authorization: {} as AuthorizationPolicy,
+    notices: createPostgresAccountNoticeStore(db),
+    asks: createPostgresMcpAccountAskStore(db),
+  });
+const kept = async () =>
+  (await run("SELECT state, chosen FROM mcp_account_asks")).rows;
+
+test("an answer is its person's alone, taken once, and takes the question off every list", async () => {
+  const id = await asked(await session(), true);
+  const answer = (userId: string, choice: "use" | "decline") =>
+    service().answer(callerOf(userId), id, { choice });
+  await expect(answer(JUN, "use")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await kept()).toEqual([{ state: "open", chosen: null }]);
+  // However late: a question stays open until it is answered.
+  await aDayOn();
+  await answer(MINJI, "use");
+  expect(await kept()).toEqual([{ state: "chosen", chosen: "review" }]);
+  await expect(answer(MINJI, "decline")).rejects.toMatchObject({
+    code: "REQUEST_EXPIRED",
+  });
+  expect(await kept()).toEqual([{ state: "chosen", chosen: "review" }]);
+  expect(await listed()).toEqual([]);
+});
+
+test("an account still to be connected cannot be used, nor declined a day on", async () => {
+  const id = await asked(await session(), false);
+  const answer = (choice: "use" | "decline") =>
+    service().answer(callerOf(MINJI), id, { choice });
+  await expect(answer("use")).rejects.toMatchObject({
+    code: "REQUEST_EXPIRED",
+  });
+  await aDayOn();
+  await expect(answer("decline")).rejects.toMatchObject({
+    code: "REQUEST_EXPIRED",
+  });
+  expect(await kept()).toEqual([{ state: "open", chosen: null }]);
+});

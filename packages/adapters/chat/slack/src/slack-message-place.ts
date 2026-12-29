@@ -1,10 +1,31 @@
-import { slackScopeSegmentSchema, slackTsSchema } from "@werft-ai/contracts";
+import {
+  SLACK_EMOJI_ASK_VALUES,
+  slackScopeSegmentSchema,
+  slackTsSchema,
+  userLocaleSchema,
+} from "@werft-ai/contracts";
 import { z } from "zod";
-import { slackReactedSchema } from "./slack-emoji-ask.ts";
 import { heldSlackText, unescapeSlackText } from "./slack-entities.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import { postWithFiles, textWithFileNames } from "./slack-post-files.ts";
 import { slackAnsweredSchema } from "./slack-question-answer.ts";
+
+/** The message an emoji asked about, as the synthetic mention carries it. */
+export const slackReactedSchema = z.object({
+  ask: z.enum(SLACK_EMOJI_ASK_VALUES),
+  ts: slackTsSchema,
+  /** Whether its thread has replies, so a line said there is seen. */
+  threaded: z.boolean(),
+  user: z.string().min(1),
+  text: z.string(),
+  /** Whose answer to it, asked for by no one, its thread already holds. */
+  answered_by: z.enum(["self", "other"]).optional(),
+  /** Of who asked; not in one taken in by a version before. */
+  locale: userLocaleSchema.optional(),
+  files: z
+    .array(z.object({ id: z.string(), name: z.string().nullable() }))
+    .optional(),
+});
 
 const slackMessageShape = z.object({
   type: z.enum(["app_mention", "message"]),

@@ -232,6 +232,7 @@ describe("a press of the card, judged against the stored question", () => {
         askId,
         choice,
         serverName: "Linear",
+        channelId: "C0ROOM",
       });
       expect(await result({ value })).toBe("already");
       expect(chosen).toEqual([{ id: askId, choice }]);

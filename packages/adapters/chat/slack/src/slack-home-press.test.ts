@@ -100,6 +100,7 @@ function harness(
     asked?: AskedRequest | null;
     moved?: "moved" | "refused";
     unlinked?: "unlinked" | "refused";
+    accountAnswer?: "taken" | "refused";
     followUps?: "record" | "on";
     thread?: Partial<SurfaceProgressLink> | null;
     stopped?: Awaited<ReturnType<SessionStop["stop"]>>;
@@ -139,6 +140,10 @@ function harness(
     move: async (_person, at, move) => {
       acted.push(["move", at, move]);
       return options.moved ?? "moved";
+    },
+    answerAccount: async (person, _at, askId, answer) => {
+      acted.push(["account", person.kind, askId, answer]);
+      return options.accountAnswer ?? "taken";
     },
     redraw: async (at) => {
       acted.push(["redraw", at]);
@@ -278,6 +283,7 @@ const TAKEN: [string, string][] = [
   [A.homeRoutineResume, MOVE],
   [A.homeFollowUpStop, MOVE],
   [A.homeUnlink, UNLINK],
+  [A.mcpAskReview, JSON.stringify({ a: ACCOUNT, c: "review" })],
 ];
 
 /** Who is not shown or let do what is the person's own, and what they read. */
@@ -301,6 +307,31 @@ describe("a press on the Home tab", () => {
       }
     },
   );
+
+  test.each([
+    [A.mcpAskReview, "review", "use"],
+    [A.mcpAskDecline, "decline", "decline"],
+  ])(
+    "%s answers the person's own question, and the tab is drawn again",
+    async (action, c, choice) => {
+      const h = harness();
+      await h.press(action, JSON.stringify({ a: ACCOUNT, c }));
+      expect(h.acted).toEqual([
+        ["account", "confirmed", ACCOUNT, { choice }],
+        ["redraw", expect.anything()],
+      ]);
+      expect(h.shown).toEqual([]);
+      expect(h.results).toEqual(["home:mcp_ask:taken"]);
+    },
+  );
+
+  test("a question answered elsewhere meanwhile says so, and leaves the tab", async () => {
+    const h = harness({ accountAnswer: "refused" });
+    await h.press(A.mcpAskReview, JSON.stringify({ a: ACCOUNT, c: "review" }));
+    expect(h.shown.map(({ how }) => how)).toEqual(["open"]);
+    expect(h.last()).toContain(SLACK_NOTICE_MESSAGES.ko.mcpAskAlreadyChosen);
+    expect(h.acted.at(-1)?.[0]).toBe("redraw");
+  });
 
   test("the buttons of a window are judged as the tab's are", async () => {
     const h = harness({

@@ -38,7 +38,7 @@ import {
 } from "./slack-progress-message.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
-import { slackTextSections } from "./slack-sections.ts";
+import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 import { SLACK_USERNAME_MAX, slackNameWithin } from "./slack-sender-name.ts";
 import { slackFactLines } from "./slack-turn-facts.ts";
 import { slackUrlRefs } from "./slack-url-refs.ts";
@@ -459,6 +459,9 @@ export function slackOutboxPresentation(
           blocks: [
             ...withDockerActions([...said, ...lines], claim.body, locale),
             ...button,
+            ...(claim.body.by_dm && foot !== undefined
+              ? [slackContextLine(foot)]
+              : []),
           ],
           fallback: true,
         };

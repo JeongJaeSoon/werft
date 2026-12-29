@@ -61,12 +61,14 @@ function going(
 ) {
   const left = new Map(waits.map((one) => [one.id, one]));
   const sent: { sessionId: string; key: string; message: string }[] = [];
+  const ends: string[] = [];
   let calls = 0;
   const store: ConnectionWaitStore = {
     due: async () => [...left.keys()],
     takeUp: async (id) => left.get(id) ?? null,
-    end: async (id) => {
+    end: async (id, as) => {
       left.delete(id);
+      ends.push(as);
     },
   };
   const pass = createConnectionWaitPass({
@@ -93,6 +95,7 @@ function going(
   return {
     sent,
     left,
+    ends,
     pass: () => pass({ limit: 10, deadline: Date.now() + 60_000 }),
   };
 }
@@ -100,8 +103,9 @@ function going(
 describe("going on with work whose account is there", () => {
   test("queues one message in the same session, keyed by the wait", async () => {
     const one = wait();
-    const { sent, left, pass } = going([one]);
+    const { sent, left, ends, pass } = going([one]);
     expect(await pass()).toEqual({ wentOn: 1 });
+    expect(ends).toEqual(["went_on"]);
     expect(await pass()).toEqual({ wentOn: 0 });
     expect(sent).toEqual([
       {
@@ -119,9 +123,10 @@ describe("going on with work whose account is there", () => {
     ["is not known in Slack any more", { judged: "dropped" }],
     ["is now somebody else's Slack account", { as: crypto.randomUUID() }],
   ] as const)("nothing goes on for a person who %s", async (_name, given) => {
-    const { sent, left, pass } = going([wait()], given);
+    const { sent, left, ends, pass } = going([wait()], given);
     await pass();
     expect(sent).toEqual([]);
+    expect(ends).toEqual(["ended"]);
     expect(left.size).toBe(0);
   });
 
@@ -157,9 +162,12 @@ describe("going on with work whose account is there", () => {
       "BUDGET_EXCEEDED",
       "no budget is left",
     );
-    const { sent, left, pass } = going([wait()], { fails: () => refused });
+    const { sent, left, ends, pass } = going([wait()], {
+      fails: () => refused,
+    });
     await pass();
     expect(sent).toEqual([]);
+    expect(ends).toEqual(["ended"]);
     expect(left.size).toBe(0);
   });
 

@@ -63,8 +63,9 @@ test.each(NAMES)(
       // Nothing to press, and no link in place of a result.
       expect(drawn).not.toContain('"button"');
       expect(drawn).not.toContain("werft.example");
-      const { later, to } = slackNoticeShown(name);
-      if (later === "gone" || to === "one") {
+      // The account connected, its question takes the place of the asking.
+      const asked = name === "account.connect" && standing === "went_on";
+      if (slackNoticeShown(name).later === "gone" || asked) {
         expect(now.removed).toBe(true);
         continue;
       }
@@ -73,6 +74,29 @@ test.each(NAMES)(
       expect(JSON.stringify(now.blocks)).toContain(SAID);
       expect(now.text.split("\n").at(-1)).not.toBe(SAID);
     }
+  },
+);
+
+const lapses = (name: SlackStandingName) =>
+  (STANDING_RULES[name] as readonly (readonly string[])[]).some(
+    ([fact]) => fact === "ask_lapsed",
+  );
+
+test.each(NAMES.filter(lapses))(
+  "%s: a day on, its post says what is needed and nothing of what an answer brings, with nothing to press",
+  async (name) => {
+    const over = "What is needed";
+    const claim = claimOf(name);
+    const now = await slackNoticeNow(
+      { ...claim, body: { ...claim.body, over } },
+      name,
+      { standing: "lapsed" },
+    );
+    expect(now).toMatchObject({ rendered: "lapsed", text: over });
+    const drawn = JSON.stringify(now);
+    expect(drawn).not.toContain(SAID);
+    expect(drawn).not.toContain('"button"');
+    expect(drawn).not.toContain("werft.example");
   },
 );
 

@@ -214,6 +214,7 @@ import {
   rateBlocks,
   rowsBehindInThread,
   triesSettled,
+  unshownByDm,
 } from "./slack-outbox-due.ts";
 import {
   ANSWER_LANDS_BY,
@@ -521,7 +522,7 @@ function createPostgresSlackCardSettleStore(
           ) pick
           WHERE st.id = pick.id
           RETURNING st.id, st.settle_claim_token, st.workspace_id, st.slack_app_id,
-            st.session_id, st.channel_id, st.slack_ts, st.kind, st.slack_user_id,
+            st.session_id, st.channel_id, st.thread_ts, st.slack_ts, st.kind, st.slack_user_id,
             json_build_object('agentId', st.agent_id, 'installationId', st.installation_id) AS install,
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
             st.settle_uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited, st.settle_attempts,
@@ -538,6 +539,7 @@ function createPostgresSlackCardSettleStore(
           sessionId: (row.session_id as string | null) ?? null,
           channelId: row.channel_id as string,
           install: row.install as NonNullable<SurfaceCardClaim["install"]>,
+          threadTs: row.thread_ts as string,
           messageTs: row.slack_ts as string,
           dedupeKey: row.dedupe_key as string,
           body: row.body as SurfaceCardClaim["body"],
@@ -2506,6 +2508,7 @@ export function createPostgresSlackOutboxStore(
             receiptIds: receiptsOfRow,
           });
         if (row === undefined) return false;
+        if (row.kind === "notice") await unshownByDm(tx, fence.id, outcome);
         if (outcome.status === "failed" && row.receiptIds !== null) {
           const off = outcome.errorCode === CHANNEL_SHARED_CODE;
           await countUntold(tx, row.receiptIds, off);

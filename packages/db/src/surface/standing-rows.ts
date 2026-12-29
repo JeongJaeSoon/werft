@@ -23,6 +23,7 @@ import {
 } from "../access-control/index.ts";
 import { pushRequestWaiting } from "../action/index.ts";
 import { proposalStateOfTurn } from "../conversations/index.ts";
+import { askLapsed, connectionWaitNow } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   answerableRequest,
@@ -33,6 +34,7 @@ import {
   goneOnFrom,
   laterTurnBegan,
   routineTurnStatuses,
+  sessionCleanedUp,
   sessionOver,
   sessionPutAway,
   sessionSavedAfter,
@@ -80,8 +82,11 @@ const promptRequestId = (row: SQL, prefix: `${string}:`) => {
 // A capturing group would make `substring` give the group back.
 const UUID_AT_END = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$";
 /** The uuid the row's key ends in; null for a key that ends in none. */
-const idAtEnd = (row: SQL) =>
+export const idAtEnd = (row: SQL) =>
   sql`substring(${row}.dedupe_key FROM ${UUID_AT_END}::text)::uuid`;
+/** Whether the row is of a question about a person's own account. */
+const ofAsk = (row: SQL) =>
+  sql`${row}.dedupe_key ~ '^((dm|everyone):)?mcp_ask(_connected)?:'`;
 /** Part `n` of the row's key as a uuid; null where it is none. */
 const idAt = (row: SQL, n: number) =>
   sql`substring(split_part(${row}.dedupe_key, ':', ${sql.raw(String(n))}) FROM ${`^${UUID_AT_END}`}::text)::uuid`;
@@ -90,6 +95,8 @@ const numberOf = (row: Expression) =>
   expression(
     sql`substring(split_part(${row}.dedupe_key, ':', 3) FROM '^[0-9]{1,9}$')::int`,
   );
+/** The same of outbox row `alias`. */
+export const turnNumberOf = (alias: StandingAlias) => numberOf(ROWS[alias]);
 /** The turn a line says has yet to start: a line about its save names it later. */
 const turnToStart = (row: Expression) =>
   expression(sql`CASE WHEN ${row}.dedupe_key LIKE 'checkpoint-turn-%'
@@ -191,14 +198,36 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     SELECT 1 FROM surface_bindings lb
     WHERE lb.id = (${row}.body ->> 'binding_id')::uuid
       AND lb.listen = 'mention')`,
-    // An account's question by its own id; an emoji's by the pick, kept as the
-    // chosen agent's event (`pick:<agent>:<post>:<ask>:<ts>`); one that a turn
-    // left as it ended by the next turn.
+    // The card to connect an account is done with once the account is there,
+    // which asks its question anew.
+    ask_taken: sql`CASE WHEN ${ofAsk(row)} THEN EXISTS (
+      SELECT 1 FROM mcp_account_asks a
+      WHERE a.id = ${idAtEnd(row)} AND ((a.state = 'chosen' AND a.chosen <> 'decline')
+        OR (${row}.body ->> 'tells' = 'account.connect' AND a.state = 'open'
+          AND a.offered <> ARRAY['decline']::text[])))
+    ELSE ${connectionWaitNow(idAtEnd(row))} = 'went_on' END`,
+    // A refusal's line goes by the wait its key ends in, whose own message is
+    // a later turn too. One that no work waits by stands as long.
+    ask_lapsed: sql`CASE WHEN ${ofAsk(row)} THEN EXISTS (
+      SELECT 1 FROM mcp_account_asks a
+      WHERE a.id = ${idAtEnd(row)} AND ${askLapsed})
+    ELSE CASE ${connectionWaitNow(idAtEnd(row))}
+      WHEN 'going_on' THEN false
+      WHEN 'ended' THEN true
+      ELSE ${sessionOver(expression(sql`${row}.session_id`))}
+        OR ${sessionCleanedUp(sql`${row}.session_id`)}
+        OR ${laterTurn(row)}
+        OR ${row}.created_at <= now() - interval '1 day' END END`,
+    // An account's question by its own id, gone from an owner's hide on; an
+    // emoji's by the pick, kept as the chosen agent's event
+    // (`pick:<agent>:<post>:<ask>:<ts>`); one that a turn left as it ended by
+    // the next turn.
     ask_over: sql`CASE
-    WHEN ${row}.dedupe_key ~ '^(everyone:)?mcp_ask:' THEN EXISTS (
-      SELECT 1 FROM mcp_account_asks ma
-      WHERE ma.id = ${idAtEnd(row)} AND (ma.state IN ('chosen', 'dropped')
-        OR (ma.state = 'open' AND ma.expires_at <= now())))
+    WHEN ${ofAsk(row)} THEN NOT EXISTS (
+      SELECT 1 FROM mcp_account_asks a
+      WHERE a.id = ${idAtEnd(row)} AND a.state IN ('needed', 'open')
+        AND NOT ${askLapsed})
+      OR ${sessionCleanedUp(sql`${row}.session_id`)}
     WHEN ${row}.dedupe_key LIKE 'dm:emoji_pick:%' THEN EXISTS (
       SELECT 1 FROM slack_apps pa
       JOIN slack_inbound_events pk ON pk.app_id = pa.app_id
@@ -286,6 +315,8 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
     ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
+  ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'dm:owner\\_prompt:%' THEN EXISTS (
+    ${answerableRequest(db, promptRequestId(row, "dm:owner_prompt:"), sql`${row}.session_id`)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%'
     AND (${sql.raw(String(!sent))} OR ${row}.body ->> 'called' IS NOT NULL
       OR ${row}.body ->> 'tells' IN (${sqlLiterals(PARKED)}))
@@ -301,10 +332,9 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
 };
 
 /** The notices whose posts go with their thing: taken down, none comes back. */
-const TAKEN_DOWN = NAMES.filter((name) => {
-  const { later, to } = slackNoticeShown(name);
-  return later === "gone" || to === "one";
-});
+const TAKEN_DOWN = NAMES.filter(
+  (name) => slackNoticeShown(name).later === "gone",
+);
 
 /**
  * Whether sent row `o`'s post is owed a redraw by how its thing stands. One

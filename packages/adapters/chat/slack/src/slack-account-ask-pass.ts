@@ -2,16 +2,17 @@ import {
   DEFAULT_USER_LOCALE,
   type SlackNoticeName,
   type SlackSaid,
+  slackMcpRefusalSaid,
   slackOwnAccountText,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type {
-  AccountAskDue,
-  AccountAskPassStore,
-  AttachedTurnUnposted,
-  ChannelSharingReadable,
-  SurfaceOutboxEntry,
-  SurfaceOutboxWriter,
+import {
+  type AccountAskDue,
+  type AccountAskPassStore,
+  type AttachedTurnUnposted,
+  type ChannelSharingReadable,
+  type SurfaceOutboxWriter,
+  surfaceDmRow,
 } from "@werft-ai/platform";
 import {
   type McpAskCardKind,
@@ -78,7 +79,7 @@ export function createSlackAccountAskPass(deps: {
     due: AccountAskDue,
     key: "mcp_ask" | "mcp_ask_connected" | "mcp_ask_still",
     said: Said,
-  ): SurfaceOutboxEntry => ({
+  ) => ({
     ...alone(due, said),
     sessionLinkId: due.sessionLinkId,
     dedupeKey: `${key}:${due.id}`,
@@ -174,7 +175,19 @@ export function createSlackAccountAskPass(deps: {
     // card would never be answered.
     const tells = kind === "connect" ? "account.connect" : "account.ask";
     const key = due.connectedSince ? "mcp_ask_connected" : "mcp_ask";
-    await deps.outbox.enqueue(toRequester(due, key, { tells, ...card }));
+    const row = toRequester(due, key, { tells, ...card });
+    // Once its day is over no question follows the account.
+    const { text: over } = slackMcpRefusalSaid(locale, {
+      reason: "not_connected",
+      server: due.serverName,
+    });
+    await deps.outbox.enqueue(row);
+    await deps.outbox.enqueue(
+      surfaceDmRow(
+        kind === "connect" ? { ...row, body: { ...row.body, over } } : row,
+        true,
+      ),
+    );
     await store.opened(due.id, mcpAskOffered(kind));
   }
 

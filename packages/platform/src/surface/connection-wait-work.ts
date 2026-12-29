@@ -41,7 +41,8 @@ export function createConnectionWaitPass(deps: {
 }) {
   const { store } = deps;
 
-  async function goOn(wait: ConnectionWaitDue): Promise<void> {
+  /** Whether it goes on: not for one its person may not ask for now. */
+  async function goOn(wait: ConnectionWaitDue): Promise<boolean> {
     const asked = wait.message;
     const judged = await deps.judge(wait);
     if (
@@ -55,7 +56,7 @@ export function createConnectionWaitPass(deps: {
             : (asked.thread_ts ?? asked.ts),
       }))
     ) {
-      return;
+      return false;
     }
     await deps.sessions.appendMessage(
       callerOf(
@@ -95,6 +96,7 @@ export function createConnectionWaitPass(deps: {
         }),
       },
     );
+    return true;
   }
 
   return async function pass(by: {
@@ -107,9 +109,9 @@ export function createConnectionWaitPass(deps: {
       try {
         const wait = await store.takeUp(id);
         if (wait === null) continue;
-        await goOn(wait);
-        await store.end(id);
-        wentOn += 1;
+        const went = await goOn(wait);
+        await store.end(id, went ? "went_on" : "ended");
+        if (went) wentOn += 1;
       } catch (error) {
         const final =
           error instanceof SessionServiceError &&
@@ -129,7 +131,7 @@ export function createConnectionWaitPass(deps: {
                   : "error",
           },
         );
-        if (final) await store.end(id);
+        if (final) await store.end(id, "ended");
       }
     }
     return { wentOn };

@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleCheck,
-  CirclePause,
   Hourglass,
   Info,
   Lock,
@@ -28,9 +27,8 @@ const MARKS = {
   others: [Hourglass, "text-[var(--werft-tone-attention-fg)]"],
   done: [CircleCheck, "text-[var(--werft-tone-success-fg)]"],
   refused: [Ban, "text-muted-foreground"],
+  /** It stopped or was cut off, though it may be carried on. */
   ended: [OctagonX, "text-[var(--werft-tone-danger-fg)]"],
-  /** The work was cut off, and can be carried on. */
-  cut: [CirclePause, "text-[var(--werft-tone-danger-fg)]"],
   /** Nothing is asked for: it only says. */
   told: [Info, "text-muted-foreground"],
 } as const;
@@ -211,7 +209,7 @@ export const REQUEST_ANSWER_LINK = cn(buttonVariants(), ANSWER);
 export type RequestNoticeProps = Omit<ComponentProps<"article">, "title"> & {
   /** Names the card's title. */
   readonly rowId: string;
-  readonly mark: "mine" | "cut";
+  readonly mark: "mine" | "ended";
   readonly title: ReactNode;
   /** Said over the title when the reader alone is shown it. */
   readonly onlyYou?: ReactNode;

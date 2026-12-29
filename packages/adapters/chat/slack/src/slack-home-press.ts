@@ -7,12 +7,17 @@ import {
   type SlackQuestionViewMetadata,
   type SlackViewSubmissionPayload,
   slackInteractionValueSchema,
+  slackMcpAskValueSchema,
   slackNoticeText,
   slackQuestionViewMetadataSchema,
   slackRoutineValueSchema,
 } from "@werft-ai/contracts";
 import { FOLLOW_UP_WAKING, type SurfaceProgressLink } from "@werft-ai/platform";
 import { z } from "zod";
+import {
+  MCP_ASK_CHOICE_ACTIONS,
+  MCP_ASK_PRESS_NOTICES,
+} from "./slack-account-ask.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   confirmSlackPerson,
@@ -445,6 +450,26 @@ export function createHomePress(
       );
       return "view_filled";
     }
+    if (MCP_ASK_CHOICE_ACTIONS.has(action.action_id)) {
+      const chosen = parsed(slackMcpAskValueSchema, action.value);
+      if (chosen === null) return "ignored";
+      const result = await home.answerAccount(
+        person,
+        homeAtOf(pressed),
+        chosen.a,
+        { choice: chosen.c === "decline" ? "decline" : "use" },
+      );
+      if (result === "refused") {
+        await say(
+          pressed,
+          slackNoticeText(pressed.locale, {
+            message: MCP_ASK_PRESS_NOTICES.already,
+          }),
+        );
+      }
+      await drawAgain(home, pressed, person);
+      return `mcp_ask:${result}`;
+    }
     const value = parsed(slackInteractionValueSchema, action.value);
     if (value === null) return "ignored";
     if (action.action_id === A.homeAnswer && pressed.viewId !== null) {
@@ -524,6 +549,7 @@ export function createHomePress(
       (OPENS_WINDOW.has(action.action_id) ||
         MOVES.has(action.action_id) ||
         action.action_id === A.homeStopWork ||
+        MCP_ASK_CHOICE_ACTIONS.has(action.action_id) ||
         (answersRequest(action.action_id) &&
           payload.view.callback_id === SLACK_HOME_ANSWER_CALLBACK));
     if (home === undefined || !taken) return host.ok("ignored");

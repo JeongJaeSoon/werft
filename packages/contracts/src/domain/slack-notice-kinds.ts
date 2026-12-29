@@ -53,7 +53,7 @@ type Notice = {
   sign: SlackNoticeSign;
   /** Where the kind's own readers are not its: one person, or their DM. */
   to?: "one" | "dm";
-  later?: "result";
+  later?: "result" | "gone";
   /** Told to one person, this is what everyone in the thread is told of it. */
   everyone?: SlackPublicLine;
   /** Said in the thread when Slack will not show it to its person alone. */
@@ -341,7 +341,7 @@ export const SLACK_NOTICE_KINDS = {
   lookAroundStartPost: log("note"),
   "look_around.unread": log("not_done"),
   "look_around.readable": log("note"),
-  "emoji.pick": turnOfOne(),
+  "emoji.pick": { ...turnOfOne(), later: "gone" },
   "emoji.finished": dm("log", "done"),
 
   // Routines and reminders. A run's first line keeps the run's thread, so it
@@ -413,7 +413,7 @@ export const SLACK_NOTICE_KINDS = {
   cleanupDeferredTask: log("note"),
   cleanupDeferredSession: log("note"),
   writeInNewThread: own("note"),
-  hideAsk: turnOfOne(),
+  hideAsk: { ...turnOfOne(), later: "gone" },
   hideAsked: own("waiting"),
   hideAlreadyAsked: own("waiting"),
   hideNotYours: own("not_done"),

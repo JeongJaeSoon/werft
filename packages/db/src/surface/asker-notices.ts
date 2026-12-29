@@ -7,7 +7,7 @@ import {
   slackNoticeShown,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { surfaceOutboxSaid } from "@werft-ai/platform";
+import { type SurfaceOutboxEntry, surfaceDmRow } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { agentsHeldBy } from "../access-control/index.ts";
 import { insertConnectionWait } from "../extensions/index.ts";
@@ -19,6 +19,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { originThreadAskedIn, takesFrom } from "./code-channel-links.ts";
 import { managesWorkspace } from "./conversation-rollout.ts";
 import { linkDetached } from "./detached-threads.ts";
+import { rowOf } from "./slack-outbox-entry.ts";
 import { agentAccountOn } from "./surface-binding-record.ts";
 
 type OfTurn = { sessionId: string; turn: number };
@@ -172,6 +173,7 @@ export async function tellAsker(
   const direct = to.channelId.startsWith("D");
   const mended = mendedBy(told);
   const own = mended?.ended === "own" || told.reason === "not_connected";
+  let waitId: string | null = null;
   let connects: { account: Account; again: boolean } | undefined;
   if (
     serverId !== null &&
@@ -179,7 +181,7 @@ export async function tellAsker(
     mended !== undefined &&
     (direct || !own)
   ) {
-    await insertConnectionWait(tx, {
+    waitId = await insertConnectionWait(tx, {
       serverId,
       sessionId,
       turn,
@@ -198,36 +200,46 @@ export async function tellAsker(
   ) {
     return;
   }
-  const [row] = await tx
-    .insert(slackOutbox)
-    .values({
-      id: randomUUID(),
-      workspaceId: to.workspaceId,
-      agentId: to.agentId,
-      slackAppId: to.slackAppId,
-      installationId: to.installationId,
-      ...surfaceOutboxSaid({
-        kind: direct ? "failure_notice" : "notice",
-        body: {
-          ...said,
-          ...(connects && {
-            text: slackMcpWaitText(locale, "needed", {
-              server: told.server,
-              again: connects.again,
-            }),
-            connects,
-          }),
-          locale,
-        },
+  const body = {
+    ...said,
+    ...(connects && {
+      text: slackMcpWaitText(locale, "needed", {
+        server: told.server,
+        again: connects.again,
       }),
-      channelId: to.channelId,
-      threadTs: to.threadTs,
-      slackUserId: direct ? null : to.slackUserId,
-      sessionId,
-      sessionLinkId: to.linkId,
-      dedupeKey: `mcp_refused:${sessionId}:${turn}:${told.server}:${told.reason}`,
-    })
+      // Once it would not go on by itself any more.
+      over: said.text,
+      connects,
+    }),
+    locale,
+  };
+  const row = {
+    workspaceId: to.workspaceId,
+    agentId: to.agentId,
+    appId: to.slackAppId,
+    installationId: to.installationId,
+    channelId: to.channelId,
+    threadTs: to.threadTs,
+    sessionId,
+    sessionLinkId: to.linkId,
+    // How it stands is read by the wait it ends in (standing-rows.ts).
+    dedupeKey: `mcp_refused:${sessionId}:${turn}:${told.server}:${told.reason}${waitId === null ? "" : `:${waitId}`}`,
+  };
+  const alone = {
+    ...row,
+    kind: "notice",
+    surfaceUserId: to.slackUserId,
+    body,
+  } as const;
+  const rows: SurfaceOutboxEntry[] = direct
+    ? [{ ...row, kind: "failure_notice", surfaceUserId: null, body }]
+    : slackNoticeShown(said.tells).kind === "turn"
+      ? [alone, surfaceDmRow(alone, true)]
+      : [alone];
+  const written = await tx
+    .insert(slackOutbox)
+    .values(rows.map((each) => ({ ...rowOf(each), id: randomUUID() })))
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
-  if (row) await wakeSlack(tx, "outbox");
+  if (written.length > 0) await wakeSlack(tx, "outbox");
 }

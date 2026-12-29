@@ -51,7 +51,7 @@ import {
 } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
-import { createAlonePress } from "./slack-alone-press.ts";
+import { createAlonePress, goesByDm } from "./slack-alone-press.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
@@ -70,11 +70,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
-import {
-  createEmojiPickPress,
-  isEmojiPick,
-  type SlackEmojiPicker,
-} from "./slack-emoji-pick.ts";
+import type { SlackEmojiPicker } from "./slack-emoji-pick.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -717,7 +713,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     // The session has no conversation in Slack: its text is outside it.
     cardGuard: (pressed) => cardGuard(pressed, null),
   });
-  const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAlone = createAlonePress(pressHost, {
     ...deps,
     ownerCard: owner.press,
@@ -760,9 +755,20 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     if (routineMove !== undefined) {
       return pressRoutine(agentId, app, payload, action?.value, routineMove);
     }
-    if (action !== undefined && isEmojiPick(action.action_id)) {
-      const container = { message_ts: payload.message.ts };
-      return pressEmojiPick(agentId, app, { ...payload, container });
+    // On the copy in its person's direct messages, as on what they alone saw.
+    if (
+      action !== undefined &&
+      goesByDm(action.action_id) &&
+      payload.channel.id.startsWith("D")
+    ) {
+      return pressAlone(agentId, app, {
+        ...payload,
+        container: {
+          type: "message",
+          is_ephemeral: true,
+          message_ts: payload.message.ts,
+        },
+      });
     }
     const press = action && presses.get(action.action_id);
     if (press) return press(agentId, app, payload, action.value);

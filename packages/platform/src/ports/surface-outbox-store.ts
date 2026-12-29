@@ -1093,6 +1093,7 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   channelId: string;
   /** Whose channel it is; without it, who reads the card is not known. */
   install?: { agentId: string; installationId: string };
+  threadTs?: string;
   messageTs: string;
   dedupeKey: string;
   body: SurfaceOutboxBody;

@@ -1,3 +1,4 @@
+import { SLACK_EPHEMERAL_UNREACHABLE } from "@werft-ai/contracts";
 import {
   SURFACE_OUTBOX_KIND_VALUES,
   SURFACE_ROW_ERROR_CODE,
@@ -61,8 +62,9 @@ export async function blockRate(
 
 /**
  * The rows that wait, or are being sent, behind one of their thread that is no
- * progress update. Each status is read by itself, by its own partial index: the
- * two asked for at once would read every row ever sent.
+ * progress update, nor a question's direct message, which is no post of it.
+ * Each status is read by itself, by its own partial index: the two asked for at
+ * once would read every row ever sent.
  */
 export const rowsBehindInThread = sql`
   SELECT w.id FROM (
@@ -74,7 +76,29 @@ export const rowsBehindInThread = sql`
       SELECT * FROM slack_outbox WHERE status = 'sending'
     ) o
     WHERE o.session_link_id IS NOT NULL AND o.held_for_input_id IS NULL
+      AND NOT (o.body ? 'by_dm')
   ) w WHERE w.behind`;
+
+/**
+ * A question that could not be shown to its person alone goes by direct message
+ * at once, not after its while: `rowId` ended so, or was told so.
+ */
+export async function unshownByDm(
+  tx: Database,
+  rowId: string,
+  outcome: SurfaceOutboxSettle,
+): Promise<void> {
+  const unshown =
+    outcome.status === "failed" ||
+    (outcome.status === "pending" &&
+      SLACK_EPHEMERAL_UNREACHABLE.has(outcome.errorCode));
+  if (!unshown) return;
+  await tx.execute(sql`
+    UPDATE slack_outbox d SET next_attempt_at = now()
+    FROM slack_outbox o
+    WHERE o.id = ${rowId}::uuid AND d.dedupe_key = 'dm:' || o.dedupe_key
+      AND d.status = 'pending' AND d.attempts = 0`);
+}
 
 /** A row working on which threw, spelled as slack_outbox_row_error_idx is. */
 export const isRowError = (row: SQL) =>
@@ -128,6 +152,7 @@ export const nothingHoldsBack = (row: SQL) => sql`(
     SELECT 1 FROM slack_outbox e
     WHERE ${isRowError(sql.raw("e"))} AND e.status IN ('pending', 'sending')
       AND e.progress_key IS NULL AND e.kind <> 'reaction'
+      AND NOT (e.body ? 'by_dm')
       AND e.installation_id = ${row}.installation_id
       AND e.channel_id = ${row}.channel_id
       AND e.thread_ts = ${row}.thread_ts AND e.seq < ${row}.seq)))`;

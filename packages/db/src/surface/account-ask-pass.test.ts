@@ -479,7 +479,11 @@ describe("work moved to a code channel", () => {
       } as unknown as McpRefusedResult,
     });
     expect(
-      (await run("SELECT kind, channel_id, thread_ts FROM slack_outbox")).rows,
+      (
+        await run(
+          "SELECT kind, channel_id, thread_ts FROM slack_outbox WHERE NOT body ? 'by_dm'",
+        )
+      ).rows,
     ).toEqual([{ kind: "notice", channel_id: "C0ROOM", thread_ts: THREAD }]);
   });
 
@@ -548,7 +552,7 @@ describe("a tool call an MCP server did not take", () => {
   const lines = async () =>
     (
       await run(
-        "SELECT kind, channel_id, thread_ts, slack_user_id, session_link_id, body ->> 'text' AS text FROM slack_outbox ORDER BY seq",
+        "SELECT kind, channel_id, thread_ts, slack_user_id, session_link_id, body ->> 'text' AS text FROM slack_outbox WHERE NOT body ? 'by_dm' ORDER BY seq",
       )
     ).rows;
   const asked = async () =>
@@ -744,7 +748,7 @@ describe("work that stopped for want of an account", () => {
   const lines = async () =>
     (
       await run(
-        "SELECT kind, channel_id, slack_user_id, body ->> 'tells' AS tells, body ->> 'text' AS text, body -> 'connects' AS connects FROM slack_outbox ORDER BY seq",
+        "SELECT kind, channel_id, slack_user_id, body ->> 'tells' AS tells, body ->> 'text' AS text, body -> 'connects' AS connects FROM slack_outbox WHERE NOT body ? 'by_dm' ORDER BY seq",
       )
     ).rows;
   const refused = (account: "user" | "agent" | "workspace" | null) =>
@@ -863,7 +867,7 @@ describe("work that stopped for want of an account", () => {
       // A process that ended before the message was queued takes it up again.
       expect(await waits().due(10)).toEqual([id]);
       expect(await waits().takeUp(id)).toEqual(wait);
-      await waits().end(id);
+      await waits().end(id, "went_on");
       await run("UPDATE workspace_mcp_connections SET connected_at = now()");
       expect(await waits().due(10)).toEqual([]);
       expect(await waits().takeUp(id)).toBeNull();
@@ -1366,8 +1370,8 @@ describe("the line under the turn's answer", () => {
       "state = 'chosen', chosen = 'decline', remember = false, chosen_at = now()",
     ],
     [
-      "nobody chose in time",
-      "opened_at = now() - interval '2 days', expires_at = now() - interval '1 day'",
+      "nobody connected the account in time",
+      "offered = '{decline}', opened_at = now() - interval '2 days', expires_at = now() - interval '1 day'",
     ],
     ["nobody was asked after all", "state = 'dropped'"],
   ])("says the work stopped once %s, and is drawn again", async (_why, set) => {

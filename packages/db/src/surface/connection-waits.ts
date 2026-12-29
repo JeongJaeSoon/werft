@@ -128,14 +128,19 @@ export function createPostgresConnectionWaitStore(
                   AND lt.sequence > w.turn_sequence
                   AND ${ownTurn(sql`lt`)}) AS "otherWork"
             ${fromWaits}
-            WHERE w.id = ${id}::uuid AND w.state <> 'ended'
+            WHERE w.id = ${id}::uuid AND w.state IN ('waiting', 'going_on')
             FOR UPDATE OF w`),
         );
-        if (row === undefined || row.over || row.done) {
+        if (row === undefined) {
           await endConnectionWait(tx, id);
           return null;
         }
         const { turn, state, over, done, otherWork, ...wait } = row;
+        if (over || done) {
+          // Done: the turn itself went on once the account was there.
+          await endConnectionWait(tx, id, over ? "ended" : "went_on");
+          return null;
+        }
         // Taken up before, a later turn may be its own.
         if (state === "waiting" && otherWork) {
           await endConnectionWait(tx, id);
@@ -152,9 +157,7 @@ export function createPostgresConnectionWaitStore(
         return { ...wait, message: wait.message as SlackMessageRef };
       }),
 
-    async end(id) {
-      await endConnectionWait(db, id);
-    },
+    end: (id, as) => endConnectionWait(db, id, as),
   };
 }
 

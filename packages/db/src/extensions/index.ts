@@ -18,6 +18,7 @@ export {
 export {
   type AccountNeedOf,
   accountAskCarriedOut,
+  askLapsed,
   askWaitsForAccount,
   chooseAsBefore,
   dropAccountNeed,
@@ -34,6 +35,7 @@ export {
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";
 export {
+  connectionWaitNow,
   endConnectionWait,
   endOldConnectionWaits,
   insertConnectionWait,

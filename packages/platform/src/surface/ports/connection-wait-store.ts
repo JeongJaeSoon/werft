@@ -29,6 +29,6 @@ export type ConnectionWaitStore = {
    * stopped, or other work began since, of which its person alone is told.
    */
   takeUp(id: string): Promise<ConnectionWaitDue | null>;
-  /** Nothing is left to do for it. */
-  end(id: string): Promise<void>;
+  /** Nothing is left to do for it: its work went on, or does not after all. */
+  end(id: string, as: "went_on" | "ended"): Promise<void>;
 };

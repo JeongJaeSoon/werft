@@ -1,8 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { isApiError, unwrap } from "@werft-ai/client";
 import type {
+  AccountNoticeItem,
   AgentListItem,
   AgentSlackAction,
+  AnswerAccountAskRequest,
   AnswerablePendingRequest,
   EndingNoticeItem,
   StoppedWaitItem,
@@ -43,6 +46,7 @@ import {
   CirclePause,
   Lightbulb,
   type LucideIcon,
+  Plug,
   ShieldCheck,
   Wrench,
 } from "lucide-react";
@@ -87,6 +91,7 @@ const TABS = [
   "all",
   "approval",
   "question",
+  "account",
   "stopped",
   "suggestion",
   "setup",
@@ -97,6 +102,7 @@ const TAB_LABEL = {
   all: "inbox.tab.all",
   approval: "inbox.tab.approval",
   question: "inbox.tab.question",
+  account: "inbox.tab.account",
   stopped: "inbox.tab.stopped",
   suggestion: "inbox.tab.suggestion",
   setup: "inbox.tab.setup",
@@ -105,8 +111,9 @@ const TAB_LABEL = {
 type Kind = Exclude<InboxTab, "all">;
 
 /**
- * One line of the list: a request to answer, work of the reader's that
- * stopped waiting, a proposal, or setup an agent waits on.
+ * One line of the list: a request to answer, an account work of the reader's
+ * waits for, work of theirs that stopped waiting, a proposal, or setup an
+ * agent waits on.
  */
 interface Row {
   readonly id: string;
@@ -118,6 +125,7 @@ interface Row {
   /** When it began waiting; a proposal waits on no one, and setup has no start the API tells. */
   readonly since: string | null;
   readonly request?: AnswerablePendingRequest;
+  readonly account?: AccountNoticeItem;
   readonly stopped?: StoppedWaitItem;
   readonly ending?: EndingNoticeItem;
   readonly proposal?: InboxProposal;
@@ -133,6 +141,7 @@ interface Row {
 const KIND_ICON = {
   approval: ShieldCheck,
   question: CircleHelp,
+  account: Plug,
   stopped: CirclePause,
   suggestion: Lightbulb,
   setup: Wrench,
@@ -209,6 +218,19 @@ function Inbox() {
       since: item.request.created_at,
       request: item,
     }));
+  const accountRows: Row[] = (read.data?.account_notices ?? []).map(
+    (notice) => ({
+      id: `account:${notice.id}`,
+      kind: "account",
+      title: knownCodeLabel(t, "inbox.account", notice.need, {
+        server: notice.server_name,
+      }),
+      agent: notice.agent_name ?? t("session.agent.hidden"),
+      agentHidden: notice.agent_name === null,
+      since: notice.asked_at,
+      account: notice,
+    }),
+  );
   const setupRows: Row[] = setups.map((setup) => ({
     id: `setup:${setup.agent.id}`,
     kind: "setup",
@@ -290,6 +312,7 @@ function Inbox() {
   // What waits on a person comes first, longest first; the rest waits on no one.
   const items = [
     ...requestRows,
+    ...accountRows,
     ...stoppedRows,
     ...endingRows,
     ...proposalRows,
@@ -303,6 +326,7 @@ function Inbox() {
     all: items.length,
     approval: count("approval"),
     question: count("question"),
+    account: count("account"),
     stopped: count("stopped"),
     suggestion: count("suggestion"),
     setup: count("setup"),
@@ -531,10 +555,12 @@ function Inbox() {
             >
               {titleOf(item)}
             </Link>
-          ) : item.stopped ? (
+          ) : (item.account ?? item.stopped) ? (
             <Link
               to="/sessions/$id"
-              params={{ id: item.stopped.session_id }}
+              params={{
+                id: (item.account ?? item.stopped)?.session_id ?? "",
+              }}
               {...linkProps}
             >
               {item.title}
@@ -798,6 +824,16 @@ function Inbox() {
                         clock={(at) => formatTableDateTime(at, locale, { now })}
                       />
                     </>
+                  ) : picked.account ? (
+                    <AccountDetail
+                      key={picked.id}
+                      notice={picked.account}
+                      onGone={(said) => {
+                        notify(t(said));
+                        if (viewingRef.current === picked.id)
+                          leave(nextAfter(picked.id));
+                      }}
+                    />
                   ) : picked.stopped ? (
                     <StoppedWait wait={picked.stopped} />
                   ) : picked.ending ? (
@@ -922,6 +958,95 @@ function setupTarget({
         params: { id: agent.id },
         search: { tab: "slack" },
       } as const);
+}
+
+/** Where an account of an MCP server is connected. */
+const connectTarget = (
+  account: NonNullable<AccountNoticeItem["account"]>,
+  agentId: string | null,
+) =>
+  account === "agent" && agentId !== null
+    ? ({
+        to: "/agents/$id",
+        params: { id: agentId },
+        search: { tab: "connect" },
+        hash: "con-mcp",
+      } as const)
+    : account === "workspace"
+      ? ({ to: "/settings/workspace/mcp-servers" } as const)
+      : ({ to: "/account", hash: "linked-accounts" } as const);
+
+/**
+ * What Slack asked the reader about an account their work stopped for: their
+ * answer, or the way to connect it when they are one who can.
+ */
+function AccountDetail({
+  notice,
+  onGone,
+}: {
+  readonly notice: AccountNoticeItem;
+  /** Its line goes: answered here, or before, which nothing else would say. */
+  readonly onGone: (said: "inbox.answered" | "inbox.account.closed") => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const answer = useMutation({
+    mutationFn: (choice: AnswerAccountAskRequest["choice"]) =>
+      unwrap(
+        client.POST("/v1/account-asks/{id}/answer", {
+          params: { path: { id: notice.id } },
+          body: { choice },
+        }),
+      ),
+    onSuccess: () => onGone("inbox.answered"),
+    onError: (error) => {
+      if (isApiError(error) && error.code === "REQUEST_EXPIRED") {
+        onGone("inbox.account.closed");
+      }
+    },
+    onSettled: () =>
+      queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
+  });
+  const { need, account } = notice;
+  return (
+    <>
+      <p className="m-0 [overflow-wrap:anywhere]">
+        {t(`inbox.account.${need}.detail`, {
+          server: notice.server_name,
+          session: notice.session_title ?? shortSessionId(notice.session_id),
+        })}
+        {account === null ? ` ${t("inbox.account.others")}` : null}
+      </p>
+      <div data-window-answers className="flex flex-wrap gap-2">
+        {need === "choose" || account === null ? null : (
+          <Button asChild size="sm">
+            <Link {...connectTarget(account, notice.agent_id)}>
+              {t(`inbox.account.open.${need}`)}
+              <ArrowRight aria-hidden="true" />
+            </Link>
+          </Button>
+        )}
+        {notice.answers.map((choice) => (
+          <Button
+            key={choice}
+            type="button"
+            size="sm"
+            variant={choice === "use" ? undefined : "outline"}
+            disabled={answer.isPending}
+            onClick={() => answer.mutate(choice)}
+          >
+            {t(`inbox.account.answer.${choice}`)}
+          </Button>
+        ))}
+      </div>
+      {answer.error ? (
+        <FieldError>
+          {t(errorKey(isApiError(answer.error) ? answer.error.code : ""))}
+        </FieldError>
+      ) : null}
+    </>
+  );
 }
 
 /**
