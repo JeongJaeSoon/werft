@@ -10,6 +10,7 @@ import {
   expression,
   otherWorkSince,
   sessionCleanedUp,
+  sessionRests,
   workGoing,
   workStopped,
 } from "../sessions/index.ts";
@@ -48,11 +49,14 @@ const work = () =>
 /** Whether the work of `w` is at it still. */
 export const waitWorkGoing = () => workGoing(...work());
 
-/** Nothing goes on with the work of `w`, whatever is connected. */
+/**
+ * Nothing goes on with the work of `w`, whatever is connected: a connection is
+ * no word of a person's, which a session that rests waits for.
+ */
 export const waitWorkOver = () => sql`(
   s.admission_state IN ('closing', 'closed') OR s.source_deleted_at IS NOT NULL
   OR ${sessionCleanedUp(sql`w.session_id`)}
-  OR ${workStopped(...work())}
+  OR ${workStopped(...work())} OR ${sessionRests(sql`w.session_id`)}
   OR EXISTS (SELECT 1 FROM agent_workspace_mcp_servers_off off
     WHERE off.agent_id = r.agent_id AND off.server_id = w.server_id))`;
 

@@ -7,6 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { sqlLiterals } from "../sql-literals.ts";
 import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
 import type { Expression } from "./session-fragments.ts";
+import { stopNames } from "./session-rest.ts";
 import { ownTurn } from "./turn-projections.ts";
 
 // The work a person asked for, as the turn that began it and every turn that
@@ -44,7 +45,7 @@ export const workGoing = (
  * Whether a person stopped the work, at whichever of its turns, and nobody
  * pressed [Continue] on it since: one ended interrupted that neither the
  * platform nor a person carried on, or its last was cancelled, or cut off by
- * an emergency stop or a hide.
+ * an emergency stop or a hide, or lost once a stop named it.
  */
 export const workStopped = (
   session: Expression,
@@ -61,10 +62,10 @@ export const workStopped = (
             OR (nt.prepended_turn = wt.sequence
               AND nt.prepend_skip_reason = 'continuation')))
       ELSE (wt.status = 'cancelled' OR (wt.status = 'failed'
-          AND wt.terminal_reason IN (${sqlLiterals([
+          AND (wt.terminal_reason IN (${sqlLiterals([
             TURN_EMERGENCY_STOPPED_REASON,
             TURN_CONVERSATION_HIDDEN_REASON,
-          ])})))
+          ])}) OR ${stopNames(sql`wt.session_id`, sql`wt.sequence`)})))
         AND NOT EXISTS (
           SELECT 1 FROM turns nt WHERE ${ofWork(sql`nt`, session, asked)}
             AND nt.sequence > wt.sequence) END)`;

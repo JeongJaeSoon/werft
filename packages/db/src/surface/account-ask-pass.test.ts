@@ -1677,6 +1677,98 @@ describe("work that stopped for want of an account", () => {
     });
   });
 
+  describe("in a session a person stopped", () => {
+    /** What a stop of MINJI's leaves (`session_stops`). */
+    const stopAsked = (
+      of: Session,
+      left: { turn?: number; ownOnly?: boolean } = {},
+    ) =>
+      run(
+        `INSERT INTO session_stops (session_id, idempotency_key, cancelled, running_turn_id, held_by, own_input_of)
+         VALUES ($1, gen_random_uuid()::text, 1, $2, $3::jsonb, $4)`,
+        [
+          of.sessionId,
+          left.turn?.toString() ?? null,
+          left.ownOnly
+            ? null
+            : JSON.stringify({ principal: { kind: "user", id: MINJI } }),
+          left.ownOnly ? MINJI : null,
+        ],
+      );
+    const calledOff = (of: Session) =>
+      run(
+        "INSERT INTO turns (session_id, sequence, message, status, terminal_reason, requester_kind, requester_id, ended_at) VALUES ($1, 2, 'next', 'cancelled', 'stop_requested', 'user', $2, now())",
+        [of.sessionId, MINJI],
+      );
+
+    beforeEach(() => run("DELETE FROM session_stops"));
+
+    test.each([
+      ["their own account", "user", `user:${MINJI}`],
+      ["the agent's account", "agent", `agent:${AGENT}`],
+    ] as const)(
+      "work that had ended for want of %s does not go on by a connection",
+      async (_name, account, subject) => {
+        const of =
+          account === "user" ? await directSession() : await threadSession();
+        if (account === "agent") {
+          await agentAccountIn();
+          await takes("{agent}");
+        }
+        await stop(of, account);
+        await ended(of);
+        await calledOff(of);
+        await stopAsked(of);
+        await run("DELETE FROM slack_outbox");
+        await connect(LINEAR, "active", subject);
+        expect(await goesOn()).toBe(false);
+        expect(await states()).toMatchObject([{ state: "ended" }]);
+        expect(await lines()).toEqual([]);
+      },
+    );
+
+    test("work asked for since goes on", async () => {
+      const of = await directSession();
+      await stopAsked(of);
+      await run(
+        "UPDATE turns SET sent_by_person = true, delivery_started_at = now() + interval '1 second'",
+      );
+      await stop(of, "user");
+      await ended(of);
+      await connect();
+      expect(await goesOn()).toBe(true);
+    });
+
+    test.each([
+      ["stopped the session", {}],
+      ["stopped their own turn", { ownOnly: true }],
+    ])("a turn lost once a person %s does not go on", async (_name, left) => {
+      const of = await directSession();
+      await stop(of, "user");
+      await stopAsked(of, { turn: 1, ...left });
+      await run(
+        "UPDATE turns SET status = 'failed', terminal_reason = 'worker_lost', ended_at = now()",
+      );
+      await connect();
+      expect(await goesOn()).toBe(false);
+    });
+
+    test("they are still asked about their own account, and their answer is carried out", async () => {
+      const of = await threadSession();
+      await need(of);
+      await answered(of);
+      await calledOff(of);
+      await stopAsked(of);
+      const due = await dueOne();
+      expect((await store().standing(due)).askable).toBe(true);
+      await store().opened(due.id, ["review", "decline"]);
+      await run(
+        "UPDATE mcp_account_asks SET state = 'chosen', chosen = 'review', remember = false, chosen_at = now()",
+      );
+      expect(await store().chosen(due.id)).toMatchObject({ choice: "review" });
+    });
+  });
+
   test("taken up before other work began, it goes on only if it was queued by then", async () => {
     const of = await stopped();
     await connect();
