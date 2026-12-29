@@ -44,7 +44,6 @@ const BUILT = [
   "agent.memory.files.changes.*",
   "agent.memory.files.place.*",
   "agent.memory.files.where.*",
-  "agent.tabs.*",
   "agentGitHub.activity.**",
   "agentGitHub.feature.*",
   "agentGitHub.feature.*Hint",

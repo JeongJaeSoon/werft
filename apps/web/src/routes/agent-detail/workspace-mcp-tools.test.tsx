@@ -14,7 +14,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
+const ACCESS = `/agents/${AGENT_ID}?tab=mcp`;
 const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
 const SERVER_ID = "3f2b1c4d-0000-4000-8000-000000000001";
 const TOOLS = `${SERVERS}/${SERVER_ID}/tools`;
@@ -56,7 +56,7 @@ function server(
 
 async function opened() {
   const mcp = (
-    await screen.findByRole("heading", { name: "MCP 서버" })
+    await screen.findByRole("heading", { level: 2, name: "MCP 서버" })
   ).closest("section") as HTMLElement;
   const user = await setupUser();
   await user.click(await within(mcp).findByRole("button", { name: "wiki" }));

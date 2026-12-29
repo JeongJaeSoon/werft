@@ -1,0 +1,8 @@
+#### 막힌 주소와 허용 요청의 API 칸이 바뀌는 릴리스
+
+이 API를 읽는 프로그램이 있을 때만 할 일이 있다. `vPREVIOUS`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다).
+
+- **호환되지 않는 API 변경이 있다.** `GET /v1/workspace/egress-denials`와 `GET /v1/agents/{id}/egress-denials`의 줄, 허용 요청(`…/egress-allow-requests`)의 `agents`에서 `first_denied_at`은 `first_denied_on`, `last_denied_at`은 `last_denied_on`이 되고 값은 UTC 날짜(`YYYY-MM-DD`)다. 새로 남는 `request_egress_destination` receipt도 같다. 허용 요청의 `agents`에서는 두 칸이 답에 없을 수 있다. 이 값을 읽는 프로그램을 고친다.
+- **턴 수가 선택 칸이 된다.** 막힌 주소 목록의 `denied_turns`, 접속한 주소 목록(`GET /v1/workspace/egress-accesses`, `GET /v1/agents/{id}/egress-accesses`)의 `turns`, 허용 요청의 `recorded_denied_turns`는 답에 없을 수 있다. 새로 남는 `request_egress_destination` receipt에는 `recorded_denied_turns`가 없다. 이 값이 늘 있다고 보는 프로그램을 고친다.
+- 올리기 전에 받은 두 막힌 주소 목록의 `next_cursor`는 `400`으로 거절된다. 첫 쪽부터 다시 읽는다.
+- git과 공개 패키지 받기의 요청 수와 바이트는 api와 egress proxy가 모두 새 판이 된 뒤의 접속부터 센다. 그 전의 접속은 `GET /v1/workspace/egress-log`에서 `null`(알 수 없음)이다.

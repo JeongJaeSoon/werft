@@ -6,7 +6,7 @@ export const skillReviewKo = {
   "skills.repoSkill.path": "디렉터리",
   "skills.repoSkill.open": "저장소 화면 열기",
   "skills.workspace.repositorySkill":
-    "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트 설정 화면에서 에이전트마다 지정합니다.",
+    "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트의 스킬 화면에서 에이전트마다 지정합니다.",
   "skills.reviewPage.repositorySkill":
     "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
   "skills.review.pending": "승인 대기",
@@ -128,7 +128,7 @@ export const skillReviewEn = {
   "skills.repoSkill.path": "Directory",
   "skills.repoSkill.open": "Open the repository page",
   "skills.workspace.repositorySkill":
-    "A repository skill is not attached at the workspace scope. Attach it to each agent in the agent's settings.",
+    "A repository skill is not attached at the workspace scope. Attach it to each agent on its Skills page.",
   "skills.reviewPage.repositorySkill":
     "A repository skill's version. It is approved under Awaiting approval on the repository page, with what the automatic check pointed out.",
   "skills.review.pending": "Awaiting review",
@@ -252,7 +252,7 @@ export const skillReviewJa = {
   "skills.repoSkill.path": "ディレクトリ",
   "skills.repoSkill.open": "リポジトリの画面を開く",
   "skills.workspace.repositorySkill":
-    "リポジトリのスキルはワークスペースの範囲には指定しません。エージェントの設定画面でエージェントごとに指定します。",
+    "リポジトリのスキルはワークスペースの範囲には指定しません。エージェントのスキル画面でエージェントごとに指定します。",
   "skills.reviewPage.repositorySkill":
     "リポジトリのスキルのバージョンです。自動検査が知らせた変化を見て承認するのは、リポジトリの画面の承認待ちです。",
   "skills.review.pending": "承認待ち",

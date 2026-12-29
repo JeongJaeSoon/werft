@@ -19,7 +19,7 @@ import { mcpSignInOf } from "../mcp-sign-in-mark.ts";
 
 const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
+const ACCESS = `/agents/${AGENT_ID}?tab=mcp`;
 const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
 const id = (n: number) => `3f2b1c4d-0000-4000-8000-00000000000${n}`;
 
@@ -41,7 +41,7 @@ function server(
 }
 
 const section = async () =>
-  (await screen.findByRole("heading", { name: "MCP 서버" })).closest(
+  (await screen.findByRole("heading", { level: 2, name: "MCP 서버" })).closest(
     "section",
   ) as HTMLElement;
 const closedSection = section;

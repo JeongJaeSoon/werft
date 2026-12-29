@@ -27,6 +27,9 @@ import type {
 import type { CheckpointPointer } from "./ports/checkpoint-store.ts";
 import type { SessionForkCleanupStore } from "./ports/session-fork-store.ts";
 
+/** `deletedOnly`: none but those whose message or session was deleted. */
+export type UploadsPurge = { dryRun: boolean; deletedOnly?: boolean };
+
 export type CheckpointCollectorDependencies = {
   codecs: Readonly<Record<string, CheckpointCodec>>;
   collector: CheckpointObjectCollector;
@@ -44,9 +47,15 @@ export type CheckpointCollectorDependencies = {
   /** Left out, no upload is looked at. */
   uploads?: {
     /** `MessageFileStore.dropUnheld`. */
-    dropUnheld(options: { dryRun: boolean }): Promise<number>;
-    /** Of these, the ones whose upload is the only copy there is. */
-    waiting(ids: readonly string[]): Promise<ReadonlySet<string>>;
+    dropUnheld(options: UploadsPurge): Promise<number>;
+    /**
+     * Of these, the ones whose upload is the only copy there is; with
+     * `deletedOnly`, every one still kept a row of.
+     */
+    waiting(
+      ids: readonly string[],
+      options: Pick<UploadsPurge, "deletedOnly">,
+    ): Promise<ReadonlySet<string>>;
   };
   /** Left out, no failed fork's copies are looked for. */
   forks?: SessionForkCleanupStore;
@@ -399,7 +408,7 @@ export function createCheckpointCollector(
    * are read: a row is written before its object, so one listed here and
    * named nowhere is one let go of since.
    */
-  async function purgeUploads(options: { dryRun: boolean }): Promise<number> {
+  async function purgeUploads(options: UploadsPurge): Promise<number> {
     if (deps.uploads === undefined || deps.objectProtection !== "locked") {
       return 0;
     }
@@ -411,6 +420,7 @@ export function createCheckpointCollector(
       const some = stored.slice(at, at + UPLOADS_READ_AT_ONCE);
       const waiting = await deps.uploads.waiting(
         some.map(({ key }) => idOf(key)),
+        options,
       );
       doomed.push(...some.filter(({ key }) => !waiting.has(idOf(key))));
     }

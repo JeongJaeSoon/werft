@@ -527,11 +527,14 @@ domains:
       - packages/ui/src/package.test.ts
       - tests/agent-cleanup.test.ts
       - tests/ci-images.test.ts
+      - tests/ci-plan.declaration.test.ts
+      - tests/ci-plan.test.ts
       - tests/ci-static-checks.test.ts
       - tests/docker-slot.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
       - tests/eks-probe.test.ts
+      - tests/integration-jobs.test.ts
       - tests/kata-docker-check.test.ts
       - tests/local-sh.test.ts
       - tests/seat-load.test.ts
@@ -539,6 +542,8 @@ domains:
       - tests/shell-early-close.test.ts
       - tests/stack-cleanup.test.ts
       - tests/supply-chain.test.ts
+      - tests/test-files.test.ts
+      - tests/unit-part.test.ts
     paths:
       - apps/worker/
       - packages/adapters/execution/kubernetes/
@@ -774,6 +779,7 @@ domains:
       - tests/code-channel-places.
       - tests/comment-tags.
       - tests/commit-notice-roles.
+      - tests/docs-access-by-place.
       - tests/docs-budget-held.
       - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.

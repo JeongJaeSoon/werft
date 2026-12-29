@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { EgressDestination, EgressEntryMethod } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
@@ -22,8 +21,6 @@ const AT = "2026-12-01T09:00:00.000Z";
 
 const INSPECTED =
   "이 주소는 Werft가 내용을 풀어 봅니다. Java와 JVM 도구, 인증서를 고정한 도구는 이 주소에서 실패합니다.";
-const GIT_FETCH =
-  'git 받기가 막혔습니다. "모든 요청"으로 바꾸거나 문서의 받기만 예를 쓰세요.';
 
 /** A translate that answers the key and the values it was given. */
 const ko = (key: string, vars: Record<string, string | number> = {}) =>
@@ -515,107 +512,5 @@ describe("허용 주소 줄의 메서드와 경로", () => {
       false,
       false,
     ]);
-  });
-});
-
-describe("막힌 주소의 까닭, 메서드, git 받기 안내", () => {
-  const line = (host: string, more: Record<string, unknown>) => ({
-    agent_id: null,
-    host,
-    port: 443,
-    first_denied_at: AT,
-    last_denied_at: AT,
-    denied_turns: 1,
-    ...more,
-  });
-
-  test("까닭 여덟 가운데 websocket까지 문구로, 메서드와 git 받기 안내를 문서 링크와 함께 보인다", async () => {
-    renderAt(
-      PAGE,
-      routes(
-        [],
-        [
-          line("git.example.com", {
-            reasons: ["method", "websocket"],
-            methods: ["POST"],
-            hints: ["git_fetch"],
-          }),
-        ],
-      ),
-    );
-    const user = await setupUser();
-    await user.click(await screen.findByRole("tab", { name: "막힌 주소" }));
-    const rows = await screen.findByRole("table", { name: "막힌 주소" });
-    expect(rows.textContent).toContain(
-      "허용한 메서드가 아님, websocket 같은 연결 바꾸기(풀어 보는 주소에서는 받지 않음) (POST)",
-    );
-    expect(rows.textContent).toContain(GIT_FETCH);
-    expect(
-      within(rows)
-        .getByRole("link", { name: /받기만 예 보기/ })
-        .getAttribute("href"),
-    ).toBe(
-      "https://jeongjaesoon.github.io/werft/ko/agents/network-access/#git-fetch-only",
-    );
-  });
-
-  test("칸이 없는 옛 api의 줄에는 까닭도 안내도 없고, 모르는 까닭은 받은 그대로, 모르는 안내는 버린다", async () => {
-    renderAt(
-      PAGE,
-      routes(
-        [],
-        [
-          line("old.example.com", {}),
-          line("new.example.com", {
-            reasons: ["later_reason"],
-            hints: ["later"],
-          }),
-        ],
-      ),
-      "ko",
-      // A newer server's values break the contract; production only warns.
-      "warn",
-    );
-    const user = await setupUser();
-    await user.click(await screen.findByRole("tab", { name: "막힌 주소" }));
-    const rows = within(
-      await screen.findByRole("table", { name: "막힌 주소" }),
-    ).getAllByRole("row");
-    expect(
-      rows
-        .slice(1)
-        .map((row) => within(row).getAllByRole("cell")[2]?.textContent),
-    ).toEqual(["", "later_reason"]);
-    for (const row of rows) expect(row.textContent).not.toContain("git 받기");
-  });
-
-  test("에이전트 연결 탭의 막힌 주소도 같은 안내를 보인다", async () => {
-    renderAt(`/agents/${AGENT_ID}?tab=connect`, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET /v1/agents/${AGENT_ID}/egress-destinations`]: () =>
-        json(200, {
-          items: [destination({ agent_id: AGENT_ID, methods: ["GET"] })],
-        }),
-      [`GET /v1/agents/${AGENT_ID}/egress-denials`]: () =>
-        json(200, {
-          items: [
-            {
-              ...line("git.example.com", {
-                reasons: ["method"],
-                methods: ["POST"],
-                hints: ["git_fetch"],
-              }),
-              agent_id: AGENT_ID,
-            },
-          ],
-          next_cursor: null,
-        }),
-    });
-    const refused = await screen.findByRole("table", { name: "막힌 주소" });
-    await waitFor(() => expect(refused.textContent).toContain(GIT_FETCH));
-    expect(refused.textContent).toContain("막힌 메서드: POST");
-    const allowed = await screen.findByRole("table", { name: "허용 주소" });
-    expect(allowed.textContent).toContain("메서드 GET");
   });
 });

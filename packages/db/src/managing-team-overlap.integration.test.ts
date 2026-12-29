@@ -318,6 +318,7 @@ integration("a change of managing team beside another write", () => {
         await createPostgresEgressAllowRequestStore(on).allow({
           principal: by,
           actorUserId: idOf(by),
+          viewer: { userId: idOf(by), apiKeyId: null, agentIds: [] },
           workspaceId: w.workspaceId,
           id,
           scope: "agent",

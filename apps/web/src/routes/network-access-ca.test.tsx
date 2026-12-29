@@ -168,7 +168,7 @@ describe("암호화된 연결 검사 인증서 절", () => {
       screen.getByRole("button", { name: "revoked 인증서 내려받기" }),
     ).toBeDefined();
     expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
-    for (const tab of ["요청", "막힌 주소", "허용 주소"]) {
+    for (const tab of ["요청", "접속 기록", "허용 주소"]) {
       expect(screen.getByRole("tab", { name: tab })).toBeDefined();
     }
   });

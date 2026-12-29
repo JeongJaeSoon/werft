@@ -533,7 +533,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "hide_conversation",
   "restore_conversation",
   "refuse_hide_request",
-  // The primary owner's delete of a hidden conversation, put off for its days
+  // An owner's delete of a hidden conversation, put off for its days
   // and taken back within them, and the delete carried out: the same, and
   // counts.
   "schedule_conversation_deletion",

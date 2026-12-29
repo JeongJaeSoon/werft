@@ -216,6 +216,48 @@ describe("a checkpoint committed outside a turn", () => {
     expect(await gap(sessionId)).toBe(false);
   });
 
+  test("keeps the out/ files it changed, as the one that ends a turn does", async () => {
+    const sessionId = await sessionWith(A);
+    const fence = fenceOf(sessionId, A);
+    await turn(sessionId, 1, "running", A);
+    const changed = (path: string) => [{ path, sha256: "b".repeat(64) }];
+    const [first, second] = [changed("out/a.md"), changed("out/b.md")];
+    expect(
+      await work().finalizeAtomic({
+        fence,
+        now: AT,
+        turnId: "1",
+        finalizeKey: "k",
+        finalSourceSequence: 0,
+        terminal: {
+          status: "completed",
+          reason: null,
+          result: null,
+          usage: null,
+        },
+        budget: { costUsd: 1_000, tokens: null },
+        checkpoint: ref(0),
+        checkpointChangedOutputs: first,
+      }),
+    ).toMatchObject({ outcome: "finalized" });
+    expect(
+      await work().commitCheckpointAtomic({
+        fence,
+        now: AT,
+        turnId: "1",
+        checkpoint: ref(1),
+        checkpointChangedOutputs: second,
+      }),
+    ).toMatchObject({ outcome: "committed" });
+    expect(
+      await db
+        .select({ changed: checkpoints.changedOutputs })
+        .from(checkpoints)
+        .where(eq(checkpoints.sessionId, sessionId))
+        .orderBy(asc(checkpoints.revision)),
+    ).toEqual([{ changed: first }, { changed: second }] as never);
+  });
+
   test("answers a resend of the same commit from what is stored, fenced or not", async () => {
     const sessionId = await sessionWith(A);
     const fence = fenceOf(sessionId, A);

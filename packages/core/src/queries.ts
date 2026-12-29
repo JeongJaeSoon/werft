@@ -611,7 +611,7 @@ export function repositoryDockerNoticesQuery(client: ApiClient) {
 }
 
 /**
- * The agents whose Slack tab asks a person for something, has private
+ * The agents whose Slack page asks a person for something, has private
  * channels the caller may approve waiting, or has sessions parked waiting on
  * an approval the caller may give, from the first page of the list; `more`
  * says the list went on past it.

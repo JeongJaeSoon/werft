@@ -14,7 +14,8 @@
  * run's jobs and run record as the REST API gives them. `streak` (a main
  * push) reads main's push runs of the two days before today: when today's
  * run and the newest reporting run of each of those days were all over, it
- * opens or updates the `ci-budget` issue (upsert-ci-issue.sh). A day with no
+ * opens or updates the `ci-budget` issue (upsert-ci-issue.sh), and a run over
+ * nothing closes it. A day with no
  * report among its newest RUNS_PER_DAY runs is left undecided.
  */
 import {
@@ -314,7 +315,8 @@ function streak(args: string[]) {
   console.log(
     `over budget per day, today first: ${days.map((n) => n ?? "no report").join(", ")}`,
   );
-  if (!threeDaysOver(days)) return;
+  const over = threeDaysOver(days);
+  if (!over && today > 0) return;
   const body = join(process.env.RUNNER_TEMP ?? "/tmp", "ci-budget-issue.md");
   writeFileSync(
     body,
@@ -323,6 +325,7 @@ function streak(args: string[]) {
   const upsert = Bun.spawnSync(
     [
       join(import.meta.dir, "upsert-ci-issue.sh"),
+      over ? "failed" : "success",
       "ci-budget",
       "CI over its time budgets three days running",
       body,

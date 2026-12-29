@@ -146,9 +146,11 @@ export function createTurnToolCallService(deps: {
     const line: ToolCallLine = {
       kind: described.kind,
       name: call.name,
-      // A turn whose Slack message was deleted keeps no words of its own.
+      // A turn whose Slack message was deleted keeps no words of its own, nor
+      // one whose files nobody is given what its tools were told.
       target:
-        frame.data.source_deleted_at === undefined
+        frame.data.source_deleted_at === undefined &&
+        frame.data.files_withheld === undefined
           ? shownTarget(
               described.kind,
               described.target,

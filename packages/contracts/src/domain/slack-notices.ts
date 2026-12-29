@@ -122,9 +122,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention in a channel the agent has no binding for, once a day per
   // person in the channel; only that person sees it.
   channelUnbound:
-    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 오너에게 에이전트의 Slack 탭에서 이 채널을 연결해 달라고 요청하세요",
+    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 오너에게 에이전트의 Slack 화면에서 이 채널을 연결해 달라고 요청하세요",
   pendingApproval:
-    "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 탭에서 승인하면 답해요.",
+    "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 화면에서 승인하면 답해요.",
   callerLimitedRepository:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없어요",
   callerLimitedCredential:
@@ -276,7 +276,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
   storageLimit:
-    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 오너에게 한도를 올려 달라고 요청하세요",
+    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 오너에게 ‘받은 메시지 보관 용량’을 늘려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
@@ -313,7 +313,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   egressDeniedMore: "{hosts} 외 {count}곳",
   // Instead of egressDenied where someone outside the company may read it.
   egressDeniedWithheld:
-    "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 주소에서 볼 수 있어요.",
+    "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 접속 기록에서 볼 수 있어요.",
   // Once per person and thread, as Slack's not telling who wrote a post
   // ends its last try with no turn made.
   authorUnconfirmed:
@@ -637,9 +637,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceStopped:
       "ワークスペースオーナーがこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースオーナーにお問い合わせください",
     channelUnbound:
-      "このチャンネルはまだこのエージェントに接続されていません。ワークスペースオーナーに、エージェントのSlackタブでこのチャンネルを接続してもらってください",
+      "このチャンネルはまだこのエージェントに接続されていません。ワークスペースオーナーに、エージェントのSlack画面でこのチャンネルを接続してもらってください",
     pendingApproval:
-      "このチャンネルは承認を待っています。このエージェントの管理者がWebコンソールのSlackタブで承認すると応答します。",
+      "このチャンネルは承認を待っています。このエージェントの管理者がWebコンソールのSlack画面で承認すると応答します。",
     callerLimitedRepository:
       "このエージェントを使う人に設定された制限のため、このリポジトリでは開始できません",
     callerLimitedCredential:
@@ -741,7 +741,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
     mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
-      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。オーナーに上限を上げるよう依頼してください",
+      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。オーナーに「受け取ったメッセージの保存容量」を増やすよう依頼してください",
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
@@ -766,7 +766,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
     egressDeniedWithheld:
-      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「ブロックされたアドレス」で確認できます。",
+      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「アクセス記録」で確認できます。",
     authorUnconfirmed:
       "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
     noApprover:
@@ -1026,9 +1026,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceStopped:
       "A workspace owner emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace owner",
     channelUnbound:
-      "This channel isn't connected to this agent yet. Ask a workspace owner to connect it in the agent's Slack tab",
+      "This channel isn't connected to this agent yet. Ask a workspace owner to connect it on the agent's Slack page",
     pendingApproval:
-      "This channel is waiting for approval. The agent replies once one of its managers approves the channel in the agent's Slack tab in the web console.",
+      "This channel is waiting for approval. The agent replies once one of its managers approves the channel on the agent's Slack page in the web console.",
     callerLimitedRepository:
       "A limit set on the people who use this agent doesn't allow starting with this repository",
     callerLimitedCredential:
@@ -1127,7 +1127,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "My answer is running late. I'll reply in this thread when it's my turn.",
     mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
-      "This installation's storage limit has too little room left, so this request was not taken. Ask an owner to raise the limit",
+      "This installation's storage limit has too little room left, so this request was not taken. Ask an owner to raise “Space for received messages”",
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
@@ -1152,7 +1152,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Blocked addresses: {hosts}. Only a workspace owner can open them; an agent manager can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
     egressDeniedWithheld:
-      "Some outside addresses were blocked. An agent manager can see them in the console under Blocked addresses.",
+      "Some outside addresses were blocked. An agent manager can see them in the console under Access log.",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
     noApprover:

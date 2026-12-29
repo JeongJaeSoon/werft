@@ -8,6 +8,7 @@ import {
   type AgentAdminsHeld,
   agentAdminReads,
 } from "../test-support/agent-admins.ts";
+import { agentMenu } from "../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -346,11 +347,12 @@ describe("담당 팀의 사람과 바깥 멤버", () => {
       screen.queryByRole("button", { name: "이름 변경", hidden: true }),
     ).toBeNull();
     const user = await setupUser();
-    await screen.findByRole("tabpanel");
+    const menu = agentMenu(screen);
+    await menu.ready();
     expect(
       screen.queryByRole("button", { name: "새 릴리스", hidden: true }),
     ).toBeNull();
-    await user.click(screen.getByRole("tab", { name: "권한" }));
+    await user.click(menu.row("사람과 권한"));
     const team = await screen.findByRole("region", { name: "담당 팀" });
     expect(within(team).getByText("재무")).toBeDefined();
     expect(within(team).queryByRole("button", { name: "변경" })).toBeNull();

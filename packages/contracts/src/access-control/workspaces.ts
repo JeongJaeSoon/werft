@@ -308,13 +308,21 @@ export const webFetchPreflightResponseSchema = z
   .object({ web_fetch_preflight: z.boolean(), receipt_id: receiptIdSchema })
   .strict();
 
-export const webSearchRequestSchema = z
+const namesOne = (body: object) => Object.keys(body).length > 0;
+const NAMES_ONE = { message: "Name at least one value to change" };
+
+const webSearchSettingSchema = z
   .object({
     web_search: z.boolean(),
     web_search_domains: webSearchDomainsSchema.nullable(),
   })
   .strict();
-export const webSearchResponseSchema = webSearchRequestSchema
+export type WebSearchSetting = z.infer<typeof webSearchSettingSchema>;
+/** The values sent change; the rest stay as they are. */
+export const webSearchRequestSchema = webSearchSettingSchema
+  .partial()
+  .refine(namesOne, NAMES_ONE);
+export const webSearchResponseSchema = webSearchSettingSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 export type WebSearchRequest = z.infer<typeof webSearchRequestSchema>;
@@ -352,27 +360,37 @@ export const githubSetupSkipResponseSchema = githubSetupSkipRequestSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 
-export const channelReadingRequestSchema = z
+const channelReadingSettingSchema = z
   .object({
     channel_history_days: channelHistoryDaysSchema,
     channel_history_posts: channelHistoryPostsSchema,
     channel_search: z.boolean(),
   })
   .strict();
-export type ChannelReadingSetting = z.infer<typeof channelReadingRequestSchema>;
-export const channelReadingResponseSchema = channelReadingRequestSchema
+export type ChannelReadingSetting = z.infer<typeof channelReadingSettingSchema>;
+/** The values sent change; the rest stay as they are. */
+export const channelReadingRequestSchema = channelReadingSettingSchema
+  .partial()
+  .refine(namesOne, NAMES_ONE);
+export type ChannelReadingRequest = z.infer<typeof channelReadingRequestSchema>;
+export const channelReadingResponseSchema = channelReadingSettingSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 
-export const sharedChannelsRequestSchema = z
+const sharedChannelsSettingSchema = z
   .object({
     shared_channel_calls: z.boolean(),
     shared_channel_tools: z.boolean(),
     shared_channel_files: z.boolean(),
   })
   .strict();
-export type SharedChannelsSetting = z.infer<typeof sharedChannelsRequestSchema>;
-export const sharedChannelsResponseSchema = sharedChannelsRequestSchema
+export type SharedChannelsSetting = z.infer<typeof sharedChannelsSettingSchema>;
+/** The values sent change; the rest stay as they are. */
+export const sharedChannelsRequestSchema = sharedChannelsSettingSchema
+  .partial()
+  .refine(namesOne, NAMES_ONE);
+export type SharedChannelsRequest = z.infer<typeof sharedChannelsRequestSchema>;
+export const sharedChannelsResponseSchema = sharedChannelsSettingSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 

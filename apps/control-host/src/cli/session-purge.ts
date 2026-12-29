@@ -1,5 +1,6 @@
 import {
   createPostgresCheckpointStore,
+  createPostgresMessageFiles,
   createPostgresSessionPurge,
   type Database,
 } from "@werft-ai/db";
@@ -36,11 +37,12 @@ type Stores = {
  * One purge pass, then exit, on the API image with the API's object store
  * settings: each session deleted as long unused whose restore days ran out
  * loses its objects, then its content rows, and keeps its skeleton and a
- * receipt. It reads the cleanup's setting once, before it touches anything,
- * and only so: a run that cannot read it deletes nothing and exits 1, and the
- * next run that can purges the same sessions. Its value is not used: a
- * session is deleted only while the cleanup is on, and one already deleted
- * is purged whatever the setting says since.
+ * receipt. The uploads of messages and sessions that are gone go last, whatever
+ * the checkpoint collection's dry run says. It reads the cleanup's setting
+ * once, before it touches anything, and only so: a run that cannot read it
+ * deletes nothing and exits 1, and the next run that can purges the same
+ * sessions. Its value is not used: a session is deleted only while the cleanup
+ * is on, and one already deleted is purged whatever the setting says since.
  *
  * Read: the API's checkpoint storage variables (checkpoints.ts) and
  * `DATABASE_URL`. A deployment that is `unversioned` or has its object store
@@ -110,6 +112,7 @@ export async function runSessionPurge(input: {
       objects: run.objects,
       archive_objects: run.archiveObjects,
       objects_not_counted_count: run.objectsNotCounted,
+      uploads: run.uploads,
     });
     return run.failed > 0 ? 1 : 0;
   } finally {
@@ -148,6 +151,7 @@ function connect(
         objectProtection: locked.protection,
         objects: createCheckpointObjectStore({ bucket: locked.bucket, client }),
         store: createPostgresCheckpointStore(db),
+        uploads: createPostgresMessageFiles(db),
       }),
       close,
     };

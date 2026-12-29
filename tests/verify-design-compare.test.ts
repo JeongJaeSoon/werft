@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import {
   browserToSpawn,
+  egoServerName,
   // @ts-expect-error plain .mjs in scripts/verify
 } from "../scripts/verify/browser-path.mjs";
 import {
@@ -41,7 +42,10 @@ const page = (
 
 describe.skipIf(!existsSync(exe))("measureInPage", () => {
   test("counts visible slots only, and reads colour as the painted value", async () => {
-    const browser = await chromium.launch({ executablePath: exe });
+    const browser = await chromium.launch({
+      executablePath: exe,
+      args: [egoServerName()],
+    });
     try {
       const p = await browser.newPage({
         viewport: { width: 800, height: 600 },
