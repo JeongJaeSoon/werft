@@ -678,6 +678,9 @@ describe("the tools a server lists to each account", () => {
         expect(await own.unread()).toBeUndefined();
         await given(newer);
         expect(await own.unread()).toEqual(two);
+        // What an earlier credential was given, told late, takes nothing back.
+        await given([["search", true]], 0);
+        expect(await own.unread()).toEqual(two);
         // Seen, not read here: it turned nothing on or off.
         expect(await callable(at, own)).toEqual(["search"]);
         await given([["search", true]]);
@@ -728,6 +731,18 @@ describe("the tools a server lists to each account", () => {
       expect(await offOnTab()).toEqual(["later"]);
     });
   }
+
+  test("an allow given for a tool that read goes once it writes, so a later save does not send it back", async () => {
+    const at = await world();
+    const shared = await PLACES.workspace(at);
+    await rule(at, "read_only", { search: "allow" });
+    shared.list(write("search"));
+    await shared.refresh();
+    const [listed] = (await at.service.list(at.admin)).items;
+    expect(listed?.tools).toMatchObject([
+      { name: "search", choice: null, off: "now_writes", allowed: false },
+    ]);
+  });
 
   for (const place of ["workspace", "agent"] as const) {
     test(`disconnecting the ${place}'s connection and connecting it again turns no new tool on`, async () => {
@@ -831,6 +846,16 @@ describe("the tools a server lists to each account", () => {
       code: "NOT_FOUND",
     });
     await expect(turnOn(at.ada, "drafts", "send")).rejects.toThrow();
+    // The write judges again who asks, under its own lock.
+    const written = await at.store.turnOnOwnTools({
+      principal: at.admin,
+      actorUserId: idOf(at.admin),
+      subject: { kind: "user", userId: idOf(at.ada) as UserId },
+      workspaceId: at.ws,
+      serverId: at.server.id,
+      tools: ["drafts"],
+    });
+    expect(written.outcome).toBe("actor_inactive");
     expect(await callable(at, own)).toEqual(["search"]);
 
     await turnOn(at.ada, "drafts");

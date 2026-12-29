@@ -56,10 +56,9 @@ export function createMcpExchanges(reports: McpReports) {
         }
       },
       read(body, { grant, response, ended }, sent) {
-        const { account, builtin } = grant;
-        if (rpc.method !== "tools/list" || !body || !account || builtin) {
-          return body;
-        }
+        // Only a workspace server's grant names an account.
+        const { account } = grant;
+        if (rpc.method !== "tools/list" || !body || !account) return body;
         const from = {
           token,
           server,

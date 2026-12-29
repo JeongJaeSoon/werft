@@ -9447,7 +9447,7 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
-    test("the tools a server lists are reported under the account they were listed to; the built-in server's and a call without an account are not", async () => {
+    test("the tools a server lists are reported under the account they were listed to; one whose grant names no account, as a built-in server's, is not", async () => {
       const listing = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
       const up = upstream(() =>
         Response.json({

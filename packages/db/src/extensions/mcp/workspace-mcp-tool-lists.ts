@@ -386,9 +386,6 @@ export async function noteSeenTools(
   if (row === undefined) return;
   const { server, connection } = row;
   const { generation } = of;
-  if (connection.state !== "active" || connection.generation !== generation) {
-    return;
-  }
   const before = connection.seenTools;
   const seen = {
     generation,
