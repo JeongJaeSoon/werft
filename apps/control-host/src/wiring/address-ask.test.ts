@@ -173,13 +173,14 @@ async function asked(
   }
   const requester = by ?? { kind: "user", id: idOf(people[who]) };
   const { rows } = await run<{ id: number }>(
-    `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, slack_message)
-     VALUES ($1, 1, 'fetch the notes', 'running', $2, $3, $4, $5::jsonb) RETURNING id`,
+    `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, actor_id, slack_message)
+     VALUES ($1, 1, 'fetch the notes', 'running', $2, $3, $4, $5, $6::jsonb) RETURNING id`,
     [
       sessionId,
       attemptId,
       requester.kind,
       requester.id,
+      requester.kind === "user" ? requester.id : null,
       channel === null
         ? null
         : JSON.stringify({ team_id: TEAM, channel_id: channel, ts: "1700.2" }),
