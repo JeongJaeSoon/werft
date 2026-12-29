@@ -45,7 +45,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserToSpawn } from "./browser-path.mjs";
+import { browserToSpawn, egoServerName } from "./browser-path.mjs";
 import {
   createCollector,
   globToRegExp,
@@ -113,6 +113,7 @@ if (cmd === "start") {
       "--headless=new",
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
+      egoServerName(),
       "--no-first-run",
       "--no-default-browser-check",
       "about:blank",
