@@ -15,6 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MAX_UNRESTORED_PATHS } from "@werft-ai/contracts";
 import {
   CHECKPOINT_SOURCE_PREFIX,
   MAX_CHECKPOINT_SOURCES,
@@ -1283,16 +1284,42 @@ exit 91`);
       ]);
     });
 
-    test("refuses an untracked symlink rather than reading what it points at", async () => {
+    test("leaves untracked links out, names them, and reads nothing through one", async () => {
       await commitFiles({ "a.txt": "a\n" });
       await writeFile(join(scratch, "worker-secret"), "secret\n");
+      await mkdir(join(scratch, "elsewhere"));
+      await writeFile(join(scratch, "elsewhere", "file"), "elsewhere\n");
       await symlink(join(scratch, "worker-secret"), join(root, "planted"));
+      await symlink(join(scratch, "elsewhere"), join(root, "planted-dir"));
+      await symlink("plain", join(root, "inside"));
+      await symlink("nothing", join(root, "dangling"));
+      await symlink("plain", join(root, "with space"));
+      await writeFile(join(root, "plain"), "x\n");
 
-      expect(await capture()).toMatchObject({
-        status: "refused",
-        reason: expect.stringMatching(/"planted" is not a regular file/),
-        cause: { kind: "file_type", path: "planted" },
+      const result = await captured();
+
+      expect(result.untracked.map(({ parts, path }) => [path, parts])).toEqual([
+        ["plain", [partOf("x\n")]],
+      ]);
+      // A name that may not be shown is counted only.
+      expect(result.ignored).toEqual({
+        count: 5,
+        paths: ["dangling", "inside", "planted", "planted-dir"],
       });
+    });
+
+    test("names untracked links ahead of the ignored paths the list has room for", async () => {
+      await commitFiles({ ".gitignore": "*.log\n" });
+      for (let at = 0; at < MAX_UNRESTORED_PATHS; at += 1) {
+        await writeFile(join(root, `${at}.log`), "x\n");
+      }
+      await symlink("nothing", join(root, "z-link"));
+
+      const { ignored } = await captured();
+
+      expect(ignored.count).toBe(MAX_UNRESTORED_PATHS + 1);
+      expect(ignored.paths).toHaveLength(MAX_UNRESTORED_PATHS);
+      expect(ignored.paths[0]).toBe("z-link");
     });
 
     test("leaves an untracked FIFO out instead of reading or refusing it", async () => {

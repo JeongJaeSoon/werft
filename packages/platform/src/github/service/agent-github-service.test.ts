@@ -480,7 +480,6 @@ describe("the agent GitHub tab's options", () => {
       repositories: ["ghe-app"],
       features: { ...GITHUB_FEATURES_NONE },
       actionsAllow: [],
-      startRepositoryId: null,
       pushAttached: null,
       revision: 2,
       updatedBy: null,
@@ -566,7 +565,6 @@ describe("the agent GitHub tab's options", () => {
             repositories: ["sample-app"],
             features: { ...GITHUB_FEATURES_NONE },
             actionsAllow: [],
-            startRepositoryId: null,
             pushAttached: null,
             revision: 1,
             updatedBy: null,
@@ -579,7 +577,6 @@ describe("the agent GitHub tab's options", () => {
   test("a save starts from the row's revision; none without a row", async () => {
     const none = await serviceWith({ noRelease: true }).get(caller, AGENT);
     expect(none.settings_revision).toBeNull();
-    expect(none.start_repository_id).toBeNull();
     // The defaults may list no repository: nothing is picked yet.
     expect(none.legacy_defaults?.repositories).toEqual([]);
     const row = await serviceWith({
@@ -587,15 +584,12 @@ describe("the agent GitHub tab's options", () => {
         repositories: ["sample-app"],
         features: { ...GITHUB_FEATURES_NONE },
         actionsAllow: [],
-        startRepositoryId: "sample-app",
         pushAttached: null,
         revision: 4,
         updatedBy: crypto.randomUUID(),
       },
     }).get(caller, AGENT);
     expect(row.settings_revision).toBe(4);
-    // What an older save left on the row is read by nothing.
-    expect(row.start_repository_id).toBeNull();
     expect(row.legacy_defaults).toBeNull();
   });
 
@@ -604,7 +598,6 @@ describe("the agent GitHub tab's options", () => {
       repositories: ["sample-app"],
       features: { ...GITHUB_FEATURES_NONE },
       actionsAllow: [],
-      startRepositoryId: null,
       pushAttached,
       revision: 2,
       updatedBy: crypto.randomUUID(),
@@ -649,7 +642,6 @@ describe("saving the agent's GitHub settings", () => {
     repositories: ["sample-app"],
     features: { ...GITHUB_FEATURES_NONE, actions: true },
     actionsAllow: [],
-    startRepositoryId: null,
     pushAttached: null,
     revision: 2,
     updatedBy: "019a0000-0000-7000-8000-0000000000d1",
@@ -658,12 +650,10 @@ describe("saving the agent's GitHub settings", () => {
     over: Partial<{
       expected_revision: number | null;
       settings: AgentGitHubSettings;
-      start_repository_id: string | null;
     }> = {},
   ) => ({
     expected_revision: null,
     settings: SAVED,
-    start_repository_id: null,
     ...over,
   });
   const refusal = async (promise: Promise<unknown>) => {
@@ -722,7 +712,7 @@ describe("saving the agent's GitHub settings", () => {
     expect(puts).toHaveLength(0);
   });
 
-  test("an allow-list needs Actions; a start repository is read by nothing, listed or not", async () => {
+  test("an allow-list needs Actions", async () => {
     const { service, puts } = serviceWithPuts({});
     expect(
       await refusal(
@@ -735,17 +725,7 @@ describe("saving the agent's GitHub settings", () => {
         ),
       ),
     ).toBe("BAD_REQUEST:actions_off");
-    expect(
-      await refusal(
-        service.putSettings(
-          caller,
-          AGENT,
-          request({ start_repository_id: "elsewhere-app" }),
-        ),
-      ),
-    ).toBe("saved");
-    expect(puts).toHaveLength(1);
-    expect(puts[0]).not.toHaveProperty("startRepositoryId");
+    expect(puts).toHaveLength(0);
   });
 
   test("a repository the save adds must be under the ceiling and an App one", async () => {
@@ -1292,7 +1272,6 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   const settings = (expected: number | null) => ({
     expected_revision: expected,
     settings: { ...WITH_SETTINGS },
-    start_repository_id: null,
   });
   const access = (expected: number | null) => ({
     repository: { ref },

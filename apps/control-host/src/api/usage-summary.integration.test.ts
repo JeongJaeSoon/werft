@@ -1039,6 +1039,7 @@ integration("usage summary on PostgreSQL", () => {
         cost_usd: "5.000000",
         achievement_count: 3,
         cost_per_achievement_usd: "1.666667",
+        unknown_price: { call_count: 0, token_count: 0 },
       },
       {
         id: null,
@@ -1047,6 +1048,7 @@ integration("usage summary on PostgreSQL", () => {
         cost_usd: "5.000000",
         achievement_count: 1,
         cost_per_achievement_usd: "5.000000",
+        unknown_price: { call_count: 0, token_count: 0 },
       },
     ]);
     // Every one in force, rejected included, the newest first.

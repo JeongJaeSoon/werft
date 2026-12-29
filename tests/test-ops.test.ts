@@ -1303,6 +1303,7 @@ exit 0
         up: "api",
         versions: "2 300",
         "workers-up": "",
+        running: "",
         ...answers,
       };
       for (const [name, value] of Object.entries(all))
@@ -1335,6 +1336,8 @@ exit 0
             `esac
 case "$*" in
   *"SELECT DISTINCT session_id"*) cat "${world}/sessions" ;;
+  *" ps --services --status running --status restarting") tr ' ' '\\n' < "${world}/running" ;;
+  *" exec -T postgres pg_dump "*) echo "-- PostgreSQL database dump complete" ;;
   *"SELECT DISTINCT manifest_ref"*) cat "${world}/manifest-refs" ;;
   *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
   *"SELECT count(*) FROM checkpoints WHERE collected_at > "*) echo 0 ;;
@@ -1437,6 +1440,27 @@ exec "${process.execPath}" "$@"
     }
 
     const APPS = "up api scheduler reconciler slack maintenance";
+
+    test.each([
+      [
+        "one app off",
+        "postgres localstack egress-proxy slack scheduler reconciler maintenance",
+        ["up --no-recreate --no-deps slack scheduler reconciler maintenance"],
+      ],
+      ["every app off", "postgres localstack egress-proxy", []],
+    ])(
+      "a backup with %s starts only what it stopped",
+      async (_, running, started) => {
+        const { env, steps } = await installation({ running });
+        const result = await run(["backup"], env);
+        expect(result.stderr).toContain("backup: done");
+        expect(result.exitCode).toBe(0);
+        expect(
+          (await steps()).filter((step) => step.startsWith("up ")),
+        ).toEqual(started);
+      },
+      SHARED_MS,
+    );
 
     test(
       "a recreate carries the bucket over: copied out with the writers stopped, put back before any writer starts",

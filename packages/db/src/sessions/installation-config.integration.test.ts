@@ -83,33 +83,33 @@ integration("the installation's config by key", () => {
     await withWorkspace();
     expect(
       await store.setValues({
-        values: { max_turn_seconds: 60, session_archive_dry_run: true },
+        values: { worker_idle_sec: 60, session_archive_dry_run: true },
         audit: audit(),
       }),
     ).toEqual({ changed: true });
     expect(
       await store.setValues({
-        values: { max_turn_seconds: 60, session_archive_dry_run: true },
+        values: { worker_idle_sec: 60, session_archive_dry_run: true },
         audit: audit(),
       }),
     ).toEqual({ changed: false });
     expect(
       await store.setValues({
-        values: { max_turn_seconds: 90, session_archive_dry_run: true },
+        values: { worker_idle_sec: 90, session_archive_dry_run: true },
         audit: audit(),
       }),
     ).toEqual({ changed: true });
     expect(await store.readAll()).toEqual({
-      max_turn_seconds: 90,
+      worker_idle_sec: 90,
       session_archive_dry_run: true,
     });
     const written = await configReceipts();
     expect(written.map((row) => row.result)).toEqual([
       {
-        values: { max_turn_seconds: 60, session_archive_dry_run: true },
-        previous: { max_turn_seconds: null, session_archive_dry_run: null },
+        values: { worker_idle_sec: 60, session_archive_dry_run: true },
+        previous: { worker_idle_sec: null, session_archive_dry_run: null },
       },
-      { values: { max_turn_seconds: 90 }, previous: { max_turn_seconds: 60 } },
+      { values: { worker_idle_sec: 90 }, previous: { worker_idle_sec: 60 } },
     ]);
     expect(written[0]?.actor).toMatchObject({ actor_user_id: userId });
   });
@@ -124,41 +124,41 @@ integration("the installation's config by key", () => {
   test("two saves at once each name the value the other replaced", async () => {
     await withWorkspace();
     await Promise.all([
-      store.setValues({ values: { max_turn_seconds: 1 }, audit: audit() }),
-      store.setValues({ values: { max_turn_seconds: 2 }, audit: audit() }),
+      store.setValues({ values: { worker_idle_sec: 1 }, audit: audit() }),
+      store.setValues({ values: { worker_idle_sec: 2 }, audit: audit() }),
     ]);
     const results = (await configReceipts()).map(
       (row) =>
         row.result as {
-          values: { max_turn_seconds: number };
-          previous: { max_turn_seconds: number | null };
+          values: { worker_idle_sec: number };
+          previous: { worker_idle_sec: number | null };
         },
     );
     expect(results).toHaveLength(2);
     // Not by created_at: that is when each transaction began.
     const first = results.find(
-      (result) => result.previous.max_turn_seconds === null,
+      (result) => result.previous.worker_idle_sec === null,
     );
     const second = results.find((result) => result !== first);
-    expect(second?.previous.max_turn_seconds).toBe(
-      first?.values.max_turn_seconds ?? -1,
+    expect(second?.previous.worker_idle_sec).toBe(
+      first?.values.worker_idle_sec ?? -1,
     );
   });
 
   test("an import lands once across processes, with an actor-less receipt, and never over a saved key", async () => {
     await withWorkspace();
     const landed = await Promise.all(
-      [1, 2, 3].map(() => store.importValue("max_turn_seconds", 90)),
+      [1, 2, 3].map(() => store.importValue("worker_idle_sec", 90)),
     );
     expect(landed.filter(Boolean)).toHaveLength(1);
-    expect(await store.readAll()).toEqual({ max_turn_seconds: 90 });
-    expect(await store.importValue("max_turn_seconds", 30)).toBe(false);
-    expect(await store.readAll()).toEqual({ max_turn_seconds: 90 });
+    expect(await store.readAll()).toEqual({ worker_idle_sec: 90 });
+    expect(await store.importValue("worker_idle_sec", 30)).toBe(false);
+    expect(await store.readAll()).toEqual({ worker_idle_sec: 90 });
     expect(await configReceipts()).toEqual([
       {
         result: {
-          values: { max_turn_seconds: 90 },
-          previous: { max_turn_seconds: null },
+          values: { worker_idle_sec: 90 },
+          previous: { worker_idle_sec: null },
           by: "env_import",
         },
         actor: null,
@@ -172,10 +172,10 @@ integration("the installation's config by key", () => {
       await db.delete(receipts);
       await db.delete(installationConfig);
       await Promise.all([
-        store.importValue("max_turn_seconds", 90),
-        store.setValues({ values: { max_turn_seconds: 60 }, audit: audit() }),
+        store.importValue("worker_idle_sec", 90),
+        store.setValues({ values: { worker_idle_sec: 60 }, audit: audit() }),
       ]);
-      expect(await store.readAll()).toEqual({ max_turn_seconds: 60 });
+      expect(await store.readAll()).toEqual({ worker_idle_sec: 60 });
       // created_at is when each transaction began, not when it landed past
       // the lock, so the rows are put in landing order by what they say.
       const results: unknown = (await configReceipts())
@@ -187,19 +187,19 @@ integration("the installation's config by key", () => {
       expect<unknown[]>([
         [
           {
-            values: { max_turn_seconds: 90 },
-            previous: { max_turn_seconds: null },
+            values: { worker_idle_sec: 90 },
+            previous: { worker_idle_sec: null },
             by: "env_import",
           },
           {
-            values: { max_turn_seconds: 60 },
-            previous: { max_turn_seconds: 90 },
+            values: { worker_idle_sec: 60 },
+            previous: { worker_idle_sec: 90 },
           },
         ],
         [
           {
-            values: { max_turn_seconds: 60 },
-            previous: { max_turn_seconds: null },
+            values: { worker_idle_sec: 60 },
+            previous: { worker_idle_sec: null },
           },
         ],
       ]).toContainEqual(results);
@@ -211,8 +211,8 @@ integration("the installation's config by key", () => {
       await tx.delete(memberships);
       await tx.delete(workspaces);
     });
-    expect(await store.importValue("max_turn_seconds", 90)).toBe(true);
-    expect(await store.readAll()).toEqual({ max_turn_seconds: 90 });
+    expect(await store.importValue("worker_idle_sec", 90)).toBe(true);
+    expect(await store.readAll()).toEqual({ worker_idle_sec: 90 });
     expect(await configReceipts()).toEqual([]);
   });
 

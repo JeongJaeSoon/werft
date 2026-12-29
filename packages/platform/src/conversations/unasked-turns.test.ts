@@ -93,7 +93,7 @@ const judgeWith = (
   }),
   catchUp: async () => ({
     outcome: "not_caught_up",
-    reason: "no_active_release",
+    reason: "no_active_settings",
   }),
 });
 

@@ -300,7 +300,7 @@ export function createRepositoryAttachmentService(deps: {
           id,
           name: nameOf(id, repository.url),
           branch: repository.branch,
-          status: "allowed_in_newer_release",
+          status: "allowed_in_newer_settings",
         });
       }
       // Pages walk the ids, never the status: a fetch settling between two
@@ -326,7 +326,7 @@ export function createRepositoryAttachmentService(deps: {
           meaning:
             repository.failure !== undefined
               ? LISTED_REPOSITORY_FAILURE_MEANING[repository.failure]
-              : repository.status === "allowed_in_newer_release" &&
+              : repository.status === "allowed_in_newer_settings" &&
                   !newer.follows
                 ? LISTED_REPOSITORY_NEW_SESSION_MEANING
                 : LISTED_REPOSITORY_MEANING[repository.status],
@@ -361,7 +361,7 @@ export function createRepositoryAttachmentService(deps: {
         const message =
           reason === "attempt_ended"
             ? "The attempt that asked has ended"
-            : reason === "allowed_in_newer_release"
+            : reason === "allowed_in_newer_settings"
               ? follows
                 ? `GitHub work refused: ${reason}. The agent's current settings allow this repository, and this session takes them at its next turn, not in this one. It can be attached after the requester's next message; it does not need to be allowed again.`
                 : `GitHub work refused: ${reason}. The agent's current settings allow this repository, but this session keeps the ones it started with. A new session (in Slack, a new thread) can attach it; it does not need to be allowed again.`
@@ -417,7 +417,7 @@ export function createRepositoryAttachmentService(deps: {
         const newer = await newerReleaseAllowed(sessionId, context);
         return await refuse(
           newer.repositories.some(({ id }) => id === repositoryId)
-            ? "allowed_in_newer_release"
+            ? "allowed_in_newer_settings"
             : "repository_not_allowed",
           newer.follows,
         );

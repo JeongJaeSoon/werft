@@ -1806,7 +1806,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         .from(receipts)
         .where(eq(receipts.id, event.receiptId));
       expect(receipt?.operation).toBe(
-        event.kind === "activated" ? "activate_agent" : "create_agent_release",
+        event.kind === "activated" ? "activate_agent" : "save_agent_settings",
       );
       expect(receipt?.actor).toEqual({
         principal: { kind: "user", id: event.actorUserId },
@@ -2051,7 +2051,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     ]) {
       const edited = service(catalog);
       expect(await codeOf(edited.resolveRelease(workspaceId, release.id))).toBe(
-        "RELEASE_SPEC_UNAVAILABLE",
+        "AGENT_SETTINGS_UNAVAILABLE",
       );
       expect(
         await codeOf(
@@ -2060,7 +2060,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
             expected_revision: -1,
           }),
         ),
-      ).toBe("RELEASE_SPEC_UNAVAILABLE");
+      ).toBe("AGENT_SETTINGS_UNAVAILABLE");
     }
     expect((await service().resolveRelease(workspaceId, release.id)).id).toBe(
       release.id,

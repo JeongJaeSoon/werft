@@ -137,7 +137,7 @@ export async function resolveAgentRelease(
       (release.runtime_config_snapshot.runtime as { kind?: unknown } | null)
         ?.kind === "codex_app_server";
     throw new SessionServiceError(
-      "RELEASE_SPEC_UNAVAILABLE",
+      "AGENT_SETTINGS_UNAVAILABLE",
       `Connection ${connectionId} of these settings is disabled or not in this host's settings${ranCodex ? " (it ran the Codex engine, which has been removed)" : ""}; choose an enabled connection in the agent's settings and save`,
       undefined,
       { reason_code: "connection_missing", connection_id: connectionId },
@@ -151,7 +151,7 @@ export async function resolveAgentRelease(
   const model = releaseModel(release);
   if (model !== undefined && !connectionModels(connection).includes(model)) {
     throw new SessionServiceError(
-      "RELEASE_SPEC_UNAVAILABLE",
+      "AGENT_SETTINGS_UNAVAILABLE",
       `Model ${model} of these settings was taken off the model list of connection ${connectionId}; choose a model the connection offers in the agent's settings and save`,
       undefined,
       { reason_code: "model_removed", connection_id: connectionId },
@@ -166,7 +166,7 @@ export async function resolveAgentRelease(
  */
 function removedRuntime(connectionId: string): SessionServiceError {
   return new SessionServiceError(
-    "RELEASE_SPEC_UNAVAILABLE",
+    "AGENT_SETTINGS_UNAVAILABLE",
     `Connection ${connectionId} of these settings ran a runtime this build does not run; choose an enabled connection in the agent's settings and save`,
     undefined,
     { reason_code: "connection_missing", connection_id: connectionId },
@@ -182,18 +182,18 @@ export function releaseUnreadable(
   unreadable: UnreadableRelease,
 ): SessionServiceError {
   return new SessionServiceError(
-    "RELEASE_SPEC_UNAVAILABLE",
+    "AGENT_SETTINGS_UNAVAILABLE",
     `The agent's settings (${unreadable.id}) were stored by a newer build and this build cannot read them; upgrade to a newer build, or restore earlier settings from the agent's change history`,
     undefined,
     {
-      reason_code: "release_unreadable",
-      release_id: unreadable.id,
+      reason_code: "settings_unreadable",
+      settings_id: unreadable.id,
       unreadable: unreadable.reason_code,
     },
   );
 }
 
-export type NotRunnableReason = "agent_inactive" | "release_unapproved";
+export type NotRunnableReason = "agent_inactive" | "settings_unapproved";
 
 /**
  * Why a new session cannot run this release, or null. Approval is the
@@ -208,7 +208,7 @@ export async function releaseNotRunnableReason(
   if ((await store.agentStatus(workspaceId, release.agent_id)) !== "active") {
     return "agent_inactive";
   }
-  return release.approved_at === null ? "release_unapproved" : null;
+  return release.approved_at === null ? "settings_unapproved" : null;
 }
 
 /**
@@ -399,7 +399,7 @@ export function createAgentService(deps: {
 
   const githubInvalid = (
     field: string,
-    reason: GitHubRefusal | "release_repository_outside",
+    reason: GitHubRefusal | "settings_repository_outside",
   ) =>
     new SessionServiceError("BAD_REQUEST", `${field}: ${reason}`, undefined, {
       field,
@@ -445,7 +445,7 @@ export function createAgentService(deps: {
       }
     }
     if (repositoryId !== null && !github.repositories.includes(repositoryId)) {
-      throw githubInvalid("github.repositories", "release_repository_outside");
+      throw githubInvalid("github.repositories", "settings_repository_outside");
     }
     if (github.actions_allow.length > 0 && !github.features.actions) {
       throw githubInvalid("github.actions_allow", "actions_off");
@@ -605,7 +605,7 @@ export function createAgentService(deps: {
       return failed(reason);
     }
     if ((await extensionRefusal(caller.ownerId, input.agentId, run)) !== null) {
-      return failed("release_refused");
+      return failed("settings_refused");
     }
     // An agent with a settings row has the row decide, and its release has no
     // GitHub pin or repository. One without keeps the active release's.
@@ -618,12 +618,12 @@ export function createAgentService(deps: {
       active === null &&
       (await activeUnreadable(caller.ownerId, input.agentId)) !== null
     ) {
-      return failed("release_unreadable");
+      return failed("settings_unreadable");
     }
     const repositoryId = carry ? (active?.repository_id ?? null) : null;
     const github = carry ? carriedPin(active?.policy_pins.github) : undefined;
     if (releaseRepositoryRefusal(repositoryId) !== null) {
-      return failed("release_refused");
+      return failed("settings_refused");
     }
     if (github !== undefined) {
       try {
@@ -641,7 +641,7 @@ export function createAgentService(deps: {
           ? "model_not_in_connection"
           : resolved.error.field === "card.judgment_model"
             ? "judgment_model_not_in_connection"
-            : "release_refused",
+            : "settings_refused",
       );
     }
     const instructions = await instructionsSnapshot(
@@ -1075,7 +1075,6 @@ export function createAgentService(deps: {
             billing:
               connection.provider.billing === "none" ? "none" : "metered",
             models: connectionModels(connection),
-            model_successors: {},
           })),
       };
     },

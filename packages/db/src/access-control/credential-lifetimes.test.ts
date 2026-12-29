@@ -74,7 +74,7 @@ function expectDaysOut(at: Date | null | undefined, days: number) {
 }
 
 describe("the installation's credential lifetimes", () => {
-  test("an installation starts at 90 days for a sign-in and the organization admin key, 365 for the other keys", async () => {
+  test("an installation starts at 90 days for a sign-in and 365 for a key", async () => {
     expect(await settings().readCredentialLifetimes()).toEqual(
       CREDENTIAL_LIFETIME_DEFAULT_DAYS,
     );
@@ -124,22 +124,28 @@ describe("the installation's credential lifetimes", () => {
     ).toBe(2);
   });
 
-  test("the organization admin key lifetime cannot be set to no maximum", async () => {
+  test("values an earlier release stored for retired kinds are neither read nor changed", async () => {
+    await client.query(
+      "UPDATE login_settings SET operator_key_max_days = 7, org_admin_key_max_days = 8",
+    );
+    expect(await settings().readCredentialLifetimes()).toEqual(
+      CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+    );
+    await save({ personal_key_max_days: 30 });
+    const { rows } = await client.query(
+      "SELECT operator_key_max_days, org_admin_key_max_days FROM login_settings",
+    );
+    expect(rows).toEqual([
+      { operator_key_max_days: 7, org_admin_key_max_days: 8 },
+    ]);
+  });
+
+  test("the table holds 1 to 365 days or no maximum", async () => {
     const stored = (value: string) =>
       client.query(`UPDATE login_settings SET ${value}`);
-    await expect(stored("org_admin_key_max_days = NULL")).rejects.toThrow(
-      /org_admin_key_max_days/,
-    );
-    await stored("web_session_max_days = NULL, personal_key_max_days = NULL");
-    await stored("agent_key_max_days = NULL, operator_key_max_days = NULL");
-    for (const days of [0, 366]) {
-      for (const column of [
-        "web_session_max_days",
-        "personal_key_max_days",
-        "agent_key_max_days",
-        "operator_key_max_days",
-        "org_admin_key_max_days",
-      ]) {
+    for (const column of Object.keys(CREDENTIAL_LIFETIME_DEFAULT_DAYS)) {
+      await stored(`${column} = NULL`);
+      for (const days of [0, 366]) {
         await expect(
           stored(`${column} = ${days}`),
           `${column} = ${days}`,
@@ -188,8 +194,6 @@ describe("keys that exist are not changed until an owner applies the lifetime to
     await save({
       personal_key_max_days: 1,
       agent_key_max_days: 1,
-      operator_key_max_days: 1,
-      workspace_key_max_days: 1,
       web_session_max_days: 1,
     });
     expect(await expiries()).toEqual(before);
@@ -396,7 +400,7 @@ describe("an owner's apply gives the keys with no expiry one 30 days out", () =>
     expect(Math.abs(marked - now)).toBeLessThan(60_000);
   });
 
-  test("the preview counts what apply would move with the latest use among them, and operator keys apart until they are revoked", async () => {
+  test("the preview counts what apply would move with the latest use among them", async () => {
     const latest = daysFromNow(-1);
     await key({ kind: "personal", lastUsedAt: daysFromNow(-5) });
     await key({ kind: "personal", lastUsedAt: latest });
@@ -405,14 +409,12 @@ describe("an owner's apply gives the keys with no expiry one 30 days out", () =>
     await key({ kind: "personal", inWorkspace: otherWorkspaceId });
     await key({ kind: "agent" });
     await key({ kind: "operator" });
-    await key({ kind: "operator", expiresAt: daysFromNow(10) });
 
     const preview = () =>
       settings().previewCredentialLifetimeApply(workspaceId);
     expect(await preview()).toEqual({
       personal: { count: 2, last_used_at: latest.toISOString() },
       agent: { count: 1, last_used_at: null },
-      operator_without_expiry: 1,
     });
 
     await save({ agent_key_max_days: null });
@@ -422,15 +424,7 @@ describe("an owner's apply gives the keys with no expiry one 30 days out", () =>
     expect(await preview()).toEqual({
       personal: { count: 0, last_used_at: null },
       agent: null,
-      operator_without_expiry: 1,
     });
-
-    // As the upgrade leaves every operator key: nothing left to warn of.
-    await db
-      .update(apiKeys)
-      .set({ revokedAt: new Date() })
-      .where(eq(apiKeys.kind, "operator"));
-    expect((await preview()).operator_without_expiry).toBe(0);
   });
 });
 

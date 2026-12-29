@@ -12,6 +12,7 @@ export {
   pastedAs,
 } from "./figures.ts";
 export {
+  CallChips,
   CallFacets,
   type CallFacetsProps,
   type CallSort,
@@ -46,4 +47,9 @@ export {
   quickOf,
   toggled,
 } from "./picks.ts";
-export { CallSummary, type CallSummaryProps } from "./summary.tsx";
+export {
+  CallConnections,
+  type CallConnectionsProps,
+  CallFiguresRow,
+  type CallFiguresRowProps,
+} from "./summary.tsx";

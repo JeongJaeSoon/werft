@@ -169,7 +169,6 @@ function previewSession() {
     agent: {
       id: AGENT_ID,
       name: "결제 담당",
-      settings_version_no: 1,
       settings_label: null,
       settings_is_active: false,
     },
@@ -3078,7 +3077,7 @@ describe("게시 전 에이전트", () => {
       const detail = server.detail();
       return json(200, {
         ...detail,
-        draft: detail.draft && { ...detail.draft, failure: "release_refused" },
+        draft: detail.draft && { ...detail.draft, failure: "settings_refused" },
       });
     };
     renderAt(DETAIL, {
@@ -3250,7 +3249,7 @@ describe("게시 전 에이전트", () => {
         body: JSON.stringify({ card: { ...CARD, language: "en" } }),
       }),
     );
-    expect(server.detail().draft?.failure).toBe("release_refused");
+    expect(server.detail().draft?.failure).toBe("settings_refused");
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     const card = await screen.findByRole("tabpanel", { name: "설정" });
@@ -3346,7 +3345,7 @@ describe("게시 전 에이전트", () => {
         body: JSON.stringify({ card: { ...CARD, language: "en" } }),
       }),
     );
-    expect(server.detail().draft?.failure).toBe("release_refused");
+    expect(server.detail().draft?.failure).toBe("settings_refused");
     const held = heldSave(server);
     const { api } = renderAt(CARD_TAB, {
       ...meOk,
@@ -5038,7 +5037,7 @@ describe("편집 중 다른 곳의 저장", () => {
           draft: {
             version_id: body.versions[0]?.id as string,
             connection_id: "anthropic-fast",
-            failure: "release_refused",
+            failure: "settings_refused",
           },
         };
       };
@@ -5068,7 +5067,7 @@ describe("편집 중 다른 곳의 저장", () => {
           draft: {
             version_id: body.versions[0]?.id as string,
             connection_id: "anthropic-fast",
-            failure: "release_refused",
+            failure: "settings_refused",
           },
         };
       };

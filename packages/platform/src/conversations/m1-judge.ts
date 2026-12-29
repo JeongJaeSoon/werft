@@ -581,7 +581,7 @@ export function createM1Judge(deps: Deps) {
         modelCalled: false,
       });
       if (release.outcome === "no_active_release") {
-        return notCalled("no_active_release", null);
+        return notCalled("no_active_settings", null);
       }
       if (release.outcome === "unavailable") {
         return notCalled("model_unavailable", release.releaseId);

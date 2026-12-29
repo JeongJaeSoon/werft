@@ -99,7 +99,7 @@ test("a caller's limit names what it is about, and a tool when it does not say",
 });
 
 test("a release that cannot be read is told apart from a model connection off", () => {
-  expect(releaseNotice({ reason_code: "release_unreadable" })).toEqual({
+  expect(releaseNotice({ reason_code: "settings_unreadable" })).toEqual({
     message: "releaseUnreadable",
   });
   expect(releaseNotice(undefined)).toEqual({ message: "releaseUnavailable" });

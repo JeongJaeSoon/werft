@@ -116,7 +116,7 @@ describe("the instruction snapshot against its branch head", () => {
 
   test("nothing to compare reads no GitHub", async () => {
     for (const [options, reason] of [
-      [{ noRelease: true }, "no_release"],
+      [{ noRelease: true }, "no_active_settings"],
       [{ snapshot: null }, "no_commit"],
       [{ snapshot: { kind: "no_repository" } }, "no_commit"],
       [

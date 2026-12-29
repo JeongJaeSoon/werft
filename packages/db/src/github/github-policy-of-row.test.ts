@@ -23,7 +23,6 @@ const row = (attachedRepositoryIds: string[] | null) => ({
   settingsRepositories: ["a", "new"],
   settingsFeatures: GITHUB_FEATURES_NONE,
   settingsActionsAllow: [],
-  settingsStartRepositoryId: null,
   settingsPushAttached: "allow",
   settingsRevision: 2,
   settingsUpdatedBy: null,
