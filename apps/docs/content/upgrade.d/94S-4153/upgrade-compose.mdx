@@ -29,7 +29,7 @@ Slack 대화 스위치의 옛 주소는 이 릴리스까지 새 주소와 같은
 | 에이전트 | `auto_model_migration`, `model_migration_failure` |
 | 모델 연결 | `model_successors`, `model_families` |
 | 에이전트의 GitHub 설정 | `start_repository_id` |
-| 자격 증명 수명 | `operator_key_max_days`, `workspace_key_max_days`, 적용 미리보기의 `operator_without_expiry` |
+| 자격 증명 수명 | `operator_key_max_days`, `org_admin_key_max_days`, 적용 미리보기의 `operator_without_expiry` |
 | 설치 설정 | `max_turn_seconds`, `queue_long_session_sec`, `turn_yield_after_sec`, `conversation_cells`, `trace_content_mode`, `trace_content_bytes`, `trace_bytes_per_trace` |
 | 워크스페이스의 GitHub 설정 | `pull_request`, `pull_request_revision` |
 | 없앤 주소(이제 `404`) | `/v1/agents/{id}/github/pull-request`, `/v1/workspaces/{id}/github-settings/pull-request` |
@@ -37,4 +37,5 @@ Slack 대화 스위치의 옛 주소는 이 릴리스까지 새 주소와 같은
 - 이미 저장한 값은 지우지 않는다. 값이 남아 있어도 그대로 올라가고, 새 판은 그 값을 읽지 않는다.
 - 감사 기록과 영수증은 고치지 않는다. 옛 이름으로 남은 기록은 콘솔, API, 내보내기에서 그대로 읽힌다. 설정을 저장한 기록을 모두 찾으려면 `create_agent_release`와 `save_agent_settings`를 각각 고른다.
 - 무시해도 안전한 옛 환경 변수(`MAX_TURN_SECONDS`, `TRACE_CONTENT_MODE` 등)가 남아 있어도 migrate는 더는 경고하지 않는다. 보안, 데이터, 비용이 달라지는 값(`SESSION_COST_LIMIT_USD`, `STORAGE_LIMIT_BYTES` 등)은 전처럼 무시했다고 migrate의 로그에 적는다. 두 쪽 모두 앞선 판부터 읽지 않는 값이니 지운다.
+- 앞선 릴리스에서 이미 없앤 서버 명령은 대신할 방법을 알려 주던 안내도 사라지고, 부르면 없는 명령으로 실패한다. 스크립트에 남아 있으면 뺀다: `agents-without-budget.ts`, `budget-unknown.ts`, `conversation-records.ts`, `conversation-runtime-tokens.ts`, `conversation-turn.ts`, `private-channel-sessions.ts`, `slack-app.ts`, `slack-inbound-payloads.ts`, `slack-install.ts`, `slack-interaction-sign.ts`, `slack-notice.ts`, `admin.ts close-session`, `grants.ts revoke`.
 - `vPREVIOUS`로 되돌릴 수 있다. 되돌린 뒤에는 이 릴리스에서 설정을 저장한 기록이 에이전트의 GitHub 활동 목록에 보이지 않는다. 감사 기록에는 남는다.

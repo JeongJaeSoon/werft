@@ -343,7 +343,7 @@ describe("데모 픽스처", () => {
     expect(
       screen.queryByText("불러오지 못했습니다", { exact: false }),
     ).toBeNull();
-    expect(screen.getAllByText("90일").length).toBe(2);
+    expect(screen.getAllByText("90일").length).toBe(1);
     expect(screen.getAllByText("365일").length).toBe(2);
     expect(
       api.calls

@@ -218,7 +218,7 @@ describe("credential lifetime routes", () => {
     { personal_key_max_days: 1.5 },
     { personal_key_max_days: "90" },
     { web_session_max_days: 30, operator_key_max_days: 30 },
-    { workspace_key_max_days: 30 },
+    { org_admin_key_max_days: 30 },
   ]) {
     test(`PATCH refuses ${JSON.stringify(invalid)} before the service`, async () => {
       let called = false;

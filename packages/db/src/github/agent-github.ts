@@ -148,7 +148,8 @@ async function seedOf(
   return {
     repositories: [...github.repositories],
     features,
-    actionsAllow: actions_allow, // As a first save of settings writes it; a pin's retired approval
+    actionsAllow: actions_allow,
+    // As a first save of settings writes it; a pin's retired approval
     // switch refuses pushes, as the policy reads it.
     pushAttached: retiredApprovalOf(github),
   };

@@ -29,7 +29,7 @@ These are removed. Responses no longer have the fields, and a request that sends
 | Agent | `auto_model_migration`, `model_migration_failure` |
 | Model connection | `model_successors`, `model_families` |
 | GitHub settings of an agent | `start_repository_id` |
-| Credential lifetimes | `operator_key_max_days`, `workspace_key_max_days`, and `operator_without_expiry` in the apply preview |
+| Credential lifetimes | `operator_key_max_days`, `org_admin_key_max_days`, and `operator_without_expiry` in the apply preview |
 | Installation settings | `max_turn_seconds`, `queue_long_session_sec`, `turn_yield_after_sec`, `conversation_cells`, `trace_content_mode`, `trace_content_bytes`, `trace_bytes_per_trace` |
 | GitHub settings of the workspace | `pull_request`, `pull_request_revision` |
 | Removed addresses (now `404`) | `/v1/agents/{id}/github/pull-request`, `/v1/workspaces/{id}/github-settings/pull-request` |
@@ -37,4 +37,5 @@ These are removed. Responses no longer have the fields, and a request that sends
 - Values you already saved are not deleted. An installation that holds them upgrades as it is, and the new release does not read them.
 - Audit records and receipts are not changed. Records with the old names still read as they were stored in the console, the API and the export. To find every save of agent settings, filter by `create_agent_release` and by `save_agent_settings`.
 - Migrate no longer warns about old environment variables that are safe to ignore, such as `MAX_TURN_SECONDS` and `TRACE_CONTENT_MODE`. For values that would change security, data or cost, such as `SESSION_COST_LIMIT_USD` and `STORAGE_LIMIT_BYTES`, the migrate log still says they were ignored. Earlier releases already stopped reading all of them, so delete them.
+- Server commands that earlier releases had already removed no longer say what to do instead. Calling one now fails as a command that does not exist. Take them out of your scripts: `agents-without-budget.ts`, `budget-unknown.ts`, `conversation-records.ts`, `conversation-runtime-tokens.ts`, `conversation-turn.ts`, `private-channel-sessions.ts`, `slack-app.ts`, `slack-inbound-payloads.ts`, `slack-install.ts`, `slack-interaction-sign.ts`, `slack-notice.ts`, `admin.ts close-session`, `grants.ts revoke`.
 - You can roll back to `vPREVIOUS`. After a rollback, saves made on this release do not show in the agent's GitHub activity list. They stay in the audit log.

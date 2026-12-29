@@ -29,7 +29,7 @@ Slack 会話スイッチの古いアドレスは、このリリースまでは�
 | エージェント | `auto_model_migration`、`model_migration_failure` |
 | モデル接続 | `model_successors`、`model_families` |
 | エージェントの GitHub 設定 | `start_repository_id` |
-| 認証情報の有効期間 | `operator_key_max_days`、`workspace_key_max_days`、適用プレビューの `operator_without_expiry` |
+| 認証情報の有効期間 | `operator_key_max_days`、`org_admin_key_max_days`、適用プレビューの `operator_without_expiry` |
 | インストール設定 | `max_turn_seconds`、`queue_long_session_sec`、`turn_yield_after_sec`、`conversation_cells`、`trace_content_mode`、`trace_content_bytes`、`trace_bytes_per_trace` |
 | ワークスペースの GitHub 設定 | `pull_request`、`pull_request_revision` |
 | なくしたアドレス（今後は `404`） | `/v1/agents/{id}/github/pull-request`、`/v1/workspaces/{id}/github-settings/pull-request` |
@@ -37,4 +37,5 @@ Slack 会話スイッチの古いアドレスは、このリリースまでは�
 - すでに保存した値は消しません。値が残っていてもそのまま上がり、新しいリリースはその値を読みません。
 - 監査記録とレシートは変更しません。古い名前で残った記録は、コンソール、API、エクスポートでそのまま読めます。設定を保存した記録をすべて探すには、`create_agent_release` と `save_agent_settings` をそれぞれ選びます。
 - 無視しても安全な古い環境変数（`MAX_TURN_SECONDS`、`TRACE_CONTENT_MODE` など）が残っていても、migrate は警告しなくなりました。セキュリティ、データ、費用が変わる値（`SESSION_COST_LIMIT_USD`、`STORAGE_LIMIT_BYTES` など）は、これまでどおり無視したことを migrate のログに書きます。どちらも以前のリリースから読んでいない値なので、消してください。
+- 以前のリリースですでになくしたサーバーコマンドは、代わりの方法の案内も表示しなくなり、呼び出すと存在しないコマンドとして失敗します。スクリプトに残っていれば取り除いてください: `agents-without-budget.ts`、`budget-unknown.ts`、`conversation-records.ts`、`conversation-runtime-tokens.ts`、`conversation-turn.ts`、`private-channel-sessions.ts`、`slack-app.ts`、`slack-inbound-payloads.ts`、`slack-install.ts`、`slack-interaction-sign.ts`、`slack-notice.ts`、`admin.ts close-session`、`grants.ts revoke`。
 - `vPREVIOUS` に戻せます。戻した後は、このリリースで設定を保存した記録がエージェントの GitHub アクティビティ一覧に表示されません。監査記録には残ります。
