@@ -13,11 +13,50 @@ kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,schedule
 - **古い api を残したまま上げません。** 新しい api に替わる間、古い api に届いたリクエストは拒否され、Web から送ったメッセージの最初の試行が失敗することがあります。
 - **Helm 4 が `.spec.replicas` の競合（`conflict occurred while applying object`）で止まったら**、同じコマンドに `--force-conflicts` を付けてすぐに実行し直します。手で変えた数を Helm が取り戻します。下の `helm rollback` も同じです。
 
-前の版に戻すときは、まず[アップグレード前の検査](#3-검사-결과와-예외)の `upgrade-check.ts` を実行してからサーバーをすべて止め、[同じ節の戻す SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)を `way-back.sql` に保存して DB の所有者 role で実行し、そのあとで[戻します](#되돌리기)。SQL を省いて `helm rollback` だけを行うと、誰もワークスペースを管理できません。
+前の版に戻すときは、まず[アップグレード前の検査](#3-검사-결과와-예외)の `upgrade-check.ts` を実行してからサーバーをすべて止め、[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)し、[同じ節の戻す SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)を `way-back.sql` に保存して DB の所有者 role で実行し、そのあとで[戻します](#되돌리기)。SQL を省いて `helm rollback` だけを行うと、誰もワークスペースを管理できません。`slack.enabled: false` の環境では、下の停止コマンドと `rollout status` から slack を除きます。
+
+まずサーバーをすべて止めます。
 
 ```bash
 kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler deploy/werft-reconciler --replicas=0
 kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler,reconciler)'   # expect no pods
+```
+
+ここで[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)します。SQL はバックアップのあとで実行します。
+
+```bash
 psql "<DATABASE_URL>" -v ON_ERROR_STOP=1 -f way-back.sql
+```
+
+そのあとで戻します。`api.autoscaling` を有効にしていない環境では次のとおりです。
+
+```bash
 helm -n werft rollback werft <revision> --wait --timeout 10m
+```
+
+`api.autoscaling.enabled: true` の環境では、`--wait` を付けずに戻し、すぐに api を起動します。api を起動しないと、Web と Slack は応答しないままです。
+
+```bash
+helm -n werft rollback werft <revision>
+kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
+for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
+  kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s
+done
+helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
+```
+
+**`api.autoscaling` を有効にした環境で `--wait` を付けて戻し、10 分後に失敗した場合は**、次のように続けます。SQL は完了しているため、バックアップと SQL はもう実行しません。`slack.enabled: false` の環境では、ここの `rollout status` からも slack を除きます。
+
+- `helm rollback` をもう一度実行します。api を起動するだけでも前の版は動きますが、履歴には戻しが `failed`、新しい版が `deployed` として残り、もう一度上げるときに `deployed_values` が新しい版の値を読みます。もう一度実行すると、履歴の最後が `deployed` で戻った版になります。
+- 2 回目の `helm rollback` の前に、runtime を `rollout status` で待ちません。10 分はすでに過ぎているため、`exceeded its progress deadline` ですぐに終わります。`READY` の数で確認します。
+- runtime の準備ができる前に 2 回目の `helm rollback` を実行することは試していません。待つ行を省きません。
+
+```bash
+kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
+kubectl -n werft get deploy werft-api werft-conversation-runtime   # repeat until READY is full (about a minute for the runtime)
+helm -n werft rollback werft <revision>                            # the same revision as the first time, without --wait
+for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
+  kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s
+done
+helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
 ```
