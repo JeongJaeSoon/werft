@@ -128,4 +128,5 @@ test("one who cannot connect it is told whom to ask, with no way that would refu
   expect(
     within(panel).queryByRole("link", { name: "다시 연결하러 가기" }),
   ).toBeNull();
+  expect(panel.querySelector("[data-window-answers]")).toBeNull();
 });

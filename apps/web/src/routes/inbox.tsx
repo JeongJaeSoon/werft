@@ -1009,6 +1009,15 @@ function AccountDetail({
       queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
   });
   const { need, account } = notice;
+  const connect =
+    need === "choose" || account === null ? null : (
+      <Button asChild size="sm">
+        <Link {...connectTarget(account, notice.agent_id)}>
+          {t(`inbox.account.open.${need}`)}
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      </Button>
+    );
   return (
     <>
       <p className="m-0 [overflow-wrap:anywhere]">
@@ -1018,28 +1027,23 @@ function AccountDetail({
         })}
         {account === null ? ` ${t("inbox.account.others")}` : null}
       </p>
-      <div data-window-answers className="flex flex-wrap gap-2">
-        {need === "choose" || account === null ? null : (
-          <Button asChild size="sm">
-            <Link {...connectTarget(account, notice.agent_id)}>
-              {t(`inbox.account.open.${need}`)}
-              <ArrowRight aria-hidden="true" />
-            </Link>
-          </Button>
-        )}
-        {notice.answers.map((choice) => (
-          <Button
-            key={choice}
-            type="button"
-            size="sm"
-            variant={choice === "use" ? undefined : "outline"}
-            disabled={answer.isPending}
-            onClick={() => answer.mutate(choice)}
-          >
-            {t(`inbox.account.answer.${choice}`)}
-          </Button>
-        ))}
-      </div>
+      {connect === null && notice.answers.length === 0 ? null : (
+        <div data-window-answers className="flex flex-wrap gap-2">
+          {connect}
+          {notice.answers.map((choice) => (
+            <Button
+              key={choice}
+              type="button"
+              size="sm"
+              variant={choice === "use" ? undefined : "outline"}
+              disabled={answer.isPending}
+              onClick={() => answer.mutate(choice)}
+            >
+              {t(`inbox.account.answer.${choice}`)}
+            </Button>
+          ))}
+        </div>
+      )}
       {answer.error ? (
         <FieldError>
           {t(errorKey(isApiError(answer.error) ? answer.error.code : ""))}
