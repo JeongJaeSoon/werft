@@ -37,6 +37,16 @@ Workspace owners and the agent's managers attach or block skills for each agent.
 
 Sessions get the agent's skills the same way whether they start from the web, Slack or the API.
 
+## Attach an MCP server to an agent [#attach-mcp-servers]
+
+You do not add MCP servers to each agent. The agents share the servers connected to the workspace, and you turn each one on or off per agent. To attach an MCP server to an agent:
+
+1. A workspace owner registers and connects the server under **Settings > Connections & tools > MCP servers**. [Connect everyday work tools](/agents/permissions#common-mcp-servers) lists the buttons to click, in order.
+2. On the agent's **MCP servers** page, check that the server is on. If it is off, a workspace owner or an agent manager turns it on.
+3. Ask the agent to start new work. MCP tools are loaded only in work sessions.
+
+A newly registered server can only use tools that read. To let it create or send, the owner allows those tools under **Tool access** on the server.
+
 ## Configure default install for new agents
 
 With **default install** on, a skill is attached to every agent created afterwards, turned on and following the current version. It is off at first, and existing agents do not change.
