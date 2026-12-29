@@ -483,14 +483,14 @@ describe("a wait that goes no further", () => {
       ]);
     });
 
-    test("a push that did not go through is told as that", async () => {
+    test("a push an update ended is told as one not known to have gone through", async () => {
       await read(await afterGuest(), {
         ...checksSeen(),
-        facts: { push_failure: "head_moved" },
+        facts: { push_failure: "server_updated" },
       });
       await wake();
       expect((await lines()).map((line) => line.text)).toEqual([
-        `<@${ASKER}> The push for PR #412 did not go through. Write here and I'll carry on.`,
+        `<@${ASKER}> I can't tell whether the push for PR #412 went through. Write here and I'll carry on.`,
       ]);
     });
 

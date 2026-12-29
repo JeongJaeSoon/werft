@@ -5,6 +5,7 @@
  *
  *   bun run scripts/lib/checkpoint-pins-cli.ts capture <backup>/objects
  *   bun run scripts/lib/checkpoint-pins-cli.ts repin <backup>/objects [<recorded-dir>]
+ *   bun run scripts/lib/checkpoint-pins-cli.ts repin-moved-calls
  *   bun run scripts/lib/checkpoint-pins-cli.ts restart-cleanups
  *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]
  *
@@ -14,7 +15,7 @@
  * Environment: DATABASE_URL, S3_BUCKET, AWS_REGION, AWS_ACCESS_KEY_ID,
  * AWS_SECRET_ACCESS_KEY, and AWS_ENDPOINT_URL unless the store is AWS S3
  * itself. Problems go to stderr; exit 1
- * when capture or repin refuses, 5 when a plan check fails.
+ * when capture or a repin refuses, 5 when a plan check fails.
  */
 
 import * as schema from "@werft-ai/db";
@@ -64,6 +65,7 @@ import {
   planRepin,
   planRuntime,
   RESTORED_CLEANUPS_SQL,
+  type RepinnedArchive,
   recordRepinned,
   repinArchiveSql,
   restorableBuildsOf,
@@ -108,13 +110,14 @@ if (
   !(
     (command === "capture" && objectsDir && imageName === undefined) ||
     (command === "repin" && objectsDir) ||
+    (command === "repin-moved-calls" && objectsDir === undefined) ||
     (command === "restart-cleanups" && objectsDir === undefined) ||
     (command === "plans" && objectsDir === undefined) ||
     (command === "plans" && objectsDir === "--image" && imageName)
   )
 ) {
   console.error(
-    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | restart-cleanups | plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]",
+    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | repin-moved-calls | restart-cleanups | plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]",
   );
   process.exit(2);
 }
@@ -254,6 +257,48 @@ async function repin(dir: string, recorded: string | undefined) {
       `repin: skipped ${skipped.sessions} session(s) no restore brings back (being purged, or deleted past their restore days): ${skipped.checkpoints} checkpoint row(s) and ${skipped.archives} archive row(s) stay unpinned for the next purge run to finish`,
     );
   }
+  await commitRepin(archives, repinned);
+  console.log(
+    JSON.stringify({
+      checkpoints: repinned.length,
+      archives: archives.length,
+      skipped,
+    }),
+  );
+}
+
+// The files of moved model calls alone, on a running installation: a release
+// from before them recreated LocalStack and left their rows at the versions
+// of the bucket before. Every file is read before the first is held, and the
+// rows change together, so a run that stops short is run again.
+async function repinMovedCalls() {
+  const rows = (await readArchiveRows()).filter(
+    ({ table }) => table === "model_call_archives",
+  );
+  const stale: ArchiveRow[] = [];
+  for (const row of rows) {
+    const problems = await planProblems(objects, [archivedObject(row)]);
+    if (problems.length > 0) stale.push(row);
+  }
+  const planned = await planArchiveRepin({ objects, rows: stale });
+  await applyArchiveRepin({ objects, planned });
+  await commitRepin(planned, []);
+  console.log(
+    `${rows.length} file(s) of moved model calls: ${planned.length} put right, ${rows.length - planned.length} already right`,
+  );
+}
+
+const archivedObject = (row: ArchiveRow) => ({
+  bytes: row.bytes,
+  key: row.objectKey,
+  sha256: row.sha256,
+  version: row.versionId,
+});
+
+async function commitRepin(
+  archives: readonly RepinnedArchive[],
+  repinned: Awaited<ReturnType<typeof applyRepin>>,
+) {
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
@@ -295,13 +340,6 @@ async function repin(dir: string, recorded: string | undefined) {
   } finally {
     db.release();
   }
-  console.log(
-    JSON.stringify({
-      checkpoints: repinned.length,
-      archives: archives.length,
-      skipped,
-    }),
-  );
 }
 
 /**
@@ -679,18 +717,7 @@ async function plans(
     (row) => row.sessionId === null || !unrestorable.has(row.sessionId),
   );
   const archived = await severalAtOnce("archives", archives, (row) =>
-    planProblems(
-      objects,
-      [
-        {
-          bytes: row.bytes,
-          key: row.objectKey,
-          sha256: row.sha256,
-          version: row.versionId,
-        },
-      ],
-      read,
-    ),
+    planProblems(objects, [archivedObject(row)], read),
   );
   for (const [index, problems] of archived.entries()) {
     const tag = `archive ${archives[index]?.objectKey}`;
@@ -836,6 +863,7 @@ let exitCode = 0;
 try {
   if (command === "capture") await capture(objectsDir as string);
   else if (command === "repin") await repin(objectsDir as string, imageName);
+  else if (command === "repin-moved-calls") await repinMovedCalls();
   else if (command === "restart-cleanups") {
     console.log((await pool.query(RESTORED_CLEANUPS_SQL)).rowCount);
   } else if ((await plans(image)) > 0) exitCode = EXIT_VERIFY_FAILED;

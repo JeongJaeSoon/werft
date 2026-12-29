@@ -231,16 +231,18 @@ describe("a woken turn's input", () => {
     expect(asked).not.toContain("in_reply_to");
   });
 
-  test("a push that did not go through is told as that, with its code, and not as finished checks", () => {
+  test("a push an update ended is told as one not known to have gone through, and not as finished checks", () => {
     const input = waitTurnInput(
       { repositoryId: "acme/api", note: "fix it", createdAt: new Date() },
       {
         kind: "pr_checks",
-        facts: { branch: "agent/x", push_failure: "head_moved" },
+        facts: { branch: "agent/x", push_failure: "server_updated" },
       },
     );
-    expect(input).toStartWith("The push you waited on did not go through");
-    expect(input).toContain('"push_failure":"head_moved"');
+    expect(input).toStartWith(
+      "Whether the push you waited on went through is not known",
+    );
+    expect(input).toContain('"push_failure":"server_updated"');
     expect(input).not.toContain("checks finished");
   });
 });

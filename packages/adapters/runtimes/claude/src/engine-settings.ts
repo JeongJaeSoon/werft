@@ -45,13 +45,13 @@ export function resourceAllowRules(server: string): string[] {
  * then the resource tools on `resourceServer`, auto's classifier rules of `settings/auto.json` beside them in auto, and
  * `settings/plan.json` (nothing) for plan.
  *
- * In auto the shell allow narrows to the programs with no judged shape, so
- * the classifier judges the policy's judged lines and the routine commands of
- * their programs alike; an `ask` rule still goes to a person, never to the
- * classifier, and what a `deny` rule names is refused before either. The
- * engine skips the classifier for a file tool's call it would allow in
- * acceptEdits (a file edit inside the workspace); a shell line that edits or
- * makes a file there (`sed -i`, `mkdir`) is judged like any other.
+ * In auto no shell program is allowed, so the classifier judges the policy's
+ * judged lines and the routine commands of its programs alike; an `ask` rule
+ * still goes to a person, never to the classifier, and what a `deny` rule names
+ * is refused before either. The engine skips the classifier for a file tool's
+ * call it would allow in acceptEdits (a file edit inside the workspace); a
+ * shell line that edits or makes a file there (`sed -i`, `mkdir`) is judged
+ * like any other.
  *
  * An allow rule loses to a deny or ask rule of the same name, as every allow
  * does: the engine judges deny, then ask, then allow.
@@ -77,9 +77,10 @@ export function modeSettings(input: {
         : resourceAllowRules(input.resourceServer)),
     ],
   };
-  const permissions = rules.allow.length === 0 ? {} : { permissions: rules };
-  if (input.permissionMode === "auto") {
-    return { ...permissions, autoMode: platformAutoMode(input.trusted) };
-  }
-  return permissions;
+  return {
+    permissions: rules,
+    ...(input.permissionMode === "auto"
+      ? { autoMode: platformAutoMode(input.trusted, rules.allow) }
+      : {}),
+  };
 }

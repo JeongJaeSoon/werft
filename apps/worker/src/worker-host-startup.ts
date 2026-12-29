@@ -181,7 +181,7 @@ export class WorkerStartup {
       | "shellEnvironment"
       | "telemetry"
     > &
-      Pick<RuntimeStart, "repositoryEnvironments">
+      Pick<RuntimeStart, "privateRepositories" | "repositoryEnvironments">
   > {
     const { gateway, engineTelemetry } = this.deps.options;
     const telemetry =
@@ -192,6 +192,7 @@ export class WorkerStartup {
         scrubber,
       });
     const attached = gateway.attachedEnvironment?.bind(gateway);
+    const known = gateway.privateRepositories?.bind(gateway);
     const gitEnvironment = this.deps.options.gitEnvironment?.(claim);
     const egressTrust = await this.deps.options.egressTrust?.(claim);
     const environments = sessionEnvironments(claim.session_environment);
@@ -210,6 +211,12 @@ export class WorkerStartup {
         : {
             repositoryEnvironments: () =>
               attachedEnvironments(() => attached({ ...this.deps.scope })),
+          }),
+      ...(known === undefined
+        ? {}
+        : {
+            privateRepositories: async () =>
+              (await known({ ...this.deps.scope })).repositories,
           }),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
       ...(egressTrust === undefined ? {} : { egressTrust }),

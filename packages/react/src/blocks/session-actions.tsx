@@ -402,6 +402,7 @@ const NO_REQUESTS: readonly PendingRequest[] = [];
 export function PendingAnswers({
   sessionId,
   items,
+  first,
   unavailable,
   refusal,
   onAnswered,
@@ -421,6 +422,8 @@ export function PendingAnswers({
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
+  /** `composer`: the request in view to begin with; else the first listed. */
+  readonly first?: string | undefined;
   /** The session's work status: the sent notice leaves once its run ends. */
   readonly status?: SessionDetailData["status"] | undefined;
   /** False when the reader only sees the session and may not answer for it. */
@@ -464,7 +467,9 @@ export function PendingAnswers({
   const stacked = layout === "composer";
   const arrived = useArrived(stacked ? items : NO_REQUESTS);
   // The one in view, of several; once it goes, the one that takes its place.
-  const [viewed, setViewed] = useState<{ id: string; at: number } | null>(null);
+  const [viewed, setViewed] = useState<{ id: string; at: number } | null>(
+    first === undefined ? null : { id: first, at: 0 },
+  );
   const viewedAt = (() => {
     const found = items.findIndex((one) => one.request_id === viewed?.id);
     return found >= 0

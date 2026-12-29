@@ -170,8 +170,8 @@ const HAPPENED: Readonly<Record<InboundKind, string>> = {
   slack_reply: "Someone replied in the thread you waited in.",
 };
 
-const PUSH_FAILED =
-  "The push you waited on did not go through, so there is nothing new to wait for on GitHub. `push_failure` below says why.";
+const PUSH_UNKNOWN =
+  "Whether the push you waited on went through is not known, and nothing sends it any more. Look on GitHub for its branch and its pull request before you push again.";
 
 /** The first lines of a woken turn's input, after what happened. */
 const WOKEN_TURN_RULES =
@@ -222,7 +222,7 @@ export function waitTurnInput(
     return [HAPPENED[event.kind], REVIEW_TURN_RULES, read].join("\n");
   }
   return [
-    pushFailed ? PUSH_FAILED : HAPPENED[event.kind],
+    pushFailed ? PUSH_UNKNOWN : HAPPENED[event.kind],
     wait.repositoryId === null
       ? REPLIED_TURN_RULES
       : place === "session"
@@ -232,7 +232,7 @@ export function waitTurnInput(
       ? []
       : [
           pushFailed
-            ? "What became of the push:"
+            ? "What is known of the push:"
             : "What was read from GitHub:",
           read,
         ]),

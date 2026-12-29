@@ -209,17 +209,13 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
 
   async function act(
     pressed: Pressed,
-    payload: SlackEphemeralBlockActionsPayload,
+    card: { threadTs: string | undefined; responseUrl: string | undefined },
     kind: string,
     value: SlackInteractionValue,
   ): Promise<string> {
-    const responseUrl = payload.response_url;
+    const { responseUrl } = card;
     try {
-      const admitted = await admitOwner(
-        pressed,
-        value,
-        payload.container.thread_ts,
-      );
+      const admitted = await admitOwner(pressed, value, card.threadTs);
       if ("refused" in admitted) return `refused:${admitted.refused}`;
       const noRedraw = async () => {};
       if (kind === SLACK_INTERACTION_ACTIONS.questionOption) {
@@ -352,7 +348,11 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
       });
     const kind = cardActionKind(action.action_id);
     if (kind !== SLACK_INTERACTION_ACTIONS.questionOpen) {
-      later((pressed) => act(pressed, payload, kind, value));
+      const card = {
+        threadTs: payload.container.thread_ts,
+        responseUrl: payload.response_url,
+      };
+      later((pressed) => act(pressed, card, kind, value));
       return h.ok("accepted");
     }
     if (payload.trigger_id === undefined) return h.ok("ignored");
@@ -369,6 +369,13 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
     owns,
     admit: admitOwner,
     press,
+    act,
+    /** The card of a request found over, at the address its press came with. */
+    over: (
+      allowed: Allowed,
+      value: SlackInteractionValue,
+      responseUrl: string | undefined,
+    ) => closed(allowed, responseUrl, value, "already", "closed", null),
     /** A form's answer: its card has no address to change it at any more. */
     answered: (
       allowed: Allowed,

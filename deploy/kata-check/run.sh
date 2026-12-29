@@ -81,6 +81,8 @@ CALICO_URL="https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manif
 CALICO_SHA256="3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495"
 GVISOR_URL="https://storage.googleapis.com/gvisor/releases/release/20261214/x86_64/gvisor.tar.bz2"
 GVISOR_SHA512="d35b77097cb495e00b506532a66fd0459563cf20aee32df660eed4c51da48f4f39af2551b30cdca0d4e68c51c421ea78a92da22d6e6d4655d756887df9298181"
+# The chart brings no docker slot image; this one stands for the operator's.
+DOCKER_IMAGE="docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c"
 CLI_IMAGE="docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"
 # Some 13 MB over plain HTTP, which busybox wget asks the proxy for (N12).
 PACKAGES="http://deb.debian.org/debian/dists/stable/main/binary-amd64/Packages.gz"
@@ -335,7 +337,7 @@ HELM_OWNED='.metadata.labels["app.kubernetes.io/managed-by"] = "Helm" | .metadat
 CHART_KINDS='select(.kind == "Namespace" or .kind == "NetworkPolicy" or .kind == "ServiceAccount" or .kind == "ValidatingAdmissionPolicy" or .kind == "ValidatingAdmissionPolicyBinding") | (select(.kind == "NetworkPolicy" or .kind == "ServiceAccount") | .metadata.namespace) |= (. // "werft") | '"$HELM_OWNED"
 step_chart() {
   kubectl create namespace "$RELEASE"
-  render --set worker.vm.docker.enabled=true >"$OUT_DIR/chart-on.yaml"
+  render --set worker.vm.docker.enabled=true --set "worker.vm.docker.image=${DOCKER_IMAGE}" >"$OUT_DIR/chart-on.yaml"
   yq "$CHART_KINDS" "$OUT_DIR/chart-on.yaml" >"$OUT_DIR/applied-on.yaml"
   kubectl apply -f "$OUT_DIR/applied-on.yaml"
   kubectl get netpol -A

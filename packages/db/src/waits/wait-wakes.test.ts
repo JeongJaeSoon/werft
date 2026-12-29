@@ -459,14 +459,14 @@ describe("a wait an earlier version armed on a push of its session", () => {
     return due?.look;
   }
 
-  test("with no pull request: one turn hears that an update ended the push", async () => {
+  test("with no pull request: one turn hears that an update ended the push, and not that it failed", async () => {
     const id = await pushWait(db, world);
     expect((await look(id))?.at).toBe("push");
     expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
     expect(await wake()).toEqual(NOTHING);
     const woken = await lastTurn();
     expect(woken.sequence).toBe(2);
-    expect(woken.message).toContain("did not go through");
+    expect(woken.message).toContain("went through is not known");
     expect(woken.message).toContain('"push_failure":"server_updated"');
   });
 

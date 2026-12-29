@@ -2864,6 +2864,123 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
     });
   });
 
+  // After a rollback to a release that carries the bucket and leaves the rows
+  // of moved model calls: the same bytes under new versions, none held.
+  describe("repin-moved-calls", () => {
+    const FILES = 3;
+    async function rolledBack() {
+      const before = createMemoryCheckpointObjectStore({ versioned: true });
+      const objects = await restoredBucket();
+      const pg = await migratedPGlite();
+      const files = [];
+      for (let part = 1; part <= FILES; part += 1) {
+        const file = await heldObject(
+          before,
+          `model-call-archive/w/2026-01-02/calls-${part}.jsonl.gz`,
+        );
+        const bytes = await before.get(file.objectKey, file.versionId);
+        if (bytes === undefined) throw new Error("no file");
+        await pg.query(
+          `INSERT INTO model_call_archives (workspace_id, day, part, object_key, version_id,
+             sha256, call_count, bytes, first_ended_at, last_ended_at, named_ids)
+           VALUES (gen_random_uuid(), '2026-01-02', $1, $2, $3, $4, 1, $5, now(), now(), '{}')`,
+          [part, file.objectKey, file.versionId, file.sha256, file.bytes],
+        );
+        files.push({ ...file, content: bytes });
+      }
+      const put = async (key: string, bytes: Uint8Array) => {
+        await objects.overwrite(key, bytes);
+        return (await objects.head(key))?.version as string;
+      };
+      const named = async () =>
+        (
+          await pg.query<{ version_id: string }>(
+            "SELECT version_id FROM model_call_archives ORDER BY object_key",
+          )
+        ).rows.map((row) => row.version_id);
+      return { files, named, objects, pg, put };
+    }
+    type RolledBack = Awaited<ReturnType<typeof rolledBack>>;
+    const withRolledBack = async (run: (w: RolledBack) => Promise<void>) => {
+      const w = await rolledBack();
+      try {
+        await run(w);
+      } finally {
+        await w.pg.close();
+      }
+    };
+
+    test("names and holds the version every file has now, leaves one that is right, and does nothing when run again", async () => {
+      await withRolledBack(async (w) => {
+        const versions: string[] = [];
+        for (const file of w.files)
+          versions.push(await w.put(file.objectKey, file.content));
+        // The first is right already, under a version that is not the newest.
+        const [right] = w.files;
+        if (right === undefined) throw new Error("no file");
+        await w.objects.hold?.(right.objectKey, versions[0] as string);
+        await w.pg.query(
+          "UPDATE model_call_archives SET version_id = $1 WHERE object_key = $2",
+          [versions[0], right.objectKey],
+        );
+        await w.put(right.objectKey, new TextEncoder().encode("later"));
+
+        const first = await runCli(["repin-moved-calls"], w);
+        expect(first.stderr).toEqual([]);
+        expect(first.stdout).toEqual([
+          "3 file(s) of moved model calls: 2 put right, 1 already right",
+        ]);
+        expect(first.exitCode).toBe(0);
+        expect(await w.named()).toEqual(versions);
+        for (const [index, file] of w.files.entries())
+          expect(
+            (await w.objects.head(file.objectKey, versions[index]))?.held,
+          ).toBe(true);
+
+        const again = await runCli(["repin-moved-calls"], w);
+        expect(again.stdout).toEqual([
+          "3 file(s) of moved model calls: 0 put right, 3 already right",
+        ]);
+        expect(await w.named()).toEqual(versions);
+      });
+    });
+
+    test.each(["altered", "missing"])(
+      "names a file that is %s and changes nothing of the others",
+      async (how) => {
+        await withRolledBack(async (w) => {
+          const [bad, ...good] = w.files;
+          if (bad === undefined) throw new Error("no file");
+          if (how === "altered")
+            await w.put(bad.objectKey, new TextEncoder().encode("other"));
+          for (const file of good) await w.put(file.objectKey, file.content);
+
+          const run = await runCli(["repin-moved-calls"], w);
+          expect(run.exitCode).toBe(1);
+          expect(run.stderr.join("\n")).toContain(bad.objectKey);
+          for (const file of good) {
+            expect(run.stderr.join("\n")).not.toContain(file.objectKey);
+            expect((await w.objects.head(file.objectKey))?.held).not.toBe(true);
+          }
+          expect(await w.named()).toEqual(w.files.map((f) => f.versionId));
+        });
+      },
+    );
+
+    test("a run that stopped between the holds and the rows is finished by the next", async () => {
+      await withRolledBack(async (w) => {
+        const versions: string[] = [];
+        for (const file of w.files) {
+          const version = await w.put(file.objectKey, file.content);
+          await w.objects.hold?.(file.objectKey, version);
+          versions.push(version);
+        }
+        expect((await runCli(["repin-moved-calls"], w)).exitCode).toBe(0);
+        expect(await w.named()).toEqual(versions);
+      });
+    });
+  });
+
   /** repin, then verify-restore.sh --image's plans with --record, on the same restored bucket. */
   async function restoredAndChecked(cleanup: Cleanup, withFallback = false) {
     let checked:

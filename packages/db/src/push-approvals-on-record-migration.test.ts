@@ -20,7 +20,7 @@ import {
 } from "./schema.ts";
 
 const MOVE = readFileSync(
-  join(MIGRATIONS_FOLDER, "20261229090250_push_approvals_on_record.sql"),
+  join(MIGRATIONS_FOLDER, "20261229195937_push_approvals_on_record.sql"),
   "utf8",
 );
 const OWNER = "owner";
@@ -165,6 +165,11 @@ test("one that had not ended is ended on record, and the session's next turn is 
   await requested({ state: "failed" });
   await requested({ state: "rejected" });
   await asked({ status: "cancelled", refusalCode: "session_closed" });
+  // All asked for before the session's last turn was handed out.
+  await client.exec(`
+    UPDATE push_requests SET created_at = now() - interval '1 hour';
+    UPDATE push_intents SET created_at = now() - interval '1 hour';
+    UPDATE turns SET delivery_started_at = now() - interval '1 minute'`);
   await move();
 
   const record = await recordOf(sessionId);
