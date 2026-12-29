@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type {
+  BootstrapClaimResponse,
   CheckpointRef,
   CheckpointRequest,
   RestorePlanResponse,
@@ -129,10 +130,24 @@ const step = fc.oneof(
   },
   {
     weight: 2,
+    arbitrary: fc.record({
+      do: fc.constant("rebase" as const),
+      onto: fc.constantFrom("main", "feat"),
+    }),
+  },
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      do: fc.constant("branch from" as const),
+      at: fc.constantFrom("main", "main~1", "feat"),
+    }),
+  },
+  {
+    weight: 2,
     arbitrary: fc.record({ do: fc.constant("edit" as const), file }),
   },
   {
-    weight: 8,
+    weight: 10,
     arbitrary: fc.record({
       do: fc.constantFrom(
         "fetch",
@@ -146,7 +161,9 @@ const step = fc.oneof(
         "prune",
         "tag",
         "others drop",
+        "others fork",
         "save fails",
+        "save refused",
         "submodule",
         "bump",
       ),
@@ -221,6 +238,15 @@ class Gateway extends FakeWorkerGateway {
 }
 
 type Saved = { manifest: CheckpointManifest; ref: CheckpointRef };
+
+const scopeOf = (claim: BootstrapClaimResponse) => ({
+  session_id: claim.session_id,
+  turn_id: "turn-1",
+  attempt_id: claim.attempt_id,
+  lease_epoch: claim.lease_epoch,
+  execution_generation: claim.execution_generation,
+  auth_revision: claim.auth_revision,
+});
 
 /** The words of every text a restore should bring back or tell of. */
 type Told = {
@@ -386,6 +412,9 @@ class Scene {
     await git(scratch, ...init, this.other);
     await writeFile(join(this.other, "CLAUDE.md"), "rules\n");
     for (const path of FILES) await this.#write(this.other, path, "theirs");
+    // One the session does not start on, whose words are all in the clone too.
+    await git(this.other, "add", "--all");
+    await git(this.other, "commit", "--quiet", "-m", "the first");
     if (this.start.submodule) {
       const lib = join(server.root, `lib-${basename(this.root)}`);
       await git(scratch, ...init, lib);
@@ -492,6 +521,14 @@ class Scene {
         expect(saved).toBeUndefined();
         return;
       }
+      case "save refused": {
+        // Written, and turned away by the server, as one it could not open was.
+        const at = this.#gateway.checkpointRevision;
+        await this.#publish();
+        this.#gateway.checkpointRevision = at;
+        const claim = await this.#claim();
+        return this.#port.finalizeRefused("refused", scopeOf(claim));
+      }
       case "resume":
         return this.resume(step);
       case "edit":
@@ -523,6 +560,28 @@ class Scene {
         );
         if (merged === undefined) await this.#try("merge", "--abort");
         return;
+      }
+      case "rebase": {
+        await this.#at("fetch", "--quiet", "origin");
+        const moved = await this.#try(
+          ...["rebase", "--quiet", "-X", "theirs"],
+          `origin/${step.onto}`,
+        );
+        if (moved === undefined) await this.#try("rebase", "--abort");
+        return;
+      }
+      case "branch from": {
+        await this.#at("fetch", "--quiet", "origin");
+        const switched = await this.#try(
+          ...["switch", "--quiet", "--create", this.#name("side")],
+          ...["--no-track", `origin/${step.at}`],
+        );
+        if (switched === undefined) return;
+        return this.#commit(
+          this.workspace,
+          `own-${this.#words + 1}.txt`,
+          "own",
+        );
       }
       case "amend":
         if ((await this.#at("rev-parse", "HEAD")).trim() === this.#floor) {
@@ -587,6 +646,20 @@ class Scene {
         }
         await git(this.other, "push", "--quiet", this.origin, step.to);
         return this.#notePublished();
+      case "others fork": {
+        // A branch that left main before the session started.
+        await git(this.other, "fetch", "--quiet", this.origin, "main");
+        const forked = await git(
+          this.other,
+          ...["switch", "--quiet", "--discard-changes"],
+          ...["--force-create", "feat", "FETCH_HEAD~1"],
+        ).catch(() => undefined);
+        if (forked === undefined) return;
+        await this.#commit(this.other, "forked.txt", "theirs");
+        const push = ["push", "--quiet", "--force", this.origin, "feat"];
+        await git(this.other, ...push);
+        return this.#notePublished();
+      }
       case "others drop":
         // The last commit of main is taken back, whosever it is.
         await this.#othersOn("main");
@@ -594,7 +667,7 @@ class Scene {
           (await git(
             this.other,
             ...["rev-list", "--count", "--first-parent", "HEAD"],
-          ).then(Number)) < (this.start.large ? 4 : 2)
+          ).then(Number)) < (this.start.large ? 5 : 3)
         ) {
           return;
         }
@@ -640,14 +713,7 @@ class Scene {
     await this.#at("submodule", "--quiet", "update");
     const claim = await this.#claim();
     const ref = await this.#port.capture(ready, {
-      scope: {
-        session_id: claim.session_id,
-        turn_id: "turn-1",
-        attempt_id: claim.attempt_id,
-        lease_epoch: claim.lease_epoch,
-        execution_generation: claim.execution_generation,
-        auth_revision: claim.auth_revision,
-      },
+      scope: scopeOf(claim),
       recheck: async () => ready,
     });
     if (ref === null) return undefined;
@@ -913,6 +979,45 @@ test("a session keeps what it holds across any run of saves and workers", async 
     { runs: 12 },
   );
 }, 600_000);
+
+describe("a saved session is saved again once it works on a commit of the remote's it did not build on before", () => {
+  const start: Start = {
+    light: true,
+    large: false,
+    byId: true,
+    gone: false,
+    submodule: false,
+  };
+  const work: Step = { do: "commit", file: "a.txt", pushed: false };
+  const save: Step = { do: "save" };
+  const older: Step = { do: "branch from", at: "main~1" };
+  const forked: Step[] = [work, save, { do: "others fork" }];
+  for (const [name, steps] of [
+    ["a branch from an older commit", [work, save, older]],
+    [
+      "another branch, and back",
+      [...forked, { do: "branch from", at: "feat" }, save, { do: "main" }],
+    ],
+    ["a merge of a branch", [...forked, { do: "pull", from: "feat" }]],
+    ["a rebase onto a branch", [...forked, { do: "rebase", onto: "feat" }]],
+    [
+      "a rebase onto newer commits",
+      [
+        work,
+        save,
+        { do: "others", to: "main", commits: 2 },
+        { do: "rebase", onto: "main" },
+      ],
+    ],
+    ["several saves later", [work, save, older, save, work, save]],
+    [
+      "after saves of it were refused",
+      [work, save, older, { do: "save refused" }, work, { do: "save refused" }],
+    ],
+  ] as Array<[string, Step[]]>) {
+    test(name, () => play(start, steps), 60_000);
+  }
+});
 
 describe("a session keeps the commit its submodule was moved on to", () => {
   const moved: Step[] = [{ do: "submodule" }, { do: "bump" }];
