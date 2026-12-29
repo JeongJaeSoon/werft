@@ -312,20 +312,18 @@ export function registerWorkspaceRoutes(
         { reason_code: decision.reason_code },
       );
     }
-    const body = await parseJsonBody(context, webSearchRequestSchema);
-    const receiptId = await deps.webSearch.setWebSearch({
+    const saved = await deps.webSearch.setWebSearch({
       workspaceId,
       actorUserId: principal.id,
       principal: caller,
-      enabled: body.web_search,
-      domains: body.web_search_domains,
+      change: await parseJsonBody(context, webSearchRequestSchema),
     });
-    if (receiptId === null) {
+    if (saved === null) {
       throw NOT_FOUND();
     }
     return jsonWithSchema(context, webSearchResponseSchema, {
-      ...body,
-      receipt_id: receiptId,
+      ...saved.setting,
+      receipt_id: saved.receiptId,
     });
   });
   apiRoute(router, "setPublicWebRead", async (context) => {
@@ -481,19 +479,18 @@ export function registerWorkspaceRoutes(
         { reason_code: decision.reason_code },
       );
     }
-    const setting = await parseJsonBody(context, channelReadingRequestSchema);
-    const receiptId = await deps.channelReading.setChannelReading({
+    const saved = await deps.channelReading.setChannelReading({
       workspaceId,
       actorUserId: principal.id,
       principal: caller,
-      setting,
+      change: await parseJsonBody(context, channelReadingRequestSchema),
     });
-    if (receiptId === null) {
+    if (saved === null) {
       throw NOT_FOUND();
     }
     return jsonWithSchema(context, channelReadingResponseSchema, {
-      ...setting,
-      receipt_id: receiptId,
+      ...saved.setting,
+      receipt_id: saved.receiptId,
     });
   });
   apiRoute(router, "setSharedChannels", async (context) => {
@@ -523,19 +520,18 @@ export function registerWorkspaceRoutes(
         { reason_code: decision.reason_code },
       );
     }
-    const setting = await parseJsonBody(context, sharedChannelsRequestSchema);
-    const receiptId = await deps.sharedChannels.setSharedChannels({
+    const saved = await deps.sharedChannels.setSharedChannels({
       workspaceId,
       actorUserId: principal.id,
       principal: caller,
-      setting,
+      change: await parseJsonBody(context, sharedChannelsRequestSchema),
     });
-    if (receiptId === null) {
+    if (saved === null) {
       throw NOT_FOUND();
     }
     return jsonWithSchema(context, sharedChannelsResponseSchema, {
-      ...setting,
-      receipt_id: receiptId,
+      ...saved.setting,
+      receipt_id: saved.receiptId,
     });
   });
 }

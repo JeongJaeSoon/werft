@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { expression } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { knownSlackSource } from "./slack-source-marks.ts";
+import { saidFromSlackSource } from "./slack-source-marks.ts";
 
 /** How long a row is left before the sweep looks at it, again or first. */
 export const SLACK_POST_AUTHOR_CHECK_MS = 24 * 60 * 60_000;
@@ -10,7 +10,8 @@ export const SLACK_POST_AUTHOR_CHECK_MS = 24 * 60 * 60_000;
 /**
  * Looks at the rows not looked at for a day, longest ago first, up to `limit`:
  * one whose post something still names is good for another day, and the rest
- * are deleted. A row being written is passed over, and one read again is
+ * are deleted. Where a session's files came from is no such name: nothing
+ * asks who wrote that message (`session_file_origins`). A row being written is passed over, and one read again is
  * written in the transaction that names it, so it is not taken for unused.
  * Returns how many went; a dry run counts them.
  */
@@ -34,7 +35,7 @@ export async function sweepSlackPostAuthors(
           WHERE a.checked_at < now() - make_interval(secs => ${checkMs / 1000})
           ORDER BY a.checked_at LIMIT ${options.limit}
           FOR UPDATE SKIP LOCKED)
-        SELECT old.ctid::text AS at, ${knownSlackSource(row)} AS known
+        SELECT old.ctid::text AS at, ${saidFromSlackSource(row)} AS known
         FROM old`),
     );
     // Locked above, so each row is still where it was.

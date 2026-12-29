@@ -1,6 +1,6 @@
 // Once a day, the installation's storage counter against the bytes its
-// turns hold. Read-only: a difference is logged for an operator, never
-// corrected here.
+// turns hold. A difference is corrected, and logged for an operator with the
+// counter before and after.
 import type { StorageCounterCheck } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 
@@ -49,10 +49,16 @@ export async function runStorageCounterCheck(
     actual_bytes: result.actualBytes,
     difference_bytes: result.counterBytes - result.actualBytes,
   };
-  if (fields.difference_bytes === 0) {
+  if (result.correctedBytes === undefined) {
     logger.info("The storage counter matches the turns", fields);
   } else {
-    logger.warn("The storage counter differs from the turns", fields);
+    logger.warn(
+      "The storage counter differed from the turns and was corrected",
+      {
+        ...fields,
+        corrected_bytes: result.correctedBytes,
+      },
+    );
   }
 }
 

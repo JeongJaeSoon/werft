@@ -50,7 +50,6 @@ The primary owner is always an active owner. They differ from other owners as fo
 | Audit view of sessions outside sharing | Yes | — |
 | Find what Audit view can open | Yes | — |
 | Hide Slack text in Audit view | Yes | — |
-| Delete hidden conversations | Yes | — |
 | Sign-in methods | Yes | — |
 | Session cleanup | Yes | — |
 | Primary owner transfer | Yes | — |
@@ -150,20 +149,13 @@ The team member column is the people of its responsible team and of its addition
 
 "Shared with" means the chosen people and the people of the chosen teams. If someone took over the session in an earlier release, they count as the person who started it. A session can no longer be taken over.
 
-| Shared with | Started it | Shared with them | People of the responsible team | Workspace owner | Other members |
-| --- | --- | --- | --- | --- | --- |
-| Only me | Yes | — | — | — | — |
-| Chosen people | Yes | Yes | — | — | — |
-| Chosen teams | Yes | Yes | — | — | — |
-| Responsible team | Yes | — | Yes | Yes | — |
-| Private channel | Conditional | Conditional | Conditional | Conditional | Conditional |
-| Public channel | Yes | Yes | Yes | Yes | Yes |
+Who sees a session, by where it was asked for and how it is shared, is in the table of [Connections and memory by place](/agents/access-by-place#places-table).
 
-The public channel row is for people who can use the agent. **Agent members** starts as everyone in the workspace, so unless you change it, everyone in the workspace sees the sessions started in public channels, past ones included, along with the agent's name. To narrow that, set [Who can use it](/agents/permissions#who-can-use) to chosen teams only, or narrow that session's own sharing.
+**Agent members** starts as everyone in the workspace, so unless you change it, everyone in the workspace sees the sessions started in public channels, past ones included, along with the agent's name. To narrow that, set [Who can use it](/agents/permissions#who-can-use) to chosen teams only, or narrow that session's own sharing.
 
 A **Responsible team** session belongs to the team that was responsible when it was shared. Changing the responsible team does not open past sessions to the new one ([When the responsible team changes](/agents/permissions#change-team)).
 
-For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. A DM's session is visible only to that person. A public channel's session is visible only to people who can use the agent. A private channel's session is visible only to people who are in that channel now and can use the agent. The person who started it stops seeing it when they leave the channel. While Werft cannot check a channel's members in Slack, the top of the console says what it found and what to do next. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace owner handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
+For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. The person who started a private channel's session stops seeing it when they leave the channel. While Werft cannot check a channel's members in Slack, the top of the console says what it found and what to do next. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace owner handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
 
 A [session with work another agent handed over](/sessions/waiting-and-resume#handoffs) is visible only to people who can see the session or conversation the work came from and can use the agent that does it. Whoever stops seeing the first one stops seeing this one too. Its sharing cannot be changed on its own.
 
@@ -281,7 +273,7 @@ The team manager and team member columns apply only to the teams they are on.
 | Restore a cleaned-up session | Yes | — | — | — | — | |
 | Hide and restore conversations | Yes | — | — | — | — | One they cannot see is hidden only by a request or a link they were given, and the primary owner restores it. |
 | Ask to hide a conversation of one's own | Yes | Yes | Yes | Yes | — | Only a conversation they started. |
-| Delete hidden conversations | Primary owner only | — | — | — | — | |
+| Delete hidden conversations | Yes | — | — | — | — | Only those in their own list of hidden conversations. The person who scheduled it and the primary owner can cancel. |
 | Stop a session from running | Yes | — | — | — | — | |
 | Closing a frozen session's pull requests | Conditional | — | — | — | — | Only for a session frozen because its requester was disabled. |
 | View conversations | Conditional | Conditional | Conditional | Conditional | — | A public channel is visible to those who can use the agent, a private channel to those of them who are in it, and a DM to its person. |

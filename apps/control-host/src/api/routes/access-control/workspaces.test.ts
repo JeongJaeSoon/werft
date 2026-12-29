@@ -3,11 +3,14 @@ import {
   type AuthorizationRequest,
   apiErrorResponseSchema,
   auditRetentionResponseSchema,
+  type ChannelReadingSetting,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   REQUEST_BODY_MAX_BYTES,
   renameWorkspaceResponseSchema,
+  type SharedChannelsSetting,
   slackGuestResponseSchema,
+  type WebSearchSetting,
   webFetchPreflightResponseSchema,
   webSearchResponseSchema,
 } from "@werft-ai/contracts";
@@ -95,28 +98,26 @@ const webFetchPreflight: WebFetchPreflightSettingStore = {
   },
 };
 
-const webSearchStored = new Map<string, unknown>([
-  [WORKSPACE, { enabled: false, domains: null }],
-]);
+const WEB_SEARCH_OFF: WebSearchSetting = {
+  web_search: false,
+  web_search_domains: null,
+};
+const webSearchStored = new Map([[WORKSPACE, WEB_SEARCH_OFF]]);
 const webSearchWrites: { principal: Principal; actorUserId: string }[] = [];
 const WEB_SEARCH_RECEIPT = "019a0000-0000-7000-8000-00000000f003";
 const webSearch: WebSearchSettingStore = {
-  async setWebSearch({
-    workspaceId,
-    actorUserId,
-    principal,
-    enabled,
-    domains,
-  }) {
+  async setWebSearch({ workspaceId, actorUserId, principal, change }) {
     if (storageDown) {
       throw Object.assign(new Error("connection refused"), {
         code: "ECONNREFUSED",
       });
     }
-    if (!webSearchStored.has(workspaceId)) return null;
-    webSearchStored.set(workspaceId, { enabled, domains });
+    const stored = webSearchStored.get(workspaceId);
+    if (stored === undefined) return null;
+    const setting = { ...stored, ...change } as WebSearchSetting;
+    webSearchStored.set(workspaceId, setting);
     webSearchWrites.push({ principal, actorUserId });
-    return WEB_SEARCH_RECEIPT;
+    return { setting, receiptId: WEB_SEARCH_RECEIPT };
   },
 };
 
@@ -162,17 +163,33 @@ const githubSetupSkip: GitHubSetupSkipSettingStore = {
 
 const channelReadingWrites: unknown[] = [];
 const channelReading: ChannelReadingSettingStore = {
-  async setChannelReading({ workspaceId, setting }) {
-    channelReadingWrites.push({ workspaceId, setting });
-    return PUBLIC_WEB_READ_RECEIPT;
+  async setChannelReading({ workspaceId, change }) {
+    channelReadingWrites.push({ workspaceId, change });
+    const stored = {
+      channel_history_days: 7,
+      channel_history_posts: 50,
+      channel_search: true,
+    };
+    return {
+      setting: { ...stored, ...change } as ChannelReadingSetting,
+      receiptId: PUBLIC_WEB_READ_RECEIPT,
+    };
   },
 };
 
 const sharedChannelsWrites: unknown[] = [];
 const sharedChannels: SharedChannelsSettingStore = {
-  async setSharedChannels({ workspaceId, setting }) {
-    sharedChannelsWrites.push({ workspaceId, setting });
-    return PUBLIC_WEB_READ_RECEIPT;
+  async setSharedChannels({ workspaceId, change }) {
+    sharedChannelsWrites.push({ workspaceId, change });
+    const stored = {
+      shared_channel_calls: true,
+      shared_channel_tools: false,
+      shared_channel_files: false,
+    };
+    return {
+      setting: { ...stored, ...change } as SharedChannelsSetting,
+      receiptId: PUBLIC_WEB_READ_RECEIPT,
+    };
   },
 };
 
@@ -624,20 +641,19 @@ test("[보안] an owner turns web search on with a domain list and off again, wi
         domains: ["docs.example.com", "example.org/blog"],
       },
     },
-    { web_search: false, web_search_domains: null },
+    { web_search: false },
+    { web_search_domains: null },
   ]) {
+    const after = { ...webSearchStored.get(WORKSPACE), ...body };
     recorded.length = 0;
     webSearchWrites.length = 0;
     const response = await setWebSearch(cookieFor("owner"), body);
     expect(response.status).toBe(200);
     expect(webSearchResponseSchema.parse(await response.json())).toEqual({
-      ...body,
+      ...after,
       receipt_id: WEB_SEARCH_RECEIPT,
     } as never);
-    expect(webSearchStored.get(WORKSPACE)).toEqual({
-      enabled: body.web_search,
-      domains: body.web_search_domains,
-    });
+    expect(webSearchStored.get(WORKSPACE)).toEqual(after as WebSearchSetting);
     expect(recorded).toEqual([
       expect.objectContaining({
         action: "workspace.manage",
@@ -658,7 +674,7 @@ test("[보안] an owner turns web search on with a domain list and off again, wi
 });
 
 test("[보안] a member is refused web search before the body is read, and it stays as it was", async () => {
-  webSearchStored.set(WORKSPACE, { enabled: false, domains: null });
+  webSearchStored.set(WORKSPACE, WEB_SEARCH_OFF);
   for (const body of [
     { web_search: true, web_search_domains: null },
     "not json",
@@ -669,17 +685,14 @@ test("[보안] a member is refused web search before the body is read, and it st
       apiErrorResponseSchema.parse(await response.json()).error,
     ).toMatchObject({ code: "FORBIDDEN", details: { reason_code: "role" } });
   }
-  expect(webSearchStored.get(WORKSPACE)).toEqual({
-    enabled: false,
-    domains: null,
-  });
+  expect(webSearchStored.get(WORKSPACE)).toEqual(WEB_SEARCH_OFF);
 });
 
 test("web search takes a switch and one list of domains without a scheme, nothing else", async () => {
-  webSearchStored.set(WORKSPACE, { enabled: false, domains: null });
+  webSearchStored.set(WORKSPACE, WEB_SEARCH_OFF);
   for (const body of [
     { web_search: "true", web_search_domains: null },
-    { web_search: true },
+    {},
     { web_search: true, web_search_domains: null, extra: 1 },
     {
       web_search: true,
@@ -719,10 +732,7 @@ test("web search takes a switch and one list of domains without a scheme, nothin
       )
     ).status,
   ).toBe(413);
-  expect(webSearchStored.get(WORKSPACE)).toEqual({
-    enabled: false,
-    domains: null,
-  });
+  expect(webSearchStored.get(WORKSPACE)).toEqual(WEB_SEARCH_OFF);
 });
 
 test("web search needs a session and a workspace that is the caller's", async () => {
@@ -930,7 +940,7 @@ test("[보안] only an owner sets how the workspace's agents read Slack channels
     await set("owner", setting, OTHER_WORKSPACE),
     await set("owner", { ...setting, channel_history_days: 0 }),
     await set("owner", { ...setting, channel_history_posts: 101 }),
-    await set("owner", { channel_history_days: 14 }),
+    await set("owner", {}),
     await set("owner", `{"a":"${" ".repeat(REQUEST_BODY_MAX_BYTES)}"}`),
   ];
   expect(refusals.map(({ status }) => status)).toEqual([
@@ -943,10 +953,21 @@ test("[보안] only an owner sets how the workspace's agents read Slack channels
     ...setting,
     receipt_id: PUBLIC_WEB_READ_RECEIPT,
   });
-  expect(channelReadingWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
+  // One value alone, answered with every value as stored.
+  const one = await set("owner", { channel_history_days: 14 });
+  expect(await one.json()).toEqual({
+    channel_history_days: 14,
+    channel_history_posts: 50,
+    channel_search: true,
+    receipt_id: PUBLIC_WEB_READ_RECEIPT,
+  });
+  expect(channelReadingWrites).toEqual([
+    { workspaceId: WORKSPACE, change: setting },
+    { workspaceId: WORKSPACE, change: { channel_history_days: 14 } },
+  ]);
 });
 
-test("only an owner sets what agents do in channels shared with another organization, naming each switch", async () => {
+test("only an owner sets what agents do in channels shared with another organization, naming one switch or more", async () => {
   sharedChannelsWrites.length = 0;
   const setting = {
     shared_channel_calls: true,
@@ -974,7 +995,7 @@ test("only an owner sets what agents do in channels shared with another organiza
     await set({ Authorization: `Bearer ${key.plaintext}` }, setting),
     await set({}, setting),
     await set(admin, setting, OTHER_WORKSPACE),
-    await set(admin, { shared_channel_tools: true }),
+    await set(admin, {}),
     await set(admin, { ...setting, shared_channel_calls: "yes" }),
     await set(admin, `{"a":"${" ".repeat(REQUEST_BODY_MAX_BYTES)}"}`),
   ];
@@ -987,7 +1008,18 @@ test("only an owner sets what agents do in channels shared with another organiza
     ...setting,
     receipt_id: PUBLIC_WEB_READ_RECEIPT,
   });
-  expect(sharedChannelsWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
+  // One switch alone, answered with every value as stored.
+  const one = await set(admin, { shared_channel_files: true });
+  expect(await one.json()).toEqual({
+    shared_channel_calls: true,
+    shared_channel_tools: false,
+    shared_channel_files: true,
+    receipt_id: PUBLIC_WEB_READ_RECEIPT,
+  });
+  expect(sharedChannelsWrites).toEqual([
+    { workspaceId: WORKSPACE, change: setting },
+    { workspaceId: WORKSPACE, change: { shared_channel_files: true } },
+  ]);
 });
 
 test("an API key is refused the shared channels' switches even by a policy that allows it, so the actor stays a person", async () => {

@@ -113,7 +113,7 @@ jobs:
 
   report:
     needs: [make, publish]
-    if: always() && github.ref == 'refs/heads/main' && contains(needs.*.result, 'failure')
+    if: always() && github.ref == 'refs/heads/main' && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -121,8 +121,9 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Open or update the issue
+      - name: Bring the issue up to date
         env:
+          RESULT: ${{ needs.publish.result }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -130,8 +131,6 @@ jobs:
           {
             echo "<!-- package-advisories -->"
             echo "The package advisory list was not published. Installations keep the last one. The [run](${RUN_URL}) log says why."
-            echo
-            echo "Close this issue once a run passes; the next failure opens a new one."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh package-advisories \
+          .github/scripts/upsert-ci-issue.sh "$RESULT" package-advisories \
             "The package advisory list was not published" body.md

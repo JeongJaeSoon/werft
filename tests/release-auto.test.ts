@@ -319,13 +319,13 @@ describe("the release jobs of a main run", () => {
     }
   });
 
-  test("a dind finding opens the daily issue and stops no other job", () => {
+  test("a dind finding is told to the daily issue and stops no other job", () => {
     for (const run of [retry, daily]) {
       const clean = walk(run).result;
       const found = walk({ ...run, fails: "docker-slot-scan" }).result;
       expect(
         Object.keys(jobs).filter((name) => clean[name] !== found[name]),
-      ).toEqual(["docker-slot-scan", "vulnerability-report"]);
+      ).toEqual(["docker-slot-scan"]);
       expect(found["vulnerability-report"]).toBe("success");
     }
   });

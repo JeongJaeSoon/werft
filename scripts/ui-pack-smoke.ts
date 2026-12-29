@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { parseArgs } from "node:util";
-import { browserToSpawn } from "./verify/browser-path.mjs";
+import { browserToSpawn, egoServerName } from "./verify/browser-path.mjs";
 
 const ROOT = join(import.meta.dir, "..");
 const PACKAGE_DIR = join(ROOT, "packages/ui/dist");
@@ -266,6 +266,7 @@ try {
       "--no-first-run",
       "--no-default-browser-check",
       `--user-data-dir=${join(work, "chrome-profile")}`,
+      egoServerName(),
       // Wider than a phone, where controls are taller.
       "--window-size=1024,120",
       "--virtual-time-budget=5000",

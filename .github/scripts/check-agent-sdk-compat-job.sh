@@ -6,16 +6,6 @@
 # it stays hidden behind the job's continue-on-error. This reads the job's own
 # conclusion instead, which continue-on-error does not turn into `success`.
 #
-# A failed job counts as already reported when a `ci-agent-sdk-compat-failure` issue,
-# open or closed, carries the run's URL in its body or in one of its comments:
-# the in-run step writes it there, and so does whoever reports it from here.
-# Closing that issue therefore acknowledges the run, and a second look at the
-# same run adds nothing. The identity is the run, not the attempt: a rerun is
-# someone already looking at a run whose failure is on an issue, so a second
-# failing attempt of it is not a signal nobody saw. The lookup reads the list endpoints, not search,
-# which is indexed with a delay, and only what changed since the run was
-# created, because no report of it can be older.
-#
 # Prints one line:
 #   ok <conclusion>                 success or skipped
 #   ok absent                       other jobs ran but none is `agent-sdk-compat`: the
@@ -25,19 +15,16 @@
 #                                   while the job ran and a newer main push run
 #                                   was created
 #   pending <status>                the job has not finished; judge it later
-#   reported <conclusion>           failed, and an issue already names the run
-#   unreported <conclusion> <run-url> <head-sha>
+#   failed <conclusion> <attempt> <run-url> <head-sha>
 # The conclusion is `missing` when a finished run has no jobs at all (a
 # workflow that failed to start), which is no harness signal either. A renamed
 # job would read as `absent` on every run; the tests pin the name.
 # Exits 2, printing nothing, when GitHub could not be asked.
 #
 # usage: check-agent-sdk-compat-job.sh <run-id>
-# env:   GH_REPO (owner/name), GH_TOKEN with actions:read and issues:read
+# env:   GH_REPO (owner/name), GH_TOKEN with actions:read
 
 set -euo pipefail
-
-label=ci-agent-sdk-compat-failure
 
 [ "$#" -eq 1 ] || {
   echo "usage: $0 <run-id>" >&2
@@ -76,9 +63,9 @@ gh_api() {
 }
 
 run=$(gh_api "repos/${GH_REPO}/actions/runs/${run_id}" \
-  --jq '"\(.status) \(.created_at) \(.html_url) \(.head_sha) \(.conclusion // "none") \(.updated_at)"') ||
+  --jq '"\(.status) \(.created_at) \(.html_url) \(.head_sha) \(.conclusion // "none") \(.updated_at) \(.run_attempt)"') ||
   api_failed "runs/${run_id}"
-read -r run_status created_at run_url head_sha run_conclusion updated_at <<<"$run"
+read -r run_status created_at run_url head_sha run_conclusion updated_at attempt <<<"$run"
 
 # Every attempt, not only the latest (`filter=latest`, the default): a rerun
 # of some other job alone leaves an attempt without `agent-sdk-compat`, which
@@ -91,7 +78,7 @@ read -r run_status created_at run_url head_sha run_conclusion updated_at <<<"$ru
 jobs=$(gh_api "repos/${GH_REPO}/actions/runs/${run_id}/jobs?filter=all&per_page=30" --paginate \
   --jq '"jobs \(.jobs | length)", (.jobs[] | select(.name == "agent-sdk-compat") | "agent-sdk-compat \(.run_attempt) \(.status) \(.conclusion) \(.id)")') ||
   api_failed "runs/${run_id}/jobs"
-job=$(awk '$1 == "agent-sdk-compat" { print $2, $3, $4, $5 }' <<<"$jobs" | sort -n | tail -n 1 | cut -d' ' -f2-)
+job=$(awk '$1 == "agent-sdk-compat" { print $2, $3, $4, $5 }' <<<"$jobs" | sort -n | tail -n 1)
 job_count=$(awk '$1 == "jobs" { n += $2 } END { print n + 0 }' <<<"$jobs")
 
 if [ -z "$job" ]; then
@@ -112,7 +99,7 @@ if [ -z "$job" ]; then
   fi
   conclusion=missing
 else
-  read -r job_status conclusion job_id <<<"$job"
+  read -r attempt job_status conclusion job_id <<<"$job"
   if [ "$job_status" != completed ]; then
     echo "pending ${job_status}"
     exit 0
@@ -147,31 +134,4 @@ else
   esac
 fi
 
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
-
-# Pages land as one JSON array after another; jq --slurpfile reads them all.
-# Files rather than arguments: a page of comment bodies can outgrow the
-# per-argument limit.
-gh_api "repos/${GH_REPO}/issues?labels=${label}&state=all&since=${created_at}&per_page=100" \
-  --paginate >"$scratch/issues" || api_failed "issues labelled ${label}"
-gh_api "repos/${GH_REPO}/issues/comments?since=${created_at}&per_page=100" \
-  --paginate >"$scratch/comments" || api_failed "issue comments since ${created_at}"
-
-# The id must end where the URL's digits end: run 123 is not run 1234.
-# Comments count only on the labelled issues, so a person quoting the run
-# anywhere else does not silence it.
-named=$(jq -n --slurpfile issues "$scratch/issues" \
-  --slurpfile comments "$scratch/comments" \
-  --arg pattern "/actions/runs/${run_id}([^0-9]|$)" '
-  [$issues[][]] as $labelled
-  | [$labelled[].url] as $urls
-  | [($labelled[].body // ""),
-     ($comments[][] | select(.issue_url | IN($urls[])) | .body // "")]
-  | any(test($pattern))')
-
-if [ "$named" = true ]; then
-  echo "reported ${conclusion}"
-else
-  echo "unreported ${conclusion} ${run_url} ${head_sha}"
-fi
+echo "failed ${conclusion} ${attempt} ${run_url} ${head_sha}"
