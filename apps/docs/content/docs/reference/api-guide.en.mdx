@@ -34,6 +34,8 @@ WERFT_COOKIE=<login-cookie>
 
 POST requests also carry an `Idempotency-Key` header. The examples make a new one with `$(uuidgen)` ([section 9](#9-retry-safely-with-an-idempotency-key)).
 
+The console and the API use the same input rules.
+
 {/*
 ```bash
 scripts/local.sh up --fake-model
