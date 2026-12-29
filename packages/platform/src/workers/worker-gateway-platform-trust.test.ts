@@ -4,8 +4,13 @@ import {
   runtimeMcpServerSchema,
 } from "@werft-ai/contracts";
 import { trustedGitHubTools } from "../catalog/bindings.ts";
+import type { GitHubGate } from "../github/ports/github-gate.ts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
-import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
+import {
+  testBinding,
+  testCatalog,
+  testSpecSource,
+} from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import type {
   WorkerBinding,
@@ -36,6 +41,10 @@ const oldServer = runtimeMcpServerSchema.omit({
 function claimWith(
   capabilities?: { platform_tool_trust: true; werft_mcp?: true },
   extra: Partial<WorkerBinding> = {},
+  privateRepositories: GitHubGate["privateRepositories"] = async () => ({
+    names: [],
+    every: true,
+  }),
 ) {
   const binding = testBinding({
     ...extra,
@@ -74,6 +83,7 @@ function claimWith(
     catalog,
     pending: {} as unknown as WorkerPendingStore,
     checkpoints: acceptAllCheckpoints,
+    github: { privateRepositories } as GitHubGate,
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -155,6 +165,43 @@ describe("pull request and repository tools, across worker versions", () => {
     const werftOf = (config: typeof attached) =>
       config.mcp_servers?.find(({ name }) => name === "werft")?.platform;
     expect([werftOf(attached), werftOf(ordinary)]).toEqual([true, true]);
+  });
+
+  test("[보안] in auto the engine judges every GitHub tool of a session that may write to a repository not confirmed private", async () => {
+    const { connection } = testSpecSource();
+    const trustOf = async (
+      model: string,
+      answer: GitHubGate["privateRepositories"],
+    ) => {
+      const { runtime_config: config } = await claimWith(
+        { platform_tool_trust: true },
+        {
+          spec: testSpecSource({
+            model,
+            connection: { ...connection, kind: "litellm" },
+          }),
+        },
+        answer,
+      );
+      return [
+        config.permission_mode,
+        config.mcp_servers?.[0]?.trusted !== undefined,
+      ];
+    };
+    const names = ["github.com/acme/app"];
+    const claude = "claude-sonnet-5";
+    expect(await trustOf(claude, async () => ({ names, every: true }))).toEqual(
+      ["auto", true],
+    );
+    expect(
+      await trustOf(claude, async () => ({ names, every: false })),
+    ).toEqual(["auto", false]);
+    // Outside auto a person would be asked about each of them instead.
+    expect(
+      await trustOf("another-model", () => {
+        throw new Error("GitHub is not asked");
+      }),
+    ).toEqual(["default", true]);
   });
 
   test("a worker without the capability gets a claim with neither key, and its old strict schema parses it", async () => {

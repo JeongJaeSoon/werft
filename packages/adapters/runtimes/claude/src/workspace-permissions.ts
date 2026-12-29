@@ -1,9 +1,14 @@
 import {
-  heldEnvWords,
   refusedReadNames,
   WORKSPACE_POLICY,
   workspaceAskGroups,
 } from "@werft-ai/runtime-core";
+import {
+  ENV_WORDS,
+  OTHER_ENV_ENDS,
+  SECRET_NAME_REFUSALS,
+  secretNameAsks,
+} from "./secret-name-rules.ts";
 import { tryRealpath } from "./working-folder.ts";
 
 /**
@@ -18,8 +23,7 @@ import { tryRealpath } from "./working-folder.ts";
  * refused at the rule stage in every mode, before any prompt, `canUseTool` or
  * auto classifier. An `ask` goes to a person even in auto. The rest of the
  * policy's shell list is judged: outside auto it is an `ask`; in auto it gets
- * no rule and the allow of its program is left out, so the classifier decides
- * it. File writes have no such switch (an Edit rule cannot hand a path to the
+ * no rule and no program has an allow, so the classifier decides it. File writes have no such switch (an Edit rule cannot hand a path to the
  * classifier without dropping the workspace allow, which would also let a
  * shell redirect run unjudged), so every edit path the policy keeps stays an
  * `ask` or a `deny`; in auto a sample of the secret env file is taken out of
@@ -96,255 +100,7 @@ function judgedShellPatterns(): string[] {
   ];
 }
 
-// A program kept allowed in auto with a judged shape would run that shape
-// unjudged. This catches a judged pattern that names the program first; one
-// that starts with a wildcard or a prefix the engine strips is not caught.
-for (const program of policy.autoShellAllow) {
-  if (!allowedPrograms.includes(program)) {
-    throw new Error(`workspace policy allows ${program} in auto only`);
-  }
-  const judged = judgedShellPatterns().filter(
-    (pattern) => pattern === program || pattern.startsWith(`${program} `),
-  );
-  if (judged.length > 0) {
-    throw new Error(`workspace policy judges ${judged} of ${program}`);
-  }
-}
-
-/**
- * A secret read or copied by a name: `.env` and the known names, each exactly,
- * so that `.env.local.example` stays a sample. A name ends the line or is
- * followed by a blank: the engine unquotes words and reads a tab as a blank.
- */
-const ENV_NAME = `${refused.envFile}*`;
-const NAME_ENDS = [" "];
-const ENV_REFUSED = [refused.envFile, ...refused.envSecretNames].flatMap(
-  (name) => [name, ...NAME_ENDS.map((end) => `${name}${end}*`)],
-);
-
 const envFiles = policy.autoEnvFiles;
-const { openers, readers } = policy.secretRead;
-/** A line up to the name it opens or copies, where every operand is a file. */
-const FILE_LINES = [...openers, ...policy.fs.askWhenSecretNamed].map(
-  (command) => `${command} *`,
-);
-/** The same where an operand may be a text, a script or a message. */
-const TEXT_LINES = [
-  ...readers
-    .filter((command) => !openers.includes(command))
-    .map((command) => `${command} *`),
-  "git *",
-];
-/** Where a file and no code starts in those: `process.env.CI` asks nobody. */
-const FILES_IN_TEXT_LINES = TEXT_LINES.flatMap((line) =>
-  [" ", "/", ...(line === "git *" ? [":"] : [])].map(
-    (start) => `${line}${start}`,
-  ),
-);
-/** A name that ends in a word, joined to the rest. */
-const joinedEnds = (word: string) =>
-  envFiles.joiners.map((joiner) => `${refused.envFile}*${joiner}${word}`);
-const capitalized = (word: string) =>
-  `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
-/** The words of `autoEnvFiles.ends`, and its ends that are no word (`~`). */
-const OTHER_WORDS = envFiles.ends
-  .filter((end) => end.startsWith("."))
-  .map((end) => end.slice(1));
-const OTHER_ENDS = envFiles.ends
-  .filter((end) => !end.startsWith("."))
-  .map((end) => `${refused.envFile}*${end}`);
-
-/**
- * What auto asks of a name written out: one rule for a line and a name, not
- * one for each way a name may start, so that all the rules together stay
- * within `RULES_SIZE`. A shell rule minds case, so capitals are spelled out.
- */
-const ENV_NAME_ASKS_IN_AUTO = (() => {
-  const under = (lines: string[], names: string[]) =>
-    names.flatMap((name) => lines.map((line) => `${line}${name}`));
-  const ended = (names: string[]) =>
-    names.flatMap((name) => [
-      name,
-      ...NAME_ENDS.map((after) => `${name}${after}*`),
-    ]);
-  const inCapitals = (word: string) =>
-    `${refused.envFile}.*${word.toUpperCase()}`;
-  return [
-    ...under(
-      [...FILE_LINES, ...TEXT_LINES],
-      [
-        ...envFiles.starts.map((start) => `${start}*`),
-        ...ended([
-          ...heldEnvWords().flatMap((word) => [
-            ...joinedEnds(word),
-            ...joinedEnds(capitalized(word)),
-            inCapitals(word),
-          ]),
-          ...OTHER_WORDS.map((word) => `${refused.envFile}*.${word}`),
-          ...OTHER_ENDS,
-        ]),
-      ],
-    ),
-    ...under(
-      [...FILE_LINES, ...FILES_IN_TEXT_LINES],
-      ended(
-        OTHER_WORDS.flatMap((word) => [
-          ...joinedEnds(word).slice(1),
-          `${refused.envFile}.*${capitalized(word)}`,
-          inCapitals(word),
-        ]),
-      ),
-    ),
-  ];
-})();
-
-const GIT_READ = new RegExp(
-  `^git \\*(?:${policy.secretRead.gitReaders.join("|")})\\*+`,
-);
-
-/** A name written onto an option (`-nf.env`). */
-const ON_AN_OPTION = /-\w*f$/;
-const QUOTED = /["']/;
-
-const FIRST_OR_LATER_OPERAND = new RegExp(
-  `^(${readers.join("|")}) (?:\\* )?(?=[.\\w\\\\])`,
-);
-/** `cat <name>` and `cat <file> <name>` as one rule. */
-const anyOperand = (pattern: string) =>
-  pattern.replace(FIRST_OR_LATER_OPERAND, "$1* ");
-
-/**
- * The same refusals in fewer rules. The engine unquotes a word before it
- * matches, but not in a line the shell completes, so only an env name, which
- * asks there, has no rule between quotes. A line of files is refused wherever
- * the env name stands in it, so a longer name that ends as one
- * (`web.env.prod`) is too. A name written onto an option is refused by the
- * option's letters: an env name whatever the command, any other by the last.
- */
-function fewerRefusals(patterns: string[]): string[] {
-  const opened = new RegExp(`^(${openers.join("|")}) `);
-  return patterns
-    .filter((pattern) => !(QUOTED.test(pattern) && pattern.endsWith(ENV_NAME)))
-    .map((pattern) => {
-      if (!pattern.endsWith(ENV_NAME)) {
-        return anyOperand(pattern.replace(/\*-\w?f(?=\.|\w)/, "*f"));
-      }
-      const command = opened.exec(pattern)?.[1];
-      if (command !== undefined) return `${command} *${ENV_NAME}`;
-      return anyOperand(pattern)
-        .replace(/^git \*cat-file\*.*$/, `git *cat-file*${ENV_NAME}`)
-        .replace(/^.*\*(?=-\wf\.)/, "*");
-    });
-}
-
-/** `git show HEAD:web.env.prod`: a file at a commit. */
-const FILE_AT_A_COMMIT = `git *show HEAD:*${ENV_NAME}`;
-
-/**
- * The other secrets where the shell completes the name: right after what it
- * completes, or around and after a file's extension. A letter after `$X`
- * belongs to the variable, so only a name that starts with none follows it.
- * A search for `\.key$` is none.
- */
-const COMPLETED_NAMES = [
-  ...refusedReadNames()
-    .filter((name) => !name.startsWith(refused.envFile) && /^[^*]/.test(name))
-    .flatMap((name) => [
-      `*{${name}`,
-      `*{*,${name}`,
-      `*}${name}`,
-      /^\w/.test(name) ? `*)${name}` : `*$*${name}`,
-      `*\`${name}`,
-      `*\\*${name}`,
-    ]),
-  ...policy.secretRead.extensions.flatMap((extension) => [
-    `*${extension}\\**`,
-    `*${extension}{*`,
-    `*${extension}\${*`,
-    `*${extension}$(*`,
-    `*{*${extension},*`,
-    `*{*,*${extension}}*`,
-    `*$(*${extension})*`,
-    `*\`*${extension}\`*`,
-  ]),
-];
-const COMPLETED_REFUSALS = [...readers, "git"].flatMap((command) =>
-  COMPLETED_NAMES.map((name) => `${command} ${name}`),
-);
-
-/**
- * Where a line's env name starts after what the shell completes, in a line
- * whose operand may be a text (`{ ...process.env }` is none).
- */
-const COMPLETED_ENV_ASKS = [
-  ...openers.map((command) => `${command} *`),
-  ...TEXT_LINES,
-].flatMap((line) =>
-  ["{", ",", " \\*", "/\\*", "=\\*"].map((start) =>
-    anyOperand(`${line}${start}${ENV_NAME}`),
-  ),
-);
-
-/**
- * A pattern that asks outside auto, kept in auto for the lines the shell
- * completes: with an expansion where any of its stars stands, so whether it
- * comes before the name or after. The git readers share one rule, and a name
- * on an option, which no sample is, asks as it stands.
- */
-function expansionAsks(pattern: string): string[] {
-  const shared = anyOperand(pattern).replace(GIT_READ, "git *");
-  if (ON_AN_OPTION.test(shared.slice(0, -ENV_NAME.length))) return [shared];
-  const command = shared.split(" ")[0] as string;
-  const parts = (
-    openers.includes(command) ? `${command} *${ENV_NAME}` : shared
-  ).split("*");
-  return parts
-    .slice(1)
-    .flatMap((_, i) =>
-      envFiles.expansions.map(
-        (mark) =>
-          `${parts.slice(0, i + 1).join("*")}*${mark}*${parts.slice(i + 1).join("*")}`,
-      ),
-    );
-}
-
-/**
- * A pattern on a secret's name: refused, except that a name that only starts
- * with `envFile` (a sample such as `.env.example`) still asks, since the
- * shell rule syntax cannot leave the samples out of a refusal. In auto a line
- * written out asks by its name's last word, so that a sample does not; one
- * the shell completes asks as outside auto.
- */
-function splitSecretNamed(
-  patterns: string[],
-  deny: string[],
-  ask: string[],
-  auto: boolean,
-): void {
-  const named = (pattern: string) => pattern.endsWith(ENV_NAME);
-  const refusals = [
-    ...new Set([
-      ...fewerRefusals(patterns),
-      ...COMPLETED_REFUSALS,
-      FILE_AT_A_COMMIT,
-    ]),
-  ];
-  deny.push(
-    ...refusals.filter((pattern) => !named(pattern)),
-    ...refusals
-      .filter(named)
-      .flatMap((pattern) =>
-        ENV_REFUSED.map((name) => pattern.replace(ENV_NAME, name)),
-      ),
-  );
-  const asked = patterns.filter(named);
-  ask.push(
-    ...(auto
-      ? new Set([...ENV_NAME_ASKS_IN_AUTO, ...asked.flatMap(expansionAsks)])
-      : asked),
-    ...COMPLETED_ENV_ASKS,
-  );
-}
 
 /**
  * `ENV_EDIT_PATH` as auto asks it. A `!` rule takes the samples out of the
@@ -363,12 +119,14 @@ const ENV_EDIT_ASKS_IN_AUTO = [
  * The names a shell line asks for, from the same lists, and the longer names
  * that end as one.
  */
+// A hyphen between two others would be a range.
+const ANY_JOINER = `[${envFiles.joiners.filter((joiner) => joiner !== "-").join("")}-]`;
 const ASKED_FILE_NAMES = [
   ...envFiles.starts.map((start) => `${start.replace("/", "/*")}*`),
   ...[
-    ...[...heldEnvWords(), ...OTHER_WORDS].flatMap(joinedEnds),
-    ...OTHER_ENDS,
-  ].map((name) => `*${name}`),
+    ...ENV_WORDS.map((word) => `${ANY_JOINER}${word}`),
+    ...OTHER_ENV_ENDS,
+  ].map((end) => `*${refused.envFile}*${end}`),
 ];
 
 /**
@@ -401,23 +159,45 @@ function secretFileRefusals(): string[] {
 }
 
 /**
- * What the ask and deny rules together may take of the request that carries
- * them in auto. A session whose rules take more runs no tool, so that none
- * runs without them. Raising it is no way to fit another name.
+ * What the ask and deny rules, and what always goes beside them, may take of
+ * the request that carries them in auto. A session whose rules take more runs
+ * no tool, so that none runs without them. Raising it is no way to fit another
+ * name.
  */
-export const RULES_SIZE = 700_000;
+export const RULES_SIZE = 252_000;
 
 /** What the engine writes around one rule there and beside them all, rounded up. */
 const AROUND_A_RULE = 36;
-const BESIDE_THE_RULES = 8_000;
+const AROUND_A_SHELL_REFUSAL = 30;
+const BESIDE_THE_RULES = 14_000;
+/** A file rule is written a second time, as a root and a pattern. */
+const AROUND_A_PATTERN = 25;
 
 /** The size of the rules as the engine sends them, never less than it. */
 export function rulesSize(rules: { ask: string[]; deny: string[] }): number {
-  return [...rules.ask, ...rules.deny].reduce(
-    (size, rule) => size + JSON.stringify(rule).length + 1 + AROUND_A_RULE,
-    BESIDE_THE_RULES,
+  const sizeOf = (list: string[], aroundShellRule: number) =>
+    list.reduce(
+      (size, rule) =>
+        size +
+        JSON.stringify(rule).length +
+        1 +
+        (isShellRule(rule)
+          ? aroundShellRule
+          : AROUND_A_RULE + rule.length + AROUND_A_PATTERN),
+      0,
+    );
+  return (
+    BESIDE_THE_RULES +
+    sizeOf(rules.ask, AROUND_A_RULE) +
+    sizeOf(rules.deny, AROUND_A_SHELL_REFUSAL)
   );
 }
+
+/**
+ * Auto's shell refusals go to the engine as `disallowedTools`: the judge is
+ * sent where each rule came from, and that origin is the shorter one.
+ */
+export const isShellRule = (rule: string) => rule.startsWith("Bash(");
 
 const REFUSED_BY_RULE =
   /denied by your permission settings|covered by a Read deny rule|^Permission to use Bash .*has been denied\.$/s;
@@ -442,7 +222,7 @@ const REFUSED_FILE_NAMES = (() => {
         .map((glob) =>
           glob
             .split("*")
-            .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+            .map((part) => part.replace(/[.+?^${}()|\\]/g, "\\$&"))
             .join("[^/]*"),
         )
         .join("|")})$`,
@@ -548,27 +328,21 @@ function addBashRules(
   deny: string[],
   auto: boolean,
 ): void {
-  for (const command of auto ? policy.autoShellAllow : allowedPrograms) {
-    allow.push(`Bash(${command})`, `Bash(${command} *)`);
+  if (!auto) {
+    for (const command of allowedPrograms) {
+      allow.push(`Bash(${command})`, `Bash(${command} *)`);
+    }
   }
   const groups = workspaceAskGroups();
-  const bashDeny: string[] = [];
-  const bashAsk: string[] = [];
-  bashDeny.push(
-    ...groups.gitShapes.filter((shape) => refused.gitShapes.includes(shape)),
-  );
-  splitSecretNamed(
-    [
-      ...groups.gitSecretNamed,
-      ...groups.fsSecretNamed,
-      ...groups.secretReads,
-      ...groups.gitSecretReads,
-    ],
-    bashDeny,
-    bashAsk,
-    auto,
-  );
+  const wide = [
+    ...groups.gitSecretNamed,
+    ...groups.fsSecretNamed,
+    ...groups.secretReads,
+    ...groups.gitSecretReads,
+  ].filter((pattern) => pattern.endsWith(`${refused.envFile}*`));
+  const bashAsk = secretNameAsks(wide, auto);
   if (!auto) bashAsk.push(...judgedShellPatterns());
+  const bashDeny = [...refused.gitShapes, ...SECRET_NAME_REFUSALS];
   if (WRAPPED_SHELLS === "refused") bashDeny.push(...policy.shellWrappers);
   deny.push(...bashDeny.map((pattern) => `Bash(${pattern})`));
   ask.push(...bashAsk.map((pattern) => `Bash(${pattern})`));

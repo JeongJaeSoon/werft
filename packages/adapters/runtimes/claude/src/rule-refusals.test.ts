@@ -74,6 +74,19 @@ describe("what a refused command is told", () => {
     expect(told("cat .env.local").note).toBeUndefined();
   });
 
+  test("a file whose name only holds a secret file's is left to the file reading tool, but for a line that could name another", () => {
+    const READ_IT = /file reading tool, which goes by the file's own name/;
+    expect(told("cat src/valid_rsa.ts").note).toMatch(READ_IT);
+    for (const command of [
+      "cat src/*valid_rsa.ts",
+      "cat src/valid_rsa.ts $FILE",
+      "cp src/valid_rsa.ts x",
+    ]) {
+      expect(told(command).note).toMatch(/could come to name/);
+    }
+    expect(told("cat id_rsa").note).toBeUndefined();
+  });
+
   test("nothing of the command goes into it", () => {
     const value = crypto.randomUUID();
     for (const command of [
