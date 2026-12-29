@@ -868,6 +868,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       extra = 0,
       // What the claim's fetch could not take.
       failed: string[] = [],
+      // What the restore put in place itself.
+      placed?: string[],
     ) {
       const more = Array.from({ length: extra }, (_, index) => ({
         ...docs,
@@ -915,7 +917,15 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         })();
       };
       const worker = new WorkerHost({
-        checkpoints: unwiredCheckpoints,
+        checkpoints: {
+          ...unwiredCheckpoints,
+          ...(placed && {
+            restorePlan: async () => ({
+              mode: "new" as const,
+              placedRepositories: placed,
+            }),
+          }),
+        },
         execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
         gateway,
         logger: {
@@ -940,7 +950,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         timeouts: { ...timeouts, heartbeatIntervalMs: 2 },
         workspace: {
           ...noWorkspace,
-          attachRepositories: async () => {
+          attachRepositories: async (input) => {
+            if (input.placed) steps.push({ placed: input.placed });
             const took = new Map([
               ["docs", fetchedAt],
               ["wiki", wiki.commit],
@@ -967,6 +978,32 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
       expect(steps).toEqual([
         { pins: [{ repository_id: "docs", commit: fetchedAt }] },
+        "started",
+      ]);
+    });
+
+    test("reports one the restore placed though it was pinned, and leaves it where it is whatever pin is kept", async () => {
+      const { steps, worker } = pinning(
+        async () => ({
+          pins: [
+            { repository_id: "docs", commit: fetchedAt },
+            { repository_id: "wiki", commit: "c".repeat(40) },
+          ],
+        }),
+        false,
+        0,
+        [],
+        ["wiki"],
+      );
+      await worker.runLoop();
+      expect(steps).toEqual([
+        { placed: ["wiki"] },
+        {
+          pins: [
+            { repository_id: "docs", commit: fetchedAt },
+            { repository_id: "wiki", commit: wiki.commit },
+          ],
+        },
         "started",
       ]);
     });

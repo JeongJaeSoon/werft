@@ -419,6 +419,12 @@ export async function openFork(
   sessionId: string,
 ): Promise<void> {
   const { copied } = fork;
+  const ofSource = (
+    column:
+      | typeof checkpoints.remoteBaseCommit
+      | typeof checkpoints.remoteBaseAttached,
+  ) =>
+    sql`(SELECT ${column} FROM ${checkpoints} WHERE ${checkpoints.sessionId} = ${fork.sourceSessionId} AND ${checkpoints.revision} = ${fork.sourceRevision})`;
   const { takenOutputs, ...settled } = copied;
   await tx.insert(checkpoints).values({
     sessionId,
@@ -437,7 +443,8 @@ export async function openFork(
     outputsDigest: copied.outputsDigest,
     changedOutputs: takenOutputs ?? null,
     // The copied manifest keeps the source's remote base, so its row does.
-    remoteBaseCommit: sql`(SELECT ${checkpoints.remoteBaseCommit} FROM ${checkpoints} WHERE ${checkpoints.sessionId} = ${fork.sourceSessionId} AND ${checkpoints.revision} = ${fork.sourceRevision})`,
+    remoteBaseCommit: ofSource(checkpoints.remoteBaseCommit),
+    remoteBaseAttached: ofSource(checkpoints.remoteBaseAttached),
   });
   for (
     let start = 0;
