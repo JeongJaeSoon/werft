@@ -112,7 +112,7 @@ export function createWaitPress(
             // one can turn it off, judges who opens it.
             result === "refused"
             ? new URL(
-                `/agents/${agentId}?tab=conversations#watch`,
+                `/agents/${agentId}?tab=routines#watching`,
                 deps.connectUrl,
               ).toString()
             : undefined,

@@ -57,7 +57,7 @@ export const inboxKo = {
   "inbox.setup.inviteTitle":
     "에이전트 ‘{agent}’의 Slack 앱을 채널에 초대해 주세요",
   "inbox.setup.role": "내 역할 에이전트 관리자",
-  "inbox.setup.open": "Slack 탭에서 설정하기",
+  "inbox.setup.open": "Slack 화면에서 설정하기",
   "inbox.setup.openTeam": "담당 팀 화면에서 설정하기",
   "inbox.setup.team": "담당 팀",
   "inbox.setup.about": "이 할 일의 내용",
@@ -67,7 +67,7 @@ export const inboxKo = {
   "inbox.setup.state": "지금 상태",
   "inbox.docker.title":
     "에이전트 ‘{agent}’의 저장소가 Docker를 요청했습니다: {repository}",
-  "inbox.docker.detail": `{repository} 저장소의 .werft/config.yaml이 Docker를 요청했습니다. ${DOCKER_ON_NOT_YET.ko} 막으려면 에이전트 설정에서 Docker를 막아 주세요. 모든 저장소에 적용됩니다. ‘저장소 설정을 따름’을 고르면, Docker를 제공하는 설치에서 저장소 파일이 Docker를 켠 세션은 전용 VM에서 뜨고, 그 세션의 도구는 세션 자격을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.`,
+  "inbox.docker.detail": `{repository} 저장소의 .werft/config.yaml이 Docker를 요청했습니다. ${DOCKER_ON_NOT_YET.ko} 막으려면 에이전트의 격리와 Docker에서 Docker를 막아 주세요. 모든 저장소에 적용됩니다. ‘저장소 설정을 따름’을 고르면, Docker를 제공하는 설치에서 저장소 파일이 Docker를 켠 세션은 전용 VM에서 뜨고, 그 세션의 도구는 세션 자격을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.`,
   "inbox.docker.open": "설정 열기",
   "inbox.list": "답할 요청",
   "inbox.nothing": "받은 것이 없습니다.",
@@ -143,7 +143,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.title": "Agent '{agent}' needs Slack setup",
   "inbox.setup.inviteTitle": "Invite agent '{agent}' Slack app to its channel",
   "inbox.setup.role": "My role: agent manager",
-  "inbox.setup.open": "Set up in the Slack tab",
+  "inbox.setup.open": "Set up on the Slack page",
   "inbox.setup.openTeam": "Set up on the managing team page",
   "inbox.setup.team": "Managing team",
   "inbox.setup.about": "About this to-do",
@@ -153,7 +153,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.state": "Status now",
   "inbox.docker.title":
     "A repository of agent '{agent}' asks for Docker: {repository}",
-  "inbox.docker.detail": `.werft/config.yaml in {repository} asks for Docker. ${DOCKER_ON_NOT_YET.en} To refuse it, block Docker in the agent's settings. The block applies to every repository. With "Follow repository settings", on an installation that provides Docker, a session whose repository file turns Docker on starts in a dedicated VM, and its tools can read its session credentials. Real keys and the real values of secrets stay outside the session.`,
+  "inbox.docker.detail": `.werft/config.yaml in {repository} asks for Docker. ${DOCKER_ON_NOT_YET.en} To refuse it, block Docker under the agent's Isolation and Docker. The block applies to every repository. With "Follow repository settings", on an installation that provides Docker, a session whose repository file turns Docker on starts in a dedicated VM, and its tools can read its session credentials. Real keys and the real values of secrets stay outside the session.`,
   "inbox.docker.open": "Open settings",
   "inbox.list": "Requests to answer",
   "inbox.nothing": "Nothing received.",
@@ -231,7 +231,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.inviteTitle":
     "エージェント「{agent}」のSlackアプリをチャンネルに招待してください",
   "inbox.setup.role": "自分の役割 エージェント管理者",
-  "inbox.setup.open": "Slackタブで設定する",
+  "inbox.setup.open": "Slack画面で設定する",
   "inbox.setup.openTeam": "担当チームの画面で設定する",
   "inbox.setup.team": "担当チーム",
   "inbox.setup.about": "このやることの内容",
@@ -241,7 +241,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.state": "現在の状態",
   "inbox.docker.title":
     "エージェント「{agent}」のリポジトリが Docker を求めています: {repository}",
-  "inbox.docker.detail": `{repository} の .werft/config.yaml が Docker を求めています。${DOCKER_ON_NOT_YET.ja}止めるにはエージェント設定で Docker を禁止してください。すべてのリポジトリに適用されます。「リポジトリの設定に従う」を選ぶと、Docker を提供する環境では、リポジトリのファイルが Docker を有効にしたセッションは専用 VM で起動し、そのセッションのツールはセッションの認証情報を読めます。本物のキーと秘密の本当の値はセッションの外にあります。`,
+  "inbox.docker.detail": `{repository} の .werft/config.yaml が Docker を求めています。${DOCKER_ON_NOT_YET.ja}止めるにはエージェントの「分離と Docker」で Docker を禁止してください。すべてのリポジトリに適用されます。「リポジトリの設定に従う」を選ぶと、Docker を提供する環境では、リポジトリのファイルが Docker を有効にしたセッションは専用 VM で起動し、そのセッションのツールはセッションの認証情報を読めます。本物のキーと秘密の本当の値はセッションの外にあります。`,
   "inbox.docker.open": "設定を開く",
   "inbox.list": "回答する依頼",
   "inbox.nothing": "受信したものはありません。",

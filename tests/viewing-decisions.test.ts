@@ -176,6 +176,12 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/agents/{id}/egress-requests": [
     [`${DB}/sessions/egress-access-reads.ts`, "sessionVisibleTo("],
   ],
+  "/v1/workspace/egress-log": [
+    [`${DB}/sessions/egress-log-reads.ts`, "sessionShownTo("],
+  ],
+  "/v1/agents/{id}/egress-log": [
+    [`${DB}/sessions/egress-log-reads.ts`, "sessionShownTo("],
+  ],
   "/v1/agents/{id}/emergency-stop":
     "agent.emergency_stop: totals only, of every session the stop would reach",
   "/v1/achievement-rules": "the title is the achievement's: no session named",

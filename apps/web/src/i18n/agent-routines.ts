@@ -285,7 +285,7 @@ export const agentRoutinesKo = {
   "agent.routines.form.channel": "채널",
   "agent.routines.form.channelPick": "채널을 고르세요",
   "agent.routines.form.noChannels":
-    "이 에이전트에 연결된 Slack 채널이 없습니다. Slack 탭에서 채널을 연결하세요.",
+    "이 에이전트에 연결된 Slack 채널이 없습니다. Slack 화면에서 채널을 연결하세요.",
   "agent.routines.form.tokenMax": "한 회차 최대 토큰",
   "agent.routines.form.tokenMaxHint":
     "비워 두면 정하지 않습니다. 넣으면 회차가 이 수를 넘겼을 때 하던 턴을 마치고 멈추고, 스레드에 한 줄 남기면 이어 갑니다.",
@@ -599,7 +599,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.channel": "Channel",
   "agent.routines.form.channelPick": "Choose a channel",
   "agent.routines.form.noChannels":
-    "This agent has no Slack channel connected. Connect one in the Slack tab.",
+    "This agent has no Slack channel connected. Connect one on the Slack page.",
   "agent.routines.form.tokenMax": "Max tokens per run",
   "agent.routines.form.tokenMaxHint":
     "Leave it empty to set none. When a run goes past it, the run finishes its turn and pauses; a line in the thread carries it on.",
@@ -910,7 +910,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.channel": "チャンネル",
   "agent.routines.form.channelPick": "チャンネルを選択",
   "agent.routines.form.noChannels":
-    "このエージェントに接続された Slack チャンネルがありません。Slack タブでチャンネルを接続してください。",
+    "このエージェントに接続された Slack チャンネルがありません。Slack 画面でチャンネルを接続してください。",
   "agent.routines.form.tokenMax": "1回あたりの最大トークン",
   "agent.routines.form.tokenMaxHint":
     "空欄なら設定しません。入れると、回がこの数を超えたとき実行中のターンを終えて止まり、スレッドに一言書くと続きます。",

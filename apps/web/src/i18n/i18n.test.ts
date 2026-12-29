@@ -19,6 +19,7 @@ import {
 } from "@werft-ai/react/components";
 import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
 import { OLD_MENU_NAMES } from "../test-support/old-menu-names.ts";
+import { accessLogEn, accessLogJa, accessLogKo } from "./access-log.ts";
 import {
   achievementRulesEn,
   achievementRulesJa,
@@ -66,6 +67,7 @@ import {
 } from "./agent-isolation.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
+import { agentMenuEn, agentMenuJa, agentMenuKo } from "./agent-menu.ts";
 import { agentNewEn, agentNewJa, agentNewKo } from "./agent-new.ts";
 import {
   agentOverviewEn,
@@ -1005,6 +1007,8 @@ describe("i18n", () => {
         agentProposalsKo,
         agentRoutinesKo,
         agentMemoryKo,
+        agentMenuKo,
+        accessLogKo,
         memoryAccessKo,
         usageKo,
         usingAgentsKo,
@@ -1096,6 +1100,8 @@ describe("i18n", () => {
         agentProposalsJa,
         agentRoutinesJa,
         agentMemoryJa,
+        agentMenuJa,
+        accessLogJa,
         memoryAccessJa,
         usageJa,
         usingAgentsJa,
@@ -1187,6 +1193,8 @@ describe("i18n", () => {
         agentProposalsEn,
         agentRoutinesEn,
         agentMemoryEn,
+        agentMenuEn,
+        accessLogEn,
         memoryAccessEn,
         usageEn,
         usingAgentsEn,

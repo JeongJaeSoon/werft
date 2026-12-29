@@ -10,10 +10,13 @@ import { SECTIONS } from "../workspace-settings.tsx";
 export function SectionNavLayout({
   label,
   groups,
+  quiet,
   children,
 }: {
   readonly label: string;
   readonly groups: readonly SideNavSectionGroup[];
+  /** On an agent's page: the sidebar already marks a row of its menu. */
+  readonly quiet?: boolean;
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -22,6 +25,7 @@ export function SectionNavLayout({
       aria-label={label}
       closeLabel={t("common.close")}
       groups={groups}
+      quiet={quiet}
     >
       <div className={SECTIONS}>{children}</div>
     </SideNavSections>

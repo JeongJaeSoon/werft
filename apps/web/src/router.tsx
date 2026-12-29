@@ -812,7 +812,7 @@ const agent = createRoute({
   path: "/agents/$id",
   validateSearch: (search: Record<string, unknown>): AgentSearch =>
     agentSearch(search),
-  // `location.search` is the address as written; validation drops old tabs.
+  // `location.search` is the address as written; validation drops old pages.
   beforeLoad: ({ location, params, search }) => {
     const moved = movedTab(
       (location.search as { tab?: unknown }).tab,
@@ -823,7 +823,7 @@ const agent = createRoute({
         to: "/agents/$id",
         params,
         search: { ...search, tab: moved.tab },
-        hash: moved.section,
+        ...(moved.section ? { hash: moved.section } : {}),
       });
   },
   component: AgentDetailScreen,

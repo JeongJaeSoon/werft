@@ -2174,7 +2174,7 @@ const app = createApiApp({
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
       logger,
     });
-    workerReportRoutes({ db, authorization })(router);
+    workerReportRoutes({ db, authorization, objectStoreUrl })(router);
     sessionCleanupRoutes({ db, authorization })(router);
     packageSecurity.screenRoutes(router, authorization, sessions);
     conversationConsole.register(router);

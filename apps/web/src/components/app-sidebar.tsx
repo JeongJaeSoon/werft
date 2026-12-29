@@ -81,6 +81,7 @@ import {
 import { useOverviewReader } from "../routes/home-overview.ts";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
 import { MyAvatar } from "./agent-avatar.tsx";
+import { AgentNavList, useMenuAgent } from "./agent-menu.tsx";
 import { useOwnerlessAttention } from "./agent-ownerless.tsx";
 import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
@@ -540,7 +541,13 @@ export function AppSidebar({
   // those who have any: the few a member may open by address leave the rows.
   const settings = useWorkspaceSettingsNavGroups();
   const inSettings = isSettingsPath(pathname) && settings.length > 0;
-  const back = admin.items[0];
+  // An agent's pages list each other the same way.
+  const agent = useMenuAgent();
+  const back = agent
+    ? ({ to: "/agents", label: "shell.backToAgents" } as const)
+    : inSettings && admin.items[0]
+      ? ({ to: admin.items[0].to, label: "shell.backToAdmin" } as const)
+      : null;
   const appName = t("common.appName");
   const workspace = me?.workspace?.name;
   return (
@@ -594,7 +601,9 @@ export function AppSidebar({
           </AppNavSwitchItem>
         </AppNavSwitch>
         <MenuSearch groups={groups} onNavigate={onNavigate} />
-        {inSettings ? (
+        {agent ? (
+          <AgentNavList agent={agent} onNavigate={onNavigate} />
+        ) : inSettings ? (
           <AppNavList aria-label={t("nav.label")}>
             <AppNavTitle>{t("nav.workspaceSettings")}</AppNavTitle>
             {settings.map((group) => (
@@ -617,9 +626,9 @@ export function AppSidebar({
         {/* Below md the account menu takes the foot's width, the screen's
             less the gutters. */}
         <AppNavFoot className="max-md:relative">
-          {/* Out of the settings, just above the person: the top stays the
+          {/* Out of the settings or the agent, just above the person: the top stays the
               head every side has. */}
-          {inSettings && back ? (
+          {back ? (
             <AppNavItem
               variant="back"
               icon={<ArrowLeft aria-hidden="true" />}
@@ -630,7 +639,7 @@ export function AppSidebar({
                 activeOptions={{ exact: true }}
                 onClick={onNavigate}
               >
-                {t("shell.backToAdmin")}
+                {t(back.label)}
               </Link>
             </AppNavItem>
           ) : null}

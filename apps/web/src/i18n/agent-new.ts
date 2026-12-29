@@ -68,12 +68,12 @@ export const agentNewKo = {
   "agents.summary.next.channels":
     "Slack을 연결하면 채널에서 이 에이전트를 부릅니다. 나중에 에이전트 화면에서 해도 됩니다.",
   "agent.created":
-    "에이전트를 만들었습니다. 세션에서 쓰려면 상세 설정에서 모델 연결과 모델을 골라 저장하세요. 저장하면 첫 설정이 만들어집니다.",
+    "에이전트를 만들었습니다. 세션에서 쓰려면 모델과 지침에서 모델 연결과 모델을 골라 저장하세요. 저장하면 첫 설정이 만들어집니다.",
   "agents.flow.team": "담당 팀",
   "agents.flow.teamHint":
     "이 팀의 팀 관리자가 에이전트를 관리합니다. 활성 팀 관리자가 없는 팀은 고를 수 없습니다.",
   "agents.flow.teamRequired": "담당 팀을 고르세요.",
-  "agents.flow.teamLocked": "만든 뒤에는 권한 탭에서 바꿉니다.",
+  "agents.flow.teamLocked": "만든 뒤에는 사람과 권한에서 바꿉니다.",
   "agents.flow.noTeam":
     "속한 팀이 없어 에이전트를 만들 수 없습니다. 오너나 팀 관리자에게 팀에 넣어 달라고 요청하세요.",
   "agents.flow.noTeamAdmin":
@@ -155,12 +155,12 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.summary.next.channels":
     "Connect Slack to call this agent from a channel. You can also do it later on the agent's page.",
   "agent.created":
-    "Agent created. To use it in sessions, choose a model connection and model in Settings and save. Saving makes the first settings.",
+    "Agent created. To use it in sessions, choose a model connection and model under Model and instructions and save. Saving makes the first settings.",
   "agents.flow.team": "Responsible team",
   "agents.flow.teamHint":
     "This team's managers manage the agent. A team with no active team manager can't be picked.",
   "agents.flow.teamRequired": "Pick a responsible team.",
-  "agents.flow.teamLocked": "Once made, change it on the Access tab.",
+  "agents.flow.teamLocked": "Once made, change it under People and access.",
   "agents.flow.noTeam":
     "You are in no team, so you cannot make an agent. Ask an owner or a team manager to add you to a team.",
   "agents.flow.noTeamAdmin":
@@ -240,12 +240,12 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.summary.next.channels":
     "Slack を接続するとチャンネルからこのエージェントを呼べます。あとでエージェント画面から接続してもかまいません。",
   "agent.created":
-    "エージェントを作成しました。セッションで使うには、「詳細設定」でモデル接続とモデルを選んで保存してください。保存すると最初の設定が作成されます。",
+    "エージェントを作成しました。セッションで使うには、「モデルと指示」でモデル接続とモデルを選んで保存してください。保存すると最初の設定が作成されます。",
   "agents.flow.team": "担当チーム",
   "agents.flow.teamHint":
     "このチームのチーム管理者がエージェントを管理します。有効なチーム管理者がいないチームは選べません。",
   "agents.flow.teamRequired": "担当チームを選んでください。",
-  "agents.flow.teamLocked": "作成後は権限タブで変更します。",
+  "agents.flow.teamLocked": "作成後は「人と権限」で変更します。",
   "agents.flow.noTeam":
     "所属するチームがないため、エージェントを作成できません。オーナーかチーム管理者にチームへの追加を依頼してください。",
   "agents.flow.noTeamAdmin":

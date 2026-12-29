@@ -41,6 +41,7 @@ import type {
   EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
+  EgressLogReadService,
   EndingNoticeService,
   ExecutionRevocationAdminService,
   GitHubAppService,
@@ -179,6 +180,7 @@ import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
+import { registerEgressLogRoutes } from "./routes/sessions/egress-log.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
 import { registerMessageFileRoutes } from "./routes/sessions/files.ts";
@@ -311,6 +313,7 @@ function apiApp() {
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerEgressAccessRoutes(router, {} as EgressAccessReadService);
+      registerEgressLogRoutes(router, {} as EgressLogReadService);
       registerLaunchRecordRoutes(router, {} as LaunchRecordReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerConversationFollowUpRoutes(
