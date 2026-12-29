@@ -1,19 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { AccessEndedBy } from "@werft-ai/contracts";
-import type { AccessEnds, MemberAccessNotice } from "@werft-ai/platform";
+import type {
+  AccessEnds,
+  MemberAccessNotice,
+  SeenAccount,
+} from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { memberships, users } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { recordAccountStates } from "./linked-slack-accounts.ts";
 import { emergencyLoginOf, liftBlockAsSystem } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
+import { DEPARTED_AT } from "./member-blocks.ts";
 import {
   type AccessCutParts,
   cutOff,
   cutResult,
-  DEPARTED_AT,
   endSignIns,
   holdForAccess,
   offVia,
@@ -35,6 +38,12 @@ export type AccessEndsParts = AccessCutParts & {
     person: Person,
     notice: MemberAccessNotice,
   ): Promise<void>;
+  /** Writes what Slack says of the accounts; which it had not said before. */
+  recordAccountStates(
+    tx: Database,
+    of: { workspaceId: string; teamId: string; at: Date },
+    accounts: readonly SeenAccount[],
+  ): Promise<SeenAccount[]>;
   /** What a cut would still end, of the person `m` in its workspace. */
   hasLeftovers: ReturnType<typeof sql>;
 };
@@ -202,10 +211,12 @@ export function createPostgresAccessEnds(
             row.user_id === userId ? (said.get(row.slack_user_id) ?? []) : [],
           );
           // Nobody's now: kept, so that its next deactivation is a new one.
-          if (userId === null) return recordAccountStates(tx, input, theirs);
+          if (userId === null) {
+            return parts.recordAccountStates(tx, input, theirs);
+          }
           const person = { workspaceId, userId };
           const held = await hold(tx, person);
-          const changed = await recordAccountStates(tx, input, theirs);
+          const changed = await parts.recordAccountStates(tx, input, theirs);
           if (changed.some((account) => !account.deactivated)) {
             await liftBlockAsSystem(tx, person, "slack");
           }

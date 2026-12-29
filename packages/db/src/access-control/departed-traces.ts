@@ -3,7 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { DEPARTED_AT } from "./members.ts";
+import { DEPARTED_AT } from "./member-blocks.ts";
 
 /**
  * Whether what is a person's own is past its days: they are disabled still,

@@ -1,7 +1,11 @@
 import type { LiveMembership, MembershipRole } from "@werft-ai/platform";
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { memberships } from "../schema.ts";
+
+/** When both a membership and its account are off, the later of the two. */
+export const DEPARTED_AT = sql`greatest("memberships"."disabled_at",
+  (SELECT u.disabled_at FROM users u WHERE u.id = "memberships"."user_id"))`;
 
 /** A membership turned on again. When it was last cut off is kept. */
 export const MEMBERSHIP_ON = {

@@ -66,7 +66,7 @@ import {
   lockLoginSettings,
 } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
-import { MEMBERSHIP_ON } from "./member-blocks.ts";
+import { DEPARTED_AT, MEMBERSHIP_ON } from "./member-blocks.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
@@ -221,10 +221,6 @@ export async function endSignIns(
     revokedPersonalKeys: keysRevoked.length,
   };
 }
-
-/** When both a membership and its account are off, the later of the two. */
-export const DEPARTED_AT = sql`greatest("memberships"."disabled_at",
-  (SELECT u.disabled_at FROM users u WHERE u.id = "memberships"."user_id"))`;
 
 // Every web session of the user ends, whichever scope: a cookie resolves to
 // the oldest live membership, so one kept alive could carry on elsewhere.

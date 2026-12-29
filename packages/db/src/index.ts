@@ -207,6 +207,7 @@ import { slackSessionInputParticipation } from "./surface/session-input-particip
 import { sessionProgressOf } from "./surface/session-progress.ts";
 import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
+import { recordAccountStates } from "./surface/slack-account-states.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
 import { withSentFiles, withUnsentFiles } from "./surface/slack-sent-files.ts";
@@ -824,6 +825,7 @@ export const createPostgresAccessEnds = (db: Database) =>
     onAccessCut,
     writeReceipt: insertSystemReceipt,
     tellOwners: tellOwnersOfAccess,
+    recordAccountStates,
     hasLeftovers: hasDepartedLeftovers,
   });
 

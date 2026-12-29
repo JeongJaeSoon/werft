@@ -752,7 +752,7 @@ export async function consumePasswordReset(
             ON CONFLICT DO NOTHING`,
       );
     }
-    // Whoever runs the server let them back in.
+    // The link is the server operator's word that they may come back in.
     if (byOperator) await liftBlockAsSystem(tx, reset, "password_reset");
     const moved = await moveEmergencyLogin(tx, settings, reset.userId);
     await receiptWrites.insertRequestReceipt(tx, {
