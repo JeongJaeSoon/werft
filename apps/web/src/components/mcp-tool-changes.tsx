@@ -75,18 +75,22 @@ const UNREAD = [
   ["removed", "mcpToolChanges.unread.removed"],
 ] as const;
 
-/** "2 new tools · 1 removed tool"; null when the lists are the same. */
-export function mcpToolsUnreadText(
+/** "2 new tools", "1 removed tool"; empty when the lists are the same. */
+export function mcpToolsUnreadFacts(
   t: Translate,
   unread: McpToolsUnread | undefined,
-): string | null {
-  if (unread === undefined) return null;
-  return (
-    UNREAD.filter(([kind]) => unread[kind] > 0)
-      .map(([kind, key]) => t(key, { count: String(unread[kind]) }))
-      .join(" · ") || null
+): string[] {
+  if (unread === undefined) return [];
+  return UNREAD.filter(([kind]) => unread[kind] > 0).map(([kind, key]) =>
+    t(key, { count: String(unread[kind]) }),
   );
 }
+
+/** The same on one line; null when there is nothing to say. */
+export const mcpToolsUnreadText = (
+  t: Translate,
+  unread: McpToolsUnread | undefined,
+): string | null => mcpToolsUnreadFacts(t, unread).join(" · ") || null;
 
 const changedCount = (changes: McpToolChanges) =>
   new Set([
@@ -145,11 +149,14 @@ export function McpToolChangesNotice({
   const unreadText = mcpToolsUnreadText(t, unread);
   const offNow = new Map(off.map((tool) => [tool.name, tool]));
   const turnedOn = asked.filter((name) => !offNow.has(name));
+  const removed = changes?.removed ?? [];
   const lines = KINDS.flatMap(([kind, reason, offKey, onKey]) => {
     const held = (turnsOn: boolean) =>
       off
         .filter((tool) => tool.reason === reason && tool.turnsOn === turnsOn)
-        .map(({ name }) => name);
+        .map(({ name }) => name)
+        // Gone from this list, though another account's still has it.
+        .filter((name) => !removed.includes(name));
     const rest = (changes?.[kind] ?? []).filter((name) => !offNow.has(name));
     return [
       { key: offKey, names: held(true), turnsOn: true },
@@ -157,7 +164,6 @@ export function McpToolChangesNotice({
       { key: onKey, names: rest, turnsOn: false },
     ];
   }).filter(({ names }) => names.length > 0);
-  const removed = changes?.removed ?? [];
   const changed = changes === undefined ? 0 : changedCount(changes);
   const shows = lines.length > 0 || removed.length > 0;
   return (

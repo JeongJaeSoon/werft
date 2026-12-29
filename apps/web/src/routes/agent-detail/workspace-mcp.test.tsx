@@ -374,7 +374,7 @@ describe("에이전트 계정 연결", () => {
       const user = await setupUser();
       await user.click(
         within(mcp).getByRole("button", {
-          name: ko("agentMcpConnection.refreshFor", "srv-1"),
+          name: "도구 다시 읽기",
         }),
       );
       await within(mcp).findByText("도구 1개가 바뀌었습니다");

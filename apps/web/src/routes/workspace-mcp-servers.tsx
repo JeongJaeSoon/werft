@@ -57,7 +57,7 @@ import {
   McpServerMark,
   mcpServerTitle,
 } from "../components/mcp-server-mark.tsx";
-import { mcpToolsUnreadText } from "../components/mcp-tool-changes.tsx";
+import { mcpToolsUnreadFacts } from "../components/mcp-tool-changes.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
@@ -329,7 +329,7 @@ function ServerRow({
 }) {
   const { t } = useI18n();
   const { state, account } = server.connection;
-  const toolsUnread = mcpToolsUnreadText(t, server.tools_unread);
+  const toolsUnread = mcpToolsUnreadFacts(t, server.tools_unread);
   const auth = account?.service_account
     ? t("drive.key")
     : authName(t, server.auth_kind);
@@ -354,6 +354,11 @@ function ServerRow({
               server.agents?.length ? (
                 <AgentNames key="agents" agents={server.agents} short />
               ) : null,
+              ...toolsUnread.map((fact) => (
+                <Badge key={fact} variant="blue">
+                  {fact}
+                </Badge>
+              )),
             ]}
           />
         }
@@ -396,8 +401,11 @@ function ServerRow({
           {server.session_left_out ? (
             <Badge variant="amber">{t("workspaceMcp.leftOut.short")}</Badge>
           ) : null}
-          {toolsUnread === null ? null : (
-            <Badge variant="blue">{toolsUnread}</Badge>
+          {/* On a phone it is with the facts: here it would take the name's room. */}
+          {toolsUnread.length === 0 ? null : (
+            <span className="max-md:hidden">
+              <Badge variant="blue">{toolsUnread.join(" · ")}</Badge>
+            </span>
           )}
         </span>
       </TableCell>

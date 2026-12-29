@@ -297,7 +297,27 @@ export function ServerToolChanges({
   );
 }
 
-/** The tool table, with the read of it again while the server is connected. */
+/** Reads the server's tools again, while it is connected. */
+export function ReadToolsAgain({
+  server,
+  actions: { busy, name, refresh },
+}: {
+  readonly server: ListedMcpServer;
+  readonly actions: McpServerActions;
+}) {
+  const { t } = useI18n();
+  return server.connection.state === "active" ? (
+    <RowAction
+      disabled={busy}
+      aria-label={t("workspaceMcp.refreshFor", { name })}
+      onClick={refresh}
+    >
+      {t("workspaceMcp.refresh")}
+    </RowAction>
+  ) : null;
+}
+
+/** The tool table of a server's page. */
 export function ServerToolRules({
   server,
   actions,
@@ -308,28 +328,15 @@ export function ServerToolRules({
   /** Tool by tool alone: what an undecided one does is chosen elsewhere. */
   readonly each?: boolean;
 }) {
-  const { t } = useI18n();
-  const { busy, name } = actions;
   return (
     <WorkspaceMcpTools
       server={server}
-      busy={busy}
+      busy={actions.busy}
       each={each}
-      notice={
-        // Google Drive's page has it over the list that opens there.
-        each ? null : <ServerToolChanges server={server} actions={actions} />
-      }
       turnedOn={actions.turnedOn}
       actions={
-        server.connection.state === "active" ? (
-          <RowAction
-            disabled={busy}
-            aria-label={t("workspaceMcp.refreshFor", { name })}
-            onClick={actions.refresh}
-          >
-            {t("workspaceMcp.refresh")}
-          </RowAction>
-        ) : null
+        // Elsewhere it is by the connection, over what it finds changed.
+        each ? <ReadToolsAgain server={server} actions={actions} /> : null
       }
       outcome={<OutcomeLine outcome={actions.rulesOutcome} live />}
       onSave={actions.saveRules}

@@ -121,7 +121,6 @@ export function WorkspaceMcpTools({
   server,
   busy,
   each = false,
-  notice,
   turnedOn,
   actions,
   outcome,
@@ -129,9 +128,7 @@ export function WorkspaceMcpTools({
 }: {
   readonly server: WorkspaceMcpServer;
   readonly busy: boolean;
-  /** What changed among the tools, over the list of them. */
-  readonly notice: ReactNode;
-  /** The tools turned on from that notice since the last save here. */
+  /** The tools turned on from what changed, since the last save here. */
   readonly turnedOn: readonly string[];
   /** Leaves out what an undecided tool does, chosen elsewhere on the page. */
   readonly each?: boolean;
@@ -195,7 +192,6 @@ export function WorkspaceMcpTools({
       actions={actions}
     >
       <div className="flex flex-col gap-4">
-        {notice}
         {unlistable === null ? null : (
           <Text as="p" variant="sub" className="wrap-anywhere">
             <IsolatedSentence

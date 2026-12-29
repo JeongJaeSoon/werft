@@ -278,18 +278,20 @@ export function AgentConnection({
   ].filter((line) => line !== null);
 
   const notReady = connection.sign_in_ready === false;
-  const readAgain = read ? (
-    <RowAction
-      disabled={busy}
-      aria-label={t("agentMcpConnection.refreshFor", { name })}
-      onClick={read}
-    >
-      {t("workspaceMcp.refresh")}
-    </RowAction>
-  ) : null;
+  // What changed, above, asks for it itself.
+  const readAgain =
+    read && !connection.tools_unread ? (
+      <RowAction
+        disabled={busy}
+        aria-label={t("agentMcpConnection.refreshFor", { name })}
+        onClick={read}
+      >
+        {t("workspaceMcp.refresh")}
+      </RowAction>
+    ) : null;
   return (
     <div className="flex flex-col gap-1">
-      {changed}
+      <div className="my-2 flex flex-col gap-3 empty:hidden">{changed}</div>
       {drive ? (
         <DriveAccount
           server={server}
