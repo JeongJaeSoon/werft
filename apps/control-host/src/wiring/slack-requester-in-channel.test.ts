@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import {
   judgesSlackRequester,
   wireOwnAccountWork,
@@ -25,6 +26,7 @@ type Scene = {
 function parts({ answer, kind = "private_channel", outcome }: Scene) {
   const asked: unknown[] = [];
   const started: string[] = [];
+  const told: unknown[] = [];
   const parts = {
     secrets: () => ({ get: async () => crypto.randomUUID() }),
     botApi: {
@@ -33,7 +35,10 @@ function parts({ answer, kind = "private_channel", outcome }: Scene) {
         messages: [{ ts: TS, user: "U0MINJI", text: "내 일정 알려 줘" }],
         nextCursor: null,
       }),
-      postEphemeral: async () => ({}),
+      postEphemeral: async (...sent: unknown[]) => {
+        told.push(sent);
+        return {};
+      },
     },
     authorization: {
       authorize: async () => ({ outcome: outcome ?? "allow" }),
@@ -88,7 +93,7 @@ function parts({ answer, kind = "private_channel", outcome }: Scene) {
     consoleOrigin: "https://werft.example.test",
     logger: { warn() {} },
   };
-  return { asked, started, parts };
+  return { asked, started, told, parts };
 }
 
 function judging(scene: Scene, channelId = "C0ROOM") {
@@ -163,6 +168,45 @@ describe("the person work goes on for", () => {
   });
 });
 
+/** The work of a question `slackUserId` answered with [Use], of U0MINJI's post. */
+const workOf = (
+  deps: ReturnType<typeof parts>["parts"],
+  slackUserId = "U0MINJI",
+) =>
+  wireOwnAccountWork({
+    ...deps,
+    db: {
+      select: () => ({
+        from: () => ({ where: async () => [{ name: "Helper" }] }),
+      }),
+      // The question's end is written in one.
+      transaction: async () => {},
+      execute: async () => ({
+        rows: [
+          {
+            id: "a",
+            workspaceId: ID.workspace,
+            agentId: ID.agent,
+            installationId: ID.installation,
+            slackAppId: crypto.randomUUID(),
+            appId: "A0APP",
+            releaseId: "rel-1",
+            channelId: "C0ROOM",
+            threadTs: TS,
+            requesterUserId: ID.person,
+            requesterSlackUserId: slackUserId,
+            teamId: TEAM,
+            choice: "allow",
+            waitedMs: 0,
+            hidden: false,
+            message: { team_id: TEAM, channel_id: "C0ROOM", ts: TS },
+            attachedSessionId: null,
+          },
+        ],
+      }),
+    },
+  } as unknown as Parameters<typeof wireOwnAccountWork>[0]);
+
 test.each([
   ["member", ["created"]],
   ["not_member", []],
@@ -172,37 +216,7 @@ test.each([
   "work a person let use their account, answered %s of its channel, starts %j",
   async (answer, begun) => {
     const { started, parts: deps } = parts({ answer });
-    const work = wireOwnAccountWork({
-      ...deps,
-      db: {
-        // The question's end is written in one.
-        transaction: async () => {},
-        execute: async () => ({
-          rows: [
-            {
-              id: "a",
-              workspaceId: ID.workspace,
-              agentId: ID.agent,
-              installationId: ID.installation,
-              slackAppId: crypto.randomUUID(),
-              appId: "A0APP",
-              releaseId: "rel-1",
-              channelId: "C0ROOM",
-              threadTs: TS,
-              requesterUserId: ID.person,
-              requesterSlackUserId: "U0MINJI",
-              teamId: TEAM,
-              choice: "allow",
-              waitedMs: 0,
-              hidden: false,
-              message: { team_id: TEAM, channel_id: "C0ROOM", ts: TS },
-              attachedSessionId: null,
-            },
-          ],
-        }),
-      },
-    } as unknown as Parameters<typeof wireOwnAccountWork>[0]);
-    const done = work("a").then(
+    const done = workOf(deps)("a").then(
       () => "done",
       () => "left for the next pass",
     );
@@ -215,3 +229,13 @@ test.each([
     expect(started).toEqual([...begun]);
   },
 );
+
+test("one who had another's work continued is told why it does not start with their account", async () => {
+  const { started, told, parts: deps } = parts({ answer: "member" });
+  await workOf(deps, "U0JUN")("a");
+  expect(started).toEqual([]);
+  expect(told).toHaveLength(1);
+  const said = JSON.stringify(told);
+  expect(said).toContain("U0JUN");
+  expect(said).toContain(SLACK_NOTICE_MESSAGES.ko.mcpAskPostNotFound);
+});

@@ -82,18 +82,8 @@ export function createConnectionWaitPass(deps: {
           ),
           mode: "enqueue",
         },
-        origin: messageOrigin(wait.message, {
-          written: [
-            {
-              place: {
-                teamId: wait.teamId,
-                channelId: wait.message.channel_id,
-                ts: wait.message.ts,
-              },
-              writer: { kind: "slack_user", id: wait.requesterSlackUserId },
-            },
-          ],
-        }),
+        // Who wrote the post was kept as it was asked with.
+        origin: messageOrigin(wait.message),
       },
     );
     return true;

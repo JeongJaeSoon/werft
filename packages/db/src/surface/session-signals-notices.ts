@@ -45,7 +45,8 @@ export async function withoutClosedSession<
 
 /**
  * Claimed rows as they go out now, in the order they were written. One about
- * work that waits for an account offers to connect it to whom may do so now.
+ * work that waits for an account offers to connect it to whom may do so now,
+ * and says no more than what stopped it once the work would not go on.
  */
 export async function asTheyGoOut<
   T extends Parameters<typeof withoutClosedSession>[1] & { seq: number },
@@ -59,16 +60,17 @@ export async function asTheyGoOut<
   );
   for (const each of rows) {
     const row = await withoutClosedSession(db, each);
-    const offer = offers.get(waitOf(row) ?? "");
+    const waitId = waitOf(row);
+    const offer = offers.get(waitId ?? "");
     going.push(
-      offer === undefined
+      waitId === undefined
         ? row
         : {
             ...row,
             body: saidToConnect(
               row.body,
-              offer,
-              offer.account,
+              offer ?? { server: "", again: false },
+              offer?.account,
               row.body.locale ?? DEFAULT_USER_LOCALE,
             ),
           },

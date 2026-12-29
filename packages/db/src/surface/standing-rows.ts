@@ -140,6 +140,16 @@ const laterTurn = (
         AND tp.slack_thread_ts = ${row}.thread_ts
         AND tt.created_at > ${row}.created_at) END`;
 
+// Whether what row `row` says was said: it is up, or, for a direct message's
+// copy still to go, the line it copies went.
+const saidBefore = (row: Expression) =>
+  row === ROWS.o
+    ? sql`true`
+    : sql`EXISTS (
+    SELECT 1 FROM slack_outbox said
+    WHERE said.dedupe_key = substr(${row}.dedupe_key, 4)
+      AND said.status IN ('sent', 'uncertain'))`;
+
 /** Each fact, of outbox row `row`. One a row cannot say of holds for none. */
 const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
   const requestSettled = sql`(${row}.session_id IS NOT NULL AND (${firstAnswerableTurn(
@@ -208,14 +218,17 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
           AND a.offered <> ARRAY['decline']::text[])))
     ELSE ${connectionWaitNow(idAtEnd(row))} = 'went_on' END`,
     // A refusal's line goes by the wait its key ends in, whose own message is
-    // a later turn too: up while its work would go on. One that no work waits
-    // by stands as long.
+    // a later turn too: up while its work would go on. That the work was
+    // refused is said once all the same, with no promise (`asTheyGoOut`). One
+    // that no work waits by stands as long.
     ask_lapsed: sql`CASE WHEN ${ofAsk(row)} THEN EXISTS (
       SELECT 1 FROM mcp_account_asks a
       WHERE a.id = ${idAtEnd(row)} AND ${askLapsed})
     WHEN ${idAtEnd(row)} IS NOT NULL THEN
-      ${connectionWaitNow(idAtEnd(row))} IS DISTINCT FROM 'going_on'
-      AND NOT ${connectionWaitGoesOn(db, idAtEnd(row))}
+      CASE ${connectionWaitNow(idAtEnd(row))} WHEN 'going_on' THEN false
+      WHEN 'waiting' THEN NOT ${connectionWaitGoesOn(db, idAtEnd(row))}
+        AND (${saidBefore(row)} OR ${sessionCleanedUp(sql`${row}.session_id`)})
+      ELSE true END
     ELSE (${sessionOver(expression(sql`${row}.session_id`))}
         OR ${sessionCleanedUp(sql`${row}.session_id`)}
         OR ${laterTurn(row)}

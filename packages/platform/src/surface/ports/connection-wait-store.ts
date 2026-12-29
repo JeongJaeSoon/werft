@@ -9,7 +9,7 @@ export type ConnectionWaitDue = AccountAskPlace & {
   sessionId: string;
   /** The session's link to where it answers now. */
   linkId: string;
-  /** The person's own post, which the turn was asked with. */
+  /** The post the work was asked with: another's, where the person had it continued. */
   message: SlackMessageRef;
   /** The person's language. */
   locale: UserLocale | null;

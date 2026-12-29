@@ -91,7 +91,9 @@ export function createPostgresAccountNoticeStore(
             -- Its copy in a direct message is the same notice.
             AND NOT (o.body ? 'by_dm')
             -- Asked of them, not of another who asked in the same thread.
-            AND CASE WHEN o.dedupe_key LIKE 'mcp_refused:%' THEN EXISTS (
+            AND CASE WHEN w.id IS NOT NULL
+                THEN w.requester_user_id = ${userId}::uuid
+              WHEN o.dedupe_key LIKE 'mcp_refused:%' THEN EXISTS (
                 SELECT 1 FROM turns t
                 WHERE t.session_id = o.session_id AND t.sequence = ${turnOf}
                   AND t.requester_kind = 'user'

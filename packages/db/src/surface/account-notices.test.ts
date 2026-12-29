@@ -141,10 +141,10 @@ async function session(asker: string = MINJI) {
 }
 
 /** The agent's connection ended under the turn. */
-const agentStopped = (sessionId: string) =>
+const agentStopped = (sessionId: string, turn = 1) =>
   tellMcpRefusal(db, {
     sessionId,
-    turn: 1,
+    turn,
     result: {
       server_id: "linear",
       workspace_server_id: LINEAR,
@@ -491,7 +491,7 @@ const OVER: [string, (of: string) => Promise<unknown>][] = [
       run("UPDATE sessions SET admission_state = 'closed' WHERE id = $1", [of]),
   ],
   [
-    "the post its session began with was deleted",
+    "a post its session was asked with was deleted",
     (of) =>
       run("UPDATE sessions SET source_deleted_at = now() WHERE id = $1", [of]),
   ],
@@ -587,6 +587,83 @@ test.each(OVER)(
     expect(await going()).toEqual([]);
   },
 );
+
+const queuedBehind = (of: string) =>
+  run(
+    "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'and this too', 'queued')",
+    [of],
+  );
+
+test("what stopped work is said once though it would not go on, with no promise and no way to connect", async () => {
+  await roleOf("owner");
+  const of = await session();
+  await queuedBehind(of);
+  await agentStopped(of);
+  await outbox().closeUnaddressed();
+  const [first, ...more] = await going();
+  expect([first?.how, more]).toEqual(["alone", []]);
+  expect(first?.row.body.text).toBe(
+    "linear 연결이 풀려서 쓰지 못했어요. 에이전트 관리자에게 다시 연결해 달라고 해 주세요.",
+  );
+  expect(first?.row.body).not.toContainAnyKeys(["connects", "over"]);
+  expect(await listed()).toEqual([]);
+  if (first) await outbox().settle(first.row, SENT);
+  await waited(10);
+  expect(await going()).toEqual([]);
+});
+
+test("one its person could not be shown is said by direct message instead", async () => {
+  const of = await session();
+  await queuedBehind(of);
+  await agentStopped(of);
+  const [first] = await going();
+  if (first === undefined) throw new Error("nothing went out");
+  await outbox().closeUnaddressed();
+  await outbox().settle(first.row, {
+    status: "failed",
+    errorCode: "user_not_in_channel",
+  });
+  const [dm, ...more] = await going();
+  expect([dm?.how, more]).toEqual(["dm", []]);
+  expect(dm?.row.body.text).not.toContain("이어서 해요");
+});
+
+test.each([
+  [
+    "its session was hidden",
+    (of: string) =>
+      run(
+        "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, gen_random_uuid(), 'own')",
+        [of],
+      ),
+  ],
+  ["a day has passed", aDayOn],
+])("nothing is said first of work that waits once %s", async (_n, happens) => {
+  const of = await session();
+  await agentStopped(of);
+  await happens(of);
+  await waited(10);
+  expect(await going()).toEqual([]);
+});
+
+test("work another person had continued is theirs on the lists", async () => {
+  const of = await session();
+  await run(
+    "UPDATE turns SET status = 'failed', terminal_reason = 'worker_lost' WHERE session_id = $1",
+    [of],
+  );
+  await run(
+    `INSERT INTO turns (session_id, sequence, asked_sequence, prepended_turn, prepend_skip_reason, message, status, requester_kind, requester_id, actor_id)
+     VALUES ($1, 2, 1, 1, 'continuation', 'go on', 'completed', 'user', $2::text, $2::text::uuid)`,
+    [of, JUN],
+  );
+  // Each sees a session they began.
+  await run("UPDATE sessions SET created_by_user_id = $1", [JUN]);
+  await agentStopped(of, 2);
+  expect(await listed(JUN)).toMatchObject([{ sessionId: of }]);
+  await run("UPDATE sessions SET created_by_user_id = $1", [MINJI]);
+  expect(await listed(MINJI)).toEqual([]);
+});
 
 test("work the platform took on in another turn waits on, and is told of still", async () => {
   await roleOf("owner");

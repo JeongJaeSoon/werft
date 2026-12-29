@@ -65,7 +65,7 @@ export type AccountAskChosen = AccountAskPlace & {
   appId: string;
   /** What a new session of the agent's runs; null when it has none. */
   releaseId: string | null;
-  /** The person's own post, which the turn was asked with. */
+  /** The post the work was asked with: another's, where the person had it continued. */
   message: SlackMessageRef;
   /** Since it was chosen. */
   waitedMs: number;

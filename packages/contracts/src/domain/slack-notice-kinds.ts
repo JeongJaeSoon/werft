@@ -299,6 +299,7 @@ export const SLACK_NOTICE_KINDS = {
   mcpAskAlreadyChosen: own("not_done"),
   mcpAskNotYours: own("not_done"),
   mcpAskChanged: own("not_done"),
+  mcpAskPostNotFound: own("not_done"),
 
   // A channel and what the agent does in it.
   "channel.reads": log("note"),

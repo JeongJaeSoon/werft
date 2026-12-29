@@ -513,6 +513,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mcpAskAlreadyChosen: "이 물음에는 이미 답했어요",
   mcpAskNotYours: "이 물음은 요청한 사람만 답할 수 있어요",
   mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
+  // To who let their account be used, where the work's post is gone or another's.
+  mcpAskPostNotFound:
+    "직접 쓴 요청 글을 찾지 못해 시작하지 못했어요. 필요한 내용을 이 스레드에 새로 적어 주세요",
   // A channel that turned public, its `{count}` sessions now seen more widely.
   channelNowPublic:
     "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트를 쓸 수 있는 사람이 웹 콘솔에서 볼 수 있습니다.",
@@ -918,6 +921,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskAlreadyChosen: "この質問にはすでに答えています",
     mcpAskNotYours: "この質問には依頼した人だけが答えられます",
     mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
+    mcpAskPostNotFound:
+      "ご自身が書いた依頼が見つからず、始められませんでした。必要な内容をこのスレッドに新しく書いてください",
     channelNowPublic:
       "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントを使える人が Web コンソールで見られるようになりました。",
     listenMentionOnly: "このチャンネルでは呼ばれた時だけ答える",
@@ -1309,6 +1314,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskAlreadyChosen: "This question has already been answered",
     mcpAskNotYours: "Only the person who asked can answer this question",
     mcpAskChanged: "This button can't be handled. Please ask again",
+    mcpAskPostNotFound:
+      "This couldn't start because no request you wrote yourself was found. Write what you need in this thread",
     channelNowPublic:
       "This channel is now public, so everyone who can use this agent can now see its {count} sessions from this channel in the web console.",
     listenMentionOnly: "Only answer when mentioned here",

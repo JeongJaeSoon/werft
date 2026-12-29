@@ -11,7 +11,13 @@ import {
   type McpAskChoice,
   SLACK_CHANNEL_THREAD_TS,
 } from "@werft-ai/contracts";
-import type { AccountAskDue, McpRefusedResult } from "@werft-ai/platform";
+import {
+  type AccountAskDue,
+  createConnectionWaitPass,
+  type McpRefusedResult,
+  readMessageOrigin,
+  type SessionInputOrigin,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -36,6 +42,7 @@ import { createPostgresConnectionWaitStore } from "./connection-waits.ts";
 import { tellMcpRefusal } from "./mcp-refusal-notices.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { recordSlackPostAuthors } from "./slack-post-authors.ts";
 
 // A turn asked in a channel's thread that needs its person's own account
 // leaves a need; the need becomes a question to that person alone, once the
@@ -833,6 +840,19 @@ describe("work that stopped for want of an account", () => {
       [of.sessionId, status],
     );
   }
+  /** Turn 1 was lost, and `person` pressed [Continue] on it: turn 2 runs. */
+  async function continuedBy(of: Session, person: string) {
+    await run(
+      "UPDATE turns SET status = 'failed', terminal_reason = 'worker_lost', ended_at = now() WHERE session_id = $1",
+      [of.sessionId],
+    );
+    await run(
+      `INSERT INTO turns (session_id, sequence, asked_sequence, prepended_turn, prepend_skip_reason, message, status, attempt_id, requester_kind, requester_id, actor_id)
+       SELECT session_id, 2, 1, 1, 'continuation', 'go on', 'running', attempt_id, 'user', $2::text, $2::text::uuid
+       FROM turns WHERE session_id = $1`,
+      [of.sessionId, person],
+    );
+  }
   async function sharedDirectSession(asked: Asked = {}) {
     const of = await threadSession(asked);
     const binding = crypto.randomUUID();
@@ -1013,6 +1033,91 @@ describe("work that stopped for want of an account", () => {
         connects: null,
       },
     ]);
+  });
+
+  test("in a direct message with more asked behind it is told of, and promised nothing", async () => {
+    const of = await directSession();
+    await run(
+      "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'and this too', 'queued')",
+      [of.sessionId],
+    );
+    await stop(of, "user");
+    const out = await createPostgresSlackOutboxStore(db).claim({
+      limit: 10,
+      leaseMs: 30_000,
+    });
+    expect(out.map(({ kind }) => kind)).toEqual(["failure_notice"]);
+    expect(out[0]?.body.text).not.toContain("이어서");
+    expect(out[0]?.body.connects).toBeUndefined();
+  });
+
+  test("goes on past other work that had ended before it stopped", async () => {
+    const of = await directSession();
+    await run(
+      "INSERT INTO turns (session_id, sequence, message, status, started_at, ended_at) VALUES ($1, 2, 'something else', 'completed', now() - interval '2 hours', now() - interval '1 hour')",
+      [of.sessionId],
+    );
+    await stop(of, "user");
+    await run(
+      "UPDATE turns SET status = 'completed', ended_at = now() WHERE sequence = 1",
+    );
+    await connect();
+    expect(await goesOn()).toBe(true);
+  });
+
+  test("another person who had it continued is who it goes on for, with the post as its writer left it", async () => {
+    const of = await threadSession();
+    await agentAccountIn();
+    await takes("{agent}");
+    const place = {
+      teamId: "T0ACME",
+      channelId: "C0ROOM",
+      ts: "1700000000.000200",
+    };
+    await recordSlackPostAuthors(db, WORKSPACE, [
+      { place, writer: { kind: "slack_user", id: "U0MINJI" } },
+    ]);
+    await run(
+      `UPDATE turns SET slack_message = slack_message || '{"thread_ts":null,"permalink":null}'`,
+    );
+    await continuedBy(of, JUN);
+    await stop(of, "agent", 2);
+    await run(
+      "UPDATE turns SET status = 'completed', ended_at = now() WHERE sequence = 2",
+    );
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    const origins: (SessionInputOrigin | undefined)[] = [];
+    const pass = createConnectionWaitPass({
+      store: waits(),
+      judge: async (wait) =>
+        ({
+          status: "allowed",
+          subject: {
+            actor_user_id: wait.requesterUserId,
+            surface: { kind: "slack" },
+          },
+        }) as never,
+      codeChannels: { ofLink: async () => "no" },
+      sessions: {
+        appendMessage: async (caller, _session, input) => {
+          expect(caller.actor?.userId as string).toBe(JUN);
+          origins.push(input.origin);
+          return {} as never;
+        },
+      },
+      logger: { warn() {} },
+    });
+    expect(
+      await pass({ limit: 10, deadline: Date.now() + 60_000 }),
+    ).toMatchObject({ wentOn: 1 });
+    const [origin] = origins;
+    const read = origin && readMessageOrigin(origin);
+    expect(read?.message.ts).toBe(place.ts);
+    await recordSlackPostAuthors(db, WORKSPACE, read?.intake.written ?? []);
+    expect(
+      (await run("SELECT author_kind, author_id FROM slack_post_authors")).rows,
+    ).toEqual([{ author_kind: "slack_user", author_id: "U0MINJI" }]);
+    await run("DELETE FROM slack_post_authors");
   });
 
   test("does not go on where the turn did it after all", async () => {
