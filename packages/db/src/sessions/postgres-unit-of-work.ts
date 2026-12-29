@@ -522,11 +522,10 @@ export function createPostgresSessionUnitOfWork(
         });
         await writeStartShare(tx, {
           sessionId,
-          agentReleaseId: input.agentReleaseId,
           ownerId: scope.principal,
           actor,
-          scope: handed ? "private" : input.shareScope,
-          remember: input.rememberShareScope,
+          handed: handed !== null,
+          input,
         });
         if (carried !== null && carriedOn) {
           await writeCarried(tx, sessionId, carriedOn, carried.rows);

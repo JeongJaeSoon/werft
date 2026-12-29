@@ -1,14 +1,18 @@
-import type {
-  ApiErrorCode,
-  AttemptState,
-  HeartbeatRequest,
-  HeartbeatResponse,
-  WorkerScope,
+import {
+  type ApiErrorCode,
+  type AttemptState,
+  EGRESS_TURN_STOPPED_REASON,
+  type HeartbeatRequest,
+  type HeartbeatResponse,
+  WORKSPACE_STOPPED_MESSAGE,
+  WORKSPACE_STOPPED_REASON,
+  type WorkerScope,
 } from "@werft-ai/contracts";
 import type { RetryCase } from "@werft-ai/contracts/errors";
 import { CodedError } from "@werft-ai/runtime-core";
 import type { McpEgressDecision } from "./mcp-egress/mcp-egress.ts";
 import type {
+  EgressAuthorization,
   FenceRejection,
   TokenRefusal,
   WorkerFence,
@@ -88,6 +92,50 @@ export function unanswerable(
     reasonCode,
     retryAfterSeconds,
   );
+}
+
+type EgressRefusal = Exclude<EgressAuthorization["outcome"], "ok">;
+
+const NOT_ITS_SESSION = [
+  403,
+  "FORBIDDEN",
+  "The attempt this token belongs to no longer owns its session",
+] as const;
+
+const EGRESS_REFUSALS: Record<
+  EgressRefusal,
+  readonly [WorkerGatewayStatus, ApiErrorCode, string, string?]
+> = {
+  invalid_token: [
+    401,
+    "UNAUTHORIZED",
+    "Egress token is missing, expired, revoked or for another route",
+  ],
+  stale_epoch: NOT_ITS_SESSION,
+  lease_expired: NOT_ITS_SESSION,
+  turn_stopped: [
+    403,
+    "FORBIDDEN",
+    "The turn this token's attempt was running was stopped",
+    EGRESS_TURN_STOPPED_REASON,
+  ],
+  workspace_stopped: [
+    403,
+    "FORBIDDEN",
+    WORKSPACE_STOPPED_MESSAGE,
+    WORKSPACE_STOPPED_REASON,
+  ],
+  closed_to_assistant: [
+    403,
+    "FORBIDDEN",
+    "The assistant's sessions reach no repository and no package registry",
+  ],
+};
+
+/** What an egress token that stands for nothing now is told. */
+export function egressRefusal(outcome: EgressRefusal): WorkerGatewayError {
+  const [status, code, message, reasonCode] = EGRESS_REFUSALS[outcome];
+  return new WorkerGatewayError(status, code, message, undefined, reasonCode);
 }
 
 /** A refused MCP exchange as the egress proxy is told it. */

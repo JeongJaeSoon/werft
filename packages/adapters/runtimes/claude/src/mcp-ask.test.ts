@@ -154,7 +154,11 @@ describe("a server that asks before it runs a call", () => {
       stop = undefined;
       return seen;
     };
-    const before = ["refused", "asked", "ran"];
+    const before: Awaited<ReturnType<typeof first>> = [
+      "refused",
+      "asked",
+      "ran",
+    ];
     expect(await first({ confirms: true, allowed: ["toolu_1"] })).toEqual([
       "asked",
       "ran",

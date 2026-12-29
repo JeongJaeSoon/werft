@@ -6,13 +6,16 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
-  type createWerftMcpServer,
+  createWerftMcpServer,
   type GitHubConversationReadGate,
   lookAroundChangeReader,
   lookAroundTargetReader,
   waitEndTextIn,
 } from "@werft-ai/platform";
-import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
+import {
+  type WerftMcpPartDeps,
+  werftMcpParts,
+} from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
 import type { wireSlackFiles } from "./session-files.ts";
 import {
@@ -77,8 +80,27 @@ export function werftMcpStores(
   };
 }
 
+/**
+ * The built-in `werft` MCP server every session has: what it serves is its
+ * parts', and a claim trusts exactly the tools they name.
+ */
+export function wireWerftMcpServer(
+  version: string,
+  more: ReturnType<typeof werftMcpParts>[number],
+  ...stores: Parameters<typeof werftMcpStores>
+) {
+  const parts = werftMcpParts({ version }, werftMcpStores(...stores)).concat(
+    more,
+  );
+  const onInternalError = werftMcpFaultLog(stores[0].logger);
+  return {
+    parts,
+    handle: createWerftMcpServer({ parts, version, onInternalError }),
+  };
+}
+
 /** Logs a failed call, without its message: that can carry what a part read. */
-export const werftMcpFaultLog =
+const werftMcpFaultLog =
   (
     logger: Pick<StructuredLogger, "error">,
   ): NonNullable<

@@ -9,6 +9,7 @@ import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { metered, tracked } from "./answer-body.ts";
+import { createAuthorizerAsk } from "./authorizer-ask.ts";
 import {
   AUTHORIZER_HOLD_MS,
   createDecided,
@@ -17,7 +18,6 @@ import {
 import {
   type Refused,
   refusalKindOf,
-  refusedOf,
   refusedWords,
 } from "./authorizer-refusals.ts";
 import {
@@ -52,7 +52,6 @@ import {
   EGRESS_EXCHANGES_AT_ONCE,
   HELD_PURPOSES,
   MAX_ERROR_BODY_BYTES,
-  TOOL_INPUT_HEADER,
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
 import {
@@ -67,14 +66,12 @@ import {
   type Authorized,
   addressMemory,
   deniedNow,
-  EGRESS_FEATURES,
   type EgressGrant,
   type ExchangeSince,
   isModelCall,
   type LedgerCall,
   ledgered,
   MAX_AUTHORIZER_ADDRESSES,
-  parseGrant,
   type Regranted,
   registeredPrivate,
   registeredPublicDeny,
@@ -146,10 +143,8 @@ import {
   callerWaitsReply,
   caughtRounds,
   DEFAULT_UNDECIDED_BACKOFF_MS,
-  grantBody,
   heldGradeOf,
   holdClock,
-  isUndecided,
   LINE_HOLD_MS,
   type LineGrade,
   lineGradeOf,
@@ -157,12 +152,9 @@ import {
   lineWait,
   lineWaited,
   providerBusy,
-  refusalBody,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
-  UNREACHABLE,
   type Undecided,
-  undecidedOf,
   waitingHeaders,
   withErrorType,
 } from "./provider-line-hold.ts";
@@ -496,92 +488,12 @@ export function startCredentialProxy(
     reportDenial: options.reportDenial,
   });
 
-  async function authorize(
-    token: string,
-    purpose: EgressPurpose,
-    question: Record<string, unknown>,
-    // The exchange asking, which a conversation call's token is bound to.
-    // A header: an authorizer before it ignores one, and refuses a field.
-    exchangeId: string,
-    /** What is left of a hold; the ask is cut there if that comes first. */
-    withinMs = Number.POSITIVE_INFINITY,
-    /**
-     * A Messages call's headers for the line (provider-line-hold.ts), or an
-     * MCP call's session's account (mcp-session-account.ts).
-     */
-    more: Record<string, string> = {},
-  ): Promise<Authorized> {
-    const timeoutMs = askMs;
-    // Told in a header, so no authorizer refuses the question for it.
-    const { inputHash, ...asked } = question;
-    let response: Response;
-    let granted: unknown = null;
-    try {
-      response = await fetch(authorizeUrl, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${options.authorizer.token}`,
-          "content-type": "application/json",
-          // The marks this proxy reads, so the API can tell it from one that
-          // would hold a registered upstream to the operator's list.
-          "x-werft-egress-features": EGRESS_FEATURES,
-          ...(purpose === "provider" || purpose === "mcp"
-            ? { "x-werft-exchange-id": exchangeId }
-            : {}),
-          ...(typeof inputHash === "string"
-            ? { [TOOL_INPUT_HEADER]: inputHash }
-            : {}),
-          ...more,
-        },
-        body: JSON.stringify({ token, purpose, ...asked }),
-        redirect: "manual",
-        signal: AbortSignal.timeout(Math.min(timeoutMs, withinMs)),
-      });
-      if (response.status === 200) granted = await grantBody(response);
-    } catch (error) {
-      logger.warn("Egress authorizer unreachable", {
-        exchange_id: exchangeId,
-        error: error instanceof Error ? error.name : "error",
-      });
-      // Cut by the hold, not by the authorizer's own limit: still undecided.
-      // A timer may fire a moment early, so the clock cannot tell the two apart.
-      if (
-        withinMs < timeoutMs &&
-        error instanceof Error &&
-        error.name === "TimeoutError"
-      ) {
-        return { kind: "undecided" };
-      }
-      return { kind: "undecided", ...UNREACHABLE };
-    }
-    if (response.status !== 200) {
-      // Its reasons stay with it: the worker learns only that it was refused,
-      // and whether the session's budget is spent, which its turn reports.
-      const refusal = await refusalBody(response);
-      if (response.status === 503 && isUndecided(refusal)) {
-        const undecided = undecidedOf(refusal, response.headers);
-        // A call told to wait its turn, or for its budget, is decided; each
-        // ask of it says so.
-        if (lineGradeOf(undecided) !== null || budgetHeld(undecided)) {
-          return undecided;
-        }
-        const { reasonCode } = undecided;
-        logger.warn("Egress authorizer could not decide", {
-          purpose,
-          exchange_id: exchangeId,
-          ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
-        });
-        return undecided;
-      }
-      return refusedOf(response, refusal, logger);
-    }
-    const grant = parseGrant(granted, authorizeUrl);
-    if (grant === null) {
-      logger.error("Egress authorizer answered something unusable", {});
-      return { kind: "refused", status: 503 };
-    }
-    return { kind: "granted", grant };
-  }
+  const authorize = createAuthorizerAsk({
+    url: authorizeUrl,
+    token: options.authorizer.token,
+    timeoutMs: askMs,
+    logger,
+  });
 
   const { dialable, refusedPrivate, refusedInstallation, refusedOwn } =
     createDialing({

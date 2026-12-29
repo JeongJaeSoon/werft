@@ -237,7 +237,7 @@ export async function sessionWorkspaceMcpOf(
  * marked read-only on the connection a call would use. The route judges the
  * call itself on what is marked then.
  */
-export async function claimedWorkspaceMcpOf(
+async function claimedWorkspaceMcpOf(
   db: Database,
   session: Parameters<typeof sessionWorkspaceMcpOf>[1] & {
     createdByUserId: string | null;
@@ -295,6 +295,16 @@ export async function claimedWorkspaceMcpOf(
     }),
   );
 }
+
+/** What a claim is told of the session's workspace servers. */
+export const claimedMcpFieldsOf = async (
+  db: Database,
+  session: Parameters<typeof claimedWorkspaceMcpOf>[1],
+) => ({
+  workspaceMcp: await claimedWorkspaceMcpOf(db, session),
+  workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
+  signInAgain: sessionSignInAgainOf(session),
+});
 
 type SessionPlaceInput = {
   sessionId: string;

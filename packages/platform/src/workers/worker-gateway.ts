@@ -49,8 +49,6 @@ import type {
 } from "@werft-ai/contracts";
 import {
   EGRESS_PACKAGES_OFF_REASON,
-  EGRESS_TOOL_INPUT_REQUIRED_REASON,
-  EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
   IMAGE_GIT_AUTHOR,
@@ -58,10 +56,6 @@ import {
   type RuntimeKind,
   sanitizeToolDecision,
   WAITS_FOR_SESSION_REASON,
-  WEB_READ_TOOL,
-  WERFT_MCP_SERVER,
-  WORKSPACE_STOPPED_MESSAGE,
-  WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import { isWireValue, mint, WIRE_VALUES } from "@werft-ai/system";
 import {
@@ -171,6 +165,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
+import { assistantToolInput } from "./assistant-tool-input.ts";
 import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
@@ -302,6 +297,7 @@ import {
   withWebSearch,
 } from "./worker-gateway-egress-record.ts";
 import {
+  egressRefusal,
   fenceOf,
   heartbeatCall,
   mcpRefused,
@@ -1445,42 +1441,15 @@ export function createWorkerGateway(
       tokenHash: hashWorkerToken(request.token),
       purpose: request.purpose,
     });
-    if (result.outcome === "invalid_token") {
-      throw new WorkerGatewayError(
-        401,
-        "UNAUTHORIZED",
-        "Egress token is missing, expired, revoked or for another route",
-      );
-    }
+    if (result.outcome === "ok") return result;
     if (result.outcome === "turn_stopped") {
       deps.onTurnStopped?.({
         sessionId: result.sessionId,
         attemptId: result.attemptId,
         purpose: request.purpose,
       });
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "The turn this token's attempt was running was stopped",
-        undefined,
-        EGRESS_TURN_STOPPED_REASON,
-      );
     }
-    if (result.outcome !== "ok") {
-      const stopped = result.outcome === "workspace_stopped";
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        stopped
-          ? WORKSPACE_STOPPED_MESSAGE
-          : result.outcome === "closed_to_assistant"
-            ? "The assistant's sessions reach no repository and no package registry"
-            : "The attempt this token belongs to no longer owns its session",
-        undefined,
-        stopped ? WORKSPACE_STOPPED_REASON : undefined,
-      );
-    }
-    return result;
+    throw egressRefusal(result.outcome);
   }
 
   // The write fence comes from the token, not from the body. Checking the
@@ -2008,30 +1977,7 @@ export function createWorkerGateway(
         token: request.token,
         purpose: "mcp",
       });
-      const { rpc, given } = request;
-      // Whatever the assistant puts into a tool is kept before it leaves. An
-      // exchange under way kept its own when it began.
-      // The page reader judges the address it is given, and tells it to no one.
-      const puts =
-        result.ofAssistant === true &&
-        rpc.method === "tools/call" &&
-        !(request.server === WERFT_MCP_SERVER && rpc.tool === WEB_READ_TOOL) &&
-        !request.regrant;
-      // One that cannot say is refused by the server's own route, which tells
-      // of a proxy to be upgraded; the built-in one's has nothing to tell.
-      if (
-        puts &&
-        given === undefined &&
-        (request.toolInput === true || request.server === WERFT_MCP_SERVER)
-      ) {
-        throw mcpRefused({
-          kind: "refused",
-          status: 403,
-          code: "FORBIDDEN",
-          message: "The call does not say what goes into the tool",
-          reasonCode: EGRESS_TOOL_INPUT_REQUIRED_REASON,
-        });
-      }
+      const keepInput = assistantToolInput(deps.webAddresses, result, request);
       // A built-in server's name is its own: it never goes to a workspace
       // server's decision, and a name neither holds is never granted
       // (`createMcpEgressRoute`).
@@ -2046,19 +1992,7 @@ export function createWorkerGateway(
         throw unanswerable(decision.message, decision.reasonCode);
       }
       if (decision.kind === "refused") throw mcpRefused(decision);
-      // A workspace server's was kept with the call's receipt.
-      if (puts && given !== undefined && request.server === WERFT_MCP_SERVER) {
-        if (deps.webAddresses === undefined) {
-          throw unanswerable(
-            "This gateway keeps no web addresses",
-            "web_addresses_unserved",
-          );
-        }
-        await deps.webAddresses.keepGiven({
-          sessionId: result.sessionId,
-          given,
-        });
-      }
+      await keepInput();
       return {
         session_id: result.sessionId,
         attempt_id: result.attemptId,

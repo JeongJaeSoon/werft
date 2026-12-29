@@ -108,6 +108,7 @@ export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
+export * from "./egress-reasons.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./memory-files.ts";
@@ -290,11 +291,9 @@ export function repositoryInstructionsOn(
 // leaves the entry out of the checkpoint fingerprint, so neither the server
 // nor a tool it gains stops a checkpoint from restoring.
 //
-// `asks` names the tools the session's person is asked about before every
-// call, in each of the engine's modes: what leaves is the call they allowed,
-// which the server judges again. Set for the assistant's sessions alone, in no
-// fingerprint, and left out for a worker that did not announce
-// `workspace_mcp_asks`: the server then lets none of those calls out.
+// `asks` names the tools a person is asked about before every call, in every
+// mode. Set for the assistant alone, in no fingerprint, and left out for a worker
+// without `workspace_mcp_asks`: the server then lets none of those calls out.
 export const runtimeMcpServerSchema = z
   .object({
     name: mcpServerIdSchema,
@@ -1487,19 +1486,6 @@ export const turnPhasesReportSchema = z.object({
   approval_wait: reportedCountSchema,
   wrap_up: reportedCountSchema,
 });
-
-/**
- * `details.reason_code` of the egress authorizer's refusal of a public
- * package registry: the session's agent has them switched off.
- */
-export const EGRESS_PACKAGES_OFF_REASON = "packages_off";
-
-/**
- * The authorizer's `reason_code` for a call to a tool in an assistant's
- * session whose question does not say, by digest, what goes into the tool: the
- * proxy asks again with that, and one that cannot is refused.
- */
-export const EGRESS_TOOL_INPUT_REQUIRED_REASON = "tool_input_required";
 
 export const finalizeRequestSchema = workerScopeSchema
   .extend({

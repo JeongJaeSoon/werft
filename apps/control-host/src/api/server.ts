@@ -126,7 +126,6 @@ import {
   createSessionTitler,
   createSettingsConsoleService,
   createSkillRepositoryService,
-  createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
   publicUpstreamJudge,
@@ -205,9 +204,8 @@ import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { wireWebReads } from "../wiring/web-read.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
-  werftMcpFaultLog,
-  werftMcpStores,
   wireLookAroundTargetReader,
+  wireWerftMcpServer,
 } from "../wiring/werft-mcp-stores.ts";
 import { wireSlackTurns } from "../wiring/worker-turns.ts";
 import { wireAgentMcp, wireMcpEgress } from "../wiring/workspace-mcp.ts";
@@ -368,7 +366,6 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
-import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerPersonalMcpConnectionRoutes } from "./routes/extensions/mcp/personal-mcp-connections.ts";
 import {
@@ -1585,9 +1582,6 @@ if (titleEgressUrl === null) {
 }
 const githubMcpGrantKey =
   egressAuthorizer === null ? null : githubMcpGrantKeyOf(secretKey);
-// The built-in `werft` MCP server every session has: what it serves is its
-// parts', and a claim trusts exactly the tools they name.
-const werftVersion = werftVersionOf(process.env);
 const slackFiles = wireSlackTurns(
   { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
   checkpoints.outputs,
@@ -1600,28 +1594,17 @@ const webReads = wireWebReads({
   installationHosts,
   proxy: proxyAddresses,
 });
-const werftMcpServerParts = werftMcpParts(
-  { version: werftVersion },
-  werftMcpStores(
-    {
-      ...slackReads,
-      slack: slackBotApi,
-      access,
-      webPages: webReads.reader,
-      consoleOrigin,
-    },
-    installationConfig,
-    github,
-    tools,
-    slackChannelKinds,
-    slackFiles.tool,
-  ),
-).concat(handoffs.tools);
-const werftMcp = createWerftMcpServer({
-  parts: werftMcpServerParts,
-  version: werftVersion,
-  onInternalError: werftMcpFaultLog(logger),
-});
+const slackTools = { ...slackReads, slack: slackBotApi, access, consoleOrigin };
+const werftMcp = wireWerftMcpServer(
+  werftVersionOf(process.env),
+  handoffs.tools,
+  { ...slackTools, webPages: webReads.reader },
+  installationConfig,
+  github,
+  tools,
+  slackChannelKinds,
+  slackFiles.tool,
+);
 const werftMcpGrantKey =
   egressAuthorizer === null ? null : werftMcpGrantKeyOf(secretKey);
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
@@ -1805,7 +1788,7 @@ const workers = createWorkerGateway({
     : {
         werftMcp: {
           grantKey: werftMcpGrantKey,
-          tools: werftMcpToolNames(werftMcpServerParts),
+          tools: werftMcpToolNames(werftMcp.parts),
         },
       }),
   packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
@@ -1943,7 +1926,7 @@ const authorizerListener =
                         ? {}
                         : {
                             werftMcp: {
-                              handle: werftMcp,
+                              handle: werftMcp.handle,
                               grantKey: werftMcpGrantKey,
                             },
                           }),
