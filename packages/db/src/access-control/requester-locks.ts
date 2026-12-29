@@ -40,6 +40,7 @@ import {
   rolesInTeams,
 } from "./locked-relations.ts";
 import { lockActorAccount } from "./people-locks.ts";
+import { lockPermissionRevision } from "./permission-store.ts";
 import {
   behindPrivateChannel,
   giverSession,
@@ -236,6 +237,23 @@ export async function lockRequester(
     if (personal !== (requester.userId !== null)) return null;
     if (personal && key.createdByUserId !== requester.userId) return null;
     requester.keyAgentId = key.agentId;
+  }
+  return requester;
+}
+
+/**
+ * `lockRequester` for an input to a session. A person's input reads the
+ * workspace's permissions under its row, so that row is taken here, before the
+ * session's, as the workspace's emergency stop takes the two.
+ */
+export async function lockSender(
+  tx: Database,
+  principal: Principal,
+): Promise<Requester | null> {
+  const requester = await lockRequester(tx, principal, "sessions:write");
+  const workspaceId = principal.actor?.workspaceId;
+  if (requester?.userId && workspaceId) {
+    await lockPermissionRevision(tx, workspaceId, "share");
   }
   return requester;
 }

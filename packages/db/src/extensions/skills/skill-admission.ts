@@ -7,12 +7,40 @@ import {
 } from "../../schema.ts";
 
 /**
- * Of `names`, the repository skills a new session no longer takes, read with
- * each one's repository row and directory row held shared: a switch off or a
- * removal that committed since the names were resolved is read here, and a
- * later one waits for the session. A name of no repository is not answered.
+ * `picked` without the repository skills a new session no longer takes: it was
+ * resolved before the session's transaction. Each skill's repository row and
+ * directory row are read held shared, so a switch off or a removal that has
+ * committed is read here, and a later one waits for the session. A name of no
+ * repository stays.
  */
-export async function skillsSwitchedOff(
+export async function skillsStillOn<
+  Extension extends { name: string },
+  Plugin extends { name: string },
+>(
+  tx: Database,
+  workspaceId: string | null | undefined,
+  picked: {
+    extensions?: readonly Extension[];
+    extensionPlugins?: readonly Plugin[];
+  },
+): Promise<{
+  extensions: Extension[] | undefined;
+  extensionPlugins: Plugin[] | undefined;
+}> {
+  const off = await switchedOff(
+    tx,
+    workspaceId,
+    picked.extensions?.map((extension) => extension.name) ?? [],
+  );
+  const on = <T extends { name: string }>(all: readonly T[] | undefined) =>
+    all?.filter((one) => !off.has(one.name));
+  return {
+    extensions: on(picked.extensions),
+    extensionPlugins: on(picked.extensionPlugins),
+  };
+}
+
+async function switchedOff(
   tx: Database,
   workspaceId: string | null | undefined,
   names: readonly string[],

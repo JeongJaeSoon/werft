@@ -71,6 +71,7 @@ import {
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
+  lockSender,
   lockSessionReach,
   lockSessionWriting,
   lockStartPermission,
@@ -79,7 +80,6 @@ import {
   recordCallerLimited,
   sessionCostsSeen,
   sessionReach,
-  workspaceStopHolds,
   writeStartShare,
 } from "../access-control/index.ts";
 import { earlierInSecond, releaseLabel } from "../agents/index.ts";
@@ -102,7 +102,7 @@ import {
 import { dbNow } from "../db-clock.ts";
 import {
   captureWorkspaceMcpStart,
-  skillsSwitchedOff,
+  skillsStillOn,
 } from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
 import { readWorkspaceLimitMode } from "../limits/index.ts";
@@ -480,18 +480,7 @@ export function createPostgresSessionUnitOfWork(
             ? await captureGitHubPolicyStart(tx, input.agentReleaseId)
             : null;
         const model = input.model ?? null;
-        // The skills were resolved before this transaction opened.
-        const off = await skillsSwitchedOff(
-          tx,
-          workspaceId,
-          input.extensions?.map((extension) => extension.name) ?? [],
-        );
-        const extensions = input.extensions?.filter(
-          (extension) => !off.has(extension.name),
-        );
-        const extensionPlugins = input.extensionPlugins?.filter(
-          (plugin) => !off.has(plugin.name),
-        );
+        const on = await skillsStillOn(tx, workspaceId, input);
         await tx.insert(sessions).values({
           id: sessionId,
           ownerId: scope.principal,
@@ -500,7 +489,7 @@ export function createPostgresSessionUnitOfWork(
           createdAt: sql`clock_timestamp()`,
           ...repositoryColumns(input.repository),
           attachedRepositoryIds: input.attachedRepositoryIds ?? null,
-          extensions: extensions ?? null,
+          extensions: on.extensions ?? null,
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
@@ -615,17 +604,16 @@ export function createPostgresSessionUnitOfWork(
           receipt_id: receiptId,
           receipt_status: "accepted",
           status: "queued",
-          ...(extensions && extensions.length > 0 ? { extensions } : {}),
+          ...(on.extensions?.length ? { extensions: on.extensions } : {}),
         };
         await recordInputAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
           // A replay answers through the response schema, which drops
           // `extension_plugins`: only the receipt keeps it.
-          result:
-            extensionPlugins && extensionPlugins.length > 0
-              ? { ...response, extension_plugins: extensionPlugins }
-              : response,
+          result: on.extensionPlugins?.length
+            ? { ...response, extension_plugins: on.extensionPlugins }
+            : response,
         });
         return { outcome: "accepted", response };
       });
@@ -696,22 +684,8 @@ export function createPostgresSessionUnitOfWork(
         if (await participation.handedOnEnded(tx, from)) {
           return { outcome: "conflict" };
         }
-        const requester = await lockRequester(
-          tx,
-          input.principal,
-          "sessions:write",
-        );
+        const requester = await lockSender(tx, input.principal);
         if (!requester) return { outcome: "actor_inactive" };
-        // A person's input reads the workspace's permissions under its row,
-        // taken before the session's row, as the workspace's emergency stop
-        // takes the two.
-        if (requester.userId !== null) {
-          await workspaceStopHolds(
-            tx,
-            input.principal.actor?.workspaceId,
-            "share",
-          );
-        }
         // The locks the input's surface takes before the session's row, so
         // that it and whoever takes them in that order never wait on each
         // other in a cycle.
