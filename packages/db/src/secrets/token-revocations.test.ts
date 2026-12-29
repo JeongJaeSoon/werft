@@ -120,6 +120,26 @@ describe("telling a service to revoke the token of a connection that ended", () 
           reason: null,
           receiptId: randomUUID(),
         }),
+      archive: (on: Database = db) =>
+        createPostgresAgentStore(on, "disabled").archive({
+          principal: admin,
+          workspaceId,
+          agentId: agent.id,
+          deletedBy: idOf(admin),
+        }),
+      /** Gives the agent to a team that `member` manages. */
+      move: async (on: Database = db) => {
+        const teamId = await newTeam(db, admin);
+        await joinTeam(db, admin, teamId, member, "manager");
+        const moved = await createPostgresManagingTeamStore(on).set({
+          actor: acting(admin),
+          receiptId: randomUUID(),
+          agentId: agent.id,
+          teamId,
+          keep: {},
+        });
+        expect(moved.outcome).toBe("set");
+      },
       left: () => db.select().from(mcpTokenRevocations).where(mine),
       /** As if so long had passed since the token was set aside. */
       pass: (interval: string) =>
@@ -170,30 +190,12 @@ describe("telling a service to revoke the token of a connection that ended", () 
       "an agent is deleted",
       async (w) => [
         await w.signIn(w.admin, agentSubject(w)),
-        await createPostgresAgentStore(db, "disabled").archive({
-          principal: w.admin,
-          workspaceId: w.workspaceId,
-          agentId: w.agentId,
-          deletedBy: idOf(w.admin),
-        }),
+        await w.archive(),
       ],
     ],
     [
       "an agent goes to another team",
-      async (w) => {
-        const token = await w.signIn(w.admin, agentSubject(w));
-        const teamId = await newTeam(db, w.admin);
-        await joinTeam(db, w.admin, teamId, w.member, "manager");
-        const moved = await createPostgresManagingTeamStore(db).set({
-          actor: acting(w.admin),
-          receiptId: randomUUID(),
-          agentId: w.agentId,
-          teamId,
-          keep: {},
-        });
-        expect(moved.outcome).toBe("set");
-        return [token, moved];
-      },
+      async (w) => [await w.signIn(w.admin, agentSubject(w)), await w.move()],
     ],
   ])(
     "as %s, the service is told once, and nothing of the token is left",
@@ -410,6 +412,34 @@ describe("telling a service to revoke the token of a connection that ended", () 
       },
     );
 
+    test("signed in by the same person leaves a token they typed in to be cut off by hand", async () => {
+      const w = await world();
+      await db.execute(sql`
+        UPDATE workspace_mcp_servers SET accepted_auth_kinds = '{bearer,oauth}'
+        WHERE id = ${w.serverId}::uuid`);
+      const typed = await w.store.setBearerToken({
+        principal: w.member,
+        actorUserId: idOf(w.member),
+        subject: personOf(w.member),
+        workspaceId: w.workspaceId,
+        serverId: w.serverId,
+        token: randomUUID(),
+      });
+      expect(typed.outcome).toBe("saved");
+      await w.signIn(w.admin, WORKSPACE_MCP_WORKSPACE);
+      await db.execute(sql`
+        UPDATE workspace_mcp_connections SET connected_by_user_id = ${idOf(w.member)}::uuid
+        WHERE server_id = ${w.serverId}::uuid AND subject = 'workspace'`);
+      await w.disable();
+      await w.service.revokeDue();
+      expect(await w.left()).toMatchObject([
+        { memberUserId: idOf(w.member), token: null, nextAt: null },
+      ]);
+      expect({ told: w.told.length, outcomes: await w.outcomes() }).toEqual(
+        NO_WAY,
+      );
+    });
+
     test.each([
       ["https://auth.example.com/", "https://auth.example.com"],
       ["https://auth.example.com", "https://auth.example.com/"],
@@ -467,37 +497,61 @@ describe("telling a service to revoke the token of a connection that ended", () 
     });
   });
 
-  test("the servers are held before any connection of theirs as a member's end", async () => {
-    const w = await world();
-    const begunOnly = await mcpServer(db, key, w.admin);
-    await w.signIn(w.member);
-    await createPostgresWorkspaceMcpStore(db, key).beginFlow({
-      principal: w.member,
-      actorUserId: idOf(w.member),
-      subject: WORKSPACE_MCP_WORKSPACE,
-      workspaceId: w.workspaceId,
-      serverId: begunOnly,
-      flowId: randomUUID(),
-      stateSha256: randomBytes(32),
-      expiresAt: new Date(Date.now() + 60_000),
-      verifier: randomUUID(),
-      expectedClientId: "client-1",
-      registered: null,
-    });
-    const held: string[] = [];
-    const logged = drizzle(client, {
-      schema,
-      logger: {
-        logQuery(query) {
-          const [, table] =
-            /from "workspace_mcp_(\w+)".* for update/.exec(query) ?? [];
-          if (table) held.push(table);
-        },
+  test.each<[string, (w: World, on: Database) => Promise<unknown>]>([
+    [
+      "a member's",
+      async (w, on) => {
+        const begunOnly = await mcpServer(db, key, w.admin);
+        await w.signIn(w.member);
+        await createPostgresWorkspaceMcpStore(db, key).beginFlow({
+          principal: w.member,
+          actorUserId: idOf(w.member),
+          subject: WORKSPACE_MCP_WORKSPACE,
+          workspaceId: w.workspaceId,
+          serverId: begunOnly,
+          flowId: randomUUID(),
+          stateSha256: randomBytes(32),
+          expiresAt: new Date(Date.now() + 60_000),
+          verifier: randomUUID(),
+          expectedClientId: "client-1",
+          registered: null,
+        });
+        await w.disable(on);
       },
-    }) as unknown as Database;
-    await w.disable(logged);
-    expect(held).toContain("connections");
-    expect(held[0]).toBe("servers");
-    expect(await w.left()).toHaveLength(1);
-  });
+    ],
+    [
+      "a deleted agent's",
+      async (w, on) => {
+        await w.signIn(w.admin, agentSubject(w));
+        await w.archive(on);
+      },
+    ],
+    [
+      "a moved agent's",
+      async (w, on) => {
+        await w.signIn(w.admin, agentSubject(w));
+        await w.move(on);
+      },
+    ],
+  ])(
+    "the servers are held before any connection of theirs as %s end",
+    async (_case, end) => {
+      const w = await world();
+      const held: string[] = [];
+      const logged = drizzle(client, {
+        schema,
+        logger: {
+          logQuery(query) {
+            const [, table] =
+              /from "workspace_mcp_(\w+)".* for update/.exec(query) ?? [];
+            if (table) held.push(table);
+          },
+        },
+      }) as unknown as Database;
+      await end(w, logged);
+      expect(held).toContain("connections");
+      expect(held[0]).toBe("servers");
+      expect(await w.left()).toHaveLength(1);
+    },
+  );
 });
