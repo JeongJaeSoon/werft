@@ -79,7 +79,7 @@ describe("[보안] public web reading in the console", () => {
     const toggle = await within(await section()).findByRole("switch");
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(described(toggle)).toContain(
-      "허용 주소 표와 따로입니다. 목록에 넣은 주소는 이 스위치와 상관없이 열립니다. 웹 검색은 따로 켜고 끕니다.",
+      "허용 주소는 이 스위치와 상관없이 열립니다.",
     );
     expect(described(toggle)).toContain("IP로 적은 주소는 열리지 않습니다.");
 
@@ -144,9 +144,7 @@ describe("[보안] public web reading in the console", () => {
     const lines = await screen.findByRole("table", { name: "막힌 주소" });
     // Once, for the address written as an IP, not for the name beside it.
     expect(
-      lines.textContent?.split(
-        "IP로 적은 주소는 열리지 않습니다. 필요하면 허용 주소에 추가하세요.",
-      ),
+      lines.textContent?.split("IP로 적은 주소는 열리지 않습니다."),
     ).toHaveLength(2);
   });
 

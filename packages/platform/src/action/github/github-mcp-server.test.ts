@@ -1928,7 +1928,14 @@ describe("a session a routine opened", () => {
       });
       expect(
         payload(await h.call("check_github_switches", {})).body.result,
-      ).toMatchObject({ merge_pull_requests: { on: false } });
+      ).toMatchObject({
+        merge_pull_requests: {
+          on: false,
+          hint: expect.stringMatching(
+            /cannot do it here.*merge on GitHub.*new session that does not go on from this one/,
+          ),
+        },
+      });
       expect(h.asked).toEqual([]);
       expect(payload(await h.call("open_pull_request", OPEN)).body.ok).toBe(
         true,

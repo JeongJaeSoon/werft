@@ -120,7 +120,7 @@ export function switchOffDetails(
 
 const NEVER_MERGES = {
   reason_code: "package_updates_never_merge",
-  hint: `A routine that updates packages opened this session, and a person merges its pull request. No setting changes that. ${CANNOT.merge[1]}`,
+  hint: `This agent cannot merge pull requests in this session: it updates packages for a routine, or goes on from a session that does. No setting changes that. Tell the person that you cannot do it here, and that they can merge on GitHub, or ask in a new session that does not go on from this one. ${CANNOT.merge[1]}`,
 } as const;
 
 type SwitchState = {

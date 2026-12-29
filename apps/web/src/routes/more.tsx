@@ -52,11 +52,7 @@ export function MoreScreen() {
     <>
       {/* The phone's header line says the title; the head stays for screen
           readers and the focus a page change gives the h1. */}
-      <PageHeader
-        className="max-md:sr-only"
-        title={t("shell.tab.more")}
-        description={t("shell.more.desc")}
-      />
+      <PageHeader className="max-md:sr-only" title={t("shell.tab.more")} />
       <div className="flex flex-col gap-[var(--werft-space-section)]">
         {/* A phone has no sidebar, so its search starts here. */}
         <Button

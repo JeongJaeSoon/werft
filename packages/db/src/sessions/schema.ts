@@ -71,12 +71,13 @@ import {
   sqlList,
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { memberNoticeIndex } from "./member-notice-index.ts";
 import {
   PREPEND_SKIP_REASONS,
   type PrependSkipReason,
 } from "./prepend-skip-reasons.ts";
+import { receiptOperationIndexes } from "./receipt-operation-indexes.ts";
 import { sessionRestoreColumns } from "./restore-columns.ts";
+import type { SaveHeld } from "./save-held.ts";
 import { beganFromColumns } from "./schema-began-from.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
@@ -171,6 +172,8 @@ export const sessions = pgTable(
     // A CheckpointBlockReason that outlives the turn that produced it
     // (durability.ts CHECKPOINT_REASONS); null once a checkpoint commits.
     checkpointPendingReason: text("checkpoint_pending_reason"),
+    // Why, as people are told (save-block-row.ts).
+    checkpointPendingCause: jsonb("checkpoint_pending_cause").$type<SaveHeld>(),
     // The attempt that reported the reason. A checkpoint clears a blocking
     // reason only when another attempt commits one: the runtime holds a
     // mirror failure for the whole run, so a checkpoint from the same attempt
@@ -1174,10 +1177,7 @@ export const receipts = pgTable(
   (table) => [
     index("receipts_owner_created_at_idx").on(table.ownerId, table.createdAt),
     index("receipts_request_idx").on(table.requestId),
-    memberNoticeIndex(table),
-    index("receipts_fetch_package_idx")
-      .on(table.ownerId, table.createdAt)
-      .where(sql`${table.operation} = 'fetch_package'`),
+    ...receiptOperationIndexes(table),
     // The terminate deadline sweep runs every scheduler and reconciler pass
     // and must not read the whole receipt history to find the few open ones.
     // An execution revocation is swept the same way.

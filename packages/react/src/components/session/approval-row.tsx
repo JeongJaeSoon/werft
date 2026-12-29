@@ -228,8 +228,13 @@ export function ApprovalRow({
         )}
       </div>
       <ClassifierNote
-        classifier={request.classifier}
-        messages={messages.classifier}
+        request={request}
+        messages={
+          messages.classifier && {
+            ...messages.classifier,
+            once: expired ? undefined : messages.classifier.once,
+          }
+        }
       />
       {inputOpen ? (
         <div id={inputId}>

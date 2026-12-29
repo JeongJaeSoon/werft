@@ -25,6 +25,7 @@ import {
   blockedNote,
   CARRIED,
   ClassifierGrants,
+  classifierLimitOf,
   classifierOf,
   ELSEWHERE,
   heldAsk,
@@ -740,6 +741,7 @@ export function buildSdkOptions(
             : config.classifierApproval === true
               ? refusedAtLimit(options)
               : undefined;
+        const limit = classifier && classifierLimitOf(classifier.reason);
         const folder = folders.get(options.toolUseID);
         const decision = await hooks.onPermission({
           ...(folder === undefined ? {} : { folder }),
@@ -750,6 +752,7 @@ export function buildSdkOptions(
           toolUseId: options.toolUseID,
           ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
           ...(classifier === undefined ? {} : { classifier }),
+          ...(limit === undefined ? {} : { classifierLimit: limit }),
           ...(granted === ELSEWHERE || heldAsk(options)
             ? { held: true as const }
             : {}),

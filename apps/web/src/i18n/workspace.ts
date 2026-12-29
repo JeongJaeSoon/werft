@@ -1,10 +1,7 @@
 export const workspaceKo = {
-  "workspace.description": "워크스페이스 전체에 적용되는 설정입니다.",
   "workspace.name": "워크스페이스 이름",
-  "workspace.nameHint":
-    "콘솔에 보이는 이름입니다. 워크스페이스 ID는 바뀌지 않습니다.",
   "workspace.id": "워크스페이스 ID",
-  "workspace.idHint": "API와 CLI에서 이 워크스페이스를 가리킬 때 씁니다.",
+  "workspace.idHint": "API와 CLI에서 씁니다.",
   "workspace.idCopied": "워크스페이스 ID를 복사했습니다.",
   "workspace.retention": "감사 기록 보존 기간",
   "workspace.retentionDays": "보여 줄 기간(일)",
@@ -22,21 +19,19 @@ export const workspaceKo = {
   "workspace.save": "저장",
   "workspace.channelReading": "Slack 채널 읽기",
   "workspace.channelReadingHint":
-    "대화에서 부르면 에이전트는 들어가 있는 채널의 지난 글을 읽을 수 있습니다. 읽은 글은 그 글을 볼 수 있는 사람에게만 나가고 저장하지 않습니다. 오너가 바꿀 수 있습니다.",
+    "읽은 글은 볼 수 있는 사람에게만 나가고 저장하지 않습니다.",
   "workspace.channelReadingDays": "처음 읽는 기간(일)",
   "workspace.channelReadingDaysHint":
-    "처음에는 이만큼 지난 글까지 읽습니다. 더 필요하면 그 앞의 글을 이어서 읽습니다.",
+    "더 필요하면 그 앞의 글도 이어서 읽습니다.",
   "workspace.channelReadingPosts": "한 번에 읽는 글(개)",
-  "workspace.channelReadingPostsHint":
-    "한 번에 이만큼 읽습니다. 더 필요하면 이어서 읽습니다.",
   "workspace.channelReadingRange": "1부터 {max}까지의 정수로 정하세요.",
   "workspace.channelReadingSaved": "Slack 채널 읽기를 저장했습니다.",
   "workspace.channelSearch": "공개 채널 검색",
   "workspace.channelSearchLabel": "들어가지 않은 공개 채널에서도 찾기",
   "workspace.channelSearchDescription":
-    "Slack에서 에이전트를 부르면, 에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 들어간 채널의 글은 이 설정과 관계없이 읽습니다.",
+    "들어가지 않은 공개 채널의 글도 찾아 답합니다.",
   "workspace.channelSearchHint":
-    "끄면 모든 에이전트가 자기가 들어간 채널만 읽습니다. 다른 회사와 공유한 채널, 게스트의 글, 에이전트를 꺼 둔 채널은 켜도 찾지 않습니다.",
+    "다른 조직과 공유한 채널, 게스트의 글, 에이전트를 꺼 둔 채널은 찾지 않습니다.",
   "workspace.channelSearchNeeds": "다시 승인해야 하는 앱 {count}개",
   "workspace.channelSearchNeedsHint":
     "{apps}. Slack에 검색 권한을 더해야 합니다. 승인하기 전에는 들어간 채널만 읽습니다.",
@@ -58,10 +53,6 @@ export const workspaceKo = {
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
   "workspace.basics": "기본 정보",
-  "workspace.slackDescription":
-    "에이전트가 쓰는 Slack과 GitHub의 연결입니다. 에이전트마다의 설정은 그 에이전트의 Slack, GitHub 탭에서 합니다.",
-  "workspace.slackCardHint":
-    "이 콘솔이 Werft 앱 하나와 에이전트마다 쓸 Slack 앱을 만듭니다. 앱을 만들려면 Slack의 App Configuration Token이 있어야 합니다.",
   "workspace.slackCount": "앱 {count}개",
   "workspace.slackNone": "연결 없음",
   "workspace.slackOverdue.title": "Slack 기록 삭제가 기한을 지났습니다",
@@ -74,8 +65,6 @@ export const workspaceKo = {
     "Slack에서 App Configuration Token을 만들어 등록하세요. 등록하면 에이전트의 Slack 탭에서 그 에이전트의 앱을 만들고 설치할 수 있습니다.",
   "workspace.slackApps": "자동으로 만든 Slack 앱",
   "workspace.slackAppsList": "앱 목록",
-  "workspace.slackAppsHint":
-    "여기서는 상태만 봅니다. 설치, 연결 해제, 삭제는 그 에이전트의 Slack 탭에서 합니다.",
   "workspace.slackAppsEmpty": "이 콘솔이 만든 Slack 앱이 아직 없습니다.",
   "workspace.slackAppsApp": "앱",
   "workspace.slackAppsState": "상태",
@@ -97,8 +86,6 @@ export const workspaceKo = {
   "workspace.tokenUnsetHint":
     "이미 만든 앱은 계속 동작합니다. 새 앱을 만들려면 토큰을 등록하세요.",
   "workspace.tokenSection": "Slack 앱을 만드는 토큰",
-  "workspace.tokenSectionHint":
-    "이 콘솔이 Slack 앱을 만들 때 씁니다. 워크스페이스에 하나만 둡니다.",
   "workspace.token": "App Configuration Token",
   "workspace.tokenUnset": "등록 안 됨",
   "workspace.tokenActive": "확인됨",
@@ -132,8 +119,7 @@ export const workspaceKo = {
     "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
   "workspace.tokenDeleted": "App Configuration Token을 삭제했습니다.",
   "workspace.addressesTitle": "Slack 앱에 넣을 주소",
-  "workspace.addressesHint":
-    "Slack 앱을 직접 만들었다면 이 주소를 Slack의 앱 설정에 넣습니다.",
+  "workspace.addressesHint": "직접 만든 Slack 앱에 넣는 주소입니다.",
   "workspace.addressRedirect": "Slack 로그인 뒤 돌아올 주소",
   "workspace.addressRedirectHint": "Slack의 Redirect URLs 칸에 넣습니다.",
   "workspace.addressEvents": "Slack이 알림을 보낼 주소",
@@ -149,7 +135,7 @@ export const workspaceKo = {
     "Slack은 https 주소만 부릅니다. 콘솔의 공개 주소가 https가 아니어서 이벤트 주소를 만들 수 없습니다.",
   "workspace.eventsTitle": "Slack 알림을 받는 주소",
   "workspace.eventsHint":
-    "Slack의 알림이 콘솔과 다른 주소로 들어올 때만 적습니다. 비워 두면 콘솔 주소를 씁니다.",
+    "Slack의 알림이 콘솔과 다른 주소로 들어올 때만 적습니다.",
   "workspace.eventsLabel": "https 주소",
   "workspace.eventsScope": "이 설치의 모든 워크스페이스에 적용됩니다.",
   "workspace.eventsConsole": "콘솔 주소 사용",
@@ -196,7 +182,7 @@ export const workspaceKo = {
   "workspace.webSearch": "웹 검색(WebSearch)",
   "workspace.webSearchLabel": "세션에서 웹 검색 쓰기",
   "workspace.webSearchNote":
-    "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
+    "모델 회사가 검색해 결과만 돌려줍니다. 이 스위치로 에이전트가 주소를 직접 열게 되지는 않습니다.",
   "workspace.webSearchOffNote":
     "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
@@ -222,13 +208,9 @@ export const workspaceKo = {
 };
 
 export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
-  "workspace.description": "Settings that apply to the whole workspace.",
   "workspace.name": "Workspace name",
-  "workspace.nameHint":
-    "The name shown in the console. The workspace ID stays the same.",
   "workspace.id": "Workspace ID",
-  "workspace.idHint":
-    "Use this ID to identify the workspace in the API and CLI.",
+  "workspace.idHint": "Used in the API and CLI.",
   "workspace.idCopied": "Copied the workspace ID.",
   "workspace.retention": "Audit log retention",
   "workspace.retentionDays": "Show for (days)",
@@ -246,22 +228,20 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.save": "Save",
   "workspace.channelReading": "Slack channel reading",
   "workspace.channelReadingHint":
-    "Called in a conversation, an agent can read past posts of the channels it is in. What it reads goes only to people who can see those posts, and is not stored. Owners can change this.",
+    "What it reads goes only to people who can see those posts, and is not stored.",
   "workspace.channelReadingDays": "Days to read first",
   "workspace.channelReadingDaysHint":
-    "It first reads posts this many days back, and goes on to earlier ones when it needs more.",
+    "It goes on to earlier posts when it needs more.",
   "workspace.channelReadingPosts": "Posts to read at a time",
-  "workspace.channelReadingPostsHint":
-    "It reads this many at once, and goes on when it needs more.",
   "workspace.channelReadingRange": "Enter a whole number from 1 to {max}.",
   "workspace.channelReadingSaved": "Saved Slack channel reading.",
   "workspace.channelSearch": "Public channel search",
   "workspace.channelSearchLabel":
     "Search public channels agents haven't joined",
   "workspace.channelSearchDescription":
-    "When someone calls an agent in Slack, it can also find messages in public channels it hasn't joined. It reads the channels it has joined either way.",
+    "Agents also find messages in public channels they haven't joined.",
   "workspace.channelSearchHint":
-    "When off, every agent reads only the channels it has joined. Even when on, it skips channels shared with other companies, guests' messages and channels where the agent is turned off.",
+    "Channels shared with other organizations, guests' messages and channels where the agent is turned off are skipped.",
   "workspace.channelSearchNeeds": "Apps that need approval again: {count}",
   "workspace.channelSearchNeedsHint":
     "{apps}. Slack needs to grant a search permission. Until then they read only the channels they have joined.",
@@ -283,10 +263,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
   "workspace.basics": "Basics",
-  "workspace.slackDescription":
-    "The Slack and GitHub connections agents use. Each agent's own settings are in its Slack and GitHub tabs.",
-  "workspace.slackCardHint":
-    "This console makes one Werft app and a Slack app for each agent. Making them takes a Slack App Configuration Token.",
   "workspace.slackCount": "Apps: {count}",
   "workspace.slackNone": "Not connected",
   "workspace.slackOverdue.title":
@@ -300,8 +276,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Make an App Configuration Token in Slack and register it here. Then each agent's Slack tab can make and install that agent's app.",
   "workspace.slackApps": "Slack apps made here",
   "workspace.slackAppsList": "Apps",
-  "workspace.slackAppsHint":
-    "This page only shows each app's state. Install, disconnect and delete an agent app in that agent's Slack tab.",
   "workspace.slackAppsEmpty": "This console has not made a Slack app yet.",
   "workspace.slackAppsApp": "App",
   "workspace.slackAppsState": "Status",
@@ -323,8 +297,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenUnsetHint":
     "Apps already made keep working. Register a token to make new ones.",
   "workspace.tokenSection": "Token that makes Slack apps",
-  "workspace.tokenSectionHint":
-    "This console uses it to make Slack apps. A workspace holds one.",
   "workspace.token": "App Configuration Token",
   "workspace.tokenUnset": "Not registered",
   "workspace.tokenActive": "Verified",
@@ -358,8 +330,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "The secret store is unavailable. Ask the server's operator to check its configuration.",
   "workspace.tokenDeleted": "Deleted the App Configuration Token.",
   "workspace.addressesTitle": "Addresses for a Slack app",
-  "workspace.addressesHint":
-    "If you made a Slack app yourself, put these addresses in its settings in Slack.",
+  "workspace.addressesHint": "Addresses for a Slack app you made yourself.",
   "workspace.addressRedirect": "Address Slack returns to after sign-in",
   "workspace.addressRedirectHint": "Goes in Slack's Redirect URLs field.",
   "workspace.addressEvents": "Address Slack sends notifications to",
@@ -375,7 +346,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Slack only calls https addresses. The console's public address is not https, so no events address can be made.",
   "workspace.eventsTitle": "Address for Slack notifications",
   "workspace.eventsHint":
-    "Fill this in only when Slack's notifications come in at another address than the console's. Left empty, the console's address is used.",
+    "Fill this in only when Slack's notifications come in at another address than the console's.",
   "workspace.eventsLabel": "https address",
   "workspace.eventsScope": "Applies to every workspace of this installation.",
   "workspace.eventsConsole": "Uses the console address",
@@ -423,7 +394,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearch": "Web search (WebSearch)",
   "workspace.webSearchLabel": "Let sessions use web search",
   "workspace.webSearchNote":
-    "The model provider searches and returns the results to the agent. Addresses the agent opens itself (WebFetch, curl and so on) follow the allowed-address table and public web reading, whatever this switch says.",
+    "The model company searches and returns only the results. This switch does not let the agent open addresses itself.",
   "workspace.webSearchOffNote":
     "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
   "workspace.webSearchSavedOn":
@@ -450,12 +421,9 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
 };
 
 export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
-  "workspace.description": "ワークスペース全体に適用される設定です。",
   "workspace.name": "ワークスペース名",
-  "workspace.nameHint":
-    "コンソールに表示される名前です。ワークスペース ID は変わりません。",
   "workspace.id": "ワークスペース ID",
-  "workspace.idHint": "API や CLI でこのワークスペースを指すときに使います。",
+  "workspace.idHint": "API と CLI で使います。",
   "workspace.idCopied": "ワークスペース ID をコピーしました。",
   "workspace.retention": "監査ログの保存期間",
   "workspace.retentionDays": "表示日数",
@@ -473,21 +441,19 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.save": "保存",
   "workspace.channelReading": "Slack チャンネルの読み取り",
   "workspace.channelReadingHint":
-    "会話で呼ばれたエージェントは、参加しているチャンネルの過去の投稿を読めます。読んだ内容は、その投稿を見られる人にだけ届き、保存されません。オーナーが変更できます。",
+    "読んだ内容は、その投稿を見られる人にだけ届き、保存されません。",
   "workspace.channelReadingDays": "最初に読む日数",
   "workspace.channelReadingDaysHint":
-    "最初はこの日数分の投稿を読みます。さらに必要なら、その前の投稿を続けて読みます。",
+    "さらに必要なら、その前の投稿も続けて読みます。",
   "workspace.channelReadingPosts": "一度に読む投稿数",
-  "workspace.channelReadingPostsHint":
-    "一度にこの数だけ読みます。さらに必要なら続けて読みます。",
   "workspace.channelReadingRange": "1から{max}までの整数で入力してください。",
   "workspace.channelReadingSaved": "Slack チャンネルの読み取りを保存しました。",
   "workspace.channelSearch": "公開チャンネルの検索",
   "workspace.channelSearchLabel": "参加していない公開チャンネルも検索",
   "workspace.channelSearchDescription":
-    "Slack でエージェントを呼び出すと、エージェントが参加していない公開チャンネルの投稿も探して回答します。参加しているチャンネルの投稿は、この設定に関係なく読みます。",
+    "参加していない公開チャンネルの投稿も探して答えます。",
   "workspace.channelSearchHint":
-    "オフにすると、すべてのエージェントが参加しているチャンネルだけを読みます。オンでも、他社と共有しているチャンネル、ゲストの投稿、エージェントをオフにしたチャンネルは検索しません。",
+    "他の組織と共有しているチャンネル、ゲストの投稿、エージェントをオフにしたチャンネルは検索しません。",
   "workspace.channelSearchNeeds": "再承認が必要なアプリ {count} 件",
   "workspace.channelSearchNeedsHint":
     "{apps}。Slack で検索の権限を追加する必要があります。承認するまでは、参加しているチャンネルだけを読みます。",
@@ -509,10 +475,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
   "workspace.basics": "基本情報",
-  "workspace.slackDescription":
-    "エージェントが使う Slack と GitHub の接続です。エージェントごとの設定は、そのエージェントの Slack・GitHub タブで行います。",
-  "workspace.slackCardHint":
-    "このコンソールが Werft アプリ 1 つとエージェントごとの Slack アプリを作成します。作成には Slack の App Configuration Token が必要です。",
   "workspace.slackCount": "アプリ {count} 件",
   "workspace.slackNone": "未接続",
   "workspace.slackOverdue.title": "Slack の記録の削除が期限を過ぎています",
@@ -526,8 +488,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack タブでそのエージェントのアプリを作成してインストールできます。",
   "workspace.slackApps": "自動で作った Slack アプリ",
   "workspace.slackAppsList": "アプリ一覧",
-  "workspace.slackAppsHint":
-    "ここではアプリの状態だけを確認します。エージェントのアプリのインストール・連携解除・削除は、そのエージェントの Slack タブで行います。",
   "workspace.slackAppsEmpty":
     "このコンソールが作った Slack アプリはまだありません。",
   "workspace.slackAppsApp": "アプリ",
@@ -550,8 +510,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenUnsetHint":
     "作成済みのアプリはそのまま動作します。新しいアプリを作成するにはトークンを登録してください。",
   "workspace.tokenSection": "Slack アプリを作るトークン",
-  "workspace.tokenSectionHint":
-    "このコンソールが Slack アプリを作るときに使います。ワークスペースに 1 つだけ置きます。",
   "workspace.token": "App Configuration Token",
   "workspace.tokenUnset": "未登録",
   "workspace.tokenActive": "確認済み",
@@ -585,8 +543,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "秘密情報ストアを利用できません。サーバーの運用者に設定の確認を依頼してください。",
   "workspace.tokenDeleted": "App Configuration Token を削除しました。",
   "workspace.addressesTitle": "Slack アプリに入れるアドレス",
-  "workspace.addressesHint":
-    "Slack アプリを自分で作った場合は、このアドレスを Slack のアプリ設定に入れます。",
+  "workspace.addressesHint": "自分で作った Slack アプリに入れるアドレスです。",
   "workspace.addressRedirect": "Slack ログイン後に戻るアドレス",
   "workspace.addressRedirectHint": "Slack の Redirect URLs 欄に入れます。",
   "workspace.addressEvents": "Slack が通知を送るアドレス",
@@ -602,7 +559,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "Slack は https のアドレスにしか接続しません。コンソールの公開アドレスが https ではないため、イベントのアドレスを作れません。",
   "workspace.eventsTitle": "Slack の通知を受け取るアドレス",
   "workspace.eventsHint":
-    "Slack の通知がコンソールとは別のアドレスに届くときだけ入力します。空のままならコンソールのアドレスを使います。",
+    "Slack の通知がコンソールとは別のアドレスに届くときだけ入力します。",
   "workspace.eventsLabel": "https アドレス",
   "workspace.eventsScope":
     "このインストールのすべてのワークスペースに適用されます。",
@@ -651,7 +608,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearch": "Web 検索(WebSearch)",
   "workspace.webSearchLabel": "セッションで Web 検索を使う",
   "workspace.webSearchNote":
-    "モデル提供元が検索し、結果をエージェントに返します。エージェントが自分でアドレスを開くこと（WebFetch、curl など）は、このスイッチと関係なく、許可するアドレスの表と公開 Web の読み取りに従います。",
+    "モデル会社が検索し、結果だけを返します。このスイッチで、エージェントが自分でアドレスを開けるようになるわけではありません。",
   "workspace.webSearchOffNote":
     "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
   "workspace.webSearchSavedOn":

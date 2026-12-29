@@ -3072,7 +3072,8 @@ export function createWorkerGateway(
       });
       if (state.outcome !== "ok") rejected(state);
       if (preparation.status === "rejected") {
-        return { ...preparation, status: "blocked" };
+        const { reason, detail } = preparation;
+        return { status: "blocked", reason, detail };
       }
       // Built from the pointer the fenced transaction read, so the answer
       // and the fence come from one snapshot. The revision it names is the
@@ -3087,11 +3088,8 @@ export function createWorkerGateway(
         }),
       );
       if (decision.status === "blocked") {
-        return {
-          status: "blocked",
-          reason: decision.reason,
-          detail: decision.detail,
-        };
+        const { reason, detail } = decision;
+        return { status: "blocked", reason, detail };
       }
       return {
         status: "ready",
@@ -3099,6 +3097,7 @@ export function createWorkerGateway(
         manifest_ref: decision.request.manifestRef,
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
         leave_out_remote: true,
+        takes_cause: true,
       };
     },
 
@@ -3318,6 +3317,7 @@ export function createWorkerGateway(
                 turnId: request.unsaved.turn_id,
                 reason: request.unsaved.reason,
                 budget: await budgetNow().catch(() => null),
+                runnable: claimCatalog().runnable,
               },
             }),
       });

@@ -218,6 +218,7 @@ export const SESSION_COLUMN_ITEM = {
   runtimeCliVersion: ["context", "agent_settings"],
   runtimeProfileSha256: ["context", "agent_settings"],
   checkpointPendingReason: "lifecycle",
+  checkpointPendingCause: "lifecycle",
   checkpointPendingAttemptId: "lifecycle",
   checkpointFallbackRevision: "lifecycle",
   checkpointRestoreAttemptId: "lifecycle",

@@ -214,9 +214,6 @@ describe("로그인 세션", () => {
     const line = phoneLine(second)?.textContent;
     expect(line).toStartWith("Okta · 12월 6일 10:00");
     expect(line).toContain(` · 만료 ${day(EXPIRES)}`);
-    expect(
-      screen.getByText("마지막 사용 시각은 한 시간에 한 번까지만 바뀝니다."),
-    ).toBeDefined();
   });
 
   test("login sessions have no location column and keep the not-stored note", async () => {

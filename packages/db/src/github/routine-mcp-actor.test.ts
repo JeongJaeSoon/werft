@@ -14,6 +14,7 @@ import {
   receipts,
   routineRuns,
   routines,
+  sessionCarriedTurns,
   sessions,
   turns,
   users,
@@ -908,15 +909,16 @@ describe("a session a package update routine ran in", () => {
     expect(await read()).toEqual(mayNot);
   });
 
-  test("has forks and handed work that never merge either, through every one of them, and those of a person's work may", async () => {
+  test("has forks, sessions that carry it on and handed work that never merge either, in any order, and those of a person's work may", async () => {
     const { routine } = await routineRun();
     await runningTurn(crypto.randomUUID(), { kind: "routine", id: routine.id });
-    const began = async (
-      from: Pick<
-        typeof sessions.$inferInsert,
-        "handedFromSessionId" | "forkedFromSessionId"
-      >,
-    ) => {
+    const began = async ({
+      carriedFrom,
+      ...from
+    }: Pick<
+      typeof sessions.$inferInsert,
+      "handedFromSessionId" | "forkedFromSessionId"
+    > & { carriedFrom?: string }) => {
       const { sessionId } = await newPartitionedSession(
         db,
         crypto.randomUUID(),
@@ -929,13 +931,30 @@ describe("a session a package update routine ran in", () => {
         .update(sessions)
         .set({ ...from, agentReleaseId })
         .where(eq(sessions.id, sessionId));
+      if (carriedFrom !== undefined) {
+        await db.insert(sessionCarriedTurns).values({
+          sessionId,
+          position: 0,
+          fromSessionId: carriedFrom,
+          saidAt: new Date(),
+        });
+      }
       return sessionId;
     };
     const handed = await began({ handedFromSessionId: world.sessionId });
     const fork = await began({ forkedFromSessionId: world.sessionId });
+    const carried = await began({ carriedFrom: world.sessionId });
+    const forkOfCarried = await began({ forkedFromSessionId: carried });
     const others = [
       handed,
       fork,
+      carried,
+      forkOfCarried,
+      await began({ carriedFrom: carried }),
+      await began({ carriedFrom: fork }),
+      await began({ carriedFrom: handed }),
+      await began({ handedFromSessionId: carried }),
+      await began({ handedFromSessionId: forkOfCarried }),
       await began({ handedFromSessionId: handed }),
       await began({ forkedFromSessionId: fork }),
       await began({ forkedFromSessionId: handed }),
