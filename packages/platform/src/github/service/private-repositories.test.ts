@@ -1,20 +1,20 @@
 import { expect, test } from "bun:test";
-import type { GitHubGrant } from "../ports/github-gate.ts";
+import type { GitHubApi } from "../../action/ports/github-api.ts";
 import { privateRepositoriesOf } from "./private-repositories.ts";
 
-const SESSION = "11111111-1111-4111-8111-111111111111";
-
 /** Each repository by what GitHub answers when asked whether it is private. */
-const known = (answers: Record<string, () => Promise<{ private: boolean }>>) =>
+const known = (
+  answers: Record<string, () => Promise<{ private: boolean }>>,
+  ids = ["app", "docs"],
+) =>
   privateRepositoriesOf(
-    async ({ repositoryId }) => {
-      const getRepository = answers[repositoryId ?? ""];
+    async (id) => {
+      const getRepository = answers[id];
       return getRepository === undefined
         ? null
-        : ({ api: { getRepository } } as unknown as GitHubGrant);
+        : { api: { getRepository } as unknown as GitHubApi };
     },
-    SESSION,
-    ["app", "docs"].map((id) => ({
+    ids.map((id) => ({
       id,
       url: `https://github.com/acme/${id}.git`,
     })),
@@ -28,6 +28,7 @@ test("names the repositories GitHub says are private, and says when that is ever
     names: ["github.com/acme/app", "github.com/acme/docs"],
     every: true,
   });
+  expect(await known({}, [])).toEqual({ names: [], every: false });
 });
 
 test.each([

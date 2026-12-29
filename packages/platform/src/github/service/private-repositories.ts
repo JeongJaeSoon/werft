@@ -1,25 +1,22 @@
 import { repoRefOf } from "../../action/ports/forge.ts";
-import type { GitHubGate, PrivateRepositories } from "../ports/github-gate.ts";
+import type { GitHubApi } from "../../action/ports/github-api.ts";
+import type { PrivateRepositories } from "../ports/github-gate.ts";
 
 const ANSWER_WAIT_MS = 3_000;
 
-/** `GitHubGate.privateRepositories` of the repositories given. */
+/**
+ * `GitHubGate.privateRepositories` of the repositories given, each asked for
+ * through `read`. Of none, not every one is private.
+ */
 export async function privateRepositoriesOf(
-  grant: GitHubGate["grant"],
-  sessionId: string,
+  read: (
+    repositoryId: string,
+  ) => Promise<{ api: Pick<GitHubApi, "getRepository"> } | null>,
   repositories: readonly { id: string; url: string }[],
   waitMs = ANSWER_WAIT_MS,
 ): Promise<PrivateRepositories> {
-  const isPrivate = async (repositoryId: string) => {
-    const read = await grant({
-      sessionId,
-      repositoryId,
-      purpose: "clone",
-      actor: null,
-      optional: true,
-    });
-    return (await read?.api.getRepository())?.private === true;
-  };
+  const isPrivate = async (repositoryId: string) =>
+    (await (await read(repositoryId))?.api.getRepository())?.private === true;
   const signal = AbortSignal.timeout(waitMs);
   const late = new Promise<false>((resolve) => {
     signal.addEventListener("abort", () => resolve(false), { once: true });
@@ -35,5 +32,8 @@ export async function privateRepositoriesOf(
       ? []
       : [`${new URL(url).host}/${repo.owner}/${repo.name}`];
   });
-  return { names, every: names.length === repositories.length };
+  return {
+    names,
+    every: names.length > 0 && names.length === repositories.length,
+  };
 }

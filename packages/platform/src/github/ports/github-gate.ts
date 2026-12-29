@@ -250,10 +250,14 @@ export interface GitHubGate {
   /**
    * Those of the repositories the session may work on, its own among them,
    * that GitHub just said are private, as `<host>/<owner>/<name>`, and
-   * whether that is `every` one. One GitHub does not say so of in time is
-   * left out: whoever asks takes that one for public.
+   * whether that is `every` one, which it is not of none. One GitHub does not
+   * say so of in time is left out: whoever asks takes that one for public.
+   * With `toAttach`, those it may still attach are among them too.
    */
-  privateRepositories?(sessionId: string): Promise<PrivateRepositories>;
+  privateRepositories?(
+    sessionId: string,
+    options?: { toAttach: boolean },
+  ): Promise<PrivateRepositories>;
   /**
    * The read-only token the session's own requests to a GitHub API carry,
    * api.github.com unless `at` names an Enterprise Server's: for the
@@ -338,7 +342,8 @@ export type GitHubTokenUse =
   | "release_instructions"
   | "conversation_read"
   | "config_read"
-  | "lockfile_read";
+  | "lockfile_read"
+  | "visibility_read";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {

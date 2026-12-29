@@ -1996,7 +1996,116 @@ describe("another repository than the session's", () => {
     expect(await off.gate.additionalRepositories?.(SESSION)).toEqual([]);
   });
 
-  test("a session's private repositories are its own and the ones it may attach; one it can no longer be sure of keeps it from every", async () => {
+  describe("[보안] every repository of a session is private only where the ones it may still attach are too", () => {
+    const DOCS = "github.com/acme/docs";
+    const APP = "github.com/acme/app";
+    /** Nothing attached, as a session whose starter named none is stored. */
+    const known = async (
+      docs: "private" | "public" | "unanswered",
+      options: Parameters<typeof harness>[0] = {},
+      toAttach = true,
+    ) => {
+      const author = fakeConnection("author");
+      const { api } = author.connection;
+      const read: string[] = [];
+      author.connection.api = (repo, credential) => {
+        const answers = api(repo, credential);
+        return {
+          ...answers,
+          getRepository: async () => {
+            read.push(repo.name);
+            if (repo.name === "docs" && docs === "unanswered") {
+              throw new Error("GitHub is down");
+            }
+            return {
+              ...(await answers.getRepository()),
+              private: repo.name !== "docs" || docs === "private",
+            };
+          },
+        };
+      };
+      const { gate, receipts } = harness({
+        catalog: MULTI,
+        github: settings({ repositories: ["app", "docs"] }),
+        author,
+        attached: [],
+        ...options,
+      });
+      const answer = await gate.privateRepositories?.(SESSION, { toAttach });
+      return { ...answer, read, receipts };
+    };
+
+    test("its own is private and a public one may be attached", async () => {
+      expect(await known("public")).toMatchObject({
+        names: [APP],
+        every: false,
+      });
+      expect(await known("unanswered")).toMatchObject({ every: false });
+      const all = await known("private");
+      expect(all).toMatchObject({ names: [APP, DOCS], every: true });
+      expect(all.receipts.map(({ status }) => status)).toEqual([
+        "succeeded",
+        "succeeded",
+      ]);
+    });
+
+    test("it has none of its own and a public one may be attached", async () => {
+      const none = {
+        repositoryId: null,
+        github: settings({ repositories: ["docs"] }),
+      };
+      expect(await known("public", none)).toMatchObject({
+        names: [],
+        every: false,
+      });
+      expect(await known("private", none)).toMatchObject({
+        names: [DOCS],
+        every: true,
+      });
+    });
+
+    test("it has none and may attach none", async () => {
+      expect(
+        await known("private", {
+          repositoryId: null,
+          github: settings({ repositories: [] }),
+        }),
+      ).toMatchObject({ names: [], every: false, read: [] });
+    });
+
+    test("it may attach more than are asked about", async () => {
+      const ids = Array.from({ length: 21 }, (_, i) => `more-${i}`);
+      const { docs } = MULTI.repositories;
+      expect(
+        await known("private", {
+          catalog: {
+            ...MULTI,
+            repositories: {
+              ...MULTI.repositories,
+              ...Object.fromEntries(ids.map((id) => [id, docs])),
+            },
+          },
+          github: settings({ repositories: ["app", ...ids] }),
+          repositoryCeiling: {
+            repository_ids: ["app", ...ids],
+            github_app_repositories: "listed",
+          },
+        }),
+      ).toMatchObject({ every: false, read: [] });
+    });
+
+    test("a turn asks about the ones it has alone", async () => {
+      expect(await known("public", {}, false)).toMatchObject({
+        names: [APP],
+        read: ["app"],
+      });
+      expect(
+        await known("private", { attached: ["docs"] }, false),
+      ).toMatchObject({ names: [APP, DOCS], read: ["app", "docs"] });
+    });
+  });
+
+  test("a session's private repositories are its own and the ones it has attached; one it can no longer be sure of keeps it from every", async () => {
     const both = {
       catalog: MULTI,
       github: settings({ repositories: ["app", "docs"] }),

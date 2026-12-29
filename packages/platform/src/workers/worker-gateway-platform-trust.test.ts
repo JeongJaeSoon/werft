@@ -196,6 +196,13 @@ describe("pull request and repository tools, across worker versions", () => {
     expect(
       await trustOf(claude, async () => ({ names, every: false })),
     ).toEqual(["auto", false]);
+    // One it may still attach is not.
+    expect(
+      await trustOf(claude, async (_session, options) => ({
+        names,
+        every: options?.toAttach !== true,
+      })),
+    ).toEqual(["auto", false]);
     // Outside auto a person would be asked about each of them instead.
     expect(
       await trustOf("another-model", () => {

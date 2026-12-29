@@ -190,12 +190,16 @@ export async function claimAttachmentsOf(
   capabilities: WorkerCapabilities | undefined,
 ): Promise<SessionAttachment[]> {
   const trust = capabilities?.platform_tool_trust === true;
+  // The marks last until the next claim, whatever is attached before it.
   const publicInAuto =
     trust &&
     session.mode === "auto" &&
     session.githubMcp != null &&
-    (await deps.github?.privateRepositories?.(session.sessionId))?.every !==
-      true;
+    (
+      await deps.github?.privateRepositories?.(session.sessionId, {
+        toAttach: true,
+      })
+    )?.every !== true;
   const werft = capabilities?.werft_mcp === true;
   return sessionAttachmentsOf(
     deps.builtin,

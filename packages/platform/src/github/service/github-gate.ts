@@ -73,6 +73,9 @@ const RUN_SENT_WITHIN_MS = 30_000;
 
 const GITHUB_COM_API = { host: new URL(GITHUB_API_BASE).host, port: 443 };
 
+/** With more a session may still attach, none is asked about: not every one is known to be private. */
+const TO_ATTACH_ASKED = 20;
+
 /** How soon an App given the issues permission meanwhile is noticed. */
 const ISSUES_ASKED_AGAIN_MS = 10 * 60_000;
 
@@ -146,7 +149,11 @@ export function createGitHubGate(deps: {
   };
   async function contentsRead(
     read: GitHubReleaseRead | GitHubConfigRead,
-    purpose: "release_instructions" | "config_read" | "lockfile_read",
+    purpose:
+      | "release_instructions"
+      | "config_read"
+      | "lockfile_read"
+      | "visibility_read",
     permissions = RELEASE_INSTRUCTIONS_PERMISSIONS,
   ) {
     const release = "ownerId" in read;
@@ -920,20 +927,41 @@ export function createGitHubGate(deps: {
         .map(({ id }) => id);
     },
 
-    async privateRepositories(sessionId: string): Promise<PrivateRepositories> {
+    async privateRepositories(
+      sessionId: string,
+      { toAttach } = { toAttach: false },
+    ): Promise<PrivateRepositories> {
       const context = await store.context(sessionId);
       if (context === null) return { names: [], every: false };
-      const ids = sessionRepositoryIds(context);
+      const held = sessionRepositoryIds(context);
+      const others = toAttach
+        ? additionalRepositoriesOf(catalog, {
+            ...additionalContextOf(context),
+            attached: null,
+          })
+            .map(({ id }) => id)
+            .filter((id) => !held.includes(id))
+        : [];
+      if (others.length > TO_ATTACH_ASKED) return { names: [], every: false };
+      const workspaceId = context.agent?.workspaceId ?? context.ownerId;
       const own = context.repositoryId;
       const { names, every } = await privateRepositoriesOf(
-        gate.grant,
-        sessionId,
-        ids.flatMap((id) => {
+        (repositoryId) =>
+          held.includes(repositoryId)
+            ? gate.grant({
+                sessionId,
+                repositoryId,
+                purpose: "clone",
+                actor: null,
+                optional: true,
+              })
+            : contentsRead({ workspaceId, repositoryId }, "visibility_read"),
+        [...held, ...others].flatMap((id) => {
           const url = catalog.repositories[id]?.url;
           return url === undefined ? [] : [{ id, url }];
         }),
       );
-      return { names, every: every && (own === null || ids.includes(own)) };
+      return { names, every: every && (own === null || held.includes(own)) };
     },
 
     async sessionGrant(
