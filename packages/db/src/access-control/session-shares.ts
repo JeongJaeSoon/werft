@@ -120,6 +120,36 @@ export function readScope(session: SQL, among: SQL = sql``): SQL {
 export const scopeOnceRead = (session: SQL): SQL =>
   sql`(SELECT CASE WHEN pu.state IN ('purging', 'purged') THEN pu.share_scope ELSE ${readScope(session)} END FROM (SELECT 1) one LEFT JOIN session_cleanups pu ON pu.session_id = ${session}.id)`;
 
+/**
+ * The people or team chosen for the sessions stay chosen as their channel
+ * becomes `kind`: a share moves to `chosen_scope` while the channel is private
+ * and back once it is public, so `readScope` says the same throughout. The
+ * open streams of each one written are woken: who passes the door changed.
+ */
+export async function keepChosenShares(
+  tx: Database,
+  sessionIds: readonly string[],
+  kind: "public_channel" | "private_channel",
+): Promise<void> {
+  const among = sql`session_id = ANY(${sql.param(sessionIds)}::uuid[])`;
+  const written = rowsOf<{ session_id: string }>(
+    await tx.execute(
+      kind === "private_channel"
+        ? sql`
+          UPDATE session_shares SET chosen_scope = scope, scope = 'private'
+          WHERE ${among} AND scope IN ('people', 'team')
+          RETURNING session_id`
+        : sql`
+          UPDATE session_shares SET scope = chosen_scope, chosen_scope = NULL
+          WHERE ${among} AND chosen_scope IS NOT NULL
+          RETURNING session_id`,
+    ),
+  );
+  for (const { session_id } of written) {
+    await notifyAfterCommit(tx, "session_events", session_id);
+  }
+}
+
 // The share of the session the enclosing query reads from `sessions`.
 export const shareScope = readScope(sql`${sessions}`);
 

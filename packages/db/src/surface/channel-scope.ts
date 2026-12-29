@@ -8,7 +8,7 @@ import type {
   ChannelSessionPlace,
 } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { channelKindOf } from "../access-control/index.ts";
+import { channelKindOf, keepChosenShares } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   channelConversationIdOf,
@@ -18,7 +18,7 @@ import type { Database } from "../queries.ts";
 import { slackInstallations, surfaceBindings } from "../schema.ts";
 import {
   condition,
-  keepChosenShares,
+  fillEmptyParents,
   lockSessionsOf,
   moveSessionShare,
   narrowSessionToChannel,
@@ -443,12 +443,8 @@ export async function moveChannelSessionScope(
     ).id;
   }
   if (plan.keptChosen.length > 0) {
-    await keepChosenShares(
-      tx,
-      condition(sql`s.id = ANY(${sql.param(plan.keptChosen)}::uuid[])`),
-      kind,
-      conversationId,
-    );
+    await fillEmptyParents(tx, plan.keptChosen, conversationId);
+    await keepChosenShares(tx, plan.keptChosen, kind);
   }
   const moved: ChannelScopePlan["moves"] = [];
   for (const move of plan.moves) {

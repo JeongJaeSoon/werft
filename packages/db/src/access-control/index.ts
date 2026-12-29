@@ -150,6 +150,7 @@ export {
   conversationVisibleTo,
   createPostgresSessionShareStore,
   inPublicChannel,
+  keepChosenShares,
   ownerPrivateChannels,
   placeMostlySeen,
   readScope,

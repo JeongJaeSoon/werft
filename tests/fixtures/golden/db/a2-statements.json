@@ -8824,19 +8824,30 @@
       "FROM unnest(ARRAY[$2]::text[]) AS payload"
     ],
     [
-      "UPDATE session_shares sh",
-      "SET chosen_scope = sh.scope,",
-      "scope = 'private'",
+      "SELECT s.id AS session_id,",
+      "s.owner_id,",
+      "s.workspace_id,",
+      "coalesce(coalesce(sh.chosen_scope,",
+      "sh.scope),",
+      "'workspace') AS scope,",
+      "s.parent_conversation_id",
       "FROM sessions s",
-      "WHERE s.id = sh.session_id",
-      "AND sh.scope IN ('people',",
-      "'team')",
-      "AND s.id IN (SELECT l.session_id",
+      "LEFT JOIN session_shares sh ON sh.session_id = s.id",
+      "WHERE s.id IN (SELECT l.session_id",
       "FROM session_links l",
       "JOIN surface_bindings b ON b.id = l.surface_binding_id",
       "WHERE l.id = $1::uuid",
       "AND b.surface_kind = 'private_channel')",
-      "RETURNING sh.session_id"
+      "ORDER BY s.id"
+    ],
+    [
+      "UPDATE session_shares",
+      "SET chosen_scope = scope,",
+      "scope = 'private'",
+      "WHERE session_id = ANY($1::uuid[])",
+      "AND scope IN ('people',",
+      "'team')",
+      "RETURNING session_id"
     ]
   ],
   "lockStopScope": [
@@ -30383,7 +30394,7 @@
     [
       "UPDATE sessions",
       "SET parent_conversation_id = $1::uuid",
-      "WHERE id = $2::uuid",
+      "WHERE id = ANY($2::uuid[])",
       "AND parent_conversation_id IS NULL"
     ],
     [
@@ -30570,19 +30581,30 @@
       "FROM unnest(ARRAY[$2]::text[]) AS payload"
     ],
     [
-      "UPDATE session_shares sh",
-      "SET chosen_scope = sh.scope,",
-      "scope = 'private'",
+      "SELECT s.id AS session_id,",
+      "s.owner_id,",
+      "s.workspace_id,",
+      "coalesce(coalesce(sh.chosen_scope,",
+      "sh.scope),",
+      "'workspace') AS scope,",
+      "s.parent_conversation_id",
       "FROM sessions s",
-      "WHERE s.id = sh.session_id",
-      "AND sh.scope IN ('people',",
-      "'team')",
-      "AND s.id IN (SELECT l.session_id",
+      "LEFT JOIN session_shares sh ON sh.session_id = s.id",
+      "WHERE s.id IN (SELECT l.session_id",
       "FROM session_links l",
       "JOIN surface_bindings b ON b.id = l.surface_binding_id",
       "WHERE l.id = $1::uuid",
       "AND b.surface_kind = 'private_channel')",
-      "RETURNING sh.session_id"
+      "ORDER BY s.id"
+    ],
+    [
+      "UPDATE session_shares",
+      "SET chosen_scope = scope,",
+      "scope = 'private'",
+      "WHERE session_id = ANY($1::uuid[])",
+      "AND scope IN ('people',",
+      "'team')",
+      "RETURNING session_id"
     ]
   ],
   "sessionLinks.attachSession (private channel)": [
@@ -30714,19 +30736,30 @@
       "FROM unnest(ARRAY[$2]::text[]) AS payload"
     ],
     [
-      "UPDATE session_shares sh",
-      "SET chosen_scope = sh.scope,",
-      "scope = 'private'",
+      "SELECT s.id AS session_id,",
+      "s.owner_id,",
+      "s.workspace_id,",
+      "coalesce(coalesce(sh.chosen_scope,",
+      "sh.scope),",
+      "'workspace') AS scope,",
+      "s.parent_conversation_id",
       "FROM sessions s",
-      "WHERE s.id = sh.session_id",
-      "AND sh.scope IN ('people',",
-      "'team')",
-      "AND s.id IN (SELECT l.session_id",
+      "LEFT JOIN session_shares sh ON sh.session_id = s.id",
+      "WHERE s.id IN (SELECT l.session_id",
       "FROM session_links l",
       "JOIN surface_bindings b ON b.id = l.surface_binding_id",
       "WHERE l.id = $1::uuid",
       "AND b.surface_kind = 'private_channel')",
-      "RETURNING sh.session_id"
+      "ORDER BY s.id"
+    ],
+    [
+      "UPDATE session_shares",
+      "SET chosen_scope = scope,",
+      "scope = 'private'",
+      "WHERE session_id = ANY($1::uuid[])",
+      "AND scope IN ('people',",
+      "'team')",
+      "RETURNING session_id"
     ],
     [
       "select \"id\",",
@@ -30876,19 +30909,30 @@
       "FROM unnest(ARRAY[$2]::text[]) AS payload"
     ],
     [
-      "UPDATE session_shares sh",
-      "SET chosen_scope = sh.scope,",
-      "scope = 'private'",
+      "SELECT s.id AS session_id,",
+      "s.owner_id,",
+      "s.workspace_id,",
+      "coalesce(coalesce(sh.chosen_scope,",
+      "sh.scope),",
+      "'workspace') AS scope,",
+      "s.parent_conversation_id",
       "FROM sessions s",
-      "WHERE s.id = sh.session_id",
-      "AND sh.scope IN ('people',",
-      "'team')",
-      "AND s.id IN (SELECT l.session_id",
+      "LEFT JOIN session_shares sh ON sh.session_id = s.id",
+      "WHERE s.id IN (SELECT l.session_id",
       "FROM session_links l",
       "JOIN surface_bindings b ON b.id = l.surface_binding_id",
       "WHERE l.id = $1::uuid",
       "AND b.surface_kind = 'private_channel')",
-      "RETURNING sh.session_id"
+      "ORDER BY s.id"
+    ],
+    [
+      "UPDATE session_shares",
+      "SET chosen_scope = scope,",
+      "scope = 'private'",
+      "WHERE session_id = ANY($1::uuid[])",
+      "AND scope IN ('people',",
+      "'team')",
+      "RETURNING session_id"
     ],
     [
       "select \"id\",",

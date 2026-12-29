@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SessionShareScope } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
-import { scopeOfShare } from "../access-control/index.ts";
+import { keepChosenShares, scopeOfShare } from "../access-control/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -48,48 +48,24 @@ export async function narrowSessionToChannel(
   if (narrowed.length > 0) {
     await notifyAfterCommit(tx, "session_events", sessionId);
   }
-  await keepChosenShares(tx, guard, "private_channel", null);
+  const rows = await sessionScopes(tx, guard);
+  await keepChosenShares(
+    tx,
+    rows.map((row) => row.sessionId),
+    "private_channel",
+  );
 }
 
-/**
- * The people or team chosen for the sessions, aliased `s`, that `guard` picks
- * stay chosen as their channel becomes `kind`: a share moves to `chosen_scope`
- * while the channel is private and back once it is public, so `readScope`
- * says the same throughout. An empty parent is filled with
- * `parentConversationId` first, so the channel's door holds the session. The
- * open streams of each one written are woken: who passes the door changed.
- */
-export async function keepChosenShares(
+/** Behind the door of `conversationId`, those of the sessions with no parent. */
+export async function fillEmptyParents(
   tx: Database,
-  guard: Condition,
-  kind: "public_channel" | "private_channel",
-  parentConversationId: string | null,
+  sessionIds: readonly string[],
+  conversationId: string | null,
 ): Promise<void> {
-  if (parentConversationId !== null) {
-    await tx.execute(sql`
-      UPDATE sessions s SET parent_conversation_id = ${parentConversationId}::uuid
-      WHERE s.parent_conversation_id IS NULL AND ${held(guard)}`);
-  }
-  const written = rowsOf<{ session_id: string }>(
-    await tx.execute(
-      kind === "private_channel"
-        ? sql`
-          UPDATE session_shares sh SET chosen_scope = sh.scope, scope = 'private'
-          FROM sessions s
-          WHERE s.id = sh.session_id AND sh.scope IN ('people', 'team')
-            AND ${held(guard)}
-          RETURNING sh.session_id`
-        : sql`
-          UPDATE session_shares sh SET scope = sh.chosen_scope, chosen_scope = NULL
-          FROM sessions s
-          WHERE s.id = sh.session_id AND sh.chosen_scope IS NOT NULL
-            AND ${held(guard)}
-          RETURNING sh.session_id`,
-    ),
-  );
-  for (const { session_id } of written) {
-    await notifyAfterCommit(tx, "session_events", session_id);
-  }
+  await tx.execute(sql`
+    UPDATE sessions SET parent_conversation_id = ${conversationId}::uuid
+    WHERE id = ANY(${sql.param(sessionIds)}::uuid[])
+      AND parent_conversation_id IS NULL`);
 }
 
 /**
@@ -160,9 +136,11 @@ export async function moveSessionShare(
   },
 ): Promise<boolean> {
   if (move.to === "private_channel") {
-    await tx.execute(sql`
-        UPDATE sessions SET parent_conversation_id = ${options.parentConversationId}::uuid
-        WHERE id = ${session.sessionId}::uuid AND parent_conversation_id IS NULL`);
+    await fillEmptyParents(
+      tx,
+      [session.sessionId],
+      options.parentConversationId,
+    );
   }
   const written = rowsOf<{ session_id: string }>(
     await tx.execute(sql`
