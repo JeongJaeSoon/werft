@@ -255,6 +255,12 @@ export const workerCapabilitiesSchema = z
      * person asked. An older server would drop the whole report for it.
      */
     classifier_blocked: z.literal(true).optional(),
+    /**
+     * The claim's repository may carry `contents_on_demand`: the worker clones
+     * it without the contents of old files, and can save and restore a session
+     * that works in such a clone. A worker without the key clones everything.
+     */
+    contents_on_demand: z.literal(true).optional(),
   })
   .strict();
 
