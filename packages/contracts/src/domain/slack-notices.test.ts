@@ -30,6 +30,18 @@ const deny = (reason_code: AuthorizationReason) => ({
   reason_code,
 });
 
+test("a full installation's notice asks an owner to raise the setting by its name", () => {
+  expect(SLACK_NOTICE_MESSAGES.ko.storageLimit).toContain(
+    "오너에게 ‘받은 메시지 보관 용량’을 늘려",
+  );
+  expect(SLACK_NOTICE_MESSAGES.en.storageLimit).toContain(
+    "Ask an owner to raise “Space for received messages”",
+  );
+  expect(SLACK_NOTICE_MESSAGES.ja.storageLimit).toContain(
+    "オーナーに「受け取ったメッセージの保存容量」を増やすよう",
+  );
+});
+
 describe("slackNoticeFor", () => {
   test.each([
     ["unlinked", "session.submit", "connect", true],

@@ -625,7 +625,7 @@ describe("ci.yml main push group", () => {
     expect(plan?.run).not.toContain("pull_request");
   });
 
-  test("main-failure.yml reports a red CI or Images push run, and the nightly NetworkPolicy run, in an issue", () => {
+  test("main-failure.yml reads each CI or Images push run, and the nightly NetworkPolicy run, into an issue", () => {
     const report = workflows.find((w) => w.file === "main-failure.yml")
       ?.workflow.jobs.report;
     const runs = (event: string, name: string, conclusion: string) =>
@@ -635,6 +635,7 @@ describe("ci.yml main push group", () => {
         }),
       );
     for (const conclusion of [
+      "success",
       "failure",
       "timed_out",
       "startup_failure",
@@ -649,10 +650,8 @@ describe("ci.yml main push group", () => {
         netpol: runs("schedule", "K8s NetworkPolicy", conclusion),
       }).toEqual({ conclusion, netpol: true });
     }
-    // A green run, another nightly workflow (it reports in an issue of its
-    // own), a tag's run and a manual run are not read here.
-    expect(runs("push", "CI", "success")).toBe(false);
-    expect(runs("schedule", "K8s NetworkPolicy", "success")).toBe(false);
+    // Another nightly workflow (it reports in an issue of its own), a tag's
+    // run and a manual run are not read here.
     expect(runs("schedule", "D2 gate", "failure")).toBe(false);
     expect(runs("schedule", "CI", "failure")).toBe(false);
     expect(runs("workflow_dispatch", "K8s NetworkPolicy", "failure")).toBe(

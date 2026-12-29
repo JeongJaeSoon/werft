@@ -8,7 +8,10 @@ import {
 import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
-import { pickBrowserPath } from "../../scripts/verify/browser-path.mjs";
+import {
+  egoServerName,
+  pickBrowserPath,
+} from "../../scripts/verify/browser-path.mjs";
 
 /**
  * The built console (apps/web/dist, `vite build`) in a real browser against
@@ -66,6 +69,7 @@ export async function startConsole(
   const browser = await chromium.launch({
     ...(executablePath ? { executablePath } : {}),
     ...(options.scrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}),
+    args: [egoServerName()],
     headless: true,
   });
   return {
