@@ -46,6 +46,8 @@ export type SessionRestartResult =
       interrupted: boolean;
       cancelled: number;
       closed: boolean;
+      /** As the store's: what becomes of work that could not be saved. */
+      unsaved?: "kept" | "lost";
     }
   /** `view_only`: whoever started the session too. */
   | { outcome: "not_permitted" | "view_only" | "restricted" }
@@ -72,7 +74,12 @@ export function createSessionStop(deps: {
   async function stopWork(
     actor: Caller,
     sessionId: string,
-    input: { idempotencyKey: string; restart?: true; refusals?: "thrown" },
+    input: {
+      idempotencyKey: string;
+      restart?: true;
+      discardUnsaved?: true;
+      refusals?: "thrown";
+    },
   ): Promise<
     | {
         outcome:
@@ -89,6 +96,7 @@ export function createSessionStop(deps: {
         waits: number;
         closed: boolean;
         othersWait?: true;
+        unsaved?: "kept" | "lost";
       }
   > {
     try {
@@ -125,6 +133,7 @@ export function createSessionStop(deps: {
       sessionId,
       idempotencyKey: input.idempotencyKey,
       ...(input.restart ? { restart: true as const } : {}),
+      ...(input.discardUnsaved ? { discardUnsaved: true as const } : {}),
     });
     if (queued.outcome === "not_found" || queued.outcome === "actor_inactive") {
       if (input.refusals !== "thrown") return { outcome: "not_permitted" };
@@ -162,6 +171,7 @@ export function createSessionStop(deps: {
       waits: queued.waits,
       closed: queued.closed,
       ...(queued.othersWait ? { othersWait: true as const } : {}),
+      ...(queued.unsaved ? { unsaved: queued.unsaved } : {}),
     };
   }
 
@@ -210,15 +220,21 @@ export function createSessionStop(deps: {
     /**
      * A stop that also opens a new context: the conversation so far is given
      * up, and the workspace, the thread and the session itself stay. Nothing
-     * is run again. Asked under the same key, it marks nothing a second time;
-     * under a key a stop of the session used, it is IDEMPOTENCY_CONFLICT.
+     * is run again. Work that could not be saved stays in the workspace
+     * unless `discardUnsaved` gives it up. Asked under the same key, it marks
+     * nothing a second time; under a key a stop of the session used, it is
+     * IDEMPOTENCY_CONFLICT.
      * `refusals: "thrown"` is for a caller that answers the policy's own
      * error (the API); a thread is told the outcome either way.
      */
     async restart(
       actor: Caller,
       sessionId: string,
-      input: { idempotencyKey: string; refusals?: "thrown" },
+      input: {
+        idempotencyKey: string;
+        discardUnsaved?: true;
+        refusals?: "thrown";
+      },
     ): Promise<SessionRestartResult> {
       const stopped = await stopWork(actor, sessionId, {
         ...input,
