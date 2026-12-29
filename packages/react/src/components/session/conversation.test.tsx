@@ -414,7 +414,7 @@ describe("Composer", () => {
     );
     expect(classes(field)).toEqual(
       expect.arrayContaining(
-        "min-h-8 max-md:min-h-9 py-1 leading-6 focus-visible:outline-0".split(
+        "min-h-8 max-lg:min-h-11 py-1 leading-6 focus-visible:outline-0".split(
           " ",
         ),
       ),
