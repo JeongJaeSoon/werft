@@ -29,6 +29,7 @@ import {
   needSecretsInTx,
   readSecretInTx,
   secretTransaction,
+  setTokenAside,
   writeSecretInTx,
 } from "../../secrets/index.ts";
 import { writeSystemReceipt } from "../../sessions/index.ts";
@@ -117,8 +118,8 @@ async function deleteSecrets(
 /**
  * Drops `subject`'s connections, row and secrets, in one workspace or (null)
  * all of them: the agent is deleted or changes its managing team, or the
- * person's access ends. Those to the servers in `except` stay. Nothing is
- * revoked, as on offboarding: there is no outbound call in the transaction.
+ * person's access ends. Those to the servers in `except` stay. Their tokens
+ * are set aside to be revoked after the commit.
  */
 export async function dropWorkspaceMcpConnectionsOf(
   tx: Database,
@@ -129,8 +130,8 @@ export async function dropWorkspaceMcpConnectionsOf(
   const ref = workspaceMcpSubjectRef(subject);
   const connected = await tx
     .select({
-      serverId: workspaceMcpConnections.serverId,
-      workspaceId: workspaceMcpServers.workspaceId,
+      connection: workspaceMcpConnections,
+      server: workspaceMcpServers,
     })
     .from(workspaceMcpConnections)
     .innerJoin(
@@ -147,12 +148,19 @@ export async function dropWorkspaceMcpConnectionsOf(
     )
     .orderBy(asc(workspaceMcpConnections.serverId))
     .for("update", { of: workspaceMcpConnections });
-  const held = connected.filter((row) => !except.has(row.serverId));
-  for (const row of held) {
-    await deleteSecrets(tx, row.workspaceId, row.serverId, ALL_PURPOSES, ref);
+  const held = connected.filter(({ server }) => !except.has(server.id));
+  for (const { server, connection } of held) {
+    await setTokenAside(tx, {
+      server,
+      connection,
+      owner: ownerOf(server.id, ref),
+      account: accountOf(connection),
+      memberUserId: subject.kind === "user" ? subject.userId : null,
+    });
+    await deleteSecrets(tx, server.workspaceId, server.id, ALL_PURPOSES, ref);
     await tx
       .delete(workspaceMcpConnections)
-      .where(connectionOf(row.serverId, ref));
+      .where(connectionOf(server.id, ref));
   }
   return held.length;
 }
@@ -811,7 +819,7 @@ export function createPostgresWorkspaceMcpStore(
       const workspaceId = input.workspaceId.toLowerCase();
       const subject = input.subject ?? WORKSPACE_MCP_WORKSPACE;
       const ref = workspaceMcpSubjectRef(subject);
-      return secretTransaction(db, box, async (tx, keys) => {
+      return secretTransaction(db, box, async (tx) => {
         if (!(await stillWriter(tx, workspaceId, input, subject))) {
           return { outcome: "actor_inactive" as const };
         }
@@ -834,16 +842,19 @@ export function createPostgresWorkspaceMcpStore(
         if (connection === null) {
           const record = await readRecord(tx, workspaceId, server.id, ref);
           if (record === null) throw new Error("the server is not readable");
-          return { outcome: "disconnected" as const, record, revocation: null };
+          return {
+            outcome: "disconnected" as const,
+            record,
+            revocationId: null,
+          };
         }
-        const revocation = await revocationOf(
-          tx,
-          keys,
-          workspaceId,
-          server.id,
-          server.oauth,
-          ref,
-        );
+        const revocationId = await setTokenAside(tx, {
+          server,
+          connection,
+          owner: ownerOf(server.id, ref),
+          account: accountOf(connection),
+          memberUserId: null,
+        });
         // A static token is the person's who put it in, as an OAuth
         // sign-in is: it goes with them.
         await deleteSecrets(
@@ -873,7 +884,7 @@ export function createPostgresWorkspaceMcpStore(
         );
         const record = await readRecord(tx, workspaceId, server.id, ref);
         if (record === null) throw new Error("the server is not readable");
-        return { outcome: "disconnected" as const, record, revocation };
+        return { outcome: "disconnected" as const, record, revocationId };
       });
     },
 

@@ -101,6 +101,7 @@ function setup(
       },
     }),
     store: memory.store,
+    tokenRevocations: memory.tokenRevocations,
     secretStoreOn: options.secretStoreOn ?? true,
     remote: {
       http: async (request) => {
