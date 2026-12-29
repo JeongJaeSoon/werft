@@ -519,10 +519,17 @@ function shareText(
   share: SessionShareView,
   mine: boolean,
 ): string | null {
+  // Of those chosen, a private channel's session reaches its members alone.
+  const inChannel = share.audience === "channel_members";
   if (share.scope === "people")
-    return t("session.share.people", { count: share.user_ids.length });
+    return t(
+      inChannel ? "session.share.peopleInChannel" : "session.share.people",
+      { count: share.user_ids.length },
+    );
   if (share.scope === "team")
-    return t("session.share.team", { count: share.team_ids.length });
+    return t(inChannel ? "session.share.teamInChannel" : "session.share.team", {
+      count: share.team_ids.length,
+    });
   if (share.scope === "private")
     return t(mine ? "session.share.private" : "session.share.privateCreator");
   if (share.scope === "private_channel")

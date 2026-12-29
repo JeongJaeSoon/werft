@@ -53,8 +53,9 @@ type ShareBody = {
 /**
  * After who sees a session, for the person who started it: a team's session
  * changes who sees it, or narrows to them alone; a private one is not widened,
- * and goes on with the team in a new session instead. A key's session is left
- * to its managers, who change it over the API.
+ * and goes on with the team in a new session instead. One that follows a
+ * private channel says why it does not change. A key's session is left to its
+ * managers, who change it over the API.
  */
 export function SessionShareAction({
   session,
@@ -74,6 +75,7 @@ export function SessionShareAction({
     return null;
   }
   if (share.scope === "private") return <CarryToTeam session={session} />;
+  if (share.scope === "private_channel") return <ShareFollowsChannel />;
   const { scope } = share;
   if (scope === "workspace" || scope === "team" || scope === "people") {
     return (
@@ -86,6 +88,47 @@ export function SessionShareAction({
     );
   }
   return null;
+}
+
+function ShareTrigger() {
+  const { t } = useI18n();
+  return (
+    <DialogTrigger asChild>
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="h-auto px-0 text-caption"
+        aria-label={t("session.shareChange.label")}
+      >
+        {t("session.shareChange")}
+      </Button>
+    </DialogTrigger>
+  );
+}
+
+function ShareFollowsChannel() {
+  const { t } = useI18n();
+  return (
+    <Dialog>
+      <ShareTrigger />
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("session.shareChange.title")}</DialogTitle>
+          <DialogDescription>
+            {t("session.shareChange.channelFixed")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="outline">
+              {t("common.close")}
+            </Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 const CHOICES = ["workspace", "team", "people", "private"] as const;
@@ -102,6 +145,12 @@ const HINTS = {
   team: "session.shareChange.teamHint",
   people: "session.shareChange.peopleHint",
   private: "session.shareChange.privateWarning",
+} as const satisfies Record<Choice, string>;
+
+const IN_CHANNEL_HINTS = {
+  ...HINTS,
+  team: "session.shareChange.teamInChannelHint",
+  people: "session.shareChange.peopleInChannelHint",
 } as const satisfies Record<Choice, string>;
 
 function ShareChange({
@@ -128,6 +177,7 @@ function ShareChange({
   };
   const legendId = useId();
   const slackId = useId();
+  const laterId = useId();
   const itemId = useId();
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<Choice>(scope);
@@ -164,6 +214,7 @@ function ShareChange({
   });
   // A public channel's session goes back to following its channel.
   const channel = share.audience === "agent_users";
+  const inPrivateChannel = share.audience === "channel_members";
   const labelOf = (value: Choice) =>
     t(
       value === "workspace" && channel
@@ -177,7 +228,7 @@ function ShareChange({
         })
       : t(
           value !== "workspace"
-            ? HINTS[value]
+            ? (inPrivateChannel ? IN_CHANNEL_HINTS : HINTS)[value]
             : channel
               ? "session.shareChange.channelHint"
               : share.audience_limited
@@ -192,11 +243,13 @@ function ShareChange({
   const failure = save.error
     ? reasonCode(save.error) === "private_session"
       ? t("session.shareChange.privateRefused")
-      : save.error.code === "REVISION_CONFLICT"
-        ? t("session.shareChange.conflict")
-        : save.error.status === 400
-          ? t("session.shareChange.peopleInvalid")
-          : t(errorKey(save.error.code))
+      : reasonCode(save.error) === "private_channel_session"
+        ? t("session.shareChange.channelRefused")
+        : save.error.code === "REVISION_CONFLICT"
+          ? t("session.shareChange.conflict")
+          : save.error.status === 400
+            ? t("session.shareChange.peopleInvalid")
+            : t(errorKey(save.error.code))
     : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -231,17 +284,7 @@ function ShareChange({
         }
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="link"
-          size="sm"
-          className="h-auto px-0 text-caption"
-          aria-label={t("session.shareChange.label")}
-        >
-          {t("session.shareChange")}
-        </Button>
-      </DialogTrigger>
+      <ShareTrigger />
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
           <DialogHeader>
@@ -263,10 +306,14 @@ function ShareChange({
               }}
               disabled={save.isPending}
               aria-labelledby={legendId}
-              aria-describedby={leavesSlack ? slackId : undefined}
+              aria-describedby={
+                inPrivateChannel ? laterId : leavesSlack ? slackId : undefined
+              }
               className="grid gap-3"
             >
-              {CHOICES.map((value) => (
+              {CHOICES.filter(
+                (value) => value !== "workspace" || !inPrivateChannel,
+              ).map((value) => (
                 <Fragment key={value}>
                   <Field orientation="horizontal" className="max-md:py-1.5">
                     <RadioGroupItem id={`${itemId}-${value}`} value={value} />
@@ -309,6 +356,11 @@ function ShareChange({
                 </Fragment>
               ))}
             </RadioGroup>
+            {inPrivateChannel ? (
+              <FieldDescription id={laterId}>
+                {t("session.shareChange.channelLater")}
+              </FieldDescription>
+            ) : null}
             {leavesSlack ? (
               <FieldDescription id={slackId}>
                 {/* One narrowed to its person alone is never widened again. */}
