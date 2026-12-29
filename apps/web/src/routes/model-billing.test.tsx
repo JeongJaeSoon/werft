@@ -98,15 +98,24 @@ describe("모델별 비용", () => {
   test("단가 표에 없는 모델은 칸이 잠기고 토큰당 선택이 없다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${CONNECTIONS}`]: () => listed(internal(BEFORE)),
+      [`GET ${CONNECTIONS}`]: () =>
+        listed({
+          ...internal([...BEFORE, charge("deepseek-v9", "none", "unpriced")]),
+          models: ["claude-sonnet-5", "qwen3-coder", "deepseek-v9"],
+        }),
     });
     const { dialog } = await openCharges();
     const unlisted = select(dialog, "qwen3-coder");
     expect(unlisted.disabled).toBe(true);
     expect(optionsOf(unlisted)).toEqual(["none"]);
     const field = unlisted.closest('[data-slot="field"]');
-    expect(field?.textContent).toContain("단가 표에 없는 모델");
-    expect(field?.textContent).toContain("사설망 연결이라 0원으로 셉니다.");
+    expect(field?.textContent).toContain(
+      "단가 미확인 · 오너 입력값을 넣기 전에는 0원으로 세고 1천만 토큰에서 멈춥니다.",
+    );
+    // A public address refuses the call instead, under the same label.
+    expect(
+      select(dialog, "deepseek-v9").closest('[data-slot="field"]')?.textContent,
+    ).toContain("단가 미확인 · 오너 입력값을 넣기 전에는 호출하지 않습니다.");
 
     const priced = select(dialog, "claude-sonnet-5");
     expect(priced.disabled).toBe(false);
@@ -115,7 +124,7 @@ describe("모델별 비용", () => {
     expect(
       priced
         .closest('[data-slot="field"]')
-        ?.textContent?.includes("단가 표에 없는 모델"),
+        ?.textContent?.includes("단가 미확인"),
     ).toBe(false);
     // When a change reaches a call is on the dialog itself.
     expect(dialog.textContent).toContain(
@@ -143,7 +152,7 @@ describe("모델별 비용", () => {
       "claude-sonnet-5",
       "정가",
       "qwen3-coder",
-      "단가 없음",
+      "단가 미확인 · 오너 입력",
     ]);
     expect(within(dialog).queryByRole("status")).toBeNull();
 
@@ -863,7 +872,7 @@ describe("운영자 단가", () => {
     expect(dialog.isConnected).toBe(true);
   });
 
-  test("단가 표에 없는 모델에 단가를 넣어도 '단가 표에 없는 모델' 배지는 남는다", async () => {
+  test("단가 표에 없는 모델에 단가를 넣어도 '단가 미확인' 배지는 남는다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${CONNECTIONS}`]: () => listed(internal(BEFORE)),
@@ -875,7 +884,7 @@ describe("운영자 단가", () => {
     const field = select(dialog, "qwen3-coder");
     expect(field.disabled).toBe(false);
     expect(field.closest('[data-slot="field"]')?.textContent).toContain(
-      "단가 표에 없는 모델",
+      "단가 미확인 · 오너 입력",
     );
   });
 

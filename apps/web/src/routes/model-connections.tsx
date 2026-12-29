@@ -115,7 +115,7 @@ function costText({ billing, model_billing }: SettingsConnection): MessageKey {
 /** By which price one model's use is counted. */
 function modelCostText(entry: SettingsModelBilling): MessageKey {
   if (entry.rates !== undefined) return "settings.prices.operator";
-  if (unlisted(entry)) return "settings.connections.cost.unpriced";
+  if (unlisted(entry)) return "settings.billing.unlisted";
   if (zeroedByAdmin(entry)) return "settings.connections.cost.zeroed";
   return entry.billing === "none"
     ? "settings.connections.cost.converted"
