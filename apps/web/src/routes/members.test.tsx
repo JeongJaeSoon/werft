@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { type MemberView, memberViewSchema } from "@werft-ai/contracts";
+import {
+  type MemberRow,
+  type MemberView,
+  memberViewSchema,
+} from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
@@ -62,6 +66,18 @@ const gone = member({
 });
 
 const noInvites = { "GET /v1/invites": () => json(200, { items: [] }) };
+
+/** What the server counts that the person's leaving takes with it. */
+const leaves = (userId: string, invites: number, ...agents: string[]) => ({
+  [`GET /v1/members/${userId}/departure`]: () =>
+    json(200, {
+      agents_without_manager: agents.map((name) => ({
+        id: crypto.randomUUID(),
+        name,
+      })),
+      pending_invites: invites,
+    }),
+});
 
 type User = Awaited<ReturnType<typeof setupUser>>;
 
@@ -567,6 +583,159 @@ describe("멤버 화면", () => {
     );
   });
 
+  describe("역할을 낮추거나 비활성화할 때 챙길 것", () => {
+    const boss = { ...gone, disabled_at: null, role: "owner" as const };
+    const ask = async (
+      item: string,
+      departure: Parameters<typeof renderAt>[1],
+    ) => {
+      renderAt("/members", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/members": () =>
+          json(200, memberPage({ items: [owner, boss], next_cursor: null })),
+        // The list has none of theirs: it is not what the dialog goes by.
+        ...noInvites,
+        ...departure,
+      });
+      const user = await setupUser();
+      await choose(user, "Gone", item);
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() =>
+        expect(dialog.textContent).not.toContain("확인하고 있습니다"),
+      );
+      return dialog.textContent;
+    };
+
+    test("낮추면 받을 수 없게 되는 초대가 있으면 그 수를 말한다", async () => {
+      expect(await ask(CHANGE_TO.member, leaves(GONE_ID, 312))).toContain(
+        "이 사람이 보낸 초대 312개는 더는 받을 수 없게 됩니다.",
+      );
+    });
+
+    test("낮출 때 그런 초대가 없으면 초대를 말하지 않는다", async () => {
+      expect(await ask(CHANGE_TO.member, leaves(GONE_ID, 0))).not.toContain(
+        "초대",
+      );
+    });
+
+    test("비활성화해도 챙길 것이 없으면 그 묶음이 없다", async () => {
+      expect(await ask("비활성화", leaves(GONE_ID, 0))).not.toContain(
+        "팀에서 챙길 것",
+      );
+    });
+
+    test.each([
+      [CHANGE_TO.member, "이 사람이 보낸 초대를 확인하지 못했습니다."],
+      [
+        "비활성화",
+        "확인하지 못했습니다. 관리자가 없어지는 에이전트나 취소되는 초대가 있을 수 있습니다.",
+      ],
+    ])(
+      "%s: 읽지 못하면 없다고 하지 않고 확인하지 못했다고 한다",
+      async (item, said) => {
+        const text = await ask(item, {
+          [`GET /v1/members/${GONE_ID}/departure`]: () =>
+            apiError(500, "INTERNAL_ERROR", "no"),
+        });
+        expect(text).toContain(said);
+        expect(text).not.toMatch(/\d+개/);
+      },
+    );
+  });
+
+  test("로그인이 막힌 오너는 줄에 보이고, 다른 오너가 메뉴에서 푼다", async () => {
+    let current = {
+      ...gone,
+      disabled_at: null,
+      role: "owner" as const,
+      blocked_at: "2026-10-11T00:00:00.000Z" as string | null,
+    };
+    renderAt("/members", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () => {
+        const page = memberPage({ items: [owner, current], next_cursor: null });
+        return json(200, {
+          ...page,
+          items: page.items.map((item) => ({
+            ...item,
+            actions: { ...item.actions, unblock: { allowed: true } },
+          })),
+        });
+      },
+      ...noInvites,
+      [`POST /v1/members/${GONE_ID}/unblock`]: () => {
+        current = { ...current, blocked_at: null };
+        return json(200, { member: gone, receipt_id: RECEIPT_ID });
+      },
+    });
+    const status = () =>
+      rowOf("Gone").querySelector("[data-slot=status-text]")?.textContent;
+    const user = await setupUser();
+    await screen.findByRole("button", { name: "Gone 관리" });
+    expect(status()).toBe("로그인 막힘");
+    expect(await itemsOf(user, "Owner")).not.toContain("로그인 막은 것 풀기");
+    await choose(user, "Gone", "로그인 막은 것 풀기");
+    await waitFor(() => expect(status()).toBe("활성"));
+  });
+
+  test("폐기를 기다리면 정리 중, 못 했으면 확인 필요이고, 직접 끊었다고 하면 표시가 없어진다", async () => {
+    const token = (state: "revoking" | "unconfirmed") => ({
+      id: crypto.randomUUID(),
+      state,
+      server_name: "Tracker",
+      server_origin: "https://mcp.example.com",
+    });
+    const unconfirmed = token("unconfirmed");
+    let tokens = [unconfirmed];
+    const { api } = renderAt("/members", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(
+          200,
+          memberPage({
+            items: [
+              owner,
+              {
+                ...teammate,
+                disabled_at: gone.disabled_at,
+                token_revocations: [token("revoking")],
+              },
+              { ...gone, token_revocations: tokens },
+            ],
+            next_cursor: null,
+          }),
+        ),
+      ...noInvites,
+      [`POST /v1/members/${GONE_ID}/token-revocations/${unconfirmed.id}/confirm`]:
+        () => {
+          tokens = [];
+          return json(200, { receipt_id: RECEIPT_ID });
+        },
+    });
+    const user = await setupUser();
+    await screen.findByRole("button", { name: "Mate 관리" });
+    expect(rowOf("Mate").textContent).toContain("정리 중");
+    expect(rowOf("Owner").textContent).not.toMatch(/정리 중|확인 필요/);
+    // One of them is the phone's, under the name.
+    const [open] = screen.getAllByRole("button", { name: "Gone: 확인 필요" });
+    await user.click(open as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Tracker");
+    expect(within(dialog).getByRole("link").getAttribute("href")).toBe(
+      "https://mcp.example.com",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Tracker 직접 끊었음" }),
+    );
+    await waitFor(() =>
+      expect(rowOf("Gone").textContent).not.toContain("확인 필요"),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.calls.filter((c) => c.path.endsWith("/confirm"))).toHaveLength(
+      1,
+    );
+  });
+
   test("비활성은 결과를 확인받고, 서버가 답하면 메뉴가 다시 활성화로 바뀐다", async () => {
     let current = teammate;
     const sent = { ...pendingInvite, invited_by: OTHER_ID };
@@ -587,6 +756,7 @@ describe("멤버 화면", () => {
             { ...sent, id: crypto.randomUUID(), status: "expired" },
           ],
         }),
+      ...leaves(OTHER_ID, 312, "정산 도우미"),
       [`POST /v1/members/${OTHER_ID}/disable`]: () => {
         current = { ...teammate, disabled_at: "2026-10-11T00:00:00.000Z" };
         return json(200, {
@@ -599,16 +769,19 @@ describe("멤버 화면", () => {
     const user = await setupUser();
     await choose(user, "Mate", "비활성화");
     const dialog = await screen.findByRole("dialog");
+    // Counted by the server, past what the list of invites holds.
+    await within(dialog).findByText("이 사람이 보낸 초대 312개가 취소됩니다");
     for (const line of [
-      "웹 로그인과 개인 API 키가 바로 끊기고, 돌던 턴이 멈춥니다.",
-      '"나만 보기" 세션은 얼어서 더 실행되지 않습니다.',
-      "공유한 세션은 다른 멤버가 이어 씁니다.",
-      "이 사람이 보낸 기다리는 초대 2개도 함께 거둡니다.",
-      "다시 활성화하면 얼린 세션이 풀립니다.",
+      "웹 로그인과 개인 API 키, 개인 연결이 바로 끊기고 돌던 턴이 멈춥니다.",
+      "Slack·GitHub 계정 연결과 개인 MCP 연결입니다. 다시 활성화해도 돌아오지 않아 본인이 다시 연결해야 합니다.",
+      '"나만 보기" 세션은 얼고, 공유한 세션은 다른 멤버가 이어 씁니다.',
+      "90일 뒤 삭제됩니다.",
+      "팀에서 챙길 것",
+      "에이전트 1개에 관리자가 없어집니다: 정산 도우미",
     ]) {
       expect(dialog.textContent).toContain(line);
     }
-    expect(dialog.textContent).not.toMatch(/인수|넘겨받/);
+    expect(dialog.textContent).not.toMatch(/인수|넘겨받|공유 연결/);
     await user.click(within(dialog).getByRole("button", { name: "비활성화" }));
     expect(
       await screen.findByText("Mate 계정을 비활성화했습니다."),
@@ -671,8 +844,11 @@ describe("멤버 화면", () => {
     );
   });
 
-  test("재활성", async () => {
-    let current = gone;
+  test("다시 활성화하는 창은 돌아오는 역할과 팀, 돌아오지 않는 것을 말한다", async () => {
+    let current: Partial<MemberRow> & MemberView = {
+      ...gone,
+      teams: [{ id: crypto.randomUUID(), name: "재무" }],
+    };
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
@@ -689,6 +865,19 @@ describe("멤버 화면", () => {
     });
     const user = await setupUser();
     await choose(user, "Gone", "다시 활성화");
+    const dialog = await screen.findByRole("dialog");
+    for (const line of [
+      "돌아오는 역할: 멤버",
+      "돌아오는 팀: 재무",
+      '얼린 "나만 보기" 세션이 풀립니다.',
+      "개인 API 키, 개인 연결, 멈춘 턴, 보낸 초대는 돌아오지 않습니다.",
+      "본인이 다시 연결해야 합니다.",
+    ]) {
+      expect(dialog.textContent).toContain(line);
+    }
+    await user.click(
+      within(dialog).getByRole("button", { name: "다시 활성화" }),
+    );
     expect(
       await screen.findByText(
         "Gone 계정을 다시 활성화했습니다. 이제 다시 로그인할 수 있습니다.",
