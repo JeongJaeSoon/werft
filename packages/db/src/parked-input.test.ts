@@ -110,7 +110,7 @@ function gateway(remoteBaseCommit?: string) {
         verify: async () => ({
           status: "verified",
           remoteBaseCommit,
-          remoteBaseAttached: true,
+          remoteBaseAttached: ["docs"],
         }),
       },
     }),
@@ -465,7 +465,7 @@ describe("input sent to a session a park holds for a person's answer", () => {
       })
       .from(checkpoints)
       .where(eq(checkpoints.sessionId, turn.sessionId));
-    expect(row).toEqual({ remoteBaseCommit, remoteBaseAttached: true });
+    expect(row).toEqual({ remoteBaseCommit, remoteBaseAttached: ["docs"] });
   });
 
   test("is taken, not refused SESSION_PAUSED: its turn waits queued, past the place left for the turn that carries the answer, and the session stays paused", async () => {

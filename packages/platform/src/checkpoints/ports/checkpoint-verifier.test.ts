@@ -168,9 +168,10 @@ describe("serviceCheckpointVerifier", () => {
     const own = await verdictOf({ commits });
     expect(own).toMatchObject({ remoteBaseCommit: commits[0] });
     expect(own).not.toHaveProperty("remoteBaseAttached");
-    expect(await verdictOf({ commits, attached: [{}] })).toMatchObject({
+    const attached = [{ repositoryId: "docs", commits: [commits[1]] }];
+    expect(await verdictOf({ commits, attached })).toMatchObject({
       remoteBaseCommit: commits[0],
-      remoteBaseAttached: true,
+      remoteBaseAttached: ["docs"],
     });
     expect(await verdictOf()).not.toHaveProperty("remoteBaseCommit");
   });

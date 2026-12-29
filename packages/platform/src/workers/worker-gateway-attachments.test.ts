@@ -154,6 +154,8 @@ function wired() {
   const pins = new Map<string, string>();
   // The pins a worker could not fetch again, as `restore_failed_at` marks.
   const lost = new Set<string>();
+  // The repositories the session's checkpoint left history to.
+  const needed = new Set<string>();
   // Whether the attempt's lease has lapsed in the database.
   const owner = { lost: false };
   const live = (ids?: readonly string[]) =>
@@ -166,6 +168,7 @@ function wired() {
     list: async () => live(),
     restoreFailures: async () =>
       new Map([...pins].filter(([id]) => lost.has(id))),
+    neededByCheckpoint: async () => needed,
     pin: async (_fence, asked, restoreFailed = []) => {
       if (owner.lost) return { outcome: "lease_expired" };
       for (const failure of restoreFailed) {
@@ -265,6 +268,7 @@ function wired() {
     channel,
     pins,
     lost,
+    needed,
     owner,
   };
 }
@@ -528,6 +532,26 @@ describe("a pinned repository a worker could not fetch again", () => {
     // Neither kind of worker fetches it at the branch tip instead.
     expect(await claimed(w, true)).toEqual([]);
     expect(await claimed(w, false)).toEqual([]);
+  });
+
+  test("is asked for again, at its commit, while the checkpoint to restore needs it", async () => {
+    const w = wired();
+    for (const id of ["docs", "tools"]) {
+      await w.attach(id);
+      w.pins.set(id, COMMIT);
+      w.lost.add(id);
+    }
+    w.needed.add("docs");
+
+    expect(await claimed(w, true)).toMatchObject([
+      { id: "docs", commit: COMMIT },
+    ]);
+    // One that knows no pins would fetch it at the branch tip.
+    expect(await claimed(w, false)).toEqual([]);
+
+    // The agent may work on it no more: it is not handed out for that.
+    w.reach.repositories = ["tools"];
+    expect(await claimed(w, true)).toEqual([]);
   });
 
   test("lists as failed with the commit it could not fetch, and how to get it back", async () => {

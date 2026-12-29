@@ -677,7 +677,7 @@ export type FinalizeInput = {
   checkpointTranscriptBytes?: number;
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
-  checkpointRemoteBaseAttached?: true;
+  checkpointRemoteBaseAttached?: string[];
   checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;
@@ -724,7 +724,7 @@ export type CommitCheckpointInput = {
   checkpointTranscriptBytes?: number;
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
-  checkpointRemoteBaseAttached?: true;
+  checkpointRemoteBaseAttached?: string[];
   checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;

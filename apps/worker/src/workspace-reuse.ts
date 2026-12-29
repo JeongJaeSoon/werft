@@ -21,6 +21,7 @@ import {
   type WorkerGatewayClient,
   type WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
+import { attachedKnown, claimedCommits } from "./attached-commits.ts";
 import {
   currentInstructions,
   InstructionsPins,
@@ -247,7 +248,7 @@ export async function resumeSealedVolume(
     manifest_ref: restoring.manifest_ref,
     reused: true,
   });
-  const { began, lostSubmodules } = await readLeftOut(
+  const { began, given, lostSubmodules } = await readLeftOut(
     options.objects,
     logger,
     restoring.manifest_ref,
@@ -277,7 +278,13 @@ export async function resumeSealedVolume(
         head,
         signal,
       }),
-      attached: { named: light?.attached },
+      attached: await attachedKnown({
+        root,
+        light,
+        given,
+        claimed: claimedCommits(claim),
+        signal,
+      }),
       history: {
         merged: light?.merged,
         restored: head,

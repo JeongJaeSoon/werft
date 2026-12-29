@@ -91,6 +91,8 @@ export interface WorkspacePreparer {
    */
   attachRepositories?(input: {
     descriptor: WorkspaceDescriptor;
+    /** Those a restore has put in place already (`placedRepositories`). */
+    placed?: readonly string[] | undefined;
     signal: AbortSignal;
   }): Promise<AttachedRepositories>;
   /**
@@ -387,10 +389,12 @@ export class GitWorkspace implements WorkspacePreparer {
    * branch fetched to `refs/remotes/<id>/<branch>`. Runs once the checkout is in place, a restored one included.
    * Fetched as `fetchThroughMirror` does: the network is reached only from a
    * scratch mirror this worker just made, never with the checkout's own
-   * config, which the engine can write. One that fails is skipped.
+   * config, which the engine can write. One that fails is skipped. One in
+   * `placed` is only given its remote.
    */
   async attachRepositories(input: {
     descriptor: WorkspaceDescriptor;
+    placed?: readonly string[] | undefined;
     signal: AbortSignal;
   }): Promise<AttachedRepositories> {
     const attached: string[] = [];
@@ -400,7 +404,9 @@ export class GitWorkspace implements WorkspacePreparer {
       try {
         commits.set(
           repository.id,
-          await this.attachRepository(repository, input.signal),
+          input.placed?.includes(repository.id)
+            ? await this.addRemote(repository, input.signal)
+            : await this.attachRepository(repository, input.signal),
         );
         attached.push(repository.id);
       } catch (error) {
@@ -543,11 +549,29 @@ export class GitWorkspace implements WorkspacePreparer {
       clearInterval(sizer);
       await rm(scratch, { force: true, recursive: true });
     }
+    return this.addRemote(repository, signal);
+  }
+
+  /** The commit its branch, fetched already, is at. */
+  private async addRemote(
+    { id, url, branch }: AdditionalWorkspaceRepository,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const git: Git = (args) =>
+      runGit(args, {
+        cwd: this.root,
+        egressTraceId: this.egressTraceId(),
+        network: null,
+        overrides: [],
+        redact: redactor(url, splitSecret(url).secret),
+        signal,
+      });
     // The real URL, without a credential, as for origin: the engine sees
     // where the remote is but cannot reach it.
-    const added = await git(["remote", "add", id, remote.url]);
+    const remote = storableRepositoryUrl(url);
+    const added = await git(["remote", "add", id, remote]);
     if (added.code !== 0) {
-      await check(git(["remote", "set-url", id, remote.url]), "remote set-url");
+      await check(git(["remote", "set-url", id, remote]), "remote set-url");
     }
     const head = await git([
       "rev-parse",

@@ -1427,7 +1427,7 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
   versionsHeld: boolean("versions_held").notNull(),
   transcriptBytes: bigint("transcript_bytes", { mode: "number" }),
   remoteBaseCommit: text("remote_base_commit"),
-  remoteBaseAttached: boolean("remote_base_attached"),
+  remoteBaseAttached: text("remote_base_attached").array(),
   runtimeEngine: text("runtime_engine"),
   runtimeSdkVersion: text("runtime_sdk_version"),
   runtimeCliVersion: text("runtime_cli_version"),

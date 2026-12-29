@@ -885,7 +885,9 @@ export function createWorkerGateway(
       ...(verdict.remoteBaseCommit === undefined
         ? {}
         : { remoteBaseCommit: verdict.remoteBaseCommit }),
-      ...(verdict.remoteBaseAttached && { remoteBaseAttached: true }),
+      ...(verdict.remoteBaseAttached && {
+        remoteBaseAttached: verdict.remoteBaseAttached,
+      }),
       answersThrough: answers_through,
     };
   }
@@ -1184,7 +1186,9 @@ export function createWorkerGateway(
   // the claim: the gate reads the release and catalog again on every fetch.
   // Each one's commit is, for a worker that parses it: the session's pin.
   // One whose pin a worker could not fetch again is left out, whatever the
-  // worker parses, rather than fetched at the branch tip unasked.
+  // worker parses, rather than fetched at the branch tip unasked. Unless the
+  // checkpoint to restore needs its history: left out then, the session could
+  // not be opened again, so it is asked for at the same commit once more.
   async function additionalWorkspaceRepositories(
     sessionId: string,
     token: string,
@@ -1199,10 +1203,16 @@ export function createWorkerGateway(
       ids.length > 0
         ? await deps.repositoryPins?.restoreFailures(sessionId)
         : undefined;
+    const needed =
+      pinned && lost && lost.size > 0
+        ? await deps.repositoryPins?.neededByCheckpoint(sessionId)
+        : undefined;
     return ids.flatMap((id) => {
       const entry = own(catalog.repositories, id);
-      const commit = pins?.get(id);
-      return entry === undefined || lost?.has(id) === true
+      const failed = lost?.get(id);
+      const commit = pins?.get(id) ?? failed;
+      return entry === undefined ||
+        (failed !== undefined && needed?.has(id) !== true)
         ? []
         : [
             {

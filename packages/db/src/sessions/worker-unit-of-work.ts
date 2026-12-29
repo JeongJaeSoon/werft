@@ -580,7 +580,7 @@ export async function advanceCheckpointPointer(
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null | undefined;
     remoteBaseCommit?: string | undefined;
-    remoteBaseAttached?: boolean | null | undefined;
+    remoteBaseAttached?: string[] | null | undefined;
     changes?: CheckpointChanges | undefined;
   },
 ): Promise<

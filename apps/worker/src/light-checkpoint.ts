@@ -284,90 +284,14 @@ export type LeftToRemote = {
   attached?: readonly CheckpointAttachedBase[] | undefined;
 };
 
-/** What a restore learned of the repositories the session attached. */
-export type AttachedKnown = {
-  /** The commits the restored checkpoint left to each. */
-  named?: readonly CheckpointAttachedBase[] | undefined;
-  /**
-   * Those neither it nor the claim named a commit of, as in a fork of a whole
-   * checkpoint. The branch's tip is taken then, which may hold what the session
-   * pushed, so work restored at `head` that builds on it is stored whole.
-   */
-  unpinned?: readonly string[];
-  head?: string | undefined;
-};
-
-/**
- * `AttachedKnown` once the checkpoint of `light` is restored at `head`: `gone`
- * are its commits the remotes lost, and `unpinned` the repositories the claim
- * named no commit of.
- */
-export function attachedKnown(
-  light: CheckpointRemoteBase | undefined,
-  gone: readonly string[],
-  unpinned: readonly string[],
-  head: string | undefined,
-): AttachedKnown {
-  const named = (light?.attached ?? []).map(({ repositoryId, commits }) => ({
-    repositoryId,
-    commits: commits.filter((commit) => !gone.includes(commit)),
-  }));
-  return {
-    named,
-    unpinned: unpinned.filter(
-      (id) => !named.some(({ repositoryId }) => repositoryId === id),
-    ),
-    head,
-  };
-}
-
-/**
- * What the next bundle may leave to the repositories the session attached: the
- * commits the checkpoint it went on from named, and the one the claim says the
- * session was first given. A repository the claim no longer has is not here,
- * so its history is stored. Neither is one the work shares no history with,
- * which would start a light chain for nothing.
- */
-export async function attachedCommits(input: {
-  root: string;
-  claim: Pick<BootstrapClaimResponse, "workspace">;
-  known: AttachedKnown | undefined;
-  signal: AbortSignal;
-}): Promise<CheckpointAttachedBase[]> {
-  const git = localGit(input.root, input.signal, {});
-  const attached = input.claim.workspace.additional_repositories ?? [];
-  const found: CheckpointAttachedBase[] = [];
-  if (attached.length === 0) return found;
-  const stashes = await git(["reflog", "show", "--format=%H", "refs/stash"]);
-  const branches = await git([
-    "for-each-ref",
-    "--format=%(objectname)",
-    "refs/heads/",
-  ]);
-  const work = `${branches.stdout}\n${stashes.code === 0 ? stashes.stdout : ""}`
-    .split("\n")
-    .filter((oid) => oid !== "");
-  const { named = [], head, unpinned = [] } = input.known ?? {};
-  for (const { id: repositoryId, commit } of attached) {
-    if (commit && head && unpinned.includes(repositoryId)) {
-      const pushed = await git(["merge-base", commit, head]);
-      if (pushed.code === 0) continue;
-    }
-    const commits = [
-      ...(named.find((one) => one.repositoryId === repositoryId)?.commits ??
-        []),
-      ...(commit ? [commit] : []),
-    ];
-    for (const oid of commits) {
-      // Against a merge of all the work, which is what several mean here.
-      const met = await git(["merge-base", oid, "HEAD", ...new Set(work)]);
-      if (met.code !== 0) continue;
-      found.push({ repositoryId, commits });
-      break;
-    }
-  }
-  return found;
-}
+/** Whether a capture is more than a checkpoint may keep of a workspace. */
+export const overLimit = (
+  result: WorkspaceCaptureResult,
+  fits: (capture: WorkspaceCapture) => boolean = () => true,
+): boolean =>
+  result.status === "captured"
+    ? !fits(result.capture)
+    : result.overLimit === true;
 
 /**
  * A capture that leaves out what the `remote` has, when it is given, onto a
@@ -426,10 +350,7 @@ export async function captureOntoChain(
   const carried = previous?.carried;
   const whole = () => capture((carried === undefined && chain) || {});
   if (commits.length === 0 && attached.length === 0) return whole();
-  const tooLarge = (result: WorkspaceCaptureResult) =>
-    result.status === "captured"
-      ? !fits(result.capture)
-      : result.overLimit === true;
+  const tooLarge = (result: WorkspaceCaptureResult) => overLimit(result, fits);
   const leaving = async (
     left: readonly string[],
     named: ReadonlyArray<{ commit: string; branch: string }>,
