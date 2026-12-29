@@ -245,16 +245,20 @@ export class GitWorkspace implements WorkspacePreparer {
 
   /**
    * A fresh clone in place of whatever the root holds, which stays as it is
-   * until the clone has arrived.
+   * until the clone has arrived. A session without a repository starts from
+   * an empty one.
    */
   async replace(input: {
     descriptor: WorkspaceDescriptor;
     signal: AbortSignal;
   }): Promise<void> {
     const { repository } = input.descriptor;
-    if (repository === null) throw new Error("The session has no repository");
-    const { git, remote } = this.repositoryGit(repository, [], input.signal);
     this.instructions = NOTHING_PINNED;
+    if (repository === null) {
+      for (const { path } of await entriesIn(this.root)) await removeTree(path);
+      return this.init(this.offlineGit([], input.signal), input.signal);
+    }
+    const { git, remote } = this.repositoryGit(repository, [], input.signal);
     await this.clone(git, remote, repository.branch, input.signal, true);
     // Not the session's branch when the remote no longer has that one.
     const head = await git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
@@ -578,14 +582,7 @@ export class GitWorkspace implements WorkspacePreparer {
     this.instructions = NOTHING_PINNED;
     if (input.restore !== null) return this.restored();
     const neutralized: Array<[string, string]> = [];
-    const git: Git = (args, options = {}) =>
-      runGit(args, {
-        cwd: options.cwd ?? this.root,
-        network: null,
-        overrides: neutralized,
-        redact: (text) => text,
-        signal: input.signal,
-      });
+    const git = this.offlineGit(neutralized, input.signal);
     const plan = planWorkspacePreparation({
       workspace: { repository: null },
       restore: null,
@@ -612,6 +609,20 @@ export class GitWorkspace implements WorkspacePreparer {
           `A workspace without a repository planned ${plan.action}`,
         );
     }
+  }
+
+  private offlineGit(
+    overrides: Array<[string, string]>,
+    signal: AbortSignal,
+  ): Git {
+    return (args, options = {}) =>
+      runGit(args, {
+        cwd: options.cwd ?? this.root,
+        network: null,
+        overrides,
+        redact: (text) => text,
+        signal,
+      });
   }
 
   private async init(git: Git, signal: AbortSignal): Promise<void> {

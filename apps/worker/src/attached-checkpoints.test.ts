@@ -1,0 +1,635 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type {
+  BootstrapClaimResponse,
+  CheckpointRef,
+  CheckpointRequest,
+  WorkspaceDescriptor,
+} from "@werft-ai/contracts";
+import type {
+  CheckpointManifest,
+  CheckpointPreparation,
+  ImageRuntime,
+  TranscriptMirror,
+} from "@werft-ai/runtime-core";
+import { realRuntimeFor } from "@werft-ai/runtime-registry/testing";
+import { createGitWorkspaceBundleVerifier } from "@werft-ai/storage";
+import {
+  createMemoryCheckpointObjectStore,
+  type MemoryCheckpointObjectStore,
+} from "@werft-ai/testkit/checkpoint-objects";
+import { isolatedGit } from "@werft-ai/testkit/git";
+import {
+  type GitHttpServer,
+  startGitHttpServer,
+} from "@werft-ai/testkit/git-http";
+import { fetchBranchInstructions } from "./branch-instructions.ts";
+import { SessionCheckpoints } from "./session-checkpoints.ts";
+import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
+import { releaseReason } from "./worker-host-types.ts";
+import { GitWorkspace } from "./workspace.ts";
+import { DEFAULT_WORKSPACE_CAPTURE_LIMITS } from "./workspace-capture.ts";
+
+// Each test starts dozens of git processes, slow on a busy machine.
+setDefaultTimeout(60_000);
+
+const claude = realRuntimeFor("claude_agent_sdk");
+const {
+  profileDigestScheme: _scheme,
+  restorableSchemes: _restorable,
+  ...engine
+}: ImageRuntime = JSON.parse(claude.imageFingerprint());
+const resume = "engine-session-1";
+const ready: CheckpointPreparation = {
+  status: "ready",
+  checkpoint: {
+    engine: engine.engine,
+    resume,
+    sdkVersion: engine.sdkVersion,
+  },
+};
+const signal = () => new AbortController().signal;
+const noise = (length: number) =>
+  crypto.getRandomValues(Buffer.alloc(length)).toString("hex");
+/** Bytes of history in each repository, that no light checkpoint holds. */
+const HISTORY = 40_000;
+
+let scratch: string;
+let workspace: string;
+let server: GitHttpServer;
+/** The repository the server turns away. */
+let refused: string | undefined;
+const git = isolatedGit(() => scratch);
+const inWorkspace = (...args: string[]) => git(workspace, ...args);
+
+beforeEach(async () => {
+  scratch = await mkdtemp(join(tmpdir(), "94s-4158-attached-"));
+  workspace = join(scratch, "workspace");
+  refused = undefined;
+  server = await startGitHttpServer({
+    async intercept(request) {
+      return refused !== undefined && request.url.includes(`/${refused}.git/`)
+        ? new Response("no", { status: 403 })
+        : undefined;
+    },
+  });
+  for (const id of ["app", "docs", "own"]) await createRepository(id);
+});
+
+afterEach(async () => {
+  await server.stop();
+  await rm(scratch, { force: true, recursive: true });
+});
+
+async function commit(at: string, files: Record<string, string>) {
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(join(at, path, ".."), { recursive: true });
+    await writeFile(join(at, path), text);
+  }
+  await git(at, "add", "--all");
+  await git(at, "commit", "--quiet", "-m", `write ${Object.keys(files)}`);
+  return (await git(at, "rev-parse", "HEAD")).trim();
+}
+
+const originOf = (id: string) => join(server.root, `${id}.git`);
+
+/** A served repository with one large file and one small one. */
+async function createRepository(id: string) {
+  const other = join(scratch, id);
+  await rm(other, { force: true, recursive: true });
+  await rm(originOf(id), { force: true, recursive: true });
+  const init = ["init", "--quiet", "--initial-branch=main"];
+  await git(scratch, ...init, "--bare", originOf(id));
+  await git(scratch, ...init, other);
+  await commit(other, { [`${id}/large.txt`]: noise(HISTORY / 2) });
+  const tip = await commit(other, { [`${id}/small.txt`]: "the start\n" });
+  await git(other, "push", "--quiet", originOf(id), "main");
+  return tip;
+}
+
+/** The repository's history starts over, without what it had. */
+async function rewriteRepository(id: string) {
+  const other = join(scratch, id);
+  await git(other, "checkout", "--quiet", "--orphan", "rewritten");
+  const tip = await commit(other, { [`${id}/newer.txt`]: "rewritten\n" });
+  await git(other, "push", "--quiet", "--force", originOf(id), "HEAD:main");
+  await git(originOf(id), "gc", "--quiet", "--prune=now");
+  return tip;
+}
+
+const repositoryOf = (id: string) => ({
+  id,
+  url: `${server.origin}/${id}.git`,
+  branch: "main",
+});
+
+type Saved = {
+  manifest: CheckpointManifest;
+  ref: CheckpointRef;
+  objects: MemoryCheckpointObjectStore;
+  /** What the server would name in the next claim. */
+  workspace: WorkspaceDescriptor;
+};
+
+type Settings = {
+  /** Whether the server asks for light checkpoints. */
+  light?: boolean;
+  maxBundleBytes?: number;
+};
+
+/** A worker of the session's: its first, or one that goes on from `from`. */
+class Worker {
+  readonly #port: SessionCheckpoints;
+  readonly #preparer = new GitWorkspace(workspace, []);
+  readonly #gateway: FakeWorkerGateway;
+  readonly #objects: MemoryCheckpointObjectStore;
+  #claim!: BootstrapClaimResponse;
+
+  constructor(
+    descriptor: WorkspaceDescriptor,
+    { light = true, maxBundleBytes }: Settings,
+    private readonly from?: Saved,
+  ) {
+    this.#objects = from?.objects ?? createMemoryCheckpointObjectStore();
+    this.#gateway = new (class extends FakeWorkerGateway {
+      override async requestCheckpoint(request: CheckpointRequest) {
+        const response = await super.requestCheckpoint(request);
+        return response.status === "ready" && light
+          ? { ...response, leave_out_remote: true as const }
+          : response;
+      }
+
+      override async restorePlan(
+        request: Parameters<FakeWorkerGateway["restorePlan"]>[0],
+      ) {
+        if (from === undefined) return super.restorePlan(request);
+        const { manifest, ref } = from;
+        return {
+          status: "ready" as const,
+          plan: {
+            revision: ref.revision,
+            manifest_ref: ref.manifest_ref,
+            manifest_sha256: ref.manifest_sha256,
+            engine: manifest.engine,
+            resume: manifest.resume,
+            cwd: manifest.cwd,
+            git_commit: manifest.workspace.gitCommit,
+            artifacts: [],
+            object_keys: [],
+          },
+        };
+      }
+    })({
+      workspace: descriptor,
+      ...(from === undefined ? {} : { restore: from.ref }),
+    });
+    if (from) this.#gateway.checkpointRevision = from.ref.revision;
+    this.#port = new SessionCheckpoints({
+      fingerprint: () => ({ ...engine, profileSha256: "a".repeat(64) }),
+      gateway: this.#gateway,
+      logger: { info: () => {}, warn: console.log, error: () => {} },
+      objectPrefix: () => "sessions/11111111-1111-4111-8111-111111111111/",
+      objects: this.#objects,
+      workspaceRoot: workspace,
+      instructionFiles: [],
+      ...(maxBundleBytes !== undefined && {
+        limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, maxBundleBytes },
+      }),
+      instructionsCommit: () => this.#preparer.instructionsCommit(),
+      clonedCommit: () => this.#preparer.clonedCommit(),
+      refreshInstructions: (input) =>
+        fetchBranchInstructions({
+          ...input,
+          instructionFiles: [],
+          repositoryTransport: null,
+        }),
+      remoteBase: {
+        repositoryTransport: null,
+        clone: (given, stop) =>
+          this.#preparer.replace({ descriptor: given, signal: stop }),
+        attach: (repository, stop) =>
+          this.#preparer.attachRepository(repository, stop),
+      },
+      runtime: {
+        checkpointCodec: claude.checkpointCodec,
+        openTranscriptStore: claude.openTranscriptStore,
+        transcriptsDirectory: claude.transcriptsDirectory,
+      },
+    });
+  }
+
+  async start() {
+    const generation = this.from === undefined ? 1 : 2;
+    this.#claim = await this.#gateway.bootstrapClaim({
+      execution_id: `execution-${generation}`,
+      execution_generation: generation,
+      credential: { kind: "launch_nonce", nonce: "nonce" },
+    });
+    if (this.from === undefined) {
+      await this.#preparer.prepare({
+        descriptor: this.#claim.workspace,
+        restore: null,
+        signal: signal(),
+      });
+    }
+    const plan = await this.#port.restorePlan(this.#claim, signal());
+    if (this.from === undefined) {
+      await (plan.sessionStore as TranscriptMirror).append(
+        { projectKey: "-workspace", sessionId: resume },
+        [{ type: "user", uuid: "u1", message: "hi" }],
+      );
+    }
+    // As the worker does once the restore is done, and pins what came.
+    const { workspace: descriptor } = this.#claim;
+    const { commits } = await this.#preparer.attachRepositories({
+      descriptor,
+      signal: signal(),
+    });
+    for (const repository of descriptor.additional_repositories ?? []) {
+      const pinned = commits.get(repository.id);
+      if (pinned !== undefined) repository.commit = pinned;
+    }
+    return plan;
+  }
+
+  /** As an order to attach a repository while the session runs. */
+  async attach(...ids: string[]) {
+    for (const id of ids) {
+      const repository = repositoryOf(id);
+      const pin = await this.#preparer.attachRepository(repository, signal());
+      const { workspace: descriptor } = this.#claim;
+      descriptor.additional_repositories = [
+        ...(descriptor.additional_repositories ?? []),
+        { ...repository, commit: pin },
+      ];
+    }
+  }
+
+  /** As a repository whose pinned commit could not be fetched any more. */
+  detach(id: string) {
+    const { workspace: descriptor } = this.#claim;
+    descriptor.additional_repositories =
+      descriptor.additional_repositories?.filter((one) => one.id !== id);
+  }
+
+  async save(): Promise<Saved> {
+    const claim = this.#claim;
+    const ref = await this.#port.capture(ready, {
+      scope: {
+        session_id: claim.session_id,
+        turn_id: "turn-1",
+        attempt_id: claim.attempt_id,
+        lease_epoch: claim.lease_epoch,
+        execution_generation: claim.execution_generation,
+        auth_revision: claim.auth_revision,
+      },
+      recheck: async () => ready,
+    });
+    if (ref === null) throw new Error("nothing published");
+    this.#gateway.checkpointRevision = ref.revision;
+    const bytes = await this.#objects.get(
+      ref.manifest_ref,
+      ref.manifest_version,
+    );
+    const manifest = claude.checkpointCodec.decode(bytes as Uint8Array);
+    await acceptedByServer(manifest, this.#objects);
+    return {
+      manifest,
+      ref,
+      objects: this.#objects,
+      workspace: structuredClone(claim.workspace),
+    };
+  }
+}
+
+/** Reads the bundles as finalize does, with no way to any repository. */
+async function acceptedByServer(
+  { workspace: saved }: CheckpointManifest,
+  objects: MemoryCheckpointObjectStore,
+) {
+  const at = await mkdtemp(join(scratch, "verify-"));
+  const links = await Promise.all(
+    [...(saved.baseBundles ?? []), saved.bundle].map(
+      async ({ bytes, key, version }, index) => {
+        const path = join(at, `${index}.bundle`);
+        await writeFile(path, (await objects.get(key, version)) as Uint8Array);
+        return { bytes, key, path };
+      },
+    ),
+  );
+  const tip = links.pop() as (typeof links)[number];
+  const verdict = await createGitWorkspaceBundleVerifier().verify({
+    ...tip,
+    ...(links.length > 0 && { bases: links }),
+    commit: saved.gitCommit,
+    ...(saved.remoteBase && { needs: saved.remoteBase.needs }),
+    ...(saved.sources && { sources: saved.sources }),
+  });
+  expect(verdict).toMatchObject({ status: "restorable" });
+}
+
+async function session(
+  work: (worker: Worker) => Promise<unknown>,
+  settings: Settings = {},
+  descriptor: WorkspaceDescriptor = { repository: null },
+) {
+  await rm(workspace, { force: true, recursive: true });
+  await mkdir(workspace);
+  const worker = new Worker(descriptor, settings);
+  await worker.start();
+  await work(worker);
+  return worker.save();
+}
+
+/** A new worker on an empty volume that goes on from `saved`. */
+async function next(saved: Saved, settings: Settings = {}) {
+  await rm(workspace, { force: true, recursive: true });
+  await mkdir(workspace);
+  await writeFile(join(workspace, "left-behind.txt"), "stale\n");
+  const worker = new Worker(structuredClone(saved.workspace), settings, saved);
+  return { worker, plan: await worker.start() };
+}
+
+const read = (path: string) => readFile(join(workspace, path), "utf8");
+const subjects = async (of = "HEAD") =>
+  (await inWorkspace("log", "--format=%s", of)).trim().split("\n");
+const all = async () => ({
+  head: await inWorkspace("symbolic-ref", "HEAD"),
+  branches: await inWorkspace(
+    ...["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"],
+  ),
+  staged: await inWorkspace("diff", "--cached"),
+  diff: await inWorkspace("diff", "HEAD"),
+  status: await inWorkspace("status", "--porcelain"),
+  stash: await inWorkspace("stash", "list", "--format=%H %gs"),
+});
+
+/** Work of every kind on a branch of the attached repository `id`. */
+async function workOn(id: string) {
+  const small = `${id}/small.txt`;
+  await inWorkspace(
+    "switch",
+    "--quiet",
+    "--create",
+    `${id}-side`,
+    `${id}/main`,
+  );
+  await commit(workspace, { [`${id}/side.txt`]: "on another branch\n" });
+  await inWorkspace(
+    "switch",
+    "--quiet",
+    "--create",
+    `${id}-work`,
+    `${id}/main`,
+  );
+  await commit(workspace, { [small]: "committed\n" });
+  await writeFile(join(workspace, small), "put aside\n");
+  await inWorkspace("stash", "push", "--quiet", "-m", `of ${id}`);
+}
+
+async function changesNotCommitted(id: string) {
+  await writeFile(join(workspace, id, "small.txt"), "staged\n");
+  await inWorkspace("add", `${id}/small.txt`);
+  await writeFile(join(workspace, id, "small.txt"), "edited since\n");
+  await writeFile(join(workspace, "new.txt"), "never added\n");
+}
+
+describe("a session that attached repositories while it ran", () => {
+  test("saves its own changes alone, and all of them come back", async () => {
+    const work = async (worker: Worker) => {
+      await worker.attach("app");
+      await workOn("app");
+      await changesNotCommitted("app");
+    };
+    const whole = await session(work, { light: false });
+    const saved = await session(work);
+    const before = await all();
+    const pin = saved.workspace.additional_repositories?.[0]?.commit as string;
+
+    expect(whole.manifest.workspace.bundle.bytes).toBeGreaterThan(HISTORY / 2);
+    expect(saved.manifest.workspace.bundle.bytes).toBeLessThan(5_000);
+    expect(saved.manifest.workspace.remoteBase).toEqual({
+      commits: [pin],
+      needs: [pin],
+      attached: [{ repositoryId: "app", commits: [pin] }],
+    });
+
+    const { worker, plan } = await next(saved);
+    expect(plan.replacedBase).toBeUndefined();
+    expect(await all()).toEqual(before);
+    expect(await read("app/small.txt")).toBe("edited since\n");
+    expect(await read("new.txt")).toBe("never added\n");
+
+    await commit(workspace, { "more.txt": "after the restore\n" });
+    const again = await worker.save();
+    await commit(workspace, { "more.txt": "and once more\n" });
+    const chained = await worker.save();
+    for (const { manifest } of [again, chained]) {
+      expect(manifest.workspace.bundle.bytes).toBeLessThan(5_000);
+      expect(manifest.workspace.remoteBase?.attached).toHaveLength(1);
+    }
+    expect(chained.manifest.workspace.baseBundles).toHaveLength(1);
+  });
+
+  test("saves a history too large to be saved whole, and goes on from it", async () => {
+    const settings = { maxBundleBytes: HISTORY / 4 };
+    const saved = await session(async (worker) => {
+      await worker.attach("app");
+      await workOn("app");
+    }, settings);
+    const before = await all();
+
+    await next(saved, settings);
+
+    expect(await all()).toEqual(before);
+  });
+
+  test("goes on from a whole checkpoint, and saves only its changes from then on", async () => {
+    const whole = await session(
+      async (worker) => {
+        await worker.attach("app");
+        await workOn("app");
+      },
+      { light: false },
+    );
+    expect(whole.manifest.version).toBe(2);
+
+    const { worker } = await next(whole);
+    await commit(workspace, { "more.txt": "after the restore\n" });
+    const saved = await worker.save();
+
+    expect(saved.manifest.workspace.bundle.bytes).toBeLessThan(5_000);
+    expect(saved.manifest.workspace.baseBundles).toBeUndefined();
+    const before = await all();
+    await next(saved);
+    expect(await all()).toEqual(before);
+  });
+
+  // What an earlier release can go on from.
+  test("names no repository it did not build on", async () => {
+    const saved = await session(async (worker) => {
+      await worker.attach("app");
+      await commit(workspace, { "notes.txt": "of its own\n" });
+    });
+
+    expect(saved.manifest.version).toBe(2);
+    expect(saved.manifest.workspace.remoteBase).toBeUndefined();
+  });
+
+  test("keeps the history whole where the branch's tip may hold what it pushed", async () => {
+    const whole = await session(
+      async (worker) => {
+        await worker.attach("app");
+        await workOn("app");
+        await inWorkspace("push", "--quiet", originOf("app"), "HEAD:main");
+      },
+      { light: false },
+    );
+    // A fork's claim names the repository and no commit of it.
+    const fork = { ...whole, workspace: structuredClone(whole.workspace) };
+    delete fork.workspace.additional_repositories?.[0]?.commit;
+
+    const { worker } = await next(fork);
+    await commit(workspace, { "more.txt": "after the fork\n" });
+    const saved = await worker.save();
+
+    expect(saved.manifest.workspace.remoteBase).toBeUndefined();
+  });
+
+  test("leaves each repository its own history, the session's own too", async () => {
+    const saved = await session(
+      async (worker) => {
+        await commit(workspace, { "own/small.txt": "committed\n" });
+        await worker.attach("app", "docs");
+        await workOn("app");
+        await workOn("docs");
+        await changesNotCommitted("docs");
+        await inWorkspace("add", "new.txt");
+      },
+      {},
+      { repository: repositoryOf("own") },
+    );
+    const before = await all();
+    const { bundle, remoteBase } = saved.manifest.workspace;
+
+    expect(bundle.bytes).toBeLessThan(10_000);
+    expect(remoteBase?.commits).toHaveLength(3);
+    expect(remoteBase?.attached).toEqual(
+      saved.workspace.additional_repositories?.map(({ id, commit }) => ({
+        repositoryId: id,
+        commits: [commit as string],
+      })) ?? [],
+    );
+    await next(saved);
+    expect(await all()).toEqual(before);
+  });
+
+  test.each(["the remote turns away", "the session has no more"])(
+    "names the repository %s, and leaves the workspace and the checkpoint",
+    async (how) => {
+      const saved = await session(async (worker) => {
+        await worker.attach("app", "docs");
+        await workOn("app");
+        await workOn("docs");
+      });
+      const without = { ...saved, workspace: structuredClone(saved.workspace) };
+      if (how === "the remote turns away") refused = "docs";
+      else without.workspace.additional_repositories?.pop();
+
+      const failed = await next(without).catch((error) => error);
+
+      expect(releaseReason(failed)).toBe("remote_base_refused:docs");
+      expect(await read("left-behind.txt")).toBe("stale\n");
+      refused = undefined;
+      await next(saved);
+      expect((await subjects("app-work"))[0]).toBe("write app/small.txt");
+      expect((await subjects("docs-work"))[0]).toBe("write docs/small.txt");
+    },
+  );
+
+  test("stores what it left to a repository again once the session has it no more", async () => {
+    const saved = await session(async (worker) => {
+      await worker.attach("app", "docs");
+      await workOn("docs");
+      await workOn("app");
+    });
+    const { worker } = await next(saved);
+    await worker.save();
+    worker.detach("docs");
+    await commit(workspace, { "more.txt": "after that\n" });
+
+    const again = await worker.save();
+
+    expect(again.manifest.workspace.remoteBase?.attached).toEqual([
+      expect.objectContaining({ repositoryId: "app" }),
+    ]);
+    const before = await all();
+    await next(again);
+    expect(await all()).toEqual(before);
+  });
+
+  test.each([
+    ["rewrote its history", rewriteRepository],
+    ["was made again", createRepository],
+  ])(
+    "moves the commits, branches and stash of a repository that %s",
+    async (_, start) => {
+      const saved = await session(async (worker) => {
+        await worker.attach("docs", "app");
+        await workOn("docs");
+        await workOn("app");
+        await changesNotCommitted("app");
+      });
+      const docs = await inWorkspace("rev-parse", "docs-work", "docs-side");
+      await start("app");
+      const tip = await commit(join(scratch, "app"), { "app/last.txt": "1\n" });
+      await git(
+        join(scratch, "app"),
+        ...["push", "--quiet", "--force", originOf("app"), "HEAD:main"],
+      );
+
+      const { worker, plan } = await next(saved);
+
+      expect(plan.replacedBase).toMatchObject({
+        conflicts: 0,
+        commits: [],
+        branches: [],
+        stashes: [],
+      });
+      for (const branch of ["app-work", "app-side"]) {
+        expect((await inWorkspace("rev-parse", `${branch}~1`)).trim()).toBe(
+          tip,
+        );
+      }
+      expect(await inWorkspace("symbolic-ref", "--short", "HEAD")).toBe(
+        "app-work\n",
+      );
+      expect(await inWorkspace("rev-parse", "docs-work", "docs-side")).toBe(
+        docs,
+      );
+      expect(await inWorkspace("stash", "list", "--format=%gs")).toBe(
+        "On app-work: of app\nOn docs-work: of docs\n",
+      );
+      expect(await read("app/small.txt")).toBe("edited since\n");
+      expect(await read("app/last.txt")).toBe("1\n");
+      expect(await read("new.txt")).toBe("never added\n");
+      await inWorkspace("fsck", "--connectivity-only");
+
+      const again = await worker.save();
+      expect(again.manifest.workspace.remoteBase?.commits).toContain(tip);
+      expect(again.manifest.workspace.bundle.bytes).toBeLessThan(10_000);
+      const before = await all();
+      await next(again);
+      expect(await all()).toEqual(before);
+    },
+  );
+});

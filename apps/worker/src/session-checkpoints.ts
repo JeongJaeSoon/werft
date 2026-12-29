@@ -81,11 +81,15 @@ import {
 import type { WorkerLogger } from "./console-logger.ts";
 import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
+  type AttachedKnown,
+  attachedCommits,
+  attachMoved,
   captureOntoChain,
   type LeftToRemote,
+  ownCommits,
   type RemoteBaseOptions,
   type RemoteCommits,
-  repositoryAccess,
+  remoteBases,
   restoredRemote,
   type storedChain,
 } from "./light-checkpoint.ts";
@@ -105,11 +109,11 @@ import {
 } from "./publish-failure.ts";
 import {
   fetchBesideTree,
-  fetchRemoteBase,
+  fetchRemoteBases,
+  goneFromRemote,
   notCloned,
   RemoteBaseRefused,
   RemoteBaseUnreachable,
-  remoteHolds,
 } from "./remote-base.ts";
 import {
   mergeOntoClone,
@@ -255,6 +259,7 @@ type Bound = {
   published?: PublishedCheckpoint | undefined;
   judgedTip?: string | undefined;
   remote?: RemoteCommits;
+  attached?: AttachedKnown;
   history?: SessionHistory;
 };
 
@@ -399,7 +404,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             caught instanceof CheckpointBundleRefused
               ? damaged(caught.message)
               : caught instanceof RemoteBaseRefused
-                ? new RestoreRefused("REMOTE_BASE_REFUSED", caught.message)
+                ? new RestoreRefused(
+                    "REMOTE_BASE_REFUSED",
+                    caught.message,
+                    caught.attachedId,
+                  )
                 : caught;
           if (error instanceof RestoreRefused) {
             this.#options.logger.error("worker.checkpoint.restore_refused", {
@@ -584,14 +593,21 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     // What a light checkpoint takes from the remote comes before the tree goes:
     // one that refuses or does not answer leaves the workspace as it is.
     const light = manifest.workspace.remoteBase;
-    const remote = light && this.#remoteOptions(claim);
-    const access = remote && repositoryAccess(remote, claim);
-    // A base commit the repository no longer has: its history cannot be
-    // restored, so the changes go onto the branch as it is now.
-    const replaced =
-      access !== undefined &&
-      light !== undefined &&
-      !(await remoteHolds(access, light.commits, signal));
+    // Asked before the attach that follows the restore pins each.
+    const unpinned = (claim.workspace.additional_repositories ?? [])
+      .filter(({ commit }) => commit === undefined)
+      .map(({ id }) => id);
+    const remote = this.#options.remoteBase;
+    const [firstBase, ...moreBases] = light
+      ? remoteBases(remote, claim, light)
+      : [];
+    const remotes = firstBase && ([firstBase, ...moreBases] as const);
+    // A base commit its repository no longer has: that history cannot be
+    // restored, so the session's work goes onto the branch as it is now.
+    const gone = await goneFromRemote(remotes ?? [], signal);
+    const still = (commits: readonly string[]) =>
+      commits.filter((commit) => !gone.includes(commit));
+    const replaced = gone.length > 0;
     signal.throwIfAborted();
     const seal = claim.workspace_reuse;
     if (seal && !replaced && !workspaceOnly && restoring === pointer) {
@@ -604,7 +620,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           manifest,
           store,
           untracked: manifest.workspace.untracked.map(pinned),
-          remote: light?.commits ?? [],
           transcriptsDirectory: () => this.#transcriptsDirectory(),
         },
         signal,
@@ -629,9 +644,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const inRoot = (at: string) =>
       join(workspaceRoot, at, RESTORE_SPOOL_PREFIX);
     const fetched =
-      access === undefined || light === undefined || replaced
+      remotes === undefined || replaced
         ? undefined
-        : await fetchBesideTree(access, inRoot(""), light.commits, signal);
+        : await fetchBesideTree(remotes, inRoot(""), signal);
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -655,9 +670,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       step: () => Promise<T>,
       makeRoom: () => Promise<void>,
     ): Promise<T> => (stale && !replaced ? besideTree(step, makeRoom) : step());
-    if (replaced) {
+    let onto: ReadonlyMap<string, string> = new Map();
+    if (replaced && remote && light && remotes) {
       if (stale) await download(null);
-      await remote?.clone(claim.workspace, signal).catch(notCloned);
+      await remote.clone(claim.workspace, signal).catch(notCloned);
+      onto = await attachMoved(remote, claim, light, gone, signal);
+      // What the other repositories, or this one, still have of it.
+      const left = remotes
+        .map(({ access, commits }) => ({ access, commits: still(commits) }))
+        .filter(({ commits }) => commits.length > 0);
+      await fetchRemoteBases(left, join(workspaceRoot, ".git"), signal);
     } else if (!stale) await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
     let spool =
@@ -695,7 +717,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           scratch: spool,
           bundles: [...baseFiles, join(spool, "workspace.bundle")],
           needs: light.needs,
-          onto: new Map(),
+          onto,
           ...(light.merged && { merged: light.merged }),
           gitCommit: manifest.workspace.gitCommit,
           untracked: files.map(({ path, executable, parts }) => ({
@@ -714,10 +736,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               gitCommit: manifest.workspace.gitCommit,
               repository: join(spool, "checkpoint.git"),
               signal,
-              ...(access &&
+              ...(remotes &&
                 fetched === undefined && {
                   prerequisites: (into: string) =>
-                    fetchRemoteBase(access, into, light?.commits ?? [], signal),
+                    fetchRemoteBases(remotes, into, signal),
                 }),
             }),
           () => clearWorkspace(workspaceRoot, signal, spool),
@@ -792,12 +814,17 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       const cloned = replaced
         ? this.#options.instructionsCommit?.()
         : undefined;
+      const own = still(light ? ownCommits(light) : []);
+      const named = light?.attached?.map(({ repositoryId, commits }) => ({
+        repositoryId,
+        commits: still(commits),
+      }));
       const known =
         tree === undefined || current === undefined || repository === null
-          ? { commits: cloned ? [cloned] : [] }
+          ? { commits: [...own, ...(cloned ? [cloned] : [])] }
           : await restoredRemote({
               root: workspaceRoot,
-              named: light?.commits ?? [],
+              named: own,
               tip: current.pins.fetched,
               branch: repository.branch,
               head: tree.staged.head,
@@ -815,6 +842,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         runtime,
         store,
         remote: known,
+        attached: {
+          named,
+          unpinned: unpinned.filter(
+            (id) => !named?.some(({ repositoryId }) => repositoryId === id),
+          ),
+          head: tree?.staged.head,
+        },
         history: {
           merged: light?.merged,
           restored: tree?.staged.head,
@@ -875,17 +909,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         await rm(spool, { force: true, recursive: true });
       }
     }
-  }
-
-  #remoteOptions(claim: BootstrapClaimResponse): RemoteBaseOptions {
-    const { remoteBase } = this.#options;
-    if (remoteBase === undefined || claim.workspace.repository === null) {
-      throw new RestoreRefused(
-        "CHECKPOINT_UNAVAILABLE",
-        "the checkpoint needs the session's repository, which this claim has not",
-      );
-    }
-    return remoteBase;
   }
 
   /**
@@ -1548,9 +1571,18 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           ...(light && { writeIndex: true, writeStash: true }),
           ...extra,
         });
+      const attached = light
+        ? await attachedCommits({
+            root: this.#options.workspaceRoot,
+            claim: bound.claim,
+            known: bound.attached,
+            signal: new AbortController().signal,
+          })
+        : [];
       captured = await timer.time("git", () =>
         captureOntoChain(capture, {
           remote: light ? bound.remote : undefined,
+          attached,
           history: { ...bound.history, authors: sessionAuthors(bound.claim) },
           previous,
           maxBundleBytes,
@@ -1841,6 +1873,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
                 ...(capture.remoteBase.merged && {
                   merged: capture.remoteBase.merged,
                 }),
+                ...(capture.remoteBase.attached && {
+                  attached: capture.remoteBase.attached,
+                }),
               },
             }),
         ...(capture.sources.length === 0
@@ -1908,6 +1943,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       ],
       carried: capture.remoteBase?.carried,
       needs: capture.remoteBase?.needs,
+      attached: capture.remoteBase?.attached,
       untracked: manifest.workspace.untracked,
       outputs: storedOutputs(outputs),
       seal: async () => {

@@ -1,42 +1,151 @@
 import type {
+  AdditionalWorkspaceRepository,
   BootstrapClaimResponse,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import {
+  type CheckpointAttachedBase,
   type CheckpointManifest,
   type CheckpointObjectStore,
+  type CheckpointRemoteBase,
   type ObjectRef,
   readGitBundleHeaderFrom,
 } from "@werft-ai/runtime-core";
 import type { SessionHistory } from "./capture-history.ts";
 import { localGit } from "./checkpoint-restore.ts";
-import type { RepositoryAccess } from "./remote-base.ts";
+import { messageOf } from "./message-of.ts";
+import {
+  type RemoteBase,
+  RemoteBaseRefused,
+  type RepositoryAccess,
+  remoteFailure,
+} from "./remote-base.ts";
+import { RestoreRefused } from "./restore-plan-parts.ts";
+import { AttachLimitError } from "./workspace.ts";
 import type {
   captureWorkspace,
   WorkspaceCapture,
   WorkspaceCaptureResult,
 } from "./workspace-capture.ts";
+import { isDiskFull } from "./workspace-tree.ts";
 
 /** What a restore of a light checkpoint needs beyond the object store. */
 export type RemoteBaseOptions = {
   repositoryTransport: ((token: string) => string) | null;
   egressTraceId?: () => string | undefined;
-  /** Clones the claim's repository into the empty workspace. */
+  /** Clones the claim's repository into the empty workspace, or starts an
+   * empty one for a session without. */
   clone: (
     descriptor: WorkspaceDescriptor,
     signal: AbortSignal,
   ) => Promise<unknown>;
+  /** Fetches an attached repository's branch, and answers the commit it is at. */
+  attach: (
+    repository: AdditionalWorkspaceRepository,
+    signal: AbortSignal,
+  ) => Promise<string>;
 };
 
 export function repositoryAccess(
-  options: RemoteBaseOptions,
-  claim: Pick<BootstrapClaimResponse, "workspace">,
+  options: Pick<RemoteBaseOptions, "repositoryTransport" | "egressTraceId">,
+  repository: RepositoryAccess["repository"],
+  attachedId?: string,
 ): RepositoryAccess {
   return {
-    descriptor: claim.workspace,
+    repository,
+    attachedId,
     repositoryTransport: options.repositoryTransport,
     egressTraceId: options.egressTraceId?.(),
   };
+}
+
+/** The commits a light checkpoint left to the session's own repository. */
+export const ownCommits = ({
+  commits,
+  attached = [],
+}: CheckpointRemoteBase): string[] =>
+  commits.filter(
+    (commit) => !attached.some((one) => one.commits.includes(commit)),
+  );
+
+/**
+ * What a light checkpoint left to each repository, with the way there. An
+ * attached one the claim no longer has is refused as one the remote refuses.
+ */
+export function remoteBases(
+  options: RemoteBaseOptions | undefined,
+  { workspace }: Pick<BootstrapClaimResponse, "workspace">,
+  light: CheckpointRemoteBase,
+): RemoteBase[] {
+  const own = ownCommits(light);
+  if (options === undefined || (own.length > 0 && !workspace.repository)) {
+    throw new RestoreRefused(
+      "CHECKPOINT_UNAVAILABLE",
+      "the checkpoint needs the session's repository, which this claim has not",
+    );
+  }
+  const bases = (light.attached ?? []).map(({ repositoryId, commits }) => {
+    const repository = workspace.additional_repositories?.find(
+      ({ id }) => id === repositoryId,
+    );
+    if (repository === undefined) {
+      throw new RemoteBaseRefused("the session has it no more", repositoryId);
+    }
+    return {
+      access: repositoryAccess(options, repository, repositoryId),
+      commits,
+    };
+  });
+  return own.length > 0 && workspace.repository
+    ? [
+        {
+          access: repositoryAccess(options, workspace.repository),
+          commits: own,
+        },
+        ...bases,
+      ]
+    : bases;
+}
+
+/**
+ * Fetches what the attached repositories have now where they lost a commit of
+ * the checkpoint's, and answers it by the commit it stands in for. The claim
+ * is set to it as well, so the attach after the restore takes the same one. A
+ * repository without its branch, or one too large to take, has none.
+ */
+export async function attachMoved(
+  { attach }: RemoteBaseOptions,
+  { workspace }: Pick<BootstrapClaimResponse, "workspace">,
+  light: CheckpointRemoteBase,
+  gone: readonly string[],
+  signal: AbortSignal,
+): Promise<Map<string, string>> {
+  const onto = new Map<string, string>();
+  for (const { repositoryId, commits } of light.attached ?? []) {
+    const lost = commits.filter((commit) => gone.includes(commit));
+    const repository = workspace.additional_repositories?.find(
+      ({ id }) => id === repositoryId,
+    );
+    if (lost.length === 0 || repository === undefined) continue;
+    const { commit: _gone, ...unpinned } = repository;
+    let tip: string;
+    try {
+      tip = await attach(unpinned, signal);
+    } catch (error) {
+      if (signal.aborted || isDiskFull(error)) throw error;
+      const said = messageOf(error);
+      if (
+        error instanceof AttachLimitError ||
+        /Remote branch .* not found/.test(said)
+      ) {
+        continue;
+      }
+      throw remoteFailure(said, repositoryId);
+    }
+    repository.commit = tip;
+    for (const commit of lost) onto.set(commit, tip);
+  }
+  return onto;
 }
 
 /** The commits this worker fetched, which a bundle may leave to the remote. */
@@ -131,11 +240,73 @@ export async function storedChain(
 type CaptureInput = Parameters<typeof captureWorkspace>[0];
 
 /** Set for a light chain: what it holds of the remote's objects, and the
- * remote's commits it needs. */
+ * remote's commits it needs, with those of attached repositories. */
 export type LeftToRemote = {
   carried?: readonly string[] | undefined;
   needs?: readonly string[] | undefined;
+  attached?: readonly CheckpointAttachedBase[] | undefined;
 };
+
+/** What a restore learned of the repositories the session attached. */
+export type AttachedKnown = {
+  /** The commits the restored checkpoint left to each. */
+  named?: readonly CheckpointAttachedBase[] | undefined;
+  /**
+   * Those neither it nor the claim named a commit of, as in a fork of a whole
+   * checkpoint. The branch's tip is taken then, which may hold what the session
+   * pushed, so work restored at `head` that builds on it is stored whole.
+   */
+  unpinned?: readonly string[];
+  head?: string | undefined;
+};
+
+/**
+ * What the next bundle may leave to the repositories the session attached: the
+ * commits the checkpoint it went on from named, and the one the claim says the
+ * session was first given. A repository the claim no longer has is not here,
+ * so its history is stored. Neither is one the work shares no history with,
+ * which would start a light chain for nothing.
+ */
+export async function attachedCommits(input: {
+  root: string;
+  claim: Pick<BootstrapClaimResponse, "workspace">;
+  known: AttachedKnown | undefined;
+  signal: AbortSignal;
+}): Promise<CheckpointAttachedBase[]> {
+  const git = localGit(input.root, input.signal, {});
+  const attached = input.claim.workspace.additional_repositories ?? [];
+  const found: CheckpointAttachedBase[] = [];
+  if (attached.length === 0) return found;
+  const stashes = await git(["reflog", "show", "--format=%H", "refs/stash"]);
+  const branches = await git([
+    "for-each-ref",
+    "--format=%(objectname)",
+    "refs/heads/",
+  ]);
+  const work = `${branches.stdout}\n${stashes.code === 0 ? stashes.stdout : ""}`
+    .split("\n")
+    .filter((oid) => oid !== "");
+  const { named = [], head, unpinned = [] } = input.known ?? {};
+  for (const { id: repositoryId, commit } of attached) {
+    if (commit && head && unpinned.includes(repositoryId)) {
+      const pushed = await git(["merge-base", commit, head]);
+      if (pushed.code === 0) continue;
+    }
+    const commits = [
+      ...(named.find((one) => one.repositoryId === repositoryId)?.commits ??
+        []),
+      ...(commit ? [commit] : []),
+    ];
+    for (const oid of commits) {
+      // Against a merge of all the work, which is what several mean here.
+      const met = await git(["merge-base", oid, "HEAD", ...new Set(work)]);
+      if (met.code !== 0) continue;
+      found.push({ repositoryId, commits });
+      break;
+    }
+  }
+  return found;
+}
 
 /**
  * A capture that leaves out what the `remote` has, when it is given, onto a
@@ -146,6 +317,8 @@ export type LeftToRemote = {
  * long as one `fits`. Past that the light one names them as `merged` too, so a
  * restore that finds them gone says so. `pushed` goes the same way where the
  * light one is too large, and stays left out from then on.
+ *
+ * What the `attached` repositories have is left out of either.
  */
 export async function captureOntoChain(
   capture: (
@@ -153,12 +326,14 @@ export async function captureOntoChain(
   ) => Promise<WorkspaceCaptureResult>,
   {
     remote: { commits, unsure, pushed } = { commits: [] },
+    attached = [],
     history,
-    previous,
+    previous: before,
     maxBundleBytes,
     fits = () => true,
   }: {
     remote: RemoteCommits | undefined;
+    attached?: readonly CheckpointAttachedBase[];
     history?: SessionHistory;
     previous:
       | (LeftToRemote & {
@@ -171,6 +346,14 @@ export async function captureOntoChain(
     fits?: (capture: WorkspaceCapture) => boolean;
   },
 ): Promise<WorkspaceCaptureResult> {
+  // A chain that needs a repository the session no longer has ends here, so
+  // that what it left there is stored again.
+  const previous = before?.attached?.some(
+    ({ repositoryId }) =>
+      !attached.some((one) => one.repositoryId === repositoryId),
+  )
+    ? undefined
+    : before;
   const chain = previous && {
     base: {
       maxBytes:
@@ -181,22 +364,7 @@ export async function captureOntoChain(
   };
   const carried = previous?.carried;
   const whole = () => capture((carried === undefined && chain) || {});
-  if (commits.length === 0) return whole();
-  // Not on a light chain, which is there because a whole bundle did not fit.
-  if (unsure !== undefined && carried === undefined) {
-    let kept = await whole();
-    // What the chain holds of files since deleted, one that stands alone drops.
-    if (
-      kept.status === "captured" &&
-      kept.capture.bundle.incremental &&
-      !fits(kept.capture)
-    ) {
-      kept = await capture({});
-    }
-    if (kept.status === "captured" ? fits(kept.capture) : !kept.overLimit) {
-      return kept;
-    }
-  }
+  if (commits.length === 0 && attached.length === 0) return whole();
   const tooLarge = (result: WorkspaceCaptureResult) =>
     result.status === "captured"
       ? !fits(result.capture)
@@ -219,6 +387,7 @@ export async function captureOntoChain(
           };
     const remoteBase = {
       commits: left,
+      ...(attached.length > 0 && { attached }),
       ...(told === undefined ? {} : { history: told }),
     };
     if (carried === undefined) return capture({ remoteBase });
@@ -234,6 +403,34 @@ export async function captureOntoChain(
       ? capture({ remoteBase })
       : chained;
   };
+  const settle = async (light: WorkspaceCaptureResult) => {
+    if (light.status === "refused") return light.overLimit ? whole() : light;
+    // The workspace no longer holds any of the commits, so the bundle came out
+    // whole, which cannot build on a light chain.
+    const { bundle, remoteBase } = light.capture;
+    return remoteBase === undefined && bundle.incremental ? capture({}) : light;
+  };
+  // Not where the chain already left one of `commits` out, which is there
+  // because a bundle that kept them did not fit.
+  const ofAttached = previous?.attached?.flatMap((one) => one.commits) ?? [];
+  if (
+    unsure !== undefined &&
+    (previous?.needs ?? []).every((need) => ofAttached.includes(need))
+  ) {
+    let kept =
+      attached.length > 0 ? await settle(await leaving([], [])) : await whole();
+    // What the chain holds of files since deleted, one that stands alone drops.
+    if (
+      kept.status === "captured" &&
+      kept.capture.bundle.incremental &&
+      !fits(kept.capture)
+    ) {
+      kept = await capture({});
+    }
+    if (kept.status === "captured" ? fits(kept.capture) : !kept.overLimit) {
+      return kept;
+    }
+  }
   const named =
     unsure === undefined
       ? []
@@ -245,10 +442,5 @@ export async function captureOntoChain(
   if (pushed !== undefined && (light === undefined || tooLarge(light))) {
     light = await leaving([...commits, pushed.commit], [...named, pushed]);
   }
-  light ??= await leaving(commits, named);
-  if (light.status === "refused") return light.overLimit ? whole() : light;
-  // The workspace no longer holds any of the commits, so the bundle came out
-  // whole, which cannot build on a light chain.
-  const { bundle, remoteBase } = light.capture;
-  return remoteBase === undefined && bundle.incremental ? capture({}) : light;
+  return settle(light ?? (await leaving(commits, named)));
 }

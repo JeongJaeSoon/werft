@@ -11,6 +11,7 @@ import {
   CHECKPOINT_SOURCE_PREFIX,
   CHECKPOINT_STASH_PREFIX,
   CHECKPOINT_WORKTREE_REF,
+  type CheckpointAttachedBase,
   type CheckpointMergedCommit,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
@@ -117,6 +118,7 @@ export type WorkspaceCapture = {
     commits: string[];
     needs: string[];
     merged?: CheckpointMergedCommit[];
+    attached?: CheckpointAttachedBase[];
     history: CheckpointMergedCommit[];
   };
   /** Stash entries left behind: some held ignored files, some did not fit. */
@@ -405,12 +407,14 @@ type WorkspaceCaptureInput = {
    * hold of the remote's trees and files, and `needs` the commits they need.
    * A bundle then needs the remote to be opened (`light-bundle.ts`). Commits
    * this workspace no longer holds are dropped; with none left, or none that
-   * the history meets, the bundle is a whole one.
+   * the history meets, the bundle is a whole one. `commits` are of the
+   * session's own repository and `attached` of those it attached.
    */
   remoteBase?: {
     carried?: readonly string[];
     needs?: readonly string[];
     commits: readonly string[];
+    attached?: readonly CheckpointAttachedBase[];
     history?: SessionHistory;
   };
   /** For tests that need procfs to be missing. */
@@ -906,7 +910,12 @@ async function captureWorkspaceOnce(
       }
       return here;
     };
-    const remote = await stillHere(input.remoteBase?.commits ?? []);
+    const own = await stillHere(input.remoteBase?.commits ?? []);
+    const attached = input.remoteBase?.attached ?? [];
+    const remote = [
+      ...own,
+      ...(await stillHere(attached.flatMap(({ commits }) => commits))),
+    ];
     // Leaves out `chain`'s tips and, for a light bundle, the remote's commits.
     const incremental = async (chain: string[], maxBytes: number) => {
       const negatives = [...remote, ...chain];
@@ -1080,6 +1089,19 @@ async function captureWorkspaceOnce(
             remote,
             input.remoteBase?.history ?? {},
           );
+    const needsBelow = async (tip: string) => {
+      const below: string[] = [];
+      for (const need of light?.needs ?? []) {
+        const reached = await workspace([
+          "merge-base",
+          "--is-ancestor",
+          need,
+          tip,
+        ]);
+        if (reached.code === 0) below.push(need);
+      }
+      return below;
+    };
     // One left to the remote is told by the commits a restore asks for: what
     // the session may have pushed is gone with any of those below it.
     const mergedNeeds = new Map<string, CheckpointMergedCommit>();
@@ -1088,14 +1110,32 @@ async function captureWorkspaceOnce(
         mergedNeeds.set(one.commit, one);
         continue;
       }
-      for (const commit of light?.needs ?? []) {
-        const below = await workspace([
-          "merge-base",
-          "--is-ancestor",
-          commit,
-          one.commit,
-        ]);
-        if (below.code === 0) mergedNeeds.set(commit, { ...one, commit });
+      for (const commit of await needsBelow(one.commit)) {
+        mergedNeeds.set(commit, { ...one, commit });
+      }
+    }
+    // A commit two repositories have is asked of one, the session's own first.
+    const placed = new Set<string>();
+    const place = async (tips: readonly string[]) => {
+      const commits: string[] = [];
+      for (const tip of tips) {
+        if (!remote.includes(tip)) continue;
+        for (const need of await needsBelow(tip)) {
+          if (placed.has(need)) continue;
+          placed.add(need);
+          commits.push(need);
+        }
+      }
+      return commits;
+    };
+    const attachedNeeds: CheckpointAttachedBase[] = [];
+    if (attached.length > 0) {
+      await place(own);
+      for (const { repositoryId, commits } of attached) {
+        const found = await place(commits);
+        if (found.length > 0) {
+          attachedNeeds.push({ repositoryId, commits: found });
+        }
       }
     }
     const fingerprint = createHash("sha256")
@@ -1134,6 +1174,7 @@ async function captureWorkspaceOnce(
                         MAX_CHECKPOINT_MERGED,
                       ),
                     }),
+                ...(attachedNeeds.length > 0 && { attached: attachedNeeds }),
                 history: merged,
               },
             }),

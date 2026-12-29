@@ -39,6 +39,7 @@ import {
   type ParkedApproval,
   type RuntimeEvent,
   type RuntimeStart,
+  remoteBaseRefusedReason,
   type TelemetryExport,
   type ToolDecisionObserver,
   type TurnEnded,
@@ -59,6 +60,7 @@ import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
+import { RestoreRefused } from "./restore-plan-parts.ts";
 import type { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import type { TelemetryFactory } from "./telemetry/session.ts";
 import type { TurnSpans } from "./telemetry/turn-spans.ts";
@@ -891,7 +893,9 @@ export function releaseReason(error: unknown): string {
     "code" in error &&
     error.code === "REMOTE_BASE_REFUSED"
   ) {
-    return "remote_base_refused";
+    return remoteBaseRefusedReason(
+      error instanceof RestoreRefused ? error.attachedId : undefined,
+    );
   }
   return describe(error);
 }

@@ -359,6 +359,8 @@ class Scene {
       remoteBase: {
         repositoryTransport: null,
         clone: (descriptor, signal) => preparer.replace({ descriptor, signal }),
+        attach: (repository, signal) =>
+          preparer.attachRepository(repository, signal),
       },
       runtime: {
         checkpointCodec: claude.checkpointCodec,

@@ -298,6 +298,7 @@ function worker(
       repositoryTransport,
       clone: (given, stop) =>
         preparer.replace({ descriptor: given, signal: stop }),
+      attach: (repository, stop) => preparer.attachRepository(repository, stop),
     },
     runtime: {
       checkpointCodec: claude.checkpointCodec,
