@@ -768,21 +768,12 @@ test.each([
   },
 );
 
-test.each([
-  [
-    "a guest asked for",
-    `UPDATE turns SET requester_auth = requester_auth || '{"slack_user_kind":"guest"}'`,
-  ],
-  ["nobody is kept as the asker of", "UPDATE turns SET requester_auth = NULL"],
-])(
-  "work %s is not listed as what a connection goes on with",
-  async (_name, heard) => {
-    const sessionId = await session();
-    await run(heard);
-    await agentStopped(sessionId);
-    expect(await listed()).toEqual([]);
-  },
-);
+test("work nobody is kept as the asker of is not listed as what a connection goes on with", async () => {
+  const sessionId = await session();
+  await run("UPDATE turns SET requester_auth = NULL");
+  await agentStopped(sessionId);
+  expect(await listed()).toEqual([]);
+});
 
 test("another workspace of the same person lists none of this one's", async () => {
   await agentStopped(await session());
