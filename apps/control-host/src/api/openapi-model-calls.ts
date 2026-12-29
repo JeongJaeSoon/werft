@@ -71,7 +71,7 @@ const WHOSE =
 const WHEN =
   "`period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period, or as long a part of the time before it. A call belongs to the time it ended at.";
 const MOVED =
-  "Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them.";
+  "Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. `details.reason_code` is `archived_calls_unreadable` when the same request may succeed later, and `archived_calls_lost`, with the `day` (UTC), when the storage lost the file for good.";
 const KEPT =
   "Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.";
 const COMMON = {

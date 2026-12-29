@@ -1043,6 +1043,28 @@ describe("모델 호출 탭", () => {
     expect(screen.queryAllByRole("button", { name: "다시 시도" })).toEqual([]);
   });
 
+  test("파일을 잃은 날은 어느 날인지와 되살릴 수 없음을 말하고, 다시 시도를 권하지 않는다", async () => {
+    const gone = () =>
+      json(503, {
+        error: {
+          code: "BACKEND_UNAVAILABLE",
+          message: "x",
+          details: { reason_code: "archived_calls_lost", day: "2026-11-05" },
+        },
+      });
+    at("?period=24h&from=2026-11-05T00:00:00Z&to=2026-11-06T00:00:00Z", {
+      ...oldRoutes([oldCall()]),
+      [BASE]: gone,
+      [`${BASE}/summary`]: gone,
+      [`${BASE}/connections`]: gone,
+    });
+    expect(
+      (await screen.findAllByText(/2026-11-05\(UTC\)의 호출이 든 파일을 잃었/))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("button", { name: "다시 시도" })).toEqual([]);
+  });
+
   test("비용이 없는 옮긴 호출의 번호는 날짜도 골라야 한다고 알리고, 고르면 그날에서 찾는다", async () => {
     const failed = oldCall({ result: "busy", tokens: null });
     const shown = at(`?q=${failed.id}`, {

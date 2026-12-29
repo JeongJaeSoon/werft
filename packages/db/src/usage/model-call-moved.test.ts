@@ -58,6 +58,7 @@ import {
   turns,
   workspaces,
 } from "../schema.ts";
+import { LOST_VERSION } from "../sessions/archive-objects.ts";
 import { projectToolCalls } from "../sessions/tool-calls.ts";
 import { memoryBucket } from "../testing/archive-bucket.ts";
 import { createPostgresModelCallStore } from "./model-call-store.ts";
@@ -634,6 +635,26 @@ describe("a file that cannot be read", () => {
       expect((await store.summary(ann, today, {}, 1)).counts.all).toBe(0);
     },
   );
+});
+
+test("a file given up as lost is told of by its day, and the days around it are read", async () => {
+  const it = await world();
+  const { ann } = it.readers;
+  for (const day of [0, 1]) {
+    await it.call(at(day * DAY + HOUR), { sessionId: it.places.open });
+  }
+  await moved();
+  const lost = at(0).toISOString().slice(0, 10);
+  await db
+    .update(modelCallArchives)
+    .set({ versionId: LOST_VERSION })
+    .where(eq(modelCallArchives.day, lost));
+  const day = (n: number) => ({ since: at(n * DAY), until: at((n + 1) * DAY) });
+  await expect(store.summary(ann, day(0), {}, 1)).rejects.toMatchObject({
+    code: "BACKEND_UNAVAILABLE",
+    details: { reason_code: "archived_calls_lost", day: lost },
+  });
+  expect((await store.summary(ann, day(1), {}, 1)).counts.all).toBe(1);
 });
 
 describe("[보안] who sees a moved call", () => {

@@ -21,6 +21,8 @@ export interface ModelCallsMessages {
   readonly period: string;
   readonly oneDay: string;
   readonly oneDayOnly: string;
+  /** Of a day (YYYY-MM-DD, UTC) whose file the storage lost. */
+  readonly dayLost: (day: string) => string;
   readonly periods: Readonly<Record<ModelCallPeriodName, string>>;
   readonly asOf: (at: string) => string;
   readonly results: Readonly<Record<ModelCallResult, string>>;
@@ -207,6 +209,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     oneDay: "하루 고르기 (UTC)",
     oneDayOnly:
       "오래된 호출은 하루씩 볼 수 있습니다. 맨 위 날짜 칸에서 하루를 고르세요.",
+    dayLost: (day) =>
+      `서버의 파일 저장소가 ${day}(UTC)의 호출이 든 파일을 잃었습니다. 되살릴 수 없습니다. 다른 날의 호출은 그대로 볼 수 있습니다.`,
     periods: {
       "1h": "1시간",
       "6h": "6시간",
@@ -447,6 +451,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     oneDay: "Pick a day (UTC)",
     oneDayOnly:
       "Older calls are shown one day at a time. Pick a day in the date field at the top.",
+    dayLost: (day) =>
+      `The server's file storage lost the file with the calls of ${day} (UTC). They cannot be brought back. Calls of other days can still be viewed.`,
     periods: {
       "1h": "1 hour",
       "6h": "6 hours",
@@ -689,6 +695,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     oneDay: "1日を選ぶ (UTC)",
     oneDayOnly:
       "古い呼び出しは1日ずつ表示します。いちばん上の日付欄で日付を選んでください。",
+    dayLost: (day) =>
+      `サーバーのファイルストレージが ${day}（UTC）の呼び出しが入ったファイルを失いました。元に戻せません。ほかの日の呼び出しはそのまま見られます。`,
     periods: {
       "1h": "1時間",
       "6h": "6時間",

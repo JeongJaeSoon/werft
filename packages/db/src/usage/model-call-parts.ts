@@ -22,6 +22,7 @@ import {
   type ArchivedObject,
   type ArchivedObjectSource,
   createArchiveCache,
+  LOST_VERSION,
   readArchiveLines,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -51,6 +52,16 @@ export type CallPart = ArchivedObject & {
 /** Reads the calls of a part, or refuses: what is missing is never told as 0. */
 export type PartLines = (part: CallPart) => Promise<readonly string[]>;
 
+const lost = ({ first }: CallPart) => {
+  const day = first.slice(0, 10);
+  return new SessionServiceError(
+    "BACKEND_UNAVAILABLE",
+    `The file storage lost the calls of ${day} that were moved to it. They cannot be brought back; the calls of other days can still be read.`,
+    undefined,
+    { reason_code: "archived_calls_lost", day },
+  );
+};
+
 const unreadable = (cause: unknown) =>
   Object.assign(
     new SessionServiceError(
@@ -73,10 +84,12 @@ export function createPartLines(
     const bytes = lines.reduce((sum, line) => sum + line.length, 0);
     return { kept: lines, bytes };
   });
-  return (part) =>
-    read(part).catch((cause) => {
+  return async (part) => {
+    if (part.versionId === LOST_VERSION) throw lost(part);
+    return read(part).catch((cause) => {
       throw unreadable(cause);
     });
+  };
 }
 
 /** No day in the newest thirty is moved; an hour is left for the clocks. */
