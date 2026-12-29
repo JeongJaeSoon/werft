@@ -22,9 +22,9 @@ export async function markInput(
     sequence: number;
     /** The message already had the session take work again. */
     takenOn: boolean;
-    foundBySearch: AnswerChannelsRead | null;
+    foundBySearch?: AnswerChannelsRead;
     /** As `AcceptSessionInput.staysPrivate`, from this input on. */
-    staysPrivate: boolean;
+    staysPrivate?: true;
   },
 ): Promise<boolean> {
   const inLine = await stillQueued(
@@ -43,7 +43,7 @@ export async function markInput(
     .set({
       ...(revived ? { status: "queued" as const } : {}),
       foundBySearch: withFoundBefore(
-        input.foundBySearch,
+        input.foundBySearch ?? null,
         session.foundBySearch,
       ),
       ...(input.staysPrivate ? { staysPrivate: true } : {}),

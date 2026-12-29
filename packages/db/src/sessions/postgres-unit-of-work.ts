@@ -974,10 +974,9 @@ export function createPostgresSessionUnitOfWork(
           from: from.origin,
         });
         const inLine = await markInput(tx, session, {
+          ...input,
           sequence,
           takenOn: takesOn !== null,
-          foundBySearch: input.foundBySearch ?? null,
-          staysPrivate: input.staysPrivate === true,
         });
         // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };

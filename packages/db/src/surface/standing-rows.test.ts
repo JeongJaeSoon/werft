@@ -132,6 +132,7 @@ async function up(
   row: {
     kind?: string;
     channel?: string;
+    thread?: string;
     ofSession?: boolean;
     turn?: number;
     body?: SurfaceOutboxBody | Record<string, unknown>;
@@ -153,7 +154,7 @@ async function up(
       world.installationId,
       row.kind ?? "failure_notice",
       row.channel ?? CHANNEL,
-      row.channel === undefined ? THREAD : "",
+      row.thread ?? (row.channel === undefined ? THREAD : ""),
       row.ofSession === false ? null : sessionId,
       key,
       row.turn ?? null,
@@ -690,11 +691,11 @@ test.each(SCENES)("%s", async (_, scene) => {
 
 test("one in a DM's own talk goes once the talk goes on, not by a turn in a thread of that DM", async () => {
   const channel = "D0TALK";
-  const conversation = randomUUID();
   const turnIn = async (
     thread: string | null,
     { in: at = channel, of: agent = agentId } = {},
   ) => {
+    const conversation = randomUUID();
     const topic = randomUUID();
     await run(
       `INSERT INTO conversation_topics (id, workspace_id, agent_id,
@@ -720,42 +721,23 @@ test("one in a DM's own talk goes once the talk goes on, not by a turn in a thre
       idOf(asker),
     );
   };
+  const inTalk = `failure:${randomUUID()}`;
+  const at = { channel, ofSession: false };
+  await up("turnStalled", inTalk, at);
   await up("turnStalled", `failure:${randomUUID()}`, {
-    channel,
-    ofSession: false,
+    ...at,
+    thread: "900.000300",
   });
   await turnIn("900.000200");
   // Another person's talk with the agent, and another agent's.
   await turnIn(null, { in: "D0OTHER" });
-  await run("SET session_replication_role = replica");
   await turnIn(null, { of: randomUUID() });
-  await run("SET session_replication_role = origin");
   expect(await settledNotices(db)).toEqual([]);
 
   await turnIn(null);
-  expect(await settledNotices(db)).toMatchObject([{ standing: "went_on" }]);
-});
-
-test("one in a thread of a DM is not gone by a turn of the DM's own talk", async () => {
-  await up("turnStalled", `failure:${randomUUID()}`, { ofSession: false });
-  await run(
-    `WITH topic AS (
-       INSERT INTO conversation_topics (id, workspace_id, agent_id,
-         conversation_id, conversation_kind, slack_team_id, slack_channel_id,
-         floor, slack_placed_at)
-       VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), 'dm', 'T0ASKING',
-         $3, true, now())
-       RETURNING id, conversation_id)
-     INSERT INTO conversation_turns (id, workspace_id, agent_id,
-       conversation_id, topic_id, origin, state, requester_kind, requester_id)
-     SELECT gen_random_uuid(), $1, $2, conversation_id, id, 'm2', 'running',
-       'user', $4 FROM topic`,
-    world.workspaceId,
-    agentId,
-    CHANNEL,
-    idOf(asker),
-  );
-  expect(await settledNotices(db)).toEqual([]);
+  expect(await settledNotices(db)).toMatchObject([
+    { key: inTalk, standing: "went_on" },
+  ]);
 });
 
 test("a redraw Slack never answered is made again, and then no more", async () => {
