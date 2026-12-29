@@ -108,7 +108,8 @@ export const notTakenYet = (h: SQL) => sql`(${h}.taken_along_by IS NULL
 /**
  * Each input of a session that was set aside, with every turn that was handed
  * it: the one it names, and those before that ended the rest too, which worked
- * with it until they were lost (`handedInVain`).
+ * with it until they were lost (`handedInVain`). Whether a turn ended the rest
+ * is judged once a turn, not once for each input: the judgment reads them all.
  */
 export async function handedAlong(
   db: Database,
@@ -117,16 +118,24 @@ export async function handedAlong(
   const t = sql.raw("t");
   return rowsOf(
     await db.execute(sql`
-      SELECT h.sequence AS input, t.sequence AS turn
-      FROM turns h
-      JOIN turns took ON took.session_id = h.session_id
-        AND took.sequence = h.taken_along_by
-      JOIN turns t ON t.session_id = h.session_id AND (t.id = took.id
-        OR (t.delivery_started_at >= h.ended_at
-          AND t.delivery_started_at
-            < COALESCE(took.delivery_started_at, 'infinity')
-          AND ${leavesNoRest(t, sql.raw("t.delivery_started_at"))}))
-      WHERE h.session_id = ${sessionId}::uuid AND h.taken_along_by IS NOT NULL`),
+      WITH aside AS MATERIALIZED (
+        SELECT h.sequence AS input, took.sequence AS turn, h.ended_at AS since,
+          COALESCE(took.delivery_started_at, 'infinity') AS until
+        FROM turns h
+        JOIN turns took ON took.session_id = h.session_id
+          AND took.sequence = h.taken_along_by
+        WHERE h.session_id = ${sessionId}::uuid),
+      word AS MATERIALIZED (
+        SELECT t.sequence AS turn, t.delivery_started_at AS at
+        FROM turns t
+        WHERE t.session_id = ${sessionId}::uuid
+          AND t.delivery_started_at >= (SELECT min(since) FROM aside)
+          AND t.delivery_started_at < (SELECT max(until) FROM aside)
+          AND ${leavesNoRest(t, sql.raw("t.delivery_started_at"))})
+      SELECT input, turn FROM aside
+      UNION ALL
+      SELECT aside.input, word.turn FROM aside
+      JOIN word ON word.at >= aside.since AND word.at < aside.until`),
   );
 }
 

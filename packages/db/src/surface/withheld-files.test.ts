@@ -537,6 +537,27 @@ describe("[보안] a deleted second request takes the later turns told of it:", 
         ),
       [2, 3],
     ],
+    [
+      "the first one handed out after such work, past one cancelled in the queue",
+      () =>
+        wentWithout(2)
+          .then(wentOnFromSave)
+          .then(() =>
+            lay(sql`UPDATE turns SET status = 'cancelled',
+              delivery_started_at = NULL
+              WHERE session_id = ${sessionId}::uuid AND sequence = 3`),
+          ),
+      [2, 4],
+    ],
+    [
+      "the first one after work of several turns that has no save",
+      () =>
+        wentWithout(3).then(() =>
+          lay(sql`DELETE FROM checkpoints
+            WHERE session_id = ${sessionId}::uuid AND revision > 0`),
+        ),
+      [2, 4],
+    ],
     ["not after work that was saved", () => wentWithout(2), [2]],
     [
       "handed it with its own words, and one that was handed that alone",
@@ -564,6 +585,17 @@ describe("[보안] a deleted second request takes the later turns told of it:", 
         ),
       [2, 3, 4],
     ],
+    ...["retry", "continuation"].map(
+      (why): [string, () => Promise<unknown>, number[]] => [
+        `takes up the input of a cut-off one that was told: ${why}`,
+        () =>
+          quotes(3)
+            .then(() => goesOn(3, null))
+            .then(() => goesOn(4, null))
+            .then(() => cut(4, why)),
+        [2, 3, 4],
+      ],
+    ),
     ...(["ended", "asking"] as const).map(
       (state): [string, () => Promise<unknown>, number[]] => [
         `was told what came of work that one handed on: ${state}`,

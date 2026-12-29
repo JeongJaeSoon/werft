@@ -480,6 +480,15 @@ test("[보안] a copy of a copy is told that nobody knows, once the one between 
   expect(await why(third, "a.md")).toBe("source_emptied");
 });
 
+const postedWith = (ts: string, id: string) =>
+  recordSlackPostAuthors(db, stage.workspaceId, [
+    {
+      place: { teamId: SLACK_TEAM, channelId: SLACK_CHANNEL, ts },
+      writer: { kind: "slack_user", id: "U0ASKER" },
+      files: [{ id, name: "x" }],
+    },
+  ]);
+
 /** The Slack file `id` attached to a message, and what was in it. */
 async function attached(
   session: string,
@@ -487,13 +496,7 @@ async function attached(
   id: string,
   text: string | null,
 ) {
-  await recordSlackPostAuthors(db, stage.workspaceId, [
-    {
-      place: { teamId: SLACK_TEAM, channelId: SLACK_CHANNEL, ts },
-      writer: { kind: "slack_user", id: "U0ASKER" },
-      files: [{ id, name: "x" }],
-    },
-  ]);
+  await postedWith(ts, id);
   const files = createPostgresSessionFiles(db);
   expect([...(await files.unnoted(session)).keys()]).toEqual([id]);
   await files.noteGiven(session, { id, sha256: text });
@@ -608,6 +611,33 @@ describe("[보안] of a file attached to a deleted message whose content is not 
     // Nothing says what this one wrote over.
     await checkpoint(id, 3, 3, null);
     expect((await all())[0]).toBe(L);
+  });
+
+  test("all written since the first of two such files goes", async () => {
+    const FOURTH_TS = "1792800000.000400";
+    const id = await asked();
+    await createPostgresSessionUnitOfWork(db).appendInputAtomic(
+      slackReply(stage, id, {
+        idempotencyKey: "fourth",
+        origin: slackOriginAt(FOURTH_TS, {
+          topic: { topicId: stage.topicId, engagement: "bound" },
+        }),
+      }),
+    );
+    await attached(id, SECOND_TS, "F2", null);
+    await postedWith(FOURTH_TS, "F4");
+    await createPostgresSessionFiles(db).noteGiven(id, {
+      id: "F4",
+      sha256: null,
+    });
+    await checkpoint(id, 0, 1, []);
+    await checkpoint(id, 1, 2, []);
+    await checkpoint(id, 2, 3, ["out/a.md=some"]);
+    expect(await why(id, "a.md")).toBeNull();
+    await deleted(SECOND_TS);
+    expect(await why(id, "a.md")).toBe(L);
+    await deleted(FOURTH_TS);
+    expect(await why(id, "a.md")).toBe(L);
   });
 
   test("all of a save that names nothing goes, and nothing saved before", async () => {

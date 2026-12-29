@@ -39,6 +39,7 @@ import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
 import {
   detachedReclaimable,
   endedTurnMark,
+  handedAlong,
   idleWorkerCondition,
   lastTurnStatus,
   unfinishedTurnMark,
@@ -172,6 +173,12 @@ test("[보안] once a set-aside request is deleted, every turn that was handed i
   const taken = await takesTurn(denied);
   await lost(taken);
   await sendInput(db, owner, id, "and the notes");
+  // The lost one had it, also while the next one is still in the queue.
+  const along = await handedAlong(db as never, id);
+  expect(along.map(({ input, turn }) => [input, turn]).sort()).toEqual([
+    [4, 6],
+    [4, 7],
+  ]);
   const again = await next(id);
   await ends(again);
   // Lost after the request was taken for good.
