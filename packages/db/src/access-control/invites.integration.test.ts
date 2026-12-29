@@ -547,7 +547,8 @@ integration("invite store on PostgreSQL", () => {
       const other = await pool.connect();
       const waiting = async (count: number) => {
         for (let i = 0; i < 500; i += 1) {
-          const { rows } = await other.query<{ n: number }>(
+          // Not on `other`: a transaction keeps its first pg_stat_activity.
+          const { rows } = await pool.query<{ n: number }>(
             "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
           );
           if ((rows[0]?.n ?? 0) >= count) return;
@@ -580,8 +581,8 @@ integration("invite store on PostgreSQL", () => {
           running.push(start());
           await waiting(running.length);
         }
-        await other.query("COMMIT");
       } finally {
+        await other.query("ROLLBACK");
         other.release();
       }
       const outcomes = (await Promise.all(running)).map((r) => r.outcome);
