@@ -63,7 +63,9 @@ export type StandingFact =
   /** The work its line links is not under way any more. */
   | "handed_work_over"
   /** Its address was asked for since, or is allowed or blocked by now. */
-  | "address_settled";
+  | "address_settled"
+  /** Who it is shown to was disabled or unlinked, or may not sign in now. */
+  | "reader_out";
 
 /** What became of the thing: work went on, or there is nothing left to do. */
 export type StandingEnd = "went_on" | "over" | "muted";
@@ -129,6 +131,7 @@ const HANDED = [["handed_work_over", "over"]] as const satisfies Rule;
 const ADDRESS = [
   ...SESSION,
   ["address_settled", "over"],
+  ["reader_out", "over"],
 ] as const satisfies Rule;
 
 /**

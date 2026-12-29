@@ -38,7 +38,10 @@ type AskedAt = {
   locale: UserLocale | null;
 };
 
-/** Where the person asked the turn with a message in Slack; null elsewhere. */
+/**
+ * Where the person asked the turn with a message in Slack; null elsewhere, and
+ * for one whose sign-in is blocked.
+ */
 async function askedInSlack(
   db: Database,
   { sessionId, userId }: AddressAskCard,
@@ -63,6 +66,9 @@ async function askedInSlack(
       JOIN linked_accounts la ON la.workspace_id = l.workspace_id
         AND la.user_id = u.id AND la.provider = 'slack'
         AND la.external_tenant = i.team_id AND la.status = 'active'
+      JOIN memberships m ON m.workspace_id = la.workspace_id
+        AND m.user_id = la.user_id
+        AND m.disabled_at IS NULL AND m.blocked_at IS NULL
       WHERE turns.session_id = ${sessionId}::uuid
         AND turns.sequence = ${sequence}
       LIMIT 1`),

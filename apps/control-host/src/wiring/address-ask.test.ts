@@ -11,15 +11,18 @@ import { ADDRESS_ASK_TOOL, type WorkspaceRole } from "@werft-ai/contracts";
 import { readAgentError } from "@werft-ai/contracts/agent-error";
 import * as schema from "@werft-ai/db";
 import {
+  createPostgresAccessEnds,
   createPostgresDecisionLog,
   createPostgresEgressAllowRequestStore,
   createPostgresLinkedAccountStore,
+  createPostgresMemberStore,
   createPostgresSlackOutboxStore,
   type Database,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
-import { idOf, person } from "@werft-ai/db/testing/people";
+import { allowFor } from "@werft-ai/db/testing/member-manage-allow";
+import { acting, idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
   makeFixtureRelease,
@@ -758,4 +761,67 @@ describe("[Ask to allow] in Slack", () => {
     expect(page?.items.map((item) => String(item.id))).toEqual([id]);
     expect(other).not.toBe(agentId);
   });
+});
+
+// Last: whoever loses access here does not get it back.
+describe("[보안] whoever loses access", () => {
+  const disable = async (who: Who) => {
+    const { outcome } = await createPostgresMemberStore(db).setAccess({
+      decision: allowFor(acting(people.owner)),
+      actor: acting(people.owner),
+      userId: idOf(people[who]),
+      scope: "membership",
+      disabled: true,
+      reason: null,
+      receiptId: crypto.randomUUID(),
+    });
+    expect(outcome).toBe("changed");
+  };
+  // The one owner is kept a member, and kept from signing in.
+  const slackTurnsOff = async (who: Who) => {
+    await createPostgresAccessEnds(db).slackAccountsSeen({
+      workspaceId: ws,
+      teamId: TEAM,
+      at: new Date(Date.now() + 1000),
+      accounts: [{ slackUserId: slackIdOf(who), deactivated: true }],
+    } as never);
+    const { rows } = await run(
+      "SELECT disabled_at, blocked_at IS NOT NULL AS blocked FROM memberships WHERE user_id = $1",
+      [idOf(people[who])],
+    );
+    expect(rows).toEqual([{ disabled_at: null, blocked: true }]);
+  };
+
+  test.each([
+    ["disabled", "manager", disable],
+    ["blocked", "owner", slackTurnsOff],
+  ] as const)(
+    "%s, is sent no card, not one on its way either, and their press asks nothing",
+    async (_, who, cut) => {
+      const call = await asked(who);
+      await refuse(call);
+      await offer(call);
+      expect(await cards()).toHaveLength(1);
+      const later = await asked(who);
+      await refuse(later);
+      expect(await press(who)).toBe("asked");
+      await run("DELETE FROM egress_allow_request_agents");
+      await run("DELETE FROM egress_allow_requests");
+
+      await cut(who);
+
+      const sent = await createPostgresSlackOutboxStore(db).claim({
+        limit: 50,
+        leaseMs: 30_000,
+      });
+      expect(sent.filter(({ body }) => body.tells === "addressAsk")).toEqual(
+        [],
+      );
+      await run("DELETE FROM slack_outbox");
+      await offer(later);
+      expect(await cards()).toEqual([]);
+      expect(await press(who)).toBe("refused");
+      expect(await requests()).toEqual([]);
+    },
+  );
 });
