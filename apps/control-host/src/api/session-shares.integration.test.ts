@@ -32,10 +32,7 @@ import {
   turns,
   users,
 } from "@werft-ai/db";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-} from "@werft-ai/db/testing/fixture-team";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink } from "@werft-ai/observability";
 import {
   type Caller,
@@ -444,11 +441,10 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     await addMember("creator", "member");
     await addMember("teammate", "member");
     await addMember("outsider", "member");
-    // Every session runs an agent; with every member inside it (its managing
-    // team, holding so none administers it), the share alone decides who sees
-    // a session.
+    // Every session runs an agent; with every member inside it (plain members
+    // of its managing team, so none administers it), the share alone decides
+    // who sees a session.
     const managingTeamId = await fixtureTeam(db, workspaceId);
-    await holdFixtureTeam(db, workspaceId);
     for (const who of ["creator", "teammate", "outsider"] as const) {
       await db.insert(memberTeamMembers).values({
         id: crypto.randomUUID(),

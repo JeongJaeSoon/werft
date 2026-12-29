@@ -120,8 +120,10 @@ function setup(
     launchable?: () => boolean;
     /** Absent: a 1000 USD budget with no token limit. */
     limits?: Setting<SessionLimits>;
-    /** Whether the caller administers the agent; absent, not. */
+    /** Whether the caller manages the agent; absent, not. */
     agentAdmin?: boolean;
+    /** The caller is off the agent's teams; absent, on its managing team. */
+    offTeam?: boolean;
     /** Where the caller comes from; absent, the console. */
     surface?: "web" | "api";
     /** The private channels the policy finds the caller a member of. */
@@ -161,7 +163,6 @@ function setup(
         }),
       },
     }),
-    // The caller is on the agent's managing team.
     agents: {
       ...noAgentAuthority,
       ...(options.origin !== undefined && {
@@ -171,7 +172,7 @@ function setup(
             : noAgentAuthority.agentOf(workspaceId, resource),
       }),
       relationTo: async () =>
-        (options.agentAdmin ?? false) ? "manager" : "team_viewer",
+        options.agentAdmin ? "manager" : options.offTeam ? null : "team_member",
     },
     ...(options.origin !== undefined && {
       sessions: {
@@ -566,7 +567,7 @@ describe("a session pinned to an agent release", () => {
         archived: false,
       },
     };
-    const member = setup({ session });
+    const member = setup({ session, offTeam: true });
     const memberDetail = await member.service.getSession(
       member.caller,
       SESSION,
@@ -597,7 +598,7 @@ describe("a session pinned to an agent release", () => {
     };
     const someoneElse = crypto.randomUUID();
 
-    expect(await renamable({ origin: someoneElse })).toBe(false);
+    expect(await renamable({ origin: someoneElse, offTeam: true })).toBe(false);
     expect(await renamable({ origin: someoneElse, agentAdmin: true })).toBe(
       true,
     );

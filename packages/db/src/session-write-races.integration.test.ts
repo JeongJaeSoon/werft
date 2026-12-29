@@ -47,11 +47,7 @@ import {
 } from "./schema.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "./testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
 import { routineInput } from "./testing/routines.ts";
 import {
@@ -123,9 +119,6 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     const id = randomUUID();
     const slug = `ws-${id.slice(0, 8)}`;
     await db.insert(workspaces).values({ id, slug, name: slug });
-    // Inside every test agent without administering it: these tests are about
-    // who answers by role.
-    await holdFixtureTeam(db, id);
     return id;
   }
 
@@ -138,9 +131,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       displayName: role,
     });
     await db.insert(memberships).values({ workspaceId, userId, role });
-    // Everyone is inside the test agents, so these tests reach the role
-    // check rather than the agent's.
-    await joinFixtureTeam(db, workspaceId, userId);
+    // Everyone is inside the test agents without managing them, so these
+    // tests reach the role check rather than the agent's.
+    await joinFixtureTeam(db, workspaceId, userId, "member");
     return callerFor(
       {
         kind: "user",

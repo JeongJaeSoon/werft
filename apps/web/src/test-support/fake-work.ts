@@ -18,14 +18,12 @@ export function workAgent(
     running = 0,
     stopped = false,
     activation = "active",
-    audienceLimited,
     summary = {},
   }: {
     readonly waiting?: number;
     readonly running?: number;
     readonly stopped?: boolean;
     readonly activation?: AgentListItem["activation"];
-    readonly audienceLimited?: boolean;
     /** Fields of the card's summary beyond the counts, as the roster reads them. */
     readonly summary?: Record<string, unknown>;
   } = {},
@@ -39,9 +37,6 @@ export function workAgent(
     description: null,
     managing_team_id: crypto.randomUUID(),
     managing_team_name: "플랫폼팀",
-    ...(audienceLimited === undefined
-      ? {}
-      : { audience_limited: audienceLimited }),
     status: stopped || activation === "inactive" ? "paused" : "active",
     emergency_stop: stopped
       ? { stopped_at: AT, stopped_by: null, reason: "점검" }

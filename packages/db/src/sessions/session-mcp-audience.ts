@@ -17,7 +17,6 @@ import {
   liveMember,
   sessionStarter,
 } from "../access-control/index.ts";
-import { audienceLimited } from "../agents/index.ts";
 import type { SessionMcpTurn } from "../extensions/index.ts";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
@@ -102,7 +101,6 @@ async function shownTo(
   const [row] = await db
     .select({
       scope: sql<string>`${shareScopeOf("sessions")}`,
-      limited: audienceLimited,
       inPublic: sql<boolean>`${inPublicChannel}`,
       handedBy: sessions.handedByAgentId,
       handedFrom: sessions.handedFromSessionId,
@@ -124,10 +122,7 @@ async function shownTo(
   // One a public channel asked for is read by all who may use the agent,
   // though its answers no longer go there; a conversation that handed work
   // on is a channel's too.
-  return row.scope === "workspace" &&
-    row.limited &&
-    !row.inPublic &&
-    row.handedBy === null
+  return row.scope === "workspace" && !row.inPublic && row.handedBy === null
     ? "team_web"
     : "wide_web";
 }

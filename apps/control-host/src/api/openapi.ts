@@ -1538,7 +1538,7 @@ export const OPENAPI_TAGS = [
   {
     name: "Agents",
     description:
-      "Write agent cards, save settings on a provider connection and activate them. Owners, and each agent's own managers. The holding team, which has the agents with no managing team yet, does not count where the people in its managing team are named: they see and use these agents, and do not stop them, answer their requests, or read their budget or their network, launch and judgment records.",
+      "Write agent cards, save settings on a provider connection and activate them. Owners, and each agent's own managers.",
   },
   {
     name: "Linked accounts",
@@ -6521,7 +6521,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Who sees the session",
     description:
-      "Readable by whoever sees the session. A session never re-shared reads `workspace` at revision 0. `audience_limited` is true when `workspace` does not reach every member just by being one: the session is an agent's, and the agent is not held by the 'Unassigned agents' team of migration 0243, so those inside the agent see it, and for a public channel's session also whoever may use the agent. `audience` names which. The team is the one that managed the agent when the session was last shared with it: once the agent has moved to another team, that team's people and the workspace's owners see the session, and the new team's do not.",
+      "Readable by whoever sees the session. A session never re-shared reads `workspace` at revision 0. `audience_limited` is true when `workspace` does not reach every member just by being one: the session is an agent's, so those inside the agent see it, and for a public channel's session also whoever may use the agent. `audience` names which. The team is the one that managed the agent when the session was last shared with it: once the agent has moved to another team, that team's people and the workspace's owners see the session, and the new team's do not.",
     scope: "read",
     auth: "session",
     success: { status: 200, schema: "SessionShare" },
@@ -15248,7 +15248,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop a person being an agent's manager",
     description:
-      "Owners and the agent's managers (`agent.managers.manage`). Writes a `remove_agent_manager` receipt unless they were not one (`receipt_id` null). A team manager of a team the agent has still manages it. Only an agent of the holding team, which took the agents that had no team, keeps its last named person or additional team: removing it answers 409 LAST_AGENT_MANAGER and changes nothing; add another first.",
+      "Owners and the agent's managers (`agent.managers.manage`). Writes a `remove_agent_manager` receipt unless they were not one (`receipt_id` null). A team manager of a team the agent has still manages it.",
     auth: "session",
     success: {
       status: 200,
@@ -15256,8 +15256,7 @@ export const API_ROUTE_DECLARATIONS = [
       description: "The people named after the change.",
       example: { managers: [], receipt_id: EXAMPLE_RECEIPT_ID },
     },
-    errors: [401, 403, 404, 409, 503],
-    errorCodes: { 409: ["LAST_AGENT_MANAGER"] },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -15284,7 +15283,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Add a team to an agent",
     description:
-      "Owners only (`team.manage` with `agent.managers.manage`): the team's managers manage the agent from then on, so the agent's own managers get 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still manages the agent, `role` once they no longer do. An id that names no team of the workspace is 404. The holding team, which took the agents that had no team, is added to none: 403 `team_holding`. Writes an `add_additional_team` receipt unless the team already was added (`receipt_id` null).",
+      "Owners only (`team.manage` with `agent.managers.manage`): the team's managers manage the agent from then on, so the agent's own managers get 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still manages the agent, `role` once they no longer do. An id that names no team of the workspace is 404. Writes an `add_additional_team` receipt unless the team already was added (`receipt_id` null).",
     auth: "session",
     body: "AddAgentAdditionalTeamRequest",
     requestExample: { team_id: EXAMPLE_TEAM_ID },
@@ -15304,7 +15303,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Take an additional team off an agent",
     description:
-      "Owners and the agent's managers (`agent.managers.manage`). Writes a `remove_additional_team` receipt unless the team was not added (`receipt_id` null). The managing team is not one of these and stays; `PUT /v1/agents/{id}/managing-team` changes it. Only an agent of the holding team keeps its last named person or additional team: removing it answers 409 LAST_AGENT_MANAGER and changes nothing; add another first.",
+      "Owners and the agent's managers (`agent.managers.manage`). Writes a `remove_additional_team` receipt unless the team was not added (`receipt_id` null). The managing team is not one of these and stays; `PUT /v1/agents/{id}/managing-team` changes it.",
     auth: "session",
     success: {
       status: 200,
@@ -15316,8 +15315,7 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [401, 403, 404, 409, 503],
-    errorCodes: { 409: ["LAST_AGENT_MANAGER"] },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {

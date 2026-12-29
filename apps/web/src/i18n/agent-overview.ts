@@ -42,8 +42,6 @@ export const agentOverviewKo = {
     "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.",
   "agent.newSession.share.teamsHint":
     "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.",
-  "agent.newSession.share.workspaceHint":
-    "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.",
   "agent.newSession.share.kept": "다음 새 세션도 이렇게 시작합니다.",
   "agent.newSession.cancel": "취소",
   "agent.newSession.submit": "세션 시작",
@@ -137,8 +135,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
     "This agent's responsible team and managers can see it. MCP servers are called with the agent's account while everyone who had a say is on that team or a manager.",
   "agent.newSession.share.teamsHint":
     "The people of these teams can see it: {teams}. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
-  "agent.newSession.share.workspaceHint":
-    "Everyone in the workspace can see it. MCP servers are called with the workspace connection.",
   "agent.newSession.share.kept": "New sessions start this way next time.",
   "agent.newSession.cancel": "Cancel",
   "agent.newSession.submit": "Start session",
@@ -212,8 +208,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
     "このエージェントの担当チームと管理者が見られます。発言した人が全員担当チームの人か管理者なら、MCP サーバーをエージェントのアカウントで呼び出します。",
   "agent.newSession.share.teamsHint":
     "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。",
-  "agent.newSession.share.workspaceHint":
-    "ワークスペースの全員が見られます。MCP サーバーはワークスペースの接続で呼び出します。",
   "agent.newSession.share.kept": "次の新しいセッションもこの設定で始まります。",
   "agent.newSession.cancel": "キャンセル",
   "agent.newSession.submit": "セッションを開始",

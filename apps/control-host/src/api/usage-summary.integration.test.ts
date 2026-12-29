@@ -35,7 +35,6 @@ import {
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   fixtureTeam,
-  holdFixtureTeam,
   joinFixtureTeam,
 } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -132,11 +131,10 @@ integration("usage summary on PostgreSQL", () => {
         role: who === "owner" || who === "admin" ? "owner" : "member",
       });
       if (who === "carol" || who === "dave") continue;
-      // Inside the test agents, so a member's start is taken.
-      await joinFixtureTeam(db, workspaceId, id);
+      // Inside the test agents, so a member's start is taken, without
+      // administering them: usage is shown by role.
+      await joinFixtureTeam(db, workspaceId, id, "member");
     }
-    // Inside the test agents without administering them: usage is shown by role.
-    await holdFixtureTeam(db, workspaceId);
     await fixtureAgent(db, {
       id: agentId,
       workspaceId,

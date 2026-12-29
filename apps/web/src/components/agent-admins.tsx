@@ -213,12 +213,6 @@ function AdminList({
         kind: "error",
         text: refusalText(t, error, "agent.managers.manage", role),
       });
-      // Another owner left meanwhile: show the list as it stands now.
-      if (isApiError(error, "LAST_AGENT_MANAGER")) {
-        void queryClient.invalidateQueries({
-          queryKey: queryKeysOf(client).agent(agentId),
-        });
-      }
     },
   });
 

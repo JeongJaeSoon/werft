@@ -58,7 +58,6 @@ import {
   AgentModel,
   AgentNow,
   agentNowText,
-  agentTeamText,
   Dash,
   SlackActionMark,
 } from "../components/agent-columns.tsx";
@@ -680,7 +679,7 @@ function AgentTable({
                           <AgentStateText agent={agent} />
                           <SlackActionMark agent={agent} />
                         </span>,
-                        agentTeamText(t, agent),
+                        agent.managing_team_name,
                         now,
                       ]}
                     />
@@ -711,7 +710,7 @@ function AgentTable({
                 <TableCell variant="nowrap" className="tabular-nums">
                   <AgentNow agent={agent} />
                 </TableCell>
-                <TableCell>{agentTeamText(t, agent)}</TableCell>
+                <TableCell>{agent.managing_team_name}</TableCell>
                 <TableCell variant="nowrap">
                   <AgentModel agent={agent} />
                 </TableCell>

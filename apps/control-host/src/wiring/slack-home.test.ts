@@ -450,10 +450,16 @@ describe("the work the Home tab shows a person", () => {
     const waiting = (await workOf(admin)).waiting.map((row) => row.sessionId);
     expect(waiting).toEqual([calledIn.id, left.id]);
     expect(waiting).not.toContain(theirs.id);
-    // A member who may not answer them is not told of them.
+    // One of the agent's team may answer for who left, not what calls another.
     const mine = (await workOf(me)).waiting.map((row) => row.sessionId);
     expect(mine).not.toContain(calledIn.id);
-    expect(mine).not.toContain(left.id);
+    expect(mine).toContain(left.id);
+    // Someone off the team may answer neither, and is told of neither.
+    const off = await stage.member();
+    await client.query("DELETE FROM member_team_members WHERE user_id = $1", [
+      off.userId,
+    ]);
+    expect((await workOf(off)).waiting).toEqual([]);
   }, 30_000);
 
   test("a look back is shown to whoever asked for it, once it wakes its agent", async () => {

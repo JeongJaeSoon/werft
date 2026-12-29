@@ -1,0 +1,50 @@
+#### The release in which every team follows the same rules [#모든-팀이-같은-규칙을-따르는-릴리스]
+
+**Before you upgrade, read who is on the `Unassigned agents` team and remove anyone who should not share the work of its agents.** An earlier upgrade made this team to hold the agents that had no responsible team. From this release on it follows the same rules as any other team. The team, its agents and its people all stay.
+
+It may have been renamed, so look it up in the database. If nothing comes back, there is nothing to do in this section.
+
+```sql
+SELECT w.name AS workspace, t.name AS team
+FROM member_teams t JOIN workspaces w ON w.id = t.workspace_id
+WHERE t.holds_unassigned AND t.archived_at IS NULL;
+```
+
+##### Choose a team manager before you upgrade [#올리기-전에-팀-관리자를-정한다]
+
+**If this team has no active lead, the upgrade makes the primary owner its team manager.** The primary owner then also sees the sessions shared with this team by choosing it, can approve private channel connections of its agents, and can answer the approval requests of routines. The audit log records that they became the team manager. If there is an active lead, that person becomes the team manager and the primary owner is not added.
+
+To give the team to someone else, choose them first on the screens of `vPREVIOUS`. A workspace admin does this.
+
+1. Under **Admin** in the sidebar, open **Members & teams** and pick the team on the **Teams** tab.
+2. If the person is not on the team, add them with **Add members**.
+3. In the menu of that person's row, choose **Make lead** and confirm.
+4. Remove anyone who should not share the work.
+
+In a workspace with no primary owner, nobody is made team manager. After the upgrade, a workspace owner opens the team on the **Teams** tab of **Members & teams** and chooses **Make team manager** in the menu of the person who will manage it.
+
+##### What members of this team can newly do [#이-팀의-팀-멤버가-새로-할-수-있게-되는-것]
+
+On the agents this team is responsible for, and the agents it was added to, they do what the team members of any other team do. Changing settings and ending an emergency stop are up to team managers.
+
+- Get approval requests and answer them. When a session ends without anyone knowing whether its work outside finished, and nobody who asked for that work can be told, as with a routine, they are told too.
+- Stop an agent in an emergency and pause its routines.
+- See agents that are not published, and the records of budgets, judgments, runs and outbound traffic.
+- See the team memory. What this team's sessions newly learn is kept there.
+- Confirm or reject the achievements of sessions they can see. **Neither can be undone.**
+- Rename shared sessions that someone else started.
+- **Team members can change who can see a session that an API key started.** They cannot change it for a session that a person started.
+- See this team's agents as their own in the overview and the timeline.
+- A shared web session in which only people inside the team have spoken uses the agent's connected MCP account first.
+
+##### Who sees shared sessions [#공유한-세션을-보는-사람]
+
+**A session of this team's agents that is shared with "Responsible team" is seen only inside the team.** That is the people of the responsible team and of additional teams, the agent's managers and workspace owners. The same goes for sessions shared before the upgrade.
+
+- No conversation is deleted. Whoever started it, and whoever it was shared with by name, still sees it.
+- If someone outside the team must keep seeing a session, the person who started it adds them by name in [who can see it](/sessions/start).
+- If another team should have an agent, change its responsible team before you upgrade. The new team then sees past sessions too. If you change it after the upgrade, past sessions stay with the team before ([when the responsible team changes](/agents/permissions#change-team)).
+
+##### If you go back to the earlier release [#앞선-판으로-되돌리면]
+
+The SQL for going back in [the section on the renamed roles](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) undoes this change as well. The team, its agents and its people stay, and a primary owner whom the upgrade made team manager stays as a lead of this team.

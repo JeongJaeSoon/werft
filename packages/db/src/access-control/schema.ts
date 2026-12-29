@@ -857,9 +857,9 @@ export const memberTeams = pgTable(
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     revision: integer().notNull().default(1),
     /**
-     * Set only by migration 0243 on the team that took the agents which had
-     * no managing team. Such agents keep the visibility they had: axis B does
-     * not hide their workspace sessions, until an agent moves to a real team.
+     * Read by nothing: set by migration 0243 on the team it made for agents
+     * that had none, which is a team as any other. An earlier release reads
+     * it, so it stays until going back to one is over.
      */
     holdsUnassigned: boolean("holds_unassigned").notNull().default(false),
     /**

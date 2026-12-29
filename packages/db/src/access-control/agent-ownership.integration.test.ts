@@ -22,7 +22,6 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
 import { type FixtureAdmin, fixtureAgent } from "../testing/fixture-agent.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
@@ -107,14 +106,6 @@ integration("agent ownership on PostgreSQL", () => {
     }
     return teamId;
   }
-
-  // As the holding team of migration 0243: its lead administers its agents,
-  // its members do not.
-  const hold = (teamId: string) =>
-    db
-      .update(memberTeams)
-      .set({ holdsUnassigned: true })
-      .where(eq(memberTeams.id, teamId));
 
   // The message of a refused write, drizzle's wrapper unwrapped.
   const refusal = (work: Promise<unknown>) =>
@@ -221,7 +212,7 @@ integration("agent ownership on PostgreSQL", () => {
         ),
       );
 
-  test("the managing team's only member never leaves; the holding team's only lead does, and flags the agent", async () => {
+  test("the managing team's only manager never leaves", async () => {
     const { userId, managing, agentId } = await ownedOnce("lead");
     const leave = async () => {
       await db
@@ -236,12 +227,9 @@ integration("agent ownership on PostgreSQL", () => {
     };
     expect(await refusal(leave())).toContain("would be left with no admin");
     expect((await pass()).flagged).not.toContain(agentId);
-    await hold(managing);
-    await leave();
-    await flaggedAfterPass(agentId);
   });
 
-  test("demoting the holding team's only manager flags the agent; any other team keeps its only one", async () => {
+  test("the managing team's only manager is not demoted", async () => {
     const { userId, managing, agentId } = await ownedOnce("lead");
     const demote = async () => {
       await db
@@ -256,9 +244,6 @@ integration("agent ownership on PostgreSQL", () => {
     };
     expect(await refusal(demote())).toContain("would be left with no manager");
     expect((await pass()).flagged).not.toContain(agentId);
-    await hold(managing);
-    await demote();
-    await flaggedAfterPass(agentId);
   });
 
   test("the only direct manager row goes where the managing team's manager holds the agent, and the agent stays owned", async () => {
@@ -282,31 +267,21 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(agentId)).toBeNull();
   });
 
-  test("in the holding team, removing the only direct manager is refused, beside an additional team no one is live in too; once disabled they go", async () => {
-    const ctx = await ownedOnce("direct");
-    const { userId, agentId, actor, workspaceId, managing } = ctx;
-    await hold(managing);
-    const remove = () =>
-      admins().remove({
-        actor,
-        receiptId: randomUUID(),
-        agentId,
-        subject: { kind: "user", id: userId },
-      });
-    expect((await remove()).outcome).toBe("last_manager");
-    await emptyAdminTeam(db, workspaceId, agentId);
-    expect((await remove()).outcome).toBe("last_manager");
-    await setDisabled(ctx, true);
-    expect((await remove()).outcome).toBe("removed");
+  test("removing the only direct manager flags the agent where its managing team has no manager", async () => {
+    const { userId, agentId, actor } = await ownedOnce("direct");
+    const removed = await admins().remove({
+      actor,
+      receiptId: randomUUID(),
+      agentId,
+      subject: { kind: "user", id: userId },
+    });
+    expect(removed.outcome).toBe("removed");
     await flaggedAfterPass(agentId);
   });
 
   test("removing or archiving the only additional team flags the agent", async () => {
-    // In the holding team, whose member does not hold the agent.
+    // The managing team's member does not manage the agent.
     const removedCase = await ownedOnce("admin_team");
-    await hold(removedCase.managing);
-    await emptyAdminTeam(db, removedCase.workspaceId, removedCase.agentId);
-    await setDisabled(removedCase, true);
     const removed = await admins().remove({
       actor: removedCase.actor,
       receiptId: randomUUID(),
@@ -317,7 +292,6 @@ integration("agent ownership on PostgreSQL", () => {
     await flaggedAfterPass(removedCase.agentId);
 
     const archivedCase = await ownedOnce("admin_team");
-    await hold(archivedCase.managing);
     await db
       .update(memberTeams)
       .set({ archivedAt: new Date() })
@@ -370,27 +344,21 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(agentId)).toBeNull();
 
     // The workspace owner is a live member here and administers nothing of it.
-    // In the holding team the demoted lead holds nothing either.
-    await hold(managing);
     await db
-      .update(memberTeamMembers)
-      .set({ role: "member" })
-      .where(eq(memberTeamMembers.userId, lead));
+      .update(users)
+      .set({ disabledAt: new Date() })
+      .where(eq(users.id, lead));
     await flaggedAfterPass(agentId);
     const row = await createPostgresAgentStore(db).get(workspaceId, agentId);
     expect(row?.agent.without_manager).toBe(true);
     expect(row?.agent.without_manager_since).not.toBeNull();
   });
 
-  // Each starts from an agent of the holding team flagged by a pass.
+  // Each starts from an agent flagged by a pass, whose managing team has a
+  // plain member and no manager.
   async function flagged() {
     const ctx = await ownedOnce("direct");
-    await hold(ctx.managing);
-    await emptyAdminTeam(db, ctx.workspaceId, ctx.agentId);
-    // A person who is there to manage it cannot be its last to go.
-    await setDisabled(ctx, true);
     await db.delete(agentAdmins).where(eq(agentAdmins.agentId, ctx.agentId));
-    await setDisabled(ctx, false);
     await flaggedAfterPass(ctx.agentId);
     return ctx;
   }
@@ -448,7 +416,7 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(ctx.agentId)).toBeNull();
   });
 
-  test("naming a lead of the holding team clears the mark at the next pass", async () => {
+  test("naming a manager of the managing team clears the mark at the next pass", async () => {
     const ctx = await flagged();
     await db
       .update(memberTeamMembers)
@@ -474,7 +442,6 @@ integration("agent ownership on PostgreSQL", () => {
       agentId: ctx.agentId,
       subject: { kind: "user", id: ctx.userId },
     });
-    await setDisabled(ctx, true);
     await admins().remove({
       actor: ctx.actor,
       receiptId: randomUUID(),
@@ -488,18 +455,16 @@ integration("agent ownership on PostgreSQL", () => {
   test("a team-side succession no pass saw keeps the same period", async () => {
     const ctx = await flagged();
     const first = await since(ctx.agentId);
-    const lead = (role: "manager" | "member") =>
-      db
-        .update(memberTeamMembers)
-        .set({ role })
-        .where(
-          and(
-            eq(memberTeamMembers.teamId, ctx.managing),
-            eq(memberTeamMembers.userId, ctx.userId),
-          ),
-        );
-    await lead("manager");
-    await lead("member");
+    await db
+      .update(memberTeamMembers)
+      .set({ role: "manager" })
+      .where(
+        and(
+          eq(memberTeamMembers.teamId, ctx.managing),
+          eq(memberTeamMembers.userId, ctx.userId),
+        ),
+      );
+    await setDisabled(ctx, true);
     await pass();
     expect(await since(ctx.agentId)).toEqual(first);
   });

@@ -37,11 +37,7 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "../testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import { idOf, person, teamPerson } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
@@ -657,12 +653,10 @@ describe("a session in no channel", () => {
     });
   }
 
-  test("shared with the workspace, or never shared, is the team's while a real team manages the agent", async () => {
+  test("shared with the workspace, or never shared, is the team's", async () => {
     expect(await seen()).toEqual({ kind: "team_web" });
     await share("workspace");
     expect(await seen()).toEqual({ kind: "team_web" });
-    await holdFixtureTeam(db, world.workspaceId);
-    expect(await seen()).toEqual({ kind: "wide_web" });
   });
 
   test("seen by its owner alone is personal; by named people or teams, or a private channel's members, wide", async () => {

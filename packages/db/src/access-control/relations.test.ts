@@ -31,11 +31,11 @@ import {
  * the three give the one answer written here.
  */
 
-const NEEDS = ["manager", "team_member", "team_viewer"] as const;
+const NEEDS = ["manager", "team_member"] as const;
 const MANAGER = "manager";
 
 type Team = {
-  as: "managing" | "holding" | "added";
+  as: "managing" | "added";
   role: string;
   archived?: true;
   left?: true;
@@ -98,37 +98,19 @@ const SCENES: Record<string, Scene> = {
     teams: [{ as: "added", role: "member", archived: true }],
     relation: null,
   },
-  "manages the holding team": {
-    teams: [{ as: "holding", role: MANAGER }],
-    relation: "manager",
-  },
-  "manages the holding team of an unpublished one": {
-    teams: [{ as: "holding", role: MANAGER }],
-    unpublished: true,
-    relation: "manager",
-  },
-  "in the holding team": {
-    teams: [{ as: "holding", role: "member" }],
-    relation: "team_viewer",
-  },
-  "in the holding team of an unpublished one": {
-    teams: [{ as: "holding", role: "member" }],
-    unpublished: true,
-    relation: null,
-  },
-  "in the holding team, and manages an added one": {
+  "in its managing team, and manages an added one": {
     teams: [
-      { as: "holding", role: "member" },
+      { as: "managing", role: "member" },
       { as: "added", role: MANAGER },
     ],
     relation: "manager",
   },
-  "in the holding team, and the added one is archived": {
+  "in its managing team, and the added one is archived": {
     teams: [
-      { as: "holding", role: "member" },
+      { as: "managing", role: "member" },
       { as: "added", role: MANAGER, archived: true },
     ],
-    relation: "team_viewer",
+    relation: "team_member",
   },
   "named, but disabled in the workspace": {
     named: true,
@@ -160,22 +142,19 @@ async function stage(scene: Scene) {
     .from(agentReleases)
     .where(eq(agentReleases.id, releaseId));
   const agentId = release?.agentId ?? "";
-  const newTeam = async (holds: boolean) => {
+  const newTeam = async () => {
     const id = randomUUID();
     await db.execute(
-      sql`INSERT INTO member_teams (id, workspace_id, name, holds_unassigned) VALUES (${id}, ${workspaceId}, ${id}, ${holds})`,
+      sql`INSERT INTO member_teams (id, workspace_id, name) VALUES (${id}, ${workspaceId}, ${id})`,
     );
     return id;
   };
   const teams = scene.teams ?? [];
   const joined = await Promise.all(
-    teams.map(async (team) => ({
-      ...team,
-      id: await newTeam(team.as === "holding"),
-    })),
+    teams.map(async (team) => ({ ...team, id: await newTeam() })),
   );
   const managing =
-    joined.find((team) => team.as !== "added")?.id ?? (await newTeam(false));
+    joined.find((team) => team.as === "managing")?.id ?? (await newTeam());
   // Triggers aside: what one of them refuses to write now is still read
   // where it is stored.
   await db.transaction(async (tx) => {
@@ -333,7 +312,7 @@ test("an agent or a team of one workspace is asked about in it, not in another t
       lockedHoldsAgent(
         tx as unknown as Database,
         { workspaceId, agentId, userId },
-        "team_viewer",
+        "team_member",
       ),
     ),
   ).toBe(false);
@@ -341,8 +320,7 @@ test("an agent or a team of one workspace is asked about in it, not in another t
 
 test("a role nobody knows makes its holder nobody to the team's agents", () => {
   for (const role of ["lead", "admin", "owner", ""]) {
-    expect(agentRelationThrough(role, "staffing", true)).toBeNull();
-    expect(agentRelationThrough(role, "holding", true)).toBeNull();
+    expect(agentRelationThrough(role)).toBeNull();
   }
 });
 

@@ -75,33 +75,19 @@ export async function openedToTeam(
   tx: Database,
   sessionId: string,
   agentId: string,
-): Promise<{ id: string; present: boolean; holdsUnassigned: boolean } | null> {
-  const [team] = rowsOf<{ id: string; present: boolean; holds: boolean }>(
+): Promise<{ id: string; present: boolean } | null> {
+  const [team] = rowsOf<{ id: string; present: boolean }>(
     await tx.execute(sql`
-      SELECT tt.id, tp.ended_at = 'infinity' AS present, tt.holds_unassigned AS holds
+      SELECT tp.team_id AS id, tp.ended_at = 'infinity' AS present
       FROM sessions
       JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`${agentId}`, openedToTeamAt)}
-      JOIN ${memberTeams} tt ON tt.id = tp.team_id
       WHERE sessions.id = ${sessionId}`),
   );
-  return team === undefined
-    ? null
-    : { id: team.id, present: team.present, holdsUnassigned: team.holds };
+  return team ?? null;
 }
 
-/**
- * No team limits who sees the session as the team's: it has no agent, or the
- * holding team of migration 0243 has it, whose agents stay as visible as when
- * they had none. `ofThousands` as in sessionVisibleTo.
- */
-export function openToWorkspace(ofThousands = false): SQL {
-  const held = teamAt(openedToTeamAt, sql`tt.holds_unassigned`);
-  return sql`(sessions.agent_release_id IS NULL OR ${
-    ofThousands
-      ? sql`(sessions.agent_release_id IN (SELECT hr.id FROM ${memberTeams} ht JOIN ${agentTeamPeriods} hp ON hp.team_id = ht.id JOIN ${agentReleases} hr ON hr.agent_id = hp.agent_id WHERE ht.holds_unassigned) AND ${held})`
-      : held
-  })`;
-}
+/** No team limits who sees the session as the team's: it has no agent. */
+export const openToWorkspace: SQL = sql`sessions.agent_release_id IS NULL`;
 
 /**
  * Whether `userId` is inside the team of the period `tp`: of the present one,

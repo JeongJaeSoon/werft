@@ -937,24 +937,16 @@ describe("에이전트 상세 탭", () => {
     });
   }
 
-  // The two settings disagree in each: whom a shared session reaches is not
-  // who may use the agent.
   test.each([
-    ["workspace", true, "워크스페이스 모두"],
-    ["private", false, "고른 팀만"],
+    ["workspace", "워크스페이스 모두"],
+    ["private", "고른 팀만"],
   ] as const)(
-    "개요의 에이전트 멤버는 공유의 범위가 달라도 권한 탭에서 고른 것과 같다: %s",
-    async (scope, audienceLimited, text) => {
+    "개요의 에이전트 멤버는 권한 탭에서 고른 것과 같다: %s",
+    async (scope, text) => {
       const server = agentServer();
-      const live = server.detail();
       renderAt(DETAIL, {
         ...meOk,
         ...server.routes,
-        [`GET ${PATH}`]: () =>
-          json(200, {
-            ...live,
-            agent: { ...live.agent, audience_limited: audienceLimited },
-          }),
         [`GET ${PATH}/usage`]: () =>
           json(200, {
             scope,

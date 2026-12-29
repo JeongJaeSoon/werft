@@ -81,7 +81,7 @@ function setup(options: {
             relation: !options.usage?.allowed
               ? null
               : (options.inside ?? true)
-                ? "team_viewer"
+                ? "team_member"
                 : "member",
           }),
         }),

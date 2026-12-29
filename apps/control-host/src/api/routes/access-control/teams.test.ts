@@ -1017,7 +1017,7 @@ describe("an agent's managers and its additional teams, each at its own path", (
     ["removeAgentManager", `${managers}/${USER}`, USER, MANAGERS],
     ["removeAgentAdditionalTeam", `${teams}/${TEAM}`, TEAM, AGENT_TEAMS],
   ] as const)(
-    "DELETE %s takes one off; the last is 409",
+    "DELETE %s takes one off, the last too",
     async (op, path, id, view) => {
       let asked: unknown;
       const service = {
@@ -1033,12 +1033,6 @@ describe("an agent's managers and its additional teams, each at its own path", (
         const refused = await call(app({}, { [op]: fail }), "DELETE", path);
         expect(refused.status).toBe(status);
       }
-      const lastOne = async () => {
-        throw new SessionServiceError("LAST_AGENT_MANAGER", "last manager");
-      };
-      const last = await call(app({}, { [op]: lastOne }), "DELETE", path);
-      expect(last.status).toBe(409);
-      expect((await errorOf(last)).code).toBe("LAST_AGENT_MANAGER");
     },
   );
 });

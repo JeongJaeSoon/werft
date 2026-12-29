@@ -42,8 +42,8 @@ import { createPostgresSurfaceBindingStore } from "../../surface/surface-binding
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import {
   fixtureTeam,
-  holdFixtureTeam,
   joinFixtureTeam,
+  lowerFixtureTeam,
 } from "../../testing/fixture-team.ts";
 import { idOf, person } from "../../testing/people.ts";
 import { routineInput } from "../../testing/routines.ts";
@@ -285,12 +285,12 @@ describe("Google Drive's accounts", () => {
     expect(await told(manager)).toEqual([ROBOT, OWN]);
     expect(await told(admin)).toEqual([ROBOT, TEAM]);
 
-    // Of the holding team: inside the agent, and no manager of it.
+    // A member of the managing team: inside the agent, and no manager of it.
     const reader = await person(db, w.ws, "member");
     await joinFixtureTeam(db, w.ws, idOf(reader));
     const published = { workspaceId: w.ws, agentId };
     await activateRelease(db, await makeFixtureRelease(db, published));
-    await holdFixtureTeam(db, w.ws);
+    await lowerFixtureTeam(db, w.ws);
     for (const connect of [signAgentIn, giveAgentKey]) {
       await connect(admin);
       expect(await seen(reader)).toMatchObject({ state: "active" });

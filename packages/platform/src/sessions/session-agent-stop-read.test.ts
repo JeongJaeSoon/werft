@@ -47,7 +47,7 @@ function service() {
           ? AGENT
           : null,
       relationTo: async (_workspace, _agent, userId) =>
-        userId === PEOPLE.team[1] ? "team_viewer" : null,
+        userId === PEOPLE.team[1] ? "team_member" : null,
     },
     // Every one of them reads the session: the shared member by a share.
     sessions: workspaceWideSessions,
