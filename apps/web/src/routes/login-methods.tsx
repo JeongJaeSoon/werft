@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type { ListMyLoginMethodsResponse } from "@werft-ai/contracts";
@@ -20,6 +20,10 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
+import {
+  PasswordLinkDoc,
+  useIdentityProof,
+} from "../components/identity-proof.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonKey } from "../components/refusal.ts";
@@ -172,12 +176,7 @@ export function LoginMethods() {
   const [held, leaveFor] = useLeave();
   const queryClient = useQueryClient();
   const key = scopedKey(client, "my-login-methods");
-  const list = useQuery({
-    queryKey: key,
-    queryFn: () => unwrap(client.GET("/v1/auth/me/login-methods")),
-    // Whether this session may change anything turns false on its own.
-    staleTime: 0,
-  });
+  const { methods: list, byPassword, needsPassword } = useIdentityProof();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [removing, setRemoving] = useState<MyLoginMethod | null>(null);
   const [linking, setLinking] = useState<Linkable | null>(null);
@@ -240,10 +239,6 @@ export function LoginMethods() {
     void reread();
   };
 
-  // The person first shows it is them: with their password when the account
-  // has one, else by signing in again where they did.
-  const byPassword =
-    list.data?.methods.some((method) => method.kind === "password") === true;
   const link = useMutation<void, ApiError, string | null>({
     // The variables hold the password; keep it nowhere once the attempt ends.
     gcTime: 0,
@@ -399,23 +394,33 @@ export function LoginMethods() {
           <MethodRow
             name={t("loginMethods.password")}
             state={{ on: false, label: t("loginMethods.state.none") }}
-            description={t("loginMethods.create.hint")}
+            description={
+              needsPassword ? (
+                <>
+                  {t("loginMethods.passwordFirstHint")} <PasswordLinkDoc />
+                </>
+              ) : (
+                t("loginMethods.create.hint")
+              )
+            }
             action={
-              <Action
-                label={t("loginMethods.create")}
-                name={t("loginMethods.create.title")}
-                reason={
-                  unconfirmedHere
-                    ? t("loginMethods.reason.unconfirmed")
-                    : undefined
-                }
-                busy={busy}
-                onClick={() => {
-                  acted();
-                  setOpener(document.activeElement as HTMLElement | null);
-                  setCreating(true);
-                }}
-              />
+              needsPassword ? null : (
+                <Action
+                  label={t("loginMethods.create")}
+                  name={t("loginMethods.create.title")}
+                  reason={
+                    unconfirmedHere
+                      ? t("loginMethods.reason.unconfirmed")
+                      : undefined
+                  }
+                  busy={busy}
+                  onClick={() => {
+                    acted();
+                    setOpener(document.activeElement as HTMLElement | null);
+                    setCreating(true);
+                  }}
+                />
+              )
             }
           />
         )}

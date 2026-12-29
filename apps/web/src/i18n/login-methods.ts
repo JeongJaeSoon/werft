@@ -38,6 +38,12 @@ export const loginMethodsKo = {
     "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 연결하지 않았습니다. 그 서비스에서 로그아웃한 뒤 다시 해 보세요.",
   "loginMethods.confirm.otherAccount":
     "지금 쓰는 계정과 다른 계정으로 다시 로그인해 연결하지 않았습니다. 같은 계정으로 다시 해 보세요.",
+  "loginMethods.passwordFirst": "먼저 비밀번호를 만들어야 합니다",
+  "loginMethods.passwordFirstHint":
+    "대화를 삭제하거나 역할을 넘길 때 본인 확인에 씁니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요.",
+  "loginMethods.passwordLinkDoc": "링크를 만드는 방법",
+  "loginMethods.notSignedInAgain":
+    "{provider}에 다시 로그인하지 않고 돌아왔습니다. {provider}에서 로그아웃한 뒤 다시 해 보세요.",
   "loginMethods.create": "만들기",
   "loginMethods.create.title": "비밀번호 만들기",
   "loginMethods.create.hint":
@@ -136,6 +142,12 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "Your sign-in service does not confirm that you just signed in again, so nothing was connected. Log out of that service, then try again.",
   "loginMethods.confirm.otherAccount":
     "You signed in again with another account than the one you are using, so nothing was connected. Try again with the same account.",
+  "loginMethods.passwordFirst": "Create a password first",
+  "loginMethods.passwordFirstHint":
+    "Used to confirm it is you when you delete a conversation or transfer the role. Ask the server's operator for a link to create one.",
+  "loginMethods.passwordLinkDoc": "How to make the link",
+  "loginMethods.notSignedInAgain":
+    "You came back without signing in to {provider} again. Log out of {provider}, then try again.",
   "loginMethods.create": "Create",
   "loginMethods.create.title": "Create a password",
   "loginMethods.create.hint":
@@ -234,6 +246,12 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "再ログインした直後かどうかをログインサービスが知らせないため、連携しませんでした。そのサービスからログアウトして、もう一度お試しください。",
   "loginMethods.confirm.otherAccount":
     "使用中のアカウントとは別のアカウントで再ログインしたため、連携しませんでした。同じアカウントでやり直してください。",
+  "loginMethods.passwordFirst": "先にパスワードを作成してください",
+  "loginMethods.passwordFirstHint":
+    "会話を削除するときや役割を移すときの本人確認に使います。パスワードを作成するリンクを、サーバーの運用者に依頼してください。",
+  "loginMethods.passwordLinkDoc": "リンクの作成方法",
+  "loginMethods.notSignedInAgain":
+    "{provider} で再ログインせずに戻りました。{provider} からログアウトして、もう一度お試しください。",
   "loginMethods.create": "作成",
   "loginMethods.create.title": "パスワードを作成",
   "loginMethods.create.hint":

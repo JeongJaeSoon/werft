@@ -24,7 +24,12 @@ declare module "@tanstack/react-router" {
   }
 }
 
-const NOTICES = ["bootstrap_done", "logged_out", "created"] as const;
+const NOTICES = [
+  "bootstrap_done",
+  "logged_out",
+  "created",
+  "password_created",
+] as const;
 type NoticeKind = (typeof NOTICES)[number];
 
 export interface LoginSearch {
@@ -67,6 +72,7 @@ const NOTICE_KEY = {
   bootstrap_done: "login.notice.bootstrapDone",
   logged_out: "login.notice.loggedOut",
   created: "login.notice.created",
+  password_created: "passwordLink.done",
 } as const;
 
 export function LoginScreen() {

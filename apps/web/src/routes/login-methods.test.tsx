@@ -257,6 +257,33 @@ describe("sign-in methods", () => {
     ).toEqual([{ action: { kind: "create_password" }, new_password: chosen }]);
   });
 
+  test("an owner signed in with Google asks for a link instead of making one", async () => {
+    renderAt(
+      PAGE,
+      routes(
+        listing({
+          methods: [
+            method({
+              provider: { ...GOOGLE, enabled: true },
+              issuer: "https://accounts.google.com",
+              current: true,
+            }),
+          ],
+          linkable: [],
+        }),
+      ),
+    );
+    await listed();
+    const own = within(row("비밀번호"));
+    own.getByText(text["loginMethods.passwordFirstHint"], { exact: false });
+    expect(
+      own
+        .getByRole("link", { name: /^링크를 만드는 방법/ })
+        .getAttribute("href"),
+    ).toContain("/ko/run-server/self-hosting/recover/#2-");
+    expect(own.queryByRole("button") === null).toBe(true);
+  });
+
   test("a member without a password is not offered to make one", async () => {
     renderAt(PAGE, {
       ...routes(listing({ methods: [method({})] })),
