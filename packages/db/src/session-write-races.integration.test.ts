@@ -122,7 +122,11 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     return id;
   }
 
-  async function person(workspaceId: string, role: WorkspaceRole = "member") {
+  async function person(
+    workspaceId: string,
+    role: WorkspaceRole = "member",
+    onTeam = true,
+  ) {
     const userId = randomUUID();
     await db.insert(users).values({
       id: userId,
@@ -131,9 +135,10 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       displayName: role,
     });
     await db.insert(memberships).values({ workspaceId, userId, role });
-    // Everyone is inside the test agents without managing them, so these
-    // tests reach the role check rather than the agent's.
-    await joinFixtureTeam(db, workspaceId, userId, "member");
+    // Inside the test agents without managing them, unless a test is about
+    // someone who is not, so these tests reach the role check rather than the
+    // agent's.
+    if (onTeam) await joinFixtureTeam(db, workspaceId, userId, "member");
     return callerFor(
       {
         kind: "user",
@@ -718,6 +723,16 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       return { ws, owner, creator, agentId, sessionId, requestId };
     }
 
+    /** Off the agent's team, shown the session by name: seeing it is no right to answer. */
+    async function shown(
+      at: { ws: string; creator: Caller; sessionId: string },
+      role: WorkspaceRole = "member",
+    ) {
+      const who = await person(at.ws, role, false);
+      await share(at.creator, at.sessionId, "people", { userIds: [idOf(who)] });
+      return who;
+    }
+
     test("no workspace key answers: another agent's, a revoked one, nor the session's agent's own (GA-8)", async () => {
       const { ws, owner, agentId, sessionId, requestId } = await answerable();
       const other = await key(ws, {});
@@ -738,8 +753,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     });
 
     test("an agent manager removed after the decision answers nothing", async () => {
-      const { ws, owner, agentId, sessionId, requestId } = await answerable();
-      const helper = await person(ws);
+      const at = await answerable();
+      const { ws, owner, agentId, sessionId, requestId } = at;
+      const helper = await shown(at);
       // Someone else manages it still: the last one is not taken off.
       const keeper = await person(ws);
       await admin(owner, agentId, { kind: "user", id: idOf(keeper) });
@@ -751,9 +767,10 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       expect(await answeredAt(requestId)).toBeNull();
     });
 
-    test("an owner through a team answers until they leave it, or it leaves the agent", async () => {
-      const { ws, owner, agentId, sessionId } = await answerable();
-      const helper = await person(ws);
+    test("a team's member answers until they leave it, or it leaves the agent", async () => {
+      const at = await answerable();
+      const { ws, owner, agentId, sessionId } = at;
+      const helper = await shown(at);
       const keeper = await person(ws);
       await admin(owner, agentId, { kind: "user", id: idOf(keeper) });
       const teamId = await team(owner, [helper]);
@@ -783,8 +800,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       const helper = await person(ws);
       const keeper = await person(ws);
       const outsider = await person(ws);
-      // A team of their own, not the holding fixture team: its members
-      // answer for the agent.
+      // A team of their own, which the outsider is not on.
       const teamId = await team(owner, [keeper, helper]);
       await db
         .update(agents)
@@ -860,8 +876,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     });
 
     test("a workspace owner demoted after the decision answers nothing", async () => {
-      const { ws, owner, sessionId, requestId } = await answerable();
-      const manager = await person(ws, "owner");
+      const at = await answerable();
+      const { owner, sessionId, requestId } = at;
+      const manager = await shown(at, "owner");
       expect(await setRole(owner, manager, "member")).toMatchObject({
         outcome: "changed",
       });
@@ -896,8 +913,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     });
 
     test("a retry of an answer accepted before the demotion replays", async () => {
-      const { ws, owner, sessionId, requestId } = await answerable();
-      const manager = await person(ws, "owner");
+      const at = await answerable();
+      const { owner, sessionId, requestId } = at;
+      const manager = await shown(at, "owner");
       expect(
         await answer(manager, sessionId, requestId, "answer-key"),
       ).toMatchObject({ outcome: "accepted" });

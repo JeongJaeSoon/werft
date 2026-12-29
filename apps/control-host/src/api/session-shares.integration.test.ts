@@ -499,10 +499,19 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     });
     expect(await listed("creator", "?relation=started")).toEqual([sessionId]);
     expect(await counted("creator", "?relation=started")).toBe(1);
-    // Seen by the whole workspace, so under `all` and nowhere else.
-    for (const relation of ["started", "shared", "assigned"]) {
-      expect(await listed("teammate", `?relation=${relation}`)).toEqual([]);
-      expect(await counted("teammate", `?relation=${relation}`)).toBe(0);
+    // Neither started by nor shared by name with the agent's own people, whose
+    // charge it is.
+    for (const [relation, seen] of [
+      ["started", []],
+      ["shared", []],
+      ["assigned", [sessionId]],
+    ] as const) {
+      expect(await listed("teammate", `?relation=${relation}`)).toEqual([
+        ...seen,
+      ]);
+      expect(await counted("teammate", `?relation=${relation}`)).toBe(
+        seen.length,
+      );
     }
     expect(await counted("teammate")).toBe(1);
   });
@@ -530,7 +539,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     });
   });
 
-  test("everyone sees a workspace-wide session; only its creator, owner are offered its answers (94S-798)", async () => {
+  test("everyone in the agent's team sees a workspace-wide session and is offered its answers, as its creator and an owner are (94S-798)", async () => {
     const got = [];
     for (const who of [
       "owner",
@@ -546,8 +555,8 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       { who: "owner", listed: true, ...unknown },
       { who: "admin", listed: true, ...unknown },
       { who: "creator", listed: true, ...unknown },
-      { who: "teammate", listed: false, ...unknown },
-      { who: "outsider", listed: false, ...unknown },
+      { who: "teammate", listed: true, ...unknown },
+      { who: "outsider", listed: true, ...unknown },
     ]);
     const refusals = await db
       .select({ actor: authzDecisions.actorUserId })
@@ -583,7 +592,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     return { who, status: response.status, code, details };
   }
 
-  test("everyone sees a workspace-wide session; only its creator, owner rename it (94S-804)", async () => {
+  test("everyone in the agent's team sees a workspace-wide session and renames it, as its creator and an owner do (94S-804)", async () => {
     const got = [];
     for (const who of [
       "owner",
@@ -594,17 +603,12 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     ] as const) {
       got.push(await renaming(who));
     }
-    const refused = {
-      status: 403,
-      code: "FORBIDDEN",
-      details: { reason_code: "role" },
-    };
     expect(got).toEqual([
       { who: "owner", status: 200, title: "named by owner" },
       { who: "admin", status: 200, title: "named by admin" },
       { who: "creator", status: 200, title: "named by creator" },
-      { who: "teammate", ...refused },
-      { who: "outsider", ...refused },
+      { who: "teammate", status: 200, title: "named by teammate" },
+      { who: "outsider", status: 200, title: "named by outsider" },
     ]);
     const detail = await send(
       "GET",
@@ -612,7 +616,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       asCookie(cookies.teammate),
     );
     expect(((await detail.json()) as { title: string }).title).toBe(
-      "named by creator",
+      "named by outsider",
     );
   });
 
@@ -713,11 +717,11 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       asCookie(cookies.teammate),
     );
     expect(detail.status).toBe(200);
-    // The teammate sees it but is not offered its creator's answers; the
-    // owner, outside the team, does not even see it.
+    // The teammate sees it and, one of the agent's team, is offered its
+    // answers; the owner, outside the share, does not even see it.
     expect(await answering("teammate")).toEqual({
       who: "teammate",
-      listed: false,
+      listed: true,
       answer: 404,
       code: "NOT_FOUND",
       reason: undefined,
@@ -737,10 +741,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       code: "NOT_FOUND",
     });
     // Renaming follows the same lines.
-    expect(await renaming("teammate")).toMatchObject({
-      status: 403,
-      details: { reason_code: "role" },
-    });
+    expect(await renaming("teammate")).toMatchObject({ status: 200 });
     expect(await renaming("owner")).toMatchObject({ status: 404 });
     expect(await renaming("creator")).toMatchObject({ status: 200 });
     for (const [, call] of surfaces) {

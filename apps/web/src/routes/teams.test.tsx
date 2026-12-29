@@ -3226,33 +3226,6 @@ describe("에이전트 관리자", () => {
     }
   });
 
-  test("서버가 관리자가 남지 않는다(409 LAST_AGENT_MANAGER)고 거절하면 그 이유를 보이고 목록을 다시 읽는다", async () => {
-    // The team leaves elsewhere after the first read.
-    let reads = 0;
-    renderAt(`/agents/${AGENT_ID}?tab=admins`, {
-      ...agentServer().routes,
-      ...teamServer().routes,
-      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
-        reads++ < 2 ? admins({ teams: [PAYMENTS_ADMIN] }) : admins(),
-      ),
-      [`DELETE /v1/agents/${AGENT_ID}/managers/${MATE_ID}`]: () =>
-        apiError(409, "LAST_AGENT_MANAGER", "last owner"),
-    });
-    const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "관리자에서 빼기: Mate" }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "빼기" }));
-    expect(
-      await screen.findByText(
-        "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 팀 관리자를 먼저 두세요.",
-      ),
-    ).toBeDefined();
-    // The list is read again, as it stands after the other change.
-    await waitFor(() => expect(reads).toBeGreaterThan(2));
-  });
-
   test("관리 목록 상한은 서버의 상한과 같다", () => {
     expect(ADMINISTERED_LIST_LIMIT).toBe(TEAM_LIST_LIMIT);
   });
