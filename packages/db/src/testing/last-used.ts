@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
 import type {
   SessionCloseParticipation,
   ThreadScope,
-} from "./close-participation.ts";
-import { turnClock } from "./task-close.ts";
+} from "../sessions/close-participation.ts";
+import { turnClock } from "../sessions/task-close.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 /**
  * When a session was last used, on the one clock a task's time rules read,

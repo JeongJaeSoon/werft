@@ -115,8 +115,6 @@ export const SETTABLE_CONVERSATION_ROLLOUT_VALUES = [
 export const CONVERSATION_ROLLOUT_REFUSAL_VALUES = [
   // `on` asked of a switch at `off`: it always follows a time at `shadow`.
   "rollout_on_requires_shadow",
-  // Deprecated: no longer sent. `on` was refused so while it was not open.
-  "rollout_on_unavailable",
 ] as const;
 export type ConversationRolloutRefusal =
   (typeof CONVERSATION_ROLLOUT_REFUSAL_VALUES)[number];
@@ -432,7 +430,6 @@ export const surfaceBindingSchema = z
   });
 
 export const SESSION_LINK_ROLE_VALUES = ["primary", "mirror"] as const;
-export const sessionLinkRoleSchema = z.enum(SESSION_LINK_ROLE_VALUES);
 
 /**
  * `(installation_id, surface_ref)` is the natural key and stays reserved after

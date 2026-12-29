@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { bootstrapClaimResponseSchema } from "@werft-ai/contracts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { storableLegacyConfig } from "./legacy-runtime-configs.ts";
 import type {
-  ClaimInput,
   ClaimResult,
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
@@ -31,17 +29,10 @@ const binding = testBinding({
   grants: [],
 });
 
-function claimWith(
-  result: ClaimResult,
-  capabilities?: { user_env: true },
-): { claim: Promise<unknown>; asked: ClaimInput[] } {
-  const asked: ClaimInput[] = [];
+function claimWith(result: ClaimResult): Promise<unknown> {
   const work = new Proxy(
     {
-      claimAtomic: async (input: ClaimInput) => {
-        asked.push(input);
-        return result;
-      },
+      claimAtomic: async () => result,
       recordLaunch: async () => {},
     },
     {
@@ -63,33 +54,17 @@ function claimWith(
       leaseTtlMs: 30_000,
     },
   });
-  const claim = gateway.bootstrapClaim(
+  return gateway.bootstrapClaim(
     { kind: "bootstrap" },
     {
-      ...(capabilities === undefined ? {} : { capabilities }),
       execution_id: "e",
       execution_generation: 1,
       credential: { kind: "launch_nonce", nonce: "n" },
     },
   );
-  return { claim, asked };
 }
 
-describe("retired user variables in the claim, across worker versions", () => {
-  test("user_env is taken and decides nothing: the store is not told of it", async () => {
-    for (const capabilities of [undefined, { user_env: true as const }]) {
-      const { claim, asked } = claimWith(
-        { outcome: "claimed", binding },
-        capabilities,
-      );
-      const response = await claim;
-      expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(
-        true,
-      );
-      expect(Object.keys(asked[0] ?? {})).not.toContain("userEnv");
-    }
-  });
-
+describe("retired user variables in the claim", () => {
   // The proof the worker protocol's ACCEPTED entries for `env` cite: the
   // baseline worker's checks on it have nothing to read.
   test("no run or restore config of a claim carries env", async () => {
@@ -104,26 +79,20 @@ describe("retired user variables in the claim, across worker versions", () => {
         auth: { kind: "egress_token", token: "t" },
       },
     });
-    for (const capabilities of [undefined, { user_env: true as const }]) {
-      const { claim } = claimWith(
-        {
-          outcome: "claimed",
-          binding: { ...binding, legacyRuntimeConfigs: [stored] },
-        },
-        capabilities,
-      );
-      const response = (await claim) as {
-        runtime_config: Record<string, unknown>;
-        restore_runtime_configs?: Record<string, unknown>[];
-      };
-      const configs = [
-        response.runtime_config,
-        ...(response.restore_runtime_configs ?? []),
-      ];
-      expect(configs.length).toBeGreaterThan(1);
-      for (const config of configs) {
-        expect(Object.keys(config)).not.toContain("env");
-      }
+    const response = (await claimWith({
+      outcome: "claimed",
+      binding: { ...binding, legacyRuntimeConfigs: [stored] },
+    })) as {
+      runtime_config: Record<string, unknown>;
+      restore_runtime_configs?: Record<string, unknown>[];
+    };
+    const configs = [
+      response.runtime_config,
+      ...(response.restore_runtime_configs ?? []),
+    ];
+    expect(configs.length).toBeGreaterThan(1);
+    for (const config of configs) {
+      expect(Object.keys(config)).not.toContain("env");
     }
   });
 });

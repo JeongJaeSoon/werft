@@ -21,7 +21,6 @@ import {
   agentAdminDmReaderHolds,
   approvalDmRecipientHolds,
 } from "../access-control/index.ts";
-import { pushRequestWaiting } from "../action/index.ts";
 import { proposalStateOfTurn } from "../conversations/index.ts";
 import { askLapsed, connectionWaitNow } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -317,7 +316,8 @@ const standingOfRow = (db: Database, row: Expression) => {
 /**
  * Whether outbox row `alias` still holds. A card's own request, or, for a
  * turn's notice from before the cards, any of its turn's, waits on a person:
- * the same rule the card's buttons stay up under. A task or routine proposal's
+ * the same rule the card's buttons stay up under. The card of a push an
+ * earlier version asked about waits on no one. A task or routine proposal's
  * [Start] stays up until it expired; a started one's post is marked by the
  * start itself, once it opened its work. Anything else holds by its rule,
  * written out once: PostgreSQL plans all of it for every statement that asks.
@@ -328,9 +328,8 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
   return sql`(
   CASE WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'prompt:%' THEN EXISTS (
     ${answerableRequest(db, promptRequestId(row, "prompt:"), sql`${row}.session_id`)}
-  ) WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'push:%' THEN EXISTS (
-    ${pushRequestWaiting(promptRequestId(row, "push:"), sql`${row}.session_id`)}
-  ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
+  ) WHEN ${row}.dedupe_key LIKE 'push:%' THEN false
+  WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
     ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}

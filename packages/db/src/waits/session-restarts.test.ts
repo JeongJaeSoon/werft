@@ -43,8 +43,8 @@ import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
   armedWait,
-  askedPush,
   checksSeen,
+  pushWait,
   turnsOf,
   WAIT_SESSION_BUDGET,
   type WaitWorld,
@@ -440,23 +440,10 @@ describe("armed again", () => {
     });
   });
 
-  test("a wait an earlier version left on a push goes on with that push", async () => {
-    const push = await askedPush(db, world.sessionId);
-    const id = await armedWait(db, world, {
-      target: {
-        kind: "pr_checks",
-        repositoryId: "acme/api",
-        pullRequestNumber: null,
-        push,
-      },
-    });
+  test("a wait an earlier version left on a push with no pull request is not armed again", async () => {
+    const id = await pushWait(db, world);
     await restart();
-    const again = armedId(await rearm(id));
-    expect(await waitRow(again)).toMatchObject({
-      pullRequestNumber: null,
-      pushIntentId: push.intentId,
-      pushBranch: push.branch,
-    });
+    expect(await rearm(id)).toEqual({ outcome: "blocked", block: "past" });
   });
 
   test("a wait whose presser lost their access ends", async () => {

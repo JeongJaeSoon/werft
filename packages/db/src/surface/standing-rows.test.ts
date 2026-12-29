@@ -709,6 +709,13 @@ test.each(SCENES)("%s", async (_, scene) => {
   expect(await settledNotices(db)).toEqual([]);
 });
 
+test("the card of a push an earlier version asked about comes down though its session waits on a person", async () => {
+  const push = `push:${LINK}:${randomUUID()}`;
+  await up(null, push, { kind: "input_notice" });
+  await up(null, `prompt:${LINK}:${requestId}`, { kind: "input_notice" });
+  expect((await settledNotices(db)).map(({ key }) => key)).toEqual([push]);
+});
+
 test("a redraw Slack never answered is made again, and then no more", async () => {
   await session("stopped")();
   await up("workStopped", "thread_notice:x:stopped");

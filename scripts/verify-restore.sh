@@ -127,9 +127,6 @@ fail() {
 # read like any other; DEFER_REASON is SESSION_DEFER_REASON_SQL
 # (packages/db/src/sessions/cleanup-sweep.ts) as it reads.
 DEFER_REASON="CASE
-  WHEN EXISTS (
-    SELECT 1 FROM push_requests p
-    WHERE p.session_id = s.id AND p.state = 'requested') THEN 'push_request_undecided'
   WHEN s.task_closing IS NULL AND s.admission_state = 'recovery_required'
     THEN 'recovery_required'
   END"

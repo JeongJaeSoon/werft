@@ -535,7 +535,7 @@ export const baseline: Baseline = {
     "packages/platform/src/workers/private-upstream.ts": 3,
     "packages/platform/src/workers/provider-exchanges.ts": 2,
     "packages/platform/src/workers/worker-gateway-heartbeat.ts": 4,
-    "packages/platform/src/workers/worker-gateway.ts": 60,
+    "packages/platform/src/workers/worker-gateway.ts": 58,
   },
   surfaceActionImports: [],
   directFetch: {},

@@ -805,10 +805,6 @@ export const sessionOpen = (session: SessionAlias) =>
 export const sessionAwaitsRecovery = (session: SessionAlias) =>
   sql`${session}.admission_state = 'recovery_required' AND ${session}.source_deleted_at IS NULL`;
 
-/** Whether `session` is a task: one with closing rules. */
-export const sessionIsTask = (session: SessionAlias) =>
-  sql`${session}.task_closing IS NOT NULL`;
-
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant
  * text and tool calls, not a subagent's, nor what the engine said after the
