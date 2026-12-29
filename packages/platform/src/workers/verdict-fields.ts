@@ -7,6 +7,7 @@ export type VerdictFields = Pick<
   | "checkpointTranscriptBytes"
   | "checkpointOutputs"
   | "checkpointOutputsDigest"
+  | "checkpointChangedOutputs"
   | "checkpointRemoteBaseAttached"
   | "checkpointRemoteBaseCommit"
   | "checkpointRuntime"
@@ -21,6 +22,7 @@ export function verdictFields({
   transcriptBytes,
   outputs,
   outputsDigest,
+  changedOutputs,
   remoteBaseAttached,
   remoteBaseCommit,
   runtime,
@@ -34,6 +36,7 @@ export function verdictFields({
     ...(outputsDigest === undefined
       ? {}
       : { checkpointOutputsDigest: outputsDigest }),
+    ...(changedOutputs && { checkpointChangedOutputs: changedOutputs }),
     ...(remoteBaseAttached && {
       checkpointRemoteBaseAttached: remoteBaseAttached,
     }),

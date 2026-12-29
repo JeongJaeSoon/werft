@@ -89,6 +89,8 @@ export interface SessionEventFrame {
   readonly attemptId: string | null;
   /** Set when the event's turn was withheld: its Slack message was deleted. */
   readonly sourceDeletedAt?: string;
+  /** Set when what the turn's tools were told and returned was withheld. */
+  readonly filesWithheld?: string;
   readonly payload: SessionEventPayload;
 }
 
@@ -156,6 +158,9 @@ export function readFrame(raw: RawFrame, sessionId: string): FrameReading {
       attemptId: fields.attempt_id as string | null,
       ...(typeof fields.source_deleted_at === "string"
         ? { sourceDeletedAt: fields.source_deleted_at }
+        : {}),
+      ...(typeof fields.files_withheld === "string"
+        ? { filesWithheld: fields.files_withheld }
         : {}),
       payload: { event: raw.event, data: fields.data } as SessionEventPayload,
     },

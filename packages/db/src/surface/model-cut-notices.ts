@@ -81,6 +81,7 @@ import {
 import { enqueueIsolationLoweredDms } from "./isolation-lowered-notices.ts";
 import { redrawParkedCards } from "./parked-card-redraws.ts";
 import { enqueueSignalDms } from "./session-signals-notices.ts";
+import { saveBlockTold } from "./withheld-files.ts";
 
 /**
  * The stream's `MODEL_NOT_ALLOWED` error event and the notice that goes with
@@ -456,23 +457,25 @@ export async function tellNotSaved(
     .where(inArray(slackOutbox.dedupeKey, keys))
     .limit(1);
   if (told !== undefined) return;
+  const block = await saveBlockTold(tx, sessionId, input.block);
   await enqueueThreadNotice(tx, sessionId, {
     throughMute: true,
     tells: "save.failing",
-    text: (locale) => notSavedNoticeText(locale, input.pushable, input.block),
+    text: (locale) => notSavedNoticeText(locale, input.pushable, block),
     dedupeKey,
   });
 }
 
 /** The thread that was told saves fail hears of another cause of it. */
-export function tellSaveCause(
+export async function tellSaveCause(
   tx: Database,
   input: FailingSaves & { sessionId: string; block: SaveBlock },
 ): Promise<number> {
+  const block = await saveBlockTold(tx, input.sessionId, input.block);
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
     tells: "save.failing",
-    text: (locale) => saveCauseNoticeText(locale, input.block),
+    text: (locale) => saveCauseNoticeText(locale, block),
     dedupeKey: (workspaceId, linkId) =>
       saveCauseDedupeKey(
         workspaceId,
@@ -485,14 +488,15 @@ export function tellSaveCause(
 }
 
 /** The thread hears that its next turn waits for a save that failed. */
-export function tellTurnWaitsForSave(
+export async function tellTurnWaitsForSave(
   tx: Database,
   input: Parameters<SessionThreadNotices["tellTurnWaitsForSave"]>[1],
 ): Promise<number> {
+  const block = await saveBlockTold(tx, input.sessionId, input.block);
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
     tells: "save.turn_waits",
-    text: (locale) => turnWaitsForSaveText(locale, input.block, input.files),
+    text: (locale) => turnWaitsForSaveText(locale, block, input.files),
     dedupeKey: (workspaceId, linkId) =>
       turnWaitsForSaveDedupeKey(
         workspaceId,
@@ -546,11 +550,11 @@ export async function tellSavesFailing(
     .where(eq(slackOutbox.dedupeKey, dedupeKey(link.workspaceId, link.id)))
     .limit(1);
   if (told === undefined) {
+    const block = await saveBlockTold(tx, sessionId, input.block);
     const written = await enqueueThreadNotice(tx, sessionId, {
       throughMute: true,
       tells: "save.failing",
-      text: (locale) =>
-        savesFailingNoticeText(locale, input.pushable, input.block),
+      text: (locale) => savesFailingNoticeText(locale, input.pushable, block),
       dedupeKey,
     });
     return written === 0 ? "undelivered" : null;

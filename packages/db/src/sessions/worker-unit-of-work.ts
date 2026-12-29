@@ -18,6 +18,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   bootGeneration,
   budgetExceeded,
+  type ChangedOutput,
   type CheckpointChanges,
   type CheckpointStateInput,
   type CheckpointStateResult,
@@ -579,6 +580,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null | undefined;
+    changedOutputs?: readonly ChangedOutput[] | undefined;
     remoteBaseCommit?: string | undefined;
     remoteBaseAttached?: string[] | null | undefined;
     changes?: CheckpointChanges | undefined;
@@ -619,6 +621,7 @@ export async function advanceCheckpointPointer(
     outputsRecorded: input.outputs !== undefined,
     outputsDigest:
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
+    changedOutputs: input.changedOutputs ? [...input.changedOutputs] : null,
     remoteBaseCommit: input.remoteBaseCommit ?? null,
     remoteBaseAttached: input.remoteBaseAttached ?? null,
   });
@@ -2568,6 +2571,7 @@ export function createPostgresWorkerUnitOfWork(
               ? {}
               : { outputs: input.checkpointOutputs }),
             outputsDigest: input.checkpointOutputsDigest,
+            changedOutputs: input.checkpointChangedOutputs,
             remoteBaseCommit: input.checkpointRemoteBaseCommit,
             remoteBaseAttached: input.checkpointRemoteBaseAttached,
             ...(input.checkpointRuntime === undefined
@@ -2871,6 +2875,7 @@ export function createPostgresWorkerUnitOfWork(
             ? {}
             : { outputs: input.checkpointOutputs }),
           outputsDigest: input.checkpointOutputsDigest,
+          changedOutputs: input.checkpointChangedOutputs,
           remoteBaseCommit: input.checkpointRemoteBaseCommit,
           remoteBaseAttached: input.checkpointRemoteBaseAttached,
           ...(input.checkpointRuntime === undefined

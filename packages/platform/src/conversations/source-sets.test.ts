@@ -4,6 +4,7 @@ import {
   EMPTY_SOURCE_SET,
   mergeSources,
   placeSource,
+  readSources,
   SOURCE_SET_LIMIT,
   type SourceKey,
   sourceSetOf,
@@ -48,6 +49,26 @@ describe("mergeSources", () => {
       { keys: many.slice(0, 3), overflow: false },
     );
     expect(SOURCE_SET_LIMIT).toBe(256);
+  });
+});
+
+describe("what a tool only read", () => {
+  test("is told from what was asked, once stored and read back", () => {
+    const [read] = readSources([a]);
+    if (read === undefined) throw new Error("no key");
+    const set = { direct: [read, b], inherited: [], overflow: false };
+    const stored = storedSourceSet(set);
+    expect(sourceSetOf(stored)).toEqual(set);
+    // As a release that does not tell the two apart takes it: all it rests on.
+    expect(stored?.direct).toHaveLength(2);
+    expect(stored?.inherited).toEqual(stored?.direct.slice(0, 1));
+  });
+
+  test("is asked for once anything asked for it too", () => {
+    const read = readSources([a]);
+    expect(mergeSources([read, [a]]).keys).toEqual([a]);
+    expect(mergeSources([[a], read]).keys).toEqual([a]);
+    expect(mergeSources([read, read]).keys).toEqual(read);
   });
 });
 

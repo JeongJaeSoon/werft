@@ -250,6 +250,8 @@ export const sessionsKo = {
   "session.chat.egressDenied": "막은 주소: {destination} (허용 목록에 없음)",
   "session.preview": "미리보기",
   "session.sourceDeleted": "Slack에서 삭제됨",
+  "session.toolWordsWithheld":
+    "관련된 요청의 글이 Slack에서 삭제되어 도구가 다룬 파일 이름과 내용을 표시하지 않습니다.",
   "session.chat.failed": "실패",
   "session.chat.turnFailed": "턴이 실패했습니다",
   "session.chat.finished": "세션을 닫음",
@@ -711,6 +713,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Blocked destination: {destination} (not on the allow list)",
   "session.preview": "Preview",
   "session.sourceDeleted": "Deleted in Slack",
+  "session.toolWordsWithheld":
+    "A related request was deleted in Slack, so the file names and contents this tool handled are not shown.",
   "session.chat.failed": "Failed",
   "session.chat.turnFailed": "The turn failed",
   "session.chat.finished": "Session closed",
@@ -1171,6 +1175,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "ブロックした宛先: {destination}（許可リストにありません）",
   "session.preview": "プレビュー",
   "session.sourceDeleted": "Slack で削除済み",
+  "session.toolWordsWithheld":
+    "関連する依頼のメッセージが Slack で削除されたため、ツールが扱ったファイルの名前と内容は表示しません。",
   "session.chat.failed": "失敗",
   "session.chat.turnFailed": "ターンが失敗しました",
   "session.chat.finished": "セッションを閉じました",
